@@ -92,6 +92,33 @@ class AlternativesTest {
         assertEquals(10_000.0, minOwnM(800_000.0), 0.0)
     }
 
+    @Test
+    fun `asks less of a bike route and a fifth of a walk, 300 m to 2 km`() {
+        assertEquals(6_000.0, minOwnM(40_000.0, TravelMode.BIKE), 0.0)
+        assertEquals(500.0, minOwnM(3_000.0, TravelMode.BIKE), 0.0)
+        assertEquals(600.0, minOwnM(3_000.0, TravelMode.WALK), 1e-9)
+        assertEquals(300.0, minOwnM(1_000.0, TravelMode.WALK), 0.0)
+        assertEquals(2_000.0, minOwnM(30_000.0, TravelMode.WALK), 0.0)
+    }
+
+    // ---- rejection on foot ----
+
+    /** A 3 km walk east, and one a block north (100 m) between 1 km and 1.6 km: 800 m its own. */
+    private val walk = route(listOf(km(0, 0), km(1, 0), km(1.6, 0.0), km(3, 0)), 5.0)
+    private val block = route(listOf(km(0, 0), km(1, 0), km(1.0, 0.1), km(1.6, 0.1), km(1.6, 0.0), km(3, 0)), 5.0)
+
+    @Test
+    fun `offers another street for a fifth of the walk, which by car would be too little`() {
+        assertEquals(Rejection.SIMILAR, rejection(Prepared(block), listOf(Prepared(walk))))
+        assertNull(rejection(Prepared(block), listOf(Prepared(walk)), TravelMode.WALK))
+    }
+
+    @Test
+    fun `still drops a loop round the spot on foot`() {
+        val loop = route(listOf(km(0, 0), km(1, 0), km(1.0, 0.3), km(1.05, 0.3), km(1.05, 0.0), km(3, 0)), 5.0)
+        assertEquals(Rejection.DETOUR, rejection(Prepared(loop), listOf(Prepared(walk)), TravelMode.WALK))
+    }
+
     // ---- compare ----
 
     @Test
@@ -400,6 +427,18 @@ class AlternativesTest {
     }
 
     @Test
+    fun `gives a walk of 1,5 km spots, nearer the ends and junctions`() {
+        val pts = (0..15).map { km(it * 0.1, 0.0) }
+        val spots = exclusionSpots(route(pts, 5.0), mode = TravelMode.WALK)
+        assertTrue(spots.isNotEmpty())
+        for (s in spots) {
+            val x = s.x() * 1000
+            assertTrue("$x m to a junction", min(x % 100, 100 - x % 100) >= 19)
+            assertTrue("$x m", x >= 199 && x <= 1_301)
+        }
+    }
+
+    @Test
     fun `puts no spot in a roundabout`() {
         val r = route(listOf(km(0, 0), km(9.9, 0.0), km(10.1, 0.0), km(20, 0)))
         // enter the roundabout (km 9.9–10.1)
@@ -458,5 +497,55 @@ class AlternativesTest {
         assertTrue(picked[0] === holzelfingen && picked[1] === trochtelfingen)
         // the same as the web app finds: 52.1 min / 38.6 km, 61.1 min / 44.4 km
         assertTrue(abs(picked[0].timeS - 3123.2) < 1)
+    }
+
+    // ---- Münster Hbf → Schloss by bike (recorded) ----
+
+    // Valhalla: one route, along the Promenade. Main roads: over the Ludgeristraße (1.2 km of its
+    // own); quiet ways: along the Hafenstraße (0.8 km).
+    private val muenster = fixtureJson("route/muenster-bicycle-alternatives.json")
+
+    private fun bikeRoute(entry: JsonObject): Route =
+        toRoute(lenientJson.decodeFromJsonElement(VTrip.serializer(), entry.getValue("trip")), "r", TravelMode.BIKE) { "" }
+
+    private val muensterBest = bikeRoute(muenster)
+    private val weighed = muenster.getValue("weighed").jsonArray.map { bikeRoute(it.jsonObject) }
+    private val spotted = muenster.getValue("spots").jsonArray.map { bikeRoute(it.jsonObject) }
+
+    @Test
+    fun `weighs a bike trip twice more, along main roads and quiet ways`() {
+        val recorded = muenster.getValue("weighed").jsonArray.map { w ->
+            w.jsonObject.getValue("weights").jsonObject.mapValues { it.value.jsonPrimitive.double }
+        }
+        assertEquals(recorded, reweighed(TravelMode.BIKE))
+        assertEquals(2, reweighed(TravelMode.WALK).size)
+        assertEquals(emptyList<Map<String, Double>>(), reweighed(TravelMode.CAR))
+    }
+
+    @Test
+    fun `asks with the bike spots that were recorded`() {
+        val recorded = muenster.getValue("spots").jsonArray.map { e ->
+            val s = e.jsonObject.getValue("exclude_locations").jsonArray[0].jsonObject
+            ExcludedSpot(
+                s.getValue("lon").jsonPrimitive.double,
+                s.getValue("lat").jsonPrimitive.double,
+                s.getValue("heading").jsonPrimitive.int,
+                s.getValue("heading_tolerance").jsonPrimitive.int,
+            )
+        }
+        assertEquals(recorded, exclusionSpots(muensterBest, mode = TravelMode.BIKE))
+    }
+
+    @Test
+    fun `offers the way along main roads and the quiet one`() {
+        val (mainRoads, quiet) = weighed
+        val picked = pickAlternatives(listOf(muensterBest), spotted + quiet + mainRoads, TravelMode.BIKE)
+        assertEquals(2, picked.size)
+        assertTrue(picked[0] === mainRoads && picked[1] === quiet)
+    }
+
+    @Test
+    fun `by the car's limits the quiet way would have too little road of its own`() {
+        assertEquals(Rejection.SIMILAR, rejection(Prepared(weighed[1]), listOf(Prepared(muensterBest))))
     }
 }

@@ -1,0 +1,979 @@
+{
+  "recorded": "2026-12-06",
+  "locations": [[7.6352, 51.9566], [7.613, 51.9636]],
+  "trip": {
+    "legs": [
+      {
+        "shape": "azdbbBqz}pMfI~Dl@bB`I|E~Dx@f@HXDtBbA`Dx@]`H{ClJq@rBo@fBo@nB}@|CLnGpJvMbJpL|DtDy@rFuJtf@wAnFwId]]rAo@fCg@pB}@pDyCxLuEvSa@|DUhCT~D|AlMbEhPnB`IpLne@nDnOfCtNvAnK|AxRr@xQVdKExIGbDAzF?rDcA?aAFcAR_A\\}@f@{@n@y@x@u@`Ao@jAm@pAe@vAa@zA_@nBYtBOvBIzB?vBFvBLtBVrB\\lBb@hBh@`BiAvBgAnBiK~Ws@~Cg@hEiF`p@cBM}JjA{BRoB|OoFfc@sKp{@OjAc@|DOvB@nDPrBZ`Bc@nGm@~H{BvSeLhaAk@tESfDQpDGbLEtH[rESdAaASqFaAqCYgAM{EIsGz@{Dr@iQvFmG~BaD^uA`@}CtBkGdGWRs@l@uIvLgE`GcBfCiAvD_GdI}BvCaEjF_BrByMdQmH~FaFjCiH`DoK`AiM~@cGb@{]zAkRf@{DNeCDmCHe@Hq@|@sA`A@fEC|GC~H|AdFIr]G|HSxXE`EGnFWja@IrFMfOMxPYxFPn@XlATxA`@pOx@dNvAtUnAtP\\fEl@hPHhFE~FyFOcHUkMe@iFWec@aAqACoXo@qDII?",
+        "maneuvers": [
+          { "type": 1, "begin_shape_index": 0, "end_shape_index": 2, "time": 4.8, "length": 0.024 },
+          { "type": 8, "begin_shape_index": 2, "end_shape_index": 4, "time": 6, "length": 0.03 },
+          {
+            "type": 8,
+            "begin_shape_index": 4,
+            "end_shape_index": 8,
+            "time": 4.211,
+            "length": 0.02,
+            "street_names": ["Berliner Platz"]
+          },
+          {
+            "type": 10,
+            "begin_shape_index": 8,
+            "end_shape_index": 13,
+            "time": 8.754,
+            "length": 0.039,
+            "street_names": ["Berliner Platz"]
+          },
+          {
+            "type": 8,
+            "begin_shape_index": 13,
+            "end_shape_index": 15,
+            "time": 6.95,
+            "length": 0.016
+          },
+          {
+            "type": 15,
+            "begin_shape_index": 15,
+            "end_shape_index": 18,
+            "time": 15.12,
+            "length": 0.063,
+            "street_names": ["Berliner Platz"]
+          },
+          {
+            "type": 10,
+            "begin_shape_index": 18,
+            "end_shape_index": 45,
+            "time": 87.352,
+            "length": 0.429,
+            "street_names": ["Herwarthstraße"]
+          },
+          {
+            "type": 26,
+            "begin_shape_index": 45,
+            "end_shape_index": 68,
+            "time": 18.675,
+            "length": 0.091,
+            "street_names": ["Ludgeriplatz"]
+          },
+          {
+            "type": 27,
+            "begin_shape_index": 68,
+            "end_shape_index": 74,
+            "time": 23.452,
+            "length": 0.115,
+            "street_names": ["Am Kanonengraben"]
+          },
+          {
+            "type": 10,
+            "begin_shape_index": 74,
+            "end_shape_index": 77,
+            "time": 8.779,
+            "length": 0.034
+          },
+          {
+            "type": 15,
+            "begin_shape_index": 77,
+            "end_shape_index": 97,
+            "time": 66.25,
+            "length": 0.336,
+            "street_names": ["Promenade"]
+          },
+          {
+            "type": 10,
+            "begin_shape_index": 97,
+            "end_shape_index": 135,
+            "time": 114.504,
+            "length": 0.537
+          },
+          {
+            "type": 15,
+            "begin_shape_index": 135,
+            "end_shape_index": 138,
+            "time": 12.336,
+            "length": 0.028
+          },
+          {
+            "type": 16,
+            "begin_shape_index": 138,
+            "end_shape_index": 149,
+            "time": 43.064,
+            "length": 0.19
+          },
+          {
+            "type": 16,
+            "begin_shape_index": 149,
+            "end_shape_index": 152,
+            "time": 1.6,
+            "length": 0.008
+          },
+          {
+            "type": 9,
+            "begin_shape_index": 152,
+            "end_shape_index": 154,
+            "time": 9,
+            "length": 0.035
+          },
+          {
+            "type": 8,
+            "begin_shape_index": 154,
+            "end_shape_index": 155,
+            "time": 5.294,
+            "length": 0.025
+          },
+          {
+            "type": 8,
+            "begin_shape_index": 155,
+            "end_shape_index": 156,
+            "time": 4,
+            "length": 0.02
+          },
+          {
+            "type": 8,
+            "begin_shape_index": 156,
+            "end_shape_index": 160,
+            "time": 8.6,
+            "length": 0.043
+          },
+          {
+            "type": 10,
+            "begin_shape_index": 160,
+            "end_shape_index": 169,
+            "time": 70.636,
+            "length": 0.194,
+            "street_names": ["Schlossgarten"]
+          },
+          { "type": 5, "begin_shape_index": 169, "end_shape_index": 169, "time": 0, "length": 0 }
+        ]
+      }
+    ],
+    "summary": { "time": 519.384, "length": 2.277 }
+  },
+  "spots": [
+    {
+      "exclude_locations": [
+        { "lon": 7.62075, "lat": 51.957523, "heading": 288, "heading_tolerance": 45 }
+      ],
+      "trip": {
+        "legs": [
+          {
+            "shape": "azdbbBqz}pMfI~Dl@bB`I|E~Dx@f@HXDtBbA`Dx@]`H{ClJq@rBo@fBo@nB}@|CLnGpJvMbJpL|DtDy@rFuJtf@wAnFwId]]rAo@fCg@pB}@pDyCxLuEvSa@|DUhCT~D|AlMbEhPnB`IpLne@nDnOfCtNvAnK|AxRr@xQVdKExIGbDAzF?rDcA?aAFcAR_A\\}@f@{@n@y@x@u@`Ao@jAm@pAe@vAa@zA_@nBYtBOvBIzBkBUwJeAuBQ{BUeBKaUyAcBMkLyAgB~BgBl@_F`AkF\\qDp@qC~@cHzC_WjKmIlDqZzIyB\\{ALsDk@}Be@qJ_CsLcCaAO{LwBiGi@gCCaPLuHV_@BkN`A?pHC~Z`@p\\XpUF~EFrM@tL{@v@g@tAOj@S~@aFzSy@rDmA~Eg@zBaArFeA`Ju@~GUxCSvE?~GDpJX`IXpDRhBNrAxAlLf@~Cn@bFhDdc@NbHJtFGnFYjF]nCk@|ByAxE{AvByBhBkElBgFhBqDjB}BrB_CdDuAjCaCxG{BrHyA|GoAbGeAtFo@vEu@bGyCvFu@lI{@jMwBf_@iArEq@|@sA`A@fEC|GC~H|AdFIr]G|HSxXE`EGnFWja@IrFMfOMxPYxFPn@XlATxA`@pOx@dNvAtUnAtP\\fEl@hPHhFE~FyFOcHUkMe@iFWec@aAqACoXo@qDII?",
+            "maneuvers": [
+              {
+                "type": 1,
+                "begin_shape_index": 0,
+                "end_shape_index": 2,
+                "time": 4.8,
+                "length": 0.024
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 2,
+                "end_shape_index": 4,
+                "time": 6,
+                "length": 0.03
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 4,
+                "end_shape_index": 8,
+                "time": 4.211,
+                "length": 0.02,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 8,
+                "end_shape_index": 13,
+                "time": 8.754,
+                "length": 0.039,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 13,
+                "end_shape_index": 15,
+                "time": 6.95,
+                "length": 0.016
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 15,
+                "end_shape_index": 18,
+                "time": 15.12,
+                "length": 0.063,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 18,
+                "end_shape_index": 45,
+                "time": 87.352,
+                "length": 0.429,
+                "street_names": ["Herwarthstraße"]
+              },
+              {
+                "type": 26,
+                "begin_shape_index": 45,
+                "end_shape_index": 61,
+                "time": 14.5,
+                "length": 0.062,
+                "street_names": ["Ludgeriplatz"]
+              },
+              {
+                "type": 27,
+                "begin_shape_index": 61,
+                "end_shape_index": 93,
+                "time": 105.119,
+                "length": 0.509,
+                "street_names": ["Ludgeristraße"]
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 93,
+                "end_shape_index": 100,
+                "time": 25.722,
+                "length": 0.138,
+                "street_names": ["Rothenburg"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 100,
+                "end_shape_index": 130,
+                "time": 52.613,
+                "length": 0.276,
+                "street_names": ["Rothenburg"]
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 130,
+                "end_shape_index": 145,
+                "time": 35.523,
+                "length": 0.147,
+                "street_names": ["Universitätsstraße"]
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 145,
+                "end_shape_index": 146,
+                "time": 3.141,
+                "length": 0.012
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 146,
+                "end_shape_index": 152,
+                "time": 16.199,
+                "length": 0.081
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 152,
+                "end_shape_index": 155,
+                "time": 12.336,
+                "length": 0.028
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 155,
+                "end_shape_index": 166,
+                "time": 43.064,
+                "length": 0.19
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 166,
+                "end_shape_index": 169,
+                "time": 1.6,
+                "length": 0.008
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 169,
+                "end_shape_index": 171,
+                "time": 9,
+                "length": 0.035
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 171,
+                "end_shape_index": 172,
+                "time": 5.294,
+                "length": 0.025
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 172,
+                "end_shape_index": 173,
+                "time": 4,
+                "length": 0.02
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 173,
+                "end_shape_index": 177,
+                "time": 8.6,
+                "length": 0.043
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 177,
+                "end_shape_index": 186,
+                "time": 70.636,
+                "length": 0.194,
+                "street_names": ["Schlossgarten"]
+              },
+              {
+                "type": 5,
+                "begin_shape_index": 186,
+                "end_shape_index": 186,
+                "time": 0,
+                "length": 0
+              }
+            ]
+          }
+        ],
+        "summary": { "time": 540.542, "length": 2.389 }
+      }
+    },
+    {
+      "exclude_locations": [
+        { "lon": 7.625775, "lat": 51.956276, "heading": 309, "heading_tolerance": 45 }
+      ],
+      "trip": {
+        "legs": [
+          {
+            "shape": "azdbbBqz}pMfI~Dl@bB`I|E~Dx@f@HXDtBbA`Dx@]`H{ClJq@rBo@fBo@nB}@|CLnGpJvMbJpL|DtDy@rFuJtf@wAnFwId]]rAo@fCg@pB}@pDyCxLuEvSa@|DUhCT~D|AlMbEhPnB`IpLne@nDnOfCtNvAnK|AxRr@xQVdKExIGbDAzF?rDcA?aAFcAR_A\\}@f@{@n@y@x@u@`Ao@jAm@pAe@vAa@zA_@nBYtBOvBIzBkBUwJeAuBQQbDo@xLgC`XcDfY}C|W_E`[oB|OoFfc@sKp{@OjAc@|DOvB@nDPrBZ`Bc@nGm@~H{BvSeLhaAk@tESfDQpDGbLEtH[rESdAaASqFaAqCYgAM{EIsGz@{Dr@iQvFmG~BaD^uA`@}CtBkGdGWRs@l@uIvLgE`GcBfCiAvD_GdI}BvCaEjF_BrByMdQmH~FaFjCiH`DoK`AiM~@cGb@{]zAkRf@{DNeCDmCHe@Hq@|@sA`A@fEC|GC~H|AdFIr]G|HSxXE`EGnFWja@IrFMfOMxPYxFPn@XlATxA`@pOx@dNvAtUnAtP\\fEl@hPHhFE~FyFOcHUkMe@iFWec@aAqACoXo@qDII?",
+            "maneuvers": [
+              {
+                "type": 1,
+                "begin_shape_index": 0,
+                "end_shape_index": 2,
+                "time": 4.8,
+                "length": 0.024
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 2,
+                "end_shape_index": 4,
+                "time": 6,
+                "length": 0.03
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 4,
+                "end_shape_index": 8,
+                "time": 4.211,
+                "length": 0.02,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 8,
+                "end_shape_index": 13,
+                "time": 8.754,
+                "length": 0.039,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 13,
+                "end_shape_index": 15,
+                "time": 6.95,
+                "length": 0.016
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 15,
+                "end_shape_index": 18,
+                "time": 15.12,
+                "length": 0.063,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 18,
+                "end_shape_index": 45,
+                "time": 87.352,
+                "length": 0.429,
+                "street_names": ["Herwarthstraße"]
+              },
+              {
+                "type": 26,
+                "begin_shape_index": 45,
+                "end_shape_index": 61,
+                "time": 14.5,
+                "length": 0.062,
+                "street_names": ["Ludgeriplatz"]
+              },
+              {
+                "type": 27,
+                "begin_shape_index": 61,
+                "end_shape_index": 64,
+                "time": 7.417,
+                "length": 0.034,
+                "street_names": ["Ludgeristraße"]
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 64,
+                "end_shape_index": 90,
+                "time": 98.649,
+                "length": 0.478,
+                "street_names": ["Promenade"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 90,
+                "end_shape_index": 128,
+                "time": 114.504,
+                "length": 0.537
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 128,
+                "end_shape_index": 131,
+                "time": 12.336,
+                "length": 0.028
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 131,
+                "end_shape_index": 142,
+                "time": 43.064,
+                "length": 0.19
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 142,
+                "end_shape_index": 145,
+                "time": 1.6,
+                "length": 0.008
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 145,
+                "end_shape_index": 147,
+                "time": 9,
+                "length": 0.035
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 147,
+                "end_shape_index": 148,
+                "time": 5.294,
+                "length": 0.025
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 148,
+                "end_shape_index": 149,
+                "time": 4,
+                "length": 0.02
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 149,
+                "end_shape_index": 153,
+                "time": 8.6,
+                "length": 0.043
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 153,
+                "end_shape_index": 162,
+                "time": 70.636,
+                "length": 0.194,
+                "street_names": ["Schlossgarten"]
+              },
+              {
+                "type": 5,
+                "begin_shape_index": 162,
+                "end_shape_index": 162,
+                "time": 0,
+                "length": 0
+              }
+            ]
+          }
+        ],
+        "summary": { "time": 522.793, "length": 2.275 }
+      }
+    },
+    {
+      "exclude_locations": [
+        { "lon": 7.617905, "lat": 51.960797, "heading": 355, "heading_tolerance": 45 }
+      ],
+      "trip": {
+        "legs": [
+          {
+            "shape": "azdbbBqz}pMfI~Dl@bB`I|E~Dx@f@HXDtBbA`Dx@]`H{ClJq@rBo@fBo@nB}@|CLnGpJvMbJpL|DtDy@rFuJtf@wAnFwId]]rAo@fCg@pB}@pDyCxLuEvSa@|DUhCT~D|AlMbEhPnB`IpLne@nDnOfCtNvAnK|AxRr@xQVdKExIGbDAzF?rDcA?aAFcAR_A\\}@f@{@n@y@x@u@`Ao@jAm@pAe@vAa@zA_@nBYtBOvBIzBkBUwJeAuBQ{BUeBKaUyAcBMkLyAgB~BgBl@_F`AkF\\qDp@qC~@cHzC_WjKmIlDqZzIyB\\{ALsDk@}Be@qJ_CsLcCaAO{LwBiGi@gCCaPLuHV_@BkN`A?pHC~Z`@p\\XpUF~EFrM@tL{@v@g@tAOj@S~@aFzSy@rDmA~Eg@zBaArFeA`Ju@~GUxCSvE?~GDpJX`IXpDRhBNrAxAlLf@~Cn@bFhDdc@NbHJtFGnFYjF]nCk@|ByAxE{AvByBhBkElBgFhBqDjB}BrB_CdDuAjCaCxG{BrHyA|GoAbGeAtFo@vEu@bGyCvFu@lI{@jMwBf_@iArEq@|@sA`A@fEC|GC~H|AdFIr]G|HSxXE`EGnFWja@IrFMfOMxPYxFPn@XlATxA`@pOx@dNvAtUnAtP\\fEl@hPHhFE~FyFOcHUkMe@iFWec@aAqACoXo@qDII?",
+            "maneuvers": [
+              {
+                "type": 1,
+                "begin_shape_index": 0,
+                "end_shape_index": 2,
+                "time": 4.8,
+                "length": 0.024
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 2,
+                "end_shape_index": 4,
+                "time": 6,
+                "length": 0.03
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 4,
+                "end_shape_index": 8,
+                "time": 4.211,
+                "length": 0.02,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 8,
+                "end_shape_index": 13,
+                "time": 8.754,
+                "length": 0.039,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 13,
+                "end_shape_index": 15,
+                "time": 6.95,
+                "length": 0.016
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 15,
+                "end_shape_index": 18,
+                "time": 15.12,
+                "length": 0.063,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 18,
+                "end_shape_index": 45,
+                "time": 87.352,
+                "length": 0.429,
+                "street_names": ["Herwarthstraße"]
+              },
+              {
+                "type": 26,
+                "begin_shape_index": 45,
+                "end_shape_index": 61,
+                "time": 14.5,
+                "length": 0.062,
+                "street_names": ["Ludgeriplatz"]
+              },
+              {
+                "type": 27,
+                "begin_shape_index": 61,
+                "end_shape_index": 93,
+                "time": 105.119,
+                "length": 0.509,
+                "street_names": ["Ludgeristraße"]
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 93,
+                "end_shape_index": 100,
+                "time": 25.722,
+                "length": 0.138,
+                "street_names": ["Rothenburg"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 100,
+                "end_shape_index": 130,
+                "time": 52.613,
+                "length": 0.276,
+                "street_names": ["Rothenburg"]
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 130,
+                "end_shape_index": 145,
+                "time": 35.523,
+                "length": 0.147,
+                "street_names": ["Universitätsstraße"]
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 145,
+                "end_shape_index": 146,
+                "time": 3.141,
+                "length": 0.012
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 146,
+                "end_shape_index": 152,
+                "time": 16.199,
+                "length": 0.081
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 152,
+                "end_shape_index": 155,
+                "time": 12.336,
+                "length": 0.028
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 155,
+                "end_shape_index": 166,
+                "time": 43.064,
+                "length": 0.19
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 166,
+                "end_shape_index": 169,
+                "time": 1.6,
+                "length": 0.008
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 169,
+                "end_shape_index": 171,
+                "time": 9,
+                "length": 0.035
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 171,
+                "end_shape_index": 172,
+                "time": 5.294,
+                "length": 0.025
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 172,
+                "end_shape_index": 173,
+                "time": 4,
+                "length": 0.02
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 173,
+                "end_shape_index": 177,
+                "time": 8.6,
+                "length": 0.043
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 177,
+                "end_shape_index": 186,
+                "time": 70.636,
+                "length": 0.194,
+                "street_names": ["Schlossgarten"]
+              },
+              {
+                "type": 5,
+                "begin_shape_index": 186,
+                "end_shape_index": 186,
+                "time": 0,
+                "length": 0
+              }
+            ]
+          }
+        ],
+        "summary": { "time": 540.542, "length": 2.389 }
+      }
+    }
+  ],
+  "weighed": [
+    {
+      "weights": { "use_roads": 1 },
+      "trip": {
+        "legs": [
+          {
+            "shape": "azdbbBqz}pMfI~Dl@bB`I|E~Dx@f@HXDtBbA`Dx@]`H{ClJq@rBo@fBo@nB}@|CLnGpJvMbJpL|DtDy@rFuJtf@wAnFwId]]rAo@fCg@pB}@pDyCxLuEvSa@|DUhCT~D|AlMbEhPnB`IpLne@nDnOfCtNvAnK|AxRr@xQVdKExIGbDAzF?rDcA?aAFcAR_A\\}@f@{@n@y@x@u@`Ao@jAm@pAe@vAa@zA_@nBYtBOvBIzBkBUwJeAuBQ{BUeBKaUyAcBMkLyAgB~BgBl@_F`AkF\\qDp@qC~@cHzC_WjKmIlDqZzIyB\\{ALsDk@}Be@qJ_CsLcCaAO{LwBiGi@gCCaPLuHV_@BkN`A?pHC~Z`@p\\XpUF~EFrM@tL{@v@g@tAOj@S~@aFzSy@rDmA~Eg@zBaArFeA`Ju@~GUxCSvE?~GDpJX`IXpDRhBNrAxAlLf@~Cn@bFhDdc@NbHJtFGnFYjF]nCk@|ByAxE{AvByBhBkElBgFhBqDjB}BrB_CdDuAjCaCxG{BrHyA|GoAbGeAtFo@vEu@bGq@tGyA~Pe@rJg@jK_AbS]~LMzNi@hg@EnFUzVG|FM`QGlLCvHOrWC`IA~B?|P?pF@dD@p@DhBZjI`@fKdDrf@RhDNrDJ`FBxE?tEoAEyFOcHUkMe@iFWec@aAqACoXo@qDII?",
+            "maneuvers": [
+              {
+                "type": 1,
+                "begin_shape_index": 0,
+                "end_shape_index": 2,
+                "time": 4.8,
+                "length": 0.024
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 2,
+                "end_shape_index": 4,
+                "time": 6,
+                "length": 0.03
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 4,
+                "end_shape_index": 8,
+                "time": 4.211,
+                "length": 0.02,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 8,
+                "end_shape_index": 13,
+                "time": 8.754,
+                "length": 0.039,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 13,
+                "end_shape_index": 15,
+                "time": 6.95,
+                "length": 0.016
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 15,
+                "end_shape_index": 18,
+                "time": 15.12,
+                "length": 0.063,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 18,
+                "end_shape_index": 45,
+                "time": 87.352,
+                "length": 0.429,
+                "street_names": ["Herwarthstraße"]
+              },
+              {
+                "type": 26,
+                "begin_shape_index": 45,
+                "end_shape_index": 61,
+                "time": 14.5,
+                "length": 0.062,
+                "street_names": ["Ludgeriplatz"]
+              },
+              {
+                "type": 27,
+                "begin_shape_index": 61,
+                "end_shape_index": 93,
+                "time": 105.119,
+                "length": 0.509,
+                "street_names": ["Ludgeristraße"]
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 93,
+                "end_shape_index": 100,
+                "time": 25.722,
+                "length": 0.138,
+                "street_names": ["Rothenburg"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 100,
+                "end_shape_index": 130,
+                "time": 52.613,
+                "length": 0.276,
+                "street_names": ["Rothenburg"]
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 130,
+                "end_shape_index": 175,
+                "time": 126.305,
+                "length": 0.576,
+                "street_names": ["Universitätsstraße"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 175,
+                "end_shape_index": 185,
+                "time": 71.436,
+                "length": 0.198,
+                "street_names": ["Schlossgarten"]
+              },
+              {
+                "type": 5,
+                "begin_shape_index": 185,
+                "end_shape_index": 185,
+                "time": 0,
+                "length": 0
+              }
+            ]
+          }
+        ],
+        "summary": { "time": 528.887, "length": 2.38 }
+      }
+    },
+    {
+      "weights": { "use_roads": 0 },
+      "trip": {
+        "legs": [
+          {
+            "shape": "azdbbBqz}pMfI~Dl@bB`I|E~Dx@f@HXDtBbA`Dx@]`HvFj@T@rD^tk@dXdGpCdAf@fAf@~@b@pTjJfAh@nUnLtNpGp@ZlBdA~ArLqBzPiCpTsApJgAvHg@jDeApHgBvJu@xDy@jEqDvRcF|WyB`JoAdFKf@i@rBkGfWc@hB_BnG}AtGyFvU{Kbf@gFrTgCvIkCbHmK|UgB~DiAbC}@uAeAgAgAy@mAm@oA]oAMcA?aAFcAR_A\\}@f@{@n@y@x@u@`Ao@jAm@pAe@vAa@zA_@nBYtBOvBIzB?vBFvBLtBVrB\\lBb@hBh@`BiAvBgAnBiK~Ws@~Cg@hEiF`p@cBM}JjA{BRoB|OoFfc@sKp{@OjAc@|DOvB@nDPrBZ`Bc@nGm@~H{BvSeLhaAk@tESfDQpDGbLEtH[rESdAaASqFaAqCYgAM{EIsGz@{Dr@iQvFmG~BaD^uA`@}CtBkGdGWRs@l@uIvLgE`GcBfCiAvD_GdI}BvCaEjF_BrByMdQmH~FaFjCiH`DoK`AiM~@cGb@{]zAkRf@{DNeCDmCHe@Hq@|@sA`A@fEC|GC~H|AdFIr]G|HSxXE`EGnFWja@IrFMfOMxPYxFPn@XlATxA`@pOx@dNvAtUnAtP\\fEl@hPHhFE~FyFOcHUkMe@iFWec@aAqACoXo@qDII?",
+            "maneuvers": [
+              {
+                "type": 1,
+                "begin_shape_index": 0,
+                "end_shape_index": 2,
+                "time": 4.8,
+                "length": 0.024
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 2,
+                "end_shape_index": 4,
+                "time": 6,
+                "length": 0.03
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 4,
+                "end_shape_index": 8,
+                "time": 4.211,
+                "length": 0.02,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 8,
+                "end_shape_index": 9,
+                "time": 2.899,
+                "length": 0.01,
+                "street_names": ["Berliner Platz"]
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 9,
+                "end_shape_index": 23,
+                "time": 55.745,
+                "length": 0.261,
+                "street_names": ["Bahnhofstraße"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 23,
+                "end_shape_index": 24,
+                "time": 4.099,
+                "length": 0.016
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 24,
+                "end_shape_index": 51,
+                "time": 93.802,
+                "length": 0.438,
+                "street_names": ["Hafenstraße"]
+              },
+              {
+                "type": 26,
+                "begin_shape_index": 51,
+                "end_shape_index": 80,
+                "time": 25.155,
+                "length": 0.118,
+                "street_names": ["Ludgeriplatz"]
+              },
+              {
+                "type": 27,
+                "begin_shape_index": 80,
+                "end_shape_index": 86,
+                "time": 23.452,
+                "length": 0.115,
+                "street_names": ["Am Kanonengraben"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 86,
+                "end_shape_index": 89,
+                "time": 8.779,
+                "length": 0.034
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 89,
+                "end_shape_index": 109,
+                "time": 66.25,
+                "length": 0.336,
+                "street_names": ["Promenade"]
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 109,
+                "end_shape_index": 147,
+                "time": 114.504,
+                "length": 0.537
+              },
+              {
+                "type": 15,
+                "begin_shape_index": 147,
+                "end_shape_index": 150,
+                "time": 12.336,
+                "length": 0.028
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 150,
+                "end_shape_index": 161,
+                "time": 43.064,
+                "length": 0.19
+              },
+              {
+                "type": 16,
+                "begin_shape_index": 161,
+                "end_shape_index": 164,
+                "time": 1.6,
+                "length": 0.008
+              },
+              {
+                "type": 9,
+                "begin_shape_index": 164,
+                "end_shape_index": 166,
+                "time": 9,
+                "length": 0.035
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 166,
+                "end_shape_index": 167,
+                "time": 5.294,
+                "length": 0.025
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 167,
+                "end_shape_index": 168,
+                "time": 4,
+                "length": 0.02
+              },
+              {
+                "type": 8,
+                "begin_shape_index": 168,
+                "end_shape_index": 172,
+                "time": 8.6,
+                "length": 0.043
+              },
+              {
+                "type": 10,
+                "begin_shape_index": 172,
+                "end_shape_index": 181,
+                "time": 70.636,
+                "length": 0.194,
+                "street_names": ["Schlossgarten"]
+              },
+              {
+                "type": 5,
+                "begin_shape_index": 181,
+                "end_shape_index": 181,
+                "time": 0,
+                "length": 0
+              }
+            ]
+          }
+        ],
+        "summary": { "time": 564.235, "length": 2.483 }
+      }
+    }
+  ]
+}

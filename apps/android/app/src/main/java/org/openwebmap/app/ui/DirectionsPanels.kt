@@ -859,10 +859,11 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.alpha(dim).animateContentSize()) {
+        val fastest = fastestIndex(ui.routes.map { it.timeS })
         ui.routes.forEachIndexed { i, route ->
             RouteCard(
-                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, strings = strings, locale = locale,
-                enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries),
+                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, fastest = i == fastest, strings = strings,
+                locale = locale, enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries),
             ) { vm.selectRoute(i) }
         }
         ui.route?.let { RouteZones(vm, it) }
@@ -963,12 +964,25 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
     }
 }
 
+/**
+ * The quickest of several routes (web: DirectionsPanel.tsx `fastestIndex`). The router ranks by
+ * cost, and an alternative found later can be quicker than its first. -1 for a single route, or
+ * when the next is less than a minute slower: "fastest" next to the same time says nothing.
+ */
+internal fun fastestIndex(timesS: List<Double>): Int {
+    if (timesS.size < 2) return -1
+    val best = timesS.indices.minBy { timesS[it] }
+    val next = timesS.filterIndexed { i, _ -> i != best }.min()
+    return if (next - timesS[best] >= 60) best else -1
+}
+
 @Composable
 private fun RouteCard(
     route: Route,
     index: Int,
     selected: Boolean,
     choice: Boolean,
+    fastest: Boolean,
     strings: AppStrings,
     locale: Locale,
     enabled: Boolean,
@@ -1009,7 +1023,7 @@ private fun RouteCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(formatDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (index == 0 && choice) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (fastest) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")

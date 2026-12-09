@@ -1,5 +1,5 @@
 import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
-import type { Maneuver } from "./valhalla.ts";
+import type { Maneuver, StreetMode } from "./valhalla.ts";
 
 /**
  * Our own extra route alternatives. Valhalla answers a request with `date_time` (live traffic)
@@ -11,7 +11,35 @@ import type { Maneuver } from "./valhalla.ts";
  * spot of the best route excluded (`exclude_locations`), so the router has to leave it there,
  * and keep the answers that are a real choice: not much slower, another road for long enough,
  * and no silly loop round the spot. Pure functions; the requests are in valhalla.ts.
+ *
+ * Bikes and walking (no `date_time`, so Valhalla's own alternates where it finds them) use the
+ * same rules on a finer scale: a walk of 3 km has no kilometre of its own to give. Their
+ * candidates also come from the same trip weighed another way (main roads or quiet ones,
+ * footpaths or streets: `reweighed`).
  */
+
+/** The travel modes alternatives are looked for in. */
+export type AlternativeMode = StreetMode;
+
+/** The limits that scale with how far one travels in a mode. */
+interface Scale {
+  /** Road of its own an alternative needs: this share of its length, within these bounds. */
+  ownShare: number;
+  ownMinM: number;
+  ownMaxM: number;
+  /** No spot closer than this to the start or destination (nor than a tenth of the route). */
+  endM: number;
+  /** A spot keeps this far from where a maneuver begins (a junction: it would close the side roads). */
+  junctionM: number;
+}
+
+const SCALE: Record<AlternativeMode, Scale> = {
+  auto: { ownShare: 0.15, ownMinM: 1_000, ownMaxM: 10_000, endM: 1_000, junctionM: 60 },
+  // 15 % again, but half a kilometre is another way through town on a bike
+  bicycle: { ownShare: 0.15, ownMinM: 500, ownMaxM: 10_000, endM: 500, junctionM: 30 },
+  // a fifth of the walk (one parallel street for a block is no choice), at least 300 m
+  pedestrian: { ownShare: 0.2, ownMinM: 300, ownMaxM: 2_000, endM: 200, junctionM: 20 },
+};
 
 /** What the comparison needs of a route. */
 export interface RouteGeometry {
@@ -50,12 +78,14 @@ export function maxAlternativeTimeS(fastestS: number): number {
 }
 
 /**
- * How much road of its own an alternative needs next to each route already listed: 15 % of
- * its length (Valhalla asks for at least 25 %; the Holzelfinger Steige has 19 %), at least
- * 1 km, and never more than 10 km (a long trip that differs for 10 km is still a choice).
+ * How much road of its own an alternative needs next to each route already listed. By car
+ * 15 % of its length (Valhalla asks for at least 25 %; the Holzelfinger Steige has 19 %), at
+ * least 1 km, and never more than 10 km (a long trip that differs for 10 km is still a
+ * choice); by bike at least 500 m; on foot a fifth, 300 m to 2 km (SCALE).
  */
-export function minOwnM(lengthM: number): number {
-  return Math.max(1_000, Math.min(lengthM * 0.15, 10_000));
+export function minOwnM(lengthM: number, mode: AlternativeMode = "auto"): number {
+  const s = SCALE[mode];
+  return Math.max(s.ownMinM, Math.min(lengthM * s.ownShare, s.ownMaxM));
 }
 
 /** A detour may take at most this many times the time of the stretch it replaces (Valhalla: 2). */
@@ -382,7 +412,11 @@ export type Rejection = "slow" | "detour" | "similar";
  * leaving the motorway at one exit to rejoin it at the same one), and enough road of its own
  * next to every listed route.
  */
-export function rejection(candidate: Prepared, listed: Prepared[]): Rejection | undefined {
+export function rejection(
+  candidate: Prepared,
+  listed: Prepared[],
+  mode: AlternativeMode = "auto",
+): Rejection | undefined {
   const best = listed[0];
   if (!best) return undefined;
   // the router ranks by cost: another listed route can be quicker than its first
@@ -394,7 +428,7 @@ export function rejection(candidate: Prepared, listed: Prepared[]): Rejection | 
     const slack = d.ownM < MIN_RUN_M ? SHORT_STRETCH_SLACK_S : 0;
     if (d.timeS > MAX_LOCAL_STRETCH * Math.max(d.replacedS, 0) + slack) return "detour";
   }
-  const need = minOwnM(candidate.route.lengthM);
+  const need = minOwnM(candidate.route.lengthM, mode);
   for (const [i, other] of listed.entries()) {
     const own = i === 0 ? vsBest.ownM : compare(candidate, other).ownM;
     if (own < need) return "similar";
@@ -409,6 +443,7 @@ export function rejection(candidate: Prepared, listed: Prepared[]): Rejection | 
 export function pickAlternatives<T extends RouteGeometry>(
   listed: RouteGeometry[],
   candidates: T[],
+  mode: AlternativeMode = "auto",
 ): T[] {
   const kept = listed.map(prepare);
   const out: T[] = [];
@@ -416,11 +451,29 @@ export function pickAlternatives<T extends RouteGeometry>(
   for (const candidate of sorted) {
     if (kept.length >= MAX_ROUTES) break;
     const prepared = prepare(candidate);
-    if (rejection(prepared, kept)) continue;
+    if (rejection(prepared, kept, mode)) continue;
     kept.push(prepared);
     out.push(candidate);
   }
   return out;
+}
+
+/**
+ * The same trip weighed another way, for bike and walking alternatives Valhalla didn't give
+ * (valhalla.ts moreAlternatives): by bike along main roads (often the quickest, "via B1" from Berlin to
+ * Potsdam) and on quiet ways only; on foot along footpaths and parks, and along streets.
+ * Merged over the costing options of the bike or walk chosen. Their times are comparable:
+ * these weigh the cost of a way, not the speed on it. Weights tried without effect on the
+ * test trips (scripts/alternatives-compare.ts --mode=…): `use_hills` 0 and `use_living_streets` 1.
+ */
+export function reweighed(mode: AlternativeMode): Array<Record<string, unknown>> {
+  if (mode === "bicycle") return [{ use_roads: 1 }, { use_roads: 0 }];
+  if (mode === "pedestrian")
+    return [
+      { walkway_factor: 0.6, sidewalk_factor: 0.6, alley_factor: 3 },
+      { walkway_factor: 1.5, use_living_streets: 0.2 },
+    ];
+  return [];
 }
 
 /** Valhalla maneuver types on motorway-like roads where a spot would make a silly detour. */
@@ -430,8 +483,6 @@ const RAMP = new Set([17, 18, 19, 20, 21, 22, 23, 24, 25, 37, 38]);
  * ferry). The maneuver out of one goes on along the road after it: a spot may lie there.
  */
 const NO_SPOT = new Set([26, 28]);
-/** A spot keeps this far from where a maneuver begins (a junction: it would close the side roads). */
-const JUNCTION_M = 60;
 /** Parts of the route a spot may lie in, and the spots we try (as fractions of its length). */
 const TARGETS = [0.5, 0.3, 0.7];
 
@@ -441,22 +492,28 @@ const TARGETS = [0.5, 0.3, 0.7];
  * makes the router leave it at one exit and rejoin it at the next: no alternative) and isn't
  * at a junction (a spot there closes the crossing roads too); a route that is motorway all the
  * way gets spots on it anyway. Spots closer to each other than 15 % of the route are one.
+ * Bikes and walks keep closer to the ends and to junctions (SCALE).
  */
-export function exclusionSpots(route: RouteGeometry, max = TARGETS.length): ExcludedSpot[] {
+export function exclusionSpots(
+  route: RouteGeometry,
+  max = TARGETS.length,
+  mode: AlternativeMode = "auto",
+): ExcludedSpot[] {
+  const { endM, junctionM } = SCALE[mode];
   const { shape } = route;
   if (shape.length < 2) return [];
   const { metres } = progress(route);
   const total = metres[metres.length - 1] ?? 0;
   // not near the start or destination: there the router has few other ways
-  const lo = Math.max(total * 0.1, 1_000);
-  const hi = Math.min(total * 0.9, total - 1_000);
+  const lo = Math.max(total * 0.1, endM);
+  const hi = Math.min(total * 0.9, total - endM);
   if (hi <= lo) return [];
   // stretches a spot may lie on, best first: ordinary roads, then motorways
   const stretches: Array<{ from: number; to: number; motorway: boolean }> = [];
   for (const m of route.maneuvers) {
     if (NO_SPOT.has(m.type)) continue;
-    const from = Math.max(lo, (metres[m.beginShapeIndex] ?? 0) + JUNCTION_M);
-    const to = Math.min(hi, (metres[m.endShapeIndex] ?? 0) - JUNCTION_M);
+    const from = Math.max(lo, (metres[m.beginShapeIndex] ?? 0) + junctionM);
+    const to = Math.min(hi, (metres[m.endShapeIndex] ?? 0) - junctionM);
     if (to <= from) continue;
     stretches.push({ from, to, motorway: !!m.highway || RAMP.has(m.type) });
   }

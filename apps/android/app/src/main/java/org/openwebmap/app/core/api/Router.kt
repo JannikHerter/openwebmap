@@ -14,6 +14,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -590,6 +591,10 @@ class Router(
         /** An extra question (our alternatives): the server only, no second try without the time. */
         probe: Boolean = false,
         planned: PlannedTime? = null,
+        /** Costing options over the chosen ones (Alternatives.kt `reweighed`). */
+        weights: Map<String, Double> = emptyMap(),
+        /** The heights along a bike or walking route (always with alternates: routes to show). */
+        elevation: Boolean = false,
     ): VResponse {
         val body = buildJsonObject {
             putJsonArray("locations") {
@@ -612,8 +617,19 @@ class Router(
                     )
                 }
             }
-            put("costing", costingFor(mode, options))
-            put("costing_options", costingOptions(mode, options, live))
+            val costing = costingFor(mode, options)
+            put("costing", costing)
+            val costingOptions = costingOptions(mode, options, live)
+            put(
+                "costing_options",
+                if (weights.isEmpty()) costingOptions
+                else buildJsonObject {
+                    putJsonObject(costing) {
+                        costingOptions[costing]?.jsonObject?.forEach { (k, v) -> put(k, v) }
+                        weights.forEach { (k, v) -> put(k, v) }
+                    }
+                },
+            )
             putJsonObject("directions_options") {
                 put("units", "kilometers")
                 put("language", locale())
@@ -635,7 +651,7 @@ class Router(
             // only supported for routes without intermediate stops
             if (waypoints.size == 2 && alternates > 0) put("alternates", alternates)
             // the heights along the way, for the previews of bike and walking routes
-            if (mode != TravelMode.CAR && alternates > 0) put("elevation_interval", ELEVATION_INTERVAL_M.toInt())
+            if (mode != TravelMode.CAR && (alternates > 0 || elevation)) put("elevation_interval", ELEVATION_INTERVAL_M.toInt())
             // type 0 = leave now (live and time-dependent speeds), 1 = depart at, 2 = arrive by
             if (mode == TravelMode.CAR && timed) {
                 putJsonObject("date_time") {
@@ -659,7 +675,7 @@ class Router(
         // path now. The route outside those hours beats "no route found".
         if (data.error_code == 442 && mode == TravelMode.CAR && timed && !probe) {
             val untimed = try {
-                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude, planned = planned)
+                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude, planned = planned, weights = weights, elevation = elevation)
             } catch (_: RoutingException) {
                 null
             }
@@ -692,7 +708,8 @@ class Router(
             if (spots.isEmpty() || avoided.size + spots.size > MAX_EXCLUDED) return best
             avoided += spots.map { ExcludedSpot(it.lon, it.lat) }
             val next = try {
-                request(waypoints, mode, options, live = true, alternates = 0, exclude = avoided)
+                // the route shown instead: with its heights
+                request(waypoints, mode, options, live = true, alternates = 0, exclude = avoided, elevation = true)
             } catch (_: RoutingException) {
                 null
             }
@@ -858,9 +875,10 @@ class Router(
     }
 
     /**
-     * Car routes without stops: the alternatives Valhalla didn't give (it gave one route in
+     * Routes without stops: the alternatives Valhalla didn't give (it gave one route in
      * `listed`, the answer of `routes`), found by asking again with one spot of the best route
-     * excluded, a few requests in parallel (Alternatives.kt). With their "via" labels; ids go on
+     * excluded, and for bikes and walks also weighed another way, a few requests in parallel
+     * (Alternatives.kt). With their "via" labels; ids go on
      * from the listed ones. Best effort: nothing when a request fails, and nothing for routes
      * the phone's own router computed (no traffic, and its battery). A car trip planned ahead
      * ([planned], as given to `routes`) asks at that time, without live traffic; none when its
@@ -890,16 +908,27 @@ class Router(
     private suspend fun findAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime?): List<Route> = coroutineScope {
         val best = listed.firstOrNull()
         // only when the router gave one route (over 500 km it gives a choice itself)
-        if (best == null || best.mode != TravelMode.CAR || waypoints.size != 2 || listed.size != 1 ||
+        if (best == null || waypoints.size != 2 || listed.size != 1 ||
             best.timeRestricted || best.onPhone || (planned != null && options.avoidPlanned)
         ) {
             return@coroutineScope emptyList()
         }
-        val costing = costingFor(TravelMode.CAR, options)
-        val answers = exclusionSpots(best).map { spot ->
+        val mode = best.mode
+        val wheelchair = mode == TravelMode.WALK && options.wheelchair
+        // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
+        // doesn't avoid them won't either
+        if (wheelchair && hasSteps(best)) return@coroutineScope emptyList()
+        val costing = costingFor(mode, options)
+        // the spots, and bike and walking trips weighed another way too
+        val asks = exclusionSpots(best, mode = mode).map { listOf(it) to emptyMap<String, Double>() } +
+            reweighed(mode).map { emptyList<ExcludedSpot>() to it }
+        val answers = asks.map { (exclude, weights) ->
             async {
                 try {
-                    request(waypoints, TravelMode.CAR, options, live = planned == null, alternates = 0, exclude = listOf(spot), probe = true, planned = planned)
+                    request(
+                        waypoints, mode, options, live = planned == null, alternates = 0, exclude = exclude, probe = true,
+                        planned = planned, weights = weights, elevation = true,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -909,12 +938,13 @@ class Router(
         }.awaitAll()
         val candidates = answers.mapNotNull { data ->
             // only possible outside the time restrictions in force, or the phone answered: no
-            // alternative to offer next to the server's routes
-            val trip = data?.trip?.takeIf { !data.ignoredTime && !data.local } ?: return@mapNotNull null
+            // alternative to offer next to the server's routes; wheelchair: none over steps
+            val trip = data?.trip?.takeIf { !data.ignoredTime && !data.local && !(wheelchair && tripHasSteps(it)) }
+                ?: return@mapNotNull null
             // one answer that can't be read leaves the others; a line, a length and a time to
             // compare (missing ones read as 0)
             val route = try {
-                toRoute(trip, "candidate", TravelMode.CAR, costing, arriveAtStop)
+                toRoute(trip, "candidate", mode, costing, arriveAtStop)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -923,7 +953,7 @@ class Router(
             trip to route
         }
         // by identity: two spots can give the same route, which is offered once
-        val picked = pickAlternatives(listed, candidates.map { it.second }).map { r -> candidates.first { it.second === r } }
+        val picked = pickAlternatives(listed, candidates.map { it.second }, mode).map { r -> candidates.first { it.second === r } }
         picked.mapIndexed { i, (trip, route) ->
             async {
                 val leg = trip.legs.singleOrNull()
