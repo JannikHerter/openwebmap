@@ -10,6 +10,7 @@ import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
+import { useAppState } from "../state.tsx";
 import { AIR_COLORS, AIR_LEVELS, isOldReading, newestReading, stationsToGeoJson } from "./air.ts";
 
 const SOURCE = "owm-air";
@@ -98,6 +99,9 @@ function addLayer(map: maplibregl.Map) {
  */
 export function AirQualityLayer() {
   const map = useMap();
+  const { view, measure } = useAppState();
+  const stateRef = useRef({ view, measure });
+  stateRef.current = { view, measure };
   const [layers] = useMapLayers();
   const on = layers.air;
   const [stations, setStations] = useState<AirStation[]>();
@@ -170,6 +174,8 @@ export function AirQualityLayer() {
     if (!map || !on) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: "280px" });
     const onClick = (e: MapLayerMouseEvent) => {
+      // a click there measures, or nothing happens while navigating (MapInteractions, RoutePopups)
+      if (stateRef.current.measure || stateRef.current.view === "navigating") return;
       const f = e.features?.[0];
       if (f?.geometry.type !== "Point") return;
       let station: AirStation;
