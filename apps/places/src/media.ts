@@ -151,8 +151,9 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         ) as Promise<Summary>,
     );
   // the article the OSM tags name: asked for right away, not after Wikidata (one round trip
-  // less on a cold cache); used if Wikidata doesn't name one in the user's language
-  // (a list row only needs it to find the Wikidata item: it shows no description)
+  // less on a cold cache). Used when Wikidata names none in a better language, and in place of
+  // the one it names when that has no extract or lead image (or didn't answer); its item tells
+  // whether the wikidata tag is the same place (a list row only needs it to find the item)
   const tagArticle = wikipedia;
   const tagSummary = tagArticle && (!q.brief || !wikidataTag) ? summaryOf(tagArticle) : undefined;
   const [item, panoramax] = await Promise.all([
@@ -187,12 +188,23 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     files.push(...wd.images);
     wikidataDescription = wd.description;
     // the item's article in the first language of textLanguages(): the user's, English, the
-    // OSM tag's (often the local language). The tag's own article only if it comes earlier
-    // (a wikidata tag of another item) or the item has none; at a tie Wikidata's title (a
-    // tag can name a renamed article)
+    // OSM tag's (often the local language). The tag's own article if it comes earlier or the
+    // item has none; at a tie Wikidata's title (a tag can name a renamed article)
     const order = textLanguages(q.lang, tagArticle?.lang);
-    const rank = (l: string | undefined) => (l && order.includes(l) ? order.indexOf(l) : 99);
-    if (wd.wikipedia && rank(wd.wikipedia.lang) <= rank(tagArticle?.lang)) wikipedia = wd.wikipedia;
+    const rank = (l: string | undefined) => {
+      const i = l ? order.indexOf(l) : -1;
+      return i < 0 ? order.length : i;
+    };
+    // a wikidata tag of another item (the operator, the brand): only its article in the
+    // user's language beats the tag's article about the place itself
+    const tagItem =
+      wikidataTag && tagSummary ? wikipediaSummaryItem((await tagSummary) ?? {}) : undefined;
+    const otherItem = tagItem !== undefined && tagItem !== wikidataId;
+    if (
+      wd.wikipedia &&
+      (otherItem ? wd.wikipedia.lang === q.lang : rank(wd.wikipedia.lang) <= rank(tagArticle?.lang))
+    )
+      wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
   }
 
@@ -210,9 +222,14 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         ? tagSummary
         : summaryOf(article)
       : undefined;
+  // the tagged article, when another one was picked: its extract and lead image if that one
+  // has none (an English article without a picture, a summary that timed out)
+  const tagFallback = !sameArticle && tagArticle && tagSummary ? tagSummary : undefined;
   // No picture of its own (many villages' items have no P18): the article's lead image
   if (!ownPicture && summaryPromise) {
-    const image = wikipediaSummaryImage((await summaryPromise) ?? {});
+    const image =
+      wikipediaSummaryImage((await summaryPromise) ?? {}) ??
+      (tagFallback ? wikipediaSummaryImage((await tagFallback) ?? {}) : undefined);
     if (image) files.push(image);
   }
 
@@ -289,7 +306,11 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   if (wikidataDescription?.lang === q.lang)
     result.summary =
       wikidataDescription.text.charAt(0).toUpperCase() + wikidataDescription.text.slice(1);
-  const parsed = summary ? parseWikipediaSummary(summary) : undefined;
+  let parsed = summary ? parseWikipediaSummary(summary) : undefined;
+  if (!parsed && tagFallback && tagArticle) {
+    parsed = parseWikipediaSummary((await tagFallback) ?? {});
+    if (parsed) wikipedia = tagArticle;
+  }
   if (parsed && wikipedia) {
     const description: PlaceDescription = {
       text: parsed.text,

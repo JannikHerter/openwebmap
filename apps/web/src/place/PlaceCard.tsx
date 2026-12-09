@@ -245,7 +245,9 @@ export function PlaceCard({ place }: { place: Place }) {
 
       {media?.description ? (
         <p className="place-description">
-          <span lang={media.description.lang}>{media.description.text}</span>{" "}
+          <span lang={media.description.lang} dir="auto">
+            {media.description.text}
+          </span>{" "}
           <SourceLink text={media.description} />
         </p>
       ) : null}
@@ -253,7 +255,9 @@ export function PlaceCard({ place }: { place: Place }) {
       {media?.travel ? (
         <p className="place-description place-travel">
           <strong>{t("travelGuide")}:</strong>{" "}
-          <span lang={media.travel.lang}>{media.travel.text}</span>{" "}
+          <span lang={media.travel.lang} dir="auto">
+            {media.travel.text}
+          </span>{" "}
           <SourceLink text={media.travel} />
         </p>
       ) : null}

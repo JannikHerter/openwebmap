@@ -179,6 +179,8 @@ class OfflineSearchRegions(
                     failed(o.engine, e)
                     return@firstNotNullOfOrNull null
                 }
+                // close to the server's textLanguages() (UI, English, then the tag's): an index
+                // has only the country's languages and English
                 val lang = listOf(language, "en").firstOrNull { it in texts } ?: texts.keys.firstOrNull() ?: return@firstNotNullOfOrNull null
                 val text = texts[lang] ?: return@firstNotNullOfOrNull null
                 PlaceDescription(

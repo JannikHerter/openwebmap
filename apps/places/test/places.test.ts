@@ -115,6 +115,13 @@ describe("source parsers (real API responses)", () => {
     expect(parseWikidata(curry, "fr").description?.lang).toBe("en");
     // a tag in another wiki: its own language comes before the region's
     expect(parseWikidata(curry, "fr", "zh").wikipedia?.lang).toBe("zh");
+    // a wiki whose code has a dash: its sitelink key has an underscore
+    const dashed = { entities: { Q1: { sitelinks: { be_x_oldwiki: { title: "Мінск" } } } } };
+    expect(parseWikidata(dashed, "fr", "be-x-old").wikipedia).toEqual({
+      lang: "be-x-old",
+      title: "Мінск",
+    });
+    expect(wikiLanguageTag("be-x-old")).toBe("be-tarask");
     expect(wikiLanguageTag("de")).toBe("de");
     expect(wikiLanguageTag("als")).toBe("gsw");
   });
@@ -506,39 +513,135 @@ describe("getMedia", () => {
     }
   });
 
+  /** A page summary as Wikipedia's REST API answers it. */
+  const page = (lang: string, title: string, extract: string, image?: string) => ({
+    type: "standard",
+    extract,
+    content_urls: { desktop: { page: `https://${lang}.wikipedia.org/wiki/${title}` } },
+    ...(image ? { originalimage: { source: image } } : {}),
+  });
+
   it("prefers the English article to the OSM tag's in a fourth language", async () => {
-    const fetched: string[] = [];
     const media = await getMedia(
       { wikidata: "Q153852", wikipedia: "de:Cölner Hofbräu Früh", lang: "fr" },
+      deps(async (url) => {
+        if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo.json");
+        if (url.startsWith("https://en.wikipedia.org/"))
+          return page("en", "Früh", "Früh is a brewery in Cologne.");
+        if (url.startsWith("https://de.wikipedia.org/")) return fixture("wikipedia-summary.json");
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    expect(media.description).toMatchObject({
+      text: "Früh is a brewery in Cologne.",
+      url: "https://en.wikipedia.org/wiki/Früh",
+      lang: "en",
+    });
+  });
+
+  // Beaulieu (a restaurant in Doorwerth Castle): no P18; the Dutch article has a lead photo,
+  // the English one none
+  const beaulieu = {
+    entities: {
+      Q4877504: {
+        sitelinks: {
+          enwiki: { title: "Beaulieu, Doorwerth Castle" },
+          nlwiki: { title: "Beaulieu, Kasteel Doorwerth" },
+          nlwikivoyage: { title: "Doorwerth" },
+        },
+      },
+    },
+  };
+  const LEAD = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Kasteel_Doorwerth.jpg";
+  const beaulieuQuery = {
+    wikidata: "Q4877504",
+    wikipedia: "nl:Beaulieu, Kasteel Doorwerth",
+  };
+
+  it("keeps the tagged article's lead photo when the picked one has none", async () => {
+    const fetched: string[] = [];
+    const media = await getMedia(
+      { ...beaulieuQuery, lang: "fr" },
+      deps(async (url) => {
+        fetched.push(url);
+        if (url.includes("wikidata.org")) return beaulieu;
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo-geisingen.json");
+        if (url.includes("wikivoyage.org"))
+          return page("nl", "Doorwerth", "Doorwerth is een dorp.");
+        if (url.startsWith("https://en.wikipedia.org/"))
+          return page("en", "Beaulieu", "Beaulieu was a restaurant.");
+        if (url.startsWith("https://nl.wikipedia.org/"))
+          return {
+            ...page("nl", "Beaulieu", "Beaulieu was een restaurant.", LEAD),
+            wikibase_item: "Q4877504",
+          };
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    expect(media.description).toMatchObject({ text: "Beaulieu was a restaurant.", lang: "en" });
+    const titles = new URL(
+      fetched.find((u) => u.includes("prop=imageinfo")) ?? "",
+    ).searchParams.get("titles");
+    expect(titles).toBe("File:Kasteel Doorwerth.jpg");
+    expect(media.travel?.lang).toBe("nl");
+  });
+
+  it("shows the tagged article when the picked one doesn't answer", async () => {
+    const media = await getMedia(
+      { ...beaulieuQuery, lang: "de" },
+      deps(async (url) => {
+        if (url.includes("wikidata.org")) return beaulieu;
+        if (url.startsWith("https://nl.wikipedia.org/"))
+          return {
+            ...page("nl", "Beaulieu", "Beaulieu was een restaurant."),
+            wikibase_item: "Q4877504",
+          };
+        throw new Error("down");
+      }),
+    );
+    expect(media.description).toMatchObject({ text: "Beaulieu was een restaurant.", lang: "nl" });
+    // and is asked again soon
+    expect(media.incomplete).toBe(true);
+  });
+
+  it("keeps the tagged article about the place when the wikidata tag is another item", async () => {
+    // wikipedia=de:Curry 36, but wikidata= an item with an English article (Früh)
+    const fetched: string[] = [];
+    const tags = { wikidata: "Q153852", wikipedia: "de:Curry 36" };
+    const fetchJson = answer(
+      {
+        "wikidata.org": "wikidata-entity.json",
+        "prop=imageinfo": "commons-imageinfo.json",
+        "de.wikipedia.org": "wikipedia-summary-curry36.json",
+        "fr.wikipedia.org": "wikipedia-summary.json",
+      },
+      fetched,
+    );
+    const fr = await getMedia({ ...tags, lang: "fr" }, deps(fetchJson));
+    expect(fr.description?.url).toBe("https://de.wikipedia.org/wiki/Curry_36");
+    expect(fetched.some((u) => u.startsWith("https://en.wikipedia.org/"))).toBe(false);
+  });
+
+  it("keeps a tagged article in the UI language that the item doesn't link", async () => {
+    // Curry 36's item has only a German article; the tag names an English one
+    const fetched: string[] = [];
+    const media = await getMedia(
+      { wikidata: "Q1144909", wikipedia: "en:Curry 36", lang: "en" },
       deps(
         answer(
           {
-            "wikidata.org": "wikidata-entity.json",
+            "wikidata.org": "wikidata-entity-curry36.json",
             "prop=imageinfo": "commons-imageinfo.json",
-            "wikipedia.org": "wikipedia-summary.json",
+            "en.wikipedia.org": "wikipedia-summary.json",
           },
           fetched,
         ),
       ),
     );
-    expect(fetched.some((u) => u.startsWith("https://en.wikipedia.org/"))).toBe(true);
-    expect(media.description?.lang).toBe("en");
-  });
-
-  it("keeps a tagged article in the UI language that the item doesn't link", async () => {
-    // a wikidata tag of another item (the operator, the building): the tag's article stays
-    const media = await getMedia(
-      { wikidata: "Q1144909", wikipedia: "en:Curry 36", lang: "en", lat: 52.4934, lon: 13.3879 },
-      deps(
-        answer({
-          "wikidata.org": "wikidata-entity-curry36.json",
-          "prop=imageinfo": "commons-imageinfo.json",
-          "en.wikipedia.org": "wikipedia-summary.json",
-          "panoramax.xyz": "panoramax-search.json",
-        }),
-      ),
-    );
-    expect(media.description?.url).toMatch(/^https:\/\/[a-z]+\.wikipedia\.org\//);
+    expect(fetched.filter((u) => u.includes("wikipedia.org"))).toEqual([
+      "https://en.wikipedia.org/api/rest_v1/page/summary/Curry_36",
+    ]);
     expect(media.description?.lang).toBe("en");
   });
 
