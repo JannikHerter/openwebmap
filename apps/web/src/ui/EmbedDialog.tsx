@@ -103,7 +103,10 @@ export function EmbedDialog({
               {choice === "custom" ? null : (
                 <span className="muted">
                   {" "}
-                  {EMBED_SIZES[choice].width}×{EMBED_SIZES[choice].height}
+                  {/* width × height, also in Arabic (bidi would show 450×600) */}
+                  <bdi dir="ltr">
+                    {EMBED_SIZES[choice].width}×{EMBED_SIZES[choice].height}
+                  </bdi>
                 </span>
               )}
             </button>
@@ -155,7 +158,8 @@ export function EmbedDialog({
       </div>
       <label className="embed-code">
         {t("embedCode")}
-        <textarea readOnly rows={4} value={snippet} onFocus={(e) => e.target.select()} />
+        {/* HTML reads left to right, also in an Arabic UI */}
+        <textarea readOnly dir="ltr" rows={4} value={snippet} onFocus={(e) => e.target.select()} />
       </label>
       <p className="dialog-note">{t("embedHint")}</p>
       <div className="report-actions">

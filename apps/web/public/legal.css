@@ -1,5 +1,6 @@
-/* The imprint and privacy pages (impressum, datenschutz, legal-notice, privacy): plain pages
-   without the app, readable without JavaScript. Colours from src/styles.css. */
+/* The imprint and privacy pages (impressum, datenschutz, legal-notice, privacy and their
+   translations in <lang>/): plain pages without the app, readable without JavaScript. Colours
+   from src/styles.css. Logical properties: the Arabic pages are right to left. */
 :root {
   color-scheme: light dark;
   --bg: #ffffff;
@@ -41,6 +42,12 @@ header {
   padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
+header nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
+}
 header .home {
   display: flex;
   align-items: center;
@@ -76,5 +83,5 @@ footer {
   font-size: 0.9rem;
 }
 footer a {
-  margin-right: 16px;
+  margin-inline-end: 16px;
 }

@@ -1,5 +1,6 @@
 import type { PaddingOptions } from "maplibre-gl";
 import { useEffect } from "react";
+import { direction } from "../lib/i18n.ts";
 
 /** The map buttons on phones: gap above the attribution (styles.css) and the height of all / all
  * but zoom. */
@@ -54,8 +55,10 @@ export function mapPadding(extra = 40): PaddingOptions {
     return {
       top: Math.max(extra, chipsBottom + 12),
       bottom: extra,
-      right: extra + 50,
-      left: (rect ? rect.right : 0) + extra,
+      // the side panel is on the inline start: the right in Arabic, the map buttons left
+      ...(direction === "rtl"
+        ? { left: extra + 50, right: (rect ? window.innerWidth - rect.left : 0) + extra }
+        : { right: extra + 50, left: (rect ? rect.right : 0) + extra }),
     };
   }
   const top = Math.max(80, chipsBottom + 16);

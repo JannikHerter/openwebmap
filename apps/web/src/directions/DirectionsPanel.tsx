@@ -10,7 +10,7 @@ import {
 } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import { language, type MessageKey, t } from "../lib/i18n.ts";
+import { type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
@@ -613,14 +613,13 @@ function PlannedWorks({
       ) : typeof avoided === "number" && avoided > 0 ? (
         <p className="fact ok">
           <Icon name="directions" size={16} />
-          <span>{avoided === 1 ? t("avoidPlannedOne") : t("avoidPlannedN", { n: avoided })}</span>
+          <span>{tn("avoidedPlanned", avoided)}</span>
         </p>
       ) : null}
       {shown.length ? (
         <details className="route-incidents planned-works">
           <summary>
-            <Icon name="warning" size={16} />{" "}
-            {shown.length === 1 ? t("plannedOneOnRoute") : t("plannedOnRoute", { n: shown.length })}
+            <Icon name="warning" size={16} /> {tn("plannedOnRoute", shown.length)}
           </summary>
           <ul>
             {shown.slice(0, 20).map((e) => (
@@ -801,9 +800,7 @@ export function DirectionsPanel() {
                 <span className="route-time">{formatDuration(r.timeS)}</span>
                 <span className="route-distance">{formatDistance(r.lengthM)}</span>
                 {r.via.length ? (
-                  <span className="route-via">
-                    {t("viaRoads")} {r.via.join(", ")}
-                  </span>
+                  <span className="route-via">{t("viaRoads", { roads: r.via.join(", ") })}</span>
                 ) : null}
                 {i === fastestIndex(all) || r.hasToll || r.hasFerry ? (
                   <span className="route-badges">
@@ -848,7 +845,7 @@ export function DirectionsPanel() {
               ) : null}
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
-                  {t("viaRoads")} {route.via.join(", ")}
+                  {t("viaRoads", { roads: route.via.join(", ") })}
                 </span>
               ) : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
@@ -926,11 +923,7 @@ export function DirectionsPanel() {
                 <details className="route-incidents">
                   <summary>
                     <Icon name="warning" size={16} />
-                    <span>
-                      {incidents.length === 1
-                        ? t("trafficIncidentOnRoute")
-                        : t("trafficIncidentsOnRoute", { n: incidents.length })}
-                    </span>
+                    <span>{tn("trafficIncidentsOnRoute", incidents.length)}</span>
                   </summary>
                   <ul>
                     {incidents.map((e) => (
@@ -962,7 +955,12 @@ export function DirectionsPanel() {
                 <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
                   <Icon name={maneuverIcon(m.type)} />
                   <div>
-                    <div>{withOneLanguage(m.instruction, m.streetNames, language)}</div>
+                    {/* Valhalla's language, English in an Arabic UI: its own direction */}
+                    <div>
+                      <bdi lang={speechLanguage}>
+                        {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+                      </bdi>
+                    </div>
                     {m.sign?.exitNumber || m.sign?.branch.length ? (
                       <div className="maneuver-sign">
                         {m.sign.exitNumber ? (

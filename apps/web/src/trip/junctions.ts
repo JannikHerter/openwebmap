@@ -36,9 +36,13 @@ const FIRST_MAX_M = 30_000;
 /** Junctions of a network are a few km apart; one further away is another place's. */
 const HOP_MAX_M = 15_000;
 
-/** "12 - 45, 7 > 033" → ["12", "45", "7", "33"] (signposts and maps write "05" or "5"). */
+/**
+ * "12 - 45, 7 > 033" → ["12", "45", "7", "33"] (signposts and maps write "05" or "5"). Arabic
+ * and Persian digits (an Arabic keyboard: "٤٥") count as the digits they are.
+ */
 export function parseJunctionNumbers(text: string): string[] {
   return text
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf))
     .split(/[\s,;>→–-]+/)
     .map((n) => n.trim())
     .filter((n) => /^[0-9A-Za-z]{1,4}$/.test(n))

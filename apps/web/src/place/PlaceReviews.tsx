@@ -2,15 +2,14 @@ import type { ReviewsResponse } from "@openwebmap/shared";
 import { type FormEvent, useEffect, useState } from "react";
 import { formatDecimal } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
-import { locale, t } from "../lib/i18n.ts";
+import { locale, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { nativeName, type Place } from "../search/photon.ts";
 import { publishReview, ratingToStars } from "./mangrove.ts";
 import { osmRef, ratedHere, rememberRated, reviewable } from "./ratings.ts";
 
 /** "1 star", "4 stars", "3.5 stars" */
-export const starsLabel = (n: number) =>
-  n === 1 ? t("reviewStar1") : t("reviewStarsN", { n: formatDecimal(n) });
+export const starsLabel = (n: number) => tn("reviewStars", n, { n: formatDecimal(n) });
 
 /** Mangrove ratings: 0 is one star, 100 is five. */
 export const stars = (rating: number) => {

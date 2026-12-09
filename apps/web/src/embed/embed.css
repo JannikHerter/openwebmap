@@ -46,9 +46,9 @@ body {
 .embed-card {
   position: absolute;
   top: 10px;
-  left: 10px;
+  inset-inline-start: 10px;
   z-index: 2;
-  /* room for the zoom buttons on the right */
+  /* room for the zoom buttons on the inline end */
   max-width: min(320px, calc(100% - 70px));
   padding: 8px 10px;
   border-radius: 8px;

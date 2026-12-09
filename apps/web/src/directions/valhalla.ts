@@ -2,7 +2,7 @@ import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { locale, t } from "../lib/i18n.ts";
+import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
@@ -293,7 +293,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
       // (navigation announces stops itself)
       if (!lastLeg && isArrival(m.type)) {
-        maneuver.instruction = t("arriveAtStop", { n: legIndex + 1 });
+        maneuver.instruction = tSpeech("arriveAtStop", { n: legIndex + 1 });
         delete maneuver.verbalPre;
         delete maneuver.verbalAlert;
         delete maneuver.verbalPost;
@@ -455,7 +455,7 @@ async function request(
     })),
     costing,
     costing_options: costingOpts,
-    directions_options: { units: "kilometers", language: locale },
+    directions_options: { units: "kilometers", language: speechLocale },
     ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
     ...(waypoints.length === 2 && alternates > 0 ? { alternates } : {}),
@@ -525,7 +525,7 @@ export async function fetchTrackRoute(
       costing: costingFor(mode, options),
       costing_options: costingOptions(mode, options, false),
       shape_match: "map_snap",
-      directions_options: { units: "kilometers", language: locale },
+      directions_options: { units: "kilometers", language: speechLocale },
     }),
     signal: withTimeout(signal),
   });

@@ -263,13 +263,14 @@ function indoorLayers(dark: boolean): LayerSpecification[] {
  * Mapterhorn merges ~20 elevation sources in our region; the full list with licences is in
  * docs/data-sources/terrain.md (linked), the publishers are named here.
  */
-export const TERRAIN_ATTRIBUTION =
+export const terrainAttribution = (): string =>
   `${t("attrRelief")} <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a> ` +
   "(AHN, Digitaal Vlaanderen, SPW, ACT, " +
   '<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/terrain.md" target="_blank" rel="noopener">GeoBasis-DE / Länder</a>, ' +
   "Copernicus GLO-30 © DLR, Airbus)";
 
-const IMAGERY_ATTRIBUTION = `${t("attrImagery")} (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+const imageryAttribution = (): string =>
+  `${t("attrImagery")} (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
 function buildings3d(dark: boolean, satellite: boolean): LayerSpecification {
   return {
@@ -525,7 +526,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       minzoom: 11,
       maxzoom: 19,
       bounds: [...REGION_BOUNDS[0], ...REGION_BOUNDS[1]],
-      attribution: IMAGERY_ATTRIBUTION,
+      attribution: imageryAttribution(),
     };
     ground.push(imageryLayer());
     const looks = basemapLayers({ source: BASEMAP_SOURCE, palette: DARK, dark: true, lang });
@@ -560,7 +561,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     url: `pmtiles://${origin}/tiles/terrain.pmtiles`,
     encoding: "terrarium",
     tileSize: 512,
-    attribution: TERRAIN_ATTRIBUTION,
+    attribution: terrainAttribution(),
   });
   if (terrain) sources[DEM_SOURCE] = dem();
   if (terrain3d) sources[TERRAIN_SOURCE] = dem();
@@ -570,7 +571,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       type: "vector",
       tiles: [contoursUrl],
       maxzoom: 15,
-      attribution: TERRAIN_ATTRIBUTION,
+      attribution: terrainAttribution(),
     };
     ground.push(...contourLayers(flavorDark, satellite));
   }

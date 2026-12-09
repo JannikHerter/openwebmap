@@ -89,7 +89,8 @@ export function ElevationChart({ route }: { route: Route }) {
         <span>{t("elevationProfile")}</span>
         <span className="muted">{summary}</span>
       </figcaption>
-      <div className="elevation-plot">
+      {/* the route runs left to right, as the pointer and the profile do, in every language */}
+      <div className="elevation-plot" dir="ltr">
         <div className="elevation-y" aria-hidden="true">
           <span>{Math.round(geometry.max)} m</span>
           <span>{Math.round(geometry.min)} m</span>
@@ -139,13 +140,14 @@ export function ElevationChart({ route }: { route: Route }) {
               className="elevation-tooltip"
               style={{ left: `${Math.min(80, Math.max(20, (hx / W) * 100))}%` }}
             >
-              {formatDistance(profile.distancesM[hover] ?? 0)} ·{" "}
-              {Math.round(profile.heightsM[hover] ?? 0)} m
+              {/* each with its own direction: "2.3 كم" next to "42 m" in Arabic */}
+              <bdi>{formatDistance(profile.distancesM[hover] ?? 0)}</bdi> ·{" "}
+              <bdi>{Math.round(profile.heightsM[hover] ?? 0)} m</bdi>
             </span>
           ) : null}
         </div>
       </div>
-      <div className="elevation-x muted">
+      <div className="elevation-x muted" dir="ltr">
         <span>0</span>
         <span>{formatDistance(geometry.total)}</span>
       </div>

@@ -1,7 +1,7 @@
 import type { SourceId, SourceStatus, SourcesResponse } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { formatAgo, formatCount } from "../lib/format.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -214,9 +214,7 @@ function AreaReports() {
           ) : null}
           {summary.roadworks ? (
             <p className="muted small">
-              {summary.roadworks === 1
-                ? t("areaRoadwork")
-                : t("areaRoadworks", { n: formatCount(summary.roadworks) })}
+              {tn("areaRoadwork", summary.roadworks, { n: formatCount(summary.roadworks) })}
             </p>
           ) : null}
         </>

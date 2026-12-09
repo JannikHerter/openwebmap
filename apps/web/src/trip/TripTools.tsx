@@ -346,6 +346,8 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
           className="grow"
           value={text}
           aria-label={t("junctionsNumbers")}
+          // a sequence of numbers, in the order of the route
+          dir="ltr"
           placeholder={t("junctionsPlaceholder")}
           onChange={(e) => setText(e.target.value)}
         />

@@ -2,7 +2,7 @@ import type { ParkingSite } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { boxAround } from "../charging/charging.ts";
 import { formatAgo } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { t, tn } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { assignSites, fetchParking, freeLabel, PARKING_SOURCES } from "./parking.ts";
@@ -46,13 +46,8 @@ export function ParkingInfo({ place }: { place: Place }) {
       <p className={label.free > 0 ? "free" : "busy"}>
         {label.free > 0
           ? label.total
-            ? t(label.free === 1 ? "parkingFreeOneOf" : "parkingFreeOf", {
-                n: label.free,
-                total: label.total,
-              })
-            : label.free === 1
-              ? t("parkingFreeOne")
-              : t("parkingFree", { n: label.free })
+            ? tn("parkingFreeOf", label.free, { total: label.total })
+            : tn("parkingFree", label.free)
           : t("parkingFull")}
         {site.open === false ? ` · ${t("closedNow")}` : ""}
       </p>

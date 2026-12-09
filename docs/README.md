@@ -5,6 +5,7 @@
 - [hosting.md](hosting.md) — cheap and scalable public deployment, costs
 - [android.md](android.md) — the Android app and Android Auto: structure, building, tests
 - [accessibility.md](accessibility.md) — the map by keyboard and screen reader (web), what TalkBack would need
+- [i18n.md](i18n.md) — interface languages: dictionaries, plurals, right-to-left, reviewing
 - [map-style.md](map-style.md) — our map style: POI categories and tiers, road shields, sprite, reference views
 - [data-sources/traffic.md](data-sources/traffic.md) — traffic feeds and OSM mapping
 - [data-sources/imagery.md](data-sources/imagery.md) — aerial imagery publishers, licences, proxy

@@ -129,8 +129,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Saved places move between devices in a link fragment, without a server. Saved places can
   be home or work (one tap to directions from the home screen), carry a note and belong to a
   named list (`src/place/saved.ts`); export, import and transfer keep these.
-- **Languages**: English, German, Dutch and French (`src/lib/i18n.ts`); map labels, search,
-  Valhalla's instructions and the voice follow the UI language.
+- **Languages**: English, German, Dutch, French, Turkish and Arabic (`src/lib/i18n.ts`, one
+  JSON file per language in `src/lib/locales/`, loaded
+  at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions
+  and the voice follow the UI language where they have it ([i18n.md](i18n.md)).
 - **Other apps** (`src/lib/incoming.ts`, `public/manifest.webmanifest`): the installed app is
   a share target (a shared Google/Apple/OSM link or coordinates open the place, other text is
   searched), handles `geo:` links (`/?geo=`), and has shortcuts to directions and traffic.

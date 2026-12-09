@@ -259,6 +259,12 @@ export type IconName = keyof typeof icons | keyof typeof custom;
 /** All icon names (for the dev icon sheet). */
 export const ICON_NAMES: string[] = [...Object.keys(icons), ...Object.keys(custom)];
 
+/**
+ * Arrows that point in reading order ("back", "next photo"): mirrored in a right-to-left UI.
+ * Turn arrows aren't: a right turn stays a right turn.
+ */
+const FLIP_IN_RTL = new Set(["back", "chevron-left", "chevron-right"]);
+
 export function Icon({
   name,
   size = 20,
@@ -276,7 +282,7 @@ export function Icon({
   const Component = icons[name] ?? MapPin;
   return (
     <Component
-      className="icon"
+      className={FLIP_IN_RTL.has(name) ? "icon icon-flip-rtl" : "icon"}
       size={size}
       strokeWidth={1.75}
       {...(filled ? { fill: "currentColor" } : {})}

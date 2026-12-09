@@ -43,9 +43,15 @@ check() {
 check /
 check /manifest.webmanifest
 # the imprint and privacy pages under their short names, never the app in their place
-for f in impressum datenschutz legal-notice privacy; do
+for f in impressum datenschutz legal-notice privacy {nl,fr,tr,ar}/{legal-notice,privacy}; do
   if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
 done
+# the translations too must show a change at once (the `@page` matcher's /*/privacy)
+if curl -sI "http://$HTTP/nl/privacy" | grep -qi "^cache-control: no-cache"; then
+  echo "ok   /nl/privacy is not cached"
+else
+  echo "FAIL /nl/privacy may be cached"; fail=1
+fi
 check /legal.css
 # the licences of the libraries in the bundle (apps/web/third-party-licenses.ts), not the app
 if curl -s "http://$HTTP/third-party-licenses.txt" | cmp -s - "$DIST/third-party-licenses.txt"; then

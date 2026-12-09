@@ -187,6 +187,9 @@ export default defineConfig({
   },
   // per checkout too; strictPort comes from `server`
   preview: { port: previewPort },
+  // only default imports of JSON (the dictionaries): `JSON.parse("…")`, about 40 % smaller
+  // gzipped than an object with a named export per key, and faster to parse
+  json: { namedExports: false, stringify: true },
   build: {
     target: "es2022",
     // No public source maps (they'd double the download size of a deployment). Use

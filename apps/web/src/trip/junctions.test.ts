@@ -13,6 +13,8 @@ const junctions: Junction[] = [
 describe("parseJunctionNumbers", () => {
   it("reads numbers as people write them", () => {
     expect(parseJunctionNumbers("12 - 45, 07 > 33")).toEqual(["12", "45", "7", "33"]);
+    // an Arabic or Persian keyboard
+    expect(parseJunctionNumbers("12 ٤٥ 7 ۳۳")).toEqual(["12", "45", "7", "33"]);
     expect(parseJunctionNumbers("  ")).toEqual([]);
   });
 });

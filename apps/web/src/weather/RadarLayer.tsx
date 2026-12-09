@@ -15,7 +15,7 @@ const REFRESH_MS = 5 * 60_000;
 const PLAY_STEP_MS = 1000;
 /** A frame DWD hasn't rendered for us yet takes seconds; playing waits, but not forever. */
 const MAX_FRAME_WAIT_MS = 8000;
-const ATTRIBUTION = `${t("attrRadar")} Deutscher Wetterdienst`;
+const attribution = (): string => `${t("attrRadar")} Deutscher Wetterdienst`;
 
 /** One image per frame, covering the whole radar area (apps/places/src/radar.ts). */
 const imageOf = (frame: string) => `${window.location.origin}/api/places/v1/radar/${frame}/image`;
@@ -82,7 +82,7 @@ export function RadarLayer() {
       });
       // image sources carry no attribution of their own
       const source = map.getSource(SOURCE) as (ImageSource & { attribution?: string }) | undefined;
-      if (source) source.attribution = ATTRIBUTION;
+      if (source) source.attribution = attribution();
       const labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
       map.addLayer(
         {

@@ -43,15 +43,19 @@ export function causeLabel(code: string): string {
  * The feed's title, or for code-only feeds the measure in the user's language: "A13 – Road
  * works" (with the road), "Road closed – Gemeente Utrecht" (NDW: with the road authority).
  */
-export function eventTitle(p: {
-  title: string;
-  source?: string;
-  road?: string;
-  measure?: string;
-  rampOnly?: boolean;
-  /** The feed's lines; a JSON string in map feature properties. */
-  description: string | string[];
-}): string {
+export function eventTitle(
+  p: {
+    title: string;
+    source?: string;
+    road?: string;
+    measure?: string;
+    rampOnly?: boolean;
+    /** The feed's lines; a JSON string in map feature properties. */
+    description: string | string[];
+  },
+  /** `tSpeech` for what the voice says (English in an Arabic UI). */
+  tr: (key: MessageKey) => string = t,
+): string {
   const key = p.measure ? MEASURES[p.measure] : undefined;
   if (!key) return p.title;
   let lines: string[] = [];
@@ -63,6 +67,6 @@ export function eventTitle(p: {
   }
   // NDW's and GIPOD's first line is the road authority that set the measure
   const authority = p.source === "ndw-closures" || p.source === "gipod" ? lines[0] : undefined;
-  const label = `${t(key)}${p.rampOnly ? ` (${t("measureRamp")})` : ""}`;
+  const label = `${tr(key)}${p.rampOnly ? ` (${tr("measureRamp")})` : ""}`;
   return `${p.road ? `${p.road} – ` : ""}${label}${authority ? ` – ${authority}` : ""}`;
 }

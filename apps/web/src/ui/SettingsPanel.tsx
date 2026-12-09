@@ -121,6 +121,12 @@ const themes: Array<{ id: ThemeChoice; label: MessageKey }> = [
   { id: "dark", label: "themeDark" },
 ];
 
+/** The imprint and privacy pages in the UI language (apps/web/public; German is the original). */
+function legalPage(page: "legal-notice" | "privacy"): string {
+  if (language === "de") return page === "privacy" ? "/datenschutz" : "/impressum";
+  return language === "en" ? `/${page}` : `/${language}/${page}`;
+}
+
 export function SettingsPanel() {
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
@@ -143,7 +149,9 @@ export function SettingsPanel() {
               checked={current === o.id}
               onChange={() => setLanguagePreference(o.id)}
             />
-            <span lang={o.id === "auto" ? undefined : o.id}>{o.name}</span>
+            <span lang={o.id === "auto" ? undefined : o.id} dir="auto">
+              {o.name}
+            </span>
           </label>
         ))}
       </fieldset>
@@ -195,9 +203,9 @@ export function SettingsPanel() {
         </a>
       </fieldset>
       <nav className="settings-about" aria-label={t("about")}>
-        {/* static pages of the gateway (apps/web/public), German or English */}
-        <a href={language === "de" ? "/impressum" : "/legal-notice"}>{t("legalNotice")}</a>
-        <a href={language === "de" ? "/datenschutz" : "/privacy"}>{t("privacyPolicy")}</a>
+        {/* static pages of the gateway (apps/web/public), in the UI language */}
+        <a href={legalPage("legal-notice")}>{t("legalNotice")}</a>
+        <a href={legalPage("privacy")}>{t("privacyPolicy")}</a>
         <a href="https://github.com/JannikHerter/openwebmap" target="_blank" rel="noopener">
           {t("sourceCode")}
         </a>
