@@ -427,6 +427,17 @@
     <string name="parkingFreeOne">1 plek vrij</string>
     <string name="parkingFree">%1$s plekken vrij</string>
     <string name="parkingFull">Vol</string>
+    <string name="parkingUsual">Hoe vol het meestal is</string>
+    <string name="parkingUsualDay">Dag</string>
+    <string name="parkingFullerThanUsual">Voller dan normaal</string>
+    <string name="parkingEmptierThanUsual">Leger dan normaal</string>
+    <string name="parkingAsUsual">Zo vol als normaal</string>
+    <string name="parkingNowUsual">nu %1$s, normaal %2$s</string>
+    <string name="parkingUsualPeak">Meestal het volst op %1$s rond %2$s (%3$s)</string>
+    <string name="parkingUsualLegend">normaal</string>
+    <string name="parkingNowLegend">nu</string>
+    <string name="parkingUsualNoData">Op deze dag nog niet geteld</string>
+    <string name="parkingUsualSource">Geleerd uit de live tellingen van de exploitant sinds %1$s, niet uit bezoekersgegevens</string>
     <string name="operatorPage">Pagina van de exploitant</string>
     <string name="chargerFast">Snel (vanaf 50 kW)</string>
     <string name="searchThisArea">In dit gebied zoeken</string>

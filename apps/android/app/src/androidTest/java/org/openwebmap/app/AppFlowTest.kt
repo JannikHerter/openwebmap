@@ -304,9 +304,16 @@ class AppFlowTest {
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("liveCount", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText(app.getString(R.string.parkingFree, "12"), useUnmergedTree = true).onFirst().assertExists()
+        // the free spaces don't wait for the usual chart
+        val chart = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().typicalHeld = chart
         compose.onAllNodesWithText("Total").onFirst().performClick()
         waitForTag("parkingInfo")
         compose.onNodeWithText(app.getString(R.string.parkingFreeOf, "12", "300")).assertExists()
+        assertEquals(0, compose.onAllNodesWithTag("usualOccupancy").fetchSemanticsNodes().size)
+        chart.complete(Unit)
+        fakeHttp().typicalHeld = null
+        waitForTag("usualOccupancy")
         // "Open now" keeps the ones open around the clock and leaves out the Shell without hours
         pressBack()
         waitForTag("openOnly")

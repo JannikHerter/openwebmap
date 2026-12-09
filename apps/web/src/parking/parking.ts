@@ -1,4 +1,5 @@
-import type { ParkingResponse, ParkingSite } from "@openwebmap/shared";
+import type { ParkingResponse, ParkingSite, ParkingTypical } from "@openwebmap/shared";
+import { weekHour } from "@openwebmap/shared/week";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 
@@ -99,4 +100,57 @@ export function freeLabel(site: ParkingSite): { free: number; total?: number } |
 export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {
   "mobidata-bw": "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
   rdw: "RDW (CC0)",
+  gent: "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
 };
+
+/** How full a car park usually is (learnt by the places service from the live counts). */
+export async function fetchTypical(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ParkingTypical | undefined> {
+  const res = await fetch(`/api/places/v1/parking/typical?id=${encodeURIComponent(id)}`, {
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) return undefined;
+  const typical = (await res.json()) as ParkingTypical;
+  return typical.week?.length === 7 ? typical : undefined;
+}
+
+/** The live count's share of spaces taken, in percent. */
+export function percentTaken(site: ParkingSite): number | undefined {
+  if (site.open === false || !site.capacity) return undefined;
+  if (site.full) return 100;
+  if (site.free === undefined) return undefined;
+  return Math.round(Math.min(1, Math.max(0, 1 - site.free / site.capacity)) * 100);
+}
+
+/** Percentage points a live count must differ by to be "fuller/emptier than usual". */
+const UNUSUAL_POINTS = 15;
+
+/** Right now against the usual for this hour; undefined without both. */
+export function nowVsUsual(
+  site: ParkingSite,
+  typical: ParkingTypical,
+  now = Date.now(),
+): { now: number; usual: number; verdict: "fuller" | "emptier" | "usual" } | undefined {
+  const live = percentTaken(site);
+  const { day, hour } = weekHour(now);
+  const usual = typical.week[day]?.[hour];
+  if (live === undefined || usual === undefined || usual === null) return undefined;
+  const diff = live - usual;
+  const verdict = diff >= UNUSUAL_POINTS ? "fuller" : diff <= -UNUSUAL_POINTS ? "emptier" : "usual";
+  return { now: live, usual, verdict };
+}
+
+/** The hours with a typical value on any day: one axis for every day of the week. */
+export function hourRange(typical: ParkingTypical): [number, number] | undefined {
+  let first = 24;
+  let last = -1;
+  for (const day of typical.week)
+    day.forEach((v, h) => {
+      if (v === null) return;
+      first = Math.min(first, h);
+      last = Math.max(last, h);
+    });
+  return last < 0 ? undefined : [first, last];
+}

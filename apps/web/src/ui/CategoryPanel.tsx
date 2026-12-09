@@ -99,7 +99,7 @@ function removeLayers(map: MapLibreMap) {
   if (map.getSource(SOURCE)) map.removeSource(SOURCE);
 }
 
-/** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW). */
+/** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW, BE: Ghent). */
 function useParkingAvailability(places: Array<Place & { def: CategoryDef }>) {
   const [byId, setById] = useState<Map<string, { free: number; total?: number }>>(new Map());
   const parks = places.filter((p) => p.def.id === "parking");

@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { applyRdwDynamic, ParkingStore, parseMobiData, parseRdwStatic } from "../src/parking.ts";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { OccupancyHistory } from "../src/occupancy-history.ts";
+import {
+  applyRdwDynamic,
+  ParkingStore,
+  parseGent,
+  parseMobiData,
+  parseRdwStatic,
+} from "../src/parking.ts";
 
 // trimmed real records (RDW Groningen "Forum", MobiData BW Esslingen)
 const rdwStatic = {
@@ -26,7 +33,102 @@ const rdwDynamic = {
   },
 };
 
+// trimmed real records of data.stad.gent "bezetting-parkeergarages-real-time" (2026-12-09),
+// Mobiliteitsbedrijf Gent, Modellicentie Gratis Hergebruik
+const gentRecords = [
+  {
+    name: "Sint-Michiels",
+    lastupdate: "2026-12-09T09:16:29+01:00",
+    totalcapacity: 466,
+    availablecapacity: 377,
+    type: "carPark",
+    id: "https://stad.gent/nl/mobiliteit-openbare-werken/parkeren/parkings-gent/parking-sint-michiels",
+    isopennow: 1,
+    temporaryclosed: 0,
+    urllinkaddress:
+      "https://stad.gent/nl/mobiliteit-openbare-werken/parkeren/parkings-gent/parking-sint-michiels",
+    location: { lon: 3.719727740000235, lat: 51.05311004768356 },
+  },
+  {
+    name: "Tolhuis",
+    lastupdate: "2026-12-09T09:16:44+01:00",
+    totalcapacity: 157,
+    availablecapacity: 73,
+    type: "offStreetParkingGround",
+    id: "https://stad.gent/nl/mobiliteit-openbare-werken/parkeren/parkings-gent/parking-tolhuis",
+    isopennow: 0,
+    temporaryclosed: 0,
+    location: { lon: 3.724968367281895, lat: 51.0637023559265 },
+  },
+  {
+    name: "The Loop",
+    lastupdate: "2026-12-09T09:16:44+01:00",
+    totalcapacity: 2490,
+    availablecapacity: 2389,
+    type: "offStreetParkingGround",
+    id: "https://stad.gent/nl/loop/mobiliteit-loop#Parkeerterreinen_Stad_Gent",
+    isopennow: 1,
+    temporaryclosed: 0,
+    location: { lon: 3.6864592214319964, lat: 51.02542334883013 },
+  },
+];
+
+/** A Dutch facility's count from just now (not reported full: else it's 100 % taken). */
+const freshRdw = () => {
+  const status = {
+    ...rdwDynamic.parkingFacilityDynamicInformation.facilityActualStatus,
+    full: false,
+    vacantSpaces: 100,
+    lastUpdated: Date.now() / 1000,
+  };
+  const json = { parkingFacilityDynamicInformation: { facilityActualStatus: status } };
+  return new Response(JSON.stringify(json), { status: 200 });
+};
+
 describe("parking", () => {
+  it("reads Ghent's car parks, keyed by their page", () => {
+    const [michiels, tolhuis, loop] = parseGent(gentRecords);
+    expect(michiels).toEqual({
+      id: "gent:parking-sint-michiels",
+      name: "Sint-Michiels",
+      lngLat: [3.719727740000235, 51.05311004768356],
+      capacity: 466,
+      free: 377,
+      updated: "2026-12-09T08:16:29.000Z",
+      url: "https://stad.gent/nl/mobiliteit-openbare-werken/parkeren/parkings-gent/parking-sint-michiels",
+      source: "gent",
+    });
+    expect(tolhuis).toMatchObject({ id: "gent:parking-tolhuis", open: false });
+    expect(loop?.id).toBe("gent:mobiliteit-loop");
+    expect(parseGent([{ name: "no page", location: { lon: 3.7, lat: 51 } }])).toEqual([]);
+  });
+  it("serves Ghent's car parks and counts them for the usual chart", async () => {
+    // the fixture's counts are fresh at the time they were taken, not today
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-12-09T09:20:00+01:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const history = new OccupancyHistory();
+    const store = new ParkingStore(
+      "test",
+      (async () =>
+        new Response(JSON.stringify({ results: gentRecords }), {
+          status: 200,
+        })) as unknown as typeof fetch,
+      undefined,
+      history,
+    );
+    await store.refreshGhent();
+    const ghent = await store.inBbox(3.6, 51, 3.8, 51.1);
+    expect(ghent.sites.map((s) => s.id)).toEqual([
+      "gent:parking-sint-michiels",
+      "gent:parking-tolhuis",
+      "gent:mobiliteit-loop",
+    ]);
+    // Tolhuis is closed: its count isn't learnt from
+    expect(history.size).toBe(2);
+  });
   it("reads RDW facilities and their live count", () => {
     const site = parseRdwStatic("9f89a6c7", rdwStatic);
     expect(site?.lngLat).toEqual([6.57081, 53.219207]);
@@ -76,6 +178,94 @@ describe("parking", () => {
     expect(groningen.sites.map((s) => s.id)).toEqual(["rdw:a"]);
     await store.inBbox(6.5, 53.2, 6.6, 53.25);
     expect(calls).toBe(1);
+  });
+  it("leaves out Dutch facilities whose live count needs an account", async () => {
+    const asked: string[] = [];
+    const index = {
+      ParkingFacilities: [
+        { identifier: "open", staticDataUrl: "s/open", dynamicDataUrl: "d/open" },
+        {
+          identifier: "closed",
+          staticDataUrl: "s/closed",
+          dynamicDataUrl: "d/closed",
+          limitedAccess: true,
+        },
+        { identifier: "static-only", staticDataUrl: "s/static-only" },
+      ],
+    };
+    const store = new ParkingStore("test", (async (url: string) => {
+      asked.push(String(url));
+      return new Response(JSON.stringify(String(url).startsWith("s/") ? rdwStatic : index), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch);
+    await store.refreshNetherlands();
+    expect(asked.filter((u) => u.startsWith("s/"))).toEqual(["s/open"]);
+  });
+  it("counts all Dutch facilities one run at a time, and learns only from those counts", async () => {
+    let calls = 0;
+    const history = new OccupancyHistory();
+    const store = new ParkingStore(
+      "test",
+      (async () => {
+        calls++;
+        await new Promise((r) => setTimeout(r, 20));
+        return freshRdw();
+      }) as unknown as typeof fetch,
+      undefined,
+      history,
+    );
+    (store as unknown as { nl: unknown[] }).nl = ["a", "b", "c"].map((id) =>
+      parseRdwStatic(id, rdwStatic),
+    );
+    // someone looking at the map isn't learnt from: the chart mustn't show when people look
+    await store.inBbox(6.5, 53.2, 6.6, 53.25);
+    expect(calls).toBe(3);
+    expect(history.size).toBe(0);
+    // a run still going when the next one is due: the second does nothing
+    (store as unknown as { live: Map<string, unknown> }).live.clear();
+    await Promise.all([store.countNetherlands(), store.countNetherlands()]);
+    expect(calls).toBe(6);
+    expect(history.size).toBe(3);
+  });
+  it("learns from its own counts only: not a view's, not one kept after a failure", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let fail = false;
+      let calls = 0;
+      const store = (history: OccupancyHistory) => {
+        const s = new ParkingStore(
+          "test",
+          (async () => {
+            calls++;
+            return fail ? new Response("", { status: 500 }) : freshRdw();
+          }) as unknown as typeof fetch,
+          undefined,
+          history,
+        );
+        (s as unknown as { nl: unknown[] }).nl = [parseRdwStatic("a", rdwStatic)];
+        return s;
+      };
+      // a view 2 minutes before the count: the count fetches its own (else when people look
+      // would decide which moment of the hour is learnt)
+      const own = new OccupancyHistory();
+      const a = store(own);
+      await a.inBbox(6.5, 53.2, 6.6, 53.25);
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      await a.countNetherlands();
+      expect([calls, own.size]).toEqual([2, 1]);
+
+      const kept = new OccupancyHistory();
+      const b = store(kept);
+      await b.inBbox(6.5, 53.2, 6.6, 53.25);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      fail = true;
+      await b.countNetherlands();
+      // RDW failed: the 10-minute-old count still shown isn't learnt as this hour's
+      expect([calls, kept.size]).toEqual([4, 0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

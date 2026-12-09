@@ -638,7 +638,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         }
         extras?.live?.parking?.takeIf { freeLabel(it) != null }?.let { site ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            ParkingInfo(site, boardNow)
+            ParkingInfo(site, boardNow, extras.live.parkingTypical)
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))

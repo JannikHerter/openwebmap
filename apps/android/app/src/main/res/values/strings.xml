@@ -428,6 +428,17 @@
     <string name="parkingFreeOne">1 space free</string>
     <string name="parkingFree">%1$s spaces free</string>
     <string name="parkingFull">Full</string>
+    <string name="parkingUsual">How full it usually is</string>
+    <string name="parkingUsualDay">Day</string>
+    <string name="parkingFullerThanUsual">Fuller than usual</string>
+    <string name="parkingEmptierThanUsual">Emptier than usual</string>
+    <string name="parkingAsUsual">As full as usual</string>
+    <string name="parkingNowUsual">now %1$s, usually %2$s</string>
+    <string name="parkingUsualPeak">Usually fullest on %1$s around %2$s (%3$s)</string>
+    <string name="parkingUsualLegend">usually</string>
+    <string name="parkingNowLegend">now</string>
+    <string name="parkingUsualNoData">Not counted on this day yet</string>
+    <string name="parkingUsualSource">Learnt from the operator\'s live counts since %1$s, not from visitors</string>
     <string name="operatorPage">Operator\'s page</string>
     <string name="chargerFast">Fast (50 kW+)</string>
     <string name="searchThisArea">Search this area</string>

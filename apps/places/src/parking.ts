@@ -1,20 +1,26 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ParkingResponse, ParkingSite } from "@openwebmap/shared";
+import type { ParkingResponse, ParkingSite, ParkingTypical } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import type { OccupancyHistory } from "./occupancy-history.ts";
 
 /**
  * Live free spaces in car parks.
  * - Germany: MobiData BW's ParkAPI (Baden-Württemberg and some other cities, Datenlizenz
  *   Deutschland – Namensnennung 2.0), one paged list, polled every 5 minutes.
- * - Netherlands: RDW's open parking data (SPDP, CC0): ~550 facilities publish live
- *   counts, each at its own URL. Their locations are loaded once a day; the counts only
- *   for the area someone looks at, at most every 5 minutes per facility.
+ * - Netherlands: RDW's open parking data (SPDP, CC0): ~300 facilities publish open live
+ *   counts, each at its own URL (~220 more need an account). Their locations are loaded once a day; the counts for the
+ *   area someone looks at (at most every 5 minutes per facility) and, for the usual charts,
+ *   all of them every 15 minutes.
+ * - Belgium: Ghent's 15 city car parks (data.stad.gent, Modellicentie Gratis Hergebruik:
+ *   name Mobiliteitsbedrijf Gent), one small list, polled every 5 minutes.
  */
 
 const MOBIDATA = "https://api.mobidata-bw.de/park-api/api/public/v3/parking-sites";
 const MOBIDATA_SOURCES = "https://api.mobidata-bw.de/park-api/api/public/v3/sources";
 const RDW = "https://npropendata.rdw.nl/parkingdata/v2/";
+const GENT =
+  "https://data.stad.gent/api/explore/v2.1/catalog/datasets/bezetting-parkeergarages-real-time/records?limit=100";
 const LIVE_TTL_MS = 5 * 60_000;
 const PARALLEL = 4;
 /** Facilities whose live count one request may fetch (a city view has a few dozen). */
@@ -108,6 +114,45 @@ export function parseMobiData(items: MobiDataSite[]): ParkingSite[] {
   return out;
 }
 
+interface GentGarage {
+  name?: string;
+  lastupdate?: string;
+  totalcapacity?: number;
+  availablecapacity?: number;
+  isopennow?: number;
+  temporaryclosed?: number;
+  /** The car park's page (stad.gent, the railway's, Indigo's): its only stable id. */
+  id?: string;
+  urllinkaddress?: string;
+  location?: { lon?: number; lat?: number };
+}
+
+export function parseGent(items: GentGarage[]): ParkingSite[] {
+  const out: ParkingSite[] = [];
+  for (const g of items) {
+    // the page's last path segment ("…/parking-sint-michiels#…" → parking-sint-michiels)
+    const slug = g.id?.split(/[?#]/)[0]?.split("/").filter(Boolean).pop() ?? "";
+    const { lon, lat } = g.location ?? {};
+    const id = `gent:${slug}`;
+    if (!/^[\w.-]{1,80}$/.test(slug) || lon === undefined || lat === undefined) continue;
+    if (out.some((s) => s.id === id)) continue;
+    const site: ParkingSite = {
+      id,
+      name: g.name?.trim() || "Parking",
+      lngLat: [lon, lat],
+      source: "gent",
+    };
+    if (g.totalcapacity) site.capacity = g.totalcapacity;
+    if (g.availablecapacity !== undefined) site.free = Math.max(0, g.availablecapacity);
+    const updated = Date.parse(g.lastupdate ?? "");
+    if (Number.isFinite(updated)) site.updated = new Date(updated).toISOString();
+    if (g.isopennow === 0 || g.temporaryclosed === 1) site.open = false;
+    if (g.urllinkaddress?.startsWith("https://")) site.url = g.urllinkaddress;
+    out.push(site);
+  }
+  return out;
+}
+
 interface RdwStatic {
   parkingFacilityInformation?: {
     name?: string;
@@ -181,15 +226,25 @@ export function withoutStale(site: ParkingSite, now = Date.now()): ParkingSite {
 export class ParkingStore {
   private de: ParkingSite[] = [];
   private nl: Array<ParkingSite & { live: string }> = [];
+  private gent: ParkingSite[] = [];
+  private counting = false;
   private readonly live = new Map<string, { at: number; okAt: number; site: ParkingSite }>();
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
   private readonly cacheDir: string | undefined;
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = fetch, cacheDir?: string) {
+  private readonly history: OccupancyHistory | undefined;
+
+  constructor(
+    userAgent: string,
+    fetchImpl: typeof fetch = fetch,
+    cacheDir?: string,
+    history?: OccupancyHistory,
+  ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.cacheDir = cacheDir;
+    this.history = history;
   }
 
   private async json<T>(url: string, timeoutMs = 20_000): Promise<T> {
@@ -226,6 +281,23 @@ export class ParkingStore {
         return by ? { ...site, publisher: by.slice(0, 120) } : site;
       }),
     );
+    const now = Date.now();
+    this.history?.record(
+      this.de.map((s) => withoutStale(s, now)),
+      now,
+    );
+  }
+
+  async refreshGhent(): Promise<void> {
+    const data: { results?: GentGarage[] } = await this.json(GENT);
+    const sites = parseGent(data.results ?? []);
+    if (!sites.length) throw new Error("gent: no car parks");
+    this.gent = sites;
+    const now = Date.now();
+    this.history?.record(
+      sites.map((s) => withoutStale(s, now)),
+      now,
+    );
   }
 
   /** Locations of the Dutch facilities with live counts (index + one static file each). */
@@ -235,9 +307,13 @@ export class ParkingStore {
         identifier: string;
         dynamicDataUrl?: string;
         staticDataUrl: string;
+        /** Its live count needs an account (HTTP 401): ~220 of ~550. */
+        limitedAccess?: boolean;
       }>;
     } = await this.json(RDW, 60_000);
-    const live = (index.ParkingFacilities ?? []).filter((f) => f.dynamicDataUrl);
+    const live = (index.ParkingFacilities ?? []).filter(
+      (f) => f.dynamicDataUrl && !f.limitedAccess,
+    );
     const sites: Array<ParkingSite & { live: string }> = [];
     let next = 0;
     const worker = async () => {
@@ -260,40 +336,80 @@ export class ParkingStore {
     }
   }
 
-  async inBbox(w: number, s: number, e: number, n: number): Promise<ParkingResponse> {
-    const inside = (p: ParkingSite) =>
-      p.lngLat[0] >= w && p.lngLat[0] <= e && p.lngLat[1] >= s && p.lngLat[1] <= n;
-    const nl = this.nl.filter(inside).slice(0, MAX_LIVE_PER_REQUEST);
+  /**
+   * A Dutch facility's current count: cached 5 minutes (`fresh`: fetched now), the last good
+   * one kept a while.
+   */
+  private async liveSite(f: ParkingSite & { live: string }, fresh = false): Promise<ParkingSite> {
+    const hit = this.live.get(f.id);
+    if (!fresh && hit && Date.now() - hit.at < LIVE_TTL_MS) return hit.site;
+    const { live: _live, ...site } = f;
+    const now = Date.now();
+    const counted = await this.json<RdwDynamic>(f.live, 10_000)
+      .then((d) => applyRdwDynamic(site, d))
+      .catch(() => undefined);
+    // a failed refresh keeps the last count a while, not for ever (an outage must not
+    // look live): up to 30 min after the last successful one
+    const okAt = counted ? now : (hit?.okAt ?? 0);
+    const updated = counted ?? (hit && now - okAt < KEEP_FAILED_MS ? hit.site : site);
+    this.live.set(f.id, { at: now, okAt, site: updated });
+    return updated;
+  }
+
+  private async liveSites(facilities: Array<ParkingSite & { live: string }>) {
     let next = 0;
     const current: ParkingSite[] = [];
     const worker = async () => {
-      while (next < nl.length) {
-        const f = nl[next++];
-        if (!f) break;
-        const hit = this.live.get(f.id);
-        if (hit && Date.now() - hit.at < LIVE_TTL_MS) {
-          current.push(hit.site);
-          continue;
-        }
-        const { live: _live, ...site } = f;
-        const now = Date.now();
-        const fresh = await this.json<RdwDynamic>(f.live, 10_000)
-          .then((d) => applyRdwDynamic(site, d))
-          .catch(() => undefined);
-        // a failed refresh keeps the last count a while, not for ever (an outage must not
-        // look live): up to 30 min after the last successful one
-        const okAt = fresh ? now : (hit?.okAt ?? 0);
-        const updated = fresh ?? (hit && now - okAt < KEEP_FAILED_MS ? hit.site : site);
-        this.live.set(f.id, { at: now, okAt, site: updated });
-        current.push(updated);
+      while (next < facilities.length) {
+        const f = facilities[next++];
+        if (f) current.push(await this.liveSite(f));
       }
     };
     await Promise.all(Array.from({ length: PARALLEL }, worker));
-    const now = Date.now();
-    return { sites: [...this.de.filter(inside), ...current].map((s) => withoutStale(s, now)) };
+    return current;
   }
 
-  start(log: (msg: string) => void): void {
+  async inBbox(w: number, s: number, e: number, n: number): Promise<ParkingResponse> {
+    const inside = (p: ParkingSite) =>
+      p.lngLat[0] >= w && p.lngLat[0] <= e && p.lngLat[1] >= s && p.lngLat[1] <= n;
+    const current = await this.liveSites(this.nl.filter(inside).slice(0, MAX_LIVE_PER_REQUEST));
+    const now = Date.now();
+    const polled = [...this.de, ...this.gent].filter(inside);
+    return { sites: [...polled, ...current].map((s) => withoutStale(s, now)) };
+  }
+
+  /** How full a car park usually is, from the counts recorded so far. */
+  typical(id: string): ParkingTypical | undefined {
+    return this.history?.typical(id);
+  }
+
+  /**
+   * Counts every Dutch facility once for the history. Only these counts are learnt from, not
+   * the ones fetched because someone looks: the usual chart mustn't show when people looked.
+   * ~300 small files, 2 at a time.
+   */
+  async countNetherlands(): Promise<void> {
+    // a slow RDW (10 s timeouts) can take longer than the 15 minutes between runs
+    if (this.counting) return;
+    this.counting = true;
+    let next = 0;
+    const worker = async () => {
+      while (next < this.nl.length) {
+        const f = this.nl[next++];
+        if (!f) continue;
+        // its own count, not one a view fetched minutes ago, and not one kept after a failure
+        const before = Date.now();
+        const site = await this.liveSite(f, true);
+        if ((this.live.get(f.id)?.okAt ?? 0) >= before) this.history?.record([withoutStale(site)]);
+      }
+    };
+    await Promise.all(Array.from({ length: 2 }, worker)).finally(() => {
+      this.counting = false;
+    });
+  }
+
+  /** `countNl`: count all Dutch facilities every 15 minutes for the history. */
+  start(log: (msg: string) => void, options: { countNl?: boolean } = {}): void {
     if (this.cacheDir) {
       const file = join(this.cacheDir, "parking-rdw.json");
       if (existsSync(file))
@@ -311,9 +427,23 @@ export class ParkingStore {
       this.refreshNetherlands()
         .then(() => log(`parking rdw: ${this.nl.length} facilities with live counts`))
         .catch((err: unknown) => log(`parking rdw failed: ${String(err)}`));
+    const gent = () =>
+      this.refreshGhent()
+        .then(() => log(`parking gent: ${this.gent.length} car parks with live counts`))
+        .catch((err: unknown) => log(`parking gent failed: ${String(err)}`));
     void de();
     void nl();
+    void gent();
     setInterval(de, 5 * 60_000).unref();
+    setInterval(gent, 5 * 60_000).unref();
     setInterval(nl, 24 * 3600_000).unref();
+    if (options.countNl)
+      setInterval(
+        () =>
+          this.countNetherlands().catch((err: unknown) =>
+            log(`parking rdw counts failed: ${String(err)}`),
+          ),
+        15 * 60_000,
+      ).unref();
   }
 }

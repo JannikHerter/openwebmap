@@ -246,7 +246,7 @@ export function createApp(
     return c.json(deps.charging.along(line, within, minKw));
   });
 
-  /** Live free spaces in car parks (DE: MobiData BW, NL: RDW) in a bbox of at most a city. */
+  /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
   app.get("/v1/parking", async (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
     if ([w, s, e, n].some((v) => v === undefined || !Number.isFinite(v)))
@@ -257,6 +257,20 @@ export function createApp(
     if (!deps.parking) return c.json({ sites: [] });
     c.header("cache-control", "public, max-age=120");
     return c.json(await deps.parking.inBbox(W, S, E, N));
+  });
+
+  /**
+   * How full a car park usually is per hour of the week, learnt from the operator's live
+   * counts (`?id=rdw:…`, `mobidata-bw:…` or `gent:…`); 404 while too few days were counted.
+   */
+  app.get("/v1/parking/typical", (c) => {
+    const id = c.req.query("id") ?? "";
+    if (!/^(rdw|mobidata-bw|gent):[\w.-]{1,80}$/.test(id))
+      return c.json({ error: "id required" }, 400);
+    const typical = deps.parking?.typical(id);
+    if (!typical) return c.json({ error: "not enough counts yet" }, 404);
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(typical);
   });
 
   /**

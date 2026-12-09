@@ -74,7 +74,7 @@ openly · **N** = native app only.
 | Feature | Who has it | Feasibility | How / notes |
 |---|---|---|---|
 | Ratings & reviews | G, A, H, Mapy, CoMaps | C | ✅ reading and writing Mangrove reviews on place cards (signed on the device, no account; [places.md](../data-sources/places.md#writing-reviews)). Mangrove Reviews (CC BY 4.0, keypair on device, no account). Use the REST API: the TS SDK is GPL-2.0-only, incompatible with AGPL-3.0. Very sparse data |
-| Popular times / live busyness | G | D | Needs location telemetry |
+| Popular times / live busyness | G | D | Needs location telemetry. ✅ for car parks: "usually" chart + "fuller than usual" learnt from the operators' open live counts ([2026-12-popular-times.md](2026-12-popular-times.md)); no open live feeds for pools, libraries or footfall in the region |
 | Reservations, hotel prices, booking | G | D | Commercial partners; link OSM `reservation` / website instead |
 | Street-level imagery | G, A, Mapy | B | ✅ Panoramax viewer on the place card, through `apps/places`. 360° photos are shown flat (no extra dependency). ✅ coverage layer on the map. Open: true sphere view (Photo Sphere Viewer, MIT) |
 | Suggest an edit / report a problem | G, A, H, ME | A | OSM Notes API. Anonymous notes are rate-limited per browser since Dec 2025; proxying shares one IP. Needs an ADR |

@@ -71,6 +71,7 @@ import org.openwebmap.app.core.api.ChargersUnavailableException
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ParkSpot
 import org.openwebmap.app.core.api.ParkingSite
+import org.openwebmap.app.core.api.ParkingTypical
 import org.openwebmap.app.core.api.assignSites
 import org.openwebmap.app.core.api.availability
 import org.openwebmap.app.core.api.boxAround
@@ -401,7 +402,13 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean)
 
 /** A charging station's or car park's live state on its card, asked for again while the card is open. */
-data class PlaceLive(val charger: ChargeLocation? = null, val chargerFetched: String? = null, val parking: ParkingSite? = null)
+data class PlaceLive(
+    val charger: ChargeLocation? = null,
+    val chargerFetched: String? = null,
+    val parking: ParkingSite? = null,
+    /** How full the car park usually is (learnt from the operator's counts). */
+    val parkingTypical: ParkingTypical? = null,
+)
 
 /** The parked car as a place to show and go to (its id "parking", as the web app's). */
 fun parkedPlace(parked: ParkedCar, name: String, since: String) =
@@ -422,7 +429,7 @@ fun chargingRow(place: Place, categories: List<Category>) =
 fun parkingRow(place: Place, categories: List<Category>) =
     categories == listOf(Category.PARKING) || (Category.PARKING in categories && isCarPark(place))
 
-fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("mobidata-bw:")
+fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("mobidata-bw:")
 
 /**
  * Charging stops for `route` (web: EvStops.tsx). `LOADING`: being looked for; `DONE` with
@@ -1566,6 +1573,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * a car park's free spaces (every two minutes): web ChargingInfo.tsx, ParkingInfo.tsx.
      */
     suspend fun refreshLive(place: Place) {
+        fun publish(live: PlaceLive) = _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
         val live = when {
             isChargingStation(place) -> try {
                 val res = c.charging.inBox(boxAround(place.lngLat, 250.0))
@@ -1575,10 +1583,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             // with its name: "P2" takes P2's count, not the closer P3's
-            isCarPark(place) -> PlaceLive(parking = assignSites(listOf(ParkSpot(place.id, place.name, place.lngLat)), c.parking.inBox(boxAround(place.lngLat, 200.0)))[place.id])
+            isCarPark(place) -> {
+                val site = assignSites(listOf(ParkSpot(place.id, place.name, place.lngLat)), c.parking.inBox(boxAround(place.lngLat, 200.0)))[place.id]
+                // the count at once, with the chart shown so far; then the chart (cached for an
+                // hour by the API: the two-minute refresh doesn't ask again)
+                val shown = _ui.value.placeExtras.takeIf { it.id == place.id }?.live?.parkingTypical?.takeIf { it.id == site?.id }
+                publish(PlaceLive(parking = site, parkingTypical = shown))
+                if (site == null) return
+                PlaceLive(parking = site, parkingTypical = c.parking.typical(site.id))
+            }
             else -> return
         }
-        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
+        publish(live)
     }
 
     // ---- saved places -------------------------------------------------------------------------
