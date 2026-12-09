@@ -6,6 +6,7 @@ import { allowedSource, proxyUrl, sign, verify } from "../src/proxy.ts";
 import {
   commonsTitlesFromTags,
   formatLicense,
+  nameCanMatch,
   panoramaxIdsFromTag,
   parseCommonsCategory,
   parseCommonsGeosearch,
@@ -198,6 +199,12 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     expect(titleNamesPlace("Bar 12", "File:Bar 12 Köln.jpg")).toBe(false);
     expect(titleNamesPlace("Curry 36", "File:Berlin - U-Bahnhof Mehringdamm.jpg")).toBe(false);
     expect(titleNamesPlace("Curry 36", "File:Curry 36 Berlin-Kreuzberg 2008.jpg")).toBe(true);
+    // nothing to look for: a dropped pin's coordinates, a type word alone
+    expect(nameCanMatch("50.93700, 6.94870")).toBe(false);
+    expect(nameCanMatch("Restaurant")).toBe(false);
+    expect(nameCanMatch("Bar 12")).toBe(false);
+    expect(nameCanMatch("Le Paon - De Pauw")).toBe(true);
+    expect(nameCanMatch("Heinemann")).toBe(true);
     // a word inside another word doesn't count
     expect(titleNamesPlace("Dom Apotheke", "File:Domplatte Köln Apotheke.jpg")).toBe(false);
   });
@@ -264,6 +271,9 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     expect(await commonsSearch("u", async () => (++calls === 1 ? busy : ok), 1)).toEqual(ok);
     expect(calls).toBe(2);
     await expect(commonsSearch("u", async () => busy, 1)).rejects.toThrow(/busy/);
+    // another error (also with a 200): not an empty answer
+    const backend = { error: { code: "cirrussearch-backend-error" } };
+    await expect(commonsSearch("u", async () => backend, 1)).rejects.toThrow(/backend-error/);
   });
 
   it("lets only a few Commons searches wait", async () => {
@@ -1030,11 +1040,18 @@ describe("getMedia", () => {
         },
       );
       const info = fetched.find((u) => u.includes("prop=imageinfo"));
-      return info ? new URL(info).searchParams.get("titles") : undefined;
+      return {
+        titles: info ? new URL(info).searchParams.get("titles") : undefined,
+        searched: fetched.some((u) => u.includes("list=geosearch")),
+      };
     };
     // the files around Früh show the square, a queue, a demonstration: none of Früh
-    expect(await run("Früh am Dom")).toBeUndefined();
-    expect(await run("Wallrafplatz")).toBe("File:Wallrafplatz Köln, Blickrichtung Norden-1270.jpg");
+    expect((await run("Früh am Dom")).titles).toBeUndefined();
+    expect((await run("Wallrafplatz")).titles).toBe(
+      "File:Wallrafplatz Köln, Blickrichtung Norden-1270.jpg",
+    );
+    // a name no title can name (a dropped pin's coordinates): not searched at all
+    expect((await run("50.93700, 6.94870")).searched).toBe(false);
   });
 
   it("shows the pictures of an OSM panoramax tag first", async () => {

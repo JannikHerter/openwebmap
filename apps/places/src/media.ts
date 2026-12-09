@@ -8,6 +8,7 @@ import { allowedSource, proxyUrl } from "./proxy.ts";
 import {
   commonsTitlesFromTags,
   fileKey,
+  nameCanMatch,
   panoramaxIdsFromTag,
   parseCommonsCategory,
   parseCommonsGeosearch,
@@ -159,6 +160,9 @@ export function commonsSearch(
       console.log(`${new Date().toISOString()} commons search: too busy`);
       throw new Error("commons search: too busy");
     }
+    // MediaWiki answers its other errors with a 200 too: not an empty answer kept for a day
+    const error = (json as { error?: { code?: string } } | undefined)?.error;
+    if (error) throw new Error(`commons search: ${error.code ?? "error"}`);
     return json;
   };
   searchesWaiting += 1;
@@ -285,7 +289,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   // restaurants have no Wikidata item; some have a photo on Commons all the same)
   const name = q.name?.trim();
   const nearbyFiles = () =>
-    searches && name
+    searches && name && nameCanMatch(name)
       ? extra(() =>
           commonsSearch(
             commonsApi({

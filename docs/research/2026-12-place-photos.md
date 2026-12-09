@@ -112,7 +112,14 @@ shops) 89–97% of the entries would still show none.
   4 s from joining the line (one search ahead and its own): too busy, too many in line or
   too late, and the card goes without the extra photos rather than waiting. That answer is
   kept for an hour (not the day of a complete one, nor the 5 minutes of one that lacks a
-  source: under load that would ask again all the time).
+  source: under load that would ask again all the time). Another error of the search
+  (MediaWiki sends them with a 200 too) counts the same, not as "no files".
+- Only searches that can find something are asked: no geosearch for a name no title can
+  name (coordinates, a type word alone), none for a dropped pin or a nameless POI (the
+  clients send no name: a pin's is the nearest place's, a bench's is "Bench"). A tapped
+  label or a link first shows a card without tags and a moment later the place with them;
+  the clients wait 400 ms before asking for a card without tags, so the first request
+  doesn't put a search in the line that the second one then waits behind.
 - A geosearch takes ~2 s. A place without links now costs one Panoramax search and one
   geosearch (in parallel); one with a Wikidata item one more search. Throughput for
   uncached places is bounded by the search queue (~0.5 per second). Fine for today's

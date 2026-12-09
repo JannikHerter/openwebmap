@@ -4,7 +4,11 @@ import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { mediaNames } from "./mediaNames.ts";
 import { panoramaxTag } from "./panoramax.ts";
+
+/** How long a card without tags waits for them before it asks for photos. */
+const PROVISIONAL_WAIT_MS = 400;
 
 /**
  * Photos and a short description for a place, from Wikimedia Commons, Wikipedia/Wikidata and
@@ -14,10 +18,10 @@ import { panoramaxTag } from "./panoramax.ts";
 export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
   const [media, setMedia] = useState<PlaceMediaResponse | undefined>();
   const tags = place.tags ?? {};
+  const names = mediaNames(place);
   const key = [
     place.id,
-    place.name,
-    tags.name,
+    names,
     tags.wikidata,
     tags.wikipedia,
     tags.image,
@@ -40,15 +44,20 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     if (tags.wikimedia_commons) params.set("commons", tags.wikimedia_commons);
     const panoramax = panoramaxTag(tags);
     if (panoramax) params.set("panoramax", panoramax);
-    // a Commons photo taken nearby is shown if its title names the place (in the user's
-    // language or the local one: "Sint-Romboutskathedraal / Cathédrale Saint-Rombaut")
-    const names = [...new Set([place.name, tags.name].filter(Boolean))].join(" / ");
     if (names) params.set("name", names);
-    fetch(`/api/places/v1/media?${params}`, { signal: withTimeout(controller.signal) })
-      .then((r) => (r.ok ? (r.json() as Promise<PlaceMediaResponse>) : undefined))
-      .then((m) => m && setMedia(m))
-      .catch(() => {});
-    return () => controller.abort();
+    const load = () =>
+      fetch(`/api/places/v1/media?${params}`, { signal: withTimeout(controller.signal) })
+        .then((r) => (r.ok ? (r.json() as Promise<PlaceMediaResponse>) : undefined))
+        .then((m) => m && setMedia(m))
+        .catch(() => {});
+    // a tapped label or a link: its tags follow in a moment, and with them another request.
+    // The first one would cost the service a search that is thrown away (one at a time)
+    const timer = place.tags || place.isPin ? undefined : setTimeout(load, PROVISIONAL_WAIT_MS);
+    if (!timer) load();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [key]);
 
   return media;

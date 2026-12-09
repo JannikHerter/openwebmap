@@ -212,15 +212,27 @@ export function titleNamesPlace(name: string, title: string): boolean {
   const words = new Set(
     normalizeWords(title.replace(/^File:/i, "").replace(/\.[a-z]+$/i, "")).split(" "),
   );
-  return name.split(/\s+[-–/|]\s+|;/).some((part) => {
-    const tokens = [...new Set(normalizeWords(part).split(" ").filter(Boolean))];
-    const distinct = tokens.filter((w) => !TYPE_WORDS.has(w) && !FILLER_WORDS.has(w));
-    return (
-      distinct.join("").length >= 4 &&
-      !distinct.every((w) => /^\d+$/.test(w)) &&
-      tokens.every((w) => FILLER_WORDS.has(w) || words.has(w))
-    );
-  });
+  return nameParts(name).some((tokens) => tokens.every((w) => FILLER_WORDS.has(w) || words.has(w)));
+}
+
+/**
+ * Could a title name the place? Not when no part of its name is a name of its own: a
+ * dropped pin's coordinates, or a type word alone ("Restaurant"). Its nearby search is
+ * then not asked at all.
+ */
+export function nameCanMatch(name: string): boolean {
+  return nameParts(name).length > 0;
+}
+
+/** The words of each of a place's names that can stand for it (see `titleNamesPlace`). */
+function nameParts(name: string): string[][] {
+  return name
+    .split(/\s+[-–/|]\s+|;/)
+    .map((part) => [...new Set(normalizeWords(part).split(" ").filter(Boolean))])
+    .filter((tokens) => {
+      const distinct = tokens.filter((w) => !TYPE_WORDS.has(w) && !FILLER_WORDS.has(w));
+      return distinct.join("").length >= 4 && !distinct.every((w) => /^\d+$/.test(w));
+    });
 }
 
 // --- Wikidata / Wikipedia ----------------------------------------------------------------
