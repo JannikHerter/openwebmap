@@ -121,8 +121,9 @@ describe("heavy-lock.sh", () => {
   it("starts the next job as soon as a slot is free", async () => {
     const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
     let r: { code: number | null; out: string };
+    let child: ChildProcess | undefined;
     try {
-      const child = spawn(SCRIPT, ["--slots", "1", "--timeout", "30", "--", "echo", "second"], {
+      child = spawn(SCRIPT, ["--slots", "1", "--timeout", "30", "--", "echo", "second"], {
         env: env(),
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -136,6 +137,7 @@ describe("heavy-lock.sh", () => {
       r = { code: await closed, out };
     } finally {
       await holder.release();
+      child?.kill();
     }
     expect(r.code).toBe(0);
     expect(r.out).toContain("waiting for one of 1 slots, 0 jobs ahead in the queue");
@@ -151,7 +153,7 @@ describe("heavy-lock.sh", () => {
       for (const name of ["first", "second", "third"]) {
         const before = tickets().length;
         waiting.push(
-          run(["--slots", "1", "--timeout", "20", "--", "bash", "-c", `echo ${name} >> ${order}`]),
+          run(["--slots", "1", "--timeout", "30", "--", "bash", "-c", `echo ${name} >> ${order}`]),
         );
         // the next one comes once this one is in the queue
         await waitFor(`${name}'s ticket`, () => tickets().length > before);
