@@ -43,6 +43,7 @@ export function RefreshRoute() {
       className={`icon-button refresh-route${busy ? " busy" : ""}`}
       aria-label={t("refreshRoute")}
       title={t("refreshRoute")}
+      aria-busy={busy}
       onClick={refresh}
     >
       <Icon name="refresh" />
