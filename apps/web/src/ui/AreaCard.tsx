@@ -65,11 +65,18 @@ const readView = (map: MapLibreMap): View => {
   };
 };
 
-/** The map's view once it has settled; undefined while there is no map. */
-export function useSettledView(map: MapLibreMap | null): View | undefined {
+/**
+ * The map's view once it has settled; undefined while there is no map or while not `enabled`.
+ * Turned off, it forgets the view (watching a live share: the sharer's area) and reads the map
+ * afresh when turned on again, so a view from while it was off is never handed on.
+ */
+export function useSettledView(map: MapLibreMap | null, enabled = true): View | undefined {
   const [view, setView] = useState<View>();
   useEffect(() => {
-    if (!map) return;
+    if (!map || !enabled) {
+      setView(undefined);
+      return;
+    }
     setView(readView(map));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onMove = () => {
@@ -85,8 +92,9 @@ export function useSettledView(map: MapLibreMap | null): View | undefined {
       map.off("moveend", onMove);
       map.off("movestart", onStart);
     };
-  }, [map]);
-  return view;
+  }, [map, enabled]);
+  // the render that turns it on comes before the effect above: not the old view meanwhile
+  return enabled ? view : undefined;
 }
 
 /** Names by grid cell (see `namePoint`): coming back to a town asks nothing. */
@@ -210,10 +218,11 @@ function TrafficRow({ summary }: { summary: TrafficSummaryResponse }) {
   const reports = reportCounts(summary);
   // measured speeds say how busy it is; without them only what was reported, and that it is
   // only reports (Germany, Belgium, Luxembourg have no open speed data)
-  const headline = level ? t(LEVEL_TEXT[level]) : reports || t("areaNoReports");
-  const detail = level
-    ? reports || t("areaMeasured")
-    : t(summary.flow.segments ? "areaFewFlow" : "areaNoFlow");
+  // the facts in the headline (phones show only that line), the basis in the detail
+  const headline = level
+    ? [t(LEVEL_TEXT[level]), reports].filter(Boolean).join(" · ")
+    : reports || t("areaNoReports");
+  const detail = t(level ? "areaMeasured" : summary.flow.segments ? "areaFewFlow" : "areaNoFlow");
   return (
     <button
       type="button"
@@ -269,13 +278,12 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
  */
 export function AreaCard() {
   const map = useMap();
-  const settled = useSettledView(map);
-  // watching someone's live location: no request may name the area in view (ADR 0009)
+  // watching someone's live location: no request may name the area in view (ADR 0009), also
+  // not the sharer's area just after closing it
   const watchingLive = useViewingLive();
+  const settled = useSettledView(map, !watchingLive);
   const view =
-    settled && !watchingLive && settled.zoom >= AREA_MIN_ZOOM && inCountries(settled.center)
-      ? settled
-      : undefined;
+    settled && settled.zoom >= AREA_MIN_ZOOM && inCountries(settled.center) ? settled : undefined;
   const name = useAreaName(view);
   const forecast = useForecast(view);
   const now = forecast?.hours[0];

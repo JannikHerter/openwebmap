@@ -99,8 +99,10 @@ export type TrafficLevel = "light" | "moderate" | "heavy";
 export function trafficLevel(flow: TrafficSummaryResponse["flow"]): TrafficLevel | undefined {
   if (flow.segments < 5) return undefined;
   // one slow road near a junction isn't heavy traffic for the whole area
-  if (flow.slow + flow.jam < 2) return "light";
-  const share = (flow.slow + flow.jam) / flow.segments;
+  // a measured closed road counts as congested, not as flowing
+  const congested = flow.slow + flow.jam + flow.closed;
+  if (congested < 2) return "light";
+  const share = congested / flow.segments;
   return share < 0.04 ? "light" : share < 0.12 ? "moderate" : "heavy";
 }
 

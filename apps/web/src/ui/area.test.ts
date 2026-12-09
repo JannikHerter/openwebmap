@@ -88,12 +88,12 @@ describe("areaName", () => {
 });
 
 describe("trafficLevel", () => {
-  const flow = (segments: number, slow: number, jam = 0) => ({
+  const flow = (segments: number, slow: number, jam = 0, closed = 0) => ({
     segments,
     moderate: 0,
     slow,
     jam,
-    closed: 0,
+    closed,
   });
   it("goes by the share of slow and jammed measured roads", () => {
     expect(trafficLevel(flow(8490, 80, 2))).toBe("light");
@@ -102,6 +102,8 @@ describe("trafficLevel", () => {
     // one slow road among a few measured ones isn't the whole area
     expect(trafficLevel(flow(6, 1))).toBe("light");
     expect(trafficLevel(flow(6, 2))).toBe("heavy");
+    // measured closed roads are congestion, not free flow
+    expect(trafficLevel(flow(100, 0, 0, 15))).toBe("heavy");
   });
   it("says nothing without measurements (Germany, Belgium, Luxembourg)", () => {
     expect(trafficLevel(flow(0, 0))).toBeUndefined();

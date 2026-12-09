@@ -128,7 +128,10 @@ export function TrafficPanel() {
  */
 function AreaReports() {
   const map = useMap();
-  const settled = useSettledView(map);
+  // watching someone's live location: no request may name the area in view (ADR 0009), also
+  // not the sharer's area just after closing it
+  const watchingLive = useViewingLive();
+  const settled = useSettledView(map, !watchingLive);
   // flying to a report keeps the list of the view it was picked from: the others stay a tap away
   const flying = useRef(false);
   const [listed, setListed] = useState(settled);
@@ -136,8 +139,6 @@ function AreaReports() {
     if (flying.current) flying.current = false;
     else setListed(settled);
   }, [settled]);
-  // watching someone's live location: no request may name the area in view (ADR 0009)
-  const watchingLive = useViewingLive();
   const view = listed && !watchingLive && listed.zoom >= AREA_MIN_ZOOM ? listed : undefined;
   const summary = useTrafficSummary(view);
   if (!listed || watchingLive) return null;

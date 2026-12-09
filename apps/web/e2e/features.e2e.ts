@@ -971,6 +971,19 @@ test("live location: the link shows the sharer's position, then the end", async 
       timeout: 20_000,
     });
     expect(deletes).toBeGreaterThanOrEqual(2);
+    // closing the banner goes back to the viewer's own view: the area card doesn't ask about
+    // the sharer's area on the way (the view it last saw was theirs)
+    aboutTheArea.length = 0;
+    await viewer.locator(".live-banner").getByRole("button", { name: "Close" }).click();
+    await expect(viewer.locator(".live-banner")).toHaveCount(0);
+    await viewer.waitForTimeout(1500); // past the card's settle delay
+    const card = [
+      "/api/search/reverse",
+      "/api/places/v1/forecast",
+      "/api/places/v1/warnings",
+      "/api/traffic/v1/summary",
+    ];
+    expect(aboutTheArea.filter((url) => card.some((p) => url.includes(p)))).toEqual([]);
   } finally {
     await viewer.close();
   }
