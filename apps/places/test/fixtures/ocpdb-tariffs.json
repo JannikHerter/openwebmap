@@ -224,6 +224,99 @@
       ],
       "original_id": "d040a55f968f55110122dc1c64a6ea92",
       "tax_included": "NO"
+    },
+    {
+      "source": "datex2_chargecloud",
+      "currency": "EUR",
+      "last_updated": "2026-12-08T16:21:56Z",
+      "id": "133842",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.45
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.1
+            }
+          ],
+          "restrictions": {
+            "min_duration": 5460
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.1
+            }
+          ],
+          "restrictions": {
+            "min_duration": 5460
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ],
+          "restrictions": {
+            "min_duration": 41460
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ],
+          "restrictions": {
+            "min_duration": 41460
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.45
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.45
+            }
+          ]
+        }
+      ],
+      "original_id": "a2cb6ae73c7d99831fd66f16c8d99788"
     }
   ],
   "total_count": 3

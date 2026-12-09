@@ -58,6 +58,8 @@ describe("OCPDB tariffs", () => {
       minute: 0.05,
       session: 1,
     });
+    // chargecloud repeating its energy price as a time price ("€0.45/min"): left out
+    expect(tariffs.get("a2cb6ae73c7d99831fd66f16c8d99788")).toEqual({ currency: "EUR", kWh: 0.45 });
     // Eco-Movement (TotalEnergies) writes 19 % VAT as "0.19…": 0.6639 net is 0.79
     expect(tariffs.get("d040a55f968f55110122dc1c64a6ea92")).toEqual({ currency: "EUR", kWh: 0.79 });
     // Tesla: several energy prices without saying when (times of day): a range

@@ -73,7 +73,9 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
     "0.19"). A net price without a VAT rate (e-clearing.net) isn't shown: the consumer price
     is unknown.
   - The OCPDB gives `TIME` prices per minute, not per hour as in OCPI 2.2 (Eco-Movement's
-    0.08333333 and 0.03333333 are €5 and €2 an hour). 0 €/min and 0 per session aren't shown.
+    0.08333333 and 0.03333333 are €5 and €2 an hour). 0 €/min and 0 per session aren't shown,
+    nor a time price equal to the tariff's energy price (some chargecloud tariffs repeat
+    €0.52/kWh as "€0.52/min").
   - Blocking fees (EnBW: €0.24/min after 30 min) and time-of-day prices are left out. Tesla
     sends several energy prices without restrictions (one per time of day): shown as a range
     ("€0.47–€0.57/kWh").

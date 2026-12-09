@@ -311,6 +311,7 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
     if (!currency) continue;
     const price: ChargePrice = { currency };
     const energy: number[] = [];
+    const time: number[] = [];
     let net = false;
     for (const el of t.elements ?? []) {
       if (!unrestricted(el.restrictions)) continue;
@@ -323,10 +324,14 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
         if (pc.type === "ENERGY") energy.push(gross);
         // the OCPDB gives time prices per minute (OCPI 2.2 says per hour: chargecloud's
         // 0.05 and the €0.10 blocking fees after 4 hours are per minute)
-        else if (pc.type === "TIME" && gross > 0) price.minute = gross;
+        else if (pc.type === "TIME" && gross > 0) time.push(gross);
         else if (pc.type === "FLAT" && gross > 0) price.session = gross;
       }
     }
+    // some chargecloud tariffs repeat the energy price as a time price (€0.52/kWh and
+    // "€0.52/min"): not a time price
+    const minute = time.find((t) => !energy.includes(t));
+    if (minute) price.minute = minute;
     if (energy.length) {
       price.kWh = Math.min(...energy);
       const max = Math.max(...energy);
