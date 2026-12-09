@@ -623,8 +623,10 @@ are made from the region's OSM extract (~7 GB), which only the build host has.
 The search index (5.7 GB for the four countries) is built from GraphHopper's Photon dumps
 (~3.3 GB) and the official address registers (~0.5 GB of downloads), not from the OSM
 extract. With `SEARCH_ON=serve` (the default) the serve host downloads them and builds the
-index itself (DE + NL + BE + LU: 18–24 min of import measured elsewhere, _not measured on
-the box_, whose 8 vCPU it gets at a low weight; own memory ~4 GB at the peak), instead of a 5.7 GB upload. The
+index itself instead of a 5.7 GB upload. Measured on the box on 2026-12-09 (DE + NL + BE +
+LU, with the registers): 88 min in all, 14 min of Photon downloads, 5 min of registers, 69
+min of import at its low CPU weight (18–24 min on an idle desktop); the import's own memory
+peaked at 4.1 GB (RSS with the mapped files 5.2 GB, its container with cache 5.5 GB). The
 home machine then neither downloads the dumps nor builds the index, and its peak drops from
 ~18 GB to the routing graph's ~12 GB.
 
@@ -678,12 +680,16 @@ container held only 0.5 MB of file cache. The rest is charged to whoever wrote t
 the rsync of the upload (`user.slice`). So the geocoder's 1280 MB limit has never bounded
 its cache, and its hits don't depend on where the pages are charged. An import on the box
 writes the new index from its container, so its pages are charged to that container (they
-stay cached after it exits, until they are reclaimed), as they were to the rsync before:
-_expected_ no change for the geocoder, not measured yet. While the import runs, its 6 GB
-limit (process + cache) is what it can take from the other services' cache. Check after
-the first import on the box: `page-cache.py data/geocoder/index data/valhalla/valhalla_tiles.tar`
-right before the import, after it and a day later, and the search latency (the monitor, or
-the geocoder's slow-request log).
+stay cached after it exits, until they are reclaimed), as they were to the rsync before.
+While the import runs, its 6 GB limit (process + cache) is what it can take from the other
+services' cache. The first import on the box (2026-12-09, staged only, no swap) took the
+available memory from 9.0 GB down to 4.0 GB at the lowest; in the page cache the live index
+went from 2.30 to 1.53 GB and Valhalla's tiles from 4.09 to 2.05 GB, and the load peaked at
+10 on the 8 vCPU. No container was OOM-killed or restarted, and searches answered in 4–180
+ms right after it (11–74 ms before), routes in 0.24 s (0.25 s). Another thread's Valhalla
+benchmark (2.5 GB) ran on the box at the same time, so part of the drop is its share. The
+cache refills from the live requests; to see how fast, run
+`page-cache.py data/geocoder/index data/valhalla/valhalla_tiles.tar` a day later.
 
 ### Building on your own machine
 

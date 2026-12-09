@@ -3,10 +3,10 @@
 # dumps that download.sh fetched (data/photon/*.jsonl.zst), then swaps it in atomically and
 # restarts the geocoder container.
 #
-# DE + NL + BE + LU (2026-12-09): 18–24 min, own memory (RssAnon) peaks at ~4 GB with the
-# defaults (~1.6x GEOCODER_MEM_MB; the container limit also fills with page cache, which is
-# reclaimable, and VmHWM counts mapped index files too),
-# ~16 GB temporary disk, index 5.7 GB (docs/architecture.md, "Geocoding"). The buffers are
+# DE + NL + BE + LU (2026-12-09): 18–24 min (69 min on the 8 vCPU serve host with
+# GEOCODER_NICE=1), own memory (RssAnon) peaks at ~4 GB with the defaults (~1.6x
+# GEOCODER_MEM_MB; the container limit also fills with page cache, which is reclaimable, and
+# VmHWM counts mapped index files too), ~16 GB temporary disk, index 5.7 GB (docs/architecture.md, "Geocoding"). The buffers are
 # fractions of GEOCODER_MEM_MB, so memory should stay there for bigger regions too; the
 # planet has not been built yet (estimate: ~3x the final index size as temporary disk).
 #
