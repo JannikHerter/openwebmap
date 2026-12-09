@@ -49,10 +49,15 @@ describe("fuel", () => {
       { country: "be", prices: { e10: 1.825 }, validFrom: "2026-12-05", source: "statbel" },
       { country: "lu", prices: { e10: 1.604 }, validFrom: "2026-12-04", source: "statec" },
     ];
-    expect(maxPricesAt([4.3517, 50.8503], max)?.country).toBe("be"); // Brussels
-    expect(maxPricesAt([6.1296, 49.6116], max)?.country).toBe("lu"); // Luxembourg City
-    expect(maxPricesAt([13.4, 52.5], max)).toBeUndefined(); // Berlin
-    expect(maxPricesAt([4.9, 52.37], max)).toBeUndefined(); // Amsterdam
+    expect(maxPricesAt({ lngLat: [4.3517, 50.8503] }, max)?.country).toBe("be"); // Brussels
+    expect(maxPricesAt({ lngLat: [6.1296, 49.6116] }, max)?.country).toBe("lu"); // Luxembourg City
+    expect(maxPricesAt({ lngLat: [13.4, 52.5] }, max)).toBeUndefined(); // Berlin
+    expect(maxPricesAt({ lngLat: [4.9, 52.37] }, max)).toBeUndefined(); // Amsterdam
+    // Martelange's strip is in Luxembourg, our outline puts it in Belgium: the index's country wins
+    expect(maxPricesAt({ lngLat: [5.7395, 49.8335] }, max)?.country).toBe("be");
+    expect(maxPricesAt({ lngLat: [5.7395, 49.8335], country: "lu" }, max)?.country).toBe("lu");
+    // a German MTS-K station by Aachen never gets the Belgian caps
+    expect(maxPricesAt({ lngLat: [6.02, 50.75], country: "de" }, max)).toBeUndefined();
   });
 
   it("lists a feed station the index doesn't know", () => {
@@ -67,6 +72,7 @@ describe("fuel", () => {
       name: "Freie Tankstelle Hornstraße",
       lngLat: [13.38072, 52.49668],
       category: "amenity=fuel",
+      country: "de",
       address: "Hornstraße 3, 10963 Berlin",
     });
   });

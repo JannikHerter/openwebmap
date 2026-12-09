@@ -71,7 +71,7 @@ export function FuelInfo({ place }: { place: Place }) {
               ? res.stations.find((s) => s.id === place.id)
               : assignStations([place], res.stations).get(place.id),
           );
-          setMax(maxPricesAt(place.lngLat, res.max));
+          setMax(maxPricesAt(place, res.max));
         })
         .catch(() => {});
     void load();

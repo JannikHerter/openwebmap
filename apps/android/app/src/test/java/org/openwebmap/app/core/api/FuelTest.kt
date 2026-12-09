@@ -52,10 +52,16 @@ class FuelTest {
             FuelMaxPrices("be", mapOf("e10" to 1.825), "2026-12-05", "statbel"),
             FuelMaxPrices("lu", mapOf("e10" to 1.604), "2026-12-04", "statec"),
         )
-        assertEquals("be", maxPricesAt(LngLat(4.3517, 50.8503), max)?.country) // Brussels
-        assertEquals("lu", maxPricesAt(LngLat(6.1296, 49.6116), max)?.country) // Luxembourg City
-        assertNull(maxPricesAt(LngLat(13.4, 52.5), max)) // Berlin
-        assertNull(maxPricesAt(LngLat(4.9, 52.37), max)) // Amsterdam
+        fun at(lon: Double, lat: Double, country: String? = null) = Place(id = "p", name = "Station", lngLat = LngLat(lon, lat), country = country)
+        assertEquals("be", maxPricesAt(at(4.3517, 50.8503), max)?.country) // Brussels
+        assertEquals("lu", maxPricesAt(at(6.1296, 49.6116), max)?.country) // Luxembourg City
+        assertNull(maxPricesAt(at(13.4, 52.5), max)) // Berlin
+        assertNull(maxPricesAt(at(4.9, 52.37), max)) // Amsterdam
+        // Martelange's strip is in Luxembourg, our outline puts it in Belgium: the index's country wins
+        assertEquals("be", maxPricesAt(at(5.7395, 49.8335), max)?.country)
+        assertEquals("lu", maxPricesAt(at(5.7395, 49.8335, "lu"), max)?.country)
+        // a German MTS-K station by Aachen never gets the Belgian caps
+        assertNull(maxPricesAt(at(6.02, 50.75, "de"), max))
     }
 
     @Test
@@ -64,7 +70,7 @@ class FuelTest {
             station("mtsk:d", LngLat(13.38072, 52.49668)).copy(name = "Freie Tankstelle Hornstraße", address = "Hornstraße 3, 10963 Berlin"),
         )
         assertEquals(
-            Place(id = "mtsk:d", name = "Freie Tankstelle Hornstraße", lngLat = LngLat(13.38072, 52.49668), address = "Hornstraße 3, 10963 Berlin", category = "amenity=fuel"),
+            Place(id = "mtsk:d", name = "Freie Tankstelle Hornstraße", lngLat = LngLat(13.38072, 52.49668), address = "Hornstraße 3, 10963 Berlin", category = "amenity=fuel", country = "de"),
             p,
         )
     }
@@ -94,12 +100,12 @@ class FuelTest {
     @Test
     fun `asks for a box, reuses the answer for a box inside it for a minute`() = runTest {
         http.on("/api/places/v1/fuel") { ok(answer) }
-        val res = api.inBox(BBox(13.3, 52.4, 13.5, 52.6))
+        val res = api.inBox(BBox(13.3, 52.4, 13.5, 52.6))!!
         assertEquals(listOf("mtsk:a", "mtsk:b"), res.stations.map { it.id })
         assertEquals(1.825, res.max.single().prices["e10"]!!, 1e-9)
         assertEquals("13.30000,52.40000,13.50000,52.60000", http.to("/api/places/v1/fuel").single().param("bbox"))
         // a card's small box inside the list's: from the answer, only what lies in it
-        assertEquals(listOf("mtsk:a"), api.inBox(BBox(13.385, 52.48, 13.395, 52.5)).stations.map { it.id })
+        assertEquals(listOf("mtsk:a"), api.inBox(BBox(13.385, 52.48, 13.395, 52.5))!!.stations.map { it.id })
         assertEquals(1, http.to("/api/places/v1/fuel").size)
         now += 61_000
         api.inBox(BBox(13.385, 52.48, 13.395, 52.5))
@@ -107,9 +113,9 @@ class FuelTest {
     }
 
     @Test
-    fun `a failing service is no prices, not an error`() = runTest {
+    fun `a failing service is no answer, not an error`() = runTest {
         http.on("/api/places/v1/fuel") { throw ApiException("no connection") }
-        assertEquals(FuelResponse(), api.inBox(BBox(13.3, 52.4, 13.5, 52.6)))
+        assertNull(api.inBox(BBox(13.3, 52.4, 13.5, 52.6)))
     }
 
     @Test

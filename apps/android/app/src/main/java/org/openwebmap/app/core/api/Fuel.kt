@@ -91,8 +91,11 @@ class FuelApi(private val http: Http, private val nowMs: () -> Long = System::cu
 
     private val recent = ArrayList<Recent>()
 
-    /** The stations with prices in a box and every country's caps; empty when the service has no answer. */
-    suspend fun inBox(box: BBox): FuelResponse {
+    /**
+     * The stations with prices in a box and every country's caps; null when the service has no
+     * answer (a card then keeps what it showed: web fetchFuel throws).
+     */
+    suspend fun inBox(box: BBox): FuelResponse? {
         // the list's area answers a card opened from it
         val now = nowMs()
         val hit = synchronized(recent) {
@@ -103,10 +106,10 @@ class FuelApi(private val http: Http, private val nowMs: () -> Long = System::cu
         val res = try {
             http.get("/api/places/v1/fuel", listOf("bbox" to bbox))
         } catch (_: ApiException) {
-            return FuelResponse()
+            return null
         }
-        if (!res.ok) return FuelResponse()
-        val answer = runCatching { lenientJson.decodeFromString<FuelResponse>(res.body) }.getOrNull() ?: return FuelResponse()
+        if (!res.ok) return null
+        val answer = runCatching { lenientJson.decodeFromString<FuelResponse>(res.body) }.getOrNull() ?: return null
         synchronized(recent) {
             recent.add(0, Recent(box, now, answer))
             while (recent.size > 4) recent.removeAt(recent.lastIndex)
@@ -181,12 +184,18 @@ fun placeFromStation(station: FuelStation) = Place(
     lngLat = station.at,
     address = station.address,
     category = "amenity=fuel",
+    // the feed is the German MTS-K: its stations are in Germany, even next to a border
+    country = "de",
     tags = station.brand?.let { mapOf("brand" to it) } ?: emptyMap(),
 )
 
-/** The official maximum prices where the place is (BE, LU), if any. */
-fun maxPricesAt(at: LngLat, max: List<FuelMaxPrices>): FuelMaxPrices? {
-    val country = countryAt(at)
+/**
+ * The official maximum prices where the place is (BE, LU), if any. The search index's country
+ * comes first: our outlines are 1–3 km off, and border towns (Martelange, Rodange, Aachen) are
+ * where most stations of a fuel-tourism strip stand.
+ */
+fun maxPricesAt(place: Place, max: List<FuelMaxPrices>): FuelMaxPrices? {
+    val country = place.country ?: countryAt(place.lngLat)
     return max.firstOrNull { it.country == country }
 }
 

@@ -125,10 +125,10 @@ fun FuelPriceBadge(badge: FuelBadge, locale: Locale) {
     )
 }
 
-/** Under a list with stations' own prices: where they come from. */
+/** Under a list with prices: who publishes them (MTS-K, Statbel, STATEC). */
 @Composable
-fun FuelListSource() {
-    Note("${stringResource(R.string.fuelPrices)} · ${stringResource(R.string.chargingSource)}: $MTSK_SOURCE")
+fun FuelListSource(sources: List<String>) {
+    Note("${stringResource(R.string.fuelPrices)} · ${stringResource(R.string.chargingSource)}: ${sources.joinToString(", ")}")
 }
 
 /**

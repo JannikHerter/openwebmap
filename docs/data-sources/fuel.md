@@ -26,6 +26,12 @@ with the date it applies from and "Stations may charge less", and the list shows
 "Super E10 max. price 1,825 €". In Luxembourg nearly all stations charge the cap; in Belgium
 supermarket and unmanned stations are often several cents below it.
 
+The country is the search index's for the station (OSM's boundaries), and only for a place
+without one (a tap on the map) our rough outline (`countryAt`, 1–3 km off). Fuel tourism sits
+right at the border: the outline puts Martelange's strip in Belgium, leaves Rodange's outside Luxembourg,
+and German stations by Aachen in Belgium. Feed stations (MTS-K) are always German. A line
+under the list names the publishers of the prices it shows (MTS-K, Statbel, STATEC).
+
 - **Belgium**: the FPS Economy sets the caps every working day under the programme
   contract and publishes a PDF ("Liste n° 2026/234, valable à partir du 05/12/2026"). Statbel
   publishes the same rates as a be.STAT view: `facts[]` with `Day` ("05DEC26", the day the

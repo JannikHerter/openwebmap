@@ -123,7 +123,14 @@ export function createApp(
   // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
   // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
   // no-cors fetch can't send.
-  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*", "/v1/fuel/complaints"])
+  for (const path of [
+    "/v1/notes",
+    "/v1/reviews",
+    "/v1/reviews/summary",
+    "/v1/live",
+    "/v1/live/*",
+    "/v1/fuel/complaints",
+  ])
     app.use(path, async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD") return next();
       const site = c.req.header("sec-fetch-site");
@@ -135,7 +142,14 @@ export function createApp(
       await next();
     });
   // bodies are read before they're checked: cap them first (the gateway does too)
-  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*", "/v1/fuel/complaints"])
+  for (const path of [
+    "/v1/notes",
+    "/v1/reviews",
+    "/v1/reviews/summary",
+    "/v1/live",
+    "/v1/live/*",
+    "/v1/fuel/complaints",
+  ])
     app.use(
       path,
       bodyLimit({

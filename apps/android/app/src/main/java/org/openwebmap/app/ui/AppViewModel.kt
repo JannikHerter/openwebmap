@@ -70,9 +70,11 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.api.ChargersUnavailableException
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ComplaintResult
+import org.openwebmap.app.core.api.FUEL_MAX_SOURCES
 import org.openwebmap.app.core.api.FuelMaxPrices
 import org.openwebmap.app.core.api.FuelStation
 import org.openwebmap.app.core.api.ParkSpot
+import org.openwebmap.app.core.api.MTSK_SOURCE
 import org.openwebmap.app.core.api.assignStations
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.listFuelKind
@@ -417,7 +419,7 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean)
 
 /** A gas station's price in the list: its own (MTS-K), or the country's maximum price (`max`). */
-data class FuelBadge(val kind: String, val price: Double, val max: Boolean)
+data class FuelBadge(val kind: String, val price: Double, val max: Boolean, val source: String)
 
 /**
  * A charging station's, car park's or gas station's live state on its card, asked for again
@@ -1582,7 +1584,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (Category.FUEL in categories) {
             // stations with prices (MTS-K) that the search index doesn't have
-            val feed = c.fuel.inBox(box).stations
+            val feed = c.fuel.inBox(box)?.stations.orEmpty()
             val matched = assignStations(places.filter { fuelRow(it, categories) }, feed).values.map { it.id }.toSet()
             for (station in feed) {
                 if (station.id in matched || distanceM(center, station.at) > radiusKm * 1000) continue
@@ -1643,20 +1645,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val fuel = HashMap<String, FuelBadge>()
-        if (stations.isNotEmpty()) {
-            val res = c.fuel.inBox(boxOf(stations))
+        val res = if (stations.isNotEmpty()) c.fuel.inBox(boxOf(stations)) else null
+        if (res != null) {
             // feed stations added to the list carry their own id: theirs, and not an OSM one's
             val listed = stations.map { it.id }.toSet()
             val byId = HashMap(assignStations(stations.filter { !it.id.startsWith("mtsk:") }, res.stations.filter { it.id !in listed }))
             for (s in res.stations) if (s.id in listed) byId[s.id] = s
-            val caps = stations.associate { it.id to maxPricesAt(it.lngLat, res.max) }
+            val caps = stations.associate { it.id to maxPricesAt(it, res.max) }
             val kind = listFuelKind(byId.values.map { it.prices } + caps.values.mapNotNull { it?.prices })
             if (kind != null) for (p in stations) {
                 val own = byId[p.id]?.prices?.get(kind)
                 val cap = caps[p.id]?.prices?.get(kind)
                 when {
-                    own != null -> fuel[p.id] = FuelBadge(kind, own, max = false)
-                    cap != null -> fuel[p.id] = FuelBadge(kind, cap, max = true)
+                    own != null -> fuel[p.id] = FuelBadge(kind, own, max = false, source = MTSK_SOURCE)
+                    cap != null -> fuel[p.id] = FuelBadge(kind, cap, max = true, source = caps[p.id]?.source?.let { FUEL_MAX_SOURCES[it] ?: it } ?: "")
                 }
             }
         }
@@ -1689,10 +1691,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 PlaceLive(parking = site, parkingTypical = c.parking.typical(site.id))
             }
             isFuelStation(place) -> {
-                val res = c.fuel.inBox(boxAround(place.lngLat, 200.0))
+                // no answer: the card keeps the prices it shows (and an open report its text)
+                val res = c.fuel.inBox(boxAround(place.lngLat, 200.0)) ?: return
                 PlaceLive(
                     fuel = if (place.id.startsWith("mtsk:")) res.stations.firstOrNull { it.id == place.id } else assignStations(listOf(place), res.stations)[place.id],
-                    fuelMax = maxPricesAt(place.lngLat, res.max),
+                    fuelMax = maxPricesAt(place, res.max),
                 )
             }
             else -> return

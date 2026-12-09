@@ -10,7 +10,7 @@ import {
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
-import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
+import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
   FUEL_KINDS,
@@ -686,12 +686,22 @@ export function CategoryPanel() {
   const fuelKinds = FUEL_KINDS.filter(
     (k) =>
       [...fuel.byId.values()].some((s) => s.prices[k] !== undefined) ||
-      visible.some(
-        (p) => p.def.id === "fuel" && maxPricesAt(p.lngLat, fuel.max)?.prices[k] !== undefined,
-      ),
+      visible.some((p) => p.def.id === "fuel" && maxPricesAt(p, fuel.max)?.prices[k] !== undefined),
   );
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
   const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
+  // the publishers of the prices the rows show: MTS-K (§ 7 MTSKraftV), Statbel, STATEC
+  const fuelSources = kind
+    ? [
+        ...new Set(
+          shown.flatMap((p) => {
+            if (fuel.byId.get(p.id)?.prices[kind] !== undefined) return [MTSK_SOURCE];
+            const max = p.def.id === "fuel" ? maxPricesAt(p, fuel.max) : undefined;
+            return max?.prices[kind] !== undefined ? [MAX_SOURCES[max.source].name] : [];
+          }),
+        ),
+      ]
+    : [];
 
   // result pins with names on the map; click opens the place
   useEffect(() => {
@@ -896,7 +906,7 @@ export function CategoryPanel() {
           const own = kind ? fuel.byId.get(p.id)?.prices[kind] : undefined;
           const cap =
             kind && own === undefined && p.def.id === "fuel"
-              ? maxPricesAt(p.lngLat, fuel.max)?.prices[kind]
+              ? maxPricesAt(p, fuel.max)?.prices[kind]
               : undefined;
           const detail = [
             kindLabel(p.category),
@@ -991,10 +1001,10 @@ export function CategoryPanel() {
           );
         })}
       </ul>
-      {kind && shown.some((p) => fuel.byId.get(p.id)?.prices[kind] !== undefined) ? (
-        // the stations' own prices name their source (§ 7 MTSKraftV); the card adds the station's
+      {fuelSources.length ? (
+        // every price in the list names its source; the card adds the station's master data
         <p className="muted small fuel-source">
-          {t("fuelPrices")} · {t("chargingSource")}: {MTSK_SOURCE}
+          {t("fuelPrices")} · {t("chargingSource")}: {fuelSources.join(", ")}
         </p>
       ) : null}
       <PhotoCredits places={visible} media={media} />

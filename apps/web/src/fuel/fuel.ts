@@ -31,6 +31,7 @@ export function formatFuelPrice(price: number): string {
   return `${priceFmt.format(price)} €`;
 }
 
+/** The stations with prices and the maximum prices in a box. Throws when the request fails. */
 export async function fetchFuel(
   [w, s, e, n]: [number, number, number, number],
   signal?: AbortSignal,
@@ -53,9 +54,12 @@ export async function fetchFuel(
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
   const request = fetch(`/api/places/v1/fuel?bbox=${bbox}`, {
     signal: withTimeout(signal),
-  }).then(async (res) => (res.ok ? ((await res.json()) as FuelResponse) : undefined));
+  }).then(async (res) => {
+    // a failed refresh throws like a dropped connection: the card keeps what it showed
+    if (!res.ok) throw new Error(`fuel: HTTP ${res.status}`);
+    return (await res.json()) as FuelResponse;
+  });
   const answer = await request;
-  if (!answer) return { stations: [], max: [] };
   recent.unshift({ box: [w, s, e, n], at: now, res: Promise.resolve(answer) });
   recent.length = Math.min(recent.length, 4);
   return answer;
@@ -118,14 +122,23 @@ export function placeFromStation(station: FuelStation): Place {
     name: station.name,
     lngLat: [station.lngLat[0], station.lngLat[1]],
     category: "amenity=fuel",
+    // the feed is the German MTS-K: its stations are in Germany, even next to a border
+    country: "de",
     ...(station.brand ? { tags: { brand: station.brand } } : {}),
     ...(station.address ? { address: station.address } : {}),
   };
 }
 
-/** The official maximum prices where the place is (BE, LU), if any. */
-export function maxPricesAt(lngLat: LngLat, max: FuelMaxPrices[]): FuelMaxPrices | undefined {
-  const country = countryAt(lngLat);
+/**
+ * The official maximum prices where the place is (BE, LU), if any. The search index's country
+ * comes first: our outlines are 1–3 km off, and border towns (Martelange, Rodange, Aachen) are
+ * where most stations of a fuel-tourism strip stand.
+ */
+export function maxPricesAt(
+  place: Pick<Place, "lngLat" | "country">,
+  max: FuelMaxPrices[],
+): FuelMaxPrices | undefined {
+  const country = place.country ?? countryAt(place.lngLat);
   return max.find((m) => m.country === country);
 }
 

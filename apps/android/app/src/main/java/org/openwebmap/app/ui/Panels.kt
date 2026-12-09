@@ -769,8 +769,9 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             // the thumbnails' source, and each one's author and licence a tap away
             val credited = shown.mapNotNull { p -> media[p.id]?.takeIf { it.thumb != null && it.credit != null }?.let { p to it } }
             if (credited.isNotEmpty()) item(key = "photoCredit") { PhotoCredits(credited) }
-            // the stations' own prices name their source (§ 7 MTSKraftV); the card adds the station's
-            if (ui.categoryFuel.values.any { !it.max }) item(key = "fuelSource") { FuelListSource() }
+            // every price in the list names its source (§ 7 MTSKraftV); the card adds the station's
+            val fuelSources = shown.mapNotNull { ui.categoryFuel[it.id]?.source }.distinct()
+            if (fuelSources.isNotEmpty()) item(key = "fuelSource") { FuelListSource(fuelSources) }
         }
     }
 }

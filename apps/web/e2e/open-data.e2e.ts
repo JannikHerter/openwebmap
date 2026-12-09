@@ -568,6 +568,7 @@ test("Belgian gas stations show the official maximum prices", async ({ page }) =
     "no gas station near Brussels centre in the search index",
   );
   await expect(badge).toHaveText("Super E10 max. price 1.825 €");
+  await expect(page.locator(".category .fuel-source")).toContainText("Statbel");
   // no station prices: no sorting by them
   await expect(page.getByRole("button", { name: "Cheapest first" })).toHaveCount(0);
   await list.locator(".list-item").first().click();
