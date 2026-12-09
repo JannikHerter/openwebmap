@@ -25,6 +25,7 @@ import org.openwebmap.app.core.api.Inside
 import org.openwebmap.app.core.api.MAX_INSIDE
 import org.openwebmap.app.core.api.groupByFloor
 import org.openwebmap.app.core.api.levelsOfPlace
+import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.kindLabel
@@ -57,7 +58,7 @@ internal fun AtThisPlaceSection(vm: AppViewModel, venue: Place, inside: Inside) 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 floor.level?.let { level ->
-                    TextButton(onClick = { vm.showIndoorFloor(level, inside.box) }, Modifier.testTag("floorPlan")) {
+                    TextButton(onClick = { vm.showIndoorFloor(level, bboxOf(floor.places.map { it.lngLat })) }, Modifier.testTag("floorPlan")) {
                         Text(stringResource(R.string.floorPlan))
                     }
                 }

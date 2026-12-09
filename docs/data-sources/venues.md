@@ -69,4 +69,6 @@ missing here; the card's "Edit on OpenStreetMap" is the way to add it.
 - Offline (the Android app's region index) there are no outlines: no section.
 - A station node with no station outline within ~90 m lists nothing (Rotterdam Centraal in
   2026-11); mapping the station building in OSM fixes it.
+- A station building that is mainly a mall (`building=train_station` + `shop=mall`, Berlin-
+  Lichtenberg in 2026-12) is the mall's venue, not its station node's.
 - München Hbf's main hall is being rebuilt: few shops mapped there for now.

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { requestIndoorLevel } from "../map/indoor.ts";
 import { useMapLayers } from "../map/layers.ts";
@@ -77,11 +78,12 @@ export function AtThisPlace({ place }: { place: Place }) {
   if (!inside) return null;
 
   /** The indoor map at this floor: around the venue, close enough for the floor picker. */
-  function showFloor(level: string) {
-    if (!map || !inside) return;
+  /** The floor's places in view (a venue's box can span several terminals or campuses). */
+  function showFloor(level: string, places: Place[]) {
+    if (!map) return;
     setLayers({ indoor: true });
     requestIndoorLevel(level);
-    const [w, s, e, n] = inside.venue.bbox;
+    const [w, s, e, n] = bboxOf(places.map((p) => p.lngLat));
     // (the camera's zoom only: its centre already allows for the padding flyTo adds)
     const camera = map.cameraForBounds(
       [
@@ -135,7 +137,7 @@ export function AtThisPlace({ place }: { place: Place }) {
                 <button
                   type="button"
                   className="link-button"
-                  onClick={() => showFloor(f.level as string)}
+                  onClick={() => showFloor(f.level as string, f.places)}
                 >
                   <Icon name="indoor" size={15} /> {t("floorPlan")}
                 </button>

@@ -4,16 +4,23 @@ import { expect, test } from "@playwright/test";
  * "At this place": the shops and services inside a venue on its card. The geocoder's answer
  * is given here (its /inside needs the venue outlines, which a stack may not have yet).
  */
-const feature = (id: number, name: string, key: string, value: string, extra = {}) => ({
+const feature = (
+  id: number,
+  name: string,
+  key: string,
+  value: string,
+  extra = {},
+  at = [4.885, 52.36],
+) => ({
   type: "Feature",
-  geometry: { type: "Point", coordinates: [4.885, 52.36] },
+  geometry: { type: "Point", coordinates: at },
   properties: { osm_type: "N", osm_id: id, osm_key: key, osm_value: value, name, extra },
 });
 
 const INSIDE = {
   type: "FeatureCollection",
   features: [
-    feature(1, "Rijks", "amenity", "restaurant", { level: "0" }),
+    feature(1, "Rijks", "amenity", "restaurant", { level: "0" }, [4.884, 52.3604]),
     feature(2, "Rijksshop", "shop", "gift", { level: "-1", opening_hours: "Mo-Su 00:00-24:00" }),
     feature(3, "Het Café", "amenity", "cafe", { level: "1" }),
     feature(4, "Coffee Corner", "amenity", "cafe"),
@@ -56,7 +63,8 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
     "Floor not mapped",
   ]);
 
-  // a floor on the indoor map: the layer on, zoomed in far enough for the floor picker
+  // a floor on the indoor map: the layer on, zoomed in far enough for the floor picker, the
+  // floor's places in the middle (not the venue's box: an airport's spans its terminals)
   await section.getByRole("button", { name: "Floor plan" }).nth(1).click();
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem("owm:map-layers") ?? ""))
@@ -68,6 +76,16 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
       ),
     )
     .toBeGreaterThanOrEqual(17);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const c = (
+          window as unknown as { __owmMap: { getCenter(): { lng: number; lat: number } } }
+        ).__owmMap.getCenter();
+        return Math.abs(c.lng - 4.8845) < 0.0001 && Math.abs(c.lat - 52.3602) < 0.0001;
+      }),
+    )
+    .toBe(true);
 
   // a place in the list opens its own card
   await items.filter({ hasText: "Het Café" }).click();

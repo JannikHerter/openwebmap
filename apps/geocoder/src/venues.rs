@@ -80,18 +80,22 @@ pub struct Venue {
     /// m² (roughly: planar at the venue's latitude), to prefer the smallest containing venue
     pub area: f64,
     polygons: Vec<Polygon>,
+    /// each polygon's box: a university's campuses lie far apart, its box spans a region
+    boxes: Vec<[f64; 4]>,
 }
 
 impl Venue {
     pub fn contains(&self, lon: f64, lat: f64) -> bool {
-        let [w, s, e, n] = self.bbox;
-        if lon < w || lon > e || lat < s || lat > n {
-            return false;
-        }
-        self.polygons.iter().any(|p| {
-            p.first().is_some_and(|outer| in_ring(lon, lat, outer)) && !p[1..].iter().any(|h| in_ring(lon, lat, h))
+        self.polygons.iter().zip(&self.boxes).any(|(p, &b)| {
+            in_box(b, lon, lat)
+                && p.first().is_some_and(|outer| in_ring(lon, lat, outer))
+                && !p[1..].iter().any(|h| in_ring(lon, lat, h))
         })
     }
+}
+
+fn in_box([w, s, e, n]: [f64; 4], lon: f64, lat: f64) -> bool {
+    lon >= w && lon <= e && lat >= s && lat <= n
 }
 
 /// Even-odd rule.
@@ -152,22 +156,31 @@ pub fn parse_venue(line: &str) -> Option<Venue> {
         "MultiPolygon" => coords.as_array()?.iter().map(parse_polygon).collect::<Option<_>>()?,
         _ => return None,
     };
-    polygons.retain(|p| !p.is_empty());
-    let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-    for p in polygons.iter().filter_map(|p| p.first()) {
-        for [x, y] in p {
-            bbox = [bbox[0].min(*x), bbox[1].min(*y), bbox[2].max(*x), bbox[3].max(*y)];
-        }
-    }
-    if !bbox.iter().all(|v| v.is_finite()) {
+    polygons.retain(|p| p.first().is_some_and(|outer| !outer.is_empty()));
+    if polygons.is_empty() {
         return None;
     }
+    let boxes: Vec<[f64; 4]> = polygons
+        .iter()
+        .map(|p| {
+            p[0].iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, [x, y]| {
+                [b[0].min(*x), b[1].min(*y), b[2].max(*x), b[3].max(*y)]
+            })
+        })
+        .collect();
+    let bbox = union(&boxes);
     let area = polygons
         .iter()
         .map(|p| p.first().map(|o| ring_area(o)).unwrap_or(0.0) - p[1..].iter().map(|h| ring_area(h)).sum::<f64>())
         .sum();
     let name = props.get("name").and_then(Value::as_str).map(str::to_string);
-    Some(Venue { osm, group, kind, name, bbox, area, polygons })
+    Some(Venue { osm, group, kind, name, bbox, area, polygons, boxes })
+}
+
+fn union(boxes: &[[f64; 4]]) -> [f64; 4] {
+    boxes.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, v| {
+        [b[0].min(v[0]), b[1].min(v[1]), b[2].max(v[2]), b[3].max(v[3])]
+    })
 }
 
 /// Grown by about 30 m: station buildings that touch or nearly touch are one station.
@@ -405,6 +418,9 @@ pub fn inside<'a>(e: &'a Engine, p: &InsideParams) -> Option<Inside<'a>> {
     let &seed = seeds.first()?;
     let mut ids: Vec<usize> = Vec::new();
     for s in &seeds {
+        if ids.contains(s) {
+            continue;
+        }
         for i in v.complex(*s) {
             if !ids.contains(&i) && ids.len() < MAX_PARTS {
                 ids.push(i);
@@ -413,14 +429,13 @@ pub fn inside<'a>(e: &'a Engine, p: &InsideParams) -> Option<Inside<'a>> {
     }
     let parts: Vec<&Venue> = ids.into_iter().map(|i| &v.list[i]).collect();
     let venue = &v.list[seed];
-    let bbox = parts.iter().fold(parts.first()?.bbox, |b, v| {
-        [b[0].min(v.bbox[0]), b[1].min(v.bbox[1]), b[2].max(v.bbox[2]), b[3].max(v.bbox[3])]
-    });
+    let bbox = union(&parts.iter().map(|v| v.bbox).collect::<Vec<_>>());
     let own: HashSet<&str> = parts.iter().map(|v| v.osm.as_str()).chain(p.osm.as_deref()).collect();
     let venue_name = venue.name.as_deref().map(crate::text::fold);
     let mut ids: Vec<u32> = Vec::new();
     let mut seen: HashSet<u32> = HashSet::new();
-    for id in docs_in_box(e, bbox) {
+    // polygon by polygon: the box of all of them may span a region (a university's campuses)
+    for id in parts.iter().flat_map(|v| &v.boxes).flat_map(|b| docs_in_box(e, *b)) {
         if !seen.insert(id) {
             continue;
         }
@@ -454,7 +469,7 @@ pub fn inside<'a>(e: &'a Engine, p: &InsideParams) -> Option<Inside<'a>> {
         }
     }
     // ids are importance ranks: the best known places first, facilities after the rest
-    ids.sort_by_key(|id| {
+    ids.sort_by_cached_key(|id| {
         let fac = e.doc(*id).map(|d| {
             let (k, v) = e.kv(&d);
             facility(k, v)
@@ -540,6 +555,11 @@ mod tests {
         assert!(v.contains(1.5, 1.5));
         // in the hole, outside
         assert!(!v.contains(0.7, 0.7) && !v.contains(2.5, 1.0));
+        // two campuses far apart: each polygon has its own box
+        let line = r#"{"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":[[[[0,0],[1,0],[1,1],[0,1],[0,0]]],[[[5,5],[6,5],[6,6],[5,6],[5,5]]]]},"properties":{"@type":"relation","@id":8,"amenity":"university"}}"#;
+        let v = parse_venue(line).unwrap();
+        assert_eq!((v.bbox, v.boxes.len(), v.kind.as_str()), ([0.0, 0.0, 6.0, 6.0], 2, "amenity=university"));
+        assert!(v.contains(0.5, 0.5) && v.contains(5.5, 5.5) && !v.contains(3.0, 3.0));
         // not a venue: a plain building, a point
         assert!(parse_venue(r#"{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]},"properties":{"@type":"way","@id":1,"building":"yes"}}"#).is_none());
         assert!(parse_venue(r#"{"type":"Feature","geometry":{"type":"Point","coordinates":[0,0]},"properties":{"@type":"node","@id":1,"shop":"mall"}}"#).is_none());
