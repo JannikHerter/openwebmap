@@ -24,6 +24,7 @@ const at = (north: number, east = 0): Position => [
 const NORTH: [number, number] = [0, 1];
 const SOUTH: [number, number] = [0, -1];
 
+const NOW = Date.parse("2026-12-09T09:05:00Z");
 const detector = (id: string, north: number, heading = NORTH, speedKph?: number): Detector => ({
   id,
   chain: heading === NORTH ? "n" : "s",
@@ -141,19 +142,20 @@ describe("detectorSnapshot", () => {
       "miv",
       [a, b],
       matcher(new Map([[0, straightMatch(0, 2000, 500)]])),
+      NOW,
     );
     expect(snapshot.itemCount).toBe(2);
     expect(snapshot.matchedCount).toBe(2);
     const flow = new Map(snapshot.flow.map((f) => [f.id, f]));
-    expect(flow.get("miv:a:after")).toMatchObject({
+    expect(flow.get("miv:a>b:from")).toMatchObject({
       speedKph: 40,
       level: "slow",
       freeFlowKph: 120,
     });
-    expect(flow.get("miv:b:before")).toMatchObject({ speedKph: 110, level: "free" });
+    expect(flow.get("miv:a>b:to")).toMatchObject({ speedKph: 110, level: "free" });
     // a's half: the first two edges (1 km); b at 110 km/h doesn't slow its edges
     expect([...snapshot.edgeSpeeds.keys()]).toEqual([100, 101]);
-    expect(snapshot.edgeSpeeds.get(100)).toMatchObject({ speedKph: 40, origin: "miv:a:after" });
+    expect(snapshot.edgeSpeeds.get(100)).toMatchObject({ speedKph: 40, origin: "miv:a>b:from" });
   });
 
   it("covers at most REACH_M from each detector on a long link", async () => {
@@ -163,23 +165,38 @@ describe("detectorSnapshot", () => {
       "cita-flow",
       [a, b],
       matcher(new Map([[0, straightMatch(0, 4000, 500)]])),
+      NOW,
     );
     // 8 edges of 500 m: 3 from each end (1.5 km), the 2 in the middle unknown
     expect([...snapshot.edgeSpeeds.keys()].sort()).toEqual([100, 101, 102, 105, 106, 107]);
-    const after = snapshot.flow.find((f) => f.id === "cita-flow:a:after");
+    const after = snapshot.flow.find((f) => f.id === "cita-flow:a>b:from");
     expect(after?.coords.length).toBeGreaterThan(1);
     const end: Position = [after?.coords.at(-2) ?? 0, after?.coords.at(-1) ?? 0];
     expect(distanceM(end, at(REACH_M))).toBeLessThan(1);
   });
 
+  it("ignores values older than MAX_VALUE_AGE_MS", async () => {
+    const stale = { ...detector("a", 0, NORTH, 20), measuredAt: "2026-12-09T08:40:00.000Z" };
+    const snapshot = await detectorSnapshot(
+      "miv",
+      [stale, detector("b", 2000, NORTH, 110)],
+      matcher(new Map([[0, straightMatch(0, 2000, 500)]])),
+      NOW,
+    );
+    expect(snapshot.itemCount).toBe(1);
+    expect(snapshot.edgeSpeeds.size).toBe(0);
+    expect(snapshot.flow.map((f) => f.id)).toEqual(["miv:a>b:to"]);
+  });
+
   it("skips links without values and links it can't match, keeps the budget", async () => {
     const quiet = [detector("a", 0), detector("b", 1000)]; // no values (night)
-    expect((await detectorSnapshot("miv", quiet, matcher(new Map()))).flow).toEqual([]);
+    expect((await detectorSnapshot("miv", quiet, matcher(new Map()), NOW)).flow).toEqual([]);
 
     const unmatched = await detectorSnapshot(
       "miv",
       [detector("a", 0, NORTH, 50), detector("b", 1000, NORTH, 50)],
       matcher(new Map()),
+      NOW,
     );
     expect(unmatched.matchedCount).toBe(0);
     expect(unmatched.unmatched).toEqual([]);
@@ -189,6 +206,7 @@ describe("detectorSnapshot", () => {
       "miv",
       [detector("a", 0, NORTH, 50), detector("b", 1000, NORTH, 50)],
       matcher(new Map([[0, straightMatch(0, 1000, 500)]])),
+      NOW,
       budget,
     );
     expect(pending.pending).toBe(1);
@@ -196,6 +214,7 @@ describe("detectorSnapshot", () => {
       "miv",
       [detector("a", 0, NORTH, 50), detector("b", 1000, NORTH, 50)],
       matcher(new Map([[0, straightMatch(0, 1000, 500)]]), true),
+      NOW,
       budget,
     );
     expect(cached.matchedCount).toBe(2);

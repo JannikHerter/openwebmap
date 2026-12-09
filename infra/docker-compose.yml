@@ -113,9 +113,10 @@ services:
       VALHALLA_URL: "http://valhalla:8002"
       TRAFFIC_TAR: "/data/valhalla/traffic.tar"
       TRAFFIC_STATE_DIR: "/data/traffic"
-      # V8 heap cap (MB). ~3.5 × the live heap (`memory.heap.used_heap_size` in /v1/sources,
-      # ~145 MB for DE+NL+BE+LU); raise it with more sources or countries (docs/hosting.md)
-      NODE_OPTIONS: "--max-old-space-size=${TRAFFIC_HEAP_MB:-512}"
+      # V8 heap cap (MB). ~3.5 × the live heap (`memory.heap.used_heap_size` in /v1/sources:
+      # ~145 MB for DE+NL+BE+LU before the flow sources of 2026-12-09, ~220 MB estimated with
+      # them); raise it with more sources or countries (docs/hosting.md)
+      NODE_OPTIONS: "--max-old-space-size=${TRAFFIC_HEAP_MB:-768}"
     # Settings from the repo .env (e.g. TRAFFIC_SOURCES=autobahn,ndw-speed to run only some
     # sources). Compose's own .env lookup only checks infra/. The keys above win.
     env_file:

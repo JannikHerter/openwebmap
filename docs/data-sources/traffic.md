@@ -279,7 +279,9 @@ Rules (`src/sources/hamburg-flow.ts`):
   reference would be Valhalla's own speed). `zäh` makes a 50 km/h street 15 km/h.
 - Between two full downloads, a segment of the last full set that isn't on the jam list
   counts as free-flowing (keeping the full set's time); jam-list segments the full set
-  lacks are added.
+  lacks are added. When a full download fails, the last full set stays in use with the jam
+  list. Slow segments older than 20 minutes are ignored; where segments overlap, the slowest
+  wins.
 
 Quirks (2026-12-06):
 - The WFS doesn't compress: ~22 MB per full download, ~1.3 MB for the jam list. Hence the
@@ -303,7 +305,7 @@ Quirks (2026-12-06):
 |---|---|
 | Publisher | Agentschap Wegen en Verkeer – Vlaams Verkeerscentrum ([catalogue](https://www.vlaanderen.be/datavindplaats/catalogus/meten-in-vlaanderen-minuutwaarden-verkeersmetingen)) |
 | Endpoints | `http://miv.opendata.belfla.be/miv/verkeersdata` (values, ~10 MB, 360 KB gzipped) and `/miv/configuratie/xml` (detectors, loaded once a day). Plain http: the https certificate chain lacks its intermediate certificate. No registration |
-| Content | 1-minute count and mean speed per lane and vehicle class of 5,113 lane detectors on the Flemish motorways and some regional roads. We use the main carriageways: 1,304 cross-sections on 73 carriageways |
+| Content | 1-minute count and mean speed per lane and vehicle class of 5,113 lane detectors on the Flemish motorways and some regional roads. We use the main carriageways: 1,255 cross-sections with a direction on 73 carriageways |
 | Locations | Each lane detector as a point (WGS84 and Lambert 72), with its carriageway (`Ident_8`), lane (`Rijstrook`) and a kilometre point |
 | Refresh | Every minute; we poll every 2 min |
 | Licence | **Modellicentie Gratis Hergebruik v1.0** (the catalogue's DCAT record; the same licence as GIPOD), attribution "Agentschap Wegen en Verkeer" |
@@ -315,8 +317,8 @@ Rules (`src/sources/miv.ts`, the shared point-detector code in `src/sources/dete
 - A lane counts only when `beschikbaar` = 1, `defect` = 0, `geldig` = 0 and
   `actueel_publicatie` ≠ 0. Speeds 251 (initial value), 252 (no vehicles) and 254 (not
   computable) are not speeds. A cross-section's speed is the harmonic mean over the vehicles
-  of all its lanes and classes (the space-mean speed); without vehicles in the minute, it has
-  no value.
+  of all its lanes and classes (the space-mean speed); with fewer than 3 vehicles in the
+  minute it has no value (one truck at night would otherwise slow the motorway).
 - **Direction from the lanes**: R10 is the rightmost lane and higher numbers lie further left,
   so the driving direction is the vector from the rightmost to the leftmost lane turned 90°
   clockwise. `Kmp_Rsys` can't order the detectors: E19 "kmpt 3.3" has 0,335 and "kmpt 13.3"
@@ -324,7 +326,8 @@ Rules (`src/sources/miv.ts`, the shared point-detector code in `src/sources/dete
 - Each cross-section is linked to the nearest one downstream on its carriageway (≤ 5 km). The
   link is map-matched as a two-point trace in driving direction, and each cross-section's
   speed covers the road halfway to its neighbours, at most 1.5 km each way. Only slow-downs
-  (below 85% of the limit) are written to the router, as for NDW.
+  (below 85% of the limit) are written to the router, as for NDW. Values older than 15
+  minutes are ignored (a feed that answers but stops updating must not keep a jam).
 
 ### CITA detector speeds (LU) — `cita-flow`
 
@@ -346,6 +349,10 @@ Rules (`src/sources/cita-flow.ts`):
   value). Then the same linking and coverage as for `miv`.
 - A site without vehicles in the period has no speed and no position: it is left out of that
   poll, and its neighbours link past it.
+- Speed, flow and occupancy must fit together: a speed whose implied density (flow / speed)
+  is more than 10× what the occupancy allows is dropped. On 2026-12-06 one detector reported
+  4 km/h at 801 veh/h and 3 % occupancy, which would have been a 3 km jam in routing; good
+  readings stay below 4×.
 
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 

@@ -78,7 +78,8 @@ Both feeds give each detector as a point, without the road it measures. The shar
    from the first point to the second without a detour, so a correct heading picks the right
    carriageway. Valhalla can't catch a wrong heading (it would match the opposite carriageway
    instead), so the headings were checked on real data: where both directions of a link
-   match, the forward match runs closer to the detector points in 353 of 354 links.
+   match, the forward match runs closer to the detector points in 353 of 354 links (in a
+   sample of 565 links; 3 more matched only backwards or not at all and are not drawn).
 4. **Coverage.** Each detector's speed covers the road from halfway to its neighbour, at most
    1.5 km each way; an edge across the middle gets the slower of the two. Only slow-downs are
    written (below 85% of the limit, as for NDW).
@@ -89,7 +90,8 @@ and classes; 251/252/254 are not speeds; `beschikbaar`, `defect`, `geldig` and
 is incomplete).
 
 Real data (2026-12-06 feeds, the local Valhalla): MIV 1,255 cross-sections with a direction,
-1,190 with a value, 1,129 of them drawn; CITA 185 detectors on the main carriageways, all drawn.
+1,143 with a value (3 vehicles or more in the minute), 1,086 of them drawn; CITA 185 detectors on the
+main carriageways, 184 with a plausible value, all drawn.
 
 ## Usual speeds
 

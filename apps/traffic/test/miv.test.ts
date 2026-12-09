@@ -85,6 +85,16 @@ describe("Meten-in-Vlaanderen", () => {
     expect(d?.measuredAt).toBe("2026-12-06T08:54:00.000Z");
   });
 
+  it("needs a few vehicles in the minute", async () => {
+    const sections = mivCrossSections(await lanes());
+    const two = new Map([
+      ["4984", { count: 2, inverseSpeedSum: 2 / 85, measuredAt: "2026-12-06T09:54:00+01:00" }],
+    ]);
+    expect(
+      mivDetectors(sections, two).find((d) => d.id === "A0010001-14.283")?.speedKph,
+    ).toBeUndefined();
+  });
+
   it("skips defect, invalid and unavailable detectors and the special speeds", async () => {
     const lane = (flags: string, data: string) =>
       `<meetpunt unieke_id="1"><tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>${flags}${data}</meetpunt>`;

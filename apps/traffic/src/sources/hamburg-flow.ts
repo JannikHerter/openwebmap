@@ -43,6 +43,11 @@ const WFS = "https://geodienste.hamburg.de/wfs_hh_verkehrslage";
 const FULL_EVERY_MS = 30 * 60_000;
 /** Max new (uncached) map-matching requests per poll (NDW: same), the rest next poll. */
 const MATCH_BUDGET_PER_POLL = 4000;
+/**
+ * Slow segments older than this are ignored: a feed that keeps answering but stops updating
+ * must not keep a jam in routing (the state only drops a source after failed polls).
+ */
+const MAX_JAM_AGE_MS = 20 * 60_000;
 /** "dicht" slows only roads at least this fast (see `hamburgEdgeSpeed`). */
 const DENSE_MIN_KPH = 70;
 
@@ -205,13 +210,20 @@ type MatchLike = Pick<Matcher, "cached" | "match">;
 
 const matchOptions = { searchRadiusM: 25, breakageDistanceM: 3000 };
 
-/** Matches the segments (spending `budget` only on uncached ones) into a snapshot. */
+/**
+ * Matches the segments (spending `budget` only on uncached ones) into a snapshot. Where
+ * segments overlap, the slowest speed wins.
+ */
 export async function hamburgSnapshot(
-  segments: readonly HamburgSegment[],
+  all: readonly HamburgSegment[],
   matcher: MatchLike,
+  now: number,
   budget = { remaining: MATCH_BUDGET_PER_POLL },
 ): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
   const snapshot = { ...emptySnapshot(), matchErrors: 0, pending: 0 };
+  const segments = all.filter(
+    (s) => s.state === "fliessend" || now - Date.parse(s.measuredAt) <= MAX_JAM_AGE_MS,
+  );
   snapshot.itemCount = segments.length;
   await mapConcurrent(segments, 8, async (s) => {
     const req = { coords: s.line, options: matchOptions, expectedLengthM: lineLengthM(s.line) };
@@ -254,7 +266,9 @@ export async function hamburgSnapshot(
       snapshot.flow.push(compactFlow(part));
     for (const edge of match.edges) {
       const speed = hamburgEdgeSpeed(s.state, edge, id);
-      if (speed) snapshot.edgeSpeeds.set(edge.id, speed);
+      const known = snapshot.edgeSpeeds.get(edge.id);
+      if (speed && !(known && known.speedKph <= speed.speedKph))
+        snapshot.edgeSpeeds.set(edge.id, speed);
     }
   });
   return snapshot;
@@ -285,19 +299,29 @@ export function createHamburgFlowSource(): TrafficSource {
     },
     async poll(ctx): Promise<SourceSnapshot> {
       let jams: HamburgSegment[] | undefined;
+      let downloaded = false;
       if (!full || ctx.now() - full.at >= FULL_EVERY_MS) {
-        const { segments, skipped } = parseVerkehrslage(
-          await fetchJson(verkehrslageUrl(false), ctx),
-        );
-        // an empty answer (service hiccup) must not wipe the network until the next full one
-        if (!segments.length)
-          throw new Error(`Verkehrslage Hamburg: no segments (${skipped} skipped)`);
-        full = { at: ctx.now(), segments };
-        if (skipped) ctx.log(`hamburg-flow: ${skipped} features skipped`);
-      } else {
-        jams = parseVerkehrslage(await fetchJson(verkehrslageUrl(true), ctx)).segments;
+        try {
+          const { segments, skipped } = parseVerkehrslage(
+            await fetchJson(verkehrslageUrl(false), ctx),
+          );
+          // an empty answer (service hiccup) must not wipe the network until the next full one
+          if (!segments.length) throw new Error(`no segments (${skipped} skipped)`);
+          full = { at: ctx.now(), segments };
+          downloaded = true;
+          if (skipped) ctx.log(`hamburg-flow: ${skipped} features skipped`);
+        } catch (err) {
+          // without any full set there is nothing to show; with one, the jam list still works
+          if (!full) throw new Error(`Verkehrslage Hamburg: ${(err as Error).message}`);
+          ctx.log(
+            `hamburg-flow: full download failed, keeping the last one: ${(err as Error).message}`,
+          );
+        }
       }
-      const snapshot = await hamburgSnapshot(currentSegments(full.segments, jams), ctx.matcher);
+      if (!downloaded)
+        jams = parseVerkehrslage(await fetchJson(verkehrslageUrl(true), ctx)).segments;
+      const segments = currentSegments(full.segments, jams);
+      const snapshot = await hamburgSnapshot(segments, ctx.matcher, ctx.now());
       if (snapshot.matchErrors)
         ctx.log(`hamburg-flow: ${snapshot.matchErrors} map-matching requests failed`);
       if (snapshot.pending)

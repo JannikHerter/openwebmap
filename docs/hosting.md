@@ -11,7 +11,7 @@ re-architecting.
 | Basemap | one static file (~9 GB PMTiles) + fonts/sprites | storage only | CDN |
 | Search | geocoder service | see `research/2026-11-cost-reduction.md` | more replicas |
 | Valhalla | C++ service | ~3 GB RAM: 0.5–1 GB process + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
-| Traffic service | Node process | ~0.5 GB RAM (heap cap 512 MB) | one per graph (see below) |
+| Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.2–0.3 GB RAM (heap cap 384 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 1.5 GB limit for full speed with realtime; 2.1 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
@@ -46,9 +46,12 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
 - **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.55 GB (peak ~0.7 GB during the
   NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results and the 56 MB shortcut
-  index outside it, `/v1/sources` → `shortcutIndex.bytes`), places
+  index outside it, `/v1/sources` → `shortcutIndex.bytes`; measured before the flow sources of
+  2026-12-09: Verkehrslage Hamburg adds an estimated ~70 MB of live heap, ~20k segments and
+  their flow, and ~40 MB more while it parses its full download every 30 min; MIV and CITA
+  ~5 MB), places
   ~0.2–0.3 GB (peak ~0.5 GB while re-reading the German charging register).
-  - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 512; `PLACES_HEAP_MB`, default
+  - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 768, 512 on the 8 GB box; `PLACES_HEAP_MB`, default
     384; set in the shell or `.env` for compose). Rule of thumb: **cap ≈ 3.5 × the live heap**.
     Much tighter and the polls get expensive (traffic: 384 MB doubled the CPU of a poll,
     256 MB made it ~8×); too small and V8 stops the process (traffic then resets its live
@@ -57,7 +60,7 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
     segments: raise the cap when adding countries or another NDW-sized source. For places
     it grows with the charging feeds (~75 MB for NL, LU and the German register).
-  - A container memory limit should leave room above the cap: traffic ~830 MB, places ~640 MB.
+  - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~640 MB.
 
 ## Recommended setup (start)
 
@@ -150,12 +153,12 @@ page cache for the routing tiles).
 | Valhalla | 9.5 GB | `VALHALLA_MEMORY` |
 | MOTIS | 2 GB | `MOTIS_MEMORY` |
 | geocoder | 1280 MB | `GEOCODER_MEMORY` |
-| traffic | 832 MB | `TRAFFIC_MEMORY` |
+| traffic | 1088 MB | `TRAFFIC_MEMORY` |
 | places | 640 MB | `PLACES_MEMORY` |
 | transit | 512 MB | `TRANSIT_MEMORY` |
 | gateway | 128 MB | `GATEWAY_MEMORY` |
 
-Together 14.8 GB, ~1.2 GB for the OS. Why hard limits: a container's limit covers its
+Together 15.05 GB, ~0.95 GB for the OS. Why hard limits: a container's limit covers its
 process memory and the page cache **it brought in**, so a service that reads a lot can only
 evict its own cached pages, not the other services'. They don't reserve a share of the
 cache for anyone, though. The kernel charges a cached page to the cgroup that read it first,
