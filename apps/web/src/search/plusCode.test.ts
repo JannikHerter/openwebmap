@@ -108,6 +108,16 @@ describe("findPlusCode", () => {
     });
     expect(findPlusCode("Berlin, F9VQ+93")).toMatchObject({ code: "F9VQ+93", near: "Berlin" });
     expect(findPlusCode("F9VQ+93")).toEqual({ code: "F9VQ+93", full: false, near: "" });
+    // one letter while typing is no town yet
+    expect(findPlusCode("9V5P+X3 A")).toMatchObject({ near: "" });
+  });
+  it("reads codes in sentences and brackets", () => {
+    expect(findPlusCode("Meet at 9F4MG98H+G3.")).toEqual({ code: "9F4MG98H+G3", full: true });
+    expect(findPlusCode("Entrance: 9F4MG98H+G3!")).toMatchObject({ code: "9F4MG98H+G3" });
+    expect(findPlusCode("(F9VQ+93)")).toEqual({ code: "F9VQ+93", full: false, near: "" });
+    expect(findPlusCode("Berlin (F9VQ+93)")).toMatchObject({ near: "Berlin" });
+    expect(findPlusCode('"F9VQ+93 Berlin".')).toMatchObject({ near: "Berlin" });
+    expect(findPlusCode("F9VQ+93\u00a0Berlin")).toMatchObject({ near: "Berlin" });
   });
   it("leaves other searches alone", () => {
     for (const text of [

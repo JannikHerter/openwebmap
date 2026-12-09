@@ -40,18 +40,23 @@ key or Google service.
   file.
 - Tests: both read the reference test data (encoding, decoding, short codes, validity),
   copied unchanged into `apps/web/src/search/fixtures/plus-codes` (README there: commit,
-  licence).
+  licence; `LICENSE`: the Apache License text). Both ports keep the original's copyright
+  notice in their header.
 - **Search** (web `PlaceInput`, Android `AppViewModel.onQueryChange` and the Android Auto
   `SearchScreen`):
   - A full code gives a pin right away, with no request.
   - A short code alone ("F9VQ+93") is found near where the search looks: the user, or the
-    middle of the map (`searchPivot`).
+    middle of the map (`searchPivot`). In Android Auto: the car, else where the map was last.
+    A code shared to the Android app before its map has shown anything: where the map opens.
   - A short code with a town ("9V5P+X3 Amsterdam", "Berlin, F9VQ+93") searches for the
-    town and finds the code near its first result.
+    town and finds the code near the first city, town or district among the results
+    (`firstSettlement`), else near the first result: not near a café called "Amsterdam" round
+    the corner.
   - Short codes need 4 digits before the `+`, so "22+33" stays an ordinary search.
 - **Place cards**: every card shows the place's 10-digit full code, with a copy button (web)
   or copied by a tap (Android).
-- **Shared text** (`incoming.ts` / `Incoming.kt`): a full code in the text is the spot, and
+- **Shared text** (`incoming.ts` / `Incoming.kt`): codes are found in sentences and brackets
+  too ("Meet at 9F4MG98H+G3.", "Berlin (F9VQ+93)"). A full code in the text is the spot, and
   the line above it is the name ("Rijksmuseum\n9F469V5P+X3"). A line with a short code is
   searched for as typed.
 

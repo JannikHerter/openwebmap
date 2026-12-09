@@ -156,6 +156,7 @@ import org.openwebmap.app.core.model.withDetails
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.core.text.findPlusCode
 import org.openwebmap.app.core.text.plusCodeSpot
+import org.openwebmap.app.core.api.firstSettlement
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.location.anyFix
@@ -1014,7 +1015,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val plus = findPlusCode(query)
         val town = plus?.near?.takeIf { !plus.full && it.isNotEmpty() }
         if (plus != null && town == null) {
-            val spot = plusCodeSpot(plus.code, searchCenter(_ui.value.near).first ?: viewCenter)
+            // before the map has shown anything (a code shared to the app): where it opens
+            val opens = prefs.value.camera?.let { (lon, lat) -> LngLat(lon, lat) }
+            val spot = plusCodeSpot(plus.code, searchCenter(_ui.value.near).first ?: opens)
             _ui.update { it.copy(results = listOfNotNull(spot?.let { at -> plusCodePlace(plus.code, at) }), searchLoad = Load.DONE) }
             return
         }
@@ -1028,7 +1031,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // isn't told (web: `isViewingLive`); the own position or nothing instead
                 val (center, zoom) = if (_ui.value.liveView != null && near == null) c.location.anyFix()?.lngLat to 12.0 else searchCenter(near)
                 val found = c.geocoder.find(town ?: query, center, zoom)
-                val first = found.places.firstOrNull()
+                val first = firstSettlement(found.places)
                 val places = if (plus == null || town == null) found.places
                 else listOfNotNull(first?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
                 _ui.update { it.copy(results = places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }

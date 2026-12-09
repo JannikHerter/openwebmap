@@ -2,9 +2,20 @@ import type { LngLat } from "../lib/geo.ts";
 
 /*
  * Plus codes (Open Location Code): a port of the parts of Google's reference implementation
- * (github.com/google/open-location-code, js/src/openlocationcode.js, Apache License 2.0) that
- * we need: checking, encoding, decoding, shortening and recovering short codes. Tested against
- * that project's test data (fixtures/plus-codes). docs/data-sources/plus-codes.md.
+ * (github.com/google/open-location-code, js/src/openlocationcode.js) that we need: checking,
+ * encoding, decoding, shortening and recovering short codes. Changed from the original: rewritten
+ * in TypeScript, encoding snaps float errors (`floorExact`), finding codes in text is our own.
+ * Tested against that project's test data (fixtures/plus-codes). docs/data-sources/plus-codes.md.
+ *
+ * The original's notice:
+ *   Copyright 2014 Google Inc. All rights reserved.
+ *   Licensed under the Apache License, Version 2.0 (the 'License'); you may not use this file
+ *   except in compliance with the License. You may obtain a copy of the License at
+ *   http://www.apache.org/licenses/LICENSE-2.0 (also in fixtures/plus-codes/LICENSE).
+ *   Unless required by applicable law or agreed to in writing, software distributed under the
+ *   License is distributed on an 'AS IS' BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ *   either express or implied. See the License for the specific language governing permissions
+ *   and limitations under the License.
  *
  * A full code is 8 digits, "+", then 2 or more ("9F4MG9WG+3V", about 14 × 9 m in Germany):
  * pairs of latitude and longitude digits in base 20, and after the 10th digit a 4 × 5 grid per
@@ -220,9 +231,9 @@ export function shorten(fullCode: string, refLat: number, refLng: number): strin
   return code;
 }
 
-/** A plus code standing alone in text: between spaces, commas or the ends. */
+/** A plus code standing alone in text: between spaces, punctuation, brackets or the ends. */
 const CODE_IN_TEXT =
-  /(?:^|[\s,;(])([23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]*)(?=$|[\s,;)])/i;
+  /(?:^|[\s,;:("'[])([23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]*)(?=$|[\s,;:.!?)"'\]])/i;
 
 /**
  * A plus code typed into the search box or found in shared text, as Google Maps and others
@@ -242,10 +253,11 @@ export function findPlusCode(
   const start = m.index + m[0].length - code.length;
   const rest = `${text.slice(0, start)} ${text.slice(start + code.length)}`;
   const near = rest
+    .replace(/[([]\s*[)\]]/g, " ")
     .replace(/\s+/g, " ")
-    .replace(/^[\s,;]+|[\s,;]+$/g, "")
-    .trim();
-  return { code, full: false, near };
+    .replace(/^[\s,;:.!?"']+|[\s,;:.!?"']+$/g, "");
+  // one letter is no town to look for ("9V5P+X3 A" while typing)
+  return { code, full: false, near: near.length >= 2 ? near : "" };
 }
 
 /** The middle of the spot a full code stands for, or of a short code near `ref`. */

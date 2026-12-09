@@ -11,8 +11,18 @@ import kotlin.math.roundToLong
 
 /*
  * Plus codes (Open Location Code). Port of the web app's search/plusCode.ts, itself a port of
- * parts of Google's reference implementation (github.com/google/open-location-code, Apache
- * License 2.0). Tested against that project's test data in apps/web/src/search/fixtures/plus-codes.
+ * parts of Google's reference implementation (github.com/google/open-location-code), changed as
+ * described there. Tested against that project's test data in apps/web/src/search/fixtures/plus-codes.
+ *
+ * The original's notice:
+ *   Copyright 2014 Google Inc. All rights reserved.
+ *   Licensed under the Apache License, Version 2.0 (the 'License'); you may not use this file
+ *   except in compliance with the License. You may obtain a copy of the License at
+ *   http://www.apache.org/licenses/LICENSE-2.0 (also in apps/web/src/search/fixtures/plus-codes/LICENSE).
+ *   Unless required by applicable law or agreed to in writing, software distributed under the
+ *   License is distributed on an 'AS IS' BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ *   either express or implied. See the License for the specific language governing permissions
+ *   and limitations under the License.
  */
 
 private const val SEPARATOR = '+'
@@ -202,8 +212,8 @@ object PlusCode {
     }
 }
 
-/** A plus code standing alone in text: between spaces, commas or the ends. */
-private val CODE_IN_TEXT = Regex("""(?:^|[\s,;(])([23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]*)(?=$|[\s,;)])""", RegexOption.IGNORE_CASE)
+/** A plus code standing alone in text: between spaces, punctuation, brackets or the ends. `(?U)`: `\s` also a no-break space, as in JS. */
+private val CODE_IN_TEXT = Regex("""(?U)(?:^|[\s,;:("'\[])([23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]*)(?=$|[\s,;:.!?)"'\]])""", RegexOption.IGNORE_CASE)
 
 /** A plus code in text; `near`: the rest of the text, the town a short code is near ("" for a full one). */
 data class FoundPlusCode(val code: String, val full: Boolean, val near: String = "")
@@ -221,8 +231,10 @@ fun findPlusCode(text: String): FoundPlusCode? {
     if (PlusCode.isFull(code)) return FoundPlusCode(code, full = true)
     if (!PlusCode.isShort(code) || code.indexOf(SEPARATOR) < 4) return null
     val rest = text.substring(0, group.range.first) + " " + text.substring(group.range.last + 1)
-    val near = rest.replace(Regex("\\s+"), " ").replace(Regex("^[\\s,;]+|[\\s,;]+$"), "").trim()
-    return FoundPlusCode(code, full = false, near = near)
+    val near = rest.replace(Regex("""(?U)[(\[]\s*[)\]]"""), " ").replace(Regex("""(?U)\s+"""), " ")
+        .replace(Regex("""(?U)^[\s,;:.!?"']+|[\s,;:.!?"']+$"""), "")
+    // one letter is no town to look for ("9V5P+X3 A" while typing)
+    return FoundPlusCode(code, full = false, near = if (near.length >= 2) near else "")
 }
 
 /** The middle of the spot a full code stands for, or of a short code near `ref`. */

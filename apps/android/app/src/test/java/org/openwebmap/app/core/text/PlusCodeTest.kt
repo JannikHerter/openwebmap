@@ -76,6 +76,18 @@ class PlusCodeTest {
         assertEquals("Amsterdam, Netherlands", findPlusCode("9V5P+X3, Amsterdam, Netherlands")?.near)
         assertEquals(FoundPlusCode("F9VQ+93", full = false, near = "Berlin"), findPlusCode("Berlin, F9VQ+93"))
         assertEquals(FoundPlusCode("F9VQ+93", full = false, near = ""), findPlusCode("F9VQ+93"))
+        // one letter while typing is no town yet
+        assertEquals("", findPlusCode("9V5P+X3 A")?.near)
+    }
+
+    @Test
+    fun `reads codes in sentences and brackets`() {
+        assertEquals(FoundPlusCode("9F4MG98H+G3", full = true), findPlusCode("Meet at 9F4MG98H+G3."))
+        assertEquals("9F4MG98H+G3", findPlusCode("Entrance: 9F4MG98H+G3!")?.code)
+        assertEquals(FoundPlusCode("F9VQ+93", full = false, near = ""), findPlusCode("(F9VQ+93)"))
+        assertEquals("Berlin", findPlusCode("Berlin (F9VQ+93)")?.near)
+        assertEquals("Berlin", findPlusCode("\"F9VQ+93 Berlin\".")?.near)
+        assertEquals("Berlin", findPlusCode("F9VQ+93\u00a0Berlin")?.near)
     }
 
     @Test

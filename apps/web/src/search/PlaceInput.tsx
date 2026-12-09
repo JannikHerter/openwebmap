@@ -9,7 +9,7 @@ import type { CategoryId } from "../state.tsx";
 import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { parseCoordinates } from "./coords.ts";
-import { type Place, searchPlaces } from "./photon.ts";
+import { firstSettlement, type Place, searchPlaces } from "./photon.ts";
 import { lastPosition, searchPivot } from "./pivot.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 
@@ -135,7 +135,7 @@ export function PlaceInput({
           ...(isViewingLive() ? {} : { near, zoom: view.zoom }),
           signal: controller.signal,
         });
-        const first = found[0];
+        const first = town ? firstSettlement(found) : undefined;
         const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
         const places = town
           ? plus && first && spot
