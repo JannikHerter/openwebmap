@@ -41,10 +41,11 @@ const ROADS = ["a1", "a3", "a4", "a6", "a7", "a13", "b40"] as const;
 /**
  * How far a tunnel detector may lie from its matched tube (`maxSnapM`). Inside tunnels the
  * feed's positions and OSM's tubes (mapped without GPS) differ more than outside: up to 15.9 m
- * in the Grouft tunnel (2026-12-09), where the opposite tube was at least 24 m away. A
- * wrong-way match is kept out by the one-way tubes: the link is matched in driving direction.
+ * in the Grouft tunnel (2026-12-09), where the opposite tube was at least 24 m away, outside
+ * this allowance. Matching in driving direction makes the opposite (one-way) tube unlikely
+ * too, as long as the chain's direction is right.
  */
-export const TUNNEL_SNAP_M = 20;
+const TUNNEL_SNAP_M = 20;
 const BASE = "https://www.cita.lu/info_trafic/datex/trafficstatus_";
 
 export interface CitaSite {
