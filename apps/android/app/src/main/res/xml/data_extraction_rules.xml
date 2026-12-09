@@ -2,6 +2,7 @@
 <!--
   Saved places and settings: to a new phone directly, never into a cloud backup. The timeline
   (databases/timeline.db) goes nowhere: it leaves the phone only as a file the user exports.
+  Its switch is in shared_prefs/device.xml, not settings.xml: switched on per phone.
 -->
 <data-extraction-rules>
     <cloud-backup>

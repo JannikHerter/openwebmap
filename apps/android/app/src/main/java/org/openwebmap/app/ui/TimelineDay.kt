@@ -36,6 +36,9 @@ fun dayBounds(day: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Pair<Long,
  */
 const val TIMELINE_LOOKBACK_MS = 12 * 60 * 60_000L
 
+/** How far past the day's end the points are read: a trip across midnight is measured to the edge. */
+const val TIMELINE_LOOKAHEAD_MS = 15 * 60_000L
+
 fun TripMode.color(): String = when (this) {
     TripMode.WALK -> "#16a34a"
     TripMode.BIKE -> "#0891b2"

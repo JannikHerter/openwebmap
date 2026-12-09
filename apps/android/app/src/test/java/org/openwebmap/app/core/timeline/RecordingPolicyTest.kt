@@ -50,6 +50,30 @@ class RecordingPolicyTest {
     }
 
     @Test
+    fun `no position while moving lets GPS rest, the next one from elsewhere wakes it`() {
+        // indoors on a phone without network location: the motion sensor woke the recording,
+        // GPS finds nothing
+        val policy = RecordingPolicy()
+        val day = Day(HOME).stay(6, everyS = 10, wobbleM = 5.0)
+        policy.feed(day.points)
+        policy.onMotion()
+        assertEquals(Pace.MOVING, policy.pace)
+        policy.onNoFix()
+        assertEquals(Pace.STILL, policy.pace)
+        assertEquals(LocationAsk(180_000, precise = false, maxDelayMs = 0), policy.ask)
+        policy.onPosition(TimelinePoint(day.t + 600_000, offset(HOME, 500.0, 0.0), accuracyM = 20.0))
+        assertEquals(Pace.MOVING, policy.pace)
+
+        // no position at all since the start: still at the first one that comes
+        val blind = RecordingPolicy()
+        blind.onNoFix()
+        assertEquals(Pace.STILL, blind.pace)
+        blind.onPosition(TimelinePoint(0, HOME, accuracyM = 30.0))
+        assertEquals(Pace.STILL, blind.pace)
+        assertEquals(HOME, blind.stillAt)
+    }
+
+    @Test
     fun `without a motion sensor the rare positions while still are GPS ones`() {
         val policy = RecordingPolicy(hasMotionSensor = false)
         policy.feed(Day(HOME).stay(6, everyS = 10, wobbleM = 5.0).points)

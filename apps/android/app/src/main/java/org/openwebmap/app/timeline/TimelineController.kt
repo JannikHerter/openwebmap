@@ -42,7 +42,8 @@ class TimelineController(private val context: Context, private val settings: Set
     /**
      * Location "all the time" (ACCESS_BACKGROUND_LOCATION; before Android 10 any location
      * permission was that): with it the recording resumes by itself after a restart of the
-     * phone, an app update or Android ending it. Optional (Settings → Timeline).
+     * phone or an app update, and when Android restarts the service it ended (if it does: some
+     * makers' Android doesn't). Optional (Settings → Timeline).
      */
     fun hasBackgroundAccess(): Boolean {
         if (!hasAccess()) return false
@@ -89,18 +90,28 @@ class TimelineController(private val context: Context, private val settings: Set
         _recording.value = on
     }
 
+    /**
+     * The span last deleted, up to when it was: positions of it taken before the deletion that
+     * reach the store only after it (a batch on its way) are not stored, so they don't come back.
+     */
+    @Volatile
+    private var deleted: LongRange? = null
+
     internal fun store(points: List<TimelinePoint>) {
-        positions.add(points)
+        val gone = deleted
+        positions.add(if (gone == null) points else points.filter { it.timeMs !in gone })
         _changes.value++
     }
 
     /** Positions deleted (a day, everything): the day on the screen is computed again. */
     fun deleteBetween(fromMs: Long, toMs: Long) {
+        deleted = fromMs until minOf(toMs, System.currentTimeMillis())
         positions.deleteBetween(fromMs, toMs)
         _changes.value++
     }
 
     fun deleteAll() {
+        deleted = Long.MIN_VALUE until System.currentTimeMillis()
         positions.deleteAll()
         _changes.value++
     }

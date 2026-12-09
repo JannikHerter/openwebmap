@@ -67,6 +67,9 @@ Without activity recognition, the phone's own positions tell whether it moves:
   positions are GPS ones.
 - **Moving again:** when the motion sensor fires, or a position is more than 120 m away (and
   more than twice its error) from where the phone stayed.
+- **No position at all for 5 min while moving** (indoors on a phone without network location,
+  where GPS finds nothing): still where the last position was, so GPS rests until a position
+  from elsewhere or the motion sensor.
 - **Kept:** positions better than 500 m, at most one a minute while standing, nothing out of
   order.
 
@@ -75,8 +78,24 @@ roughly 50 KB a day, under 20 MB a year.
 
 What it costs: GPS only while moving (navigation runs it at 1 Hz all trip; this is 0.1 Hz and
 batched). While still, the cost is close to that of the passive listener and the motion sensor.
-**We have not measured it on a phone yet** (open question 1). Compare with
-`adb shell dumpsys batterystats` over a normal day.
+
+**Measured on a Samsung Galaxy A52s (Android 14, 2026-12-09).** One hour on a desk, screen off,
+the app in the background, the battery reported as unplugged (`dumpsys battery unplug`) and
+`batterystats` reset; for the last 40 minutes forced into deep doze
+(`dumpsys deviceidle force-idle`).
+
+- The service ran all hour, also in deep doze. "Still" came after 4 min, the motion sensor was
+  armed (`dumpsys sensorservice`), and a position came every 3 min throughout. They were Wi-Fi
+  positions (accuracy 20–100 m); no GPS was asked for while still.
+- `batterystats` put the app at 3.1 mAh for the hour (its power model: the phone was charging,
+  so the real drain can't be read). 2.7 mAh of that was GPS in the first 4 minutes (app open,
+  then "moving" until "still"). Still costs about 0.4 mAh an hour (Wi-Fi scans for the rare
+  positions, wake locks, CPU): about 10 mAh a day, 0.2 % of the 4,500 mAh battery.
+- Moving costs about 45 mAh per hour of GPS by the same model, so a day with 2 h on the way
+  is roughly 100 mAh, about 2 %.
+
+Not measured: a day carried around, which is where trip starts (the motion sensor) and the
+real drain show (open question 1).
 
 **What the emulator showed (Pixel_9_API_37, Android 17, 2026-12-06).** The emulator has no
 significant-motion sensor. A scripted day ran: 6 min at a place, 3 min driving with the app
@@ -98,7 +117,8 @@ straight line. Options:
 - keep GPS on a little longer before going still
 - accept it and show the way as unknown, as now
 
-A real phone with the sensor is the test that matters (open question 1).
+The A52s has the sensor (`android.sensor.significant_motion`); trip starts with it still need a
+day carried around.
 
 ## Background rules (Android 14–17, Play, F-Droid)
 
@@ -131,10 +151,11 @@ opens the system settings page, where the user picks "Allow all the time"). With
 - `TimelineBootReceiver` starts the service on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` (an app
   update ends the service too). Both broadcasts are exempt from Android 12's ban on starting
   foreground services from the background, and Android 15's boot ban doesn't cover `location`.
-- the service goes on after Android restarts it (`START_STICKY`) instead of pausing, where Android
-  allows that: from Android 12 a service restarted in the background may not become a
-  foreground service again (no exemption for "all the time"), so there the notification still
-  says paused, until the app is opened or the phone restarts.
+- the service goes on after Android restarts it (`START_STICKY`) instead of pausing. That is up to
+  Android: on an Android 12 emulator a crashed service came back after 1 s and recorded on (and
+  without "all the time" it paused, as meant). On the A52s (Android 14, One UI) a killed process
+  was not restarted at all within the 3 minutes watched; the recording notification stayed
+  meanwhile. Opening the app resumes it.
 
 Without it nothing changes from A: a notification says the recording is paused.
 
@@ -194,7 +215,7 @@ Stay-point detection (Li et al. 2008, "Mining user similarity based on location 
    |---|---|---|
    | Walk | ≤ 7 km/h | ≤ 11 km/h |
    | Bike | ≤ 23 km/h | ≤ 32 km/h |
-   | Plane | | > 250 km/h |
+   | Plane | | > 360 km/h (an ICE or Thalys at 300–320 km/h stays a vehicle) |
    | Vehicle | everything else | |
 
    Car, bus and train overlap in speed, so the UI calls the vehicle mode "car, bus or train"
@@ -256,8 +277,15 @@ Protection:
   boot reveals nothing.
 - **Not in any backup.** The cloud backup excludes the `database` domain, and the
   device-to-device transfer includes only `places.json` and the settings
-  (`data_extraction_rules.xml`, `backup_rules.xml`).
-- **Deletion overwrites** (`PRAGMA secure_delete`). "Delete everything" also runs `VACUUM`.
+  (`data_extraction_rules.xml`, `backup_rules.xml`). The timeline's switch is not among those
+  settings (`device.xml`): on a new phone it is off until switched on there, after its dialog.
+- **Deletion overwrites** (`PRAGMA secure_delete`, and no write-ahead log, where copies of deleted
+  rows would stay). "Delete everything" also runs `VACUUM`. Positions taken before a deletion
+  that reach the store after it (a batch on its way) are dropped, and so is a server name that
+  answers after its day was deleted.
+- **The map of a past day.** Opening a day moves the map there, and its tiles (and live traffic)
+  come from the server as for any place looked at, unless a downloaded region covers it. The
+  server keeps no access logs. The app doesn't save that view as where to open next time.
 
 What file-based encryption doesn't cover: an unlocked phone that is compromised (root, a
 forensic tool after first unlock). Options for an extra layer, not built:
@@ -320,7 +348,7 @@ The open alternatives are speed heuristics plus snapping, and OSM names from dow
 
 ## Decisions (2026-12-09)
 
-1. **Battery and trip starts on a real phone:** tested on a Samsung A52s (below).
+1. **Battery and trip starts on a real phone:** tested on a Samsung A52s (see Battery above).
 2. **Encryption beyond file-based encryption:** not now (see Storage); an unlock gate first if
    asked for.
 3. **Play and F-Droid are planned:** option B built as an option; the Play steps are above.

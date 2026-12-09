@@ -69,7 +69,7 @@ class VisitNames(
             ?.let { VisitName(it.first.name) }
     }
 
-    /** Forget the names looked up (another region downloaded, the language changed). */
+    /** Forget the names looked up on the phone (another region downloaded: what had none may have one now). */
     fun clear() = synchronized(known) { known.clear() }
 }
 

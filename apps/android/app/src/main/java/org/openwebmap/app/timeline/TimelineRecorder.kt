@@ -9,6 +9,7 @@ import android.hardware.TriggerEventListener
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.location.LocationListenerCompat
@@ -42,6 +43,15 @@ class TimelineRecorder(
     private var running = false
     private var asked: LocationAsk? = null
 
+    /** No position for a while while moving: GPS rests ([RecordingPolicy.onNoFix]). */
+    private val handler = Handler(Looper.getMainLooper())
+    private val noFix = Runnable {
+        if (running) {
+            policy.onNoFix()
+            apply()
+        }
+    }
+
     val pace: Pace get() = policy.pace
 
     private val listener = object : LocationListenerCompat {
@@ -68,7 +78,7 @@ class TimelineRecorder(
         val before = policy.pace
         val kept = locations.sortedBy { it.time }.map { it.toPoint() }.filter(policy::onPosition)
         if (kept.isNotEmpty()) writer.execute { runCatching { keep(kept) }.onFailure { Log.w("OpenWebMap", "timeline: not stored", it) } }
-        if (policy.pace != before) apply()
+        if (policy.pace != before) apply() else waitForFix()
     }
 
     @SuppressLint("MissingPermission") // the service only starts with location access
@@ -91,6 +101,7 @@ class TimelineRecorder(
         if (!running) return
         running = false
         asked = null
+        handler.removeCallbacks(noFix)
         manager.removeUpdates(listener)
         manager.removeUpdates(passive)
         motionSensor?.let { sensors.cancelTriggerSensor(motion, it) }
@@ -122,6 +133,13 @@ class TimelineRecorder(
         motionSensor?.let { sensor ->
             if (policy.pace == Pace.STILL) sensors.requestTriggerSensor(motion, sensor) else sensors.cancelTriggerSensor(motion, sensor)
         }
+        waitForFix()
+    }
+
+    /** While moving: the time without a position starts (again) now. */
+    private fun waitForFix() {
+        handler.removeCallbacks(noFix)
+        if (policy.pace == Pace.MOVING) handler.postDelayed(noFix, policy.rules.noFixMs)
     }
 
     /**

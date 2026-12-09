@@ -796,7 +796,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshOffer()
         viewBounds = bounds
         refreshImagery()
-        c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
+        // (not a place of the timeline's past: where the app opens next time, and goes to a new phone)
+        if (_ui.value.panel != Panel.TIMELINE) c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
         trafficFeed.onView(bounds, zoom)
     }
 
@@ -861,6 +862,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Switch the timeline on after the location dialog (the screen opens it). */
     fun timelineAfterAccess() {
         timelineWaitsForAccess = true
+    }
+
+    /**
+     * The location dialog was answered (after `onPermissionChanged`): the timeline waits no
+     * longer. Refused now and allowed later, for something else, it stays off.
+     */
+    fun onLocationAnswered() {
+        timelineWaitsForAccess = false
     }
 
     init {
@@ -2109,7 +2118,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // the connection comes and goes, a region arrives: the map follows
         viewModelScope.launch { c.connectivity.online.collect { refreshOffline() } }
-        viewModelScope.launch { c.offline.installed.collect { refreshOffline(); refreshOffer() } }
+        viewModelScope.launch {
+            c.offline.installed.collect {
+                refreshOffline()
+                refreshOffer()
+                // a region arrived: the timeline's visits without a name may have one now
+                c.visitNames.clear()
+            }
+        }
         viewModelScope.launch { c.offline.download.collect { refreshOffer() } }
         viewModelScope.launch { c.settings.prefs.collect { refreshOffline() } }
     }
@@ -2195,6 +2211,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadTimeline(fit = true)
     }
 
+    /** Changes the day on the screen if it is still `day`: an answer that comes late, for another day, changes nothing. */
+    private fun updateDay(day: java.time.LocalDate, change: (TimelineDay) -> TimelineDay) = _ui.update { s ->
+        val shown = s.timeline
+        if (shown == null || shown.day != day) s else s.copy(timeline = change(shown))
+    }
+
     /**
      * Computes the day on the screen from the stored positions (on a background thread), draws
      * it, then names its visits one after another (on the phone: `VisitNames`).
@@ -2206,17 +2228,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val (from, to) = dayBounds(shown.day)
             val segments = try {
                 withContext(Dispatchers.Default) {
-                    val points = c.timeline.positions.between(from - TIMELINE_LOOKBACK_MS, to)
+                    // (a little past the end too: a trip across midnight runs on to its next position)
+                    val points = c.timeline.positions.between(from - TIMELINE_LOOKBACK_MS, to + TIMELINE_LOOKAHEAD_MS)
                     org.openwebmap.app.core.timeline.clip(org.openwebmap.app.core.timeline.segment(points), from, to)
                 }
             } catch (e: android.database.SQLException) {
                 android.util.Log.w("OpenWebMap", "timeline: not readable", e)
-                _ui.update { s -> s.copy(timeline = s.timeline?.takeIf { it.day == shown.day }?.copy(load = Load.ERROR)) }
+                updateDay(shown.day) { it.copy(load = Load.ERROR) }
                 return@launch
             }
-            _ui.update { s ->
-                s.copy(timeline = s.timeline?.takeIf { it.day == shown.day }?.copy(load = Load.DONE, segments = segments))
-            }
+            updateDay(shown.day) { it.copy(load = Load.DONE, segments = segments) }
             drawTimeline()
             if (fit) {
                 val all = segments.flatMap { it.extent() }
@@ -2225,12 +2246,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             for (visit in segments.filterIsInstance<org.openwebmap.app.core.timeline.Visit>()) {
                 if (_ui.value.timeline?.names?.containsKey(visit.startMs) == true) continue
                 val name = withContext(Dispatchers.IO) { c.visitNames.of(visit) }
-                _ui.update { s ->
-                    s.copy(
-                        timeline = s.timeline?.takeIf { it.day == shown.day }?.let {
-                            it.copy(names = if (name == null) it.names else it.names + (visit.startMs to name), looked = it.looked + visit.startMs)
-                        },
-                    )
+                updateDay(shown.day) {
+                    it.copy(names = if (name == null) it.names else it.names + (visit.startMs to name), looked = it.looked + visit.startMs)
                 }
             }
         }
@@ -2243,13 +2260,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun timelineLookUp(visit: org.openwebmap.app.core.timeline.Visit) {
         val day = _ui.value.timeline?.day ?: return
-        fun mark(on: Boolean) = _ui.update { s ->
-            s.copy(timeline = s.timeline?.takeIf { it.day == day }?.let { it.copy(asking = if (on) it.asking + visit.startMs else it.asking - visit.startMs) })
-        }
+        fun mark(on: Boolean) = updateDay(day) { it.copy(asking = if (on) it.asking + visit.startMs else it.asking - visit.startMs) }
         mark(true)
         viewModelScope.launch {
             val place = try {
-                c.geocoder.reverse(visit.center)
+                // the server itself (asked for), not the phone's regions that had no name
+                c.serverGeocoder.reverse(visit.center)
             } catch (_: ApiException) {
                 mark(false)
                 _notices.trySend(Notice.LOOKUP_FAILED)
@@ -2262,10 +2278,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _notices.trySend(Notice.LOOKUP_NOTHING)
                 return@launch
             }
+            // the day (or everything) deleted meanwhile: the answer is not kept
+            if (_ui.value.timeline?.takeIf { it.day == day }?.segments?.any { it.startMs == visit.startMs } != true) return@launch
             withContext(Dispatchers.IO) { c.timeline.positions.addName(org.openwebmap.app.core.timeline.LookedUpName(visit.startMs, visit.center, name)) }
-            _ui.update { s ->
-                s.copy(timeline = s.timeline?.takeIf { it.day == day }?.let { it.copy(names = it.names + (visit.startMs to org.openwebmap.app.core.timeline.VisitName(name))) })
-            }
+            updateDay(day) { it.copy(names = it.names + (visit.startMs to org.openwebmap.app.core.timeline.VisitName(name))) }
         }
     }
 
@@ -2288,7 +2304,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (from, to) = dayBounds(day)
         viewModelScope.launch {
             withContext(Dispatchers.IO) { c.timeline.deleteBetween(from, to) }
-            _ui.update { s -> s.copy(timeline = s.timeline?.takeIf { it.day == day }?.let { TimelineDay(day, Load.DONE) }) }
+            updateDay(day) { TimelineDay(day, Load.DONE) }
             drawTimeline()
         }
     }
@@ -2309,19 +2325,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun timelineGeoJson(): String = org.openwebmap.app.core.timeline.timelineToGeoJSON(_ui.value.timeline?.segments.orEmpty(), ::visitName)
 
-    /** Every recorded position as GPX, one track per day (the whole history, to keep or move elsewhere). */
-    suspend fun timelineAllGpx(): String = withContext(Dispatchers.IO) {
-        val span = c.timeline.positions.span() ?: return@withContext org.openwebmap.app.core.timeline.pointsToGPX(emptyList())
+    /**
+     * Every recorded position as GPX, one track per day (the whole history, to keep or move
+     * elsewhere), written to `out` a day at a time. Blocking: call it off the main thread.
+     */
+    fun timelineAllGpx(out: java.io.Writer) {
         val zone = java.time.ZoneId.systemDefault()
-        var day = java.time.Instant.ofEpochMilli(span.first).atZone(zone).toLocalDate()
-        val last = java.time.Instant.ofEpochMilli(span.second).atZone(zone).toLocalDate()
-        val days = ArrayList<List<org.openwebmap.app.core.timeline.TimelinePoint>>()
-        while (!day.isAfter(last)) {
-            val (from, to) = dayBounds(day, zone)
-            days += c.timeline.positions.between(from, to)
-            day = day.plusDays(1)
+        val days = c.timeline.positions.span()?.let { (first, last) ->
+            val end = java.time.Instant.ofEpochMilli(last).atZone(zone).toLocalDate()
+            generateSequence(java.time.Instant.ofEpochMilli(first).atZone(zone).toLocalDate()) { it.plusDays(1) }
+                .takeWhile { !it.isAfter(end) }
+                .map { day -> dayBounds(day, zone).let { (from, to) -> c.timeline.positions.between(from, to) } }
         }
-        org.openwebmap.app.core.timeline.pointsToGPX(days)
+        org.openwebmap.app.core.timeline.writePointsGPX(days ?: emptySequence(), out)
     }
 
     /**

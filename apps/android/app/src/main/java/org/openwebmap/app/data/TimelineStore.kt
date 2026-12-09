@@ -25,7 +25,9 @@ class TimelineStore(context: Context, name: String? = FILE) :
     SQLiteOpenHelper(context, name, null, VERSION) {
 
     override fun onConfigure(db: SQLiteDatabase) {
-        // deleted positions are overwritten in the file, not only marked free
+        // deleted positions are overwritten in the file, not only marked free; no write-ahead
+        // log (Android's default), where copies of deleted rows would stay until a checkpoint
+        db.disableWriteAheadLogging()
         db.rawQuery("PRAGMA secure_delete = ON", null).use { it.moveToFirst() }
     }
 

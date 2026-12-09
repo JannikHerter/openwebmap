@@ -196,25 +196,26 @@ fun TimelinePanel(vm: AppViewModel, day: TimelineDay, prefs: Prefs) {
     var deleteDay by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
 
-    fun write(uri: Uri?, text: suspend () -> String) {
+    fun write(uri: Uri?, body: (java.io.Writer) -> Unit) {
         if (uri == null) return
         scope.launch {
-            val body = text()
             val ok = withContext(Dispatchers.IO) {
                 try {
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(body.toByteArray()) } != null
+                    context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use(body) != null
                 } catch (_: IOException) {
                     false
                 } catch (_: SecurityException) {
+                    false
+                } catch (_: android.database.SQLException) {
                     false
                 }
             }
             message = resources.getString(if (ok) R.string.timelineExported else R.string.exportFailed)
         }
     }
-    val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { write(it) { vm.timelineGpx() } }
-    val geojson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { write(it) { vm.timelineGeoJson() } }
-    val all = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { write(it) { vm.timelineAllGpx() } }
+    val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { write(it) { w -> w.write(vm.timelineGpx()) } }
+    val geojson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { write(it) { w -> w.write(vm.timelineGeoJson()) } }
+    val all = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { write(it, vm::timelineAllGpx) }
     fun launch(start: () -> Unit) = try {
         start()
     } catch (_: ActivityNotFoundException) {
@@ -263,10 +264,13 @@ fun TimelinePanel(vm: AppViewModel, day: TimelineDay, prefs: Prefs) {
                 for (s in day.segments) SegmentRow(vm, s, day, locale)
             }
         }
-        if (day.load == Load.DONE && day.segments.isNotEmpty()) {
+        if (day.load == Load.DONE) {
             FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { launch { gpx.launch("timeline-${day.day}.gpx") } }, Modifier.testTag("timelineGpx")) { Text("GPX") }
-                OutlinedButton(onClick = { launch { geojson.launch("timeline-${day.day}.geojson") } }, Modifier.testTag("timelineGeoJson")) { Text("GeoJSON") }
+                if (day.segments.isNotEmpty()) {
+                    OutlinedButton(onClick = { launch { gpx.launch("timeline-${day.day}.gpx") } }, Modifier.testTag("timelineGpx")) { Text("GPX") }
+                    OutlinedButton(onClick = { launch { geojson.launch("timeline-${day.day}.geojson") } }, Modifier.testTag("timelineGeoJson")) { Text("GeoJSON") }
+                }
+                // also for a day of a single position, which makes no visit or trip
                 TextButton(onClick = { deleteDay = true }, Modifier.testTag("timelineDeleteDay")) { Text(stringResource(R.string.timelineDeleteDay)) }
             }
         }

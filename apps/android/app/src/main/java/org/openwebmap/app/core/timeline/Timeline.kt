@@ -288,7 +288,8 @@ private const val WALK_TYPICAL_MPS = 2.0
 private const val WALK_HIGH_MPS = 3.0
 private const val BIKE_TYPICAL_MPS = 6.5
 private const val BIKE_HIGH_MPS = 9.0
-private const val PLANE_MPS = 70.0
+// 360 km/h: no train here is that fast (ICE and Thalys run at up to 300–320 km/h)
+private const val PLANE_MPS = 100.0
 
 /**
  * The part of a timeline between `fromMs` and `toMs` (a day): visits and gaps cut at the
@@ -306,20 +307,20 @@ fun clip(segments: List<Segment>, fromMs: Long, toMs: Long): List<Segment> = seg
             if (s.startMs >= fromMs && s.endMs <= toMs) return@mapNotNull s
             val first = (s.points.indexOfFirst { it.timeMs >= fromMs } - 1).coerceAtLeast(0)
             val last = s.points.indexOfLast { it.timeMs <= toMs }.let { if (it < 0) s.points.size - 1 else (it + 1).coerceAtMost(s.points.size - 1) }
-            val part = s.points.subList(first, last + 1)
-            // the length inside the edges: of a step across an edge, the share of its time inside
-            var length = 0.0
-            for (k in 1 until part.size) {
-                val a = part[k - 1]
-                val b = part[k]
-                val dt = b.timeMs - a.timeMs
-                if (dt <= 0) continue
-                val inside = (minOf(b.timeMs, toMs) - maxOf(a.timeMs, fromMs)).coerceAtLeast(0)
-                length += distanceM(a.at, b.at) * inside / dt
-            }
-            s.copy(startMs = start, endMs = end, points = part.toList(), distanceM = length)
+            val part = s.points.subList(first, last + 1).toMutableList()
+            // a step across an edge ends at the edge: where the phone was then (on the straight line)
+            if (part.size >= 2 && part[0].timeMs < fromMs) part[0] = between(part[0], part[1], fromMs)
+            if (part.size >= 2 && part.last().timeMs > toMs) part[part.size - 1] = between(part[part.size - 2], part.last(), toMs)
+            val length = (1 until part.size).sumOf { distanceM(part[it - 1].at, part[it].at) }
+            s.copy(startMs = start, endMs = end, points = part, distanceM = length)
         }
     }
+}
+
+/** The position at `timeMs` on the straight line from `a` to `b`. */
+private fun between(a: TimelinePoint, b: TimelinePoint, timeMs: Long): TimelinePoint {
+    val f = (timeMs - a.timeMs).toDouble() / (b.timeMs - a.timeMs)
+    return TimelinePoint(timeMs, LngLat(a.at.lon + (b.at.lon - a.at.lon) * f, a.at.lat + (b.at.lat - a.at.lat) * f))
 }
 
 /** What a day adds up to: time and distance per mode, and how many places. */

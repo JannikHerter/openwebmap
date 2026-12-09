@@ -117,6 +117,13 @@ private fun isLocalHost(host: String): Boolean {
 /** The user's choices, on this device only (ADR 0004: no accounts). */
 class Settings(context: Context) {
     private val store: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /**
+     * What belongs to this phone alone: not in the device-to-device transfer that takes
+     * `settings.xml` along (data_extraction_rules.xml). The timeline is switched on per phone,
+     * after its dialog there.
+     */
+    private val local: SharedPreferences = context.getSharedPreferences("device", Context.MODE_PRIVATE)
     private val _prefs = MutableStateFlow(read())
     val prefs: StateFlow<Prefs> = _prefs.asStateFlow()
 
@@ -146,7 +153,7 @@ class Settings(context: Context) {
             offline = store.getBoolean("offline", false),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
-            timeline = store.getBoolean("timeline", false),
+            timeline = local.getBoolean("timeline", false),
         )
     }
 
@@ -173,7 +180,7 @@ class Settings(context: Context) {
             putBoolean("offline", p.offline)
             putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
             putString("parked", p.parked?.let { Json.encodeToString(it) })
-            putBoolean("timeline", p.timeline)
         }
+        local.edit { putBoolean("timeline", p.timeline) }
     }
 }

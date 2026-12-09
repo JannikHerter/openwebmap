@@ -36,6 +36,11 @@ data class RecordingRules(
     /** A position this close to the last one kept, this soon after it, adds nothing. */
     val minStepM: Double = 5.0,
     val minStepMs: Long = 60_000L,
+    /**
+     * No position at all for this long while moving: the phone is indoors without a network
+     * location (no Google or microG), where GPS finds nothing. It counts as still, so GPS rests.
+     */
+    val noFixMs: Long = 5 * 60_000L,
 )
 
 /**
@@ -44,7 +49,7 @@ data class RecordingRules(
  * whole day's decisions can be tested on recorded points.
  */
 class RecordingPolicy(
-    private val rules: RecordingRules = RecordingRules(),
+    val rules: RecordingRules = RecordingRules(),
     /** The phone has a significant-motion sensor: while still, positions may be rare. */
     private val hasMotionSensor: Boolean = true,
 ) {
@@ -89,12 +94,25 @@ class RecordingPolicy(
             Pace.STILL -> {
                 val at = stillAt
                 val error = p.accuracyM ?: 0.0
-                if (at != null && distanceM(at, p.at) > maxOf(rules.leaveRadiusM, 2 * error)) wake()
+                // (still without a place: GPS gave up indoors, the first position is the place)
+                if (at == null) stillAt = p.at
+                else if (distanceM(at, p.at) > maxOf(rules.leaveRadiusM, 2 * error)) wake()
             }
         }
         val keep = last == null || p.timeMs - last.timeMs >= rules.minStepMs || distanceM(last.at, p.at) >= rules.minStepM
         if (keep) lastKept = p
         return keep
+    }
+
+    /**
+     * No position came for [RecordingRules.noFixMs] while moving (the caller's timer): still
+     * where the last one was, until a position from elsewhere or the motion sensor says otherwise.
+     */
+    fun onNoFix() {
+        if (pace != Pace.MOVING) return
+        pace = Pace.STILL
+        stillAt = recent.lastOrNull()?.at ?: lastKept?.at
+        recent.clear()
     }
 
     /** The significant-motion sensor fired (the phone is carried, or in a moving car). */

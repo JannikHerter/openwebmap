@@ -48,7 +48,7 @@ class TimelineExportTest {
 
     @Test
     fun `the whole history as one track per day`() {
-        val gpx = pointsToGPX(listOf(day.points, emptyList(), day.points.take(3)))
+        val gpx = buildString { writePointsGPX(sequenceOf(day.points, emptyList(), day.points.take(3)), this) }
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(gpx.byteInputStream())
         assertEquals(2, doc.getElementsByTagName("trk").length)
         assertEquals(day.points.size + 3, doc.getElementsByTagName("trkpt").length)

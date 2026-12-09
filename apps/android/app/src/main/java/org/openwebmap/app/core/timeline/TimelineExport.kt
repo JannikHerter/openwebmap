@@ -50,11 +50,16 @@ fun timelineToGPX(segments: List<Segment>, name: (Visit) -> String?): String {
 }
 
 /** Every recorded position as one track per day given (the raw history, to move it elsewhere). */
-fun pointsToGPX(days: List<List<TimelinePoint>>): String {
-    val trks = days.filter { it.isNotEmpty() }.joinToString("") { day ->
-        "\n  <trk>\n    <trkseg>\n" + day.joinToString("\n", transform = ::trkpt) + "\n    </trkseg>\n  </trk>"
+fun writePointsGPX(days: Sequence<List<TimelinePoint>>, out: Appendable) {
+    // a day at a time: a year of positions is too much to hold as one text
+    out.append(GPX_HEAD)
+    for (day in days) {
+        if (day.isEmpty()) continue
+        out.append("\n  <trk>\n    <trkseg>\n")
+        day.forEachIndexed { i, p -> out.append(if (i == 0) "" else "\n").append(trkpt(p)) }
+        out.append("\n    </trkseg>\n  </trk>")
     }
-    return "$GPX_HEAD$trks\n</gpx>\n"
+    out.append("\n</gpx>\n")
 }
 
 private val pretty = Json { prettyPrint = true }

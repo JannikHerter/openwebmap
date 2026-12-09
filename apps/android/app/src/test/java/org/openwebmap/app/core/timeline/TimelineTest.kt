@@ -156,6 +156,8 @@ class TimelineTest {
         assertEquals(TripMode.WALK, mode(1.3, sprint = 3.5))
         assertEquals(TripMode.BIKE, mode(5.0))
         assertEquals(TripMode.VEHICLE, mode(25.0))
+        // a high-speed train at 300 km/h is no flight
+        assertEquals(TripMode.VEHICLE, mode(83.0))
         assertEquals(TripMode.PLANE, mode(200.0))
         assertEquals(TripMode.UNKNOWN, guessMode(listOf(TimelinePoint(0, HOME))))
         // the recording woke 6 min after leaving (no motion sensor): one long jump, then the
@@ -176,12 +178,13 @@ class TimelineTest {
     }
 
     @Test
-    fun `a trip across midnight keeps the positions on either side of the edge`() {
+    fun `a trip across midnight is cut at the edge`() {
         val midnight = Day.T0 + 24 * 3_600_000L
         val day = Day(HOME, midnight - 20 * 60_000L).stay(10).move(0.0, 15.0, 20).stay(10)
         val trip = clip(segment(day.points), midnight, midnight + 24 * 3_600_000L).filterIsInstance<Trip>().single()
         assertEquals(midnight, trip.startMs)
-        assertTrue(trip.points.first().timeMs < midnight)
+        // it begins where the phone was at midnight, no position of the day before
+        assertEquals(midnight, trip.points.first().timeMs)
         // half of 20 min at 15 m/s
         assertEquals(9_000.0, trip.distanceM, 500.0)
     }

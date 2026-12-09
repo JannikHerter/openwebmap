@@ -691,11 +691,13 @@ before anything is recorded. Then the precise location is asked for if missing, 
   recording is paused, and opening the app resumes it (`TimelineController.onAppVisible`).
   With it ("Resume after a restart" under the switch, Android 10+), it starts again by itself
   after a restart of the phone or an update (`TimelineBootReceiver` on `BOOT_COMPLETED` and
-  `MY_PACKAGE_REPLACED`). When Android ends the process, Android 12+ doesn't let the service it
-  restarts become a foreground service again: that still pauses.
+  `MY_PACKAGE_REPLACED`), and when Android restarts the service it ended (if it does: on a
+  Samsung A52s it didn't; the research note has the tests).
 - `data/TimelineStore`: the raw positions in `databases/timeline.db` (platform SQLite), and the
-  names the user asked the server for. It's in no backup and no device transfer. Deleting
-  overwrites (`secure_delete`).
+  names the user asked the server for. It's in no backup and no device transfer, nor is the
+  switch (`device.xml`, not `settings.xml`). Deleting overwrites (`secure_delete`, no WAL).
+- Viewing a past day moves the map there: its tiles come from the server like any place looked
+  at (unless a downloaded region has them).
 - The day view (Settings → "Your timeline", or a tap on the notification) computes visits and
   trips from the positions (`core/timeline/Timeline.kt`). It draws them on the map and names
   visits on the phone (`VisitNames`: saved places, names asked for before, then the downloaded

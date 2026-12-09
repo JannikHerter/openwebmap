@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
             // (said first, with a button to them: not a jump into the settings unexplained)
             vm.onLocationRefused()
         }
+        vm.onLocationAnswered()
         askedBefore = true
         answered()
     }
