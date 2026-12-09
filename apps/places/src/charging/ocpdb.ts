@@ -315,8 +315,9 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
         const gross = Math.round(pc.price * (1 + vat / 100) * 100) / 100;
         // a time or session price of 0 says nothing ("€0.00/min"); 0 per kWh is free charging
         if (pc.type === "ENERGY") energy.push(gross);
-        else if (pc.type === "TIME" && gross > 0)
-          price.minute = Math.round((gross / 60) * 100) / 100;
+        // the OCPDB gives time prices per minute (OCPI 2.2 says per hour: chargecloud's
+        // 0.05 and the €0.10 blocking fees after 4 hours are per minute)
+        else if (pc.type === "TIME" && gross > 0) price.minute = gross;
         else if (pc.type === "FLAT" && gross > 0) price.session = gross;
       }
     }

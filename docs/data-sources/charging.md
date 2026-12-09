@@ -68,7 +68,8 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   `STATIC`/`UNKNOWN` mean no live data. A household socket next to a Type 2 one isn't counted.
 - **Prices**: OCPI tariff elements that always apply (no restrictions, or only ones that always
   hold: Eco-Movement writes its normal price with `min_duration: 0`), VAT added where
-  `tax_included` is false, as €/kWh, €/min and per session. A net price without a VAT rate
+  `tax_included` is false, as €/kWh, €/min and per session (the OCPDB gives `TIME` prices per minute, not per hour as in
+  OCPI 2.2; 0 €/min and 0 per session aren't shown). A net price without a VAT rate
   (e-clearing.net) isn't shown: the consumer price is unknown. Blocking fees (EnBW: €0.24/min after 30 min) and
   time-of-day prices are left out. Tesla sends several energy prices without restrictions
   (one per time of day): shown as a range ("€0.47–€0.57/kWh"). 60 % of the sites have one
@@ -100,7 +101,8 @@ own names (checked 2026-12-09; the list is in
 Quirks: Tesla's states stopped on 2026-12-05 and EnBW's on 2026-12-06 (`/v1/sources`,
 `realtime_data_updated_at`, still so on 2026-12-09). A source that sent no states for a day
 shows its sites with plugs and prices but no live count (`forgetStates` at each snapshot) until
-it reports again. A state older than a day isn't shown as "free" in lists (`freshStatus`). `last_updated`/`status_last_updated` are
+the first snapshot after it sends states again (single reports in between would read as "0 of
+4 free"). A state older than a day isn't shown as "free" in lists (`freshStatus`). `last_updated`/`status_last_updated` are
 the time of the last *change*, so a quiet AC charger's state can be days old and still right.
 
 ## Belgium

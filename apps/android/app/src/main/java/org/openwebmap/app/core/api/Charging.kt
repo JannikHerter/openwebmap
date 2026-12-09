@@ -77,7 +77,7 @@ data class ChargeLocation(
      * bnetza: the German register (no live state).
      */
     val source: String = "bnetza",
-    /** Who published it, where the licence asks to name them ("EnBW (CC BY 4.0)"). */
+    /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
     val publisher: String? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })

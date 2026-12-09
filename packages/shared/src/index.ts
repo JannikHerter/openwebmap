@@ -434,7 +434,7 @@ export interface ChargeLocation {
    * bnetza: the German register (locations, no live state).
    */
   source: "ndw" | "chargy" | "ocpdb" | "bnetza";
-  /** Who published it, where the licence asks to name them ("EnBW (CC BY 4.0)"). */
+  /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
 

@@ -51,6 +51,13 @@ describe("OCPDB tariffs", () => {
       currency: "EUR",
       kWh: 0.79,
     });
+    // chargecloud: €1 a session, €0.49/kWh, €0.05 a minute (€0.10 after 31 minutes left out)
+    expect(tariffs.get("0ad0b220fc2976a639ccf77304bcd939")).toEqual({
+      currency: "EUR",
+      kWh: 0.49,
+      minute: 0.05,
+      session: 1,
+    });
     // Tesla: several energy prices without saying when (times of day): a range
     expect(tariffs.get("db9da0ce7120475d93d2c64d70c77316")).toEqual({
       currency: "EUR",
@@ -59,7 +66,7 @@ describe("OCPDB tariffs", () => {
     });
   });
 
-  it("converts time prices to per minute and skips contract tariffs", () => {
+  it("reads time prices per minute and skips contract tariffs", () => {
     const tariffs = parseOcpdbTariffs({
       items: [
         {
@@ -68,7 +75,7 @@ describe("OCPDB tariffs", () => {
           elements: [
             {
               price_components: [
-                { type: "TIME", price: 6, tax_included: true },
+                { type: "TIME", price: 0.1, tax_included: true },
                 {
                   type: "FLAT",
                   price: 1,
@@ -105,7 +112,7 @@ describe("OCPDB tariffs", () => {
               restrictions: { min_duration: 0 },
             },
             {
-              price_components: [{ type: "TIME", price: 6, taxes: vat, tax_included: false }],
+              price_components: [{ type: "TIME", price: 0.1, taxes: vat, tax_included: false }],
               restrictions: { min_duration: 14400 },
             },
           ],
@@ -349,7 +356,7 @@ describe("OcpdbFeed", () => {
     expect(again.size.sites).toBe(4);
   });
 
-  it("shows no live count for a source that stopped sending states, until it reports again", async () => {
+  it("shows no live count for a source that stopped sending states, until a snapshot after it restarts", async () => {
     const sources = fixture("ocpdb-sources.json");
     const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
     for (const s of sources.items)
@@ -365,8 +372,13 @@ describe("OcpdbFeed", () => {
     // the others stay live (a chargecloud site)
     const other = store.inBbox(14.06, 52.33, 14.08, 52.34).locations;
     expect(other.some((l) => l.connectors.some((c) => c.available !== undefined))).toBe(true);
+    // single reports after a restart would read as "0 of 4 free": polls leave the site alone
     await feed.poll();
-    expect(enbwSite()?.connectors.reduce((n, c) => n + (c.available ?? 0), 0)).toBe(4);
+    expect(enbwSite()?.connectors.every((c) => c.available === undefined)).toBe(true);
+    // the next snapshot after EnBW sends states again brings them back
+    for (const s of sources.items) s.realtime_data_updated_at = daysAgo(0);
+    await feed.snapshot();
+    expect(enbwSite()?.connectors.some((c) => c.available !== undefined)).toBe(true);
   });
 
   it("changes a charge point when its newer state arrives", async () => {
@@ -413,25 +425,37 @@ describe("OcpdbFeed", () => {
     expect(free()).toBe(before - 1);
   });
 
-  it("shows a site that two hubs repeat once", async () => {
-    // e-clearing.net and Eco-Movement both carry some operators' charge points
+  it("shows a site that two hubs repeat once, the one with prices", async () => {
+    // e-clearing.net and Eco-Movement both carry some operators' charge points; here an
+    // earlier source (chargecloud) repeats EnBW's site without its tariffs
     const twice = locations().filter((l) => l.source === "datex2_enbw");
-    const copy = twice.map((l) => ({ ...l, id: 999_000 + Number(l.id), source: "datex2_tesla" }));
+    const copy = twice.map((l) => ({
+      ...l,
+      id: 999_000 + Number(l.id),
+      source: "datex2_chargecloud",
+      evses: l.evses?.map((e) => ({
+        ...e,
+        connectors: e.connectors?.map(({ tariff_ids: _, ...c }) => c),
+      })),
+    }));
     const { impl } = api();
     const both = (async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       if (
         url.pathname.endsWith("/v1/locations") &&
-        url.searchParams.get("source_uid") === "datex2_tesla"
-      )
-        return new Response(JSON.stringify({ items: copy, next_offset: null }));
+        url.searchParams.get("source_uid") === "datex2_chargecloud"
+      ) {
+        const own = locations().filter((l) => l.source === "datex2_chargecloud");
+        return new Response(JSON.stringify({ items: [...copy, ...own], next_offset: null }));
+      }
       return impl(input, init);
     }) as typeof fetch;
     const store = new ChargingStore("test");
     const feed = new OcpdbFeed(store, "test", both, undefined, { retryMs: 1 });
     await feed.snapshot();
-    const here = store.inBbox(9.6, 48.7, 9.62, 48.73).locations.map((l) => l.id);
-    expect(here).toEqual(["ocpdb:308744"]);
+    const here = store.inBbox(9.6, 48.7, 9.62, 48.73).locations;
+    expect(here.map((l) => l.id)).toEqual(["ocpdb:308744"]);
+    expect(here[0]?.connectors.some((c) => c.price?.kWh === 0.79)).toBe(true);
   });
 
   it("shows the states a poll applied even when a later request fails", async () => {

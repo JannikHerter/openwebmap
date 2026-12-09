@@ -54,6 +54,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
     Much tighter and the polls get expensive (traffic: 384 MB doubled the CPU of a poll,
     256 MB made it ~8×); too small and V8 stops the process (traffic then resets its live
     traffic until the next polls).
+    Places' cap of 512 MB is less (live heap 213 MB): it is set by the 302 MB peak during the
+    German live charging snapshot, every 6 hours.
   - The live heap of traffic is in `/v1/sources` (`memory.heap.used_heap_size`, after a poll;
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
     segments: raise the cap when adding countries or another NDW-sized source. For places

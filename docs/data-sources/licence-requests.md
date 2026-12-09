@@ -91,7 +91,7 @@ MobiData BW request above). Otherwise subscribe once the organisation is approve
 | Evry Operations | `1063140578501058560` / `1063139298894585856` | CC0 | No | 155 |
 | LichtBlick eMobility | `962731482363617280` / `962721207430316032` | CC0 | No | 100 |
 | Volkswagen Group Charging (Elli) | `983006934617260032` / `983008874583728128` | CC0 | No | ? |
-| Monta (platform for many small operators) | `963870983660167168` / `963836072152719360` | CC0 / open data, licence not named | No | ? |
+| Monta (platform for many small operators) | `963870983660167168` / `963836072152719360` | CC0 (dynamic); static: open data, licence not named | No | ? |
 | Virta (platform) | `1042472664437800960` / `1042468553977937920` | CC0 | No | ? |
 | vaylens (platform) | `979364650281549824` / `979363267193040896` | CC0 | No | ? |
 | ENIO (platform) | `968541134128902144` / `963766220171735040` | CC0 | No | ? |

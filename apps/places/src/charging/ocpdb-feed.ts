@@ -97,6 +97,8 @@ export class OcpdbFeed {
   private savedAt = 0;
   /** When the next bulk request may go out (ms). */
   private nextBulkAt = 0;
+  /** Sites of sources that stopped sending states: status polls leave them alone. */
+  private forgotten = new Set<OcpdbSite>();
 
   private readonly store: ChargingStore;
   private readonly userAgent: string;
@@ -223,9 +225,14 @@ export class OcpdbFeed {
         );
       }
       if (!sites.length) throw new Error("ocpdb: no locations");
+      // of a site two hubs carry, the one with prices (e-clearing.net's are left out) wins
+      const priced = (s: OcpdbSite) => s.loc.connectors.some((c) => c.price);
+      sites.sort((a, b) => Number(priced(b)) - Number(priced(a)));
       this.replace(sources, sites, new Date(), startedAt);
-      // after the merge with the old states; a state report brings them back
+      // after the merge with the old states. They stay forgotten until the next snapshot:
+      // single reports after a source restarts would read as "0 of 4 free"
       for (const site of stopped) forgetStates(site);
+      this.forgotten = new Set(stopped);
       this.save();
     } finally {
       this.snapshotting = false;
@@ -321,12 +328,13 @@ export class OcpdbFeed {
         `/datex/v3.5/json/realtime?source_uids=${uids}&evse_status_last_updated_since=${since}&limit=${STATUS_PAGE}${offset ? `&offset=${offset}` : ""}`,
         page === 0,
       );
+      if (!body && page === 0) throw new Error("ocpdb: status poll refused");
       if (!body) break;
       const { sites, states } = parseOcpdbRealtime(body);
       for (const s of states) {
         const hit = this.byEvse.get(s.id);
         const evse = hit?.site.evses[hit.i];
-        if (!hit || !evse) continue;
+        if (!hit || !evse || this.forgotten.has(hit.site)) continue;
         // an older report than the one we have (the windows overlap) changes nothing
         if (evse.at && s.at && newer(evse.at, s.at)) continue;
         if (evse.status === s.status && (!s.at || (evse.at && !newer(s.at, evse.at)))) continue;
