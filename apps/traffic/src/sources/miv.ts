@@ -29,6 +29,8 @@ const CONFIG_TTL_MS = 24 * 3600_000;
  * would otherwise slow the motorway around it.
  */
 export const MIN_VEHICLES = 3;
+/** A lane's minute this much older than its cross-section's newest is left out (a stuck lane). */
+const LANE_SKEW_MS = 5 * 60_000;
 
 export interface MivLane {
   id: string;
@@ -138,7 +140,9 @@ export function parseMivValue(node: XmlNode): { id: string; value: MivValue } | 
 /**
  * The detectors for `detectorSnapshot`: each cross-section with the harmonic mean speed over
  * the vehicles of all its lanes (the space-mean speed, what a driver experiences) and the
- * newest observation time; without a speed when its lanes counted fewer than `MIN_VEHICLES`.
+ * newest observation time; lanes more than `LANE_SKEW_MS` older than that are left out, so a
+ * stuck lane can't pass the age check on its neighbours' time. Without a speed when its lanes
+ * counted fewer than `MIN_VEHICLES`.
  */
 export function mivDetectors(
   sections: readonly CrossSection[],
@@ -151,20 +155,18 @@ export function mivDetectors(
       position: s.position,
       heading: s.heading,
     };
+    const lanes = s.lanes.flatMap((lane) => values.get(lane) ?? []);
+    const newest = Math.max(...lanes.map((v) => Date.parse(v.measuredAt)));
     let count = 0;
     let inverse = 0;
-    let measuredAt: string | undefined;
-    for (const lane of s.lanes) {
-      const v = values.get(lane);
-      if (!v) continue;
+    for (const v of lanes) {
+      if (Date.parse(v.measuredAt) < newest - LANE_SKEW_MS) continue;
       count += v.count;
       inverse += v.inverseSpeedSum;
-      if (!measuredAt || Date.parse(v.measuredAt) > Date.parse(measuredAt))
-        measuredAt = v.measuredAt;
     }
-    if (count >= MIN_VEHICLES && inverse > 0 && measuredAt) {
+    if (count >= MIN_VEHICLES && inverse > 0 && Number.isFinite(newest)) {
       d.speedKph = count / inverse;
-      d.measuredAt = new Date(measuredAt).toISOString();
+      d.measuredAt = new Date(newest).toISOString();
     }
     return d;
   });

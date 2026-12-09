@@ -48,6 +48,14 @@ export interface CitaSite {
 }
 
 /**
+ * Fewer vehicles than this per hour and the speed is dropped: one truck or maintenance
+ * vehicle at night would otherwise slow the motorway around it (as `MIN_VEHICLES` for MIV:
+ * 3 vehicles in 5 minutes). On a Sunday morning (2026-12-06) 4 of 236 sites with a speed
+ * were below it.
+ */
+export const MIN_FLOW_PER_H = 36;
+
+/**
  * Whether speed, flow and occupancy can be true together. Density = flow / speed, and the
  * occupancy follows from the density (≈ 0.6 % per vehicle/km with ~6 m per vehicle). The feed's
  * flow is over all lanes and its occupancy per lane, so good readings imply up to ~4× the
@@ -55,6 +63,7 @@ export interface CitaSite {
  * veh/h and 3 % occupancy, A1.GT.6130), which would have been a jam in routing.
  */
 export function plausibleSpeed(speedKph: number, flowPerH?: number, occupancyPct?: number) {
+  if (flowPerH !== undefined && flowPerH < MIN_FLOW_PER_H) return false;
   if (flowPerH === undefined || occupancyPct === undefined) return true;
   return ((flowPerH / speedKph) * 0.6) / (occupancyPct + 1) <= 10;
 }

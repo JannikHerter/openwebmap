@@ -1,6 +1,7 @@
 import { type FlowSegment, flowLevel, type Position, type SourceId } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import type { Matcher } from "../matcher.ts";
+import { distanceToLineM } from "../polyline.ts";
 import type { MatchedEdge, MatchResult } from "../valhalla.ts";
 import { compactFlow, emptySnapshot, mapConcurrent, type SourceSnapshot } from "./types.ts";
 
@@ -12,10 +13,12 @@ import { compactFlow, emptySnapshot, mapConcurrent, type SourceSnapshot } from "
  * 1. The feed's parser gives each detector a driving direction (`heading`): from the lane
  *    positions (`laneHeading`) or from the opposite carriageway (`chainDirection`).
  * 2. `linkDetectors` links each detector to the next one downstream on its carriageway.
- * 3. `detectorSnapshot` map-matches each link as a two-point trace (in driving direction, so
- *    the opposite carriageway can't be picked: going there would need a long detour) and
+ * 3. `detectorSnapshot` map-matches each link as a two-point trace in driving direction and
  *    gives each detector the road from its position halfway to its neighbour, at most
- *    `REACH_M`.
+ *    `REACH_M`. Going in driving direction usually keeps the match off the opposite
+ *    carriageway, but not always: where a feed's lane numbering is reversed, a link can
+ *    still snap there, 11–20 m beside its detectors. So a match that runs more than
+ *    `MAX_SNAP_M` from either detector is dropped.
  *
  * Pure apart from the matcher; unit-tested with a fake one.
  */
@@ -33,6 +36,13 @@ export const MAX_VALUE_AGE_MS = 15 * 60_000;
 const MATCH_BUDGET_PER_POLL = 1000;
 /** Detector points are on a lane or carriageway; the opposite one is 15–40 m away. */
 const MATCH_OPTIONS = { searchRadiusM: 20, breakageDistanceM: MAX_LINK_M + 1000 };
+/**
+ * A link's match must pass this close to both of its detectors. Measured 2026-12-09 on the
+ * real feeds: median 1.2 m, 99th percentile 8.5 m (MIV) and 5.9 m (CITA); the one link known to
+ * be on the wrong carriageway ran 13.8 m away (its reverse 0.7 m). 10 m drops 7 of 1,082 MIV
+ * links and 1 of 165 CITA links, all of them wrong or ambiguous.
+ */
+export const MAX_SNAP_M = 10;
 
 /** Unit vector `[east, north]`. */
 export type Heading = [number, number];
@@ -308,6 +318,12 @@ export async function detectorSnapshot(
     // A link that doesn't match (across an interchange, a gap in the chain) is not an error:
     // its detectors may still be drawn on their other link.
     if (!match?.edges.length) return;
+    // a match beside the detectors is on another road or the opposite carriageway
+    if (
+      distanceToLineM(link.from.position, match.shape) > MAX_SNAP_M ||
+      distanceToLineM(link.to.position, match.shape) > MAX_SNAP_M
+    )
+      return;
     const halves = splitLink(match);
     // ids per link and end: two links can end at the same detector
     const id = `${source}:${link.from.id}>${link.to.id}`;

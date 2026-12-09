@@ -201,6 +201,11 @@ describe("Verkehrslage Hamburg", () => {
     expect(snapshot.matchedCount).toBe(6);
     expect(snapshot.pending).toBe(2);
     expect(snapshot.unmatched).toEqual([]);
+    // jams first: after a start the budget reaches all of them before free-flowing roads
+    const stateOf = new Map(segments.map((s) => [s.line, s.state]));
+    const states = asked.map((r) => stateOf.get(r.coords));
+    expect(states.slice(0, 4)).not.toContain("fliessend");
+    expect(states.slice(4)).toEqual(["fliessend", "fliessend"]);
     const levels = snapshot.flow.map((f) => f.level).sort();
     expect(levels).toEqual(["free", "moderate", "moderate", "slow", "slow"].concat("free").sort());
     // "zäh" on a 50 km/h street Valhalla drives at 30 → 15 km/h; "dicht" there → untouched
