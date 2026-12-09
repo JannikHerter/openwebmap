@@ -246,8 +246,9 @@ export class StreetPictures {
     const x = Number(lon.toFixed(4));
     const y = Number(lat.toFixed(4));
     return this.cached(`near:${x},${y}`, async () => {
-      let best = await this.panoramaxNear(x, y, [lon, lat]);
-      if (!best?.panorama) {
+      const { best: found, panoramas } = await this.panoramaxNear(x, y, [lon, lat]);
+      let best = found;
+      if (!panoramas) {
         // Commons being down leaves Panoramax' answer
         const commons = await commonsPanoramas(this.fetchJson, x, y, this.imageUrl).catch(() => []);
         best = nearestPicture([...(best ? [best] : []), ...commons], [lon, lat]) ?? best;
@@ -256,23 +257,31 @@ export class StreetPictures {
     });
   }
 
+  /**
+   * The best Panoramax picture, and whether there are 360° ones. Within 30 m if there is a
+   * 360° picture there, else within 150 m: a flat picture close by doesn't hide them.
+   */
   private async panoramaxNear(
     x: number,
     y: number,
     target: [number, number],
-  ): Promise<StreetPicture | undefined> {
+  ): Promise<{ best?: StreetPicture; panoramas: boolean }> {
+    const pictures: StreetPicture[] = [];
     for (const radius of [CLOSE_RADIUS_M, SEARCH_RADIUS_M]) {
       const json = (await this.fetchJson(
         `${API}/search?bbox=${bboxAround(x, y, radius)}&limit=${SEARCH_LIMIT}`,
       )) as { features?: PanoramaxItem[] };
-      const pictures = (json.features ?? []).flatMap(
-        (f) => parseStreetItem(f, this.imageUrl) ?? [],
+      // the close ones too: 150 m in a dense area hold more pictures than one answer lists
+      pictures.push(
+        ...(json.features ?? []).flatMap((f) => parseStreetItem(f, this.imageUrl) ?? []),
       );
-      const best = nearestPicture(pictures, target);
-      // the item has the neighbours and tiles the search result lacks
-      if (best) return (await this.byId(best).catch(() => null)) ?? best;
+      if (pictures.some((p) => p.panorama)) break;
     }
-    return undefined;
+    const best = nearestPicture(pictures, target);
+    const panoramas = pictures.some((p) => p.panorama);
+    // the item has the neighbours and tiles the search result lacks
+    if (!best) return { panoramas };
+    return { best: (await this.byId(best).catch(() => null)) ?? best, panoramas };
   }
 
   /** With its neighbours and tiles: search results don't list the other sequences. */

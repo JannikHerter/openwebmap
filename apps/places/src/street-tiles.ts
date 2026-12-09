@@ -79,6 +79,9 @@ export class StreetTiles {
   /** Panoramax down: answer at once for a while instead of queueing behind timeouts. */
   private pausedUntil = 0;
   private failures = 0;
+  /** The catalogue failing: straight to OSM-FR for a while instead of 8 s per tile. */
+  private catalogueFailures = 0;
+  private skipCatalogueUntil = 0;
 
   private async download(key: string): Promise<StreetTile> {
     if (Date.now() < this.pausedUntil) return { status: "error" };
@@ -89,11 +92,21 @@ export class StreetTiles {
     try {
       let res: Response;
       try {
-        res = await this.fetchImpl(`${STREET_TILES}/${key}.mvt`, {
-          headers: { "user-agent": this.userAgent },
-          signal: AbortSignal.timeout(8_000),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (Date.now() < this.skipCatalogueUntil) throw new Error("catalogue paused");
+        try {
+          res = await this.fetchImpl(`${STREET_TILES}/${key}.mvt`, {
+            headers: { "user-agent": this.userAgent },
+            signal: AbortSignal.timeout(8_000),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          this.catalogueFailures = 0;
+        } catch (err) {
+          if (++this.catalogueFailures >= PAUSE_AFTER) {
+            this.skipCatalogueUntil = Date.now() + PAUSE_MS;
+            this.catalogueFailures = 0;
+          }
+          throw err;
+        }
       } catch {
         res = await this.fetchImpl(`${STREET_TILES_FALLBACK}/${key}.mvt`, {
           headers: { "user-agent": this.userAgent },

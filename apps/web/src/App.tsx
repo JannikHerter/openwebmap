@@ -37,6 +37,7 @@ import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
+import { SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
@@ -340,7 +341,9 @@ function Panel() {
       <div className="panel-body">
         {/* a new key per view: after a failed view the next one gets a fresh boundary */}
         <ErrorBoundary inline key={view}>
-          <Suspense fallback={null}>{body}</Suspense>
+          <SheetExpanded.Provider value={setExpanded}>
+            <Suspense fallback={null}>{body}</Suspense>
+          </SheetExpanded.Provider>
         </ErrorBoundary>
       </div>
     </main>

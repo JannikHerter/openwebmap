@@ -112,7 +112,7 @@ describe("parseStreetItem", () => {
 });
 
 describe("Panoramax federation", () => {
-  it("allows the open instances' hosts and their subdomains", () => {
+  it("allows the open instances' hosts and their subdomains, on the standard port", () => {
     const hosts = instanceHosts({
       instances: [
         { url: "https://panoramax.osm.be", configuration: { license: { id: "CC-BY-SA-4.0" } } },
@@ -129,6 +129,7 @@ describe("Panoramax federation", () => {
     expect(allowedSource("https://images.panoramax.osm.be/x.jpg")).toBe(false);
     allowFederatedHosts(hosts);
     expect(allowedSource("https://images.panoramax.osm.be/x.jpg")).toBe(true);
+    expect(allowedSource("https://images.panoramax.osm.be:8443/x.jpg")).toBe(false);
     expect(allowedSource("https://panoramax.osm.be.evil.example/x.jpg")).toBe(false);
     expect(allowedSource("https://panoramax.foxel.org/x.jpg")).toBe(false);
     allowFederatedHosts([]);
@@ -293,6 +294,31 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
   it("keeps a Panoramax 360° picture without asking Commons", async () => {
     const { pictures, urls } = street([item], () => nearby);
     expect((await pictures.near(6.9572, 50.9419))?.source).toBe("Panoramax");
+    expect(urls.some((u) => u.includes("commons"))).toBe(false);
+  });
+
+  it("doesn't ask Commons when a Panoramax 360° picture is within 150 m", async () => {
+    // a flat one within 30 m, the 360° one 60 m away
+    const close = {
+      ...flat,
+      id: OTHER,
+      geometry: { coordinates: [6.9572, 50.9419] as [number, number] },
+    };
+    const far360 = { ...item, geometry: { coordinates: [6.9572, 50.9425] as [number, number] } };
+    const urls: string[] = [];
+    const pictures = new StreetPictures({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fetchJson: async (url) => {
+        urls.push(url);
+        if (url.includes("/search?"))
+          return { features: url.includes("50.9416") ? [close] : [close, far360] };
+        return null;
+      },
+    });
+    await pictures.near(6.9572, 50.9419);
+    expect(urls.filter((u) => u.includes("/search?"))).toHaveLength(2);
     expect(urls.some((u) => u.includes("commons"))).toBe(false);
   });
 

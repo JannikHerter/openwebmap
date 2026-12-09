@@ -5,14 +5,24 @@ import type {
   StreetPictureResponse,
 } from "@openwebmap/shared";
 import type * as maplibregl from "maplibre-gl";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { mapPadding } from "../ui/layout.ts";
+import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
 import type { View } from "./SphereView.tsx";
 import { compassPoint, initialYaw, otherDates, type Way, walkTargets, wayToward } from "./walk.ts";
 
@@ -124,7 +134,15 @@ function useStreetMarker(
       p.y > padding.top &&
       p.x < box.width - padding.right &&
       p.y < box.height - padding.bottom;
-    if (!inside) map.easeTo({ center: picture.lngLat, padding, duration: 400 });
+    // an offset from the map's own (padded) centre, not padding: MapLibre would keep the
+    // padding after the viewer closes
+    const own = map.getPadding();
+    const middle = (from = 0, size: number, to = 0) => (from + size - to) / 2;
+    const offset: [number, number] = [
+      middle(padding.left, box.width, padding.right) - middle(own.left, box.width, own.right),
+      middle(padding.top, box.height, padding.bottom) - middle(own.top, box.height, own.bottom),
+    ];
+    if (!inside) map.easeTo({ center: picture.lngLat, offset, duration: 400 });
   }, [map, picture, panel]);
   // after the marker is made for a picture, also when the heading stays undefined
   useEffect(() => {
@@ -211,7 +229,8 @@ export function StreetViewer({
           setPicture(found);
           if (aim) setView({ yaw: initialYaw(found, aim), pitch: 0, fov: START_FOV });
         }
-        setStatus(found ? "ready" : "none");
+        // a step the server turns down keeps the picture one is in
+        setStatus(found ? "ready" : aim ? "none" : "error");
       })
       .catch((err: Error) => {
         if (err.name !== "AbortError") setStatus("error");
@@ -226,6 +245,14 @@ export function StreetViewer({
     load(`/api/places/v1/street?lat=${lngLat[1].toFixed(6)}&lon=${lngLat[0].toFixed(6)}`, lngLat);
     return () => request.current?.abort();
   }, [lngLat, load]);
+
+  // a phone's bottom sheet goes down while the viewer is open: the map shows where one is
+  const setSheet = useContext(SheetExpanded);
+  useEffect(() => {
+    if (!isMobile()) return;
+    setSheet(false);
+    return () => setSheet(true);
+  }, [setSheet]);
 
   // a dialog that isn't modal gets no Escape from the browser
   useEffect(() => {
@@ -269,7 +296,8 @@ export function StreetViewer({
   const monthYear = (iso: string) =>
     new Date(iso).toLocaleDateString(locale, { month: "short", year: "numeric" });
 
-  return (
+  // on top of the page, not in the place card: a phone's collapsed sheet hides the card
+  return createPortal(
     <dialog
       ref={dialog}
       className="street-dialog"
@@ -303,6 +331,7 @@ export function StreetViewer({
                 onView={setView}
                 label={alt}
                 onUnsupported={() => setNoWebGl(true)}
+                onError={() => setStatus("error")}
                 onKey={sphereKey}
               />
             </Suspense>
@@ -389,6 +418,7 @@ export function StreetViewer({
           </a>
         </footer>
       ) : null}
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

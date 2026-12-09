@@ -31,7 +31,8 @@ export function walkTargets(picture: StreetPicture): Way[] {
   const from = picture.lngLat;
   const candidates: Array<Way & { rank: number }> = [];
   const add = (link: StreetLink | undefined, rank: number) => {
-    if (!link) return;
+    // an answer cached from before neighbours had positions
+    if (!link?.lngLat) return;
     const distance = distanceM(from, link.lngLat);
     if (rank > 0 && (distance < SAME_SPOT_M || distance > MAX_STEP_M)) return;
     candidates.push({ link, bearing: bearingDeg(from, link.lngLat), distance, rank });

@@ -129,10 +129,15 @@ const loadInstances = () =>
     });
     if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
     return res.json();
-  }).catch((err: unknown) =>
-    console.warn(`${new Date().toISOString()} panoramax instances: ${String(err)}`),
-  );
-void loadInstances();
+  }).catch((err: unknown) => {
+    console.warn(`${new Date().toISOString()} panoramax instances: ${String(err)}`);
+    return 0;
+  });
+// without the list most of Belgium's and Germany's pictures are dropped: retry until it arrives
+const firstLoad = async () => {
+  if (!(await loadInstances())) setTimeout(firstLoad, 5 * 60_000).unref();
+};
+void firstLoad();
 setInterval(loadInstances, 24 * 3600_000).unref();
 
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>

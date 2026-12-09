@@ -133,6 +133,7 @@ export default function SphereView({
   onView,
   label,
   onUnsupported,
+  onError,
   onKey,
 }: {
   picture: StreetPicture;
@@ -141,6 +142,8 @@ export default function SphereView({
   label: string;
   /** No WebGL: the caller shows the picture flat. */
   onUnsupported: () => void;
+  /** The picture didn't load. */
+  onError: () => void;
   onKey?: (e: React.KeyboardEvent) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -309,7 +312,13 @@ export default function SphereView({
       pump();
     };
     const pump = () => {
-      while (active < PARALLEL_TILES && queue.length && hd && picture.tiles) {
+      while (
+        !abort.signal.aborted &&
+        active < PARALLEL_TILES &&
+        queue.length &&
+        hd &&
+        picture.tiles
+      ) {
         const [col, row] = queue.shift() as [number, number];
         const target = hd;
         const grid = picture.tiles;
@@ -345,7 +354,16 @@ export default function SphereView({
         const previous = shown.current?.tex;
         // an image wider than tall by less than 2:1 doesn't reach the poles
         const vspan = Math.min(Math.PI, (2 * Math.PI * img.naturalHeight) / img.naturalWidth);
-        shown.current = { tex: texture(gl, img), heading, vspan };
+        // Commons' 3840 px pictures on a GPU that takes less: scaled down
+        let source: TexImageSource = img;
+        if (img.naturalWidth > ctx.maxTexture) {
+          const small = document.createElement("canvas");
+          small.width = ctx.maxTexture;
+          small.height = Math.round((ctx.maxTexture * img.naturalHeight) / img.naturalWidth);
+          small.getContext("2d")?.drawImage(img, 0, 0, small.width, small.height);
+          source = small;
+        }
+        shown.current = { tex: texture(gl, source), heading, vspan };
         if (previous) gl.deleteTexture(previous);
         draw();
         if (!picture.tiles || ctx.maxTexture < HD_WIDTH) return;
@@ -366,7 +384,9 @@ export default function SphereView({
           loadTiles();
         }, HD_DELAY_MS);
       })
-      .catch(() => {});
+      .catch((err: Error) => {
+        if (err.name !== "AbortError") onError();
+      });
     // more tiles when the view turns (and rests a moment)
     let viewTimer: ReturnType<typeof setTimeout> | undefined;
     viewTurned.current = () => {

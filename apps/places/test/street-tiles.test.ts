@@ -35,4 +35,16 @@ describe("street photo tiles upstream", () => {
       "https://panoramax.openstreetmap.fr/api/map/13/4248/2744.mvt",
     ]);
   });
+
+  it("goes straight to OSM-FR while the catalogue keeps failing", async () => {
+    const urls: string[] = [];
+    const tiles = new StreetTiles("test", (async (url: string) => {
+      urls.push(url);
+      if (url.startsWith("https://api.panoramax.xyz/")) throw new Error("timeout");
+      return new Response(new Uint8Array([7]), { status: 200 });
+    }) as unknown as typeof fetch);
+    for (let x = 4248; x < 4254; x++) expect((await tiles.get(13, x, 2744)).status).toBe("ok");
+    // five tries, then the sixth tile skips it
+    expect(urls.filter((u) => u.startsWith("https://api.panoramax.xyz/"))).toHaveLength(5);
+  });
 });

@@ -54,11 +54,10 @@ export function allowedSource(src: string): boolean {
     const url = new URL(src);
     if (url.protocol !== "https:") return false;
     const host = url.hostname;
-    // an instance may serve its files from a subdomain (images.panoramax.osm.be)
-    return (
-      ALLOWED_HOSTS.some((re) => re.test(host)) ||
-      federatedHosts.some((h) => host === h || host.endsWith(`.${h}`))
-    );
+    if (ALLOWED_HOSTS.some((re) => re.test(host))) return true;
+    // an instance may serve its files from a subdomain (images.panoramax.osm.be); a host from
+    // someone else's list only on the standard port, not whatever service listens elsewhere
+    return url.port === "" && federatedHosts.some((h) => host === h || host.endsWith(`.${h}`));
   } catch {
     return false;
   }
