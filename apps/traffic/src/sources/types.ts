@@ -52,8 +52,6 @@ export type SourceInfo = Omit<
 
 export interface TrafficSource {
   info: SourceInfo;
-  /** Not started by TRAFFIC_SOURCES=all; must be named explicitly (e.g. licence unclear). */
-  optIn?: boolean;
   poll(ctx: SourceContext): Promise<SourceSnapshot>;
 }
 

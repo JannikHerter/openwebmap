@@ -17,9 +17,7 @@ import { reportTime, type TrafficSource } from "./types.ts";
  * on the Flemish motorway network, DATEX II v3 SituationPublication.
  * https://www.verkeerscentrum.be/uitwisseling/datex2v3
  *
- * OPT-IN: the catalogue lists the feed as public, but there is no explicit licence yet.
- * Enable it with TRAFFIC_SOURCES=all,verkeerscentrum once AWV has confirmed the terms
- * (docs/data-sources/traffic.md).
+ * Modellicentie Gratis Hergebruik v1.0 (free reuse with attribution, AWV 2026-12-09).
  *
  * Quirks:
  * - All geometry is Belgian Lambert 72 (EPSG:31370), also inside <latitude>/<longitude>.
@@ -97,13 +95,12 @@ export function createVerkeerscentrumSource(): TrafficSource {
     url: URL,
     classify: classifyVerkeerscentrum,
     defaultCrs: "EPSG:31370",
-    optIn: true,
     info: {
       id: "verkeerscentrum",
       name: "Verkeerscentrum Vlaanderen (Flanders)",
       country: "BE",
       publisher: "Agentschap Wegen en Verkeer – Vlaams Verkeerscentrum",
-      license: "Public feed, licence not yet confirmed (opt-in)",
+      license: "Modellicentie Gratis Hergebruik v1.0",
       attribution: "© Vlaams Verkeerscentrum",
       homepage:
         "https://www.vlaanderen.be/datavindplaats/catalogus/datex2-feed-verkeerscentrum-vlaanderen",

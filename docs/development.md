@@ -307,7 +307,6 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   `?simulate=offroute` leaves the route once to test rerouting.
 - Right-click (long-press on touch) on the map — directions from/to here, what's here.
 - `TRAFFIC_SOURCES=autobahn pnpm dev:traffic` — only run some sources.
-  `TRAFFIC_SOURCES=all,verkeerscentrum` adds the opt-in Flanders source.
 
 ## Tests
 

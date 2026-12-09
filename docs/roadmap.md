@@ -65,5 +65,4 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - iOS app with CarPlay
 - More regions; distributing live speeds to multiple Valhalla replicas
 - Speed cameras where legal (not in Germany, §23 StVO)
-- Civil protection alerts (NINA, DE) and Dutch air quality (Luchtmeetnet) once their
-  publishers state a licence
+- Dutch air quality (Luchtmeetnet) once its publishers state a licence
