@@ -155,12 +155,22 @@ page cache for the routing tiles).
 | transit | 512 MB | `TRANSIT_MEMORY` |
 | gateway | 128 MB | `GATEWAY_MEMORY` |
 
-Together 14.8 GB, ~1.2 GB for the OS. Why hard limits: a container's limit also covers the
-page cache of the files it reads, so Valhalla's tiles, MOTIS' timetable and the geocoder's
-index each keep their share of the cache. Without limits these caches evict each
-other under load. Soft limits (`mem_reservation`, cgroup `memory.low`) would be the gentler
-tool, but they have no effect here: Docker's containers live under `system.slice`, which has
-no `memory.low` of its own, and a child's protection can't exceed its parent's. The data
+Together 14.8 GB, ~1.2 GB for the OS. Why hard limits: a container's limit covers its
+process memory and the page cache **it brought in**, so a service that reads a lot can only
+evict its own cached pages, not the other services'. They don't reserve a share of the
+cache for anyone, though. The kernel charges a cached page to the cgroup that read it first,
+and it stays charged there. Pages that another process read first (rsync copying new data in,
+`build-offline.sh`'s containers cutting regions, a health check from the host) count against
+no service's limit. When that process's cgroup ends, they move to its parent (`system.slice`,
+`user.slice`), where no limit applies. On openwebmap.org (2026-12-09) the geocoder
+container was charged with 1.2 MB of cache while 2.5 GB of its index was cached
+(`research/2026-12-server-limits.md`). Such pages still serve the service's reads. Only
+memory pressure on the whole box evicts them, and then the kernel's LRU decides, not the
+limits. So `docker stats` understates what a service has cached:
+`scripts/dev/page-cache.py <file or directory>` shows what is really resident. Soft limits
+(`mem_reservation`, cgroup `memory.low`) would be the gentler tool, but they have no effect
+here: Docker's containers live under `system.slice`, which has no `memory.low` of its own,
+and a child's protection can't exceed its parent's. The data
 scripts restart services with `docker compose start`/`restart`, which keep the limits (an
 `up` without the override file would drop them). With MOTIS' own street graph
 (`TRANSIT_STREET_GRAPH=1`, see `data-sources/transit.md#import`) MOTIS needs 7 GB: then
