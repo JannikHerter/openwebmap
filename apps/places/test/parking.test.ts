@@ -161,6 +161,20 @@ describe("parking", () => {
     await store.inBbox(6.5, 53.2, 6.6, 53.25);
     expect(calls).toBe(1);
   });
+  it("counts all Dutch facilities one run at a time", async () => {
+    let calls = 0;
+    const store = new ParkingStore("test", (async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 20));
+      return new Response(JSON.stringify(rdwDynamic), { status: 200 });
+    }) as unknown as typeof fetch);
+    (store as unknown as { nl: unknown[] }).nl = ["a", "b", "c"].map((id) =>
+      parseRdwStatic(id, rdwStatic),
+    );
+    // a run still going when the next one is due: the second does nothing
+    await Promise.all([store.countNetherlands(), store.countNetherlands()]);
+    expect(calls).toBe(3);
+  });
 });
 
 describe("dedupeSites", () => {

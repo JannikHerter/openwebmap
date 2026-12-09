@@ -9,8 +9,9 @@ import type { OccupancyHistory } from "./occupancy-history.ts";
  * - Germany: MobiData BW's ParkAPI (Baden-Württemberg and some other cities, Datenlizenz
  *   Deutschland – Namensnennung 2.0), one paged list, polled every 5 minutes.
  * - Netherlands: RDW's open parking data (SPDP, CC0): ~550 facilities publish live
- *   counts, each at its own URL. Their locations are loaded once a day; the counts only
- *   for the area someone looks at, at most every 5 minutes per facility.
+ *   counts, each at its own URL. Their locations are loaded once a day; the counts for the
+ *   area someone looks at (at most every 5 minutes per facility) and, for the usual charts,
+ *   all of them every 15 minutes.
  * - Belgium: Ghent's 15 city car parks (data.stad.gent, Modellicentie Gratis Hergebruik:
  *   name Mobiliteitsbedrijf Gent), one small list, polled every 5 minutes.
  */
@@ -226,6 +227,7 @@ export class ParkingStore {
   private de: ParkingSite[] = [];
   private nl: Array<ParkingSite & { live: string }> = [];
   private gent: ParkingSite[] = [];
+  private counting = false;
   private readonly live = new Map<string, { at: number; okAt: number; site: ParkingSite }>();
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
@@ -380,6 +382,9 @@ export class ParkingStore {
    * at are fetched). ~550 small files, 2 at a time.
    */
   async countNetherlands(): Promise<void> {
+    // a slow RDW (10 s timeouts) can take longer than the 15 minutes between runs
+    if (this.counting) return;
+    this.counting = true;
     let next = 0;
     const worker = async () => {
       while (next < this.nl.length) {
@@ -387,7 +392,9 @@ export class ParkingStore {
         if (f) await this.liveSite(f);
       }
     };
-    await Promise.all(Array.from({ length: 2 }, worker));
+    await Promise.all(Array.from({ length: 2 }, worker)).finally(() => {
+      this.counting = false;
+    });
   }
 
   /** `countNl`: count all Dutch facilities every 15 minutes for the history. */

@@ -43,9 +43,12 @@ export function shareTaken(site: ParkingSite): number | undefined {
   return Math.min(1, Math.max(0, 1 - site.free / site.capacity));
 }
 
-/** An hour's typical share with the day in progress counted as one more day. */
-function typicalOf(h: Hour): { share: number; days: number } {
-  if (!h.dayN) return { share: h.weight ? h.sum / h.weight : 0, days: h.days };
+/**
+ * An hour's typical share. Its last day counts as one more day once it is over; today's
+ * samples don't, or "usual" would contain the live count it's compared with.
+ */
+function typicalOf(h: Hour, today: string): { share: number; days: number } {
+  if (!h.dayN || h.day === today) return { share: h.weight ? h.sum / h.weight : 0, days: h.days };
   const sum = h.sum * DECAY + h.daySum / h.dayN;
   const weight = h.weight * DECAY + 1;
   return { share: sum / weight, days: h.days + 1 };
@@ -94,15 +97,16 @@ export class OccupancyHistory {
     }
   }
 
-  typical(id: string): ParkingTypical | undefined {
+  typical(id: string, now = Date.now()): ParkingTypical | undefined {
     const entry = this.sites.get(id);
     if (!entry) return undefined;
+    const today = weekHour(now).date;
     let any = false;
     const week = Array.from({ length: 7 }, (_, d) =>
       Array.from({ length: 24 }, (_, hr) => {
         const h = entry.hours[d * 24 + hr];
         if (!h) return null;
-        const { share, days } = typicalOf(h);
+        const { share, days } = typicalOf(h, today);
         if (days < MIN_DAYS) return null;
         any = true;
         return Math.round(share * 100);

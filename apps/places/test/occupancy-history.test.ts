@@ -17,7 +17,8 @@ const site = (free: number, extra: Partial<ParkingSite> = {}): ParkingSite => ({
 
 // Saturday 2026-12-05 14:10 in Berlin (13:10 UTC); a week has 7 * 86_400_000 ms
 const SAT_14 = Date.UTC(2026, 11, 5, 13, 10);
-const WEEK = 7 * 86_400_000;
+const DAY = 86_400_000;
+const WEEK = 7 * DAY;
 
 describe("weekHour", () => {
   it("uses the region's local time, Monday first", () => {
@@ -47,7 +48,9 @@ describe("occupancy history", () => {
     expect(h.typical("rdw:forum")).toBeUndefined();
     h.record([site(20)], SAT_14 + WEEK);
     expect(MIN_DAYS).toBe(2);
-    const t = h.typical("rdw:forum");
+    // today's count isn't part of "usual" yet: the live count is compared with it
+    expect(h.typical("rdw:forum", SAT_14 + WEEK)).toBeUndefined();
+    const t = h.typical("rdw:forum", SAT_14 + WEEK + DAY);
     expect(t?.since).toBe("2026-12-05");
     // Saturday 14:00 known, everything else not
     const known = t?.week.flatMap((d, day) =>
@@ -64,7 +67,7 @@ describe("occupancy history", () => {
     h.record([site(100)], SAT_14);
     for (let i = 0; i < 12; i++) h.record([site(20)], SAT_14 + WEEK + i * 60_000);
     // the busy day counts as one day, not as twelve
-    expect(h.typical("rdw:forum")?.week[5]?.[14]).toBe(72);
+    expect(h.typical("rdw:forum", SAT_14 + WEEK + DAY)?.week[5]?.[14]).toBe(72);
   });
 
   it("survives a restart", () => {
@@ -73,16 +76,17 @@ describe("occupancy history", () => {
     h.record([site(20)], SAT_14 + WEEK);
     const again = new OccupancyHistory();
     again.load(h.serialize());
-    expect(again.typical("rdw:forum")).toEqual(h.typical("rdw:forum"));
+    const sunday = SAT_14 + WEEK + DAY;
+    expect(again.typical("rdw:forum", sunday)).toEqual(h.typical("rdw:forum", sunday));
     // and keeps learning from there
     again.record([site(20)], SAT_14 + 2 * WEEK);
-    expect(again.typical("rdw:forum")?.week[5]?.[14]).toBeGreaterThan(72);
+    expect(again.typical("rdw:forum", sunday + WEEK)?.week[5]?.[14]).toBeGreaterThan(72);
   });
 
   it("is served at /v1/parking/typical", async () => {
     const history = new OccupancyHistory();
-    history.record([site(100)], SAT_14);
-    history.record([site(20)], SAT_14 + WEEK);
+    // three Saturdays: two of them are over whatever day the test runs on
+    for (const week of [0, 1, 2]) history.record([site(20)], SAT_14 + week * WEEK);
     const parking = new ParkingStore("test", fetch, undefined, history);
     const app = createApp({
       userAgent: "test",
