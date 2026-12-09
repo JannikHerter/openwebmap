@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
+import { thirdPartyLicenses } from "./third-party-licenses.ts";
 
 /**
  * Lists every bundle file in the page (`<script type="application/json" id="owm-app-files">`)
@@ -97,7 +98,7 @@ const transitPlan = process.env.OWM_TRANSIT_PLAN;
 const places = process.env.OWM_PLACES;
 
 export default defineConfig({
-  plugins: [react(), listAppFiles(), precompress(), checkoutEndpoint()],
+  plugins: [react(), listAppFiles(), thirdPartyLicenses(), precompress(), checkoutEndpoint()],
   server: {
     // one port per checkout (dev-server.ts); taken by another server: fail instead of moving on
     port: devPort,

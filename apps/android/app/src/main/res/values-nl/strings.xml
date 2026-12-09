@@ -42,6 +42,10 @@
     <string name="closedNow">Gesloten</string>
     <string name="legalNotice">Colofon</string>
     <string name="legalNoticePath">/legal-notice</string>
+    <string name="licenceHideText">Licentietekst verbergen</string>
+    <string name="licenceShowText">Licentietekst tonen</string>
+    <string name="licencesIntro">OpenWebMap bevat deze bibliotheken, elk onder een eigen licentie. De licentietekst staat telkens onder de lijst.</string>
+    <string name="openSourceLicences">Opensourcelicenties</string>
     <string name="privacyPolicy">Privacyverklaring</string>
     <string name="privacyPolicyPath">/privacy</string>
     <string name="publicHolidays">Feestdagen</string>

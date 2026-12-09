@@ -210,8 +210,8 @@ http://:8080 {$OWM_SITE} {
 
 	# Web app (single-page app, built with `pnpm build`). Files in /assets are content-hashed.
 	# the page and the service worker name the current bundle: always ask before using a copy
-	# (and the imprint and privacy pages: a change must show at once)
-	@page path / /index.html /sw.js /impressum /datenschutz /legal-notice /privacy
+	# (and the imprint and privacy pages and the bundle's licences: a change must show at once)
+	@page path / /index.html /sw.js /impressum /datenschutz /legal-notice /privacy /third-party-licenses.txt
 	header @page Cache-Control "no-cache"
 	# a bundle file that isn't there (an old page after a deploy) is a 404, never the page:
 	# served as JavaScript with "immutable", the HTML would stick in caches for a year

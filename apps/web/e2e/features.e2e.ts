@@ -188,6 +188,11 @@ test("the settings link to the imprint and privacy pages", async ({ page }) => {
   );
   await expect(about.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
   await expect(about.getByRole("link", { name: "Source code" })).toBeVisible();
+  // written by the build (third-party-licenses.ts; scripts/ci/smoke-gateway.sh checks it's served)
+  await expect(about.getByRole("link", { name: "Open-source licences" })).toHaveAttribute(
+    "href",
+    "/third-party-licenses.txt",
+  );
 });
 
 test("the settings offer the newest Android app release", async ({ page }) => {

@@ -391,6 +391,11 @@ self-hoster builds it for theirs with `./gradlew :app:assembleRelease
 -Powm.serverUrl=https://maps.example.org` (`-Powm.serverUrl=` for none: the app then asks for
 one). Settings → About links to that server's imprint and privacy pages (`/impressum` and
 `/datenschutz` in German, `/legal-notice` and `/privacy` otherwise; `docs/hosting.md#legal-checklist-before-going-public`).
+Next to them, Open-source licences lists the libraries in the APK with their licence texts:
+the AboutLibraries Gradle plugin writes `res/raw/aboutlibraries.json` from their Maven
+metadata at build time, offline, with the texts from `app/aboutlibraries/licenses` (SPDX's).
+A new library under another licence fails the build: add its SPDX text there as a JSON
+file like the others, and its id to `allowedLicenses` in `app/build.gradle.kts`.
 
 ### Release signing
 

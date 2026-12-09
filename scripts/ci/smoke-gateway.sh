@@ -47,6 +47,12 @@ for f in impressum datenschutz legal-notice privacy; do
   if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
 done
 check /legal.css
+# the licences of the libraries in the bundle (apps/web/third-party-licenses.ts), not the app
+if curl -s "http://$HTTP/third-party-licenses.txt" | cmp -s - "$DIST/third-party-licenses.txt"; then
+  echo "ok   /third-party-licenses.txt"
+else
+  echo "FAIL /third-party-licenses.txt is not the build's"; fail=1
+fi
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page

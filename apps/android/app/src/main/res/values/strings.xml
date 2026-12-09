@@ -43,6 +43,10 @@
     <string name="closedNow">Closed</string>
     <string name="legalNotice">Legal notice</string>
     <string name="legalNoticePath">/legal-notice</string>
+    <string name="licenceHideText">Hide licence text</string>
+    <string name="licenceShowText">Show licence text</string>
+    <string name="licencesIntro">OpenWebMap contains these libraries, each under its own licence. The licence text follows each list.</string>
+    <string name="openSourceLicences">Open-source licences</string>
     <string name="privacyPolicy">Privacy policy</string>
     <string name="privacyPolicyPath">/privacy</string>
     <string name="publicHolidays">Public holidays</string>

@@ -26,6 +26,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
@@ -114,6 +117,26 @@ class AppFlowTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { app.container.navigation.stop() }
         scenario?.close()
         app.containerOverride = null
+    }
+
+    @Test
+    fun settingsListTheAppsLibrariesWithTheirLicences() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        compose.onNodeWithTag("openLicences").performScrollTo().performClick()
+        waitForTag("licencesPanel")
+        // (read from the APK off the main thread: the list fills a moment after the panel opens;
+        // the licence with the most libraries comes first)
+        waitForText("Apache License 2.0")
+        // MapLibre's licence (BSD-2-Clause) wants its text shipped with the app
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasText("MapLibre Android 13", substring = true))
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceToggle:BSD-2-Clause"))
+        compose.onNodeWithTag("licenceToggle:BSD-2-Clause").performClick()
+        waitForTag("licenceText:BSD-2-Clause")
+        compose.onNodeWithTag("licenceText:BSD-2-Clause").assertTextContains("Redistributions in binary form", substring = true)
+        compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
+        waitForTag("settingsPanel")
     }
 
     private fun launch(intent: Intent? = null) {

@@ -42,6 +42,10 @@
     <string name="closedNow">Geschlossen</string>
     <string name="legalNotice">Impressum</string>
     <string name="legalNoticePath">/impressum</string>
+    <string name="licenceHideText">Lizenztext ausblenden</string>
+    <string name="licenceShowText">Lizenztext anzeigen</string>
+    <string name="licencesIntro">OpenWebMap enthält diese Bibliotheken, jede unter ihrer eigenen Lizenz. Der Lizenztext folgt jeweils der Liste.</string>
+    <string name="openSourceLicences">Open-Source-Lizenzen</string>
     <string name="privacyPolicy">Datenschutzerklärung</string>
     <string name="privacyPolicyPath">/datenschutz</string>
     <string name="publicHolidays">Feiertage</string>
