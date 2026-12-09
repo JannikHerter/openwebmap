@@ -459,7 +459,10 @@ test("nearby around a selected point: several categories, sorted from that point
   await expect(card).toBeVisible();
 });
 
-test("a tap on a house is that house, a tap beside it a dropped pin", async ({ page }) => {
+test("a tap on a house is that house, a tap beside it a dropped pin", async ({
+  page,
+  devBuild,
+}) => {
   // Kettenacker Straße 34, Pfronstetten: the map centred on the house
   await page.goto("/#map=19/48.23302/9.40127");
   if (devBuild) await mapIdle(page);
