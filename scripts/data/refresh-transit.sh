@@ -9,7 +9,7 @@
 #           data, checks every file against the manifest (and that it names only feeds
 #           this checkout lists) and swaps the copy in like an import (swap-staged.sh: a
 #           plan as the health check, else the previous data back). Run by
-#           owm-transit-upload.path whenever a manifest arrives. Without one: nothing to do.
+#           owm-transit-upload.path whenever a manifest arrives (without one: an error).
 #
 # Why daily: OpenOV rebuilds the Dutch timetable every night with new trip ids. With a copy a
 # few days old, MOTIS matches only ~40 % of the Dutch realtime updates instead of ~95 %
@@ -78,10 +78,15 @@ check_urls() {
     python3 -I -c '
 import json, re, sys
 d, relay = sys.argv[1], re.escape(sys.argv[2])
-allowed = {"rt": set(), "gbfs": set()}
+# (id, url) of each feed, the ids as import-transit.sh writes them ("<feed>-<n>" for realtime)
+allowed, count = {"rt": set(), "gbfs": set()}, {}
 for line in sys.stdin:
-    kind, url = line.split(" ", 1)[0], line.split("|")[1].strip()
-    allowed[kind].add(url)
+    kind, rest = line.rstrip("\n").split(" ", 1)
+    name, url = rest.split("|")
+    if kind == "rt":
+        count[name] = count.get(name, 0) + 1
+        name = f"{name}-{count[name]}"
+    allowed[kind].add((name, url))
 def relay_ok(u):
     return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z]+-[0-9]+", u)
 for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
@@ -93,14 +98,20 @@ for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
     if (m[1] == "url" or "//" in (m[2] or "")) and not relay_ok(m[2] or ""):
         sys.exit(f"config.yml:{n}: {m[2]} is not the realtime relay")
 for name, kind in (("gbfs-feeds.json", "gbfs"), ("gtfsrt-feeds.json", "rt")):
-    for f in json.load(open(f"{d}/{name}", encoding="utf-8")):
-        if set(f) != {"id", "url"} or not isinstance(f["id"], str) or f["url"] not in allowed[kind]:
+    feeds = json.load(open(f"{d}/{name}", encoding="utf-8"))
+    if not isinstance(feeds, list):
+        sys.exit(f"{name}: not a list")
+    for f in feeds:
+        if not isinstance(f, dict) or set(f) != {"id", "url"} or (f["id"], f["url"]) not in allowed[kind]:
             sys.exit(f"{name}: {json.dumps(f)} is not a feed this box lists")
+    if len({f["id"] for f in feeds}) != len(feeds):
+        sys.exit(f"{name}: an id twice")
 ' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 }
 
 if [[ $MODE == upload ]]; then
-  [[ $taken == 1 ]] || { echo "==> no upload waiting ($U/manifest.sha256)"; exit 0; }
+  # (an error: a run that starts without one, e.g. by hand, mustn't count as the day's run)
+  [[ $taken == 1 ]] || { echo "no upload waiting ($U/manifest.sha256)" >&2; exit 1; }
   staged="$T/live.upload"
   reject() { echo "the upload $*: rejected" >&2; exit 1; }
   [[ -f $T/upload.sha256 && ! -L $T/upload.sha256 ]] || reject "has a manifest that isn't a file"
@@ -109,18 +120,20 @@ if [[ $MODE == upload ]]; then
   # a copy, not a rename: an uploader still (or already again) writing into upload/data
   # changes neither this copy nor what the checks below saw
   cp -a --reflink=auto "$U/data" "$staged.partial"
-  # only regular files (no links pointing out of the data), exactly those the manifest lists
-  # ("<sha256>  ./<path>" lines, upload-transit.sh), each with its listed contents
+  # only regular files (no links pointing out of the data), and the copy's own manifest, made
+  # as upload-transit.sh makes it, must be the uploaded one byte for byte: exactly these
+  # files with these contents (no path from the upload is opened)
   [[ -z "$(find "$staged.partial" ! -type f ! -type d -print -quit)" ]] || reject "has something other than files and directories"
-  diff <(cut -c67- "$T/upload.sha256" | sort) <(cd "$staged.partial" && find . -type f | sort) >/dev/null ||
-    reject "has other files than its manifest lists (cut short, or a newer upload under way)"
-  (cd "$staged.partial" && sha256sum --quiet --strict -c "$T/upload.sha256") || reject "differs from its manifest"
+  (cd "$staged.partial" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) | cmp -s - "$T/upload.sha256" ||
+    reject "differs from its manifest (cut short, or a newer upload under way)"
   [[ -f "$staged.partial/.import-done" ]] || reject "has no .import-done"
   check_urls "$staged.partial" || reject "names feeds this box doesn't list"
-  # never back to older data (an upload that waited while the box imported itself)
-  if [[ -f $T/live/.import-done ]] &&
-    (($(date -d "$(cat "$staged.partial/.import-done")" +%s) <= $(date -d "$(cat "$T/live/.import-done")" +%s))); then
-    reject "is not newer than the live data ($(cat "$T/live/.import-done"))"
+  # never back to older data (an upload that waited while the box imported itself), nor to a
+  # date that would hold off the next days' uploads
+  new="$(date -d "$(cat "$staged.partial/.import-done")" +%s)" || reject "has an unreadable .import-done"
+  ((new <= $(date +%s) + 3600)) || reject "is from the future ($(cat "$staged.partial/.import-done"))"
+  if [[ -f $T/live/.import-done ]] && old="$(date -d "$(cat "$T/live/.import-done")" +%s)"; then
+    ((new > old)) || reject "is not newer than the live data ($(cat "$T/live/.import-done"))"
   fi
   mv -T "$staged.partial" "$staged"
   echo "==> upload checked: import of $(cat "$staged/.import-done"), from $(cat "$staged/.built-by" 2>/dev/null || echo "?")"

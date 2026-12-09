@@ -568,17 +568,19 @@ deploy first. A change that needs a newer service image (like the
 [realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
 `MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
 A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
-it swaps in a waiting upload (`systemctl --user start owm-transit-refresh` does the same).
+it swaps in a waiting upload (`systemctl --user start owm-transit-refresh` does the same), and
+fails without one, so that it can't count as the day's run for the monitor.
 
 **Setup** (once; the workflow's schedule stays off until `TRANSIT_UPLOAD_TARGET` is set):
 
 1. A key only for this, made on your machine: `ssh-keygen -t ed25519 -N '' -C
    owm-transit-upload -f owm-transit-upload`.
-2. On the box, as `owm`: `mkdir -p ~/openwebmap/data/transit/upload` and this line in
+2. On the box, as `owm` (rsync ≥ 3.5.0 there: its `rrsync` has the restricted-directory
+   fixes; the box has 3.5.0): `mkdir -p ~/openwebmap/data/transit/upload` and this line in
    `~/.ssh/authorized_keys`:
 
    ```
-   restrict,command="rrsync -wo /home/owm/openwebmap/data/transit/upload" ssh-ed25519 AAAA… owm-transit-upload
+   restrict,command="rrsync -wo -munge /home/owm/openwebmap/data/transit/upload" ssh-ed25519 AAAA… owm-transit-upload
    ```
 
 3. In the repository's settings: an environment `transit-upload` whose deployment branches
@@ -587,15 +589,18 @@ it swaps in a waiting upload (`systemctl --user start owm-transit-refresh` does 
    box's host key as a known_hosts line: `ssh-keyscan -t ed25519 62.83.174.116`, compared with
    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the box). Delete the private key
    file afterwards.
-4. Run the workflow once from the Actions tab and look at the box:
-   `journalctl --user -u owm-transit-refresh` there.
-5. Switch: `TRANSIT_REFRESH=upload` in `infra/.env`, then `scripts/data/install-transit-timer.sh`
-   (enables the path unit, disables the timer, sets the mode in the service). `data/transit/build` (2.4 GB) and the feeds
-   are only needed for the fallback.
+4. Switch: `TRANSIT_REFRESH=upload` in `infra/.env`, then `scripts/data/install-transit-timer.sh`
+   (enables the path unit, disables the timer, sets the mode in the service).
+5. Right away (an upload older than the box's next own import would be refused): run the
+   workflow once from the Actions tab, check that it passed, and look at the box:
+   `journalctl --user -u owm-transit-refresh` there shows the upload checked and swapped.
+   `data/transit/build` (2.4 GB) and the feeds are only needed for the fallback.
 
 Back to importing on the box: `TRANSIT_REFRESH=import` (or remove the line) and
-`install-transit-timer.sh` again. Its first import starts from the box's own, older feed files
-(downloads what changed) and redoes every step once.
+`install-transit-timer.sh` again, and disable the workflow in the Actions tab (or delete
+`TRANSIT_UPLOAD_TARGET`), or it keeps downloading OpenOV's feed a second time each day. Its
+first import starts from the box's own, older feed files (downloads what changed) and redoes
+every step once.
 
 **What the key can do.** `restrict` turns off the shell, port forwarding and agent
 forwarding; `rrsync -wo` only lets rsync write below `data/transit/upload` (no reading, no
@@ -606,7 +611,8 @@ remains:
   departures, or a file crafted against MOTIS' reader (its binary files are trusted input,
   read without validation). The box's check only proves the upload is complete, not that it
   is honest; the health check only proves Berlin → Potsdam still works. MOTIS runs in its
-  container without privileges and with the data mounted read-only.
+  container as uid 1000 with the data mounted read-only: an exploit would run there, reach
+  the internet and the other services on the compose network, but not the host's files.
 - It can't choose where the box connects to: an upload whose MOTIS config names anything but
   the realtime relay, or whose feed lists name a feed the box doesn't list, is refused (that
   config is plain `key: value` lines, so an address can't hide in YAML syntax).

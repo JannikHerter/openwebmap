@@ -43,6 +43,8 @@ jobs:
     timeout-minutes: 90
     concurrency:
       group: transit-import-${{ github.ref }}
+      # (a new push to a pull request replaces its running import; the daily run waits)
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
       # deletes the older feed caches (one copy of the feeds is enough)

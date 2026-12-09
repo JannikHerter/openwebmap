@@ -7,7 +7,7 @@
 #   scripts/data/upload-transit.sh <user@host> <key> <known_hosts>
 #
 # The key is meant to be restricted on the box to rsync into data/transit/upload only
-# (restrict,command="rrsync -wo …"): paths here are relative to that directory. It sends
+# (restrict,command="rrsync -wo -munge …"): paths here are relative to that directory. It sends
 # data/ first, then manifest.sha256 (every file's SHA-256). The manifest arriving is what
 # makes the box swap the upload in (owm-transit-upload.path), after checking every file
 # against it; a cut transfer leaves no new manifest, so nothing happens.
@@ -24,7 +24,8 @@ B="$ROOT/data/transit/build/data"
 
 echo "${UPLOAD_SOURCE:-$(hostname)} $(date -Is)" >"$B/.built-by"
 manifest="$ROOT/data/transit/build/manifest.sha256"
-(cd "$B" && find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$manifest"
+# (the box makes the same from its copy and compares the two byte for byte: same order, C locale)
+(cd "$B" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) >"$manifest"
 echo "==> $(wc -l <"$manifest") files, $(du -sh "$B" | cut -f1), import of $(cat "$B/.import-done")"
 
 ssh_cmd="${UPLOAD_SSH:-ssh} -i $(printf '%q' "$KEY") -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
