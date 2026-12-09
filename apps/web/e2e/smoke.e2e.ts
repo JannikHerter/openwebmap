@@ -42,6 +42,24 @@ test("search reads plus codes, and place cards show them", async ({ page }) => {
   ).toContainText("9F4MG98H+G3");
 });
 
+test("a city found by search is outlined on the map, until its card closes", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Gundremmingen");
+  await page.getByRole("option").filter({ hasText: "Gundremmingen" }).first().click();
+  await expect(page.getByRole("article", { name: /Gundremmingen/ })).toBeVisible();
+  const outline = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      if (!map.getLayer("owm-place-outline")) return 0;
+      return map.queryRenderedFeatures({ layers: ["owm-place-outline"] }).length;
+    });
+  // the camera flies there first; the outline tiles arrive after it
+  await expect.poll(outline, { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.locator("body").press("Escape");
+  await expect(page.getByRole("article", { name: /Gundremmingen/ })).toBeHidden();
+  await expect.poll(outline).toBe(0);
+});
+
 test("public transport in Belgium says why there is no connection", async ({ page }) => {
   await page.goto("/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit");
   // no connection at all, or only cross-border trains: either way it says why

@@ -22,6 +22,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
+import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import type { Place } from "./search/photon.ts";
@@ -387,6 +388,7 @@ export function App() {
         <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
         <RouteLayer />
         <TransitLayer />
+        <PlaceOutline />
         <Markers />
         <MapInteractions />
         <MapKeyboard />
