@@ -804,9 +804,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (left == Panel.MEASURE) setSketch("measure", emptyList())
         if (left == Panel.TIMELINE) leaveTimeline()
         // back from what was looked for around a place (whose card a result of it replaced):
-        // that place again, not the bare map (as the web app)
+        // that place again, not the bare map (as the web app); "pizza near me": no place
         val near = s.near
-        if ((left == Panel.CATEGORY || left == Panel.SEARCH) && near != null && _ui.value.panel == Panel.HOME) {
+        if ((left == Panel.CATEGORY || left == Panel.SEARCH) && near != null && !near.isMyLocation && _ui.value.panel == Panel.HOME) {
             showPlace(near)
             return true
         }

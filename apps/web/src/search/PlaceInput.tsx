@@ -12,7 +12,7 @@ import { parseQuery, type QueryIntent } from "./intent.ts";
 import { intentDetails, intentTitle } from "./intentLabels.ts";
 import { withOwnMatches } from "./order.ts";
 import { type BrandMatch, firstSettlement, type Place, search, searchPlaces } from "./photon.ts";
-import { lastPosition, searchPivot } from "./pivot.ts";
+import { lastPosition, PIVOT_POSITION_MAX_AGE_MS, searchPivot } from "./pivot.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 
 interface Props {
@@ -44,9 +44,6 @@ const INTENT_ID = "intent:nearby";
 
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
-
-/** A position this recent is where the user is for "near me". */
-const RECENT_FIX_MS = 5 * 60_000;
 
 /** `maximumAgeMs`: how old a position the browser may answer with (one it already has). */
 export function myLocationPlace(maximumAgeMs = 30_000): Promise<Place> {
@@ -316,7 +313,7 @@ export function PlaceInput({
       // position at once (asking for one can take seconds, with nothing to see meanwhile)
       const fix = lastPosition();
       const recent: Place | undefined =
-        fix && Date.now() - fix.at < RECENT_FIX_MS
+        fix && Date.now() - fix.at < PIVOT_POSITION_MAX_AGE_MS
           ? { id: "my-location", name: t("myLocation"), lngLat: fix.lngLat, isMyLocation: true }
           : undefined;
       const anchor =

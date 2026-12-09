@@ -89,9 +89,15 @@ export const CUISINES: Record<CuisineId, { values: string[]; names: string[] }> 
   thai: { values: ["thai"], names: ["thai"] },
   vietnamese: { values: ["vietnamese"], names: ["vietnam"] },
   turkish: { values: ["turkish", "kebab"], names: [] },
-  kebab: { values: ["kebab", "doner", "shawarma"], names: ["kebab", "kebap", "doner", "shoarma"] },
+  kebab: {
+    values: ["kebab", "doner", "shawarma"],
+    names: ["kebab", "kebap", "döner", "doner", "shoarma"],
+  },
   greek: { values: ["greek"], names: ["gyros", "taverna"] },
-  mexican: { values: ["mexican", "tex-mex", "burrito", "tacos"], names: ["taco", "burrito"] },
+  mexican: {
+    values: ["mexican", "tex-mex", "burrito", "tacos"],
+    names: ["taco", "tacos", "burrito"],
+  },
   burger: { values: ["burger"], names: ["burger"] },
   asian: {
     values: ["asian", "chinese", "japanese", "thai", "vietnamese", "korean", "sushi"],
@@ -873,16 +879,20 @@ export function matchesFilter(tags: Record<string, string>, filter: FilterId): b
   return filter === "open" || passes(tags, FILTER_TAGS[filter]);
 }
 
-/** Whether a place serves the cuisine: by its `cuisine` tag, else by a word of its name. */
+/**
+ * Whether a place serves the cuisine: by its `cuisine` tag, else (none) by a word of its name.
+ * The name as written, umlauts kept ("Bürgerhof" is no burger place); a short word is a whole
+ * word ("vis", not "Visconti"), a longer one may begin one ("Pizzahaus").
+ */
 export function matchesCuisine(
   name: string,
   tags: Record<string, string> | undefined,
   cuisine: CuisineId,
 ): boolean {
   const def = CUISINES[cuisine];
-  if (listHas(tags?.cuisine, def.values)) return true;
-  const words = normalize(name).split(/[^\p{L}\p{N}]+/u);
-  return def.names.some((n) => words.some((w) => w.startsWith(n)));
+  if (tags?.cuisine) return listHas(tags.cuisine, def.values);
+  const words = name.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  return def.names.some((n) => words.some((w) => (n.length < 5 ? w === n : w.startsWith(n))));
 }
 
 /** Whether a found place passes the intent's cuisine and tag filters (not "open"). */

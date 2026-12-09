@@ -124,6 +124,15 @@ describe("filters", () => {
       true,
     );
     expect(matchesIntent({ name: "Pizzeria Bürgerhof" }, pizza)).toBe(true);
+    // the name only without a cuisine tag, umlauts kept, a short word whole
+    const burger = { cuisine: "burger" as const, filters: [] as FilterId[] };
+    expect(matchesIntent({ name: "Bürgerhof", tags: { cuisine: "german" } }, burger)).toBe(false);
+    expect(matchesIntent({ name: "Bürgerstuben" }, burger)).toBe(false);
+    expect(matchesIntent({ name: "Burgerladen" }, burger)).toBe(true);
+    const fish = { cuisine: "seafood" as const, filters: [] as FilterId[] };
+    expect(matchesIntent({ name: "Visconti" }, fish)).toBe(false);
+    expect(matchesIntent({ name: "Vis & Meer" }, fish)).toBe(true);
+    expect(matchesIntent({ name: "Döner Palast" }, { ...pizza, cuisine: "kebab" })).toBe(true);
     expect(matchesIntent({ name: "Gaffel am Dom", tags: { cuisine: "regional" } }, pizza)).toBe(
       false,
     );

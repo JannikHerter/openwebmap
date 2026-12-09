@@ -44,9 +44,9 @@ enum class Cuisine(val id: String, val values: List<String>, val names: List<Str
     THAI("thai", listOf("thai"), listOf("thai")),
     VIETNAMESE("vietnamese", listOf("vietnamese"), listOf("vietnam")),
     TURKISH("turkish", listOf("turkish", "kebab"), emptyList()),
-    KEBAB("kebab", listOf("kebab", "doner", "shawarma"), listOf("kebab", "kebap", "doner", "shoarma")),
+    KEBAB("kebab", listOf("kebab", "doner", "shawarma"), listOf("kebab", "kebap", "döner", "doner", "shoarma")),
     GREEK("greek", listOf("greek"), listOf("gyros", "taverna")),
-    MEXICAN("mexican", listOf("mexican", "tex-mex", "burrito", "tacos"), listOf("taco", "burrito")),
+    MEXICAN("mexican", listOf("mexican", "tex-mex", "burrito", "tacos"), listOf("taco", "tacos", "burrito")),
     BURGER("burger", listOf("burger"), listOf("burger")),
     ASIAN("asian", listOf("asian", "chinese", "japanese", "thai", "vietnamese", "korean", "sushi"), listOf("asia", "wok")),
     FRENCH("french", listOf("french"), listOf("bistro", "brasserie")),
@@ -326,11 +326,15 @@ fun matchesFilter(tags: Map<String, String>, filter: Filter): Boolean =
 
 private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
 
-/** Whether a place serves the cuisine: by its `cuisine` tag, else by a word of its name. */
+/**
+ * Whether a place serves the cuisine: by its `cuisine` tag, else (none) by a word of its name.
+ * The name as written, umlauts kept ("Bürgerhof" is no burger place); a short word is a whole
+ * word ("vis", not "Visconti"), a longer one may begin one ("Pizzahaus").
+ */
 fun matchesCuisine(name: String, tags: Map<String, String>, cuisine: Cuisine): Boolean {
-    if (listHas(tags["cuisine"], cuisine.values)) return true
-    val words = normalizeQuery(name).split(NOT_WORD)
-    return cuisine.names.any { n -> words.any { it.startsWith(n) } }
+    tags["cuisine"]?.takeIf { it.isNotEmpty() }?.let { return listHas(it, cuisine.values) }
+    val words = name.lowercase(Locale.ROOT).split(NOT_WORD)
+    return cuisine.names.any { n -> words.any { if (n.length < 5) it == n else it.startsWith(n) } }
 }
 
 /** Whether a found place passes the cuisine and tag filters (not OPEN). */
