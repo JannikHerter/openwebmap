@@ -176,7 +176,9 @@ export function PlaceCard({ place }: { place: Place }) {
   const menu = menuUrl(tags);
   // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (only for a
   // mapped place with details, so not while those are still being looked up)
-  const canAddMenu = !menu && !!place.osm && !!place.tags && servesFood(place.category);
+  // the tag itself, not whether it makes a link: "ask at the bar" is the mappers' to fix
+  const canAddMenu =
+    !!place.osm && !!place.tags && !place.tags["website:menu"] && servesFood(place.category);
   const wikipedia = media?.description?.source === "Wikipedia" ? media.description.url : undefined;
   const subtitle = [kindLabel(place.category), cuisineLabel(tags.cuisine)]
     .filter(Boolean)

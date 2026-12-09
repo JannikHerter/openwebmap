@@ -542,9 +542,12 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         val phone = place.tags["phone"] ?: place.tags["contact:phone"]
         val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         val menu = menuUrl(place.tags)
-        // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (only for
-        // a mapped place whose details are known; web: the card's "Add the menu")
-        val canAddMenu = menu == null && place.osmId != null && place.tags.isNotEmpty() && servesFood(place.category)
+        // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (web: the
+        // card's "Add the menu"). Only for a mapped place whose details are known: a place from
+        // a link or an imported list has none, and its menu may well be mapped. The tag itself
+        // decides, not whether it makes a link ("ask at the bar" is the mappers' to fix).
+        val canAddMenu = place.osmId != null && place.tags.isNotEmpty() && place.tags["website:menu"] == null &&
+            servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
