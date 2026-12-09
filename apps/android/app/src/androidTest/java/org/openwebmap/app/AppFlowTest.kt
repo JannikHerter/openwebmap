@@ -52,6 +52,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
@@ -479,6 +480,21 @@ class AppFlowTest {
         waitForTag("placeNote")
         compose.onNodeWithTag("placeNote").performScrollTo().performTextReplacement("Tower closes at 5")
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }.note == "Tower closes at 5" }
+    }
+
+    @Test
+    fun aTransferLinkAddsOnlyWhatFitsAndSaysSo() {
+        app.container.places.update {
+            it.copy(saved = List(MAX_SAVED - 1) { i -> SavedPlace(Place(id = "n$i", name = "P$i", lngLat = LngLat(6.9, 50.9))) })
+        }
+        // the same two places as above: one fits
+        val value = "vVC7CgIxEOzvK5YUViKKD_SwU0SwsbATi6jrGUiyx96KiPhb_oA_Jhf1iFoKpghhZnZnMucEQMkpR5WCmqCWA-OIrMWNGPKqXtK7B1yoFJYJAMA53N-DQR6IDMmh8EmllTiSz8l4qcQAakPEW-O1RCaP02sMuv16BHSbjUGnVQGr5-tSWedMObKYsCoy99oF89ntaj0yjMnFEahwJetbMehJwsyCjsgxYU0hgWCTv-F6jbYk9uRQvbIlUcL_dvfZ3A-9Tckh1CDTvEUPw_bH75Jy5-UO"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#import=$value")).setClass(app, MainActivity::class.java))
+        waitForTag("transferFull")
+        waitForText(app.getString(R.string.transferFull, "1", MAX_SAVED.toString()))
+        compose.onNodeWithTag("transferAdd").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.size == MAX_SAVED }
+        assertEquals("Kölner Dom", app.container.places.places.value.saved.last().place.name)
     }
 
     @Test

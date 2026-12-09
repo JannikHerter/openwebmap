@@ -38,16 +38,15 @@ fun groupByList(saved: List<SavedPlace>): List<SavedGroup> {
 
 /**
  * Saves a place (first in the list) unless it is saved already. A full list drops its oldest
- * place, never home or work.
+ * place, never home or work, and never more than that one: a list over the limit (imported
+ * before imports kept to it) stays as long as it is.
  */
 fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace> {
     if (saved.any { it.place.id == place.id }) return saved
     val next = (listOf(SavedPlace(place)) + saved).toMutableList()
-    var i = next.size - 1
-    while (next.size > MAX_SAVED && i > 0) {
-        if (next[i].label == null) next.removeAt(i)
-        i--
-    }
+    if (next.size <= MAX_SAVED) return next
+    val oldest = (next.size - 1 downTo 1).firstOrNull { next[it].label == null }
+    if (oldest != null) next.removeAt(oldest)
     return next
 }
 

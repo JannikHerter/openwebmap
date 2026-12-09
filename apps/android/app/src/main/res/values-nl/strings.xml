@@ -482,9 +482,11 @@
     <string name="importPlaces">Plaatsen importeren (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s plaatsen geïmporteerd.</string>
     <string name="importNone">Geen nieuwe plaatsen gevonden in dit bestand.</string>
+    <string name="importFull">Je bewaarde plaatsen zijn vol (maximaal %1$s): %2$s geïmporteerd, %3$s pasten niet meer.</string>
     <string name="transferTitle">Plekken van een ander apparaat</string>
     <string name="transferAsk">%1$s plekken toevoegen aan je bewaarde plekken?</string>
     <string name="transferAskOne">1 plek toevoegen aan je bewaarde plekken?</string>
+    <string name="transferFull">%1$s daarvan passen niet meer: je kunt maximaal %2$s plekken bewaren.</string>
     <string name="transferAdd">Toevoegen</string>
     <string name="cancel">Annuleren</string>
     <string name="placeList">Lijst</string>

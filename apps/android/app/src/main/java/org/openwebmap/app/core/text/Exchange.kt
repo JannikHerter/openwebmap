@@ -13,6 +13,7 @@ import kotlinx.serialization.json.put
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.MAX_LIST_NAME
 import org.openwebmap.app.core.model.MAX_NOTE
+import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
@@ -247,18 +248,24 @@ private fun pointsOf(text: String, tag: String): List<LngLat> =
 
 /**
  * Adds imported places to the saved ones, skipping duplicates (same id). Home and work stay
- * where they are: an imported label only counts if no saved place has it yet.
+ * where they are: an imported label only counts if no saved place has it yet. Only as many as
+ * fit into the saved places (MAX_SAVED): the next save would drop the rest again, and the
+ * user's own with them.
  */
-fun mergePlaces(saved: List<SavedPlace>, imported: List<SavedPlace>): List<SavedPlace> {
+fun mergePlaces(saved: List<SavedPlace>, imported: List<SavedPlace>): MergedPlaces {
     val ids = saved.map { it.place.id }.toMutableSet()
     val labels = saved.mapNotNull { it.label }.toMutableSet()
-    val added = imported.mapNotNull { p ->
-        if (!ids.add(p.place.id)) return@mapNotNull null
-        val label = p.label ?: return@mapNotNull p
+    val fresh = imported.filter { ids.add(it.place.id) }
+    val room = (MAX_SAVED - saved.size).coerceAtLeast(0)
+    val added = fresh.take(room).map { p ->
+        val label = p.label ?: return@map p
         if (!labels.add(label)) p.copy(label = null) else p
     }
-    return saved + added
+    return MergedPlaces(saved + added, added.size, fresh.size - added.size)
 }
+
+/** The saved places after an import, how many of the imported ones were added, how many didn't fit. */
+data class MergedPlaces(val saved: List<SavedPlace>, val added: Int, val skipped: Int)
 
 /** A route as a GPX track (+ its waypoints), for bike computers, navigation apps, archive. */
 fun toGPXRoute(name: String, shape: List<LngLat>, waypoints: List<Pair<String, LngLat>>): String {

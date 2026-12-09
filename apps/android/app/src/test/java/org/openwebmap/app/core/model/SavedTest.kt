@@ -7,6 +7,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.text.mergePlaces
 
 /** Ports the list operations of apps/web/src/place/saved.test.ts; the recent places are new. */
 class SavedTest {
@@ -178,6 +179,32 @@ class SavedTest {
         val saved = withSaved(listOf(SavedPlace(office)), dom)
         assertEquals(listOf("w1", "n2"), saved.map { it.place.id })
         assertSame(saved, withSaved(saved, office.copy(name = "Büro")))
+    }
+
+    private fun places(prefix: String, n: Int) = List(n) { SavedPlace(Place(id = "$prefix$it", name = "$prefix$it", lngLat = LngLat(6.0, 50.0))) }
+
+    @Test
+    fun `imports only what fits, so the next save drops none of it`() {
+        val own = places("own", 90)
+        val (saved, added, skipped) = mergePlaces(own, places("imp", 200) + own[0])
+        assertEquals(MAX_SAVED, saved.size)
+        assertEquals(10, added)
+        assertEquals(190, skipped)
+        assertEquals(own, saved.take(90))
+        val next = withSaved(saved, dom)
+        assertEquals(MAX_SAVED, next.size)
+        assertEquals(90, next.count { it.place.id.startsWith("own") })
+        assertEquals(9, next.count { it.place.id.startsWith("imp") })
+    }
+
+    @Test
+    fun `drops one place at most from a list over the limit`() {
+        // imported before imports kept to the limit
+        val over = places("p", 290)
+        val next = withSaved(over, dom)
+        assertEquals(290, next.size)
+        assertEquals("w1", next[0].place.id)
+        assertFalse(next.any { it.place.id == "p289" })
     }
 
     @Test

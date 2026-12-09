@@ -68,14 +68,14 @@ class ExchangeTest {
 
     @Test
     fun `merges without duplicates`() {
-        assertEquals(listOf("w123", "pin:4.900300,52.379100"), mergePlaces(listOf(places[0]), places).map { it.place.id })
+        assertEquals(listOf("w123", "pin:4.900300,52.379100"), mergePlaces(listOf(places[0]), places).saved.map { it.place.id })
     }
 
     @Test
     fun `an imported home does not replace the saved one`() {
         val home = places[0].copy(label = PlaceLabel.HOME)
         val other = places[1].copy(label = PlaceLabel.HOME)
-        assertEquals(listOf(home, places[1]), mergePlaces(listOf(home), listOf(other)))
+        assertEquals(listOf(home, places[1]), mergePlaces(listOf(home), listOf(other)).saved)
     }
 
     @Test
