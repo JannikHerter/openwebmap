@@ -146,8 +146,9 @@ function escapeAttribute(text: string): string {
 
 /**
  * The HTML to paste into a website. `loading="lazy"`: a map further down the page loads
- * (tiles included) only when a visitor scrolls to it. `referrerpolicy="no-referrer"`: we don't
- * learn which page a visitor came from, as in the app.
+ * (tiles included) only when a visitor scrolls to it. No `referrerpolicy`: the browser's
+ * default sends us only the embedding site's origin (not the page), which is what lets the
+ * gateway tell one very busy site's embeds apart (ADR 0016).
  */
 export function embedSnippet(options: {
   src: string;
@@ -158,7 +159,7 @@ export function embedSnippet(options: {
   return (
     `<iframe src="${escapeAttribute(options.src)}" width="${options.width}" ` +
     `height="${options.height}" style="border:0" loading="lazy" ` +
-    `referrerpolicy="no-referrer" title="${escapeAttribute(options.title)}"></iframe>`
+    `title="${escapeAttribute(options.title)}"></iframe>`
   );
 }
 

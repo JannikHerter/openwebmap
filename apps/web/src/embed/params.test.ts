@@ -128,7 +128,7 @@ describe("embedSnippet", () => {
     });
     expect(html).toBe(
       '<iframe src="https://openwebmap.org/embed?place=1,2&amp;name=a&quot;b" width="600" height="450" ' +
-        'style="border:0" loading="lazy" referrerpolicy="no-referrer" ' +
+        'style="border:0" loading="lazy" ' +
         'title="Map: &lt;Café &quot;Zum Löwen&quot;&gt;"></iframe>',
     );
   });

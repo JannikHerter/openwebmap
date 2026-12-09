@@ -41,7 +41,7 @@ Options looked at:
   zoom, two fingers on touch screens), like other embedded maps.
 - The app's place card and route actions get an "Embed" button: a dialog with size presets
   (400 × 300, 600 × 450, 800 × 600, custom), the colour choice, a live preview and the
-  `<iframe>` HTML (`loading="lazy"`, `referrerpolicy="no-referrer"`) to copy.
+  `<iframe>` HTML (`loading="lazy"`, no `referrerpolicy`) to copy.
 
 ## Consequences
 - Load: every embed view downloads the style's tiles, glyphs and sprite from our box.
@@ -53,9 +53,12 @@ Options looked at:
   `/tiles` today; a single very popular embed would show up as tile bandwidth, which a CDN or
   a per-IP limit on `/tiles` would handle (hosting.md).
 - The snippet's route doesn't follow later road changes or live traffic; the larger map does.
-- `referrerpolicy="no-referrer"` means we can't tell which site an embed is on. That is the
-  privacy we want for visitors, but it also means no per-site limit; a site owner can remove
-  the attribute.
+- The snippet sets no `referrerpolicy`, so the browser's default
+  (`strict-origin-when-cross-origin`) sends the embedding site's origin with the request for
+  `/embed`, never the page's path. The gateway keeps no access log, so nothing is stored; but
+  if one site's embeds ever load the box, a `header Referer` rule can limit or block that site,
+  which `no-referrer` would rule out. A site owner can still add `referrerpolicy` to the
+  snippet. Requests from inside the embed (tiles, fonts) send no referrer (`embed.html`).
 - One more page to keep working: `pnpm --filter @openwebmap/web test:e2e` covers it
   (`e2e/embed.e2e.ts`), `scripts/ci/smoke-gateway.sh` checks its headers.
 - Not in the Android app: embedding is a website feature. The app's share links open the web
