@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.aboutlibraries.android)
 }
 
 /**
@@ -159,6 +160,28 @@ android {
                 }
             }
         }
+    }
+}
+
+/**
+ * The licences of the libraries in the APK (Settings → Open-source licences): AboutLibraries
+ * reads them from the libraries' Maven metadata at build time and puts them into the APK as
+ * res/raw/aboutlibraries.json; nothing of it runs in the app. The licence texts come from
+ * aboutlibraries/licenses (SPDX's texts) instead of the network, so every build has them. A
+ * library under another licence fails the build: add its text there and its id below.
+ */
+aboutLibraries {
+    offlineMode = true
+    collect {
+        configPath = file("aboutlibraries")
+    }
+    export {
+        // what the screen doesn't show
+        excludeFields.addAll("Library.description", "Library.website", "Library.scm", "Library.funding")
+    }
+    license {
+        strictMode = com.mikepenz.aboutlibraries.plugin.StrictMode.FAIL
+        allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause")
     }
 }
 

@@ -168,7 +168,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES }
 
 /**
  * The street photo viewer (web: street/StreetViewer.tsx): near `at` (a place's name, or null
@@ -1609,6 +1609,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Where the traffic data comes from and how fresh it is (web: traffic/TrafficPanel.tsx). */
     fun openTrafficSources() = push(Panel.TRAFFIC)
+
+    fun openLicences() = push(Panel.LICENCES)
 
     /** Asks for the traffic feeds' state (the panel does, every 30 s while it is open). */
     suspend fun refreshTrafficSources() {

@@ -7,6 +7,7 @@ import androidx.annotation.DrawableRes
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -122,11 +123,11 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
                 )
             }
         }
-        // the imprint and privacy policy of the server the app was built for (the publisher's,
-        // also when the user has entered another server), in German or English
-        val legalBase = BuildConfig.DEFAULT_SERVER_URL.trimEnd('/')
-        if (legalBase.isNotEmpty()) {
-            Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+        FlowRow(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+            // the imprint and privacy policy of the server the app was built for (the publisher's,
+            // also when the user has entered another server), in German or English
+            val legalBase = BuildConfig.DEFAULT_SERVER_URL.trimEnd('/')
+            if (legalBase.isNotEmpty()) {
                 for ((label, path) in listOf(
                     R.string.legalNotice to R.string.legalNoticePath,
                     R.string.privacyPolicy to R.string.privacyPolicyPath,
@@ -136,6 +137,10 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
                         Text(stringResource(label))
                     }
                 }
+            }
+            // the libraries in the app and their licences (in the APK, no server needed)
+            TextButton(onClick = vm::openLicences, Modifier.testTag("openLicences")) {
+                Text(stringResource(R.string.openSourceLicences))
             }
         }
         Gap(24.dp)

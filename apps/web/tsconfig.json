@@ -12,6 +12,8 @@
     "vite.config.ts",
     "playwright.config.ts",
     "dev-server.ts",
-    "dev-server.test.ts"
+    "dev-server.test.ts",
+    "third-party-licenses.ts",
+    "third-party-licenses.test.ts"
   ]
 }

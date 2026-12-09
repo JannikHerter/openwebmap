@@ -152,6 +152,7 @@ fun PanelContent(
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
         Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
+        Panel.LICENCES -> LicencesPanel(vm)
     }
 }
 

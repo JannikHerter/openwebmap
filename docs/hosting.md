@@ -601,6 +601,13 @@ would still have to be pushed to the box with rsync; the hourly server is simple
   languages. The address `hello@openwebmap.org` must forward somewhere (Porkbun's email
   forwarding).
 - Attribution: OpenStreetMap (ODbL), Protomaps, each traffic publisher (the app shows them).
+- Licences of the libraries we ship (MIT, BSD, ISC and Apache want their notices in every
+  copy, minified or compiled): the web build writes `third-party-licenses.txt` from the
+  bundled packages' LICENSE files (`apps/web/third-party-licenses.ts`; a package without one
+  fails the build), linked from the settings and the imprint. The Android app lists its
+  libraries under Settings → Open-source licences (AboutLibraries at build time,
+  `apps/android/app/build.gradle.kts`; a library under a licence not in
+  `app/aboutlibraries/licenses` fails the build).
   The terrain and imagery attributions link into this repository (public since 2026-12-05).
 - Check traffic source terms (see the open questions in `data-sources/traffic.md`).
 - Name/trademark: "OpenWebMap" had no conflicting project as of 2026-11-19. On 2026-12-04

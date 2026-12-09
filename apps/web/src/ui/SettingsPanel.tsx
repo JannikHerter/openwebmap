@@ -194,6 +194,8 @@ export function SettingsPanel() {
         <a href="https://github.com/JannikHerter/openwebmap" target="_blank" rel="noopener">
           {t("sourceCode")}
         </a>
+        {/* the libraries in the bundle and their licences, written by the build (third-party-licenses.ts) */}
+        <a href="/third-party-licenses.txt">{t("openSourceLicenses")}</a>
       </nav>
     </section>
   );
