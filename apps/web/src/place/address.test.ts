@@ -95,6 +95,13 @@ describe("cardAddress", () => {
     ).toBe("Jaarbeursplein, Centrum, Amsterdam, Netherlands");
   });
 
+  it("finds the city after the street, not in it", () => {
+    const hof = { ...rijksmuseum, addr: { city: "Hof" }, country: "de" };
+    expect(cardAddress(hof, contact({ address: "Bahnhofstraße 1", postcode: "95028" }))?.text).toBe(
+      "Bahnhofstraße 1, 95028 Hof, Germany",
+    );
+  });
+
   it("doesn't mistake a house number for a postcode", () => {
     expect(
       cardAddress(rijksmuseum, contact({ address: "Chaussée de Waterloo 1151", postcode: "1180" }))
@@ -143,6 +150,8 @@ describe("cardPhones", () => {
       source: { name: "Wikidata", url: "https://www.wikidata.org/wiki/Q1" },
     });
     expect(cardPhones(withTags({}))).toEqual({ numbers: [] });
+    // not for a place with an address of its own (its wikidata tag may name the brand)
+    expect(cardPhones({ ...curry36, tags: {} }, wd)).toEqual({ numbers: [] });
   });
 
   it("dials the digits", () => {

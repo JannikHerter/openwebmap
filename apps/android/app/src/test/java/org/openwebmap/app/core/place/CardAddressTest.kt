@@ -76,6 +76,12 @@ class CardAddressTest {
     }
 
     @Test
+    fun `finds the city after the street, not in it`() {
+        val hof = rijksmuseum.copy(addr = PlaceAddr(city = "Hof"), country = "de")
+        assertEquals("Bahnhofstraße 1, 95028 Hof, Germany", cardAddress(hof, contact("Bahnhofstraße 1", "95028"), "en")?.text)
+    }
+
+    @Test
     fun `doesn't mistake a house number for a postcode`() {
         assertEquals(
             "Chaussée de Waterloo 1151, 1180 Amsterdam, Netherlands",
@@ -114,6 +120,8 @@ class CardAddressTest {
         assertEquals(listOf("+31 20 674 7000"), cardPhones(withTags("phone" to "+31 20 674 7000"), wd).numbers)
         assertEquals(CardPhones(listOf("+31-20-674-7352"), wikidata), cardPhones(withTags(), wd))
         assertEquals(CardPhones(emptyList()), cardPhones(withTags(), null))
+        // not for a place with an address of its own (its wikidata tag may name the brand)
+        assertEquals(CardPhones(emptyList()), cardPhones(curry36, wd))
         assertEquals("+31206747352", dialDigits("+31-20-674 7352"))
         assertEquals("+49302580088336", dialDigits("+49 (0)30 2580088336"))
     }

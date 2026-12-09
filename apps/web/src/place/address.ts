@@ -34,7 +34,9 @@ export function cardAddress(place: Place, contact?: PlaceContact): CardAddress |
   if (contact && wikidata) {
     const parts = [wikidata];
     const city = place.addr?.city;
-    const has = (s: string) => wikidata.toLocaleLowerCase().includes(s.toLocaleLowerCase());
+    // the city or country after the street, not in it ("Bahnhofstraße 1" in Hof)
+    const rest = wikidata.split(",").slice(1).join(",").toLocaleLowerCase();
+    const has = (s: string) => rest.includes(s.toLocaleLowerCase());
     // "Museumstraat 1" + "1071XX Amsterdam"; "Hachmannplatz 16, 20099 Hamburg" as it is. Not
     // the geocoder's postcode: it is the nearest street's (1071 CZ for the Rijksmuseum)
     if (!POSTCODE.test(wikidata) && !(city && has(city)))
@@ -51,8 +53,9 @@ export function cardAddress(place: Place, contact?: PlaceContact): CardAddress |
 
 /**
  * The phone numbers of the place: OSM's (`phone`, `contact:phone`, `contact:mobile`; a tag can
- * hold several, "+49 30 1234; +49 30 5678"), else its Wikidata item's (not a town's: that is
- * its town hall's).
+ * hold several, "+49 30 1234; +49 30 5678"), else its Wikidata item's, for the same places as
+ * its address: not a town's (its town hall's), not a place OSM gave an address of its own (a
+ * shop whose wikidata tag names its brand would get the head office's number).
  */
 export function cardPhones(
   place: Place,
@@ -64,7 +67,7 @@ export function cardPhones(
     .map((v) => v.trim())
     .filter(Boolean);
   if (osm.length) return { numbers: [...new Set(osm)].slice(0, 3) };
-  if (contact?.phone && place.kind === "house")
+  if (contact?.phone && addressIsGuess(place))
     return { numbers: [contact.phone], source: { name: "Wikidata", url: contact.url } };
   return { numbers: [] };
 }

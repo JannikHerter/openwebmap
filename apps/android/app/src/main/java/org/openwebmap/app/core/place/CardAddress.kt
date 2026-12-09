@@ -39,12 +39,14 @@ fun cardAddress(place: Place, contact: PlaceContact?, language: String): CardAdd
     if (wikidata != null) {
         val parts = mutableListOf(wikidata)
         val city = place.addr?.city
-        fun has(s: String) = wikidata.lowercase(Locale.ROOT).contains(s.lowercase(Locale.ROOT))
+        // the city or country after the street, not in it ("Bahnhofstraße 1" in Hof)
+        val rest = wikidata.split(',').drop(1).joinToString(",").lowercase(Locale.ROOT)
+        fun has(s: String) = rest.contains(s.lowercase(Locale.ROOT))
         // "Museumstraat 1" + "1071XX Amsterdam"; "Hachmannplatz 16, 20099 Hamburg" as it is. Not
         // the geocoder's postcode: it is the nearest street's (1071 CZ for the Rijksmuseum)
         val hasPostcode = POSTCODE.containsMatchIn(wikidata)
         if (!hasPostcode && !(city != null && has(city))) parts += listOfNotNull(contact.postcode, city).joinToString(" ")
-        val code = place.country?.takeIf { it.length == 2 }?.uppercase(Locale.ROOT)
+        val code = place.country?.takeIf { it.length == 2 && it.all { c -> c in 'a'..'z' || c in 'A'..'Z' } }?.uppercase(Locale.ROOT)
         val country = code
             ?.let { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.forLanguageTag(language)) }
             ?.takeIf { it.isNotEmpty() && it != code }
@@ -56,8 +58,9 @@ fun cardAddress(place: Place, contact: PlaceContact?, language: String): CardAdd
 
 /**
  * The phone numbers of the place: OSM's (`phone`, `contact:phone`, `contact:mobile`; a tag can
- * hold several, "+49 30 1234; +49 30 5678"), else its Wikidata item's (not a town's: that is
- * its town hall's).
+ * hold several, "+49 30 1234; +49 30 5678"), else its Wikidata item's, for the same places as
+ * its address: not a town's (its town hall's), not a place OSM gave an address of its own (a
+ * shop whose wikidata tag names its brand would get the head office's number).
  */
 fun cardPhones(place: Place, contact: PlaceContact?): CardPhones {
     val tags = place.tags
@@ -67,7 +70,7 @@ fun cardPhones(place: Place, contact: PlaceContact?): CardPhones {
         .filter { it.isNotEmpty() }
         .distinct()
     if (osm.isNotEmpty()) return CardPhones(osm.take(3))
-    val wd = contact?.phone?.takeIf { it.isNotBlank() && place.kind == "house" } ?: return CardPhones(emptyList())
+    val wd = contact?.phone?.takeIf { it.isNotBlank() && addressIsGuess(place) } ?: return CardPhones(emptyList())
     return CardPhones(listOf(wd), CardSource("Wikidata", contact.url))
 }
 
