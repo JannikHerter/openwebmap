@@ -2582,8 +2582,9 @@ details[open] > summary:not(.plain)::after {
     max-height: 85%;
   }
 
-  /* --sheet-h = current height of the bottom sheet (set from JS, ui/layout.ts), so the
-     controls always sit just above it, whatever size the sheet has */
+  /* --sheet-h = current height of the bottom sheet, --attrib-h that of the map attribution
+     (both set from JS, ui/layout.ts), so the controls always sit just above them, whatever
+     size the sheet has and whether the attribution is opened */
   /* the map attribution (required by the OSM licence) and the scale sit on top of the sheet,
      not behind it; everything else above them */
   .maplibregl-ctrl-bottom-right,
@@ -2591,9 +2592,16 @@ details[open] > summary:not(.plain)::after {
     bottom: var(--sheet-h, 0px);
   }
 
+  /* the scale sits beside the collapsed attribution's (i) button; the opened attribution is
+     as wide as the map and would cover it: no scale while the credits are read */
+  .maplibregl-map:has(.maplibregl-ctrl-attrib.maplibregl-compact-show)
+    .maplibregl-ctrl-bottom-left {
+    visibility: hidden;
+  }
+
   .map-controls {
-    /* clear of the map attribution in the bottom-right corner */
-    bottom: calc(var(--sheet-h, 0px) + 34px + 12px);
+    /* clear of the map attribution in the bottom-right corner, opened or not */
+    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 12px);
     gap: 6px;
   }
 
@@ -2650,7 +2658,7 @@ details[open] > summary:not(.plain)::after {
   .imagery-credit {
     left: 8px;
     right: 64px;
-    bottom: calc(var(--sheet-h, 0px) + 34px + 4px);
+    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 4px);
     max-width: none;
     white-space: normal;
   }
@@ -3208,11 +3216,11 @@ details[open] > summary:not(.plain)::after {
     right: 64px;
     width: auto;
     transform: none;
-    bottom: calc(var(--sheet-h, 0px) + 34px + 40px);
+    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
   }
 
   .radar-bar.traffic-alert {
-    bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
+    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px);
   }
 }
 
@@ -3742,7 +3750,7 @@ details[open] > summary:not(.plain)::after {
 @media (max-width: 767px) {
   .measure-bar {
     /* above the bottom sheet */
-    bottom: calc(var(--sheet-h, 0px) + 34px + 16px);
+    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 16px);
   }
 }
 
@@ -4334,7 +4342,7 @@ details[open] > summary:not(.plain)::after {
 }
 @media (max-width: 767px) {
   .indoor-levels {
-    bottom: calc(var(--sheet-h, 0px) + 70px);
+    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 36px);
   }
 }
 .indoor-levels button {
@@ -4429,6 +4437,13 @@ fieldset.indoor-levels {
 /* above the radar bar when both are on */
 .radar-bar.street-hint {
   bottom: 112px;
+}
+
+/* on phones above the sheet and the attribution too, like the traffic alert */
+@media (max-width: 767px) {
+  .radar-bar.street-hint {
+    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px);
+  }
 }
 
 /* ---- The map by keyboard (MapKeyboard.tsx, docs/accessibility.md) ---- */
