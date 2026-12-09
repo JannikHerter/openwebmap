@@ -477,6 +477,7 @@ that file is missing (a fresh worktree), through `ANDROID_HOME`.
 cd apps/android
 ./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:testDebugUnitTest      # JVM tests: core, layout, Android Auto screens
+scripts/core-test.sh NavigationSessionTest   # one core test in ~30 s, no Gradle (#core-tests-without-gradle)
 ./gradlew :app:lintDebug              # warnings are errors
 adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -505,6 +506,32 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
 a README, `app/src/androidTest/assets/fixtures`).
+
+### Core tests without Gradle
+
+A Gradle run is a heavy job: on the shared machine it waits for a slot
+(docs/development.md#shared-machine), which can take longer than the change. For the inner
+loop on `core/` (change a line, run its test) `scripts/core-test.sh` compiles core/ and the
+chosen tests with the Kotlin compiler from Gradle's cache and runs them with JUnit, without
+Gradle and without a slot:
+
+```bash
+apps/android/scripts/core-test.sh NavigationSessionTest          # a class (or org.openwebmap.app.core.nav.NavigationSessionTest)
+apps/android/scripts/core-test.sh app/src/test/java/org/openwebmap/app/core/nav   # a folder or file
+apps/android/scripts/core-test.sh                                # every core test that runs here
+```
+
+The compile takes 20–30 s (all of core/ each time: it has no incremental build), the tests a
+second or two; run again for the same tests with no source changed, it only runs them. It
+compiles the test packages the chosen tests are in and `testing/`. Files
+that import Android (Robolectric tests such as `OfflineSearchTest`) or the app's other
+packages (`ui`, `data`, …) are left out, and the script names them: those run only with
+Gradle. Versions come from `gradle/libs.versions.toml` and the jars from `~/.gradle/caches`;
+after a dependency update, run a Gradle build once so the new ones are there.
+
+It is not the check before a commit: `./gradlew :app:lintDebug :app:testDebugUnitTest
+:app:assembleDebug` stays that (it also builds against Android's classes, runs lint, and the
+tests above).
 
 The device tests answer the server from recorded files, so they need no stack. One test,
 the basemap's landmark at a turn, needs the gateway's map tiles and runs only with `live`.
