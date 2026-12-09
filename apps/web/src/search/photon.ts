@@ -431,18 +431,26 @@ export async function reverseGeocode(
   lngLat: LngLat,
   signal?: AbortSignal,
 ): Promise<Place | undefined> {
+  return (await reverseGeocodeAll(lngLat, 1, signal))[0];
+}
+
+/** The `limit` places of the search index nearest to a point (within 300 m), nearest first. */
+export async function reverseGeocodeAll(
+  lngLat: LngLat,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<Place[]> {
   const params = new URLSearchParams({
     lon: lngLat[0].toFixed(6),
     lat: lngLat[1].toFixed(6),
-    limit: "1",
+    limit: String(limit),
     lang: photonLang,
     radius: "0.3",
   });
   const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(signal) });
-  if (!res.ok) return undefined;
+  if (!res.ok) return [];
   const data = (await res.json()) as PhotonResponse;
-  const f = data.features[0];
-  return f ? placeFromPhoton(f) : undefined;
+  return data.features.map(placeFromPhoton);
 }
 
 /** Most `osm_tag` values one nearby question takes (the geocoder's `MAX_LIST`). */

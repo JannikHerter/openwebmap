@@ -12,14 +12,14 @@ import {
   useSaved,
   withResolved,
 } from "../place/saved.ts";
-import { type Place, reverseGeocode, searchPlaces, tidyName } from "../search/photon.ts";
+import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { gl } from "./gl.ts";
+import { buildingAt, houseIn, type Outline } from "./house.ts";
 import { useMap } from "./MapView.tsx";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
-/** A place for a raw coordinate, named after the nearest address if one is found. */
 /** Town, region and country names of the basemap (Protomaps layers). */
 const PLACE_LABELS = ["places_locality", "places_subplace", "places_region", "places_country"];
 
@@ -69,21 +69,19 @@ function pinAt(lngLat: LngLat): Place {
   };
 }
 
-export async function placeAt(lngLat: LngLat): Promise<Place> {
+/** The pin named after the nearest place of the index, if that is close by. */
+function namedPin(lngLat: LngLat, nearest: Place | undefined): Place {
   const pin = pinAt(lngLat);
-  try {
-    const nearest = await reverseGeocode(lngLat);
-    if (nearest && distanceM(nearest.lngLat, lngLat) < 60) {
-      return {
-        ...pin,
-        name: nearest.name,
-        ...(nearest.address ? { address: nearest.address } : {}),
-      };
-    }
-  } catch {
-    // keep coordinates as name
-  }
-  return pin;
+  if (!nearest || distanceM(nearest.lngLat, lngLat) >= 60) return pin;
+  return { ...pin, name: nearest.name, ...(nearest.address ? { address: nearest.address } : {}) };
+}
+
+/** Places nearest a point, none when the search can't be reached. */
+const nearbyAt = (lngLat: LngLat, limit: number) =>
+  reverseGeocodeAll(lngLat, limit).catch(() => [] as Place[]);
+
+export async function placeAt(lngLat: LngLat): Promise<Place> {
+  return namedPin(lngLat, (await nearbyAt(lngLat, 1))[0]);
 }
 
 /**
@@ -156,15 +154,25 @@ export function MapInteractions() {
     if (!map) return;
     const menu = new gl.Popup({ closeButton: false, className: "context-menu", offset: 4 });
 
-    /** A pin's card at once; its address fills in when the lookup answers. */
-    const showPin = async (lngLat: LngLat) => {
+    /**
+     * A pin's card at once; its address fills in when the lookup answers. Tapped on a building
+     * with an address, the card becomes that house, as if its address had been searched.
+     */
+    const showPin = async (lngLat: LngLat, building?: Outline) => {
       const pin = pinAt(lngLat);
       dispatch({ type: "showPlace", place: pin });
-      const resolved = await placeAt(lngLat);
+      // a few: the building's own address isn't always the nearest point (a shop at its door)
+      const nearby = await nearbyAt(lngLat, building ? 5 : 1);
       const now = stateRef.current;
-      if (now.view === "place" && now.place?.id === pin.id) {
-        dispatch({ type: "showPlace", place: { ...resolved, id: pin.id } });
+      if (now.view !== "place" || now.place?.id !== pin.id) return;
+      const house = building && houseIn(nearby, building);
+      if (house) {
+        // saved while the lookup ran: the bookmark is that house too
+        setSaved((prev) => withResolved(prev, pin.id, house));
+        dispatch({ type: "showPlace", place: house });
+        return;
       }
+      dispatch({ type: "showPlace", place: { ...namedPin(lngLat, nearby[0]), id: pin.id } });
     };
 
     const openMenu = (lngLat: LngLat) => {
@@ -294,8 +302,9 @@ export function MapInteractions() {
       if (!poi && map.getZoom() < 9) return;
 
       if (!poi) {
-        // Empty spot: drop a pin and show what's here (address resolves a moment later)
-        await showPin(lngLat);
+        // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
+        // house: that house
+        await showPin(lngLat, buildingAt(map, e.point));
         return;
       }
       if (poi) {

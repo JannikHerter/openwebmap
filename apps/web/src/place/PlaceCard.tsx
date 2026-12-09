@@ -181,6 +181,7 @@ export function PlaceCard({ place }: { place: Place }) {
   const canAddMenu =
     !!place.osm && !!place.tags && !place.tags["website:menu"] && servesFood(place.category);
   const wikipedia = media?.description?.source === "Wikipedia" ? media.description.url : undefined;
+  const pinCoords = `${place.lngLat[1].toFixed(5)}, ${place.lngLat[0].toFixed(5)}`;
   const subtitle = [
     kindLabel(place.category),
     cuisineLabel(tags.cuisine),
@@ -202,9 +203,13 @@ export function PlaceCard({ place }: { place: Place }) {
           </h2>
           {subtitle ? <p className="muted">{subtitle}</p> : null}
           {place.isPin ? (
-            <p className="muted">
-              {place.lngLat[1].toFixed(5)}, {place.lngLat[0].toFixed(5)}
-            </p>
+            <>
+              {/* named after the address nearby: where it is, not only coordinates */}
+              {place.name !== pinCoords ? (
+                <p className="muted">{t("nearbyPlace", { place: place.name })}</p>
+              ) : null}
+              <p className="muted">{pinCoords}</p>
+            </>
           ) : null}
           {lookupFailed ? <p className="muted">{t("detailsUnavailable")}</p> : null}
         </div>
