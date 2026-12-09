@@ -16,8 +16,10 @@ import {
 import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
 import { IndoorLevels } from "./map/IndoorLevels.tsx";
 import { MapInteractions } from "./map/MapInteractions.tsx";
+import { MapKeyboard } from "./map/MapKeyboard.tsx";
 import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
+import { focusReturn } from "./map/mapA11y.ts";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
@@ -351,6 +353,12 @@ export function App() {
     previousView.current = view;
     if (was === "home" || view !== "home") return;
     if (document.activeElement && document.activeElement !== document.body) return;
+    // opened from the map by keyboard: back to the map, where the user was
+    if (focusReturn.toMap) {
+      focusReturn.toMap = false;
+      document.querySelector<HTMLElement>(".maplibregl-canvas")?.focus({ preventScroll: true });
+      return;
+    }
     if (!window.matchMedia("(pointer: fine)").matches) return;
     document.querySelector<HTMLInputElement>(".search-bar input")?.focus({ preventScroll: true });
   }, [view]);
@@ -381,6 +389,7 @@ export function App() {
         <TransitLayer />
         <Markers />
         <MapInteractions />
+        <MapKeyboard />
         <MapControls />
         <ErrorBoundary>
           <Suspense fallback={null}>

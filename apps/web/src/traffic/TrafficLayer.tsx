@@ -317,6 +317,17 @@ function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { descri
   return root;
 }
 
+/**
+ * MapLibre names a popup's × only when the popup first opens: new content (another report
+ * clicked while one is open) brings a new × without a name, read as "times" by screen readers.
+ */
+function labelClose(popup: maplibregl.Popup) {
+  popup
+    .getElement()
+    ?.querySelector(".maplibregl-popup-close-button")
+    ?.setAttribute("aria-label", t("close"));
+}
+
 function flowPopup(p: Record<string, unknown>) {
   const root = el("div", "traffic-popup");
   root.append(el("strong", undefined, `${p.speedKph} km/h`));
@@ -486,27 +497,38 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       popupRequest?.abort();
       const request = new AbortController();
       popupRequest = request;
+      // the loaded report replaces what's inside `body`, not the popup's content: new content
+      // would bring a new × and move focus into the popup, from wherever the user has gone
+      // meanwhile ("/" to the search, typing: the blur would reset the field)
+      const body = document.createElement("div");
+      body.append(el("div", "traffic-popup muted", t("loading")));
       popup
         .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
-        .setDOMContent(el("div", "traffic-popup muted", t("loading")))
+        .setDOMContent(body)
         .addTo(map);
+      labelClose(popup);
       fetchEvent(id, request.signal)
         .then((full) => {
           if (request.signal.aborted) return;
           const p = full.properties;
-          popup.setDOMContent(
+          body.replaceChildren(
             eventPopup({ ...p, description: JSON.stringify(p.description ?? []) }),
           );
+          // taller now: MapLibre picks the side again (above or below the icon), or the report
+          // would grow past the map's top edge
+          popup.setLngLat(popup.getLngLat());
         })
         .catch((err: unknown) => {
           if ((err as Error).name === "AbortError" || request.signal.aborted) return;
-          popup.setDOMContent(el("div", "traffic-popup muted", t("trafficEventGone")));
+          body.replaceChildren(el("div", "traffic-popup muted", t("trafficEventGone")));
+          popup.setLngLat(popup.getLngLat());
         });
     };
     const onFlowClick = (e: MapLayerMouseEvent) => {
       const f = e.features?.[0];
       if (!f || map.queryRenderedFeatures(e.point, { layers: ["owm-events-icon"] }).length) return;
       popup.setLngLat(e.lngLat).setDOMContent(flowPopup(f.properties)).addTo(map);
+      labelClose(popup);
     };
     const pointer = () => {
       map.getCanvas().style.cursor = "pointer";

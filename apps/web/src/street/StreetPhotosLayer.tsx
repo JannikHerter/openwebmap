@@ -4,6 +4,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { readStored, writeStored } from "../lib/storage.ts";
 import { useMapLayers } from "../map/layers.ts";
+import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { onOpenStreetPhotos } from "./open.ts";
@@ -120,6 +121,7 @@ export function StreetPhotosLayer() {
     if (layers.streetPhotos) add();
     else remove();
     const onClick = (e: MapLayerMouseEvent) => {
+      if (trafficReportAt(map, e.point)) return;
       setOpen([e.lngLat.lng, e.lngLat.lat]);
       // opened from the layer once: the hint has done its job
       setHintDone(true);

@@ -2,6 +2,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect } from "react";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { gl } from "./gl.ts";
+import { trafficReportAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 
 const LAYERS = ["owm-routes-hiking", "owm-routes-cycling"];
@@ -23,6 +24,7 @@ export function RoutePopups() {
     if (!map) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: "300px" });
     const onClick = (e: MapLayerMouseEvent) => {
+      if (trafficReportAt(map, e.point)) return;
       const seen = new Set<string>();
       const list = document.createElement("ul");
       list.className = "route-popup";

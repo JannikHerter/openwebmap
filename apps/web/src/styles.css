@@ -4414,3 +4414,130 @@ fieldset.indoor-levels {
 .radar-bar.street-hint {
   bottom: 112px;
 }
+
+/* ---- The map by keyboard (MapKeyboard.tsx, docs/accessibility.md) ---- */
+
+/* the canvas with keyboard focus: a ring inside its edge (outside it would be clipped) */
+.maplibregl-canvas:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* numbered badges on the places and reports in view, and the centre Enter acts on */
+.map-keyboard {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* 22 px and 4 px off the icon: badgePlace in mapA11y.ts places them by the same numbers */
+.map-badge {
+  position: absolute;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: 2px solid var(--bg-elevated);
+  border-radius: 11px;
+  background: var(--fg);
+  color: var(--bg-elevated);
+  font:
+    700 13px / 18px system-ui,
+    sans-serif;
+  text-align: center;
+  /* above and right of the icon, so the icon itself stays visible */
+  transform: translate(4px, calc(-100% - 4px));
+  box-shadow: var(--shadow);
+}
+
+.map-badge.event {
+  background: #b91c1c;
+  color: #fff;
+}
+
+.map-badge.flip-x {
+  transform: translate(calc(-100% - 4px), calc(-100% - 4px));
+}
+
+.map-badge.flip-y {
+  transform: translate(4px, 4px);
+}
+
+.map-badge.flip-x.flip-y {
+  transform: translate(calc(-100% - 4px), 4px);
+}
+
+.map-crosshair {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--fg);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--bg-elevated),
+    inset 0 0 0 2px var(--bg-elevated);
+}
+
+.map-crosshair::after {
+  content: "";
+  position: absolute;
+  inset: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: var(--fg);
+}
+
+.shortcuts-dialog {
+  border: none;
+  border-radius: var(--radius);
+  padding: 20px;
+  max-width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+.shortcuts-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.shortcuts-dialog h2 {
+  margin: 0 0 4px;
+  font-size: 1.1em;
+}
+
+.shortcuts {
+  width: 100%;
+  margin: 12px 0 16px;
+  border-collapse: collapse;
+}
+
+.shortcuts th,
+.shortcuts td {
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  vertical-align: top;
+  text-align: left;
+}
+
+.shortcuts th {
+  padding-right: 16px;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.shortcuts kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--fg-muted);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font:
+    600 0.85em / 1.4 system-ui,
+    sans-serif;
+}
