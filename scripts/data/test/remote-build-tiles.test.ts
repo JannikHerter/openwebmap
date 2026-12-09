@@ -59,9 +59,10 @@ cd "$HOME" && exec bash -c "$*"
   stub(
     join(serveData(), "bin/pmtiles"),
     `echo "pmtiles $*" >>"${join(root, "pmtiles.log")}"
-case $1 in
-  extract) echo "new from $2" >"$3" ;;
-  show) echo "version 4.4.0" ;;
+case "$1 $*" in
+  *--dry-run*) echo "Extract transferred 2.0 MB (overfetch 0.05) for an archive size of 2.0 MB" ;;
+  extract*) echo "new from $2" >"$3" ;;
+  show*) echo "version 4.4.0" ;;
 esac
 `,
   );
@@ -118,6 +119,18 @@ describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
     expect(existsSync(join(serveData(), "tiles/.next/.done"))).toBe(false);
     // the region of this checkout, sent along
     expect(pmtilesCalls()).toMatch(/extract \S+ \S+basemap.pmtiles.tmp --bbox=2.5,47.2,15.1,55.1/);
+    // the fetch leaves them out (the build host's would be old)
+    expect(r.out).not.toContain("include=basemap.pmtiles");
+  });
+
+  it("runs the tiles job again at the fetch when it failed", async () => {
+    stub(join(root, "bin/curl"), "exit 22");
+    const failed = await remoteBuild({}, ["tiles"]);
+    expect(failed.code).not.toBe(0);
+    stub(join(root, "bin/curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
+    const r = await remoteBuild({}, ["fetch", "swap"]);
+    expect(r.code, r.out).toBe(0);
+    expect(tile("basemap.pmtiles")).toBe("new from https://build.protomaps.com/20261208.pmtiles");
   });
 
   it("keeps a served terrain younger than 90 days and a staged basemap of this week", async () => {
@@ -134,16 +147,17 @@ describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
   it("refuses to start the download without room for it", async () => {
     const r = await remoteBuild({ DISK_MARGIN_GB: "1000000" });
     expect(r.code).not.toBe(0);
-    expect(r.out).toContain("not enough disk on the serve host");
-    expect(pmtilesCalls()).toBe("");
+    expect(r.out).toContain("not enough disk for it");
+    // only the dry run that measured the extract
+    expect(pmtilesCalls()).not.toMatch(/extract(?!.*--dry-run)/);
     expect(tile("basemap.pmtiles")).toBe("old basemap");
   });
 
   it("doesn't swap a download that didn't finish", async () => {
     mkdirSync(join(serveData(), "tiles/.next"));
     writeFileSync(join(serveData(), "tiles/.next/basemap.pmtiles"), "half\n");
-    const r = await run("swap-staged.sh", [join(root, "serve/openwebmap"), "tiles"]);
-    expect(r.code, r.out).toBe(0);
+    const r = await run("swap-staged.sh", [join(root, "serve/openwebmap"), "staged-tiles"]);
+    expect(r.code).toBe(1);
     expect(r.out).toContain("didn't finish");
     expect(tile("basemap.pmtiles")).toBe("old basemap");
   });
@@ -162,5 +176,13 @@ describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
     expect(r.out).toContain("tiles: nothing for the serve host to download");
     expect(r.out).toContain("--include=basemap.pmtiles");
     expect(r.out).toContain("STEPS: tiles terrain");
+    // and a stage left by an earlier TILES_ON=serve run is not swapped over the fetched files
+    expect(r.out).not.toContain("staged-tiles");
+  });
+
+  it("refuses TILES_REGION, which isn't sent to the serve host", async () => {
+    const r = await remoteBuild({ TILES_REGION: join(root, "region.geojson"), DRY_RUN: "1" });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("use TILES_ON=build");
   });
 });

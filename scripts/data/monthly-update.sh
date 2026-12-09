@@ -20,7 +20,8 @@
 # Env: MIN_FREE_GB (18: the build's peak; stop the local stack if short, docker compose -f
 #      infra/docker-compose.yml stop), STEPS (default: download tiles terrain search routing
 #      overlays), TILES_ON (serve, the default, or build), FORCE=1 (everything downloaded
-#      again, the terrain on the box included, which is otherwise kept for 90 days),
+#      again here, and the box's terrain, otherwise kept for 90 days; the box keeps what it
+#      downloaded in the last 7 days),
 #      SERVE_DIR (the box's checkout, default openwebmap), WIKI_USER_AGENT (how Wikimedia
 #      reaches the operator; default names https://<OWM_SITE> from the box's infra/.env),
 #      and remote-build.sh's options (RSYNC_OPTS="--bwlimit=3m", DRY_RUN=1, …).

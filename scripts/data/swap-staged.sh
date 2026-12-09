@@ -3,12 +3,13 @@
 # sends this file along (so the serve host's checkout may be older) and runs it detached;
 # it can also be run by hand:
 #
-#   scripts/data/swap-staged.sh <checkout> [tiles] [search] [routing] [transit] [transit-repair]
+#   scripts/data/swap-staged.sh <checkout> [staged-tiles] [tiles] [search] [routing] [transit] [transit-repair]
 #
-#   tiles    the files the tiles phase downloaded on this host (data/tiles/.next, listed in
-#            its .done once complete) → data/tiles, one rename each; the fetched tiles are
-#            already there (the fetch renamed them). Checks the map fonts/sprites
-#            (data/assets) are there
+#   staged-tiles  the files remote-build.sh's tiles phase downloaded on this host
+#            (data/tiles/.next, listed in its .done once complete) → data/tiles, one
+#            rename each; fails if nothing complete is staged
+#   tiles    nothing to swap (the fetch renamed its files into data/tiles); checks the
+#            map fonts/sprites (data/assets) are there
 #   search   data/$SEARCH_DATA.next → data/$SEARCH_DATA, restart $SEARCH_SERVICE
 #   routing  data/valhalla-next → data/valhalla with build-routing.sh swap (applies
 #            valhalla-limits.sh, restarts Valhalla and the traffic container)
@@ -44,7 +45,7 @@
 # ROUTING_ROLLBACK and COMPOSE (default: docker compose -f <checkout>/infra/docker-compose.yml).
 set -euo pipefail
 
-[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [tiles] [search] [routing] [transit] [transit-repair]" >&2; exit 1; }
+[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [staged-tiles] [tiles] [search] [routing] [transit] [transit-repair]" >&2; exit 1; }
 cd "$1"
 shift
 DATA="$PWD/data"
@@ -360,18 +361,15 @@ swap_routing() {
   return 1
 }
 
-# swap_tiles: the files remote-build.sh's tiles phase downloaded into data/tiles/.next, once
-# its .done lists them, renamed into data/tiles one by one (same directory tree, so a rename:
-# the gateway opens a file per request, running requests finish on the old one). The fetched
-# tiles are already there (the fetch renamed them).
-swap_tiles() {
+# swap_staged_tiles: the files remote-build.sh's tiles phase downloaded into data/tiles/.next,
+# once its .done lists them, renamed into data/tiles one by one (same directory tree, so a
+# rename: the gateway opens a file per request, running requests finish on the old one)
+swap_staged_tiles() {
   local next="$DATA/tiles/.next" f
   if [[ ! -f $next/.done ]]; then
-    if compgen -G "$next/*.pmtiles*" >/dev/null; then
-      echo "data/tiles/.next: a download that didn't finish (no .done): not swapped" >&2
-    fi
-    log "tiles: in place (data/tiles)"
-    return 0
+    echo "no complete download in data/tiles/.next (no .done): the tiles phase didn't finish" >&2
+    [[ $DRY_RUN == 1 ]] && return 0
+    return 1
   fi
   while read -r f; do
     [[ $f =~ ^[a-z-]+\.pmtiles$ ]] || continue
@@ -381,14 +379,14 @@ swap_tiles() {
     run mv -f "$next/$f" "$DATA/tiles/$f" || return 1
   done <"$next/.done"
   run rm -f "$next/.done"
-  log "tiles: in place (data/tiles)"
 }
 
 status=0
 for part in "$@"; do
   case $part in
+    staged-tiles) swap_staged_tiles || status=1 ;;
     tiles)
-      swap_tiles || status=1
+      log "tiles: in place (data/tiles)"
       [[ -d "$DATA/assets" ]] ||
         echo "WARNING: no data/assets (map fonts and sprites): run scripts/data/download.sh assets once" >&2
       ;;

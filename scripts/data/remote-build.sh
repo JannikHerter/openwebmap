@@ -14,11 +14,13 @@
 #   tiles   (TILES_ON=serve, the default) the serve host downloads the basemap, the world
 #           overview and the terrain itself (pure downloads: Protomaps and Mapterhorn
 #           extracts) with this checkout's download.sh, download-terrain.sh and regions.sh,
-#           sent along. Detached, at low CPU and I/O priority, after a disk check, into
+#           sent along. Detached, at low CPU and I/O priority, each extract after a dry run
+#           that checks its size against the free disk (DISK_MARGIN_GB left), into
 #           data/tiles/.next (not served: the gateway hides dot paths); data/tiles/.next/.done
 #           lists the files once complete. Runs alongside the build when build comes later;
 #           fetch waits for it. The terrain is kept while the served one is younger than 90
 #           days (FORCE=1 refreshes it), staged files younger than 7 days are reused.
+#           TERRAIN_MAXZOOM and TERRAIN_URL are passed on; TILES_REGION is refused.
 #   build   update-region.sh on the build host with SWAP=0 (nothing is swapped in or started
 #           there); runs detached, so a dropped ssh connection doesn't stop it
 #   fetch   the serve host pulls the results from the build host (detached) into
@@ -26,7 +28,7 @@
 #           renamed into data/tiles at the end (rsync --delay-updates, temporary files
 #           outside data/tiles). Checks the free disk space on the serve host first.
 #   swap    swap-staged.sh on the serve host (detached): the tiles of the tiles phase are
-#           renamed from data/tiles/.next into data/tiles (right before the routing graph);
+#           renamed from data/tiles/.next into data/tiles (first, before search and routing);
 #           search index, routing graph and MOTIS data are renamed into place and their
 #           service restarted, health-checked and rolled back if unhealthy; the previous
 #           version is deleted once healthy
@@ -80,7 +82,8 @@
 #   TRANSIT_IMPORT_MEM  memory limit of the MOTIS import on the build host (default 20g)
 #   BUILD_ENV    extra environment for update-region.sh, e.g. "GEOCODER_THREADS=6"
 #   RSYNC_OPTS   extra rsync options for seed and fetch, e.g. "--bwlimit=50m"
-#   DISK_MARGIN_GB  free space to keep on the serve host after a fetch (default 5)
+#   DISK_MARGIN_GB  free space to keep on the serve host after a fetch or a tiles extract
+#                (default 5)
 #   VALHALLA_CLEAR_RESERVED_MEMORY  passed on to the swap (valhalla-limits.sh)
 #   SWAP_ENV     extra environment for swap-staged.sh, e.g. "HEALTH_TIMEOUT=900"
 #   DRY_RUN=1    print what would run on which host (the scripts of the detached jobs
@@ -335,43 +338,37 @@ echo seeded"
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
 tiles_script() {
-  local basemap=0 terrain=0
+  local basemap=0 terrain=0 v env=""
   [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
   [[ " ${SERVE_TILES[*]} " == *" terrain.pmtiles "* ]] && terrain=1
+  for v in TERRAIN_MAXZOOM TERRAIN_URL; do
+    [[ -n ${!v:-} ]] && env+=" $v=$(q1 "${!v}")"
+  done
   cat <<EOF
 set -euo pipefail
 cd $(q "$SERVE_DIR"); D=\$PWD/data; S=\$D/$TILES_STAGE
 X=\$D/jobs/tile-scripts/scripts/data
-export OWM_DATA=\$D TILES_OUT=\$S
+# each extract first checks (a dry run) that it fits and leaves DISK_MARGIN_GB free
+export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}")$env
 # complete only once listed in .done; pmtiles can't resume a cut-off .tmp
 mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
-size() { stat -c %s "\$1" 2>/dev/null || echo \$((\$2 * 1024 ** 3)); }
-basemap=$basemap terrain=$terrain need=0 files=()
+basemap=$basemap terrain=$terrain files=()
 if [ \$basemap = 1 ]; then
   files+=(basemap.pmtiles world-low.pmtiles)
   if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7; then
     echo '==> basemap + world overview: downloaded in the last 7 days (kept)'; basemap=0
-  else
-    need=\$((need + \$(size "\$D/tiles/basemap.pmtiles" 10) + \$(size "\$D/tiles/world-low.pmtiles" 1)))
   fi
 fi
 if [ \$terrain = 1 ]; then
   if [ $(q1 "${FORCE:-0}") != 1 ] && fresh "\$D/tiles/terrain.pmtiles" 90; then
     echo '==> terrain: the served one is younger than 90 days (kept; FORCE=1 refreshes it)'; terrain=0
-  elif fresh "\$S/terrain.pmtiles" 7; then
-    echo '==> terrain: downloaded in the last 7 days (kept)'; terrain=0; files+=(terrain.pmtiles)
   else
-    files+=(terrain.pmtiles); need=\$((need + \$(size "\$D/tiles/terrain.pmtiles" 2)))
+    files+=(terrain.pmtiles)
+    if fresh "\$S/terrain.pmtiles" 7; then echo '==> terrain: downloaded in the last 7 days (kept)'; terrain=0; fi
   fi
 fi
-# the new files stay next to the served ones until the swap: their size (the served ones
-# + 20 %) and DISK_MARGIN_GB must fit
-G=\$((1024 ** 3)); avail=\$(df -B1 --output=avail "\$S" | tail -1)
-need=\$((need * 12 / 10 + ${DISK_MARGIN_GB:-5} * G))
-echo "==> disk: the downloads need \$((need / G)) GB (margin included), \$((avail / G)) GB free"
-[ \$need -le \$avail ] || { echo 'not enough disk on the serve host (DISK_MARGIN_GB): delete e.g. data/valhalla-old or an old *.failed' >&2; exit 1; }
-# the live services come first
+# the live services first (ionice only works with the bfq/cfq I/O schedulers)
 low=(nice -n 19 ionice -c 2 -n 7)
 [ \$basemap = 0 ] || "\${low[@]}" bash "\$X/download.sh" tiles
 [ \$terrain = 0 ] || FORCE=1 "\${low[@]}" bash "\$X/download-terrain.sh"
@@ -380,17 +377,19 @@ echo "==> staged in data/$TILES_STAGE: \${files[*]}"
 EOF
 }
 
-# send_tile_scripts: this checkout's download scripts to the serve host's data/jobs/tile-scripts
-# (replaced as a whole: a running job keeps reading the files it has open)
+# send_tile_scripts: this checkout's download scripts to the serve host's data/jobs/tile-scripts;
+# not while the tiles job runs there (it still has to open some of them)
 send_tile_scripts() {
-  local dir="$SERVE_DIR/data/jobs/tile-scripts"
+  local dir="$SERVE_DIR/data/jobs/tile-scripts" pid="$SERVE_DIR/data/jobs/tiles.pid"
   local files=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
   if [[ $DRY_RUN == 1 ]]; then
     echo "[dry-run] copy ${files[*]} to $SERVE:$dir/"
     return 0
   fi
-  tar -C "$ROOT" -cf - "${files[@]}" | "${SSH[@]}" "$SERVE" "set -e; cd; rm -rf $(q "$dir.new"); mkdir -p $(q "$dir.new")
-    tar -xf - -C $(q "$dir.new"); rm -rf $(q "$dir"); mv -T $(q "$dir.new" "$dir")"
+  tar -C "$ROOT" -cf - "${files[@]}" | "${SSH[@]}" "$SERVE" "set -e; cd
+    if [ -f $(q "$pid") ] && kill -0 \"\$(cat $(q "$pid"))\" 2>/dev/null; then cat >/dev/null; exit 0; fi
+    rm -rf $(q "$dir.new"); mkdir -p $(q "$dir.new"); tar -xf - -C $(q "$dir.new")
+    rm -rf $(q "$dir"); mv -T $(q "$dir.new" "$dir")"
 }
 
 tiles() {
@@ -409,15 +408,12 @@ tiles() {
   JOB_START_ONLY=$start_only job serve tiles "$SERVE_DIR" "$(tiles_script)"
 }
 
-# fetch first waits for the tiles phase's job (or runs it, if it never did or failed)
+# fetch first waits for the tiles phase's job, or runs it again: a finished one only checks
+# its staged files (quick), so .done always lists what this run's STEPS ask for
 wait_tiles() {
   [[ ${#SERVE_TILES[@]} -gt 0 ]] || return 0
   if [[ $DRY_RUN == 1 ]]; then
-    echo "[dry-run] wait for the tiles job on serve (or run it): data/$TILES_STAGE/.done"
-    return 0
-  fi
-  if on serve "test -f $(q "$SERVE_DIR/data/$TILES_STAGE/.done")"; then
-    log "tiles: staged on $SERVE ($(on serve "tr '\n' ' ' < $(q "$SERVE_DIR/data/$TILES_STAGE/.done")"))"
+    echo "[dry-run] wait for the tiles job on serve (or run it again): data/$TILES_STAGE/.done"
     return 0
   fi
   log "tiles: waiting for $SERVE's download"
@@ -536,6 +532,8 @@ echo fetched"
 swap() {
   log "swap on $SERVE"
   local parts=() script
+  # the tiles phase's downloads only when this run asked for them (not a stale stage)
+  [[ ${#SERVE_TILES[@]} -gt 0 ]] && parts+=(staged-tiles)
   { has_tiles || [[ ${#SERVE_TILES[@]} -gt 0 ]]; } && parts+=(tiles)
   has search && parts+=(search)
   has routing && parts+=(routing)

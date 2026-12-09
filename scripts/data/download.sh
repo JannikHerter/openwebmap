@@ -15,7 +15,8 @@
 #
 # Env: OWM_DATA (another data folder than this checkout's data/: remote-build.sh runs a copy
 # of this script on the serve host), TILES_OUT (where the basemap and the world overview go,
-# default data/tiles; remote-build.sh stages them in data/tiles/.next).
+# default data/tiles; remote-build.sh stages them in data/tiles/.next), EXTRACT_RESERVE_GB
+# (check each extract's size first and keep that much disk free: extract_fits in regions.sh).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -165,6 +166,7 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
   area="$(tiles_area)"
   mkdir -p "$TILES_OUT"
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
+  extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" "$area"
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" \
     "$area" --download-threads=8
   # and what the extract says itself, in case the list was wrong
@@ -178,6 +180,7 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
   # the whole world at zoom 0–8 (~560 MB: towns, main roads, rivers): drawn beyond the region
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.
   echo "==> World overview (zoom 0–8)"
+  extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" --maxzoom=8
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" \
     --maxzoom=8 --download-threads=4
   mv "$TILES_OUT/world-low.pmtiles.tmp" "$TILES_OUT/world-low.pmtiles"

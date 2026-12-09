@@ -72,7 +72,7 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
             one VPS, serving only (12–16 GB RAM, ≥ 100 GB disk, e.g. netcup VPS Lite 3)
             docker compose: gateway (web app, /tiles, /map-assets, /api/*), valhalla, search,
                             motis, transit, traffic, places
-                                      ▲ the results (~20 GB; the box downloads basemap and
+                                      ▲ the results (~14 GB; the box downloads basemap and
                                       │ terrain itself), atomic swaps
             once a month, for ~2 h: a temporary build server (32 GB, billed hourly), or
             your own machine (`remote-build.sh local`, pushes the results)
@@ -561,7 +561,9 @@ scripts/data/hcloud-build-server.sh delete
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
 python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for the four countries; it must be
-reachable from the serve host over ssh (except with `local`, below). **Disk on the serve host:** live data ~35–50 GB
+reachable from the serve host over ssh (except with `local`, below). With `TILES_ON=serve`
+the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
+missing). **Disk on the serve host:** live data ~35–50 GB
 (Valhalla ~10, geocoder ~5.5, MOTIS ~2.1, tiles ~12, places caches up to ~4, feeds ~1, the
 offline regions ~20; the Photon fallback adds ~15 if kept); an update stages ~27 GB next
 to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
@@ -581,20 +583,25 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
   tile schema check are this checkout's, whatever the serve host's own checkout is.
   `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.
 - **The live services first:** it runs detached (log in `data/jobs/tiles.log`) with
-  `nice -n 19` and `ionice -c 2 -n 7`, and first checks the free disk: the new files plus
-  20 % and `DISK_MARGIN_GB` must fit next to the served ones.
+  `nice -n 19` (and `ionice -c 2 -n 7`, which only works with the bfq/cfq I/O schedulers:
+  openwebmap.org's disk uses `none`, there the 1 Gbit/s line caps the writes at ~125 MB/s).
+  Before each extract a dry run of it (`pmtiles extract --dry-run`, only the archive's
+  directories) gives its exact size, which must fit next to the served files with
+  `DISK_MARGIN_GB` (default 5) left free, also when the region grew.
 - **Not served until the swap:** the files go to `data/tiles/.next` (the gateway answers 404
   for dot paths), and `data/tiles/.next/.done` lists them once all are complete. The swap
-  renames each into `data/tiles`, right before the routing graph, so `build-offline.sh`
+  (its `staged-tiles` part, sent only with `TILES_ON=serve`) renames each into `data/tiles`
+  first, before the search index and the routing graph, so `build-offline.sh`
   afterwards sees the new basemap and the new graph. A rename is safe under the running
   gateway: Caddy opens the file for each request, so a request in flight finishes on the
   old file (freed once nobody reads it) and the next one gets the new file; a PMTiles client
   that mixes both notices the changed ETag and reloads the header. Never copy over a served
   file in place.
 - **Reused, not repeated:** the terrain is only downloaded when the served one is older than
-  90 days (`FORCE=1` refreshes it); staged files younger than 7 days are kept, so running the
-  phase (or fetch) again after a failure only downloads what is missing. pmtiles can't
-  resume a cut-off file: that one starts again.
+  90 days (`FORCE=1` refreshes it); staged files younger than 7 days are kept (also with
+  `FORCE=1`). Fetch runs the job again before it uploads (a finished one only checks its
+  files), so after a failure only what is missing is downloaded. pmtiles can't resume a
+  cut-off file: that one starts again. `TERRAIN_MAXZOOM` and `TERRAIN_URL` are passed on.
 
 The map overlays, transit lines, low-emission zones and junctions stay with the build: they
 are made from the region's OSM extract (~7 GB), which only the build host has.
