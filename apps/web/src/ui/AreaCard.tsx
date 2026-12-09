@@ -95,7 +95,9 @@ function useAreaName(view: View | undefined): string | undefined {
         if (names.size > MAX_NAMES) names.delete(names.keys().next().value as string);
         setAddress(a ?? null);
       })
-      .catch(() => {}); // the card keeps the last name; the next move tries again
+      // failed or timed out: no name rather than the last town's (the card hides); the next
+      // move asks again
+      .catch((err: Error) => err.name !== "AbortError" && setAddress(null));
     return () => controller.abort();
   }, [at?.key]);
   return address ? areaName(address, level) : undefined;

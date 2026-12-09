@@ -1,5 +1,5 @@
 import type { TrafficSummaryResponse, WarningsResponse } from "@openwebmap/shared";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures.ts";
 
 /**
  * The start screen's area card: the town in view (real reverse geocoding), the weather and
@@ -120,10 +120,17 @@ test("says how busy it is where speeds are measured (Netherlands)", async ({ pag
 });
 
 test("asks once per area: panning within a town reuses the name", async ({ page }) => {
+  test.slow(); // three settled moves after the first view: past 60 s on a busy machine
   await stub(page, summary());
+  // the geocoder answered here: the first test asks the real one, which a busy machine slows
   const reverse: string[] = [];
-  page.on("request", (r) => {
-    if (r.url().includes("/api/search/reverse")) reverse.push(r.url());
+  await page.route("**/api/search/reverse?*", (route) => {
+    reverse.push(route.request().url());
+    const lon = Number(new URL(route.request().url()).searchParams.get("lon"));
+    const city = lon > 9.6 ? "Ehingen (Donau)" : "Riedlingen";
+    return route.fulfill({
+      json: { type: "FeatureCollection", features: [{ properties: { city, type: "house" } }] },
+    });
   });
   await page.goto("/#map=12/48.1547/9.4737");
   await mapReady(page);
@@ -138,15 +145,43 @@ test("asks once per area: panning within a town reuses the name", async ({ page 
         (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: [x, y], zoom: 12 }),
       [lon, lat] as [number, number],
     );
-    await page.waitForTimeout(1000); // past the settle delay
+    // past the settle delay; on a slow machine a late settle only makes this check weaker
+    await page.waitForTimeout(1000);
   }
   expect(reverse).toHaveLength(1);
+  // the next town is a new cell: one more question, and the card follows
+  await page.evaluate(() =>
+    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
+      center: [9.7255, 48.2836],
+      zoom: 12,
+    }),
+  );
+  await expect(page.locator(".area-name")).toHaveText("Ehingen (Donau)", { timeout: 20_000 });
+  expect(reverse).toHaveLength(2);
+});
+
+test("a failed name lookup hides the card instead of showing the last town", async ({ page }) => {
+  await stub(page, summary());
+  await page.goto("/#map=12/48.1547/9.4737");
+  await mapReady(page);
+  await expect(page.locator(".area-name")).toHaveText("Riedlingen", { timeout: 20_000 });
+  await page.route("**/api/search/reverse?*", (route) => route.fulfill({ status: 503 }));
+  await page.evaluate(() =>
+    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
+      center: [9.7255, 48.2836],
+      zoom: 12,
+    }),
+  );
+  await expect(page.locator(".area-card")).toHaveCount(0);
 });
 
 test("no card for a whole country", async ({ page }) => {
   await stub(page, summary());
-  await page.goto("/#map=6/51.3/8.6");
+  await page.goto("/#map=13/48.1547/9.4737");
   await mapReady(page);
-  await page.waitForTimeout(1200);
+  await expect(page.locator(".area-name")).toHaveText("Riedlingen", { timeout: 20_000 });
+  await page.evaluate(() =>
+    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: [8.6, 51.3], zoom: 6 }),
+  );
   await expect(page.locator(".area-card")).toHaveCount(0);
 });
