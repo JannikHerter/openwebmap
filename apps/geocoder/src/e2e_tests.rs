@@ -491,7 +491,8 @@ fn brand_stores_nearest_first() {
     };
     let ids = |q: &str| brand(q).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
     // near Riedlingen: Ulm, Sindelfingen, Ludwigsburg, Köln; Ulm's restaurant is the same site as
-    // its store; the bus stop, tower and car-sharing spot called "IKEA" are no stores
+    // its store; the bus stop, tower and car-sharing spot called "IKEA" are no stores, and the
+    // chain's charger in Riedlingen is none of its stores either
     let near = "lat=48.155&lon=9.475";
     assert_eq!(ids(&format!("q=ikea&{near}")), [5001, 5003, 5004, 5005]);
     assert_eq!(ids(&format!("q=IKEA+&{near}&limit=2")), [5001, 5003]);

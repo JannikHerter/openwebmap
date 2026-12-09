@@ -436,9 +436,10 @@ class Geocoder(
                     emptyList()
                 }
             }
-            // a chain's nearest stores: an empty answer for anything that isn't one
+            // a chain's nearest stores: an empty answer for anything that isn't one (two letters
+            // already name one: "dm")
             val stores = async {
-                if (wide && brands) {
+                if (brands && query.trim().length >= 2) {
                     withTimeoutOrNull(OPTIONAL_DEADLINE_MS) {
                         try {
                             brandStores(q, near, BRAND_STORES)

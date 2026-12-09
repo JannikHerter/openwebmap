@@ -19,7 +19,7 @@ use tantivy::schema::IndexRecordOption;
 
 use crate::dump::Place;
 use crate::engine::Engine;
-use crate::search::{Hit, Target, TopK, dist_km, past_deadline};
+use crate::search::{Hit, Target, dist_km, past_deadline};
 use crate::store;
 use crate::text;
 
@@ -200,7 +200,7 @@ pub fn select(q: &str, terms: Vec<(String, u32)>) -> Vec<(String, u32)> {
 }
 
 /// The nearest documents of the brand the query names (by importance without a location),
-/// one per site; empty when the query names no chain.
+/// one per site and only of its main class; empty when the query names no chain.
 pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
     let capped: String = p.q.chars().take(crate::search::MAX_QUERY_CHARS).collect();
     let q = key(&capped);
@@ -229,8 +229,7 @@ pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
     ]);
     let searcher = e.searcher();
     let ids = e.all(&searcher, &query, MAX_DOCS);
-    // a few more than asked for: several can be one site
-    let mut best: TopK<(u32, f64, f64, u32)> = TopK::new(p.limit * 4 + 8);
+    let mut found: Vec<(f64, (u32, f64, f64, u32))> = Vec::with_capacity(ids.len());
     let (mut w, mut s, mut east, mut n) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     let mut class_count: HashMap<u32, u32> = HashMap::new();
     for (i, id) in ids.iter().copied().enumerate() {
@@ -246,26 +245,29 @@ pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
             Some((blon, blat)) => dist_km(blon, blat, lon, lat),
             None => i as f64,
         };
-        best.push(rank, (id, lon, lat, d.kv));
+        found.push((rank, (id, lon, lat, d.kv)));
     }
     if ids.len() < MIN_DOCS as usize || dist_km(w, s, east, n) < MIN_SPREAD_KM {
         return Vec::new();
     }
-    let main_class =
-        class_count.iter().max_by_key(|(kv, n)| (**n, std::cmp::Reverse(**kv))).map(|(kv, _)| *kv);
+    // the chain's stores only: its fuel stations, not its chargers, ATMs or pick-up points
+    let Some(main_class) =
+        class_count.iter().max_by_key(|(kv, n)| (**n, std::cmp::Reverse(**kv))).map(|(kv, _)| *kv)
+    else {
+        return Vec::new();
+    };
+    found.retain(|(_, (_, _, _, kv))| *kv == main_class);
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // several entries of one store (a node and its building): the first
     let mut out: Vec<(f64, (u32, f64, f64, u32))> = Vec::new();
-    for (rank, (id, lon, lat, kv)) in best.into_sorted() {
-        match out.iter_mut().find(|(_, (_, olon, olat, _))| dist_km(*olon, *olat, lon, lat) < SAME_SITE_KM) {
-            // the site's main entry: the store, not its car wash or restaurant
-            Some(site) => {
-                if Some(kv) == main_class && Some(site.1.3) != main_class {
-                    *site = (site.0, (id, lon, lat, kv));
-                }
-            }
-            None => out.push((rank, (id, lon, lat, kv))),
+    for (rank, site) in found {
+        if out.len() == p.limit {
+            break;
+        }
+        if !out.iter().any(|(_, (_, olon, olat, _))| dist_km(*olon, *olat, site.1, site.2) < SAME_SITE_KM) {
+            out.push((rank, site));
         }
     }
-    out.truncate(p.limit);
     out.into_iter()
         .map(|(rank, (id, lon, lat, _))| Hit { target: Target::Doc(id), score: -rank, lon, lat, debug: None })
         .collect()

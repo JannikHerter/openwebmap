@@ -7,6 +7,7 @@ import {
   mergeResults,
   nearbyPlaces,
   type Place,
+  search,
 } from "./photon.ts";
 
 const place = (id: string, name: string, kind: string): Place => ({
@@ -537,5 +538,22 @@ describe("chains (brand search)", () => {
     expect(brandWords("McDonald's")).toEqual(["mcdonalds"]);
     expect(brandWords("ALDI SÜD")).toEqual(["aldi", "sud"]);
     expect(brandWords("dm-drogerie markt")).toEqual(["dm", "drogerie", "markt"]);
+  });
+});
+
+describe("search", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks for a chain from two letters on (dm)", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(new URL(url, "http://x").pathname);
+      return new Response(JSON.stringify({ type: "FeatureCollection", features: [] }));
+    });
+    await search("dm", { near: [9.18, 48.78], brands: true });
+    expect(asked).toContain("/api/search/brand");
+    asked.length = 0;
+    await search("d", { near: [9.18, 48.78], brands: true });
+    expect(asked).not.toContain("/api/search/brand");
   });
 });

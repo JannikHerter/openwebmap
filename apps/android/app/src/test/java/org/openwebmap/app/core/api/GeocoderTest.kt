@@ -765,6 +765,9 @@ class GeocoderTest {
         // other searches (a tapped POI's name, the car screen) don't ask
         assertNull(geocoder.find("ikea", near, 12.0).brand)
         assertEquals(1, http.to("/api/search/brand").size)
+        // two letters already name a chain ("dm")
+        geocoder.find("dm", near, 12.0, brands = true)
+        assertEquals("dm", http.to("/api/search/brand").last().param("q"))
         // Photon has no /brand: no chain, the suggestions still come
         http.on("/api/search/brand") { HttpResponse(404, "") }
         assertNull(geocoder.find("ikea", near, 12.0, brands = true).brand)

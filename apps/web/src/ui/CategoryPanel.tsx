@@ -699,7 +699,7 @@ export function CategoryPanel() {
     const shown = results.filter(
       (p) =>
         (!openOnly || openStates.get(p.id)?.state === "open") &&
-        (p.def.id !== "charging" || matchesCharger(p.tags, chargerFilters)) &&
+        (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)) &&
         matchesFilters(p, filters),
     );
     return ranked && !nearestFirst ? byRelevance(shown) : shown;

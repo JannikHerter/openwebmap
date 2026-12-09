@@ -540,8 +540,9 @@ export async function search(
     query.trim().length >= 5
       ? bestEffort(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
       : none,
-    // a chain's nearest stores: an empty answer for anything that isn't one (cheap)
-    opts.brands && wide
+    // a chain's nearest stores: an empty answer for anything that isn't one (cheap; two
+    // letters already name one: "dm")
+    opts.brands && query.trim().length >= 2
       ? Promise.race([
           brandStores(q, near, {
             limit: BRAND_STORES,
