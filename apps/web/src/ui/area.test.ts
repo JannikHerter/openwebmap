@@ -27,11 +27,12 @@ describe("area card requests", () => {
     expect(namePoint([9.4737, 48.1547], 14).key).not.toBe(a.key);
   });
 
-  it("shares one forecast request over ~10 km and warnings over ~1.5 km", () => {
+  it("shares one forecast request over ~10 km, warnings only within ~100 m", () => {
     expect(forecastPoint([9.4737, 48.1547])).toEqual(forecastPoint([9.52, 48.18]));
     expect(forecastPoint([9.4737, 48.1547])).toEqual([9.5, 48.2]);
-    expect(warningsPoint([9.4737, 48.1547])).toEqual([9.48, 48.16]);
-    expect(warningsPoint([9.4737, 48.1547])).not.toEqual(warningsPoint([9.51, 48.12]));
+    expect(warningsPoint([9.47372, 48.15468])).toEqual([9.474, 48.155]);
+    // a warning's edge 1 km off the centre: the old 0.02° grid looked on its other side
+    expect(warningsPoint([9.4737, 48.1547])).not.toEqual(warningsPoint([9.4737, 48.1647]));
   });
 
   it("counts traffic in the view on a grid finer than the traffic layer's", () => {

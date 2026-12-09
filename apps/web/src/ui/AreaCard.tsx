@@ -1,6 +1,7 @@
 import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@openwebmap/shared";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
+import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
@@ -38,10 +39,12 @@ const SETTLE_MS = 700;
 /** Traffic counts change by the minute (the service polls every 1–5 min). */
 const TRAFFIC_REFRESH_MS = 120_000;
 /**
- * A start screen left open: a new forecast hour, warnings issued or expired meanwhile. As long
- * as the forecast's browser cache (max-age 900): a shorter interval would get the same answer.
+ * A start screen left open: a new forecast hour. As long as the forecast's browser cache
+ * (max-age 900): a shorter interval would get the same answer.
  */
-const WEATHER_REFRESH_MS = 900_000;
+const FORECAST_REFRESH_MS = 900_000;
+/** Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes. */
+const WARNINGS_REFRESH_MS = 300_000;
 
 /** Counts up every `ms` while the page is visible, and when it is shown again. */
 function useRefresh(ms: number): number {
@@ -138,7 +141,7 @@ function useForecast(view: View | undefined): ForecastResponse | undefined {
   const point = view ? forecastPoint(view.center) : undefined;
   const key = point?.join(",");
   const [forecast, setForecast] = useState<ForecastResponse>();
-  const tick = useRefresh(WEATHER_REFRESH_MS);
+  const tick = useRefresh(FORECAST_REFRESH_MS);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
   useEffect(() => {
     if (!point) return;
@@ -163,21 +166,29 @@ const SEVERITY_RANK: Record<WeatherWarning["severity"], number> = {
 function useWarnings(view: View | undefined): WeatherWarning[] {
   const point = view ? warningsPoint(view.center) : undefined;
   const key = point?.join(",");
-  const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
-  const tick = useRefresh(WEATHER_REFRESH_MS);
+  // the town the warnings were fetched for: a move to the next town doesn't keep the last
+  // one's ice warning under the new name while its own are loading
+  const area = view ? namePoint(view.center, view.zoom).key : undefined;
+  const [fetched, setFetched] = useState<{ area: string; warnings: WeatherWarning[] }>();
+  const tick = useRefresh(WARNINGS_REFRESH_MS);
+  // `area` too: zooming from town to district names another area at the same point
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
   useEffect(() => {
-    if (!point) return;
+    if (!point || !area) return;
     const controller = new AbortController();
     fetchWarnings([point], controller.signal)
       .then((w) =>
-        setWarnings([...w].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])),
+        setFetched({
+          area,
+          warnings: [...w].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
+        }),
       )
-      .catch((err: Error) => err.name !== "AbortError" && setWarnings([]));
+      .catch((err: Error) => err.name !== "AbortError" && setFetched(undefined));
     return () => controller.abort();
-  }, [key, tick]);
+  }, [key, area, tick]);
+  if (!fetched || fetched.area !== area) return [];
   // one that ended since it was fetched isn't shown until the next refresh
-  return warnings.filter((w) => !w.expires || Date.parse(w.expires) > Date.now());
+  return fetched.warnings.filter((w) => !w.expires || Date.parse(w.expires) > Date.now());
 }
 
 /** The traffic counts in view, refreshed every two minutes while the page is visible. */
@@ -310,12 +321,16 @@ export function AreaCard() {
           >
             {temp(now.tempC)}
             <Icon name={`sky-${now.sky}`} size={20} />
-            <span className="visually-hidden">{t(SKY[now.sky])}</span>
+            <span className="visually-hidden">
+              {t(SKY[now.sky])}, {t("areaForecastAt", { time: formatTime(new Date(now.time)) })}
+            </span>
           </button>
         ) : null}
       </div>
       {credit && forecast ? (
         <p className="area-credit muted small">
+          {/* the next full hour's forecast (MOSMIX is hourly): at 10:01, the one for 11:00 */}
+          {formatTime(new Date(now?.time ?? forecast.issued))} ·{" "}
           {t("forecastSource", {
             station: stationName(forecast.station.name),
             distance: forecast.station.distanceKm,

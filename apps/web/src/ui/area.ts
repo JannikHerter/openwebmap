@@ -38,10 +38,12 @@ export function namePoint(center: LngLat, zoom: number): { point: LngLat; key: s
 
 /**
  * MOSMIX stations are 20–40 km apart: a 0.1° grid (~7 × 11 km) keeps the forecast of a view
- * for the length of a town. Warnings are per municipality or district: 0.02° (~1.5 km).
+ * for the length of a town. Warnings are for areas whose edges run anywhere, also through a
+ * town: at the centre itself, to ~100 m (a coarser grid can step over the edge and miss one).
+ * The answer is a lookup in the places service's memory, cached for two minutes.
  */
 export const forecastPoint = (center: LngLat) => snapPoint(center, 0.1);
-export const warningsPoint = (center: LngLat) => snapPoint(center, 0.02);
+export const warningsPoint = (center: LngLat) => snapPoint(center, 0.001);
 
 /** Widest and tallest view the traffic is counted in, in degrees (the server allows 16 sq°). */
 const MAX_SUMMARY_SPAN = 3;

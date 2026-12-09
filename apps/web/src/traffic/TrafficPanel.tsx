@@ -37,6 +37,11 @@ export function TrafficPanel() {
   const dispatch = useDispatch();
   const [data, setData] = useState<SourcesResponse | undefined>();
   const [error, setError] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // opened from the area card's traffic row, which is gone now: continue here, not at the top
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,7 +64,9 @@ export function TrafficPanel() {
 
   return (
     <section className="traffic-panel">
-      <h2>{t("traffic")}</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        {t("traffic")}
+      </h2>
       <label className="check-row toggle">
         <input
           type="checkbox"
@@ -192,13 +199,13 @@ function AreaReports() {
           ) : (
             <p className="muted">{t("areaReportsNone")}</p>
           )}
-          {/* the server lists the 10 most important: rush hour has more jams than that */}
+          {/* the server lists the 10 most important: rush hour has more jams than that (the
+              rest are on the map; zooming in may not bring them here, they can be anywhere) */}
           {summary.jams + summary.accidents + summary.closures > summary.top.length ? (
             <p className="muted small">
-              {t("areaReportsMore", {
-                n: formatCount(
-                  summary.jams + summary.accidents + summary.closures - summary.top.length,
-                ),
+              {t("areaReportsShown", {
+                shown: formatCount(summary.top.length),
+                total: formatCount(summary.jams + summary.accidents + summary.closures),
               })}
             </p>
           ) : null}

@@ -91,14 +91,17 @@ test("names the town in view with its weather, warnings and traffic", async ({
   // honest about Germany: reports only, no measured speeds
   if (!isMobile) await expect(card.locator(".area-traffic")).toContainText("No live speeds");
 
-  // a tap opens the traffic view with the layer on and the reports in view
-  await card.locator(".area-traffic").click();
+  // the traffic row opens the traffic view with the layer on and the reports in view; from the
+  // keyboard, focus continues on the panel (the row is gone)
+  await card.locator(".area-traffic").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Traffic", exact: true })).toBeFocused();
   const reports = page.locator(".area-reports");
   await expect(reports.getByRole("button")).toHaveCount(2);
   await expect(reports).toContainText("Delay 12 min");
   await expect(reports).toContainText("4 roadworks");
   // 3 counted, 2 listed: the list says it is cut
-  await expect(reports).toContainText("1 more in view");
+  await expect(reports).toContainText("Showing 2 of 3 reports");
   await expect(page.getByRole("checkbox", { name: "Show live traffic" })).toBeChecked();
   await reports.getByRole("button").first().click();
   await expect

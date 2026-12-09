@@ -4811,8 +4811,10 @@ details[open] > summary:not(.plain)::after {
   opacity: 0.45;
 }
 
-/* focused from code (after choosing a search result); a heading, not a control: no ring */
-.place-header h2:focus {
+/* focused from code (after choosing a search result, or the area card's traffic row); a
+   heading, not a control: no ring */
+.place-header h2:focus,
+.traffic-panel > h2:focus {
   outline: none;
 }
 
