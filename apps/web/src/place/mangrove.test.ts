@@ -61,4 +61,20 @@ describe("Mangrove reviews", () => {
     );
     expect(validateReviewJwt(empty, now)).toBe("rating or opinion required");
   });
+
+  it("says a rating at the end of a trip was a visit", async () => {
+    const now = Date.now();
+    const draft = { name: "Früh am Dom", lngLat: [6.9583, 50.9413] as [number, number], stars: 4 };
+    const jwt = await signReview({ ...draft, visited: true }, await keys(), "x", now);
+    expect(validateReviewJwt(jwt, now)).toMatchObject({ name: "Früh am Dom" });
+    const payload = JSON.parse(
+      atob((jwt.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/")),
+    );
+    expect(payload.metadata.is_personal_experience).toBe(true);
+    const plain = await signReview(draft, await keys(), "x", now);
+    const plainPayload = JSON.parse(
+      atob((plain.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/")),
+    );
+    expect(plainPayload.metadata).not.toHaveProperty("is_personal_experience");
+  });
 });

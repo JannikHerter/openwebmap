@@ -719,7 +719,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                 val extra = media[place.id]
                 val kind = kindLabel(place.category, language)
                 // what it is (web: CategoryPanel.tsx `detail`), and Wikidata's line unless it says the same
-                val detail = listOfNotNull(kind, starsLabel(place.tags["stars"]), cuisineLabel(place.tags["cuisine"], language)).joinToString(" · ")
+                val detail = listOfNotNull(kind, hotelLabel(place), cuisineLabel(place.tags["cuisine"], language)).joinToString(" · ")
                 val summary = extra?.summary?.takeIf { !it.equals(kind, ignoreCase = true) }
                 // (rows fade in as results arrive, and slide when the list changes)
                 Box(Modifier.animateItem()) {
@@ -737,6 +737,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
+                            ResultRating(ui.categoryRatings[place.id])
                         },
                     )
                 }
@@ -746,13 +747,6 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             if (credited.isNotEmpty()) item(key = "photoCredit") { PhotoCredits(credited) }
         }
     }
-}
-
-/** "4★" for a hotel with stars (OSM `stars`, "4S" for superior; web: CategoryPanel.tsx `starsLabel`). */
-internal fun starsLabel(stars: String?): String? {
-    val n = Regex("""^\d+(\.\d+)?""").find(stars.orEmpty())?.value?.toDoubleOrNull() ?: return null
-    if (n <= 0 || n > 7) return null
-    return (if (n % 1.0 == 0.0) n.toInt().toString() else n.toString()) + "★"
 }
 
 /**

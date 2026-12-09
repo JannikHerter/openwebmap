@@ -2,6 +2,7 @@ package org.openwebmap.app
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,7 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,6 +35,7 @@ import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.ui.ArrivalRating
 import org.openwebmap.app.ui.NavigationOverlay
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.ui.PaneLayout
@@ -81,7 +86,7 @@ class NavigationBannerTest {
 
     private var state by mutableStateOf(driving)
 
-    private fun show() = compose.setContent {
+    private fun show(arrival: @Composable () -> Unit = {}) = compose.setContent {
         OwmTheme(ThemeChoice.LIGHT) {
             Box(Modifier.fillMaxSize()) {
                 NavigationOverlay(
@@ -96,6 +101,7 @@ class NavigationBannerTest {
                     onStop = {},
                     onTopHeight = {},
                     onBottomHeight = {},
+                    arrival = arrival,
                 )
             }
         }
@@ -148,5 +154,38 @@ class NavigationBannerTest {
             assertEquals(1, shown("navStatus"))
             assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn"))
         }
+    }
+
+    @Test
+    fun onArrivalAStarOnlyPicksTheRatingAndPublishingTakesASecondTap() {
+        val published = ArrayList<Int>()
+        var turnedOff = false
+        state = driving.copy(arrived = true, progress = null)
+        show {
+            ArrivalRating("Rudolfplatz", onPublish = { published += it; true }, onTurnOff = { turnedOff = true })
+        }
+        compose.onNodeWithText(app.getString(R.string.arrivalRate, "Rudolfplatz")).assertIsDisplayed()
+        compose.onNodeWithTag("arrivalStar4").performClick()
+        compose.waitForIdle()
+        // picked, not sent: the notice that it's public, and the button to publish
+        assertEquals(emptyList<Int>(), published)
+        assertEquals(1, shown("arrivalPublish"))
+        compose.onNodeWithTag("arrivalPublish").performClick()
+        compose.waitUntil(5_000) { shown("arrivalThanks") == 1 }
+        assertEquals(listOf(4), published)
+        assertEquals(0, shown("arrivalRating"))
+        assertEquals(false, turnedOff)
+    }
+
+    @Test
+    fun theArrivalQuestionCanBeTurnedOff() {
+        var turnedOff = false
+        state = driving.copy(arrived = true, progress = null)
+        show { ArrivalRating("Rudolfplatz", onPublish = { true }, onTurnOff = { turnedOff = true }) }
+        compose.onNodeWithTag("arrivalPromptOff").performClick()
+        compose.waitForIdle()
+        assertEquals(true, turnedOff)
+        assertEquals(0, shown("arrivalRating"))
+        assertEquals(1, shown("navArrived"))
     }
 }

@@ -375,8 +375,9 @@ test("a review is signed on the device and sent through our service (intercepted
     await route.fulfill({ json: { ok: true } });
   });
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
-  await page.getByRole("button", { name: "Write the first open review" }).click();
-  await page.getByRole("radio", { name: "4 stars" }).check({ force: true });
+  // nothing reviewed yet: tapping a star opens the form with it chosen
+  await page.getByRole("button", { name: "4 stars" }).click();
+  await expect(page.getByRole("radio", { name: "4 stars" })).toBeChecked();
   await page.getByLabel("What was it like? (optional)").fill("Worth the climb.");
   await page.getByRole("button", { name: "Publish review" }).click();
   await expect(page.getByRole("status").filter({ hasText: "review is published" })).toBeVisible();
@@ -390,4 +391,65 @@ test("a review is signed on the device and sent through our service (intercepted
   // the key stays on this device
   const key = await page.evaluate(() => localStorage.getItem("owm:mangrove-key"));
   expect(key).toContain('"d"');
+});
+
+test("the end of a trip to a place asks for a rating, published only on a second tap (intercepted)", async ({
+  page,
+  context,
+}) => {
+  await context.setGeolocation({ latitude: 52.52, longitude: 13.405 });
+  const sent: string[] = [];
+  await page.route("**/api/places/v1/reviews", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    sent.push((JSON.parse(route.request().postData() ?? "{}") as { jwt: string }).jwt);
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto(
+    "/?simulate=1&place=13.4071636,52.5177268&name=Caf%C3%A9%20zur%20Alten%20Zicke&osm=n4962929345&cat=amenity=cafe",
+  );
+  await page.getByRole("button", { name: "Directions" }).first().click();
+  await page.getByText("Your location").first().click();
+  await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 30_000 });
+  const banner = page.locator(".nav-banner");
+  await expect(banner.getByText("How was Café zur Alten Zicke?")).toBeVisible({ timeout: 90_000 });
+  await banner.getByRole("button", { name: "4 stars" }).click();
+  // a tap on the stars sends nothing: it says the review is public first
+  await expect(banner).toContainText("Published openly");
+  expect(sent).toHaveLength(0);
+  await banner.getByRole("button", { name: "Publish review" }).click();
+  await expect(banner.getByRole("status")).toContainText("review is published");
+  const payload = JSON.parse(
+    Buffer.from((sent[0] ?? "").split(".")[1] ?? "", "base64url").toString("utf8"),
+  );
+  expect(payload).toMatchObject({
+    rating: 75,
+    metadata: { osm_id: "node/4962929345", is_personal_experience: true },
+  });
+  // not asked again for this place on this device
+  expect(await page.evaluate(() => localStorage.getItem("owm:rated-places"))).toContain(
+    "node/4962929345",
+  );
+});
+
+test("nearby lists show open-review ratings where there are any (intercepted)", async ({
+  page,
+}) => {
+  let asked = 0;
+  await page.route("**/api/places/v1/reviews/summary", async (route) => {
+    asked++;
+    const { places } = JSON.parse(route.request().postData() ?? "{}") as {
+      places: Array<{ name: string }>;
+    };
+    // the first place has three reviews, the others none
+    await route.fulfill({
+      json: { summaries: places.map((_, i) => (i === 0 ? { count: 3, average: 80 } : null)) },
+    });
+  });
+  await page.goto("/#map=16/52.5225/13.4115");
+  await page.getByRole("button", { name: "Hotels", exact: true }).click();
+  await expect(page.locator(".category .list-item").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("img", { name: "4.2 of 5 stars, 3 open reviews" })).toHaveCount(1);
+  await expect(page.locator(".result-rating").first()).toHaveText(/★ 4\.2 \(3\)/);
+  // one request for the whole list
+  expect(asked).toBe(1);
 });

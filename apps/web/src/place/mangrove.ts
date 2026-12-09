@@ -20,6 +20,8 @@ export interface ReviewDraft {
   nickname?: string;
   /** "node/123" */
   osm?: string;
+  /** Rated at the end of a trip there: the reviewer was at the place. */
+  visited?: boolean;
 }
 
 const b64url = (bytes: ArrayBuffer | Uint8Array) => {
@@ -78,10 +80,12 @@ export async function signReview(
     kid: pem,
     jwk: JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }),
   };
-  const metadata: Record<string, string> = { client_id: origin };
+  const metadata: Record<string, string | boolean> = { client_id: origin };
   const nickname = draft.nickname?.trim().slice(0, 40);
   if (nickname) metadata.nickname = nickname;
   if (draft.osm) metadata.osm_id = draft.osm;
+  // the standard's flag for a first-hand experience
+  if (draft.visited) metadata.is_personal_experience = true;
   const payload: Record<string, unknown> = {
     sub: geoSubject(draft.name, draft.lngLat),
     iat: Math.floor(now / 1000),

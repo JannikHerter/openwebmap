@@ -7,6 +7,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.mediaQuery
 import java.util.Locale
+import java.util.Optional
 
 /*
  * What the places service knows about a spot (/api/places/v1, contract:
@@ -379,8 +380,33 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             osmRef(place)?.let { add("osm" to it) }
             // the shown name too, when it is a translation
             if (name != place.name) add("alt" to place.name)
+            place.city?.let { add("city" to it) }
         }
         return get<ReviewsResponse>("/api/places/v1/reviews", query)
+    }
+
+    /** Summaries already had, by place id: a list shown again doesn't ask again. */
+    private val summaries = java.util.concurrent.ConcurrentHashMap<String, Optional<ReviewSummary>>()
+
+    /**
+     * The open-review summaries of a result list, by place id (web: ratings.ts
+     * fetchReviewSummaries): from the places service's copy of Mangrove, 50 places a request.
+     * Places without reviews are left out; so are those the service couldn't answer for.
+     */
+    suspend fun reviewSummaries(places: List<Place>): Map<String, ReviewSummary> {
+        val missing = places.filter { reviewable(it) && !summaries.containsKey(it.id) }.distinctBy { it.id }
+        for (chunk in missing.chunked(50)) {
+            val res = try {
+                http.postJsonToServer("/api/places/v1/reviews/summary", summaryBody(chunk))
+            } catch (_: ApiException) {
+                break
+            }
+            if (!res.ok) break
+            val answer = runCatching { lenientJson.decodeFromString<ReviewSummariesResponse>(res.body) }.getOrNull() ?: break
+            if (summaries.size > 2000) summaries.clear()
+            chunk.forEachIndexed { i, p -> summaries[p.id] = Optional.ofNullable(answer.summaries.getOrNull(i)) }
+        }
+        return places.mapNotNull { p -> summaries[p.id]?.orElse(null)?.let { p.id to it } }.toMap()
     }
 
     /** Publishes a signed review; false when the service says no (or isn't reached). */

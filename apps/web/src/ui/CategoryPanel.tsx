@@ -19,6 +19,7 @@ import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
+import { hotelStarsLabel, ratingBadge, useReviewSummaries } from "../place/ratings.ts";
 import { nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -280,12 +281,6 @@ function filterLabel(group: FilterGroup, value: string): string | undefined {
   if (group === "attr") return t(ATTR_LABEL[value as Attr]);
   if (group === "kind") return kindLabel(`x=${value}`);
   return cuisineLabel(value);
-}
-
-/** "4★" for a hotel with stars (OSM `stars`, "4S" for superior). */
-function starsLabel(stars: string | undefined): string | undefined {
-  const n = Number.parseFloat(stars ?? "");
-  return n > 0 && n <= 7 ? `${n}★` : undefined;
 }
 
 function OpenLine({ state }: { state: OpenState | undefined }) {
@@ -615,6 +610,8 @@ export function CategoryPanel() {
   const media = useRowMedia(visible);
   const charging = useChargingAvailability(visible);
   const parking = useParkingAvailability(visible);
+  // open reviews, where there are any (few places have them: shown, not sorted by)
+  const ratings = useReviewSummaries(visible);
 
   // result pins with names on the map; click opens the place
   useEffect(() => {
@@ -792,8 +789,8 @@ export function CategoryPanel() {
         {visible.map((p) => {
           const detail = [
             kindLabel(p.category),
-            starsLabel(p.tags?.stars),
             cuisineLabel(p.tags?.cuisine),
+            hotelStarsLabel(p.category, p.tags?.stars),
           ]
             .filter(Boolean)
             .join(" · ");
@@ -803,6 +800,8 @@ export function CategoryPanel() {
             extra?.summary && extra.summary.toLowerCase() !== kindLabel(p.category)?.toLowerCase()
               ? extra.summary
               : undefined;
+          const reviews = ratings.get(p.id);
+          const rating = reviews ? ratingBadge(reviews) : undefined;
           return (
             <li
               key={p.id}
@@ -819,6 +818,11 @@ export function CategoryPanel() {
                   <span className="result-name">{p.name}</span>
                   {summary ? <span className="result-summary">{summary}</span> : null}
                   <span className="result-address">
+                    {rating ? (
+                      <span className="result-rating" role="img" aria-label={rating.label}>
+                        {rating.text} ·{" "}
+                      </span>
+                    ) : null}
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
                   </span>

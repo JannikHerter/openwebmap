@@ -3327,6 +3327,123 @@ details[open] > summary:not(.plain)::after {
   border-radius: 6px;
 }
 
+/* nothing reviewed yet: five stars to tap (they fill up to the one under the pointer) */
+.review-empty {
+  margin: 8px 0 0;
+}
+
+.review-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.star-buttons {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.star-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 1.5em;
+  line-height: 1;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.star-buttons:hover .star-button,
+.star-buttons:has(.star-button:focus-visible) .star-button {
+  color: var(--star);
+}
+
+.star-button:hover ~ .star-button,
+.star-button:focus-visible ~ .star-button {
+  color: var(--fg-muted);
+}
+
+.star-button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.result-rating {
+  color: var(--fg-muted);
+}
+
+.result-rating > span[aria-hidden] {
+  color: var(--star);
+}
+
+/* the end of a trip to a place: how was it? */
+.arrival-rating {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.arrival-rating .review-actions {
+  align-items: center;
+}
+
+.arrival-rating .small {
+  margin: 0;
+}
+
+/* on the green navigation banner: white text, amber stars, white buttons */
+.nav-banner .arrival-rating .muted,
+.nav-banner .arrival-rating .link-button {
+  color: #fff;
+}
+
+.nav-banner .arrival-rating .link-button {
+  text-decoration: underline;
+}
+
+.nav-banner .arrival-rating .muted {
+  opacity: 0.9;
+}
+
+.nav-banner .arrival-rating .star-button {
+  color: rgb(255 255 255 / 0.65);
+}
+
+.nav-banner .arrival-rating .star-buttons:hover .star-button,
+.nav-banner .arrival-rating .star-buttons:has(.star-button:focus-visible) .star-button,
+.nav-banner .arrival-rating .review-stars {
+  color: #fbbf24;
+}
+
+.nav-banner .arrival-rating .star-button:hover ~ .star-button,
+.nav-banner .arrival-rating .star-button:focus-visible ~ .star-button {
+  color: rgb(255 255 255 / 0.65);
+}
+
+.nav-banner .arrival-rating .star-button:focus-visible {
+  outline-color: #fff;
+}
+
+.nav-banner .arrival-rating .action {
+  border-color: #fff;
+  background: transparent;
+  color: #fff;
+}
+
+.nav-banner .arrival-rating .action.primary {
+  background: #fff;
+  color: #166534;
+  font-weight: 600;
+}
+
 .review-field {
   display: grid;
   gap: 4px;

@@ -111,6 +111,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String): Place? {
         bbox = p.extent?.takeIf { it.size == 4 }?.let { (w, n, e, s) -> listOf(w, s, e, n) },
         kind = p.type,
         country = p.countrycode?.lowercase(Locale.ROOT),
+        city = p.city?.takeIf { it != name },
     )
 }
 

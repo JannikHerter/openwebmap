@@ -132,6 +132,73 @@ class ReviewsTest {
         assertEquals("Cologne Cathedral", asked.param("alt"))
         assertEquals("50.941300", asked.param("lat"))
         assertEquals("way/4532022", asked.param("osm"))
+        assertNull(asked.param("city"))
+        // the town, when the search named it ("Rijksmuseum Amsterdam")
+        PlacesApi(http) { "en" }.reviews(dom.copy(city = "Köln"))
+        assertEquals("Köln", http.requests.last().param("city"))
+    }
+
+    @Test
+    fun `marks a rating at the end of a trip as a first-hand visit`() {
+        val draft = ReviewDraft("Café Reichard", LngLat(6.9578, 50.9418), stars = 4, osm = "node/1", visited = true)
+        val payload = part(signReview(draft, TestKey(), "x", 1_790_000_000_000L), 1)
+        assertEquals("true", payload.at("metadata", "is_personal_experience").text)
+        assertNull(part(signReview(draft.copy(visited = false), TestKey(), "x", 1_790_000_000_000L), 1).at("metadata", "is_personal_experience"))
+    }
+
+    @Test
+    fun `asks after a trip about a place of OSM once, until it's rated here, and never once turned off`() {
+        val cafe = Place("N1", "Café Reichard", LngLat(6.9578, 50.9418), category = "amenity=cafe", osmType = "node", osmId = 1)
+        assertTrue(askAfterArrival(cafe, promptOff = false, rated = emptyList()))
+        // an address or a pin has no OSM object to file the review under
+        assertFalse(askAfterArrival(cafe.copy(osmType = null, osmId = null), promptOff = false, rated = emptyList()))
+        assertFalse(askAfterArrival(cafe.copy(category = "place=town"), promptOff = false, rated = emptyList()))
+        // a house or a street: a trip home, not a visit to rate
+        assertFalse(askAfterArrival(cafe.copy(category = "building=yes"), promptOff = false, rated = emptyList()))
+        assertFalse(askAfterArrival(cafe.copy(category = "highway=residential"), promptOff = false, rated = emptyList()))
+        val rated = withRated(listOf("way/2", "node/1"), "node/1")
+        assertEquals(listOf("node/1", "way/2"), rated)
+        assertFalse(askAfterArrival(cafe, promptOff = false, rated = rated))
+        assertFalse(askAfterArrival(cafe, promptOff = true, rated = emptyList()))
+        assertEquals(300, withRated((1..400).map { "node/$it" }, "way/1").size)
+    }
+
+    @Test
+    fun `reads the OSM stars of places to stay, and nothing else`() {
+        assertEquals(HotelClass(4.0, superior = false), hotelClass("tourism=hotel", "4"))
+        assertEquals(HotelClass(4.0, superior = true), hotelClass("tourism=hotel", "4S"))
+        assertEquals(HotelClass(3.5, superior = false), hotelClass("tourism=guest_house", "3,5"))
+        assertEquals(HotelClass(3.0, superior = true), hotelClass("tourism=hotel", " 3 Superior "))
+        // on a restaurant `stars` may be Michelin's or anything else
+        assertNull(hotelClass("amenity=restaurant", "2"))
+        assertNull(hotelClass("tourism=hotel", "yes"))
+        assertNull(hotelClass("tourism=hotel", "7"))
+        assertNull(hotelClass("tourism=hotel", null))
+        assertEquals(4.2, starsOf(80.0), 0.0)
+    }
+
+    @Test
+    fun `asks for a list's summaries 50 places at a time, with the town, and only once`() = runTest {
+        val http = FakeHttp()
+        http.on("/api/places/v1/reviews/summary") { req ->
+            val n = Json.parseToJsonElement(req.body!!).jsonObject.getValue("places").let { it as kotlinx.serialization.json.JsonArray }.size
+            // the first place has three reviews, the rest none
+            ok("""{"summaries":[{"count":3,"average":80}${",null".repeat(n - 1)}]}""")
+        }
+        val places = (1..60).map { Place("N$it", "Café $it", LngLat(6.95, 50.94), category = "amenity=cafe", osmType = "node", osmId = it.toLong(), city = "Köln") } +
+            Place("T", "Köln", LngLat(6.95, 50.94), category = "place=city")
+        val api = PlacesApi(http) { "en" }
+        val found = api.reviewSummaries(places)
+        assertEquals(mapOf("N1" to ReviewSummary(3, 80.0), "N51" to ReviewSummary(3, 80.0)), found)
+        val asked = http.to("/api/places/v1/reviews/summary")
+        assertEquals(2, asked.size)
+        val first = asked[0].json.getValue("places").let { it as kotlinx.serialization.json.JsonArray }
+        assertEquals(50, first.size)
+        assertEquals("Köln", first[0].jsonObject["city"].text)
+        assertEquals("node/1", first[0].jsonObject["osm"].text)
+        // a town isn't asked about; the list shown again isn't asked for again
+        assertEquals(found, api.reviewSummaries(places))
+        assertEquals(2, http.to("/api/places/v1/reviews/summary").size)
     }
 
     @Test

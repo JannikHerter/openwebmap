@@ -20,6 +20,7 @@ import { OccupancyHistory } from "./occupancy-history.ts";
 import { ParkingStore } from "./parking.ts";
 import { ImageCache } from "./proxy.ts";
 import { RadarService } from "./radar.ts";
+import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { WarningStore } from "./weather/dwd.ts";
 import { ForecastService } from "./weather/mosmix.ts";
@@ -57,6 +58,11 @@ if (process.env.PLACES_AIR !== "0") {
   air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 }
+// a copy of the region's open reviews (Mangrove), so place cards and result lists don't each
+// search Mangrove; PLACES_REVIEWS_MIRROR=0 goes back to a search per place card
+const reviewMirror =
+  process.env.PLACES_REVIEWS_MIRROR !== "0" ? new ReviewMirror(config.userAgent) : undefined;
+reviewMirror?.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "imagery-coverage.json"), "utf8"),
 ) as Coverage;
@@ -79,6 +85,7 @@ const app = createApp({
   notes: { limiter: new NoteLimiter(), osmApi: config.osmApi },
   // a review is public for good: few per person, and a daily cap across everyone
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
+  ...(reviewMirror ? { reviewMirror } : {}),
   radar: new RadarService(config.userAgent),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
   forecast: new ForecastService(config.userAgent),

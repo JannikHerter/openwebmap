@@ -74,7 +74,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Dark green banner: readable at a glance in daylight and at night, whatever the theme. */
-private val BannerColor = Color(0xFF14532D)
+internal val BannerColor = Color(0xFF14532D)
 
 /**
  * Turn-by-turn navigation on the map: the next maneuver at the top, arrival time and "End" at
@@ -93,6 +93,8 @@ fun BoxScope.NavigationOverlay(
     onStop: () -> Unit,
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
+    /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
+    arrival: @Composable () -> Unit = {},
 ) {
     // keep the screen on while navigating (the web app's wake lock)
     val view = LocalView.current
@@ -109,7 +111,7 @@ fun BoxScope.NavigationOverlay(
         }
     }
     val locale = Locale.forLanguageTag(strings.locale)
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier) }
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         Footer(state, following, strings, locale, now, onRecenter, onMute, onStop, modifier)
     }
@@ -168,7 +170,7 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, modifier: Modifier) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, modifier: Modifier, arrival: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
@@ -204,17 +206,20 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                 )
             }
             when {
-                state.arrived -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    OwmIcon(R.drawable.ic_arrive, null, size = 44.dp)
-                    Column(Modifier.padding(start = 16.dp)) {
-                        Text(stringResource(R.string.arrived), Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                        val side = when (state.arrivalSide) {
-                            Side.RIGHT -> stringResource(R.string.destinationRight)
-                            Side.LEFT -> stringResource(R.string.destinationLeft)
-                            null -> null
+                state.arrived -> Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OwmIcon(R.drawable.ic_arrive, null, size = 44.dp)
+                        Column(Modifier.padding(start = 16.dp)) {
+                            Text(stringResource(R.string.arrived), Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                            val side = when (state.arrivalSide) {
+                                Side.RIGHT -> stringResource(R.string.destinationRight)
+                                Side.LEFT -> stringResource(R.string.destinationLeft)
+                                null -> null
+                            }
+                            Text(listOfNotNull(state.destination?.name, side).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        Text(listOfNotNull(state.destination?.name, side).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
+                    arrival()
                 }
                 // no position for a while: where the car is on the way to that turn is not
                 // known, so it is told as the turn of the last position, without a distance

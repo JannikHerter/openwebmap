@@ -77,6 +77,8 @@ data class ReviewDraft(
     val nickname: String? = null,
     /** "node/123" */
     val osm: String? = null,
+    /** Rated right after a trip there: a first-hand visit (`is_personal_experience`). */
+    val visited: Boolean = false,
 )
 
 /** What signs: the keystore's key on the phone, a plain key pair in tests. */
@@ -135,6 +137,7 @@ fun signReview(draft: ReviewDraft, key: ReviewKey, origin: String, nowMs: Long):
         put("client_id", origin)
         draft.nickname?.trim()?.take(40)?.takeIf { it.isNotEmpty() }?.let { put("nickname", it) }
         draft.osm?.let { put("osm_id", it) }
+        if (draft.visited) put("is_personal_experience", true)
     }
     val payload = buildJsonObject {
         put("sub", geoSubject(draft.name, draft.at))
@@ -149,3 +152,67 @@ fun signReview(draft: ReviewDraft, key: ReviewKey, origin: String, nowMs: Long):
 
 /** The body the places service takes: `{"jwt": …}`. */
 fun reviewBody(jwt: String): String = JsonObject(mapOf("jwt" to JsonPrimitive(jwt))).toString()
+
+/** A 0–100 rating as stars with one decimal: 75 → 4.0. */
+fun starsOf(rating: Double): Double = (ratingToStars(rating) * 10).roundToInt() / 10.0
+
+// ---- this phone's ratings (web: place/ratings.ts) ------------------------------------------
+
+/**
+ * Ask after a trip to this place? A reviewable place of OSM, not rated on this phone before.
+ * Not a house or a street: trips end at homes too, and a review of one would publish an address.
+ */
+fun askAfterArrival(place: Place, promptOff: Boolean, rated: Collection<String>): Boolean {
+    val osm = osmRef(place) ?: return false
+    return !promptOff && reviewable(place) && osm !in rated && !Regex("^(building|highway)[:=]").containsMatchIn(place.category.orEmpty())
+}
+
+/** The places rated on this phone with `osm` first, at most 300. */
+fun withRated(rated: List<String>, osm: String): List<String> = (listOf(osm) + rated.filter { it != osm }).take(300)
+
+// ---- hotel classification (web: ratings.ts hotelStarsLabel) --------------------------------
+
+/** The official classification of a place to stay: "4S" is 4 stars superior. */
+data class HotelClass(val stars: Double, val superior: Boolean)
+
+private val HOTEL_KINDS = Regex("^tourism=(hotel|motel|guest_house|apartment|hostel)$")
+private val HOTEL_STARS = Regex("^\\s*([1-5](?:[.,]5)?)\\s*(s|sup|superior)?\\s*$", RegexOption.IGNORE_CASE)
+
+/**
+ * OSM `stars` of a hotel ("4", "4S", "3.5"). Not a rating by visitors, and only for places to
+ * stay: on a restaurant `stars` may mean anything (Michelin has its own key).
+ */
+fun hotelClass(category: String?, stars: String?): HotelClass? {
+    if (stars == null || category == null || !HOTEL_KINDS.matches(category)) return null
+    val m = HOTEL_STARS.matchEntire(stars) ?: return null
+    return HotelClass(m.groupValues[1].replace(',', '.').toDouble(), m.groupValues[2].isNotEmpty())
+}
+
+// ---- summaries for result lists (web: ratings.ts fetchReviewSummaries) ---------------------
+
+/** Count and average (0–100) of a place's open reviews; null average: opinions only. */
+@Serializable
+data class ReviewSummary(val count: Int = 0, val average: Double? = null)
+
+@Serializable
+data class ReviewSummariesResponse(val summaries: List<ReviewSummary?> = emptyList())
+
+/** What `/v1/reviews/summary` takes for a list: `{"places": [{name, lat, lon, osm?, alt?, city?}]}`. */
+fun summaryBody(places: List<Place>): String = buildJsonObject {
+    put(
+        "places",
+        kotlinx.serialization.json.JsonArray(
+            places.map { p ->
+                val name = reviewName(p)
+                buildJsonObject {
+                    put("name", name)
+                    put("lat", String.format(Locale.ROOT, "%.6f", p.lngLat.lat).toDouble())
+                    put("lon", String.format(Locale.ROOT, "%.6f", p.lngLat.lon).toDouble())
+                    osmRef(p)?.let { put("osm", it) }
+                    if (name != p.name) put("alt", p.name)
+                    p.city?.let { put("city", it) }
+                }
+            },
+        ),
+    )
+}.toString()

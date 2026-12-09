@@ -515,7 +515,6 @@
     <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>
     <string name="writeReview">Bewertung schreiben</string>
-    <string name="writeFirstReview">Erste offene Bewertung schreiben</string>
     <string name="reviewThanks">Danke – Ihre Bewertung ist veröffentlicht.</string>
     <string name="reviewAverage">%1$s von 5 Sternen</string>
     <string name="reviewStar1">1 Stern</string>
@@ -528,6 +527,16 @@
     <string name="reviewFailed">Die Bewertung konnte nicht veröffentlicht werden. Bitte später erneut versuchen.</string>
     <string name="reviewNeedsRating">Wählen Sie Sterne oder schreiben Sie ein paar Worte.</string>
     <string name="reviewPublish">Bewertung veröffentlichen</string>
+    <string name="rateIt">Bewerten:</string>
+    <string name="arrivalRate">Wie war es bei %1$s?</string>
+    <string name="arrivalRatePublic">Wird offen mit Datum und Uhrzeit veröffentlicht (Mangrove, CC BY 4.0), signiert mit dem Schlüssel dieses Telefons wie Ihre anderen Bewertungen. Lässt sich nicht vollständig zurücknehmen.</string>
+    <string name="reviewPromptOff">Nach Fahrten nicht mehr fragen</string>
+    <plurals name="ratingInList">
+        <item quantity="one">%1$s von 5 Sternen, %2$d offene Bewertung</item>
+        <item quantity="other">%1$s von 5 Sternen, %2$d offene Bewertungen</item>
+    </plurals>
+    <string name="hotelStars">%1$s Sterne</string>
+    <string name="hotelStarsSuperior">%1$s Sterne Superior</string>
     <string name="reportProblem">Problem melden</string>
     <string name="reportWhat">Was ist hier falsch oder fehlt?</string>
     <string name="reportHint">Ihr Hinweis wird anonym an dieser Stelle auf OpenStreetMap veröffentlicht, damit Freiwillige vor Ort die Karte korrigieren können. Bitte keine persönlichen Daten angeben.</string>

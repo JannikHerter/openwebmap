@@ -515,7 +515,6 @@
     <string name="sourceInLanguage">%1$s (en %2$s)</string>
     <string name="reviews">Avis</string>
     <string name="writeReview">Écrire un avis</string>
-    <string name="writeFirstReview">Écrire le premier avis ouvert</string>
     <string name="reviewThanks">Merci – votre avis est publié.</string>
     <string name="reviewAverage">%1$s sur 5 étoiles</string>
     <string name="reviewStar1">1 étoile</string>
@@ -528,6 +527,17 @@
     <string name="reviewFailed">L\'avis n\'a pas pu être publié. Réessayez plus tard.</string>
     <string name="reviewNeedsRating">Choisissez des étoiles ou écrivez quelques mots.</string>
     <string name="reviewPublish">Publier l\'avis</string>
+    <string name="rateIt">Noter :</string>
+    <string name="arrivalRate">Comment était %1$s ?</string>
+    <string name="arrivalRatePublic">Publié ouvertement avec la date et l\'heure (Mangrove, CC BY 4.0), signé avec la clé de ce téléphone, comme vos autres avis. Ne peut pas être entièrement retiré.</string>
+    <string name="reviewPromptOff">Ne plus demander après les trajets</string>
+    <plurals name="ratingInList">
+        <item quantity="one">%1$s sur 5 étoiles, %2$d avis ouvert</item>
+        <item quantity="many">%1$s sur 5 étoiles, %2$d avis ouverts</item>
+        <item quantity="other">%1$s sur 5 étoiles, %2$d avis ouverts</item>
+    </plurals>
+    <string name="hotelStars">%1$s étoiles</string>
+    <string name="hotelStarsSuperior">%1$s étoiles supérieur</string>
     <string name="reportProblem">Signaler un problème</string>
     <string name="reportWhat">Qu\'est-ce qui est faux ou manque ici ?</string>
     <string name="reportHint">Votre note est publiée anonymement sur OpenStreetMap à cet endroit, pour que des bénévoles locaux puissent corriger la carte. N\'y mettez pas de données personnelles.</string>

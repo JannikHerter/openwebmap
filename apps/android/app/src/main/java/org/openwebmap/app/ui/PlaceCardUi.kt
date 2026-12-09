@@ -1,6 +1,17 @@
 package org.openwebmap.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import org.openwebmap.app.core.api.ReviewSummary
+import org.openwebmap.app.core.api.hotelClass
+import org.openwebmap.app.core.api.starsOf
+import org.openwebmap.app.core.api.starsToRating
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -101,9 +112,10 @@ fun PlaceKind(place: Place, language: String) {
         listOfNotNull(kindLabel(place.category, language), cuisineLabel(place.tags["cuisine"], language)).joinToString(" · ")
     }
     val attributes = remember(place.id, language) { placeAttributes(place.tags, language) }
-    if (subtitle.isNotEmpty()) {
+    val line = listOfNotNull(subtitle.ifEmpty { null }, hotelLabel(place)).joinToString(" · ")
+    if (line.isNotEmpty()) {
         Text(
-            subtitle,
+            line,
             Modifier.padding(horizontal = 16.dp).testTag("placeKind"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
@@ -122,6 +134,59 @@ fun PlaceKind(place: Place, language: String) {
                     Icon(painterResource(it), null, Modifier.size(15.dp).padding(end = 2.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(a.label, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+/** "4 stars superior": the official classification of a place to stay (OSM `stars`), or null. */
+@Composable
+fun hotelLabel(place: Place): String? {
+    val c = hotelClass(place.category, place.tags["stars"]) ?: return null
+    val n = NumberFormat.getInstance(LocalConfiguration.current.locales[0]).format(c.stars)
+    return stringResource(if (c.superior) R.string.hotelStarsSuperior else R.string.hotelStars, n)
+}
+
+/** Under a result: "★ 4.2 (3)" where it has open reviews (web: CategoryPanel's `ratingBadge`). */
+@Composable
+fun ResultRating(summary: ReviewSummary?) {
+    val average = summary?.average ?: return
+    val n = NumberFormat.getInstance(LocalConfiguration.current.locales[0]).format(starsOf(average))
+    val label = pluralStringResource(R.plurals.ratingInList, summary.count, n, summary.count)
+    Text(
+        "★ $n (${summary.count})",
+        Modifier.semantics { contentDescription = label }.testTag("resultRating"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.tertiary,
+    )
+}
+
+/** Five stars to tap, each a button ("4 stars"); `selected`: those up to it lit. */
+@Composable
+fun StarButtons(
+    onPick: (Int) -> Unit,
+    tag: String,
+    lit: Color = MaterialTheme.colorScheme.tertiary,
+    unlit: Color = MaterialTheme.colorScheme.outlineVariant,
+    selected: Int? = null,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    Row {
+        for (n in 1..5) {
+            val label = starsLabel(n.toDouble(), locale)
+            Box(
+                Modifier
+                    .clickable(role = Role.Button, onClickLabel = label) { onPick(n) }
+                    .semantics { contentDescription = label }
+                    .minimumInteractiveComponentSize()
+                    .testTag("$tag$n"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "★",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = if (selected != null && n <= selected) lit else unlit,
+                )
             }
         }
     }
@@ -149,7 +214,8 @@ private fun reviewMeta(r: PlaceReview, locale: Locale): String {
 @Composable
 fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
     val locale = LocalConfiguration.current.locales[0]
-    var writing by rememberSaveable(place.id) { mutableStateOf(false) }
+    // null: not writing; 0: writing; 1–5: started by tapping that many stars
+    var writing by rememberSaveable(place.id) { mutableStateOf<Int?>(null) }
     var published by rememberSaveable(place.id) { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("placeReviews")) {
         if (data.count > 0) {
@@ -181,21 +247,27 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                 }
             }
         }
+        val source = "${data.source} (${data.license})"
         when {
-            writing -> ReviewForm(vm, place, onCancel = { writing = false }, onPublished = {
-                writing = false
+            writing != null -> ReviewForm(vm, place, initialStars = writing?.takeIf { it > 0 }, onCancel = { writing = null }, onPublished = {
+                writing = null
                 published = true
             })
             published -> Text(stringResource(R.string.reviewThanks), Modifier.padding(top = 8.dp).testTag("reviewThanks"))
-            else -> Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { writing = true }, Modifier.testTag("writeReview")) {
-                    Text(stringResource(if (data.count > 0) R.string.writeReview else R.string.writeFirstReview))
+            data.count > 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { writing = 0 }, Modifier.testTag("writeReview")) {
+                    Text(stringResource(R.string.writeReview))
                 }
-                Text(
-                    "${data.source} (${data.license})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // nothing yet: a rating is one tap away (then the form, which says it's public)
+            else -> Column(Modifier.padding(top = 8.dp).testTag("reviewEmpty")) {
+                Text(stringResource(R.string.noReviews), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.rateIt), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    StarButtons(onPick = { writing = it }, tag = "quickStar")
+                }
+                Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -203,10 +275,10 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
 
 /** Stars and a few words, signed on the phone and published openly (web: ReviewForm). */
 @Composable
-private fun ReviewForm(vm: AppViewModel, place: Place, onCancel: () -> Unit, onPublished: () -> Unit) {
+private fun ReviewForm(vm: AppViewModel, place: Place, initialStars: Int?, onCancel: () -> Unit, onPublished: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val scope = rememberCoroutineScope()
-    var stars by rememberSaveable(place.id) { mutableStateOf<Int?>(null) }
+    var stars by rememberSaveable(place.id) { mutableStateOf(initialStars) }
     var opinion by rememberSaveable(place.id) { mutableStateOf("") }
     var nickname by rememberSaveable { mutableStateOf(vm.reviewNickname) }
     // idle, sending, failed, empty
@@ -274,6 +346,76 @@ private fun ReviewForm(vm: AppViewModel, place: Place, onCancel: () -> Unit, onP
                 modifier = Modifier.testTag("reviewPublish"),
             ) { Text(stringResource(R.string.reviewPublish)) }
             TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+        }
+    }
+}
+
+/** Bright on the navigation banner's green (web: .nav-banner .star-button). */
+private val Amber = Color(0xFFFBBF24)
+
+/**
+ * At the end of a trip to a place, on the navigation banner: "How was it?" with five stars
+ * (web: ArrivalRating). A tap only picks the stars; publishing is a second, explicit tap under
+ * the notice that it's public. Nothing is sent before that. The caller asks only for places
+ * not rated on this phone, and not once turned off.
+ */
+@Composable
+fun ArrivalRating(name: String, onPublish: suspend (stars: Int) -> Boolean, onTurnOff: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(true) }
+    var picked by remember { mutableStateOf<Int?>(null) }
+    // idle, sending, failed, done
+    var state by remember { mutableStateOf("idle") }
+    if (state == "done") {
+        Text(
+            stringResource(R.string.reviewThanks),
+            Modifier.padding(top = 10.dp).testTag("arrivalThanks").semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        return
+    }
+    if (!asking) return
+    val question = stringResource(R.string.arrivalRate, name)
+    val onBanner = ButtonDefaults.textButtonColors(contentColor = Color.White)
+    Column(Modifier.padding(top = 10.dp).testTag("arrivalRating")) {
+        val stars = picked
+        if (stars == null) {
+            Text(question)
+            StarButtons(onPick = { picked = it }, tag = "arrivalStar", lit = Amber, unlit = Color.White.copy(alpha = 0.6f))
+            TextButton(onClick = {
+                onTurnOff()
+                asking = false
+            }, colors = onBanner, modifier = Modifier.testTag("arrivalPromptOff")) { Text(stringResource(R.string.reviewPromptOff)) }
+        } else {
+            val label = starsLabel(stars.toDouble(), locale)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(question)
+                Text(" " + starText(starsToRating(stars).toDouble()), Modifier.semantics { contentDescription = label }, color = Amber)
+            }
+            Text(
+                stringResource(R.string.arrivalRatePublic),
+                Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+            if (state == "failed") {
+                Text(stringResource(R.string.reviewFailed), Modifier.padding(top = 4.dp).testTag("arrivalError"), color = Color(0xFFFDE68A))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Button(
+                    onClick = {
+                        state = "sending"
+                        scope.launch { state = if (onPublish(stars)) "done" else "failed" }
+                    },
+                    enabled = state != "sending",
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BannerColor),
+                    modifier = Modifier.testTag("arrivalPublish"),
+                ) { Text(stringResource(R.string.reviewPublish)) }
+                TextButton(onClick = {
+                    picked = null
+                    state = "idle"
+                }, colors = onBanner) { Text(stringResource(R.string.cancel)) }
+            }
         }
     }
 }
