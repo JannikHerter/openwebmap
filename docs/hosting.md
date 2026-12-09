@@ -525,10 +525,11 @@ as it is.
 
 #### Transit imports from GitHub Actions
 
-`.github/workflows/transit-import.yml` runs daily at 04:45 UTC, after OpenOV's nightly
-timetable. GitHub starts schedules late under load (sometimes not at all) and turns them off
-in a public repository after 60 days without activity; the monitor's grace (until 07:00 UTC)
-is what catches that. On a runner (2026-12-09, nothing cached): downloads 51 s, import
+`.github/workflows/transit-import.yml` runs daily at 05:05 UTC, after OpenOV's nightly
+timetable and after the monitor's 05:00 slot (a run before it would count for the day
+before, and the check would alert at 07:00). GitHub starts schedules late under load
+(sometimes not at all) and turns them off in a public repository after 60 days without
+activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak, 84 GB of disk free; the whole run ~3.5 min.
 
 1. It restores the feed files of the last run from the Actions cache, with the publishers'
@@ -551,13 +552,23 @@ On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manife
 data to `data/transit/live.upload`, accepts it only if the copy holds exactly the files the
 manifest lists with those contents (regular files only), and only if its MOTIS config and
 feed lists name no address that the box's own `transit-feeds.sh` doesn't list (or the
-transit service's realtime relay); then it swaps it in like its own import. The copy (2.1 GB; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
+transit service's realtime relay), and only if it is newer than the live data; then it
+swaps it in like its own import. The copy (2.1 GB; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
 harmless. In this mode there is no timer: a day without an upload is a day without a run, and
 the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do a failed
 download or import (the workflow fails and uploads nothing), a rejected upload and a failed
 swap (the run exits with an error); yesterday's data stays live in each case. A pull request that changes
 the import scripts runs the import too, without the upload. A run from the Actions tab
 (`workflow_dispatch` on main) uploads as well.
+
+**The import runs main's scripts, the box checks with its own checkout.** A merged change to
+the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
+deployed. A new feed is refused (the box doesn't list it) until the box's checkout has it:
+deploy first. A change that needs a newer service image (like the
+[realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
+`MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
+A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
+it swaps in a waiting upload (`systemctl --user start owm-transit-refresh` does the same).
 
 **Setup** (once; the workflow's schedule stays off until `TRANSIT_UPLOAD_TARGET` is set):
 
@@ -596,9 +607,11 @@ remains:
   read without validation). The box's check only proves the upload is complete, not that it
   is honest; the health check only proves Berlin → Potsdam still works. MOTIS runs in its
   container without privileges and with the data mounted read-only.
-- It can't choose where the box connects to: an upload whose MOTIS config or feed lists name
-  an address the box doesn't list is refused (that config is plain `key: value` lines, so an
-  address can't hide in YAML syntax).
+- It can't choose where the box connects to: an upload whose MOTIS config names anything but
+  the realtime relay, or whose feed lists name a feed the box doesn't list, is refused (that
+  config is plain `key: value` lines, so an address can't hide in YAML syntax).
+- Each accepted upload restarts `motis` and `transit` (a few seconds without transit plans),
+  so the key holder also decides how often that happens.
 - It can fill the disk (rsync has no quota): the monitor's disk check fails from 85 %.
 - The key lives in GitHub. The environment gives it only to runs of the workflow on `main`;
   forks' pull requests never get secrets. The actions of that job are pinned to commits.

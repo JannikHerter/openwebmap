@@ -25,17 +25,24 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 T="$ROOT/data/transit"
 mkdir -p "$T"
 
-# (the service has it from install-transit-timer.sh, which wrote it into the unit)
-MODE="${TRANSIT_REFRESH:-import}"
+# (the service has it from install-transit-timer.sh, which wrote it into the unit; a run by
+# hand reads infra/.env, where the installer took it from)
+MODE="${TRANSIT_REFRESH:-}"
+if [[ -z $MODE && -f "$ROOT/infra/.env" ]]; then
+  MODE="$(sed -n 's/^TRANSIT_REFRESH=//p' "$ROOT/infra/.env" | tail -n 1 | tr -d "\"'")"
+fi
+MODE="${MODE:-import}"
 [[ $MODE == import || $MODE == upload ]] || { echo "TRANSIT_REFRESH must be import or upload, not $MODE" >&2; exit 1; }
 
-# An upload's manifest is taken out of the upload directory before anything else: this run
-# then decides about that upload whatever happens below, and the path unit (PathExists)
-# doesn't start it again and again
+# An upload's manifest is taken out of the upload directory before anything else (whatever
+# is at that path, so nothing there survives this run): this run then decides about that
+# upload whatever happens below, and the path unit (PathExists) doesn't start it again and
+# again
 U="$T/upload"
 taken=0
-if [[ $MODE == upload && -f $U/manifest.sha256 ]] && mv -f "$U/manifest.sha256" "$T/upload.sha256"; then
-  taken=1
+if [[ $MODE == upload ]] && [[ -e $U/manifest.sha256 || -L $U/manifest.sha256 ]]; then
+  rm -rf "$T/upload.sha256"
+  mv -fT "$U/manifest.sha256" "$T/upload.sha256" && taken=1
 fi
 
 # one transit data job at a time; download and import below run under this lock
@@ -59,32 +66,35 @@ repair=0
 "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair || repair=$?
 [[ $repair == 0 || $repair == 3 ]] || exit 1
 
-# check_urls <data dir>: every address the services will fetch from (MOTIS' config.yml, the
-# transit service's realtime and sharing feed lists) is one that this checkout lists
-# (transit-feeds.sh) or the transit service's realtime relay. The uploader decides about
-# timetables, not about where the box connects to. config.yml as MOTIS writes it is plain
-# "key: value" lines: anything else (quotes, escapes, flow style) is refused, so no address
-# can hide in it.
+# check_urls <data dir>: every address the services will fetch from is one this checkout
+# lists (transit-feeds.sh): MOTIS' config.yml only the transit service's realtime relay (which
+# asks each publisher one feed at a time), the transit service's lists only their own feeds.
+# The uploader decides about timetables, not about where the box connects to. config.yml as
+# MOTIS writes it is plain "key: value" lines: anything else (quotes, escapes, flow style) is
+# refused, so no address can hide in it.
 check_urls() {
   source "$ROOT/scripts/data/transit-feeds.sh"
-  printf '%s\n' "${TRANSIT_RT_FEEDS[@]}" "${TRANSIT_GBFS_FEEDS[@]}" | cut -d'|' -f2 |
+  { printf 'rt %s\n' "${TRANSIT_RT_FEEDS[@]}"; printf 'gbfs %s\n' "${TRANSIT_GBFS_FEEDS[@]}"; } | cut -d'|' -f1,2 |
     python3 -I -c '
 import json, re, sys
 d, relay = sys.argv[1], re.escape(sys.argv[2])
-allowed = set(sys.stdin.read().split())
-def url_ok(u):
-    return u in allowed or re.fullmatch(relay + r"/internal/gtfs-rt/[a-z]+-[0-9]+", u)
+allowed = {"rt": set(), "gbfs": set()}
+for line in sys.stdin:
+    kind, url = line.split(" ", 1)[0], line.split("|")[1].strip()
+    allowed[kind].add(url)
+def relay_ok(u):
+    return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z]+-[0-9]+", u)
 for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
     if not line.strip():
         continue
     m = re.fullmatch(r" *(?:- )?([A-Za-z_-]+):(?: ([A-Za-z0-9_./:-]+))?\n?", line)
     if not m:
         sys.exit(f"config.yml:{n}: not a plain key: value line")
-    if (m[1] == "url" or "//" in (m[2] or "")) and not url_ok(m[2] or ""):
-        sys.exit(f"config.yml:{n}: {m[2]} is not a feed this box lists")
-for name in ("gbfs-feeds.json", "gtfsrt-feeds.json"):
+    if (m[1] == "url" or "//" in (m[2] or "")) and not relay_ok(m[2] or ""):
+        sys.exit(f"config.yml:{n}: {m[2]} is not the realtime relay")
+for name, kind in (("gbfs-feeds.json", "gbfs"), ("gtfsrt-feeds.json", "rt")):
     for f in json.load(open(f"{d}/{name}", encoding="utf-8")):
-        if set(f) != {"id", "url"} or not isinstance(f["id"], str) or not url_ok(f["url"]):
+        if set(f) != {"id", "url"} or not isinstance(f["id"], str) or f["url"] not in allowed[kind]:
             sys.exit(f"{name}: {json.dumps(f)} is not a feed this box lists")
 ' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 }
@@ -93,6 +103,7 @@ if [[ $MODE == upload ]]; then
   [[ $taken == 1 ]] || { echo "==> no upload waiting ($U/manifest.sha256)"; exit 0; }
   staged="$T/live.upload"
   reject() { echo "the upload $*: rejected" >&2; exit 1; }
+  [[ -f $T/upload.sha256 && ! -L $T/upload.sha256 ]] || reject "has a manifest that isn't a file"
   rm -rf "$staged" "$staged.partial"
   trap 'rm -rf "$staged.partial"' EXIT # (a rejected copy, 2 GB)
   # a copy, not a rename: an uploader still (or already again) writing into upload/data
@@ -106,6 +117,11 @@ if [[ $MODE == upload ]]; then
   (cd "$staged.partial" && sha256sum --quiet --strict -c "$T/upload.sha256") || reject "differs from its manifest"
   [[ -f "$staged.partial/.import-done" ]] || reject "has no .import-done"
   check_urls "$staged.partial" || reject "names feeds this box doesn't list"
+  # never back to older data (an upload that waited while the box imported itself)
+  if [[ -f $T/live/.import-done ]] &&
+    (($(date -d "$(cat "$staged.partial/.import-done")" +%s) <= $(date -d "$(cat "$T/live/.import-done")" +%s))); then
+    reject "is not newer than the live data ($(cat "$T/live/.import-done"))"
+  fi
   mv -T "$staged.partial" "$staged"
   echo "==> upload checked: import of $(cat "$staged/.import-done"), from $(cat "$staged/.built-by" 2>/dev/null || echo "?")"
   STAGED=.upload "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit

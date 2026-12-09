@@ -13,10 +13,12 @@ name: Transit import
 
 on:
   schedule:
-    # after OpenOV's nightly timetable (published ~04:30 UTC). GitHub starts schedules late
-    # under load (sometimes not at all), and turns them off in a public repository after 60
-    # days without activity: the box's monitor (grace until 07:00 UTC) catches each of these
-    - cron: "45 4 * * *"
+    # after OpenOV's nightly timetable (published ~04:30 UTC), and after 05:00: the box's
+    # monitor (cron 0 5 * * *) counts a run before 05:00 for the day before. GitHub starts
+    # schedules late under load (sometimes not at all), and turns them off in a public
+    # repository after 60 days without activity: the monitor (grace until 07:00 UTC) catches
+    # each of these
+    - cron: "5 5 * * *"
   workflow_dispatch:
   pull_request:
     paths:
@@ -57,6 +59,8 @@ jobs:
     steps:
       # (actions pinned by commit in this job: it holds the key to the box)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # the feed files of the last run, with the publishers' file times: download-transit.sh
       # asks for them with If-Modified-Since, so an unchanged feed isn't downloaded again
       - id: feeds
@@ -93,7 +97,8 @@ jobs:
           gh cache list --ref "$GITHUB_REF" --key "$KEY" --json key --jq '.[].key' | grep -qxF "$KEY" ||
             { echo "::warning::the new feed cache isn't listed: the older ones stay"; exit 0; }
           gh cache list --ref "$GITHUB_REF" --key transit-feeds- --limit 100 --json id,key \
-            --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete
+            --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete ||
+            echo "::warning::older feed caches not deleted"
       - name: Import
         run: |
           # (without MOTIS' progress bars, as on the box)
