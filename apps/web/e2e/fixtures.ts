@@ -36,7 +36,10 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
       const { baseURL } = workerInfo.project.use;
       const request = await playwright.request.newContext({ baseURL });
       // Vite's dev server adds its client to the page; the production build has no such script
-      const html = await (await request.get("/", { timeout: 10_000 })).text();
+      const response = await request.get("/", { timeout: 10_000 });
+      // an error page must not pass for the production build (the dev-only tests would skip)
+      if (!response.ok()) throw new Error(`devBuild: ${baseURL} answered ${response.status()}`);
+      const html = await response.text();
       await request.dispose();
       await use(html.includes("/@vite/client"));
     },
