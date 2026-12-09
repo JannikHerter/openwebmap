@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NoteLimiter, noteText, validateNote } from "../src/notes.ts";
+import { NoteLimiter, noteLinks, noteText, validateNote } from "../src/notes.ts";
 import { createApp } from "../src/server.ts";
 
 describe("OSM notes (report a problem)", () => {
@@ -14,6 +14,25 @@ describe("OSM notes (report a problem)", () => {
     expect(validateNote({ lat: 50.94, lon: 6.96, text: "short" })).toBe("text too short");
     expect(validateNote({ lat: 50.94, lon: 6.96, text: "x".repeat(1001) })).toBe("text too long");
     expect(noteText("Entrance is on the back side")).toContain("#OpenWebMap");
+  });
+
+  it("counts web links, but not to the OSM object, and refuses a list of them", () => {
+    const menu =
+      "Curry 36: Link zur Speisekarte: https://curry36.de/speisekarte\n" +
+      "(website:menu=* https://www.openstreetmap.org/node/30022140)";
+    expect(noteLinks(menu)).toBe(1);
+    expect(noteLinks("Moved from www.a.de to HTTP://b.de/new")).toBe(2);
+    expect(noteLinks("Closed since the summer, the sign is gone")).toBe(0);
+    // looks like OSM, goes elsewhere
+    expect(noteLinks("see https://openstreetmap.org@spam.example/x")).toBe(1);
+    expect(validateNote({ lat: 50.94, lon: 6.96, text: menu })).toMatchObject({ text: menu });
+    expect(
+      validateNote({
+        lat: 50.94,
+        lon: 6.96,
+        text: "cheap https://a.example https://b.example www.c.example",
+      }),
+    ).toBe("too many links");
   });
 
   it("limits notes per client per hour and per day", () => {
@@ -44,6 +63,7 @@ describe("OSM notes (report a problem)", () => {
       images: {} as never,
       notes: {
         limiter: new NoteLimiter(),
+        linkLimiter: new NoteLimiter(1, 10),
         osmApi: "https://api.openstreetmap.org",
         fetch: fakeFetch,
       },
@@ -57,5 +77,32 @@ describe("OSM notes (report a problem)", () => {
     expect(await res.json()).toEqual({ id: 4711, url: "https://www.openstreetmap.org/note/4711" });
     expect(calls[0]?.url).toBe("https://api.openstreetmap.org/api/0.6/notes.json");
     expect(calls[0]?.body).toContain("text=The+caf%C3%A9+moved");
+  });
+
+  it("sends fewer notes with a link than without", async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ properties: { id: 1 } }), { status: 200 })) as typeof fetch;
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      notes: {
+        limiter: new NoteLimiter(),
+        linkLimiter: new NoteLimiter(1, 10),
+        osmApi: "https://api.openstreetmap.org",
+        fetch: fakeFetch,
+      },
+    });
+    const post = (text: string) =>
+      app.request("/v1/notes", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-client-ip": "1.2.3.4" },
+        body: JSON.stringify({ lat: 50.94, lon: 6.96, text }),
+      });
+    expect((await post("Menu: https://example.com/karte")).status).toBe(200);
+    expect((await post("Menu: https://example.com/karte2")).status).toBe(429);
+    // without a link the usual limit applies
+    expect((await post("The entrance is around the corner")).status).toBe(200);
   });
 });

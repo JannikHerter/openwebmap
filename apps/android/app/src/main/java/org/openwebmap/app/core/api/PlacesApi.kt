@@ -438,13 +438,14 @@ fun parseMenuLink(input: String): String? {
 
 /**
  * The note for a missing menu link: it names the tag and the object, so a mapper can add it
- * without searching (web: reportNote.ts, `website:menu`, the wiki's documented key).
+ * without searching (web: reportNote.ts, `website:menu`, the wiki's documented key). [label] is
+ * "link to the menu" in the user's language, like the rest of what they write.
  */
-fun menuNoteText(name: String?, osmType: String?, osmId: Long?, input: String): String {
+fun menuNoteText(name: String?, osmType: String?, osmId: Long?, input: String, label: String): String {
     val link = parseMenuLink(input) ?: input.trim()
     val obj = if (osmType != null && osmId != null) " https://www.openstreetmap.org/$osmType/$osmId" else ""
     val prefix = if (name != null) "$name: " else ""
-    return "${prefix}link to the menu: $link\n(website:menu=*$obj)"
+    return "$prefix$label: $link\n(website:menu=*$obj)"
 }
 
 /** At least this much to say (the service's own limit), at most this much. */

@@ -341,6 +341,8 @@ const en = {
   menuAddHint:
     "It becomes a public, anonymous note on OpenStreetMap. A local mapper checks the link and adds it to the map, for every app that uses OpenStreetMap.",
   menuAddInvalid: "Please enter a web address, e.g. https://example.com/menu",
+  /** In the OSM note itself, before the link; mappers read it. */
+  menuNote: "link to the menu",
   yes: "yes",
   no: "no",
   limited: "limited",
@@ -1101,6 +1103,7 @@ const de: Dictionary = {
   menuAddHint:
     "Daraus wird ein öffentlicher, anonymer Hinweis auf OpenStreetMap. Mapper vor Ort prüfen den Link und tragen ihn ein – für alle Apps, die OpenStreetMap nutzen.",
   menuAddInvalid: "Bitte eine Webadresse eingeben, z. B. https://example.com/speisekarte",
+  menuNote: "Link zur Speisekarte",
   yes: "ja",
   no: "nein",
   limited: "eingeschränkt",
@@ -1859,6 +1862,7 @@ const nl: Dictionary = {
   menuAddHint:
     "Dit wordt een openbare, anonieme opmerking op OpenStreetMap. Een lokale mapper controleert de link en voegt hem toe, voor elke app die OpenStreetMap gebruikt.",
   menuAddInvalid: "Vul een webadres in, bijv. https://example.com/menu",
+  menuNote: "link naar de menukaart",
   yes: "ja",
   no: "nee",
   limited: "beperkt",
@@ -2624,6 +2628,7 @@ const fr: Dictionary = {
   menuAddHint:
     "Il devient une note publique et anonyme sur OpenStreetMap. Un contributeur local vérifie le lien et l'ajoute à la carte, pour toutes les applis qui utilisent OpenStreetMap.",
   menuAddInvalid: "Saisissez une adresse web, par ex. https://example.com/menu",
+  menuNote: "lien vers le menu",
   yes: "oui",
   no: "non",
   limited: "limité",

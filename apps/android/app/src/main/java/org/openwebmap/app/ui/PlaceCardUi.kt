@@ -392,11 +392,12 @@ fun ReportDialog(vm: AppViewModel, at: LngLat, name: String?, menuFor: Place? = 
             if (result is NoteResult.Sent) {
                 Button(onClick = onClose) { Text(stringResource(R.string.close)) }
             } else {
+                val menuNote = stringResource(R.string.menuNote)
                 Button(
                     onClick = {
                         sending = true
                         scope.launch {
-                            result = if (menuFor != null) vm.reportMenu(menuFor, text) else vm.reportProblem(at, name, text)
+                            result = if (menuFor != null) vm.reportMenu(menuFor, text, menuNote) else vm.reportProblem(at, name, text)
                             sending = false
                         }
                     },

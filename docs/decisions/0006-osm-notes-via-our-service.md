@@ -23,8 +23,10 @@ There are three ways to send a note:
 Option 2: `POST /api/places/v1/notes` in `apps/places` creates an anonymous note.
 - **Our own limits, to stay a good citizen:** 5 notes per client per hour, 300 per day in
   total. Clients are counted by a day-salted hash of the IP, held in memory only; no IPs
-  are stored.
-- **Validation:** 10–1000 characters, position inside our region. The text is prefixed
+  are stored. Notes with a web link (other than openstreetmap.org) also count against a
+  lower limit, 2 per client per hour and 50 per day, since links are what spam is after
+  (added with "Add the menu", which sends a link to the menu).
+- **Validation:** 10–1000 characters, at most 2 web links, position inside our region. The text is prefixed
   with the place name and ends with `#OpenWebMap`, so mappers know where notes come from.
 - **The UI says plainly** that the note is published anonymously on OSM, and asks people
   not to include personal data.

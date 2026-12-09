@@ -26,7 +26,20 @@ export function validateNote(body: unknown): NoteInput | string {
   const text = typeof b.text === "string" ? b.text.replace(/\r\n/g, "\n").trim() : "";
   if (text.length < 10) return "text too short";
   if (text.length > 1000) return "text too long";
+  // a menu link, or an old and a new website; spam brings a list
+  if (noteLinks(text) > 2) return "too many links";
   return { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, text };
+}
+
+/**
+ * Web links in a note, not counting openstreetmap.org (a menu note names its object there).
+ * OSM shows them as links to everyone, which is what spam is after (ADR 0006).
+ */
+export function noteLinks(text: string): number {
+  let n = 0;
+  for (const m of text.matchAll(/(?:\bhttps?:\/\/|\bwww\.)([^\s/?#)]+)/gi))
+    if ((m[1] ?? "").toLowerCase().replace(/^www\./, "") !== "openstreetmap.org") n++;
+  return n;
 }
 
 /** Text as it appears on OSM: the user's words plus where it came from. */

@@ -23,7 +23,7 @@ export { clientKey, isPrivateAddress };
 
 import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
-import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
+import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { ParkingStore } from "./parking.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 import type { RadarService } from "./radar.ts";
@@ -77,7 +77,13 @@ export function createApp(
     warnings?: WarningStore;
     /** Point forecasts (DWD MOSMIX); without it /v1/forecast answers 404. */
     forecast?: Pick<ForecastService, "at">;
-    notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
+    notes?: {
+      limiter: NoteLimiter;
+      /** Notes with a link count here too, at a lower limit (spam wants links). */
+      linkLimiter: NoteLimiter;
+      osmApi: string;
+      fetch?: typeof fetch;
+    };
     /** Writing reviews (Mangrove); without it POST /v1/reviews answers 503. */
     reviewWrites?: { limiter: NoteLimiter; fetch?: typeof fetch };
     radar?: RadarService;
@@ -312,7 +318,10 @@ export function createApp(
     if (!deps.notes) return c.json({ error: "notes disabled" }, 503);
     const input = validateNote(await c.req.json().catch(() => undefined));
     if (typeof input === "string") return c.json({ error: input }, 400);
-    if (!deps.notes.limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    if (noteLinks(input.text) > 0 && !deps.notes.linkLimiter.take(client))
+      return c.json({ error: "too many notes, try later" }, 429);
+    if (!deps.notes.limiter.take(client))
       return c.json({ error: "too many notes, try later" }, 429);
     try {
       const id = await createOsmNote(deps.notes.osmApi, input, deps.userAgent, deps.notes.fetch);

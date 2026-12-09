@@ -1257,8 +1257,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportProblem(at: LngLat, name: String?, text: String): NoteResult = c.placeInfo.reportProblem(at, noteText(name, text))
 
     /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */
-    suspend fun reportMenu(place: Place, link: String): NoteResult =
-        c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link))
+    suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
+        c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
 
     /**
      * The departures of a stop's card. The card asks while it is on the screen, again every

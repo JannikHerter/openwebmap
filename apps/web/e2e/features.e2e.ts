@@ -525,6 +525,28 @@ test("a missing menu link goes to OpenStreetMap as a note (intercepted)", async 
   );
 });
 
+test("the menu note is written in the user's language (intercepted)", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({ json: restaurantFeature(900003, {}) }),
+  );
+  const sent: Array<{ text: string }> = [];
+  await page.route("**/api/places/v1/notes", async (route) => {
+    sent.push(JSON.parse(route.request().postData() ?? "{}"));
+    await route.fulfill({ json: { id: 3, url: "https://www.openstreetmap.org/note/3" } });
+  });
+  await page.goto("/?place=13.38769,52.49349&name=Testlokal&osm=n900003");
+  await page.locator(".place-card").getByRole("button", { name: "Speisekarte ergänzen" }).click();
+  const dialog = page.getByRole("dialog", { name: "Link zur Speisekarte ergänzen" });
+  await dialog.getByLabel("Link zur Speisekarte").fill("https://testlokal.example/karte");
+  await dialog.getByRole("button", { name: "An OpenStreetMap senden" }).click();
+  await expect(dialog.getByRole("status")).toBeVisible();
+  expect(sent[0]?.text).toBe(
+    "Testlokal: Link zur Speisekarte: https://testlokal.example/karte\n" +
+      "(website:menu=* https://www.openstreetmap.org/node/900003)",
+  );
+});
+
 test("weather warnings show on place cards and along routes (injected DWD warning)", async ({
   page,
 }) => {

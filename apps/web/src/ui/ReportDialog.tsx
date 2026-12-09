@@ -42,7 +42,7 @@ export function ReportDialog() {
         body: JSON.stringify({
           lat: report.lngLat[1],
           lon: report.lngLat[0],
-          text: reportNoteText(report, text),
+          text: reportNoteText(report, text, t("menuNote")),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { url?: string };

@@ -20,10 +20,10 @@ describe("parseMenuLink", () => {
 
 describe("reportNoteText", () => {
   it("prefixes a problem with the place's name", () => {
-    expect(reportNoteText({ lngLat: [13.4, 52.5], name: "Curry 36" }, " Closed in 2026 ")).toBe(
-      "Curry 36: Closed in 2026",
-    );
-    expect(reportNoteText({ lngLat: [13.4, 52.5] }, "The path continues")).toBe(
+    expect(
+      reportNoteText({ lngLat: [13.4, 52.5], name: "Curry 36" }, " Closed in 2026 ", "-"),
+    ).toBe("Curry 36: Closed in 2026");
+    expect(reportNoteText({ lngLat: [13.4, 52.5] }, "The path continues", "-")).toBe(
       "The path continues",
     );
   });
@@ -38,13 +38,18 @@ describe("reportNoteText", () => {
           kind: "menu",
         },
         "curry36.de/speisekarte",
+        "Link zur Speisekarte",
       ),
     ).toBe(
-      "Curry 36: link to the menu: https://curry36.de/speisekarte\n" +
+      "Curry 36: Link zur Speisekarte: https://curry36.de/speisekarte\n" +
         "(website:menu=* https://www.openstreetmap.org/node/30022140)",
     );
-    expect(reportNoteText({ lngLat: [13.39, 52.49], kind: "menu" }, "https://a.de/m")).toBe(
-      "link to the menu: https://a.de/m\n(website:menu=*)",
-    );
+    expect(
+      reportNoteText(
+        { lngLat: [13.39, 52.49], kind: "menu" },
+        "https://a.de/m",
+        "link to the menu",
+      ),
+    ).toBe("link to the menu: https://a.de/m\n(website:menu=*)");
   });
 });

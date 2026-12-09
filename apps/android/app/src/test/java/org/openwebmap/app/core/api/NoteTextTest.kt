@@ -30,10 +30,10 @@ class NoteTextTest {
     @Test
     fun `names the tag and the object for a menu link`() {
         assertEquals(
-            "Curry 36: link to the menu: https://curry36.de/speisekarte\n" +
+            "Curry 36: Link zur Speisekarte: https://curry36.de/speisekarte\n" +
                 "(website:menu=* https://www.openstreetmap.org/node/30022140)",
-            menuNoteText("Curry 36", "node", 30022140, "curry36.de/speisekarte"),
+            menuNoteText("Curry 36", "node", 30022140, "curry36.de/speisekarte", "Link zur Speisekarte"),
         )
-        assertEquals("link to the menu: https://a.de/m\n(website:menu=*)", menuNoteText(null, null, null, "https://a.de/m"))
+        assertEquals("link to the menu: https://a.de/m\n(website:menu=*)", menuNoteText(null, null, null, "https://a.de/m", "link to the menu"))
     }
 }

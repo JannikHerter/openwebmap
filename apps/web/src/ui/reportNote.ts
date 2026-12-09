@@ -17,19 +17,18 @@ export function parseMenuLink(input: string): string | undefined {
 
 /**
  * The text of the OpenStreetMap note. A menu link names the tag and the object, so a mapper
- * can add it without searching (`website:menu`, the wiki's documented key).
+ * can add it without searching (`website:menu`, the wiki's documented key); `menuNote` is
+ * "link to the menu" in the user's language, like the rest of what they write.
  */
-export function reportNoteText(report: Report, input: string): string {
+export function reportNoteText(report: Report, input: string, menuNote: string): string {
   const text = input.trim();
   if (report.kind === "menu") {
     const link = parseMenuLink(text) ?? text;
     const object = report.osm
       ? ` https://www.openstreetmap.org/${report.osm.type}/${report.osm.id}`
       : "";
-    return `${report.name ?? ""}: link to the menu: ${link}\n(website:menu=*${object})`.replace(
-      /^: /,
-      "",
-    );
+    const prefix = report.name ? `${report.name}: ` : "";
+    return `${prefix}${menuNote}: ${link}\n(website:menu=*${object})`;
   }
   return report.name ? `${report.name}: ${text}` : text;
 }

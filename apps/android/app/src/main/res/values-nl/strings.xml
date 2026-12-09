@@ -298,6 +298,7 @@
     <string name="menuAddLabel">Link naar de menukaart (op de eigen website van de zaak)</string>
     <string name="menuAddHint">Dit wordt een openbare, anonieme opmerking op OpenStreetMap. Een lokale mapper controleert de link en voegt hem toe, voor elke app die OpenStreetMap gebruikt.</string>
     <string name="menuAddInvalid">Vul een webadres in, bijv. https://example.com/menu</string>
+    <string name="menuNote">link naar de menukaart</string>
     <string name="work">Werk</string>
     <string name="zoomIn">Inzoomen</string>
     <string name="zoomOut">Uitzoomen</string>

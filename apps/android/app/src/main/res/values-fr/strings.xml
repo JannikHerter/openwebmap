@@ -298,6 +298,7 @@
     <string name="menuAddLabel">Lien vers le menu (sur le site de l\'établissement)</string>
     <string name="menuAddHint">Il devient une note publique et anonyme sur OpenStreetMap. Un contributeur local vérifie le lien et l\'ajoute à la carte, pour toutes les applis qui utilisent OpenStreetMap.</string>
     <string name="menuAddInvalid">Saisissez une adresse web, par ex. https://example.com/menu</string>
+    <string name="menuNote">lien vers le menu</string>
     <string name="work">Travail</string>
     <string name="zoomIn">Zoom avant</string>
     <string name="zoomOut">Zoom arrière</string>
