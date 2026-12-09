@@ -11,11 +11,15 @@ import type { OccupancyHistory } from "./occupancy-history.ts";
  * - Netherlands: RDW's open parking data (SPDP, CC0): ~550 facilities publish live
  *   counts, each at its own URL. Their locations are loaded once a day; the counts only
  *   for the area someone looks at, at most every 5 minutes per facility.
+ * - Belgium: Ghent's 15 city car parks (data.stad.gent, Modellicentie Gratis Hergebruik:
+ *   name Mobiliteitsbedrijf Gent), one small list, polled every 5 minutes.
  */
 
 const MOBIDATA = "https://api.mobidata-bw.de/park-api/api/public/v3/parking-sites";
 const MOBIDATA_SOURCES = "https://api.mobidata-bw.de/park-api/api/public/v3/sources";
 const RDW = "https://npropendata.rdw.nl/parkingdata/v2/";
+const GENT =
+  "https://data.stad.gent/api/explore/v2.1/catalog/datasets/bezetting-parkeergarages-real-time/records?limit=100";
 const LIVE_TTL_MS = 5 * 60_000;
 const PARALLEL = 4;
 /** Facilities whose live count one request may fetch (a city view has a few dozen). */
@@ -109,6 +113,45 @@ export function parseMobiData(items: MobiDataSite[]): ParkingSite[] {
   return out;
 }
 
+interface GentGarage {
+  name?: string;
+  lastupdate?: string;
+  totalcapacity?: number;
+  availablecapacity?: number;
+  isopennow?: number;
+  temporaryclosed?: number;
+  /** The car park's page (stad.gent, the railway's, Indigo's): its only stable id. */
+  id?: string;
+  urllinkaddress?: string;
+  location?: { lon?: number; lat?: number };
+}
+
+export function parseGent(items: GentGarage[]): ParkingSite[] {
+  const out: ParkingSite[] = [];
+  for (const g of items) {
+    // the page's last path segment ("…/parking-sint-michiels#…" → parking-sint-michiels)
+    const slug = g.id?.split(/[?#]/)[0]?.split("/").filter(Boolean).pop() ?? "";
+    const { lon, lat } = g.location ?? {};
+    const id = `gent:${slug}`;
+    if (!/^[\w.-]{1,80}$/.test(slug) || lon === undefined || lat === undefined) continue;
+    if (out.some((s) => s.id === id)) continue;
+    const site: ParkingSite = {
+      id,
+      name: g.name?.trim() || "Parking",
+      lngLat: [lon, lat],
+      source: "gent",
+    };
+    if (g.totalcapacity) site.capacity = g.totalcapacity;
+    if (g.availablecapacity !== undefined) site.free = Math.max(0, g.availablecapacity);
+    const updated = Date.parse(g.lastupdate ?? "");
+    if (Number.isFinite(updated)) site.updated = new Date(updated).toISOString();
+    if (g.isopennow === 0 || g.temporaryclosed === 1) site.open = false;
+    if (g.urllinkaddress?.startsWith("https://")) site.url = g.urllinkaddress;
+    out.push(site);
+  }
+  return out;
+}
+
 interface RdwStatic {
   parkingFacilityInformation?: {
     name?: string;
@@ -182,6 +225,7 @@ export function withoutStale(site: ParkingSite, now = Date.now()): ParkingSite {
 export class ParkingStore {
   private de: ParkingSite[] = [];
   private nl: Array<ParkingSite & { live: string }> = [];
+  private gent: ParkingSite[] = [];
   private readonly live = new Map<string, { at: number; okAt: number; site: ParkingSite }>();
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
@@ -238,6 +282,18 @@ export class ParkingStore {
     const now = Date.now();
     this.history?.record(
       this.de.map((s) => withoutStale(s, now)),
+      now,
+    );
+  }
+
+  async refreshGhent(): Promise<void> {
+    const data: { results?: GentGarage[] } = await this.json(GENT);
+    const sites = parseGent(data.results ?? []);
+    if (!sites.length) throw new Error("gent: no car parks");
+    this.gent = sites;
+    const now = Date.now();
+    this.history?.record(
+      sites.map((s) => withoutStale(s, now)),
       now,
     );
   }
@@ -310,7 +366,8 @@ export class ParkingStore {
       p.lngLat[0] >= w && p.lngLat[0] <= e && p.lngLat[1] >= s && p.lngLat[1] <= n;
     const current = await this.liveSites(this.nl.filter(inside).slice(0, MAX_LIVE_PER_REQUEST));
     const now = Date.now();
-    return { sites: [...this.de.filter(inside), ...current].map((s) => withoutStale(s, now)) };
+    const polled = [...this.de, ...this.gent].filter(inside);
+    return { sites: [...polled, ...current].map((s) => withoutStale(s, now)) };
   }
 
   /** How full a car park usually is, from the counts recorded so far. */
@@ -352,9 +409,15 @@ export class ParkingStore {
       this.refreshNetherlands()
         .then(() => log(`parking rdw: ${this.nl.length} facilities with live counts`))
         .catch((err: unknown) => log(`parking rdw failed: ${String(err)}`));
+    const gent = () =>
+      this.refreshGhent()
+        .then(() => log(`parking gent: ${this.gent.length} car parks with live counts`))
+        .catch((err: unknown) => log(`parking gent failed: ${String(err)}`));
     void de();
     void nl();
+    void gent();
     setInterval(de, 5 * 60_000).unref();
+    setInterval(gent, 5 * 60_000).unref();
     setInterval(nl, 24 * 3600_000).unref();
     if (options.countNl)
       setInterval(

@@ -10,7 +10,7 @@ import java.util.Locale
 
 /*
  * Live free spaces of car parks from our places service (`/v1/parking`: MobiData BW in
- * Germany, RDW in the Netherlands). A port of the web app's parking/parking.ts and the types
+ * Germany, RDW in the Netherlands, Ghent in Belgium). A port of the web app's parking/parking.ts and the types
  * of packages/shared ("ParkingSite").
  */
 
@@ -29,7 +29,7 @@ data class ParkingSite(
     val updated: String? = null,
     /** The operator's page. */
     val url: String? = null,
-    /** mobidata-bw or rdw. */
+    /** mobidata-bw, rdw or gent. */
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
@@ -41,7 +41,11 @@ data class ParkingSite(
 private data class ParkingResponse(val sites: List<ParkingSite> = emptyList())
 
 /** The platforms the counts come through, as their licences ask to name them. */
-val PARKING_SOURCES = mapOf("mobidata-bw" to "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)", "rdw" to "RDW (CC0)")
+val PARKING_SOURCES = mapOf(
+    "mobidata-bw" to "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
+    "rdw" to "RDW (CC0)",
+    "gent" to "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
+)
 
 /** Answers of the last minute are reused (counts change every few minutes). */
 private const val REUSE_MS = 60_000L

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { applyRdwDynamic, ParkingStore, parseMobiData, parseRdwStatic } from "../src/parking.ts";
+import { OccupancyHistory } from "../src/occupancy-history.ts";
+import {
+  applyRdwDynamic,
+  ParkingStore,
+  parseGent,
+  parseMobiData,
+  parseRdwStatic,
+} from "../src/parking.ts";
 
 // trimmed real records (RDW Groningen "Forum", MobiData BW Esslingen)
 const rdwStatic = {
@@ -26,7 +33,84 @@ const rdwDynamic = {
   },
 };
 
+// trimmed real records of data.stad.gent "bezetting-parkeergarages-real-time" (2026-12-09),
+// Mobiliteitsbedrijf Gent, Modellicentie Gratis Hergebruik
+const gentRecords = [
+  {
+    name: "Sint-Michiels",
+    lastupdate: "2026-12-09T09:16:29+01:00",
+    totalcapacity: 466,
+    availablecapacity: 377,
+    type: "carPark",
+    id: "https://stad.gent/nl/mobiliteit-openbare-werken/parkeren/parkings-gent/parking-sint-michiels",
+    isopennow: 1,
+    temporaryclosed: 0,
+    urllinkaddress:
+      "https://stad.gent/nl/mobiliteit-openbare-werken/parkeren/parkings-gent/parking-sint-michiels",
+    location: { lon: 3.719727740000235, lat: 51.05311004768356 },
+  },
+  {
+    name: "Tolhuis",
+    lastupdate: "2026-12-09T09:16:44+01:00",
+    totalcapacity: 157,
+    availablecapacity: 73,
+    type: "offStreetParkingGround",
+    id: "https://stad.gent/nl/mobiliteit-openbare-werken/parkeren/parkings-gent/parking-tolhuis",
+    isopennow: 0,
+    temporaryclosed: 0,
+    location: { lon: 3.724968367281895, lat: 51.0637023559265 },
+  },
+  {
+    name: "The Loop",
+    lastupdate: "2026-12-09T09:16:44+01:00",
+    totalcapacity: 2490,
+    availablecapacity: 2389,
+    type: "offStreetParkingGround",
+    id: "https://stad.gent/nl/loop/mobiliteit-loop#Parkeerterreinen_Stad_Gent",
+    isopennow: 1,
+    temporaryclosed: 0,
+    location: { lon: 3.6864592214319964, lat: 51.02542334883013 },
+  },
+];
+
 describe("parking", () => {
+  it("reads Ghent's car parks, keyed by their page", () => {
+    const [michiels, tolhuis, loop] = parseGent(gentRecords);
+    expect(michiels).toEqual({
+      id: "gent:parking-sint-michiels",
+      name: "Sint-Michiels",
+      lngLat: [3.719727740000235, 51.05311004768356],
+      capacity: 466,
+      free: 377,
+      updated: "2026-12-09T08:16:29.000Z",
+      url: "https://stad.gent/nl/mobiliteit-openbare-werken/parkeren/parkings-gent/parking-sint-michiels",
+      source: "gent",
+    });
+    expect(tolhuis).toMatchObject({ id: "gent:parking-tolhuis", open: false });
+    expect(loop?.id).toBe("gent:mobiliteit-loop");
+    expect(parseGent([{ name: "no page", location: { lon: 3.7, lat: 51 } }])).toEqual([]);
+  });
+  it("serves Ghent's car parks and counts them for the usual chart", async () => {
+    const history = new OccupancyHistory();
+    const store = new ParkingStore(
+      "test",
+      (async () =>
+        new Response(JSON.stringify({ results: gentRecords }), {
+          status: 200,
+        })) as unknown as typeof fetch,
+      undefined,
+      history,
+    );
+    await store.refreshGhent();
+    const ghent = await store.inBbox(3.6, 51, 3.8, 51.1);
+    expect(ghent.sites.map((s) => s.id)).toEqual([
+      "gent:parking-sint-michiels",
+      "gent:parking-tolhuis",
+      "gent:mobiliteit-loop",
+    ]);
+    // Tolhuis is closed: its count isn't learnt from
+    expect(history.size).toBe(2);
+  });
   it("reads RDW facilities and their live count", () => {
     const site = parseRdwStatic("9f89a6c7", rdwStatic);
     expect(site?.lngLat).toEqual([6.57081, 53.219207]);

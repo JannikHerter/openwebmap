@@ -12,6 +12,7 @@ export function isCarPark(place: Place): boolean {
   return (
     place.category === "amenity=parking" ||
     place.id.startsWith("rdw:") ||
+    place.id.startsWith("gent:") ||
     place.id.startsWith("mobidata-bw:")
   );
 }

@@ -424,7 +424,7 @@ fun chargingRow(place: Place, categories: List<Category>) =
 fun parkingRow(place: Place, categories: List<Category>) =
     categories == listOf(Category.PARKING) || (Category.PARKING in categories && isCarPark(place))
 
-fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("mobidata-bw:")
+fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("mobidata-bw:")
 
 /**
  * Charging stops for `route` (web: EvStops.tsx). `LOADING`: being looked for; `DONE` with

@@ -100,6 +100,7 @@ export function freeLabel(site: ParkingSite): { free: number; total?: number } |
 export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {
   "mobidata-bw": "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
   rdw: "RDW (CC0)",
+  gent: "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
 };
 
 /** How full a car park usually is (learnt by the places service from the live counts). */

@@ -367,7 +367,7 @@ export interface ParkingSite {
   updated?: string;
   /** The operator's page. */
   url?: string;
-  source: "mobidata-bw" | "rdw";
+  source: "mobidata-bw" | "rdw" | "gent";
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
 }

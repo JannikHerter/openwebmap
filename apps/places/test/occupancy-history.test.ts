@@ -95,6 +95,7 @@ describe("occupancy history", () => {
     expect(ok.status).toBe(200);
     expect(((await ok.json()) as { week: unknown[] }).week).toHaveLength(7);
     expect((await app.request("/v1/parking/typical?id=rdw:other")).status).toBe(404);
+    expect((await app.request("/v1/parking/typical?id=gent:parking-reep")).status).toBe(404);
     expect((await app.request("/v1/parking/typical?id=<script>")).status).toBe(400);
   });
 });

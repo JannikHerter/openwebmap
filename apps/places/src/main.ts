@@ -29,21 +29,24 @@ void images.prune().catch(() => {});
 // live EV charging availability; PLACES_CHARGING=0 disables polling the feeds
 const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir);
 if (process.env.PLACES_CHARGING !== "0") charging.start();
-// live parking occupancy (DE: MobiData BW, NL: RDW); PLACES_PARKING=0 disables it. The
-// counts also teach the "usually busy" charts (parking-history.json); RDW's facilities are
-// only counted all at once with PLACES_PARKING_COUNT_NL=1 (else when someone looks)
+// live parking occupancy (DE: MobiData BW, NL: RDW, BE: Ghent); PLACES_PARKING=0 disables it.
+// The counts also teach the "usually busy" charts (parking-history.json): all RDW facilities
+// are counted every 15 minutes for them; PLACES_PARKING_COUNT_NL=0 counts them only when
+// someone looks
 const parkingHistory = new OccupancyHistory(join(config.cacheDir, "parking-history.json"));
 const parking = new ParkingStore(config.userAgent, fetch, config.cacheDir, parkingHistory);
 if (process.env.PLACES_PARKING !== "0") {
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
   parkingHistory.start(log);
-  parking.start(log, { countNl: process.env.PLACES_PARKING_COUNT_NL === "1" });
-  for (const signal of ["SIGTERM", "SIGINT"] as const)
-    process.once(signal, () => {
-      parkingHistory.save();
-      process.exit(0);
-    });
+  parking.start(log, { countNl: process.env.PLACES_PARKING_COUNT_NL !== "0" });
 }
+// `docker stop` sends SIGTERM to node as PID 1, which ignores it without a handler (Docker
+// then kills it after 10 s): save the parking history and exit at once instead
+for (const signal of ["SIGTERM", "SIGINT"] as const)
+  process.once(signal, () => {
+    parkingHistory.save();
+    process.exit(0);
+  });
 // official weather warnings (DE: DWD); PLACES_WARNINGS=0 disables polling
 const warnings = new WarningStore(config.userAgent);
 if (process.env.PLACES_WARNINGS !== "0") warnings.start();
