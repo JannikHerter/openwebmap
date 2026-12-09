@@ -177,6 +177,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.TRIP_RUNNING -> R.string.tripRunning
                         Notice.LOCAL_NETWORK_REFUSED -> R.string.localNetworkRefused
                         Notice.TRANSFER_NONE -> R.string.transferNone
+                        Notice.LOOKUP_FAILED -> R.string.timelineLookUpFailed
+                        Notice.LOOKUP_NOTHING -> R.string.timelineLookUpNothing
                     },
                 ),
             )

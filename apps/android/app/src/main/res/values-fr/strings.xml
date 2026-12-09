@@ -657,10 +657,15 @@
     <string name="timeline">Chronologie</string>
     <string name="timelineRecord">Enregistrer une chronologie</string>
     <string name="timelineRecordHint">Où vous étiez et comment vous y êtes allé, jour après jour. Uniquement sur ce téléphone ; désactivée tant que vous ne l\'activez pas.</string>
-    <string name="timelineDisclosure">OpenWebMap enregistrera votre position toute la journée, même lorsque l\'application est fermée, et affichera alors une notification. Les positions restent sur ce téléphone : elles ne sont envoyées à aucun serveur, pas même pour nommer les lieux (vos lieux enregistrés et régions téléchargées servent à cela). Vous pouvez les exporter ou les supprimer à tout moment.</string>
+    <string name="timelineDisclosure">OpenWebMap enregistrera votre position toute la journée, même lorsque l\'application est fermée, et affichera alors une notification. Les positions restent sur ce téléphone : elles ne sont envoyées à aucun serveur. Les lieux sont nommés d\'après vos lieux enregistrés et régions téléchargées ; pour tout autre lieu, vous pouvez demander son nom au serveur, un lieu à la fois. Vous pouvez exporter ou supprimer les positions à tout moment.</string>
     <string name="timelineTurnOn">Activer</string>
     <string name="timelineTurnOff">Désactiver</string>
     <string name="timelineNotRunning">L\'enregistrement est en pause : Android l\'a arrêté. Il reprend maintenant que l\'application est ouverte ; sinon, vérifiez l\'autorisation de localisation.</string>
+    <string name="timelineResume">Reprendre après un redémarrage</string>
+    <string name="timelineResumeHint">Nécessite l\'accès à la position « Toujours autoriser ». Sans lui, l\'enregistrement s\'interrompt quand le téléphone redémarre ou que l\'application est mise à jour, jusqu\'à ce que vous l\'ouvriez.</string>
+    <string name="timelineResumeOn">Activé : l\'enregistrement reprend de lui-même après un redémarrage du téléphone ou une mise à jour.</string>
+    <string name="timelineResumeAsk">Pour reprendre l\'enregistrement de lui-même après un redémarrage du téléphone ou une mise à jour de l\'application, la chronologie a besoin de l\'accès à la position « Toujours autoriser ». Rien d\'autre ne change : elle n\'enregistre que tant qu\'elle est activée, avec sa notification, et les positions restent sur ce téléphone. Sur l\'écran suivant, choisissez « Toujours autoriser ».</string>
+    <string name="timelineResumeGo">Continuer</string>
     <string name="timelineOpen">Votre chronologie</string>
     <string name="timelineDeleteAll">Supprimer toute la chronologie</string>
     <string name="timelineDeleteAllAsk">Supprimer toutes les positions enregistrées de ce téléphone ? Cette action est irréversible.</string>
@@ -677,6 +682,9 @@
     <string name="timelineEmpty">Rien d\'enregistré ce jour-là.</string>
     <string name="timelineExportAll">Tout exporter (GPX)</string>
     <string name="timelineExported">Enregistré.</string>
+    <string name="timelineLookUp">Chercher sur le serveur</string>
+    <string name="timelineLookUpFailed">Le serveur est injoignable.</string>
+    <string name="timelineLookUpNothing">Le serveur ne connaît aucun nom ici.</string>
     <string name="timelineGap">Aucune position enregistrée</string>
     <string name="timelineWalk">À pied</string>
     <string name="timelineBike">À vélo</string>

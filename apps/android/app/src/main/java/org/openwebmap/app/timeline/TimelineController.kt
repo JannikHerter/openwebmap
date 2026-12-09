@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,26 @@ class TimelineController(private val context: Context, private val settings: Set
     fun hasAccess(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Location "all the time" (ACCESS_BACKGROUND_LOCATION; before Android 10 any location
+     * permission was that): with it the recording resumes by itself after a restart of the
+     * phone, an app update or Android ending it. Optional (Settings → Timeline).
+     */
+    fun hasBackgroundAccess(): Boolean {
+        if (!hasAccess()) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * The phone restarted or the app was updated (the service is gone): the recording resumes
+     * if it may start from the background, else a notification says it is paused.
+     */
+    fun onRestarted() {
+        if (!enabled) return
+        if (!hasBackgroundAccess() || !start()) TimelineService.showPaused(context)
+    }
+
     /** Switched in the settings (on: from the app's screen, with location access given). */
     fun setEnabled(on: Boolean) {
         settings.update { it.copy(timeline = on) }
@@ -53,12 +74,14 @@ class TimelineController(private val context: Context, private val settings: Set
         if (enabled && !_recording.value) start()
     }
 
-    private fun start() {
-        if (!hasAccess()) return
-        try {
+    private fun start(): Boolean {
+        if (!hasAccess()) return false
+        return try {
             ContextCompat.startForegroundService(context, Intent(context, TimelineService::class.java))
+            true
         } catch (e: RuntimeException) {
             Log.w("OpenWebMap", "timeline: recording not started", e)
+            false
         }
     }
 
@@ -84,13 +107,13 @@ class TimelineController(private val context: Context, private val settings: Set
 }
 
 /**
- * After a restart of the phone the recording can't start by itself: the app doesn't ask for
- * location "all the time" (ACCESS_BACKGROUND_LOCATION), and without it Android gives a service
- * started from the background no positions. A notification says the recording is paused.
+ * After a restart of the phone or an app update the recording starts again only with location
+ * "all the time" (ACCESS_BACKGROUND_LOCATION): without it Android gives a service started from
+ * the background no positions, and a notification says the recording is paused.
  */
 class TimelineBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        if ((context.applicationContext as OwmApp).container.timeline.enabled) TimelineService.showPaused(context)
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        (context.applicationContext as OwmApp).container.timeline.onRestarted()
     }
 }

@@ -498,7 +498,7 @@ private const val OFFER_MIN_ZOOM = 9.0
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -2177,6 +2177,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val hasPreciseLocation: Boolean get() = c.location.hasPrecisePermission
 
+    /** The recording resumes by itself after a restart (location "all the time"). */
+    val timelineResumes: Boolean get() = c.timeline.hasBackgroundAccess()
+
     fun openTimeline(day: java.time.LocalDate = java.time.LocalDate.now()) {
         _ui.update { it.copy(timeline = TimelineDay(day)) }
         push(Panel.TIMELINE)
@@ -2221,10 +2224,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             for (visit in segments.filterIsInstance<org.openwebmap.app.core.timeline.Visit>()) {
                 if (_ui.value.timeline?.names?.containsKey(visit.startMs) == true) continue
-                val name = withContext(Dispatchers.IO) { c.visitNames.of(visit) } ?: continue
+                val name = withContext(Dispatchers.IO) { c.visitNames.of(visit) }
                 _ui.update { s ->
-                    s.copy(timeline = s.timeline?.takeIf { it.day == shown.day }?.let { it.copy(names = it.names + (visit.startMs to name)) })
+                    s.copy(
+                        timeline = s.timeline?.takeIf { it.day == shown.day }?.let {
+                            it.copy(names = if (name == null) it.names else it.names + (visit.startMs to name), looked = it.looked + visit.startMs)
+                        },
+                    )
                 }
+            }
+        }
+    }
+
+    /**
+     * Asks the server what is at a visit the phone has no name for (the user's tap: this one
+     * place leaves the phone, docs/research/2026-12-timeline.md "Naming"), and keeps the answer
+     * on the phone for the next time.
+     */
+    fun timelineLookUp(visit: org.openwebmap.app.core.timeline.Visit) {
+        val day = _ui.value.timeline?.day ?: return
+        fun mark(on: Boolean) = _ui.update { s ->
+            s.copy(timeline = s.timeline?.takeIf { it.day == day }?.let { it.copy(asking = if (on) it.asking + visit.startMs else it.asking - visit.startMs) })
+        }
+        mark(true)
+        viewModelScope.launch {
+            val place = try {
+                c.geocoder.reverse(visit.center)
+            } catch (_: ApiException) {
+                mark(false)
+                _notices.trySend(Notice.LOOKUP_FAILED)
+                return@launch
+            }
+            mark(false)
+            // (a place without a name of its own is "?": its address names it)
+            val name = place?.let { p -> p.name.takeIf { it != "?" } ?: p.address }
+            if (name == null) {
+                _notices.trySend(Notice.LOOKUP_NOTHING)
+                return@launch
+            }
+            withContext(Dispatchers.IO) { c.timeline.positions.addName(org.openwebmap.app.core.timeline.LookedUpName(visit.startMs, visit.center, name)) }
+            _ui.update { s ->
+                s.copy(timeline = s.timeline?.takeIf { it.day == day }?.let { it.copy(names = it.names + (visit.startMs to org.openwebmap.app.core.timeline.VisitName(name))) })
             }
         }
     }

@@ -495,7 +495,7 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 | Offline regions: the list, the downloads, which region answers a trip, server or phone | `app/src/test/…/core/offline`, `…/data/OfflineStoreTest` | JVM (Robolectric) |
 | Offline search: names, addresses, typos, reverse, categories, Wikipedia texts over a real region file (`fixtures/offline/tuebingen-mitte.search.sqlite`); when search asks the server or the phone | `app/src/test/…/core/offline/search/OfflineSearchTest`, `…/core/offline/SearchHttpTest` | JVM (Robolectric) |
 | The compass: the phone's direction in each posture and screen rotation, smoothing | `app/src/test/…/location/HeadingTest` | JVM (Robolectric) |
-| Timeline: visits, trips, gaps and modes from synthetic days, the recording policy, GPX/GeoJSON export, visit names (phone only); the store | `app/src/test/…/core/timeline`, `…/data/TimelineStoreTest` | JVM (Robolectric for the store) |
+| Timeline: visits, trips, gaps and modes from synthetic days, the recording policy, GPX/GeoJSON export, visit names; the store (positions, names asked for) | `app/src/test/…/core/timeline`, `…/data/TimelineStoreTest` | JVM (Robolectric for the store) |
 | Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator (CI: managed emulators) |
 | The navigation banner in each state (turn, no position, new route on its way) | `app/src/androidTest/…/NavigationBannerTest` | a device or emulator (CI: managed emulators) |
 | The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator (CI: managed emulators) |
@@ -656,7 +656,8 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 - Location: while the app is in use; during navigation and while the live location is shared,
   through the foreground service and its notification; and while the timeline records (off
   until switched on, its own service and notification, see [Timeline](#timeline)). Never in the
-  background otherwise. The app doesn't ask for location "all the time".
+  background otherwise. The app asks for location "all the time" only for the timeline's
+  optional "Resume after a restart", after saying why.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
@@ -685,16 +686,22 @@ before anything is recorded. Then the precise location is asked for if missing, 
   screen. It runs `TimelineRecorder`: `LocationManager` (fused provider from Android 12), the
   passive provider, and the significant-motion sensor while the phone stays put. When to ask for
   what is `core/timeline/Recording.kt` (`RecordingPolicy`).
-- Android may end it (a restart of the phone, a battery saver). It can't start again from the
-  background without "all the time", so a notification says the recording is paused, and
-  opening the app resumes it (`TimelineController.onAppVisible`, `TimelineBootReceiver`).
-- `data/TimelineStore`: the raw positions in `databases/timeline.db` (platform SQLite). It's in
-  no backup and no device transfer. Deleting overwrites (`secure_delete`).
+- Android may end it (a restart of the phone, an app update, a battery saver). Without location
+  "all the time" it can't start again from the background, so a notification says the
+  recording is paused, and opening the app resumes it (`TimelineController.onAppVisible`).
+  With it ("Resume after a restart" under the switch, Android 10+), it starts again by itself
+  after a restart of the phone or an update (`TimelineBootReceiver` on `BOOT_COMPLETED` and
+  `MY_PACKAGE_REPLACED`). When Android ends the process, Android 12+ doesn't let the service it
+  restarts become a foreground service again: that still pauses.
+- `data/TimelineStore`: the raw positions in `databases/timeline.db` (platform SQLite), and the
+  names the user asked the server for. It's in no backup and no device transfer. Deleting
+  overwrites (`secure_delete`).
 - The day view (Settings → "Your timeline", or a tap on the notification) computes visits and
   trips from the positions (`core/timeline/Timeline.kt`). It draws them on the map and names
-  visits on the phone alone (`VisitNames`: saved places, then the downloaded regions' search
-  index, never the server). It exports the day as GPX or GeoJSON or everything as GPX, and
-  deletes a day or everything.
+  visits on the phone (`VisitNames`: saved places, names asked for before, then the downloaded
+  regions' search index). A visit still without a name has a "Look up on the server" button:
+  that one point goes to the server's reverse search, only on that tap. It exports the day as
+  GPX or GeoJSON or everything as GPX, and deletes a day or everything.
 - No web counterpart: a browser can't record in the background.
 
 To try it on an emulator, play a route with the emulator's extended controls (Location → Routes)

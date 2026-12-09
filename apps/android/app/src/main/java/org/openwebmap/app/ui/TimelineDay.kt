@@ -20,6 +20,10 @@ data class TimelineDay(
     val names: Map<Long, VisitName> = emptyMap(),
     /** The visit or trip picked in the list (its start): shown on the map. */
     val selected: Long? = null,
+    /** Visits (their start) the phone has looked for a name for: one still without may be asked of the server. */
+    val looked: Set<Long> = emptySet(),
+    /** Visits (their start) whose name is being asked of the server. */
+    val asking: Set<Long> = emptySet(),
 )
 
 /** The day's start and end (midnight to midnight in the phone's time zone), in ms. */

@@ -657,10 +657,15 @@
     <string name="timeline">Tijdlijn</string>
     <string name="timelineRecord">Tijdlijn opnemen</string>
     <string name="timelineRecordHint">Waar je was en hoe je er kwam, dag voor dag. Alleen op deze telefoon; uit tot je hem aanzet.</string>
-    <string name="timelineDisclosure">OpenWebMap legt je locatie de hele dag vast, ook als de app gesloten is, en toont dan een melding. De posities blijven op deze telefoon: ze gaan naar geen enkele server, ook niet om de plaatsen een naam te geven (daarvoor dienen je opgeslagen plaatsen en gedownloade regio\'s). Je kunt ze altijd exporteren of verwijderen.</string>
+    <string name="timelineDisclosure">OpenWebMap legt je locatie de hele dag vast, ook als de app gesloten is, en toont dan een melding. De posities blijven op deze telefoon: ze gaan naar geen enkele server. Plaatsen krijgen hun naam van je opgeslagen plaatsen en gedownloade regio\'s; voor elke andere plaats kun je de server om de naam vragen, plaats voor plaats. Je kunt de posities altijd exporteren of verwijderen.</string>
     <string name="timelineTurnOn">Aanzetten</string>
     <string name="timelineTurnOff">Uitzetten</string>
     <string name="timelineNotRunning">Het opnemen is gepauzeerd: Android heeft het gestopt. Het gaat verder nu de app open is; zo niet, controleer dan de locatietoestemming.</string>
+    <string name="timelineResume">Hervatten na herstart</string>
+    <string name="timelineResumeHint">Heeft locatietoegang ‘Altijd toestaan’ nodig. Zonder pauzeert het opnemen als de telefoon opnieuw opstart of de app wordt bijgewerkt, tot je de app opent.</string>
+    <string name="timelineResumeOn">Aan: het opnemen gaat na een herstart van de telefoon of een update vanzelf verder.</string>
+    <string name="timelineResumeAsk">Om na een herstart van de telefoon of een app-update vanzelf verder op te nemen, heeft de tijdlijn locatietoegang ‘Altijd toestaan’ nodig. Verder verandert er niets: hij neemt alleen op zolang de tijdlijn aan staat, met zijn melding, en de posities blijven op deze telefoon. Kies in het volgende scherm ‘Altijd toestaan’.</string>
+    <string name="timelineResumeGo">Doorgaan</string>
     <string name="timelineOpen">Je tijdlijn</string>
     <string name="timelineDeleteAll">Hele tijdlijn verwijderen</string>
     <string name="timelineDeleteAllAsk">Alle opgenomen posities van deze telefoon verwijderen? Dit kan niet ongedaan worden gemaakt.</string>
@@ -677,6 +682,9 @@
     <string name="timelineEmpty">Niets opgenomen op deze dag.</string>
     <string name="timelineExportAll">Alles exporteren (GPX)</string>
     <string name="timelineExported">Opgeslagen.</string>
+    <string name="timelineLookUp">Opzoeken op de server</string>
+    <string name="timelineLookUpFailed">De server is niet bereikbaar.</string>
+    <string name="timelineLookUpNothing">De server kent hier geen naam.</string>
     <string name="timelineGap">Geen posities opgenomen</string>
     <string name="timelineWalk">Lopen</string>
     <string name="timelineBike">Fietsen</string>

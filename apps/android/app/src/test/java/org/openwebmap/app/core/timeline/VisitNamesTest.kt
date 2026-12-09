@@ -18,22 +18,33 @@ class VisitNamesTest {
     fun `a saved place where the visit was names it, home and work first`() = runBlocking {
         val bakery = saved("Bakery", offset(HOME, 30.0, 0.0))
         val home = saved("Flat", offset(HOME, 80.0, 0.0), PlaceLabel.HOME)
-        val names = VisitNames({ listOf(bakery, home) }, { error("not asked: a saved place answers") })
+        val names = VisitNames({ listOf(bakery, home) }, { emptyList() }, { error("not asked: a saved place answers") })
         assertEquals(VisitName("Flat", PlaceLabel.HOME, saved = true), names.of(visit(HOME)))
         // too far for a saved place: the phone's search
-        val far = VisitNames({ listOf(saved("Bakery", offset(HOME, 500.0, 0.0))) }, { Place("r", "Marktplatz 1", it) })
+        val far = VisitNames({ listOf(saved("Bakery", offset(HOME, 500.0, 0.0))) }, { emptyList() }, { Place("r", "Marktplatz 1", it) })
         assertEquals(VisitName("Marktplatz 1"), far.of(visit(HOME)))
     }
 
     @Test
     fun `the phone's search is asked once per place, and its failure is no name`() = runBlocking {
         var asked = 0
-        val names = VisitNames({ emptyList() }) { asked++; Place("r", "Stiftskirche", it) }
+        val names = VisitNames({ emptyList() }, { emptyList() }) { asked++; Place("r", "Stiftskirche", it) }
         names.of(visit(HOME))
         names.of(visit(offset(HOME, 2.0, 2.0)))
         assertEquals(1, asked)
-        val none = VisitNames({ emptyList() }) { throw ApiException("no region on the phone") }
+        val none = VisitNames({ emptyList() }, { emptyList() }) { throw ApiException("no region on the phone") }
         assertNull(none.of(visit(HOME)))
+    }
+
+    @Test
+    fun `a name asked for names the same place on other days, after the saved places`() = runBlocking {
+        val asked = listOf(LookedUpName(0, offset(HOME, 40.0, 0.0), "Stadtbibliothek"))
+        val names = VisitNames({ emptyList() }, { asked }) { error("not asked: the name asked for answers") }
+        assertEquals(VisitName("Stadtbibliothek"), names.of(visit(HOME)))
+        val home = saved("Flat", HOME, PlaceLabel.HOME)
+        assertEquals(VisitName("Flat", PlaceLabel.HOME, saved = true), VisitNames({ listOf(home) }, { asked }) { null }.of(visit(HOME)))
+        // elsewhere it names nothing
+        assertNull(VisitNames({ emptyList() }, { asked }) { null }.of(visit(offset(HOME, 900.0, 0.0))))
     }
 
     @Test

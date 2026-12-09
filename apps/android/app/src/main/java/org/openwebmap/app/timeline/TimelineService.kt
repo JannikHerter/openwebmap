@@ -25,9 +25,10 @@ const val ACTION_TIMELINE_OFF = "org.openwebmap.app.TIMELINE_OFF"
  * Records the timeline while it is switched on (Settings → Timeline): a foreground service of
  * type `location` with its notification, started from the app's screen (Android then lets it
  * keep the location in the background without the "all the time" permission). Android may
- * end it (an aggressive battery saver, a restart of the phone): it can't start itself again
- * from the background, so a notification says the recording is paused, and opening the app
- * resumes it (docs/research/2026-12-timeline.md "Background rules").
+ * end it (an aggressive battery saver, a restart of the phone): without "all the time" it can't
+ * start itself again from the background, so a notification says the recording is paused, and
+ * opening the app resumes it; with it, it starts again after a restart of the phone or an
+ * update (`TimelineBootReceiver`; docs/research/2026-12-timeline.md "Background rules").
  */
 class TimelineService : LifecycleService() {
     private var recorder: TimelineRecorder? = null
@@ -61,7 +62,7 @@ class TimelineService : LifecycleService() {
             return START_NOT_STICKY
         }
         // the same on Android 11 to 13, where the start works but no position would come
-        if (intent == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (intent == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !timeline.hasBackgroundAccess()) {
             if (timeline.enabled) showPaused(this)
             stop(startId)
             return START_NOT_STICKY

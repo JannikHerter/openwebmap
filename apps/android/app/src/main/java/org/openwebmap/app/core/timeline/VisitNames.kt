@@ -12,17 +12,23 @@ import org.openwebmap.app.core.model.SavedPlace
 /** What a visit is called, and where that came from. */
 data class VisitName(val name: String, val label: PlaceLabel? = null, val saved: Boolean = false)
 
+/** A name the user asked the server for, for the visit begun at `timeMs` (kept on the phone). */
+data class LookedUpName(val timeMs: Long, val at: LngLat, val name: String)
+
 /** A saved place this close to a visit's middle (and within its spread) is where it was. */
 const val SAVED_MATCH_M = 120.0
 
 /**
- * Names for visits, found on the phone alone (docs/research/2026-12-timeline.md "Naming"):
- * a saved place where the visit was (home and work first), else the downloaded regions'
- * search index. Never the server: a list of the places someone stayed at is the history itself.
- * Without a region the visit has no name and the day view shows its coordinates.
+ * Names for visits, found on the phone (docs/research/2026-12-timeline.md "Naming"): a saved
+ * place where the visit was (home and work first), else a name the user asked the server for
+ * there, else the downloaded regions' search index. The server is never asked on its own: a
+ * list of the places someone stayed at is the history itself. Without any of these the visit
+ * has no name and the day view shows its coordinates, and a button to ask the server for it.
  */
 class VisitNames(
     private val saved: () -> List<SavedPlace>,
+    /** The names asked for so far (`TimelineStore.names`). */
+    private val looked: () -> List<LookedUpName>,
     /** The phone's own reverse search (a `Geocoder` over [PhoneOnly]); null where it knows nothing. */
     private val reverse: suspend (LngLat) -> Place?,
 ) {
@@ -31,6 +37,7 @@ class VisitNames(
 
     suspend fun of(visit: Visit): VisitName? {
         savedAt(visit)?.let { return it }
+        lookedUpAt(visit)?.let { return it }
         val key = Math.round(visit.center.lon * 10_000) to Math.round(visit.center.lat * 10_000)
         synchronized(known) { if (key in known) return known[key] }
         val found = try {
@@ -50,6 +57,16 @@ class VisitNames(
             .filter { it.second <= reach }
             .minWithOrNull(compareBy<Pair<SavedPlace, Double>>({ if (it.first.label != null) 0 else 1 }, { it.second }))
             ?.first?.let { VisitName(it.place.name, it.label, saved = true) }
+    }
+
+    /** The name asked for nearest the visit's middle, if it is close enough (the same place, another day). */
+    fun lookedUpAt(visit: Visit): VisitName? {
+        val reach = maxOf(SAVED_MATCH_M, minOf(visit.radiusM, 2 * SAVED_MATCH_M))
+        return looked()
+            .map { it to distanceM(it.at, visit.center) }
+            .filter { it.second <= reach }
+            .minByOrNull { it.second }
+            ?.let { VisitName(it.first.name) }
     }
 
     /** Forget the names looked up (another region downloaded, the language changed). */

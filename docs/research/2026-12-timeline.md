@@ -15,10 +15,12 @@ The prototype is on branch `t3/android-on-device-timeline`.
 - **Off by default.** Nothing is recorded until the user turns it on (Settings → Timeline). Before
   anything is recorded, a dialog says what will happen: "all day, also while the app is closed,
   only on this phone".
-- **Nothing leaves the phone.** The data isn't sent to the server or to anyone else. That includes
-  naming places and snapping trips: both use only what is already on the phone (saved places, the
-  downloaded regions' search index and routing tiles). The timeline's lookups go through a
-  connection that refuses every server request (`PhoneOnly`). A bug there fails instead of leaking.
+- **Nothing leaves the phone on its own.** The data isn't sent to the server or to anyone else.
+  Naming places and snapping trips use what is already on the phone (saved places, the
+  downloaded regions' search index and routing tiles). The timeline's own lookups go through a
+  connection that refuses every server request (`PhoneOnly`), so a bug there fails instead of
+  leaking. The one exception is a tap: "Look up on the server" on a visit the phone has no name
+  for sends that one point to the server's reverse search ("Naming visits" below).
 - **The user owns it.** Export a day (GPX, GeoJSON) or everything (GPX). Delete a day or
   everything. Deleted rows are overwritten in the file (SQLite `secure_delete`).
 - **No new dependency, no Google Play Services** (ADR 0013).
@@ -115,17 +117,53 @@ From the Android developer pages (read 2026-12-06):
 
 Two ways follow from that:
 
-| | A: foreground service, "while in use" only (**built**) | B: also ask for "all the time" |
+| | A: foreground service, "while in use" only (**built**, the default) | B: also ask for "all the time" (**built**, optional) |
 |---|---|---|
 | Permission | Precise location, which the app already asks for | Plus `ACCESS_BACKGROUND_LOCATION`, granted only in the system settings on Android 11+ |
 | After a reboot or process kill | Paused. A notification says "open the app to go on", and opening the app resumes. The day view shows the gap. | Resumes by itself |
 | Play Store | All-day recording is likely to count as background location anyway. Play's policy lists "passive tracking of routes" as not exempt, and wants a foreground service ended right after the user's task. So it needs the location permissions declaration, a video and the in-app disclosure (the disclosure is built). | The same declaration |
 | F-Droid | Fine: no anti-feature, nothing is sent | Fine |
 
-Recommendation: start with A. It adds no permission and is honest about pauses. Add B as an
-optional "resume after restart" toggle once the battery numbers are known. The app is
-distributed through GitHub releases today (docs/android.md#publishing-a-release). The Play
-declaration only matters if it goes to Play (open question 3).
+Built: A, plus B as an option. The timeline records with A. Under its switch, "Resume after a
+restart" (Android 10+) explains why, then asks for "all the time" (on Android 11+ that request
+opens the system settings page, where the user picks "Allow all the time"). With it:
+
+- `TimelineBootReceiver` starts the service on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` (an app
+  update ends the service too). Both broadcasts are exempt from Android 12's ban on starting
+  foreground services from the background, and Android 15's boot ban doesn't cover `location`.
+- the service goes on after Android restarts it (`START_STICKY`) instead of pausing, where Android
+  allows that: from Android 12 a service restarted in the background may not become a
+  foreground service again (no exemption for "all the time"), so there the notification still
+  says paused, until the app is opened or the phone restarts.
+
+Without it nothing changes from A: a notification says the recording is paused.
+
+### Distribution: Play and F-Droid (both planned)
+
+The app is distributed through GitHub releases today (docs/android.md#publishing-a-release).
+
+**Google Play** needs, with B's permission in the manifest:
+
+1. *App content → Sensitive permissions → Location*: the background location declaration. It
+   asks what the feature is, why it needs the background, and for a short video. The video shows
+   the in-app disclosure (the switch's dialog and "Resume after a restart"'s dialog), the
+   system's permission screen, and the day view. Play's policy allows background location for a
+   feature "clearly beneficial to the user and relevant to the core functionality"; a map app's
+   timeline is that (Google Maps has one), but review can still say no.
+2. *Foreground service types* (target SDK 34+): `location`, for navigation, the live location and
+   the timeline, each with a sentence and a video. Navigation already needs this.
+3. *Data safety*: positions processed only on the phone don't count as "collected". The visit
+   lookup and the app's normal search and routing send points to our server, which keeps no
+   access logs (the Caddyfile has no `log` directive; the geocoder logs only parameter names).
+   They are "shared with the developer's server, not stored".
+
+If review refuses background location, a Play build without `ACCESS_BACKGROUND_LOCATION` (a
+manifest overlay in a `play` flavour) falls back to A. Not built: no need until a refusal.
+
+**F-Droid**: no anti-feature. The app has no tracking, no non-free dependency and no Google
+Play Services. F-Droid lists the permissions, the background location among them; that is
+information, not a flag. Its build server builds from source, so a release needs the
+`fdroiddata` metadata (not part of this change).
 
 ## Visits and trips from positions (`core/timeline/Timeline.kt`)
 
@@ -175,13 +213,19 @@ the segmentation.
 
 1. **A saved place** within 120 m (or within the visit's spread) of the visit's middle. Home and
    work win ties.
-2. **The phone's search index** (ADR 0014): a reverse search over the downloaded regions, through
+2. **A name asked for before** at the same place (the same reach), from another day too.
+3. **The phone's search index** (ADR 0014): a reverse search over the downloaded regions, through
    a `Geocoder` whose connection is `PhoneOnly`.
-3. Otherwise **coordinates**. The server's reverse geocoder is never asked: a list of the
-   coordinates where someone stayed *is* the history.
+4. Otherwise **coordinates**, and a **"Look up on the server"** button under them. A tap sends
+   that one point to the server's reverse search (the same request as a long press on the map).
+   The answer is kept in `timeline.db` (`name` table, keyed by the visit's start), so the place is
+   asked about once. Deleting the day deletes it too.
 
-Possible later: a per-visit "name this place" button that asks the server once, with explicit
-consent, for one point. Or let the user type a name.
+The server is never asked on its own: a list of the coordinates where someone stayed *is* the
+history. The switch's dialog says that names come from the phone, and that the user can ask the
+server, one place at a time.
+
+Possible later: let the user type a name.
 
 ## Snapping trips (not built)
 
@@ -223,9 +267,26 @@ forensic tool after first unlock). Options for an extra layer, not built:
 | SQLCipher (`net.zetetic:sqlcipher-android`, BSD-style) with a Keystore-wrapped key | Several MB of native code per ABI | Only a copy of the file; the key is usable whenever the app runs |
 | **Hybrid encryption.** The recorder encrypts each batch to a public key, and the private key sits in the Keystore with `setUserAuthenticationRequired`. Opening the timeline asks for the screen lock or biometrics. | No dependency, about 150 lines. Day views need an unlock. | Reading the history while the app isn't unlocked, even on a rooted or extracted phone |
 
-If the user wants more than file-based encryption, the hybrid scheme is the one worth building
-(open question 2). It is what "encrypted" can honestly mean while recording runs without the
-user present.
+If the user wants more than file-based encryption, the hybrid scheme is the one worth building.
+It is what "encrypted" can honestly mean while recording runs without the user present.
+
+**Is it worth it now? Not yet.** Who it protects against:
+
+- *Someone holding the phone unlocked* (a partner, a family member, a phone lent for a minute):
+  the most common real threat for location history. A simple "unlock to open the timeline"
+  gate (`BiometricPrompt` with the device credential, no cryptography) covers it for about 40
+  lines. The hybrid scheme covers it too.
+- *A forensic tool on a phone unlocked once since boot* (police, border checks, a thief with an
+  exploit). Only the hybrid scheme helps here, and only for positions written while locked …
+  the recorder holds recent positions in memory either way.
+- *A copy of the file, a backup, a server*: file-based encryption plus no backup plus no server
+  already covers these.
+
+Its costs are real: Android deletes a Keystore key that requires authentication when the user
+removes the screen lock, so the whole history becomes unreadable. Unlocking for every export
+and day view is friction too. Google's on-device Timeline doesn't have it either (only its
+optional backup is end-to-end encrypted). Recommendation: build the unlock gate when users ask
+for it; keep the hybrid scheme for a later "high protection" option.
 
 ## Export and deletion
 
@@ -248,21 +309,25 @@ Not built:
 |---|---|---|
 | Per-day visits, trips, distances, map | yes | yes |
 | Mode | walk, bike, car, bus, train, plane … (activity recognition, transit data) | walk, bike, vehicle, plane (speeds) |
-| Place names | Google's place database | saved places, offline index, else coordinates |
+| Place names | Google's place database | saved places, offline index, else coordinates and a per-visit server lookup |
 | Edit a visit or trip | yes | no |
 | Yearly summaries | yes | no |
 | Storage | on the phone, optional encrypted cloud backup | on the phone only, export to a file |
-| Resumes after a reboot | yes (Play Services) | no (option B would) |
+| Resumes after a reboot | yes (Play Services) | with the optional "all the time" permission |
 
 Matching it fully needs activity recognition (Play Services) and a commercial places database.
 The open alternatives are speed heuristics plus snapping, and OSM names from downloaded regions.
 
+## Decisions (2026-12-09)
+
+1. **Battery and trip starts on a real phone:** tested on a Samsung A52s (below).
+2. **Encryption beyond file-based encryption:** not now (see Storage); an unlock gate first if
+   asked for.
+3. **Play and F-Droid are planned:** option B built as an option; the Play steps are above.
+4. **Naming without a region:** a per-visit "Look up on the server" button.
+
 ## Open questions
 
-1. **Battery on a real phone:** a day with the timeline on, compared with
-   `dumpsys batterystats`. The emulator can't tell.
-2. **Encryption beyond file-based encryption:** build the hybrid scheme (unlock to view)?
-3. **Play Store:** if the app goes there, the background location declaration and video. Option B
-   ("resume after restart" with "all the time")?
-4. **Naming without a region:** stay with coordinates, or offer an explicit per-visit server
-   lookup?
+1. **A whole day on a phone that is carried:** trip starts with the motion sensor, and the
+   battery share over a normal day.
+2. **The Play declaration:** the video and texts, when the Play listing is set up.

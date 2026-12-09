@@ -1,13 +1,19 @@
 package org.openwebmap.app.ui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -37,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -66,7 +74,7 @@ fun TimelineSettings(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit
     var explain by rememberSaveable { mutableStateOf(false) }
     var deleteAll by rememberSaveable { mutableStateOf(false) }
     val recording by vm.timelineRecording.collectAsStateWithLifecycle()
-    SwitchRow(stringResource(R.string.timelineRecord), prefs.timeline, stringResource(R.string.timelineRecordHint)) { on ->
+    SwitchRow(stringResource(R.string.timelineRecord), prefs.timeline, hint = stringResource(R.string.timelineRecordHint)) { on ->
         if (on) explain = true else vm.setTimeline(false)
     }
     if (prefs.timeline && !recording) {
@@ -77,6 +85,7 @@ fun TimelineSettings(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit
             color = MaterialTheme.colorScheme.error,
         )
     }
+    if (prefs.timeline && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ResumeRow(vm)
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.openTimeline() }.heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp).testTag("openTimeline"),
@@ -116,6 +125,53 @@ fun TimelineSettings(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit
             deleteAll = false
             vm.deleteTimelineAll()
         }
+    }
+}
+
+/**
+ * "Resume after a restart": location "all the time", which only the user can give (on Android 11+
+ * in the system settings, where the request leads). Asked for after saying why (Play's
+ * prominent disclosure); taken back in the app's system settings.
+ */
+@RequiresApi(Build.VERSION_CODES.Q)
+@Composable
+private fun ResumeRow(vm: AppViewModel) {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(vm.timelineResumes) }
+    var explain by rememberSaveable { mutableStateOf(false) }
+    // back from the system settings: what was chosen there
+    LifecycleResumeEffect(Unit) {
+        granted = vm.timelineResumes
+        onPauseOrDispose { }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = vm.timelineResumes }
+    SwitchRow(
+        stringResource(R.string.timelineResume),
+        granted,
+        Modifier.testTag("timelineResume"),
+        hint = stringResource(if (granted) R.string.timelineResumeOn else R.string.timelineResumeHint),
+    ) { on ->
+        if (on) explain = true
+        else runCatching {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }
+    }
+    if (explain) {
+        AlertDialog(
+            onDismissRequest = { explain = false },
+            title = { Text(stringResource(R.string.timelineResume)) },
+            text = { Text(stringResource(R.string.timelineResumeAsk)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        explain = false
+                        ask.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    },
+                    modifier = Modifier.testTag("timelineResumeConfirm"),
+                ) { Text(stringResource(R.string.timelineResumeGo)) }
+            },
+            dismissButton = { TextButton(onClick = { explain = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 }
 
@@ -259,6 +315,15 @@ private fun SegmentRow(vm: AppViewModel, s: Segment, day: TimelineDay, locale: L
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 2)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // no name on the phone: the user may ask the server, for this one place
+            if (s is Visit && s.startMs in day.looked && day.names[s.startMs] == null) {
+                TextButton(
+                    onClick = { vm.timelineLookUp(s) },
+                    enabled = s.startMs !in day.asking,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.testTag("timelineLookUp"),
+                ) { Text(stringResource(R.string.timelineLookUp)) }
+            }
         }
     }
 }
