@@ -231,9 +231,12 @@ export function shorten(fullCode: string, refLat: number, refLng: number): strin
   return code;
 }
 
-/** A plus code standing alone in text: no letter, digit or "+" right before or after it. */
+/**
+ * A plus code standing alone in text: no letter, digit or "+" right before or after it. No
+ * lookbehind (Safari 16.4 and later only), the same pattern as the Android app's.
+ */
 const CODE_IN_TEXT =
-  /(?<![\p{L}\p{N}+])([23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]*)(?![\p{L}\p{N}+])/iu;
+  /(?:^|[^\p{L}\p{N}+])([23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]*)(?![\p{L}\p{N}+])/iu;
 
 /**
  * A plus code typed into the search box or found in shared text, as Google Maps and others
@@ -250,7 +253,8 @@ export function findPlusCode(
   if (!m || !code) return undefined;
   if (isFull(code)) return { code, full: true };
   if (!isShort(code) || code.indexOf(SEPARATOR) < 4) return undefined;
-  const rest = `${text.slice(0, m.index)} ${text.slice(m.index + code.length)}`;
+  const start = m.index + m[0].length - code.length;
+  const rest = `${text.slice(0, start)} ${text.slice(start + code.length)}`;
   // what's left around the town: the code's brackets, quotes, commas
   const near = rest
     .replace(/[([]\s*[)\]]/g, " ")

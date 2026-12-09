@@ -194,10 +194,11 @@ class AppFlowTest {
     @Test
     fun aPlusCodeInSearchIsASpotWhoseCardShowsTheCode() {
         launch()
-        // a full code needs no request (and runs the code's regex on the device's ICU, not the JVM's)
-        searchAndChoose("9F4MG98H+G3")
+        // a short code alone is found near the user, with no request; it runs every regex of
+        // PlusCode.kt on the device's ICU engine, which differs from the JVM's (a crash once)
+        searchAndChoose("F9VQ+93")
         waitForTag("placePanel")
-        compose.onNodeWithTag("plusCode").performScrollTo().assertIsDisplayed().assert(hasText("9F4MG98H+G3", substring = true))
+        compose.onNodeWithTag("plusCode").performScrollTo().assertIsDisplayed().assert(hasText("F9VQ+93", substring = true))
     }
 
     @Test

@@ -1018,7 +1018,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // before the map has shown anything (a code shared to the app): where it opens
             val opens = prefs.value.camera?.let { (lon, lat) -> LngLat(lon, lat) }
             val spot = plusCodeSpot(plus.code, searchCenter(_ui.value.near).first ?: opens)
-            _ui.update { it.copy(results = listOfNotNull(spot?.let { at -> plusCodePlace(plus.code, at) }), searchLoad = Load.DONE) }
+            _ui.update { it.copy(results = listOfNotNull(spot?.let { at -> plusCodePlace(plus.code, at) }), resultsFromPhone = false, searchLoad = Load.DONE) }
             return
         }
         searchJob = viewModelScope.launch {

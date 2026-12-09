@@ -57,7 +57,7 @@ key or Google service.
   or copied by a tap (Android).
 - **Shared text** (`incoming.ts` / `Incoming.kt`): codes are found in sentences and brackets
   too ("Meet at 9F4MG98H+G3.", "Berlin (F9VQ+93)"). A full code in the text is the spot, and
-  the line above it is the name ("Rijksmuseum\n9F469V5P+X3"). A line with a short code is
+  the title or the first line is its name ("Rijksmuseum\n9F469V5P+X3"). A line with a short code is
   searched for as typed.
 
 ## Why the full code on cards, not "9V5P+X3 Amsterdam"
