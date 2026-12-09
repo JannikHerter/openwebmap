@@ -327,8 +327,7 @@ export function mergeResults(
   const notAStore = (p: Place) =>
     brand.length > 0 && hasWord(p) && !p.tags?.brand && !storeClasses.has(p.category);
   const part = (p: Place) =>
-    PART_OF_STATION.has(p.category ?? "") ||
-    (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
+    PART_OF_STATION.has(p.category ?? "") || (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
       ? 1
       : 0;
   // within a group, places near the view before far ones (Photon's bias can still put Halle's
