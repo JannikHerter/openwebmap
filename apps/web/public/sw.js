@@ -287,7 +287,9 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (
     request.mode === "navigate" &&
-    !/^\/(api|tiles|assets|map-assets|map-sprites)\//.test(url.pathname)
+    !/^\/(api|tiles|assets|map-assets|map-sprites)\//.test(url.pathname) &&
+    // the map other websites embed: never the app's page in its place, not even offline
+    !/^\/embed(\.html)?$/.test(url.pathname)
   ) {
     event.respondWith(networkFirstPage(event));
   } else if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/map-sprites/")) {

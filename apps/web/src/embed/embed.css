@@ -1,0 +1,160 @@
+/* The embeddable map (embed.html): the app's colours, the map, one small card. */
+:root {
+  --bg: #ffffff;
+  --fg: #111827;
+  --fg-muted: #6b7280;
+  --link: #1d4ed8;
+  --route: #3b82f6;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 2px 8px rgb(0 0 0 / 0.15);
+  color-scheme: light;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+:root[data-theme="dark"] {
+  --bg: #1b1f24;
+  --fg: #e5e7eb;
+  --fg-muted: #9ca3af;
+  --link: #60a5fa;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 8px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+html,
+body,
+.embed {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.embed {
+  position: relative;
+  overflow: hidden;
+}
+
+.embed-map {
+  position: absolute;
+  inset: 0;
+}
+
+.embed-card {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  /* room for the zoom buttons on the right */
+  max-width: min(320px, calc(100% - 70px));
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.embed-card p {
+  margin: 0;
+}
+
+.embed-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.embed-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.embed-title + .embed-links {
+  margin-top: 2px;
+}
+
+.embed-card a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+.embed-card a:hover,
+.embed-card a:focus-visible {
+  text-decoration: underline;
+}
+
+.embed-problem {
+  position: absolute;
+  inset: auto 12px 50% 12px;
+  z-index: 3;
+  max-width: 24rem;
+  margin: 0 auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+/* a map smaller than the card would leave room for: only the link */
+@media (max-height: 160px) {
+  .embed-title {
+    display: none;
+  }
+}
+
+/* markers as in the app (src/styles.css) */
+.marker.pin {
+  width: 30px;
+  height: 40px;
+  background:
+    no-repeat center / contain
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 40'%3E%3Cpath d='M15 39C15 39 2 23 2 14a13 13 0 0 1 26 0c0 9-13 25-13 25z' fill='%23dc2626' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='15' cy='14' r='5' fill='%23fff'/%3E%3C/svg%3E");
+}
+
+.marker.start {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  border: 5px solid var(--route);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+
+.marker.via {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #4b5563;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+
+/* MapLibre's controls follow the theme (as in src/styles.css) */
+.maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib,
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  color: var(--fg-muted);
+}
+
+.maplibregl-map .maplibregl-ctrl-attrib a {
+  color: var(--fg-muted);
+}
+
+[data-theme="dark"] .maplibregl-ctrl-attrib-button,
+[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+
+[data-theme="dark"] .maplibregl-ctrl-group {
+  background: var(--bg);
+}

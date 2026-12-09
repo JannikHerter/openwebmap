@@ -6,6 +6,7 @@ import { shareableUrl } from "../lib/url.ts";
 import { LiveShare, useLiveShareCard } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
+import { EmbedDialog } from "../ui/EmbedDialog.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
 import type { Route } from "./valhalla.ts";
@@ -86,6 +87,7 @@ function setPrintPicture(src: string | undefined) {
 export function RouteActions({ route, waypoints }: { route: Route; waypoints: Place[] }) {
   const map = useMap();
   const [qr, setQr] = useState(false);
+  const [embed, setEmbed] = useState(false);
   const [copied, setCopied] = useState(false);
   const live = useLiveShareCard();
   const title = waypoints.map((w) => w.name).join(" → ");
@@ -144,6 +146,11 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
       <div className="route-actions">
         {tile("share", copied ? t("linkCopied") : t("share"), () => void share())}
         {tile("phone", t("sendToPhone"), () => setQr(true))}
+        {/* not from "My location": the line would publish where the user stands (the app's
+            own link leaves that point out), and the embed has no start without it */}
+        {waypoints.some((w) => w.isMyLocation)
+          ? null
+          : tile("embed", t("embed"), () => setEmbed(true))}
         {tile("download", t("exportRouteGpx"), gpx)}
         {tile("print", t("print"), () => void print())}
         {/* on the way somewhere is when people share where they are */}
@@ -169,6 +176,14 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
         </div>
       ) : null}
       {qr ? <QrDialog url={shareableUrl()} onClose={() => setQr(false)} /> : null}
+      {embed ? (
+        <EmbedDialog
+          appUrl={shareableUrl()}
+          shape={route.shape}
+          title={title}
+          onClose={() => setEmbed(false)}
+        />
+      ) : null}
     </>
   );
 }

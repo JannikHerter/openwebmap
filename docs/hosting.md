@@ -374,6 +374,21 @@ monitor (UptimeRobot or similar) would close that gap.
 
 On openwebmap.org since 2026-12-05 (healthchecks.io, the account's email).
 
+## Embeds
+
+Other websites can show our map in an `<iframe>` (`/embed`, [ADR 0016](decisions/0016-embeddable-map.md)).
+A visitor's first view of a 600 × 450 embed downloads about 0.8 MB from the box, measured on
+2026-12-06: the page's JavaScript and CSS (~440 kB Brotli, 375 kB of it MapLibre and its
+worker), 4 range requests into `basemap.pmtiles` (~190 kB including the archive's directory),
+2 glyph ranges (~100 kB) and the sprite (~110 kB). Browsers keep a separate HTTP cache per
+top-level site, so our app's visitors don't bring these along, but further views on the same
+site reuse them (bundle and sprite immutable, tiles a day, fonts a week). At 1 Gbit/s that is
+well over a million cold embed views a day; the route in an embed costs nothing (its line is in
+the snippet, no Valhalla request). The snippet asks for `loading="lazy"`, so a map below the
+fold isn't loaded until it is scrolled to. There's no per-IP limit on `/tiles` yet: if one
+embed draws a lot of traffic, a rate limit on `/tiles` (Caddy or Cloudflare) or a CDN in front
+of the static files is the answer.
+
 ## Protecting the free service
 
 - Behind Cloudflare: a rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan

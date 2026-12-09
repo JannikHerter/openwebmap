@@ -53,6 +53,31 @@ if curl -s "http://$HTTP/third-party-licenses.txt" | cmp -s - "$DIST/third-party
 else
   echo "FAIL /third-party-licenses.txt is not the build's"; fail=1
 fi
+# the embeddable map (embed.html) under /embed, the only page other sites may frame
+# every spelling the gateway lets be framed serves embed.html, never the app (Caddy cleans
+# /embed%2F. to /embed for its matchers, where try_files would find the app)
+for p in /embed /embed.html '/embed%2F.' '/%65mbed'; do
+  if curl -s --path-as-is "http://$HTTP$p" | cmp -s - "$DIST/embed.html"; then echo "ok   $p"; else echo "FAIL $p is not embed.html"; fail=1; fi
+done
+embed_headers="$(curl -s -o /dev/null -D - "http://$HTTP/embed" | tr -d '\r')"
+if grep -qi "^content-security-policy:.*frame-ancestors \*" <<<"$embed_headers" &&
+  ! grep -qi "^x-frame-options:" <<<"$embed_headers"; then
+  echo "ok   /embed may be framed"
+else
+  echo "FAIL /embed can't be framed: $(grep -i 'frame' <<<"$embed_headers" | tr '\n' ' ')"; fail=1
+fi
+# the app can't be framed, also not under another spelling of /embed (the file lookup
+# falls back to the app there)
+for p in / /EMBED /Embed.html /embed/ '/embed%2F'; do
+  app_headers="$(curl -s --path-as-is -o /dev/null -D - "http://$HTTP$p" | tr -d '\r')"
+  if grep -qi "^content-security-policy:.*frame-ancestors 'none'" <<<"$app_headers" &&
+    grep -qi "^x-frame-options: DENY" <<<"$app_headers" &&
+    [[ "$(grep -ci '^content-security-policy:' <<<"$app_headers")" == 1 ]]; then
+    echo "ok   $p can't be framed"
+  else
+    echo "FAIL $p can be framed: $(grep -i 'frame' <<<"$app_headers" | tr '\n' ' ')"; fail=1
+  fi
+done
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page
