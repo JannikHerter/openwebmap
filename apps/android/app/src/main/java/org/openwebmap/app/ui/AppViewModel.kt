@@ -1667,8 +1667,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (extra.isNotEmpty()) answer = Found(answer.places.filter { matchesIntent(it.name, it.tags, cuisine, filters) }, answer.fromPhone)
                     if (answer.places.size >= 3) break
                 }
-                // a cuisine's places named for it ("Pizzeria Roma") but tagged with none or a
-                // related one ("italian"), which the geocoder's tag filter leaves out
+                // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another
+                // cuisine ("italian"), which the geocoder's tag filter leaves out (matchesCuisine)
                 val word = cuisine?.names?.firstOrNull()
                 if (word != null) {
                     val more = runCatching { c.geocoder.namedNearby(center, word, categories.flatMap { it.osmTags }.distinct()).places }

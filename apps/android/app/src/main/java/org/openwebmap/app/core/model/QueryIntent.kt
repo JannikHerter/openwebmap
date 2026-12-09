@@ -49,7 +49,7 @@ enum class Cuisine(val id: String, val values: List<String>, val names: List<Str
     MEXICAN("mexican", listOf("mexican", "tex-mex", "burrito", "tacos"), listOf("taco", "tacos", "burrito")),
     BURGER("burger", listOf("burger"), listOf("burger")),
     ASIAN("asian", listOf("asian", "chinese", "japanese", "thai", "vietnamese", "korean", "sushi"), listOf("asia", "wok")),
-    FRENCH("french", listOf("french"), listOf("bistro", "brasserie")),
+    FRENCH("french", listOf("french"), listOf("brasserie")),
     SPANISH("spanish", listOf("spanish", "tapas"), listOf("tapas", "bodega")),
     GERMAN("german", listOf("german", "regional"), emptyList()),
     KOREAN("korean", listOf("korean"), emptyList()),
@@ -327,15 +327,16 @@ fun matchesFilter(tags: Map<String, String>, filter: Filter): Boolean =
 private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
 
 /**
- * Whether a place serves the cuisine: by its `cuisine` tag, or by a word of its name ("Pizza
- * Licata" tagged italian). The name as written, umlauts kept ("Bürgerhof" is no burger place);
- * a word of three letters is a whole word ("vis", not "Visconti"), a longer one may begin one
- * ("Pizzahaus").
+ * Whether a place serves the cuisine: by its `cuisine` tag, or by a word of its name, as written
+ * with umlauts ("Bürgerhof" is no burger place). Tagged with another cuisine, the whole word
+ * ("Pizza Licata" tagged italian, not "Gasthaus Fischer" tagged german); untagged, a word may
+ * begin with it ("Pizzahaus"), except one of three letters ("vis", not "Visconti").
  */
 fun matchesCuisine(name: String, tags: Map<String, String>, cuisine: Cuisine): Boolean {
     if (listHas(tags["cuisine"], cuisine.values)) return true
+    val whole = !tags["cuisine"].isNullOrEmpty()
     val words = name.lowercase(Locale.ROOT).split(NOT_WORD)
-    return cuisine.names.any { n -> words.any { if (n.length < 4) it == n else it.startsWith(n) } }
+    return cuisine.names.any { n -> words.any { if (whole || n.length < 4) it == n else it.startsWith(n) } }
 }
 
 /** Whether a found place passes the cuisine and tag filters (not OPEN). */

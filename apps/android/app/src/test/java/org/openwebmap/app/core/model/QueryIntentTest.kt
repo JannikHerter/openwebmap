@@ -63,6 +63,7 @@ class QueryIntentTest {
         assertTrue(!matchesIntent("Bürgerstuben", emptyMap(), Cuisine.BURGER, emptyList()))
         assertTrue(matchesIntent("Burgerladen", emptyMap(), Cuisine.BURGER, emptyList()))
         assertTrue(!matchesIntent("Visconti", emptyMap(), Cuisine.SEAFOOD, emptyList()))
+        assertTrue(!matchesIntent("Gasthaus Fischer", mapOf("cuisine" to "german"), Cuisine.SEAFOOD, emptyList()))
         assertTrue(matchesIntent("Vis & Meer", emptyMap(), Cuisine.SEAFOOD, emptyList()))
         assertTrue(matchesIntent("Döner Palast", emptyMap(), Cuisine.KEBAB, emptyList()))
         assertTrue(!matchesIntent("Gaffel am Dom", mapOf("cuisine" to "regional"), Cuisine.PIZZA, emptyList()))

@@ -635,8 +635,8 @@ export function CategoryPanel() {
       }
       return [];
     };
-    // a cuisine's places named for it ("Pizzeria Roma") but tagged with none or a related one
-    // ("italian"), which the geocoder's tag filter leaves out
+    // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another cuisine
+    // ("italian"), which the geocoder's tag filter leaves out (matchesCuisine: which count)
     const named = async (places: Place[]): Promise<Place[]> => {
       const word = wanted.cuisine ? CUISINES[wanted.cuisine].names[0] : undefined;
       if (!word) return places;

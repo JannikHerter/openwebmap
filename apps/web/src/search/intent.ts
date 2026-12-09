@@ -103,7 +103,7 @@ export const CUISINES: Record<CuisineId, { values: string[]; names: string[] }> 
     values: ["asian", "chinese", "japanese", "thai", "vietnamese", "korean", "sushi"],
     names: ["asia", "wok"],
   },
-  french: { values: ["french"], names: ["bistro", "brasserie"] },
+  french: { values: ["french"], names: ["brasserie"] },
   spanish: { values: ["spanish", "tapas"], names: ["tapas", "bodega"] },
   german: { values: ["german", "regional"], names: [] },
   korean: { values: ["korean"], names: [] },
@@ -880,10 +880,10 @@ export function matchesFilter(tags: Record<string, string>, filter: FilterId): b
 }
 
 /**
- * Whether a place serves the cuisine: by its `cuisine` tag, or by a word of its name ("Pizza
- * Licata" tagged italian). The name as written, umlauts kept ("Bürgerhof" is no burger place);
- * a word of three letters is a whole word ("vis", not "Visconti"), a longer one may begin one
- * ("Pizzahaus").
+ * Whether a place serves the cuisine: by its `cuisine` tag, or by a word of its name, as written
+ * with umlauts ("Bürgerhof" is no burger place). Tagged with another cuisine, the whole word
+ * ("Pizza Licata" tagged italian, not "Gasthaus Fischer" tagged german); untagged, a word may
+ * begin with it ("Pizzahaus"), except one of three letters ("vis", not "Visconti").
  */
 export function matchesCuisine(
   name: string,
@@ -892,8 +892,11 @@ export function matchesCuisine(
 ): boolean {
   const def = CUISINES[cuisine];
   if (listHas(tags?.cuisine, def.values)) return true;
+  const whole = !!tags?.cuisine;
   const words = name.toLowerCase().split(/[^\p{L}\p{N}]+/u);
-  return def.names.some((n) => words.some((w) => (n.length < 4 ? w === n : w.startsWith(n))));
+  return def.names.some((n) =>
+    words.some((w) => (whole || n.length < 4 ? w === n : w.startsWith(n))),
+  );
 }
 
 /** Whether a found place passes the intent's cuisine and tag filters (not "open"). */

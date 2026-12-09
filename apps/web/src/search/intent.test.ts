@@ -132,6 +132,10 @@ describe("filters", () => {
     expect(matchesIntent({ name: "Burgerladen" }, burger)).toBe(true);
     const fish = { cuisine: "seafood" as const, filters: [] as FilterId[] };
     expect(matchesIntent({ name: "Visconti" }, fish)).toBe(false);
+    expect(matchesIntent({ name: "Gasthaus Fischer", tags: { cuisine: "german" } }, fish)).toBe(
+      false,
+    );
+    expect(matchesIntent({ name: "Fischerhütte" }, fish)).toBe(true);
     expect(matchesIntent({ name: "Vis & Meer" }, fish)).toBe(true);
     expect(matchesIntent({ name: "Döner Palast" }, { ...pizza, cuisine: "kebab" })).toBe(true);
     expect(matchesIntent({ name: "Gaffel am Dom", tags: { cuisine: "regional" } }, pizza)).toBe(
