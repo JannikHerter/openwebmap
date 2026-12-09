@@ -6,7 +6,7 @@ import { locale, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { nativeName, type Place } from "../search/photon.ts";
 import { publishReview, ratingToStars } from "./mangrove.ts";
-import { osmRef, rememberRated, reviewable } from "./ratings.ts";
+import { osmRef, ratedHere, rememberRated, reviewable } from "./ratings.ts";
 
 /** "1 star", "4 stars", "3.5 stars" */
 export const starsLabel = (n: number) =>
@@ -55,8 +55,8 @@ export function PlaceReviews({ place }: { place: Place }) {
         if (place.city) params.set("city", place.city);
         return fetch(`/api/places/v1/reviews?${params}`, {
           signal: withTimeout(controller.signal),
-          // after publishing: not the copy the browser keeps for half an hour
-          ...(reload ? { cache: "reload" as const } : {}),
+          // after publishing (here or after a trip): not the copy the browser keeps for half an hour
+          ...(reload || ratedHere(osmRef(place)) ? { cache: "reload" as const } : {}),
         });
       })
       .then((r) => (r.ok ? (r.json() as Promise<ReviewsResponse>) : undefined))

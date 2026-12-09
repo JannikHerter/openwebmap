@@ -527,7 +527,7 @@
     <string name="reviewPublish">Publier l\'avis</string>
     <string name="rateIt">Noter :</string>
     <string name="arrivalRate">Comment était %1$s ?</string>
-    <string name="arrivalRatePublic">Publié ouvertement avec la date et l\'heure (Mangrove, CC BY 4.0), signé sur ce téléphone. Ne peut pas être entièrement retiré.</string>
+    <string name="arrivalRatePublic">Publié ouvertement avec la date et l\'heure (Mangrove, CC BY 4.0), signé avec la clé de ce téléphone, comme vos autres avis. Ne peut pas être entièrement retiré.</string>
     <string name="reviewPromptOff">Ne plus demander après les trajets</string>
     <plurals name="ratingInList">
         <item quantity="one">%1$s sur 5 étoiles, %2$d avis ouvert</item>

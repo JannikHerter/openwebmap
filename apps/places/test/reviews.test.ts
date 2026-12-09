@@ -58,7 +58,7 @@ describe("selectReviews", () => {
     const r = selectReviews(
       {
         reviews: [
-          review("geo:50.9413,6.9583", {
+          review("geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", {
             rating: 140,
             opinion: "  <b>very</b>\n good ",
             metadata: { nickname: "A".repeat(100) },
@@ -71,6 +71,14 @@ describe("selectReviews", () => {
     // shown as text by the app, never as HTML
     expect(r.reviews[0]?.opinion).toBe("<b>very</b> good");
     expect(r.reviews[0]?.nickname).toHaveLength(40);
+  });
+
+  it("leaves out a review without a name, unless it names the OSM object", () => {
+    // by position alone it would be every place within 150 m (Mangrove has some in Ghent, Liège)
+    const nameless = review("geo:50.9413,6.9583?u=10");
+    expect(selectReviews({ reviews: [nameless] }, place).count).toBe(0);
+    const withOsm = review("geo:50.9413,6.9583?u=10", { metadata: { osm_id: "node/1" } });
+    expect(selectReviews({ reviews: [withOsm] }, { ...place, osm: "node/1" }).count).toBe(1);
   });
 
   it("has no average without ratings", () => {

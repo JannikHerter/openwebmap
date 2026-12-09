@@ -527,7 +527,7 @@
     <string name="reviewPublish">Beoordeling publiceren</string>
     <string name="rateIt">Beoordeel:</string>
     <string name="arrivalRate">Hoe was %1$s?</string>
-    <string name="arrivalRatePublic">Wordt openbaar gepubliceerd met datum en tijd (Mangrove, CC BY 4.0), ondertekend op deze telefoon. Niet volledig terug te nemen.</string>
+    <string name="arrivalRatePublic">Wordt openbaar gepubliceerd met datum en tijd (Mangrove, CC BY 4.0), ondertekend met de sleutel van deze telefoon, net als je andere beoordelingen. Niet volledig terug te nemen.</string>
     <string name="reviewPromptOff">Niet meer vragen na ritten</string>
     <plurals name="ratingInList">
         <item quantity="one">%1$s van 5 sterren, %2$d open beoordeling</item>

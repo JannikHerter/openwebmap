@@ -20,8 +20,10 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
   review of a place in the region's box (`/reviews?bbox=2.3,47.1,15.3,55.2`, pages of 1000,
   about 7,000 reviews in December 2026) at start and once a day, the new ones every 10 minutes
   (`gt_iat`), and a review written through us at once. The daily reload brings deletions,
-  edits and imports of old reviews. `PLACES_REVIEWS_MIRROR=0` goes back to a search by name per
-  place card (`/reviews?q=`), which is also the fallback while the copy isn't loaded.
+  edits and imports of old reviews. `PLACES_REVIEWS_MIRROR=0` goes back to a search by name
+  per place card (`/reviews?q=`), which is also the fallback while the copy isn't loaded. It
+  is the default of `pnpm dev:places`, which restarts on every saved file and would download
+  the region each time; `PLACES_REVIEWS_MIRROR=1 pnpm dev:places` to work on the copy.
 - `GET /v1/reviews?name=&lat=&lon=[&osm=][&alt=][&city=]`: a place card's reviews.
 - `POST /v1/reviews/summary {places: [{name, lat, lon, osm?, alt?, city?}]}` (at most 50):
   count and average per place for result lists, from the copy only, so a list never makes us

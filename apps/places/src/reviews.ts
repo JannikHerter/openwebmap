@@ -97,7 +97,8 @@ function subjectName(sub: string): string {
  * as people write a place's kind ("Brauhaus Früh am Dom" on "Früh am Dom"), or the name with
  * the place's town before or after it ("Rijksmuseum Amsterdam"). Not a name with
  * more around it: "Atomium Restaurant" and "Kiosk neben dem Kölner Dom" are something else
- * at the same spot. A subject without a name can't be compared: its position decides.
+ * at the same spot. A subject without a name names no place: it is only found by its OSM id
+ * (by position alone it would be every place within 150 m).
  */
 export function sameName(
   subject: string,
@@ -105,7 +106,7 @@ export function sameName(
   city?: string,
 ): boolean {
   const a = fold(subject);
-  if (!a) return true;
+  if (!a) return false;
   const town = fold(city ?? "");
   return names.some((n) => {
     const b = fold(n ?? "");

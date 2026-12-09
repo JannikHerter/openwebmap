@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "description": "Photos and descriptions for places (Wikimedia Commons, Wikipedia, Panoramax), served through a caching proxy so users' browsers never contact third parties.",
   "scripts": {
-    "dev": "node --watch src/main.ts",
+    "dev": "PLACES_REVIEWS_MIRROR=${PLACES_REVIEWS_MIRROR:-0} node --watch src/main.ts",
     "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
