@@ -28,24 +28,31 @@ beforeEach(() => {
   return () => rmSync(tmp, { recursive: true, force: true });
 });
 
-/** Runs a script; resolves with its exit code and output (never rejects). */
+/** Runs a script; resolves with its exit code, output and run time (never rejects). A script
+ * still running after 20 s is killed (code -1). */
 function run(
   script: string,
   args: string[],
   env: Record<string, string> = {},
-): Promise<{ code: number; out: string }> {
+): Promise<{ code: number; out: string; ms: number }> {
+  const started = performance.now();
   return new Promise((done) => {
     execFile(
       join(DIR, script),
       args,
-      { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env }, timeout: 30_000 },
+      { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env }, timeout: 20_000 },
       (error, stdout, stderr) => {
         const code = error ? (typeof error.code === "number" ? error.code : -1) : 0;
-        done({ code, out: stdout + stderr });
+        done({ code, out: stdout + stderr, ms: Math.round(performance.now() - started) });
       },
     );
   });
 }
+
+/** For the tests of a script's deadline, which assert its run time: longer than run()'s 20 s, so
+ * a script that runs too long fails on that time, with its output, not on Vitest's 5 s timeout.
+ * Their bounds leave seconds of margin for a slow runner. */
+const DEADLINE_TEST = { timeout: 30_000 };
 
 function stub(name: string, body: string) {
   const path = join(bin, name);
@@ -69,7 +76,9 @@ beforeAll(async () => {
       res.write(a.body, () => res.socket?.destroy());
       return;
     }
-    setTimeout(() => res.writeHead(a.status).end(a.body), a.delayMs ?? 0);
+    const answer = setTimeout(() => res.writeHead(a.status).end(a.body), a.delayMs ?? 0);
+    // a client that gave up (curl's --max-time) gets no late answer
+    res.on("close", () => clearTimeout(answer));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -109,20 +118,22 @@ describe("wait-http.sh", () => {
     expect(r.out).toContain("HTTP 200, but the answer broke off");
   });
 
-  it("doesn't sleep past the timeout", async () => {
+  // the deadline comes after 2 s, the next check only after 30 s: ends long before that
+  it("doesn't sleep past the timeout", DEADLINE_TEST, async () => {
     answers["/down"] = { status: 503, body: "starting" };
-    const started = Date.now();
     const r = await run("wait-http.sh", [`${base}/down`, "--timeout", "2", "--interval", "30"]);
-    expect(r.code).toBe(1);
-    expect(Date.now() - started).toBeLessThan(5000);
+    expect(r.ms, r.out).toBeLessThan(10_000);
+    expect(r.code, r.out).toBe(1);
   });
 
-  it("cuts a slow request off at the deadline", async () => {
-    answers["/slow"] = { status: 200, body: "ok", delayMs: 4000 };
-    const started = Date.now();
+  // the answer would come after 15 s: the request is cut off at the 1 s deadline, not after
+  // the 5 s a probe gets without one
+  it("cuts a slow request off at the deadline", DEADLINE_TEST, async () => {
+    answers["/slow"] = { status: 200, body: "ok", delayMs: 15_000 };
     const r = await run("wait-http.sh", [`${base}/slow`, "--timeout", "1"]);
-    expect(r.code).toBe(1);
-    expect(Date.now() - started).toBeLessThan(3500);
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("not reachable");
+    expect(r.ms, r.out).toBeLessThan(4500);
   });
 
   it("refuses wrong usage", async () => {
@@ -396,25 +407,23 @@ esac`,
     expect(r.out).toContain("transit: no transit plan through the gateway yet; ready: motis");
   });
 
-  it("keeps its deadline with a slow docker and slow services", async () => {
-    let started = Date.now();
+  it("keeps its deadline with a slow docker and slow services", DEADLINE_TEST, async () => {
     const docker = await run("wait-stack.sh", ["--timeout", "1"], { ...env(), DOCKER_DELAY: "4" });
-    expect(docker.code).toBe(1);
+    expect(docker.code, docker.out).toBe(1);
     expect(docker.out).toContain("docker ps doesn't answer");
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(docker.ms, docker.out).toBeLessThan(3000);
     ps(...["valhalla", "geocoder", "places", "traffic"].map((s) => row(s, "running", "Up")));
     for (const path of ["/api/route/route", "/api/search/api", "/api/places/health"])
       answers[path] = { status: 200, body: "{}", delayMs: 4000 };
     answers["/api/traffic/v1/sources"] = { status: 200, body: "{}", delayMs: 4000 };
-    started = Date.now();
     const slow = await run(
       "wait-stack.sh",
       ["valhalla", "geocoder", "places", "traffic", "--timeout", "1"],
       env(),
     );
-    expect(slow.code).toBe(1);
+    expect(slow.code, slow.out).toBe(1);
     expect(slow.out).toContain("not checked, out of time");
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(slow.ms, slow.out).toBeLessThan(3000);
   });
 
   it("fails when the project has no container at all", async () => {
