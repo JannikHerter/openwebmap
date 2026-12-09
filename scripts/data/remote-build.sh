@@ -5,20 +5,31 @@
 #   scripts/data/remote-build.sh <build-host> <serve-host> [phase ...]
 #
 # Hosts are anything ssh accepts (user@host, an ~/.ssh/config alias). Phases, in this
-# order (default: all five):
+# order (default: all six):
 #   push    rsync this checkout to the build host (tracked and untracked files that git
 #           doesn't ignore; never .env files or data/)
-#   seed    the serve host copies its terrain extract and elevation tiles to the build host,
-#           so that they are not downloaded again (they are kept for 90 days / for good)
+#   seed    the serve host copies its elevation tiles (and with TILES_ON=build its terrain
+#           extract) to the build host, so that they are not downloaded again (they are kept
+#           for good / for 90 days)
+#   tiles   (TILES_ON=serve, the default) the serve host downloads the basemap, the world
+#           overview and the terrain itself (pure downloads: Protomaps and Mapterhorn
+#           extracts) with this checkout's download.sh, download-terrain.sh and regions.sh,
+#           sent along. Detached, at low CPU and I/O priority, after a disk check, into
+#           data/tiles/.next (not served: the gateway hides dot paths); data/tiles/.next/.done
+#           lists the files once complete. Runs alongside the build when build comes later;
+#           fetch waits for it. The terrain is kept while the served one is younger than 90
+#           days (FORCE=1 refreshes it), staged files younger than 7 days are reused.
 #   build   update-region.sh on the build host with SWAP=0 (nothing is swapped in or started
 #           there); runs detached, so a dropped ssh connection doesn't stop it
 #   fetch   the serve host pulls the results from the build host (detached) into
 #           X.next.partial and renames each to X.next once its rsync succeeded; tiles are
 #           renamed into data/tiles at the end (rsync --delay-updates, temporary files
 #           outside data/tiles). Checks the free disk space on the serve host first.
-#   swap    swap-staged.sh on the serve host (detached): search index, routing graph and
-#           MOTIS data are renamed into place and their service restarted, health-checked
-#           and rolled back if unhealthy; the previous version is deleted once healthy
+#   swap    swap-staged.sh on the serve host (detached): the tiles of the tiles phase are
+#           renamed from data/tiles/.next into data/tiles (right before the routing graph);
+#           search index, routing graph and MOTIS data are renamed into place and their
+#           service restarted, health-checked and rolled back if unhealthy; the previous
+#           version is deleted once healthy
 #
 # Re-running a phase continues a detached job that is still running instead of starting a
 # second one. If the build fails, nothing is fetched; re-run single phases with a narrower
@@ -53,6 +64,8 @@
 # Environment:
 #   STEPS        update-region.sh steps (default: download tiles terrain search routing
 #                overlays transit); only their results are fetched and swapped
+#   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
+#                the serve host) or build (built with the rest and fetched, as before)
 #   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home;
 #                with "local": this checkout)
 #   SERVE_DIR    checkout on the serve host (default: openwebmap, relative to its home)
@@ -93,13 +106,24 @@ usage() {
 BUILD=$1 SERVE=$2
 shift 2
 PHASES=("$@")
-[[ ${#PHASES[@]} -gt 0 ]] || PHASES=(push seed build fetch swap)
+[[ ${#PHASES[@]} -gt 0 ]] || PHASES=(push seed tiles build fetch swap)
 for p in "${PHASES[@]}"; do
-  [[ $p =~ ^(push|seed|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
+  [[ $p =~ ^(push|seed|tiles|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
 STEPS=" ${STEPS:-download tiles terrain search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
+TILES_ON="${TILES_ON:-serve}"
+[[ $TILES_ON =~ ^(serve|build)$ ]] || { echo "TILES_ON must be serve or build, not $TILES_ON" >&2; exit 1; }
+# the steps the build host runs: with TILES_ON=serve without the pure downloads
+BUILD_STEPS=$STEPS
+if [[ $TILES_ON == serve ]]; then
+  BUILD_STEPS="${BUILD_STEPS// tiles / }" BUILD_STEPS="${BUILD_STEPS// terrain / }"
+  if [[ -n ${TILES_REGION:-} && $BUILD_STEPS != "$STEPS" ]]; then
+    echo "TILES_REGION is not sent to the serve host: use TILES_ON=build with it" >&2
+    exit 1
+  fi
+fi
 LOCAL=0
 [[ $BUILD == local ]] && LOCAL=1
 if [[ $LOCAL == 1 ]]; then BUILD_DIR="${BUILD_DIR:-$ROOT}"; else BUILD_DIR="${BUILD_DIR:-openwebmap}"; fi
@@ -121,11 +145,22 @@ else
   SEARCH_DATA="${SEARCH_DATA:-photon/photon_data}" SEARCH_SERVICE="${SEARCH_SERVICE:-photon}"
 fi
 TRANSIT_BUILD_DATA=transit/build/data TRANSIT_DATA=transit/live
-TILE_FILES=(basemap.pmtiles world-low.pmtiles terrain.pmtiles overlays.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json)
+# the tile files fetch copies (from the build host's data/tiles): with TILES_ON=serve never
+# the basemap, world overview and terrain, which the build host then has only from earlier
+TILE_FILES=(overlays.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json)
+[[ $TILES_ON == build ]] && TILE_FILES+=(basemap.pmtiles world-low.pmtiles terrain.pmtiles)
+# what the tiles phase downloads on the serve host
+SERVE_TILES=()
+if [[ $TILES_ON == serve ]]; then
+  [[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles world-low.pmtiles)
+  [[ $STEPS == *" terrain "* ]] && SERVE_TILES+=(terrain.pmtiles)
+fi
 PULL_TAG="owm-serve-pull"
 
 has() { [[ "$STEPS" == *" $1 "* ]]; }
-has_tiles() { has tiles || has terrain || has overlays || has download; }
+built() { [[ "$BUILD_STEPS" == *" $1 "* ]]; }
+# tile files come from the build host
+has_tiles() { built tiles || built terrain || built overlays || built download; }
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 q() { printf '%q ' "$@"; } # quotes words for a remote shell
 q1() { printf '%q' "$1"; }  # one word, no trailing space
@@ -149,6 +184,7 @@ peek() { ON_READONLY=1 on "$@"; }
 # job build|serve <name> <dir> <script>: runs the script detached (setsid nohup) in <dir>
 # on the host, with its output in <dir>/data/jobs/<name>.log, and follows it until it ends.
 # If a job of that name still runs (e.g. after a dropped connection), it is followed instead.
+# JOB_START_ONLY=1: only start it (or leave the running one), don't follow it.
 job() {
   local which=$1 name=$2 dir=$3 script=$4
   local j="$dir/data/jobs"
@@ -164,6 +200,10 @@ job() {
     printf '%s\n' $(q "$script") > \"\$J/$name.sh\"
     J=\"\$J\" setsid nohup bash -c 'cd; bash \"\$J/$name.sh\" >> \"\$J/$name.log\" 2>&1; echo \$? > \"\$J/$name.exit\"' </dev/null >/dev/null 2>&1 &
     echo \$! > \"\$J/$name.pid\""
+  if [[ ${JOB_START_ONLY:-0} == 1 ]]; then
+    log "job $name runs detached on the $which host (log: $j/$name.log)"
+    return 0
+  fi
   local offset=0 out size code text
   while :; do
     # exit code first, then the log up to its current size: nothing is missed at the end
@@ -267,27 +307,128 @@ EOF
 }
 
 seed() {
-  local script
+  local script terrain="" what="elevation"
+  # (with TILES_ON=serve the serve host keeps its terrain itself: tiles phase)
+  if built terrain; then
+    terrain="if [ -s \$D/tiles/terrain.pmtiles ]; then \"\${RS[@]}\" \$D/tiles/terrain.pmtiles \"\$B:tiles/\"; fi"
+    what="terrain + elevation"
+  fi
   script="$(pull_header)
 # terrain is kept for 90 days, elevation tiles for good: give the build host ours
-if [ -s \$D/tiles/terrain.pmtiles ]; then \"\${RS[@]}\" \$D/tiles/terrain.pmtiles \"\$B:tiles/\"; fi
+$terrain
 if [ -d \$D/valhalla-elevation ]; then \"\${RS[@]}\" --size-only \$D/valhalla-elevation/ \"\$B:valhalla-elevation/\"; fi
 echo seeded"
-  { has terrain || has routing; } || { log "seed: nothing to seed for these STEPS"; return 0; }
+  { built terrain || has routing; } || { log "seed: nothing to seed for these STEPS"; return 0; }
   if [[ $LOCAL == 1 ]]; then
     log "seed: skipped, the build uses this machine's terrain and elevation data"
     return 0
   fi
-  log "seed: terrain + elevation from $SERVE to $BUILD"
+  log "seed: $what from $SERVE to $BUILD"
   grant
   # rrsync needs the target directories (it only writes below data/)
   on build "mkdir -p $(q "$BUILD_DIR/data/tiles" "$BUILD_DIR/data/valhalla-elevation")"
   job serve seed "$SERVE_DIR" "$script"
 }
 
+# TILES_ON=serve: the serve host downloads the pure downloads itself, with this checkout's
+# scripts (so the region and the tile schema are this checkout's, whatever its own checkout
+# is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
+TILES_STAGE=tiles/.next
+tiles_script() {
+  local basemap=0 terrain=0
+  [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
+  [[ " ${SERVE_TILES[*]} " == *" terrain.pmtiles "* ]] && terrain=1
+  cat <<EOF
+set -euo pipefail
+cd $(q "$SERVE_DIR"); D=\$PWD/data; S=\$D/$TILES_STAGE
+X=\$D/jobs/tile-scripts/scripts/data
+export OWM_DATA=\$D TILES_OUT=\$S
+# complete only once listed in .done; pmtiles can't resume a cut-off .tmp
+mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
+fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
+size() { stat -c %s "\$1" 2>/dev/null || echo \$((\$2 * 1024 ** 3)); }
+basemap=$basemap terrain=$terrain need=0 files=()
+if [ \$basemap = 1 ]; then
+  files+=(basemap.pmtiles world-low.pmtiles)
+  if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7; then
+    echo '==> basemap + world overview: downloaded in the last 7 days (kept)'; basemap=0
+  else
+    need=\$((need + \$(size "\$D/tiles/basemap.pmtiles" 10) + \$(size "\$D/tiles/world-low.pmtiles" 1)))
+  fi
+fi
+if [ \$terrain = 1 ]; then
+  if [ $(q1 "${FORCE:-0}") != 1 ] && fresh "\$D/tiles/terrain.pmtiles" 90; then
+    echo '==> terrain: the served one is younger than 90 days (kept; FORCE=1 refreshes it)'; terrain=0
+  elif fresh "\$S/terrain.pmtiles" 7; then
+    echo '==> terrain: downloaded in the last 7 days (kept)'; terrain=0; files+=(terrain.pmtiles)
+  else
+    files+=(terrain.pmtiles); need=\$((need + \$(size "\$D/tiles/terrain.pmtiles" 2)))
+  fi
+fi
+# the new files stay next to the served ones until the swap: their size (the served ones
+# + 20 %) and DISK_MARGIN_GB must fit
+G=\$((1024 ** 3)); avail=\$(df -B1 --output=avail "\$S" | tail -1)
+need=\$((need * 12 / 10 + ${DISK_MARGIN_GB:-5} * G))
+echo "==> disk: the downloads need \$((need / G)) GB (margin included), \$((avail / G)) GB free"
+[ \$need -le \$avail ] || { echo 'not enough disk on the serve host (DISK_MARGIN_GB): delete e.g. data/valhalla-old or an old *.failed' >&2; exit 1; }
+# the live services come first
+low=(nice -n 19 ionice -c 2 -n 7)
+[ \$basemap = 0 ] || "\${low[@]}" bash "\$X/download.sh" tiles
+[ \$terrain = 0 ] || FORCE=1 "\${low[@]}" bash "\$X/download-terrain.sh"
+printf '%s\n' "\${files[@]}" > "\$S/.done.tmp"; mv "\$S/.done.tmp" "\$S/.done"
+echo "==> staged in data/$TILES_STAGE: \${files[*]}"
+EOF
+}
+
+# send_tile_scripts: this checkout's download scripts to the serve host's data/jobs/tile-scripts
+# (replaced as a whole: a running job keeps reading the files it has open)
+send_tile_scripts() {
+  local dir="$SERVE_DIR/data/jobs/tile-scripts"
+  local files=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
+  if [[ $DRY_RUN == 1 ]]; then
+    echo "[dry-run] copy ${files[*]} to $SERVE:$dir/"
+    return 0
+  fi
+  tar -C "$ROOT" -cf - "${files[@]}" | "${SSH[@]}" "$SERVE" "set -e; cd; rm -rf $(q "$dir.new"); mkdir -p $(q "$dir.new")
+    tar -xf - -C $(q "$dir.new"); rm -rf $(q "$dir"); mv -T $(q "$dir.new" "$dir")"
+}
+
+tiles() {
+  if [[ ${#SERVE_TILES[@]} == 0 ]]; then
+    log "tiles: nothing for the serve host to download (TILES_ON=$TILES_ON, STEPS:${STEPS% })"
+    return 0
+  fi
+  # alongside the build if that comes later: fetch waits for it
+  local p after=0 start_only=0
+  for p in "${PHASES[@]}"; do
+    [[ $p == tiles ]] && after=1
+    [[ $after == 1 && $p == build ]] && start_only=1
+  done
+  log "tiles: $SERVE downloads ${SERVE_TILES[*]} into data/$TILES_STAGE"
+  send_tile_scripts
+  JOB_START_ONLY=$start_only job serve tiles "$SERVE_DIR" "$(tiles_script)"
+}
+
+# fetch first waits for the tiles phase's job (or runs it, if it never did or failed)
+wait_tiles() {
+  [[ ${#SERVE_TILES[@]} -gt 0 ]] || return 0
+  if [[ $DRY_RUN == 1 ]]; then
+    echo "[dry-run] wait for the tiles job on serve (or run it): data/$TILES_STAGE/.done"
+    return 0
+  fi
+  if on serve "test -f $(q "$SERVE_DIR/data/$TILES_STAGE/.done")"; then
+    log "tiles: staged on $SERVE ($(on serve "tr '\n' ' ' < $(q "$SERVE_DIR/data/$TILES_STAGE/.done")"))"
+    return 0
+  fi
+  log "tiles: waiting for $SERVE's download"
+  send_tile_scripts
+  job serve tiles "$SERVE_DIR" "$(tiles_script)"
+}
+
 build() {
-  log "build on $BUILD (STEPS:${STEPS% }; logs in $BUILD_DIR/data/logs/)"
-  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 STEPS=$(q "${STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
+  [[ -n ${BUILD_STEPS// /} ]] || { log "build: nothing to build for these STEPS"; return 0; }
+  log "build on $BUILD (STEPS:${BUILD_STEPS% }; logs in $BUILD_DIR/data/logs/)"
+  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 STEPS=$(q "${BUILD_STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
 }
 
 # What fetch copies, as "kind source target" (below data/ on each host):
@@ -332,6 +473,7 @@ fetch() {
   fi
   ! has transit || peek build "test ! -d $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA") || test -f $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA/.import-done")" ||
     { echo "the MOTIS import on the build host didn't finish" >&2; return 1; }
+  wait_tiles
   check_disk
   local script header kind src dst
   if [[ $LOCAL == 1 ]]; then
@@ -394,7 +536,7 @@ echo fetched"
 swap() {
   log "swap on $SERVE"
   local parts=() script
-  has_tiles && parts+=(tiles)
+  { has_tiles || [[ ${#SERVE_TILES[@]} -gt 0 ]]; } && parts+=(tiles)
   has search && parts+=(search)
   has routing && parts+=(routing)
   has transit && parts+=(transit)

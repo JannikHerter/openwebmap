@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # The monthly data update of a serving box, run from your own machine
 # (docs/hosting.md#the-monthly-update):
-#   1. remote-build.sh local <serve-host>: map tiles, terrain, overlays, the search index and
-#      the routing graph are built here, pushed to the box (~19 GB) and swapped in there
-#      (each checked with a real query, the previous version put back if that fails). The
-#      timetables are left to the box's daily refresh (install-transit-timer.sh).
+#   1. remote-build.sh local <serve-host>: overlays, the search index and the routing graph
+#      are built here and pushed to the box (~14 GB); meanwhile the box downloads the basemap,
+#      the world overview and the terrain itself (pure downloads, its tiles phase). Then all
+#      are swapped in there (each service checked with a real query, the previous version put
+#      back if that fails). TILES_ON=build builds those here and pushes them too (~25 GB),
+#      as before. The timetables are left to the box's daily refresh (install-transit-timer.sh).
 #   2. build-offline.sh on the box, detached: the Android app's offline regions from the new
 #      map and graph (1–3 h; log in data/logs/build-offline.log there)
 #
@@ -17,9 +19,11 @@
 #
 # Env: MIN_FREE_GB (18: the build's peak; stop the local stack if short, docker compose -f
 #      infra/docker-compose.yml stop), STEPS (default: download tiles terrain search routing
-#      overlays), SERVE_DIR (the box's checkout, default openwebmap), WIKI_USER_AGENT (how
-#      Wikimedia reaches the operator; default names https://<OWM_SITE> from the box's
-#      infra/.env), and remote-build.sh's options (RSYNC_OPTS="--bwlimit=3m", …).
+#      overlays), TILES_ON (serve, the default, or build), FORCE=1 (everything downloaded
+#      again, the terrain on the box included, which is otherwise kept for 90 days),
+#      SERVE_DIR (the box's checkout, default openwebmap), WIKI_USER_AGENT (how Wikimedia
+#      reaches the operator; default names https://<OWM_SITE> from the box's infra/.env),
+#      and remote-build.sh's options (RSYNC_OPTS="--bwlimit=3m", DRY_RUN=1, …).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -33,7 +37,7 @@ log() { echo "==> $(date +%H:%M:%S) $*"; }
 if [[ $ONLY != offline ]]; then
   [[ -z $ONLY ]] || { echo "unknown step: $ONLY (only \"offline\")" >&2; exit 1; }
   free_gb=$(( $(awk '/MemAvailable/ {print $2}' /proc/meminfo) / 1024 / 1024 ))
-  if (( free_gb < ${MIN_FREE_GB:-18} )); then
+  if (( free_gb < ${MIN_FREE_GB:-18} )) && [[ ${DRY_RUN:-0} != 1 ]]; then
     echo "only $free_gb GB of RAM free here; the build needs ~18 GB. Close something, or stop" \
       "the local stack (docker compose -f infra/docker-compose.yml stop); MIN_FREE_GB=0 to try anyway" >&2
     exit 1
@@ -46,8 +50,10 @@ fi
 log "step 2: the offline regions, on $SERVE"
 ua=""
 [[ -n ${WIKI_USER_AGENT:-} ]] && ua="WIKI_USER_AGENT=$(printf '%q' "$WIKI_USER_AGENT")"
+run_box=("${SSH[@]}" "$SERVE")
+[[ ${DRY_RUN:-0} == 1 ]] && run_box=(echo "[dry-run] on $SERVE:")
 # shellcheck disable=SC2016 # expanded on the box
-"${SSH[@]}" "$SERVE" "cd $(printf '%q' "$SERVE_DIR") && mkdir -p data/logs &&
+"${run_box[@]}" "cd $(printf '%q' "$SERVE_DIR") && mkdir -p data/logs &&
   if [ -e data/tiles/offline/.build.lock ] && ! flock -n data/tiles/offline/.build.lock true; then
     echo 'build-offline.sh is already running there:'; tail -n 3 data/logs/build-offline.log; exit 0
   fi
