@@ -288,6 +288,20 @@ describe("station names", () => {
     expect(merged.filter((p) => p.id === "N2")).toHaveLength(1);
   });
 
+  it("keeps a landmark beside the station named after it", () => {
+    const berlin = { center: [13.41, 52.52] as [number, number], radiusKm: 10 };
+    const gate = at("W518071791", "Brandenburger Tor", [13.3777, 52.5163], {
+      category: "tourism=attraction",
+      tags: { wikidata: "Q82425" },
+    });
+    const station = at("N3862767512", "Brandenburger Tor", [13.381, 52.5166], {
+      category: "railway=station",
+      tags: { wikidata: "Q477185" },
+    });
+    const merged = mergeResults([gate, station], [gate, station], "Brandenburger Tor", 8, berlin);
+    expect(merged.map((p) => p.id)).toEqual(["W518071791", "N3862767512"]);
+  });
+
   it("a house number means that address, not the station of the street's name", () => {
     const berlin = { center: [13.41, 52.52] as [number, number], radiusKm: 10 };
     const station = at("N1", "Alexanderplatz", [13.411, 52.521], {
