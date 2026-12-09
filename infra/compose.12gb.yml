@@ -5,9 +5,9 @@
 #     --profile traffic --profile apps up -d
 #
 # Hard limits per service, without swap (memswap_limit = mem_limit). A limit covers the
-# process and the page cache of the files it reads, so Valhalla's tiles, MOTIS' timetable
-# and the geocoder's index each keep their own share of the cache instead of evicting each
-# other. Soft limits (mem_reservation, i.e. cgroup memory.low) don't do that here: Docker's
+# process and the page cache it brought in, so a service can only evict its own cached
+# pages, not the others'. It reserves nothing: pages another process read first (rsync,
+# the offline build) count against no limit (docs/hosting.md#a-16-gb-box). Soft limits (mem_reservation, i.e. cgroup memory.low) don't do that here: Docker's
 # containers live under system.slice, which has no memory.low of its own, and a child's
 # protection can't exceed its parent's. Together 10.8 GB, leaving ~1.2 GB for the OS,
 # Docker and sshd. MOTIS has no street graph (apps/transit, ADR 0012); MOTIS with its own
