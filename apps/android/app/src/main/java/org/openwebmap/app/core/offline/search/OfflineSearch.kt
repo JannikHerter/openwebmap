@@ -1023,7 +1023,16 @@ class OfflineSearch(val index: RegionIndex) {
         short: Boolean,
         fuzzy: Boolean,
     ): Scored {
-        val hnWanted = readings.map { it.second }
+        // the house numbers typed, each with its readings in order: "12a" and 12 for "12 a",
+        // "14/1", "14-1", 14 and 1 for "14 1" (a number read with the next word is one number with
+        // it); (number, reading)
+        val hnWanted = ArrayList<Pair<Int, String>>()
+        val hnOf = IntArray(ctx.words.size) { it }
+        for ((i, hn, _) in readings) {
+            if (ctx.words.getOrNull(i) != hn && i + 1 < hnOf.size) hnOf[i + 1] = hnOf[i]
+            hnWanted += hnOf.getOrElse(i) { i } to hn
+        }
+        val qq = " ${q.norm} "
         val wimp = if (bias != null) p.scale else 1.0
         val idf = idf(ctx)
         val allWords = idf.nameWord.sum()
@@ -1079,16 +1088,23 @@ class OfflineSearch(val index: RegionIndex) {
             val flags = index.flags(id)
             val hidden = flags and F_HIDDEN != 0
             // an exact house number on this street: the address as its own candidate, for each
-            // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9)
+            // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9), its
+            // first reading the street has ("12 a": 12a, not 12 too)
             if (fl.hn && flags and F_HAS_HN != 0 && info.housenumbers > 0) {
                 // the street's whole name is in the query: in the selection as much as a city
                 // named in it, so that "Rue de Strassen 14" isn't crowded out by the numbers 14
                 // of the town of Strassen ("Rue de la Chapelle 14, Strassen")
-                val qq = " ${q.norm} "
                 val wholeStreet = info.names.values.flatMap { it.split(';') }.flatMap { it.split(" - ") }
                     .map(::normPhrase).any { it.isNotEmpty() && qq.contains(" $it ") }
                 val streetSel = if (wholeStreet) W.SEL_CITY else 0.0
-                for (i in hnWanted.mapNotNull { findHn(id, it) }.distinct().sorted()) {
+                val his = ArrayList<Int>()
+                val done = HashSet<Int>()
+                for ((n, want) in hnWanted) {
+                    if (n in done) continue
+                    his += findHn(id, want) ?: continue
+                    done += n
+                }
+                for (i in his.distinct().sorted()) {
                     val h = index.housenumbers(id)[i]
                     val vw = view(id, info, p.lang)
                     vw.street = vw.name

@@ -1272,7 +1272,18 @@ fn score(
         /// normalized name (documents) or "street number" (houses)
         key: String,
     }
-    let hn_wanted: Vec<&String> = readings.iter().map(|r| &r.1).collect();
+    // the house numbers typed, each with its readings in order: "12a" and 12 for "12 a",
+    // "14/1", "14-1", 14 and 1 for "14 1" (a number read with the next word is one number with
+    // it); (number, reading)
+    let mut hn_wanted: Vec<(usize, &String)> = Vec::new();
+    let mut hn_of: Vec<usize> = (0..ctx.words.len()).collect();
+    for (i, hn, _) in readings {
+        if ctx.words.get(*i) != Some(hn) && i + 1 < hn_of.len() {
+            hn_of[i + 1] = hn_of[*i];
+        }
+        hn_wanted.push((hn_of.get(*i).copied().unwrap_or(*i), hn));
+    }
+    let qq = format!(" {} ", q.norm);
     let wimp = if bias.is_some() { p.scale } else { 1.0 };
     let idf = Idf::new(e, &e.searcher(), &ctx.words);
     let all_words: f64 = idf.name_word.iter().sum();
@@ -1357,13 +1368,13 @@ fn score(
         let imp = d.importance as f64;
         let hidden = d.flags & store::F_HIDDEN != 0;
         // an exact house number on this street: the address as its own candidate, for each
-        // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9)
+        // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9), its
+        // first reading the street has ("12 a": 12a, not 12 too)
         if fl.hn && d.flags & store::F_HAS_HN != 0 {
             if let Some((first, count)) = info.h {
                 // the street's whole name is in the query: in the selection as much as a city
                 // named in it, so that "Rue de Strassen 14" isn't crowded out by the numbers 14
                 // of the town of Strassen ("Rue de la Chapelle 14, Strassen")
-                let qq = format!(" {} ", q.norm);
                 let whole_street = info
                     .n
                     .values()
@@ -1372,8 +1383,16 @@ fn score(
                     .map(text::norm_phrase)
                     .any(|n| !n.is_empty() && qq.contains(&format!(" {n} ")));
                 let street_sel = if whole_street { w.sel_city } else { 0.0 };
-                let mut his: Vec<u64> =
-                    hn_wanted.iter().filter_map(|want| find_hn(e, first, count, want)).collect();
+                let mut his: Vec<u64> = Vec::new();
+                let mut done: Vec<usize> = Vec::new();
+                for (n, want) in &hn_wanted {
+                    if !done.contains(n) {
+                        if let Some(i) = find_hn(e, first, count, want) {
+                            his.push(i);
+                            done.push(*n);
+                        }
+                    }
+                }
                 his.sort_unstable();
                 his.dedup();
                 for i in his {

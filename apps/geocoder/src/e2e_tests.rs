@@ -429,6 +429,9 @@ fn house_numbers_in_street_names() {
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2000), Some("14")), "{p}");
     let p = first(&e, "q=Rue+du+9+mai+1944+50B&lang=fr", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("50B")), "{p}");
+    // a letter typed apart is the number's: 50B, not the 50 the street has too
+    let p = first(&e, "q=Rue+du+9+mai+1944+50+b&lang=fr", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("50B")), "{p}");
     // a sub-number read whole ("50/1") comes before the 50 and the 9 the street has too
     let p = first(&e, "q=Rue+du+9+mai+1944+50%2F1&lang=fr", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3003), Some("50/1")), "{p}");
