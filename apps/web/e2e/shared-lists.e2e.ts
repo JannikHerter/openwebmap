@@ -111,10 +111,16 @@ test("a list is shared by link, shown on the map and saved as a copy", async ({
   }
 
   // the sharer's own link: all of it saved already
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.goto(link.replace(/^https?:\/\/[^/]+/, ""));
   const own = page.getByRole("region", { name: "Shared list" });
   await expect(own).toContainText("2 places");
   await expect(own.getByRole("button", { name: "Save a copy" })).toBeDisabled();
+  // (saved from a link: "w…", in the list "W…") its card says so too
+  await own.getByRole("button", { name: /Kölner Dom/ }).click();
+  await expect(
+    page.getByRole("article", { name: "Kölner Dom" }).getByRole("button", { name: "Saved" }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
 test("a shared list cut short by a messenger says so", async ({ page, isMobile }) => {

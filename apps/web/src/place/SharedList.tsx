@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { t, tn } from "../lib/i18n.ts";
+import { readStored } from "../lib/storage.ts";
 import { MAX_QR_LENGTH } from "../lib/transfer.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -11,13 +12,14 @@ import { mapPadding } from "../ui/layout.ts";
 import { QrCode } from "../ui/QrDialog.tsx";
 import { type SavedPlace, useSaved } from "./saved.ts";
 import {
+  encodeList,
   LIST_PARAM,
   LONG_LINK,
+  linkOfJson,
   placeKey,
   readSharedList,
   type SharedList,
   shareablePlaces,
-  sharedListLink,
   withSavedCopy,
 } from "./sharedList.ts";
 
@@ -88,6 +90,10 @@ function open(value: string, fromLink: boolean) {
   });
 }
 
+/** The user's own saved place for one of the list's, if any: its card then shows it saved. */
+const ownOr = (p: SavedPlace) =>
+  readStored<SavedPlace[]>("saved", []).find((s) => placeKey(s) === placeKey(p)) ?? p;
+
 export function closeSharedList() {
   session(null);
   setOpened(undefined);
@@ -155,7 +161,7 @@ export function SharedListSection() {
             <button
               type="button"
               className="list-item"
-              onClick={() => dispatch({ type: "showPlace", place: p })}
+              onClick={() => dispatch({ type: "showPlace", place: ownOr(p) })}
             >
               <Icon name={isSaved(p) ? "star" : categoryIcon(p.category)} />
               <span>
@@ -219,7 +225,7 @@ export function SharedListMarkers() {
       el.addEventListener("click", (e) => {
         // not also a tap on the map below
         e.stopPropagation();
-        dispatch({ type: "showPlace", place: p });
+        dispatch({ type: "showPlace", place: ownOr(p) });
       });
       return new gl.Marker({ element: el }).setLngLat(p.lngLat).addTo(map);
     });
@@ -279,17 +285,19 @@ export function ShareListDialog({
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
+  // (by content: the places come new with every render of the card or panel behind)
+  const json = shared.length ? encodeList({ name: name ?? "", places: shared }) : "";
   useEffect(() => {
     let cancelled = false;
     setLink(undefined);
-    if (shared.length)
-      void sharedListLink({ name: name ?? "", places: shared }).then((l) => {
+    if (json)
+      void linkOfJson(json).then((l) => {
         if (!cancelled) setLink(l);
       });
     return () => {
       cancelled = true;
     };
-  }, [name, shared]);
+  }, [json]);
 
   async function send() {
     if (!link) return;

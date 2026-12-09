@@ -115,11 +115,13 @@ export function decodeList(json: string): SharedList | undefined {
   return places.length ? { name, places } : undefined;
 }
 
-export async function sharedListLink(
-  list: SharedList,
-  origin = window.location.origin,
-): Promise<string> {
-  return `${origin}/#${LIST_PARAM}=${await packText(encodeList(list))}`;
+export function sharedListLink(list: SharedList, origin = window.location.origin) {
+  return linkOfJson(encodeList(list), origin);
+}
+
+/** The link of a list already encoded (encodeList). */
+export async function linkOfJson(json: string, origin = window.location.origin): Promise<string> {
+  return `${origin}/#${LIST_PARAM}=${await packText(json)}`;
 }
 
 /** The list in a `#list=` value; undefined for a broken or cut-off link. */
