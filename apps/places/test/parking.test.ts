@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OccupancyHistory } from "../src/occupancy-history.ts";
 import {
   applyRdwDynamic,
@@ -72,6 +72,18 @@ const gentRecords = [
     location: { lon: 3.6864592214319964, lat: 51.02542334883013 },
   },
 ];
+
+/** A Dutch facility's count from just now (not reported full: else it's 100 % taken). */
+const freshRdw = () => {
+  const status = {
+    ...rdwDynamic.parkingFacilityDynamicInformation.facilityActualStatus,
+    full: false,
+    vacantSpaces: 100,
+    lastUpdated: Date.now() / 1000,
+  };
+  const json = { parkingFacilityDynamicInformation: { facilityActualStatus: status } };
+  return new Response(JSON.stringify(json), { status: 200 });
+};
 
 describe("parking", () => {
   it("reads Ghent's car parks, keyed by their page", () => {
@@ -169,15 +181,7 @@ describe("parking", () => {
       (async () => {
         calls++;
         await new Promise((r) => setTimeout(r, 20));
-        // a count from just now (and not reported full: else it's 100 % taken)
-        const status = {
-          ...rdwDynamic.parkingFacilityDynamicInformation.facilityActualStatus,
-          full: false,
-          vacantSpaces: 100,
-          lastUpdated: Date.now() / 1000,
-        };
-        const json = { parkingFacilityDynamicInformation: { facilityActualStatus: status } };
-        return new Response(JSON.stringify(json), { status: 200 });
+        return freshRdw();
       }) as unknown as typeof fetch,
       undefined,
       history,
@@ -194,6 +198,43 @@ describe("parking", () => {
     await Promise.all([store.countNetherlands(), store.countNetherlands()]);
     expect(calls).toBe(6);
     expect(history.size).toBe(3);
+  });
+  it("learns a count a view fetched minutes ago, not one kept after a failed refresh", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let fail = false;
+      let calls = 0;
+      const store = (history: OccupancyHistory) => {
+        const s = new ParkingStore(
+          "test",
+          (async () => {
+            calls++;
+            return fail ? new Response("", { status: 500 }) : freshRdw();
+          }) as unknown as typeof fetch,
+          undefined,
+          history,
+        );
+        (s as unknown as { nl: unknown[] }).nl = [parseRdwStatic("a", rdwStatic)];
+        return s;
+      };
+      const reused = new OccupancyHistory();
+      const a = store(reused);
+      await a.inBbox(6.5, 53.2, 6.6, 53.25);
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      await a.countNetherlands();
+      expect([calls, reused.size]).toEqual([1, 1]);
+
+      const kept = new OccupancyHistory();
+      const b = store(kept);
+      await b.inBbox(6.5, 53.2, 6.6, 53.25);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      fail = true;
+      await b.countNetherlands();
+      // RDW failed: the 10-minute-old count still shown isn't learnt as this hour's
+      expect([calls, kept.size]).toEqual([3, 0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

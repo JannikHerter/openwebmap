@@ -23,7 +23,8 @@ of the week (`occupancy-history.ts`, saved to `parking-history.json`) and answer
 `GET /api/places/v1/parking/typical?id=…`. The card shows it as a bar chart per hour with the
 live count against the usual ("Fuller than usual"). An hour appears once it was counted on two
 days. MobiData BW and Ghent sites are counted at every poll, RDW facilities every 15 minutes
-(`PLACES_PARKING_COUNT_NL=0`: not at all). Counts fetched because someone looks at a map are
+(`PLACES_PARKING_COUNT_NL=0`: not at all; charts already learnt stay until
+`parking-history.json` is deleted). Counts fetched because someone looks at a map are
 not learnt from, so a chart never shows when people looked. The file takes ~5 KB per car park
 (~6 MB for 1,100) and ~20 MB of heap; saving it blocks the service for ~0.3 s every 15
 minutes and on shutdown (`docker stop` → SIGTERM → save → exit). Background and
