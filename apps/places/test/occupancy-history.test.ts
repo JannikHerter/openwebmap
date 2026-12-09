@@ -70,6 +70,15 @@ describe("occupancy history", () => {
     expect(h.typical("rdw:forum", SAT_14 + WEEK + DAY)?.week[5]?.[14]).toBe(72);
   });
 
+  it("says when it can't save", () => {
+    const logged: string[] = [];
+    const h = new OccupancyHistory("/nonexistent-dir/parking-history.json");
+    h.start((msg) => logged.push(msg));
+    h.record([site(100)], SAT_14);
+    h.save();
+    expect(logged).toEqual([expect.stringMatching(/^parking history not saved: .*ENOENT/)]);
+  });
+
   it("survives a restart", () => {
     const h = new OccupancyHistory();
     h.record([site(100)], SAT_14);

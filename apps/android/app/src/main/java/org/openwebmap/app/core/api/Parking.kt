@@ -76,7 +76,9 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
         } catch (_: ApiException) {
             return null
         }
-        // 404: not counted on enough days yet; remembered as well, for the hour
+        // 404: not counted on enough days yet; remembered as well, for the hour. Other errors
+        // (a 502 while the service restarts) are asked again next time.
+        if (!res.ok && res.status != 404) return null
         val typical = if (res.ok) runCatching { lenientJson.decodeFromString<ParkingTypical>(res.body) }.getOrNull()?.takeIf { it.week.size == 7 } else null
         synchronized(typicals) { typicals[id] = now to typical }
         return typical

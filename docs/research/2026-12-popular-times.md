@@ -21,7 +21,7 @@ Checked on 2026-12-06 (requests to the feeds where they are public):
 | Kind | Source | Licence | Live? | Usable? |
 |---|---|---|---|---|
 | Car parks DE | MobiData BW ParkAPI (`purpose=CAR`) | per publisher; open ones: DL-DE-BY-2.0, CC BY 4.0, CC0 | ✅ | ✅ already used ([parking.md](../data-sources/parking.md)) |
-| Car parks NL | RDW SPDP (~520 facilities with live counts) | CC0 | ✅ | ✅ already used |
+| Car parks NL | RDW SPDP (~300 facilities with open live counts; ~220 more need an account) | CC0 | ✅ | ✅ already used |
 | Car parks BE (Ghent) | `data.stad.gent` "Real time bezetting parkeergarages" | Modellicentie Gratis Hergebruik (Flemish open licence, attribution) | ✅ | ✅ added 2026-12-09 (15 car parks) |
 | Bike parking DE | MobiData BW ParkAPI `purpose=BIKE`: 79 sites with live data | all from publishers without a licence (`kienzler_*`, `velobrix`) | ✅ | ❌ |
 | Footfall NL | Amsterdam Crowd Monitor (`api.data.amsterdam.nl/v1/crowdmonitor/passanten`) | licence field empty | last value 2024-03-28 | ❌ discontinued |
@@ -119,7 +119,7 @@ exclude Art. 9 categories.
    measurements, no visitor data), needs no new source, and uses the data we already poll.
    Google's chart for a car park is an estimate from phones; ours is the operator's count.
 2. **Done 2026-12-09:** Ghent's open real-time garage data (first BE coverage for parking,
-   and its history feeds the same chart), and all ~520 RDW facilities counted every 15
+   and its history feeds the same chart), and all ~300 open RDW facilities counted every 15
    minutes so their charts fill in too.
 3. **Ask publishers:** pools (Stadtwerke), university libraries (Seatfinder) and cities with
    footfall counters could publish their live counts under an open licence. Each one that
@@ -142,9 +142,10 @@ exclude Art. 9 categories.
   per car park: ~6 MB and ~20 MB of heap for 1,100 sites, serialised in ~0.3 s, measured
   2026-12-09).
 - MobiData BW and Ghent sites are counted at every 5-minute poll (no extra requests). RDW
-  facilities are counted every 15 minutes (~520 small requests, 2 at a time);
-  `PLACES_PARKING_COUNT_NL=0` turns that off. Counts fetched because someone looks at a map
-  aren't learnt from: the chart must not show when people looked.
+  facilities are counted every 15 minutes (~300 small requests, 2 at a time);
+  `PLACES_PARKING_COUNT_NL=0` turns that off. Only these counts are learnt from, never one
+  fetched (or cached) because someone looks at a map: the chart must not show when people
+  looked.
 - `GET /api/places/v1/parking/typical?id=<site id>` → `{ id, week: [7][24] percent | null,
   since }`, 404 while nothing is known.
 - The web card (`parking/UsualOccupancy.tsx`) and the Android card (`LiveInfo.kt`) show a bar

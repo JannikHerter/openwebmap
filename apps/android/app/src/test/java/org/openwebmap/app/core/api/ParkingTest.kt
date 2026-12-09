@@ -130,4 +130,13 @@ class ParkingTest {
         api.typical("rdw:1")
         assertEquals(2, http.to("/api/places/v1/parking/typical").size)
     }
+
+    @Test
+    fun `asks for the usual again after a failure`() = runTest {
+        var down = true
+        http.on("/api/places/v1/parking/typical") { if (down) HttpResponse(502, "") else ok("""{"id":"rdw:1","week":${List(7) { List(24) { 40 } }},"since":"2026-11-20"}""") }
+        assertNull(api.typical("rdw:1"))
+        down = false
+        assertEquals(40, api.typical("rdw:1")?.week?.get(3)?.get(12))
+    }
 }

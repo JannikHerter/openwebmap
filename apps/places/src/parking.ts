@@ -8,8 +8,8 @@ import type { OccupancyHistory } from "./occupancy-history.ts";
  * Live free spaces in car parks.
  * - Germany: MobiData BW's ParkAPI (Baden-Württemberg and some other cities, Datenlizenz
  *   Deutschland – Namensnennung 2.0), one paged list, polled every 5 minutes.
- * - Netherlands: RDW's open parking data (SPDP, CC0): ~550 facilities publish live
- *   counts, each at its own URL. Their locations are loaded once a day; the counts for the
+ * - Netherlands: RDW's open parking data (SPDP, CC0): ~300 facilities publish open live
+ *   counts, each at its own URL (~220 more need an account). Their locations are loaded once a day; the counts for the
  *   area someone looks at (at most every 5 minutes per facility) and, for the usual charts,
  *   all of them every 15 minutes.
  * - Belgium: Ghent's 15 city car parks (data.stad.gent, Modellicentie Gratis Hergebruik:
@@ -307,9 +307,13 @@ export class ParkingStore {
         identifier: string;
         dynamicDataUrl?: string;
         staticDataUrl: string;
+        /** Its live count needs an account (HTTP 401): ~220 of ~550. */
+        limitedAccess?: boolean;
       }>;
     } = await this.json(RDW, 60_000);
-    const live = (index.ParkingFacilities ?? []).filter((f) => f.dynamicDataUrl);
+    const live = (index.ParkingFacilities ?? []).filter(
+      (f) => f.dynamicDataUrl && !f.limitedAccess,
+    );
     const sites: Array<ParkingSite & { live: string }> = [];
     let next = 0;
     const worker = async () => {
@@ -332,19 +336,22 @@ export class ParkingStore {
     }
   }
 
-  /** A Dutch facility's current count: cached 5 minutes, the last good one kept a while. */
-  private async liveSite(f: ParkingSite & { live: string }): Promise<ParkingSite> {
+  /**
+   * A Dutch facility's current count: cached 5 minutes (`fresh`: fetched now), the last good
+   * one kept a while.
+   */
+  private async liveSite(f: ParkingSite & { live: string }, fresh = false): Promise<ParkingSite> {
     const hit = this.live.get(f.id);
-    if (hit && Date.now() - hit.at < LIVE_TTL_MS) return hit.site;
+    if (!fresh && hit && Date.now() - hit.at < LIVE_TTL_MS) return hit.site;
     const { live: _live, ...site } = f;
     const now = Date.now();
-    const fresh = await this.json<RdwDynamic>(f.live, 10_000)
+    const counted = await this.json<RdwDynamic>(f.live, 10_000)
       .then((d) => applyRdwDynamic(site, d))
       .catch(() => undefined);
     // a failed refresh keeps the last count a while, not for ever (an outage must not
     // look live): up to 30 min after the last successful one
-    const okAt = fresh ? now : (hit?.okAt ?? 0);
-    const updated = fresh ?? (hit && now - okAt < KEEP_FAILED_MS ? hit.site : site);
+    const okAt = counted ? now : (hit?.okAt ?? 0);
+    const updated = counted ?? (hit && now - okAt < KEEP_FAILED_MS ? hit.site : site);
     this.live.set(f.id, { at: now, okAt, site: updated });
     return updated;
   }
@@ -379,7 +386,7 @@ export class ParkingStore {
   /**
    * Counts every Dutch facility once for the history. Only these counts are learnt from, not
    * the ones fetched because someone looks: the usual chart mustn't show when people looked.
-   * ~550 small files, 2 at a time.
+   * ~300 small files, 2 at a time.
    */
   async countNetherlands(): Promise<void> {
     // a slow RDW (10 s timeouts) can take longer than the 15 minutes between runs
@@ -390,10 +397,10 @@ export class ParkingStore {
       while (next < this.nl.length) {
         const f = this.nl[next++];
         if (!f) continue;
-        const site = await this.liveSite(f);
-        // a count from the last 5 minutes, not one kept after a failed refresh
-        const okAt = this.live.get(f.id)?.okAt ?? 0;
-        if (Date.now() - okAt < LIVE_TTL_MS) this.history?.record([withoutStale(site)]);
+        // its own count, not one a view fetched minutes ago, and not one kept after a failure
+        const before = Date.now();
+        const site = await this.liveSite(f, true);
+        if ((this.live.get(f.id)?.okAt ?? 0) >= before) this.history?.record([withoutStale(site)]);
       }
     };
     await Promise.all(Array.from({ length: 2 }, worker)).finally(() => {

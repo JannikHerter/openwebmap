@@ -59,6 +59,7 @@ export class OccupancyHistory {
   private readonly sites = new Map<string, Site>();
   private readonly file: string | undefined;
   private dirty = false;
+  private log: (msg: string) => void = () => {};
 
   constructor(file?: string) {
     this.file = file;
@@ -161,6 +162,7 @@ export class OccupancyHistory {
 
   /** Loads the saved history, then saves it every 15 minutes while it changes. */
   start(log: (msg: string) => void): void {
+    this.log = log;
     const file = this.file;
     if (!file) return;
     if (existsSync(file))
@@ -179,8 +181,9 @@ export class OccupancyHistory {
       writeFileSync(`${this.file}.part`, this.serialize());
       renameSync(`${this.file}.part`, this.file);
       this.dirty = false;
-    } catch {
-      // a full disk loses a quarter of an hour, not the service
+    } catch (err) {
+      // a full disk costs the counts since the last save, not the service
+      this.log(`parking history not saved: ${String(err)}`);
     }
   }
 }

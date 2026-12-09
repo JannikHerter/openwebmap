@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { OccupancyHistory } from "../src/occupancy-history.ts";
 import {
   applyRdwDynamic,
@@ -103,6 +103,12 @@ describe("parking", () => {
     expect(parseGent([{ name: "no page", location: { lon: 3.7, lat: 51 } }])).toEqual([]);
   });
   it("serves Ghent's car parks and counts them for the usual chart", async () => {
+    // the fixture's counts are fresh at the time they were taken, not today
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-12-09T09:20:00+01:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const history = new OccupancyHistory();
     const store = new ParkingStore(
       "test",
@@ -173,6 +179,29 @@ describe("parking", () => {
     await store.inBbox(6.5, 53.2, 6.6, 53.25);
     expect(calls).toBe(1);
   });
+  it("leaves out Dutch facilities whose live count needs an account", async () => {
+    const asked: string[] = [];
+    const index = {
+      ParkingFacilities: [
+        { identifier: "open", staticDataUrl: "s/open", dynamicDataUrl: "d/open" },
+        {
+          identifier: "closed",
+          staticDataUrl: "s/closed",
+          dynamicDataUrl: "d/closed",
+          limitedAccess: true,
+        },
+        { identifier: "static-only", staticDataUrl: "s/static-only" },
+      ],
+    };
+    const store = new ParkingStore("test", (async (url: string) => {
+      asked.push(String(url));
+      return new Response(JSON.stringify(String(url).startsWith("s/") ? rdwStatic : index), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch);
+    await store.refreshNetherlands();
+    expect(asked.filter((u) => u.startsWith("s/"))).toEqual(["s/open"]);
+  });
   it("counts all Dutch facilities one run at a time, and learns only from those counts", async () => {
     let calls = 0;
     const history = new OccupancyHistory();
@@ -199,7 +228,7 @@ describe("parking", () => {
     expect(calls).toBe(6);
     expect(history.size).toBe(3);
   });
-  it("learns a count a view fetched minutes ago, not one kept after a failed refresh", async () => {
+  it("learns from its own counts only: not a view's, not one kept after a failure", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       let fail = false;
@@ -217,12 +246,14 @@ describe("parking", () => {
         (s as unknown as { nl: unknown[] }).nl = [parseRdwStatic("a", rdwStatic)];
         return s;
       };
-      const reused = new OccupancyHistory();
-      const a = store(reused);
+      // a view 2 minutes before the count: the count fetches its own (else when people look
+      // would decide which moment of the hour is learnt)
+      const own = new OccupancyHistory();
+      const a = store(own);
       await a.inBbox(6.5, 53.2, 6.6, 53.25);
       vi.setSystemTime(Date.now() + 2 * 60_000);
       await a.countNetherlands();
-      expect([calls, reused.size]).toEqual([1, 1]);
+      expect([calls, own.size]).toEqual([2, 1]);
 
       const kept = new OccupancyHistory();
       const b = store(kept);
@@ -231,7 +262,7 @@ describe("parking", () => {
       fail = true;
       await b.countNetherlands();
       // RDW failed: the 10-minute-old count still shown isn't learnt as this hour's
-      expect([calls, kept.size]).toEqual([3, 0]);
+      expect([calls, kept.size]).toEqual([4, 0]);
     } finally {
       vi.useRealTimers();
     }
