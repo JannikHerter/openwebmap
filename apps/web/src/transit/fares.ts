@@ -202,13 +202,17 @@ const OWN_FARES: readonly { country: Country; agency?: RegExp; line?: RegExp }[]
   { country: "nl", line: /^N ?\d/ },
   // heritage railways and museum trams
   { country: "nl", agency: /miljoenenlijn|museum/i },
+  // buses replacing trains ("Snelbus ipv trein"): NS charges the train fare
+  { country: "nl", line: /ipv trein/i },
   // mountain, island and heritage railways and museum trams the Deutschlandticket doesn't
   // cover, private buses outside the transport association (airport buses in the VRN)
   {
     country: "de",
     agency:
-      /^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn/i,
+      /^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn|molli/i,
   },
+  // airport buses with fares of their own (Dortmund)
+  { country: "de", line: /^airport(express|shuttle)$/i },
 ];
 
 const ownFare = (leg: TransitLeg, country: Country) =>

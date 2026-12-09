@@ -60,7 +60,8 @@ test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ pag
   await expect(first.locator(".line-chip").first()).toBeVisible();
   await expect(page.locator(".legs .transit-leg").first()).toContainText("Amsterdam");
   await expect(page.locator(".legs .transit-leg").last()).toContainText("Utrecht");
-  // NS trains: an estimated fare, explained with the selected connection
+  // NS trains: an estimated fare, explained with the selected connection. From 2027-06-01 this
+  // fails until NS' next table is added: the yearly upkeep (docs/data-sources/transit.md)
   const priced = page.locator(".itinerary-option", { hasText: "≈ €" }).first();
   await expect(priced).toBeVisible();
   await priced.click();

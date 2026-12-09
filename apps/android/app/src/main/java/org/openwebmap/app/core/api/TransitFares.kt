@@ -162,15 +162,19 @@ private val OWN_FARES = listOf(
     OwnFare("nl", line = Regex("^N ?\\d")),
     // heritage railways and museum trams
     OwnFare("nl", agency = Regex("miljoenenlijn|museum", RegexOption.IGNORE_CASE)),
+    // buses replacing trains ("Snelbus ipv trein"): NS charges the train fare
+    OwnFare("nl", line = Regex("ipv trein", RegexOption.IGNORE_CASE)),
     // mountain, island and heritage railways and museum trams the Deutschlandticket doesn't
     // cover, private buses outside the transport association (airport buses in the VRN)
     OwnFare(
         "de",
         agency = Regex(
-            "^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn",
+            "^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn|molli",
             RegexOption.IGNORE_CASE,
         ),
     ),
+    // airport buses with fares of their own (Dortmund)
+    OwnFare("de", line = Regex("^airport(express|shuttle)$", RegexOption.IGNORE_CASE)),
 )
 
 private fun ownFare(leg: TransitLeg, country: String) = OWN_FARES.any { o ->

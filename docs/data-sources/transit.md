@@ -485,11 +485,12 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   are listed by agency or line name, per country, and a trip with one gets no label at all. In
   the Netherlands: international and open-access trains (NS International, GoVolta, Eurobahn,
   Vias, Bentheimer, Flix), the Intercity direct (a supplement between Schiphol and Rotterdam),
-  night buses (`N…`: flat fares, GVB €5.70), heritage railways and museum trams (Miljoenenlijn,
-  Electrische Museumtramlijn). In Germany: what the Deutschlandticket doesn't cover although
+  night buses (`N…`: flat fares, GVB €5.70), buses replacing trains (`… ipv trein`: NS charges
+  the train fare), heritage railways and museum trams (Miljoenenlijn, Electrische
+  Museumtramlijn). In Germany: what the Deutschlandticket doesn't cover although
   MOTIS calls it a regional train, tram or bus (Bayerische Zugspitzbahn, Harzer
-  Schmalspurbahnen, Chiemseebahn, Autozug Sylt, steam and museum railways and trams, the
-  airport buses of "Private nicht im VRN"). Add a line there when a rule turns out wrong for
+  Schmalspurbahnen, Chiemseebahn, Molli, Autozug Sylt, steam and museum railways and trams,
+  the airport buses of "Private nicht im VRN" and Dortmund's AirportExpress/AirportShuttle). Add a line there when a rule turns out wrong for
   it.
 
 - **Country of a stop:** DELFI's stop ids are IFOPT ids with the country first (`de:05315:…`,

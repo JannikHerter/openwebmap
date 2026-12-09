@@ -267,6 +267,8 @@ describe("itineraryFare", () => {
     const n85 = { agency: "GVB", line: "N 85" }; // as OpenOV names it
     expect(itineraryFare(trip([ride("BUS", amsterdam, amsterdam, n85)]))).toBeUndefined();
     // heritage railways
+    const snelbus = { agency: "NS", line: "Snelbus ipv trein" };
+    expect(itineraryFare(trip([ride("BUS", schiphol, amsterdam, snelbus)]))).toBeUndefined();
     const ms1 = { agency: "Miljoenenlijn", line: "MS1" };
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", schiphol, amsterdam, ms1)]))).toBeUndefined();
     // "ICD7", as OpenOV names the routes
@@ -281,6 +283,8 @@ describe("itineraryFare", () => {
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", garmisch, eibsee, rb64)]))).toBeUndefined();
     const sdg = { agency: "SDG Sächsische Dampfeisenbahngesellschaft mbH" };
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", koeln, berlinHbf, sdg)]))).toBeUndefined();
+    const airport = { agency: "DSW21", line: "AirportExpress" };
+    expect(itineraryFare(trip([ride("BUS", koeln, koeln, airport)]))).toBeUndefined();
     // Eurobahn and Vias are excluded in the Netherlands only
     const eurobahn = { agency: "eurobahn", line: "RE 13" };
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", koeln, berlinHbf, eurobahn)]))).toEqual({
