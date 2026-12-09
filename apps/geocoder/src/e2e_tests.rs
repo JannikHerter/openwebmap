@@ -461,4 +461,5 @@ fn lists_the_places_inside_a_venue() {
     assert!(inside(&e, "lat=50.9401&lon=6.951&osm=N42&osm_key=amenity&osm_value=cafe")["venue"].is_null());
     assert!(inside(&e, "lat=52.5&lon=13.4&osm=N78&osm_key=railway&osm_value=station")["venue"].is_null());
     assert!(server::handle_inside(&e, "lat=50&lon=6&osm=X1").is_err());
+    assert!(server::handle_inside(&e, "lat=50&lon=6&osm=%C3%A91").is_err());
 }

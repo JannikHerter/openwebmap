@@ -51,13 +51,17 @@ pub fn group_of(key: &str, value: &str) -> Option<Group> {
     })
 }
 
-/// The group of a polygon's tags; its main use first (a mall in a station building is a mall).
-fn group_of_tags(tags: &serde_json::Map<String, Value>) -> Option<Group> {
+/// The group and key=value of a polygon's tags; its main use first (a mall in a station
+/// building is a mall).
+fn group_of_tags(tags: &serde_json::Map<String, Value>) -> Option<(Group, String)> {
     const ORDER: [&str; 7] = ["shop", "aeroway", "tourism", "amenity", "leisure", "public_transport", "railway"];
     ORDER
         .iter()
         .chain(["building"].iter())
-        .find_map(|k| tags.get(*k).and_then(Value::as_str).and_then(|v| group_of(k, v)))
+        .find_map(|k| {
+            let v = tags.get(*k)?.as_str()?;
+            Some((group_of(k, v)?, format!("{k}={v}")))
+        })
 }
 
 /// A polygon: outer ring first, then its holes; [lon, lat] points.
@@ -68,6 +72,8 @@ pub struct Venue {
     /// "N1" / "W2" / "R3"
     pub osm: String,
     pub group: Group,
+    /// its main use, "tourism=museum"
+    pub kind: String,
     pub name: Option<String>,
     /// [west, south, east, north]
     pub bbox: [f64; 4],
@@ -138,14 +144,15 @@ pub fn parse_venue(line: &str) -> Option<Venue> {
         _ => return None,
     };
     let osm = format!("{t}{}", props.get("@id")?.as_u64()?);
-    let group = group_of_tags(props)?;
+    let (group, kind) = group_of_tags(props)?;
     let g = f.get("geometry")?;
     let coords = g.get("coordinates")?;
-    let polygons: Vec<Polygon> = match g.get("type")?.as_str()? {
+    let mut polygons: Vec<Polygon> = match g.get("type")?.as_str()? {
         "Polygon" => vec![parse_polygon(coords)?],
         "MultiPolygon" => coords.as_array()?.iter().map(parse_polygon).collect::<Option<_>>()?,
         _ => return None,
     };
+    polygons.retain(|p| !p.is_empty());
     let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
     for p in polygons.iter().filter_map(|p| p.first()) {
         for [x, y] in p {
@@ -160,7 +167,7 @@ pub fn parse_venue(line: &str) -> Option<Venue> {
         .map(|p| p.first().map(|o| ring_area(o)).unwrap_or(0.0) - p[1..].iter().map(|h| ring_area(h)).sum::<f64>())
         .sum();
     let name = props.get("name").and_then(Value::as_str).map(str::to_string);
-    Some(Venue { osm, group, name, bbox, area, polygons })
+    Some(Venue { osm, group, kind, name, bbox, area, polygons })
 }
 
 /// Grown by about 30 m: station buildings that touch or nearly touch are one station.
@@ -202,20 +209,21 @@ impl Venues {
         self.list.len()
     }
 
-    /// The venue of a place: its own outline if it has one, else (a station mapped as a node
-    /// next to its building) the smallest venue of the same group around its point. A station
-    /// node over the tracks, between its buildings (Köln Hbf), has none around it: then the
-    /// station buildings near it, nearest first. Empty: no venue.
-    pub fn find(&self, osm: Option<&str>, group: Option<Group>, lon: f64, lat: f64) -> Vec<usize> {
+    /// The venue of a place (`kind`: its key=value): its own outline if it has one, else (a
+    /// venue mapped as a node in its building) the smallest outline of the same kind around its
+    /// point. A station node over the tracks, between its buildings (Köln Hbf), has none around
+    /// it: then the station buildings near it, nearest first. Empty: no venue.
+    pub fn find(&self, osm: Option<&str>, kind: Option<&str>, lon: f64, lat: f64) -> Vec<usize> {
         if let Some(i) = osm.and_then(|o| self.by_osm.get(o)) {
             return vec![*i];
         }
-        let Some(group) = group else { return Vec::new() };
+        let Some(kind) = kind else { return Vec::new() };
+        let Some(group) = kind.split_once('=').and_then(|(k, v)| group_of(k, v)) else { return Vec::new() };
         let around = self
             .list
             .iter()
             .enumerate()
-            .filter(|(_, v)| same_kind(v.group, group) && v.contains(lon, lat))
+            .filter(|(_, v)| same_kind(v, group, kind) && v.contains(lon, lat))
             .min_by(|a, b| a.1.area.total_cmp(&b.1.area))
             .map(|(i, _)| i);
         if let Some(i) = around {
@@ -284,10 +292,15 @@ impl Venues {
     }
 }
 
-/// A node venue of one group may sit in an outline of the other: an airport node inside its
-/// terminal, a station node in the station building.
-fn same_kind(a: Group, b: Group) -> bool {
-    a == b || matches!((a, b), (Group::Terminal, Group::Airport) | (Group::Airport, Group::Terminal))
+/// Whether outline `v` is the venue of a node of `group`/`kind` inside it: a station node in
+/// any station building, an airport node in its terminal; otherwise only the same key=value (a
+/// museum node on a university campus isn't the campus, a department store isn't the mall).
+fn same_kind(v: &Venue, group: Group, kind: &str) -> bool {
+    match (v.group, group) {
+        (Group::Station, Group::Station)
+        | (Group::Airport | Group::Terminal, Group::Airport | Group::Terminal) => true,
+        _ => v.kind == kind,
+    }
 }
 
 fn centre(v: &Venue) -> [f64; 2] {
@@ -370,8 +383,8 @@ pub struct InsideParams {
     pub lat: f64,
     /// the place's own OSM id ("W29989787")
     pub osm: Option<String>,
-    /// the place's key=value, for a venue found around its point
-    pub group: Option<Group>,
+    /// the place's key=value ("railway=station"), for a venue found around its point
+    pub kind: Option<String>,
     pub limit: usize,
 }
 
@@ -381,12 +394,14 @@ pub const MAX_LIMIT: usize = 200;
 pub struct Inside<'a> {
     pub venue: &'a Venue,
     pub parts: Vec<&'a Venue>,
+    /// [west, south, east, north] of all parts (an airport: its terminals, not the airfield)
+    pub bbox: [f64; 4],
     pub hits: Vec<Hit>,
 }
 
 pub fn inside<'a>(e: &'a Engine, p: &InsideParams) -> Option<Inside<'a>> {
     let v = &e.venues;
-    let seeds = v.find(p.osm.as_deref(), p.group, p.lon, p.lat);
+    let seeds = v.find(p.osm.as_deref(), p.kind.as_deref(), p.lon, p.lat);
     let &seed = seeds.first()?;
     let mut ids: Vec<usize> = Vec::new();
     for s in &seeds {
@@ -398,7 +413,7 @@ pub fn inside<'a>(e: &'a Engine, p: &InsideParams) -> Option<Inside<'a>> {
     }
     let parts: Vec<&Venue> = ids.into_iter().map(|i| &v.list[i]).collect();
     let venue = &v.list[seed];
-    let bbox = parts.iter().fold(venue.bbox, |b, v| {
+    let bbox = parts.iter().fold(parts.first()?.bbox, |b, v| {
         [b[0].min(v.bbox[0]), b[1].min(v.bbox[1]), b[2].max(v.bbox[2]), b[3].max(v.bbox[3])]
     });
     let own: HashSet<&str> = parts.iter().map(|v| v.osm.as_str()).chain(p.osm.as_deref()).collect();
@@ -460,7 +475,7 @@ pub fn inside<'a>(e: &'a Engine, p: &InsideParams) -> Option<Inside<'a>> {
             })
         })
         .collect();
-    Some(Inside { venue, parts, hits })
+    Some(Inside { venue, parts, bbox, hits })
 }
 
 /// Most reverse-grid points read for one venue (an airport's terminals hold a few thousand).
@@ -548,19 +563,21 @@ mod tests {
         v.push(square(4, r#""shop":"mall""#, [6.9500, 50.9400, 6.9800, 50.9500]));
         v.push(square(1, r#""building":"train_station""#, [6.0, 50.0, 6.1, 50.1])); // a repeat
         assert_eq!(v.len(), 4);
-        let seed = v.find(Some("N99"), Some(Group::Station), 6.9590, 50.9430)[0];
+        let seed = v.find(Some("N99"), Some("railway=station"), 6.9590, 50.9430)[0];
         assert_eq!(v.list[seed].osm, "W1");
         let mut parts: Vec<&str> = v.complex(seed).iter().map(|i| v.list[*i].osm.as_str()).collect();
         parts.sort();
         assert_eq!(parts, vec!["W1", "W2"]);
-        // a museum node: no museum outline around it, and the mall isn't its venue
-        assert!(v.find(Some("N5"), Some(Group::Other), 6.9590, 50.9430).is_empty());
+        // a museum or a department store node: the mall around it isn't its venue
+        assert!(v.find(Some("N5"), Some("tourism=museum"), 6.9590, 50.9430).is_empty());
+        assert!(v.find(Some("N6"), Some("shop=department_store"), 6.9590, 50.9430).is_empty());
+        assert_eq!(v.find(Some("N7"), Some("shop=mall"), 6.9590, 50.9430), vec![3]);
         // its own outline, whatever it is
         assert_eq!(v.find(Some("W4"), None, 0.0, 0.0), vec![3]);
         // a station node over the tracks between two buildings: both, nearest first; one far
         // from any building: none
-        assert_eq!(v.find(None, Some(Group::Station), 6.9605, 50.9437), vec![1, 0]);
-        assert!(v.find(None, Some(Group::Station), 6.9650, 50.9460).is_empty());
+        assert_eq!(v.find(None, Some("public_transport=station"), 6.9605, 50.9437), vec![1, 0]);
+        assert!(v.find(None, Some("railway=station"), 6.9650, 50.9460).is_empty());
     }
 
     #[test]
@@ -571,6 +588,8 @@ mod tests {
         v.push(square(3, r#""aeroway":"terminal""#, [9.55, 50.05, 9.56, 50.06]));
         let parts: Vec<&str> = v.complex(0).iter().map(|i| v.list[*i].osm.as_str()).collect();
         assert_eq!(parts, vec!["W2"]);
+        // an airport node in its terminal
+        assert_eq!(v.find(None, Some("aeroway=aerodrome"), 8.555, 50.055), vec![1]);
     }
 
     #[test]

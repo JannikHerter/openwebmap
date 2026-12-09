@@ -6,7 +6,7 @@
 # From the region's OSM extract rather than the Photon dumps: those leave out unnamed objects,
 # and the main buildings of Frankfurt, München and Köln Hbf are unnamed building=train_station
 # ways next to a station node. Writes data/geocoder/venues.geojsonl (one polygon per line,
-# GeoJSON with @type, @id and a few tags; ~19 MB, ~27k venues for DE+NL+BE+LU in 2026-12),
+# GeoJSON with @type, @id and a few tags; ~19 MB, ~24k venues for DE+NL+BE+LU in 2026-12),
 # then restarts the geocoder, which reads it on start.
 # Licence: OpenStreetMap contributors, ODbL.
 #

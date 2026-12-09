@@ -12,12 +12,14 @@ behind "View all", each floor linked to the indoor map (web `place/AtThisPlace.t
    `building=train_station`, `public_transport=station`, `railway=station`,
    `aeroway=terminal|aerodrome`, `tourism=museum|zoo|theme_park`,
    `amenity=hospital|university|exhibition_centre|conference_centre`, `leisure=stadium` and
-   writes their polygons to `data/geocoder/venues.geojsonl` (osmium export; ~27k venues,
+   writes their polygons to `data/geocoder/venues.geojsonl` (osmium export; ~24k venues,
    19 MB for DE+NL+BE+LU). The geocoder reads it on start (`--venues`, default next to the
    index) and is restarted by the script. Licence: ODbL, © OpenStreetMap contributors.
 2. **Which venue.** `/inside?lat&lon&osm=W123&osm_key&osm_value` takes the place's own outline
    when it has one. A station is usually a node (`railway=station`) next to its building, so
-   for a node the smallest outline of the same kind around its point is taken; a station node
+   for a node the smallest outline of the same kind around its point is taken (any station
+   outline for a station, a terminal for an airport, else the same key=value: a museum node on
+   a university campus isn't the campus, a department store node isn't the mall); a station node
    over the tracks, between its buildings (Köln Hbf), takes the station buildings within
    ~90 m. Station buildings that touch (within ~30 m) form one station (München Hbf is six
    ways); an airport stands for its terminals.

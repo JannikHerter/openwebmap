@@ -1270,7 +1270,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A floor to show in the indoor maps' level picker, asked for from a card. */
     val indoorLevelRequests: Flow<String> = _indoorLevel.receiveAsFlow()
 
-    /** The indoor map of a venue at one floor ("At this place" → floor plan; web: AtThisPlace `showFloor`). */
+    /**
+     * The indoor map of a venue at one floor ("At this place" → floor plan; web: AtThisPlace
+     * `showFloor`, which fits the zoom to the box within 17..19; here a fixed 17.5).
+     */
     fun showIndoorFloor(level: String, box: BBox) {
         val layers = prefs.value.layers
         if (!layers.indoor) setMapLayers(layers.copy(indoor = true))
