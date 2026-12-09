@@ -54,11 +54,11 @@ describe("tile → source", () => {
     expect(pick(13.405, 52.52)).toBe("de-be"); // Berlin, inside Brandenburg's outline
     expect(pick(13.064, 52.396)).toBe("de-bb"); // Potsdam
     expect(pick(8.807, 53.075)).toBe("de-hb"); // Bremen, inside Niedersachsen's outline
+    expect(pick(9.993, 53.551)).toBe("de-hh"); // Hamburg, next to Schleswig-Holstein
     expect(pick(9.735, 52.374)).toBe("de-ni"); // Hannover
   });
 
   it("has no imagery where no open source exists, outside the region or zoomed out", () => {
-    expect(pick(9.993, 53.551)).toBeUndefined(); // Hamburg (disabled source)
     expect(pick(6.996, 49.234)).toBeUndefined(); // Saarbrücken (disabled source)
     expect(pick(2.35, 48.86)).toBeUndefined(); // Paris
     expect(pick(4.9, 52.37, 8)).toBeUndefined();

@@ -25,6 +25,7 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `lu` | Luxembourg | Administration du cadastre et de la topographie (ACT) | WMTS `wmts1.geoportail.lu/opendata/wmts/ortho_latest/GLOBAL_WEBMERCATOR_4_V3` | CC0 ([data.public.lu, édition été 2025](https://data.public.lu/fr/datasets/orthophoto-officielle-du-grand-duche-de-luxembourg-edition-ete-2025/)) | Orthophoto: ACT Luxembourg | 20 cm |
 | `de-be` | Berlin | Geoportal Berlin | WMS `gdi.berlin.de/services/wms/truedop_2024`, `truedop_2024` | dl-de/zero-2-0 | Geoportal Berlin / TrueDOP 2024 | 20 cm |
 | `de-hb` | Bremen | Landesamt GeoInformation Bremen | WMS `geodienste.bremen.de/wms_dop20_2023`, `DOP20_2023_HB,DOP20_2023_BHV` | CC BY (Fees: "Creative Commons Namensnennung (CC-BY)") | Landesamt GeoInformation Bremen | 20 cm |
+| `de-hh` | Hamburg | LGV Hamburg | WMS `geodienste.hamburg.de/wms_dop_zeitreihe_unbelaubt`, `dop_zeitreihe_unbelaubt`, default year (see below) | dl-de/by-2-0 (confirmed by LGV, 2026-12-08) | Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV); dl-de/by-2-0 | 20–30 cm, leaf-off flights |
 | `de-nw` | Nordrhein-Westfalen | Geobasis NRW | WMS `www.wms.nrw.de/geobasis/wms_nw_dop`, `nw_dop_rgb` | dl-de/zero-2-0 | Land NRW ({year}), dl-de/zero-2-0 | 10–20 cm |
 | `de-ni` | Niedersachsen | LGLN | WMS `opendata.lgln.niedersachsen.de/doorman/noauth/dop_wms`, `ni_dop20` | CC BY 4.0 | LGLN ({year}), CC BY 4.0 | 20 cm |
 | `de-sh` | Schleswig-Holstein | LVermGeo SH | WMS `dienste.gdi-sh.de/WMS_SH_DOP20col_OpenGBD`, `sh_dop20_rgb` | CC BY 4.0 | © GeoBasis-DE/LVermGeo SH/CC BY 4.0 | 20 cm |
@@ -52,6 +53,20 @@ publishes a new year (check the capabilities), add it to `layers` in `imagery.ts
 the oldest one only if the remaining years still cover the state. If the current-DOP
 services work again, switching back is optional: they show the same photos.
 
+### Hamburg: the time series
+
+The old WMS `geodienste.hamburg.de/HH_WMS_DOP` is gone (404). LGV replaced it with two time
+series, `wms_dop_zeitreihe_unbelaubt` (leaf-off, 2001–2026) and `wms_dop_zeitreihe_belaubt`
+(leaf-on, 2005–2024), one layer each with a WMS-Time dimension; without `TIME` they show the
+newest year. Their capabilities also name closed satellite licences: LGV confirmed
+(2026-12-08, [licence-requests.md](licence-requests.md)) that we may use and embed the
+services, that only **2023 leaf-off** (Maxar) and **2022 leaf-on** (Pléiades/Airbus) carry
+those licences and their own source notes — the closed licences only rule out downloading the
+data — and that all other years are dl-de/by-2-0. We use the leaf-off series without `TIME`
+(2026 now), so the credit stays the LGV one. Don't pin `TIME=2023` or switch to the leaf-on
+2022 without changing the attribution. Neuwerk (the island in the Elbe estuary) is not in any
+year: the service answers white there.
+
 ### Historic aerial photos (NL)
 
 The Layers panel's year picker (with the "Satellite" map) shows PDOK's yearly Dutch
@@ -64,14 +79,6 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
 
 ### Not available (yet)
 
-- **Hamburg** (`de-hh`, off): the documented WMS `geodienste.hamburg.de/HH_WMS_DOP` (and the
-  usual variants) answer 404; no working open WMS/WMTS URL found on 2026-11-20. Hamburg's DOP
-  are open data (dl-de/by-2-0, "Freie und Hansestadt Hamburg, LGV") — once the service URL is
-  known, fix `upstream` in `imagery.ts` and remove `disabled`. On 2026-12-05
-  `geodienste.hamburg.de/wms_dop_zeitreihe_belaubt` and `…_unbelaubt` answered, but their
-  capabilities also name satellite images under closed licences (Pléiades, Maxar), so they
-  don't qualify as they are; LGV is asked for the current DOP service
-  ([licence-requests.md](licence-requests.md)).
 - **Saarland** (`de-sl`, off): `geoportal.saarland.de/freewms/dop2023` works, but neither the
   capabilities (`AccessConstraints: noLimitations`, `Fees: None`) nor a page we found state a
   licence. LVGL publishes its other open data (e.g. DGM1) under dl-de/by-2-0. Enable with
