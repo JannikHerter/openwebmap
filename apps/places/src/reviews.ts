@@ -61,17 +61,6 @@ const editedBy = (r: MangroveReview): string | undefined =>
     ? r.payload.sub.slice("urn:maresi:".length)
     : undefined;
 
-/**
- * Without the reviews an edit in the same list replaces: Mangrove keeps the original next to
- * its edit, in any order.
- */
-export function withoutReplaced(reviews: MangroveReview[]): MangroveReview[] {
-  const replaced = new Set(reviews.map(editedBy).filter((s): s is string => !!s));
-  return replaced.size
-    ? reviews.filter((r) => !r.signature || !replaced.has(r.signature))
-    : reviews;
-}
-
 const flag = (v: unknown) => v === true || v === "true";
 
 /** `geo:50.94,6.95?q=Name&u=30` → position. */
@@ -140,7 +129,7 @@ export function selectReviews(
   q: ReviewQuery,
 ): ReviewsResponse {
   const found: Array<PlaceReview & { affiliated: boolean }> = [];
-  for (const r of withoutReplaced(json.reviews ?? [])) {
+  for (const r of json.reviews ?? []) {
     const p = r.payload;
     const sub = subjectOf(r);
     if (!p || !sub || (p.action !== undefined && p.action !== "edit")) continue;
@@ -259,7 +248,7 @@ export class ReviewMirror {
     const bySignature = new Map<string, MangroveReview>();
     const grid = new Map<string, MangroveReview[]>();
     let newest = 0;
-    for (const r of withoutReplaced(all)) newest = Math.max(newest, this.put(r, bySignature, grid));
+    for (const r of all) newest = Math.max(newest, this.put(r, bySignature, grid));
     this.bySignature = bySignature;
     this.grid = grid;
     this.newestIat = newest;
@@ -302,9 +291,13 @@ export class ReviewMirror {
     const sub = subjectOf(r);
     const at = sub ? geoSubject(sub) : undefined;
     if (!r.signature || !at || !inBounds(at.lat, at.lon)) return 0;
-    // an edit replaces the review it names (one that came in an update, after it)
+    // An edit replaces the version we have of the review it names (Mangrove lists only the
+    // latest version; a later edit names the original too, not the edit before it)
     const original = editedBy(r);
-    const edited = original ? bySignature.get(original) : undefined;
+    const edited = original
+      ? (bySignature.get(original) ??
+        grid.get(cellKey(at.lat, at.lon))?.find((x) => editedBy(x) === original))
+      : undefined;
     const old = bySignature.get(r.signature) ?? edited;
     if (old) {
       const key = this.cellOf(old);

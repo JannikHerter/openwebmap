@@ -158,10 +158,13 @@ fun starsOf(rating: Double): Double = (ratingToStars(rating) * 10).roundToInt() 
 
 // ---- this phone's ratings (web: place/ratings.ts) ------------------------------------------
 
-/** Ask after a trip to this place? A reviewable place of OSM, not rated on this phone before. */
+/**
+ * Ask after a trip to this place? A reviewable place of OSM, not rated on this phone before.
+ * Not a house or a street: trips end at homes too, and a review of one would publish an address.
+ */
 fun askAfterArrival(place: Place, promptOff: Boolean, rated: Collection<String>): Boolean {
     val osm = osmRef(place) ?: return false
-    return !promptOff && reviewable(place) && osm !in rated
+    return !promptOff && reviewable(place) && osm !in rated && !Regex("^(building|highway)[:=]").containsMatchIn(place.category.orEmpty())
 }
 
 /** The places rated on this phone with `osm` first, at most 300. */

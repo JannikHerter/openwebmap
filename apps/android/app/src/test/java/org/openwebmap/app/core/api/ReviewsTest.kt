@@ -153,6 +153,9 @@ class ReviewsTest {
         // an address or a pin has no OSM object to file the review under
         assertFalse(askAfterArrival(cafe.copy(osmType = null, osmId = null), promptOff = false, rated = emptyList()))
         assertFalse(askAfterArrival(cafe.copy(category = "place=town"), promptOff = false, rated = emptyList()))
+        // a house or a street: a trip home, not a visit to rate
+        assertFalse(askAfterArrival(cafe.copy(category = "building=yes"), promptOff = false, rated = emptyList()))
+        assertFalse(askAfterArrival(cafe.copy(category = "highway=residential"), promptOff = false, rated = emptyList()))
         val rated = withRated(listOf("way/2", "node/1"), "node/1")
         assertEquals(listOf("node/1", "way/2"), rated)
         assertFalse(askAfterArrival(cafe, promptOff = false, rated = rated))

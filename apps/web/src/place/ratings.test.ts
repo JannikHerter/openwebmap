@@ -70,6 +70,9 @@ describe("asking after a trip", () => {
     expect(askAfterArrival(null)).toBe(false);
     // an address or a pin has no OSM object to file the review under
     expect(askAfterArrival({ ...cafe, osm: undefined })).toBe(false);
+    // a house or a street: a trip home, not a visit to rate
+    expect(askAfterArrival({ ...cafe, category: "building=yes" })).toBe(false);
+    expect(askAfterArrival({ ...cafe, category: "highway=residential" })).toBe(false);
     rememberRated("node/1");
     expect(ratedHere("node/1")).toBe(true);
     expect(askAfterArrival(cafe)).toBe(false);

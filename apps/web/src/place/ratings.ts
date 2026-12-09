@@ -71,9 +71,17 @@ export function rememberRated(osm: string | undefined): void {
 export const promptOff = (): boolean => readStored<boolean>(PROMPT_OFF, false);
 export const turnPromptOff = (): void => writeStored(PROMPT_OFF, true);
 
-/** Ask after a trip to this place? A reviewable place of OSM, not rated here before. */
+/**
+ * Ask after a trip to this place? A reviewable place of OSM, not rated here before. Not a
+ * house or a street: trips end at homes too, and a review of one would publish an address.
+ */
 export const askAfterArrival = (place: Place | null | undefined): place is Place =>
-  !!place && reviewable(place) && !!place.osm && !promptOff() && !ratedHere(osmRef(place));
+  !!place &&
+  reviewable(place) &&
+  !!place.osm &&
+  !/^(building|highway)[:=]/.test(place.category ?? "") &&
+  !promptOff() &&
+  !ratedHere(osmRef(place));
 
 // --- Summaries for result lists --------------------------------------------------------------
 

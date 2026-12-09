@@ -355,6 +355,10 @@ export function Navigation() {
   // the route is one asked from where the car was (a reroute), not the planned trip's
   const rerouted = useRef(false);
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
+  // the route on which the destination was reached: from then on it stays reached (as on
+  // Android), with no more route work, so the walk to the door doesn't bring the turns back
+  // (nor take away the question how it was)
+  const [arrivedOn, setArrivedOn] = useState<Route>();
 
   useWakeLock();
   const gps = useGeolocation(!simulate, setFix);
@@ -518,7 +522,7 @@ export function Navigation() {
 
   // off-route detection → reroute from the current position
   useEffect(() => {
-    if (!progress || !fix || routeStatus !== "ready") return;
+    if (!progress || !fix || routeStatus !== "ready" || (route && arrivedOn === route)) return;
     let before: number | undefined;
     if (route) {
       if (reached.current.shape !== route.shape) reached.current = { shape: route.shape, n: 0 };
@@ -582,7 +586,7 @@ export function Navigation() {
       offRouteCount.current = 0;
       if (progress.snap.distanceM <= OFF_ROUTE_M) reroutedFrom.current = undefined;
     }
-  }, [progress, fix, routeStatus, dispatch, muted, route, waypoints]);
+  }, [progress, fix, routeStatus, dispatch, muted, route, waypoints, arrivedOn]);
 
   // the traffic reports ahead on the route: the nearest is shown, each announced once when it
   // comes close (also the one after a jam we are in)
@@ -617,8 +621,8 @@ export function Navigation() {
   // faster? Then switch to it (no tap needed while driving) and say so.
   const progressRef = useRef(progress);
   progressRef.current = progress;
-  const tripRef = useRef({ waypoints, options, routeStatus, routes, selectedRoute });
-  tripRef.current = { waypoints, options, routeStatus, routes, selectedRoute };
+  const tripRef = useRef({ waypoints, options, routeStatus, routes, selectedRoute, arrivedOn });
+  tripRef.current = { waypoints, options, routeStatus, routes, selectedRoute, arrivedOn };
   const gpsProblemRef = useRef(gps.problem);
   gpsProblemRef.current = gps.problem;
   useEffect(() => {
@@ -633,6 +637,7 @@ export function Navigation() {
       const here = fixRef.current;
       const trip = tripRef.current;
       if (!p || !here || trip.routeStatus !== "ready" || p.snap.distanceM > OFF_ROUTE_M) return;
+      if (trip.arrivedOn === route) return;
       // no position right now: the last one says nothing about where the car is
       if (gpsProblemRef.current) return;
       // a closure on the way ahead: any way round it, whatever the times say (and without
@@ -790,9 +795,6 @@ export function Navigation() {
     progress.remainingM < ARRIVAL_M &&
     (fix?.accuracyM ?? 0) <= ARRIVAL_MAX_ACCURACY_M &&
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);
-  // once reached, it stays reached on this route (as on Android): the walk to the door, or one
-  // vague fix, doesn't bring the turns back (nor take away the question how it was)
-  const [arrivedOn, setArrivedOn] = useState<typeof route>();
   if (arrivedNow && route && arrivedOn !== route) setArrivedOn(route);
   const arrived = arrivedNow || (route !== undefined && arrivedOn === route);
   useEffect(() => {

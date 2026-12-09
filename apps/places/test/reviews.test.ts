@@ -248,22 +248,6 @@ describe("reviews that don't count", () => {
     expect(r.average).toBe(25);
   });
 
-  it("counts an edited review once, whichever comes first", () => {
-    const original = { signature: "abc", ...review("geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom") };
-    const edit = {
-      original_sub: "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom",
-      ...review("urn:maresi:abc", { action: "edit", rating: 25 }),
-    };
-    for (const reviews of [
-      [edit, original],
-      [original, edit],
-    ]) {
-      const r = selectReviews({ reviews }, place);
-      expect(r.count).toBe(1);
-      expect(r.average).toBe(25);
-    }
-  });
-
   it("leaves out reviews of reviews (they rate the review, not the place)", () => {
     const r = selectReviews(
       {
@@ -347,25 +331,39 @@ describe("ReviewMirror", () => {
     expect(urls.at(-1)).toContain("gt_iat=300");
   });
 
-  it("keeps the edit, not the original, when a full load lists both", async () => {
+  it("keeps the latest edit only, and no reviews of reviews", async () => {
     const { ReviewMirror } = await import("../src/reviews.ts");
     const dom = "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom";
-    const mirror = new ReviewMirror("test", async () => ({
-      // newest first, as Mangrove lists them: the edit before the review it replaces
-      reviews: [
-        {
-          ...signed("edit", "urn:maresi:orig", { iat: 300, rating: 0, action: "edit" }),
-          original_sub: dom,
-        },
-        // a review of that review: about the review, not the place
-        { ...signed("meta", "urn:maresi:orig", { iat: 200, rating: 100 }), original_sub: dom },
-        signed("orig", dom),
-      ],
-    }));
+    let next: unknown[] = [];
+    const mirror = new ReviewMirror("test", async (url) =>
+      url.includes("gt_iat=")
+        ? { reviews: next }
+        : {
+            // the latest version of an edited review (Mangrove lists no other), and a review of it
+            reviews: [
+              {
+                ...signed("edit1", "urn:maresi:orig", { iat: 300, rating: 0, action: "edit" }),
+                original_sub: dom,
+              },
+              {
+                ...signed("meta", "urn:maresi:orig", { iat: 200, rating: 100 }),
+                original_sub: dom,
+              },
+            ],
+          },
+    );
     await mirror.refresh();
-    const r = selectReviews({ reviews: mirror.near(place.lat, place.lon) }, place);
-    expect(r.count).toBe(1);
-    expect(r.average).toBe(0);
+    const count = () => selectReviews({ reviews: mirror.near(place.lat, place.lon) }, place);
+    expect(count()).toMatchObject({ count: 1, average: 0 });
+    // edited again: the new edit names the original as well, and replaces the first edit
+    next = [
+      {
+        ...signed("edit2", "urn:maresi:orig", { iat: 400, rating: 50, action: "edit" }),
+        original_sub: dom,
+      },
+    ];
+    await mirror.update();
+    expect(count()).toMatchObject({ count: 1, average: 50 });
   });
 
   it("loads everything again when the new ones fill a page", async () => {
