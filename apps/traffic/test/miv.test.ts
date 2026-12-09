@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { linkDetectors } from "../src/sources/detectors.ts";
 import {
+  createMivSource,
   type MivLane,
   type MivValue,
   mivCrossSections,
@@ -11,6 +12,7 @@ import {
   parseMivValue,
 } from "../src/sources/miv.ts";
 import { streamRecords, type XmlNode } from "../src/xml.ts";
+import { pollContext, stubFetch } from "./poll-context.ts";
 
 async function records(xml: string): Promise<XmlNode[]> {
   const nodes: XmlNode[] = [];
@@ -128,5 +130,72 @@ describe("Meten-in-Vlaanderen", () => {
     ).toBeUndefined();
     expect(await parse(lane(ok, data(5, 254)))).toBeUndefined();
     expect(await parse(lane(ok, data(5, 251)))).toBeUndefined();
+  });
+});
+
+describe("Meten-in-Vlaanderen: polling", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const isConfig = (url: string) => url.endsWith("/configuratie/xml");
+  /** The feed: the configuration (while `configUp.value`) and the values, timed at the poll. */
+  function feed(now: () => number, configUp = { value: true }) {
+    const urls = stubFetch((url) => {
+      if (isConfig(url))
+        return configUp.value
+          ? new Response(fixture("miv-config.xml"))
+          : new Response("busy", { status: 503 });
+      // values older than 15 minutes would be ignored
+      const at = new Date(now()).toISOString();
+      return new Response(
+        fixture("miv-verkeersdata.xml").replace(
+          /<tijd_waarneming>[^<]*/g,
+          `<tijd_waarneming>${at}`,
+        ),
+      );
+    });
+    return { configRequests: () => urls.filter(isConfig).length, configUp };
+  }
+
+  it("keeps the old configuration when a refresh fails and tries again in an hour", async () => {
+    const clock = pollContext("2026-12-06T09:00:00Z");
+    const { configRequests, configUp } = feed(clock.now);
+    const source = createMivSource();
+    const first = await source.poll(clock.ctx);
+    expect(first.itemCount).toBeGreaterThan(0);
+    expect(configRequests()).toBe(1);
+
+    // two minutes later: the configuration is still fresh, only the values are downloaded
+    clock.advance(120_000);
+    await source.poll(clock.ctx);
+    expect(configRequests()).toBe(1);
+
+    // a day later the configuration is due, but its download fails: the old one still works
+    configUp.value = false;
+    clock.advance(24 * 3600_000);
+    const failed = await source.poll(clock.ctx);
+    expect(configRequests()).toBe(2);
+    expect(failed.itemCount).toBe(first.itemCount);
+    expect(clock.logs.at(-1)).toMatch(/configuration refresh failed, keeping the old one/);
+
+    // not tried again on every poll, only an hour after the failure
+    clock.advance(59 * 60_000);
+    expect((await source.poll(clock.ctx)).itemCount).toBe(first.itemCount);
+    expect(configRequests()).toBe(2);
+    configUp.value = true;
+    clock.advance(60_000);
+    await source.poll(clock.ctx);
+    expect(configRequests()).toBe(3);
+    expect(clock.logs.at(-1)).toMatch(/configuration loaded/);
+  });
+
+  it("fails while it never had a configuration", async () => {
+    const clock = pollContext("2026-12-06T09:00:00Z");
+    const { configRequests } = feed(clock.now, { value: false });
+    const source = createMivSource();
+    await expect(source.poll(clock.ctx)).rejects.toThrow(/MIV configuration: .*503/);
+    // and asks again on the next poll: there is nothing to fall back on
+    clock.advance(120_000);
+    await expect(source.poll(clock.ctx)).rejects.toThrow(/MIV configuration/);
+    expect(configRequests()).toBe(2);
   });
 });

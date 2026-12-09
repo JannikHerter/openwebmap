@@ -25,7 +25,11 @@ import type { SourceSnapshot, TrafficSource } from "./types.ts";
  * Quirks:
  * - Site ids are `<road>.<carriageway>.<metres>`: `A1.GT.35069` and `A1.TG.35069` are the two
  *   directions at the same point. Main carriageways come in pairs whose codes are reversed
- *   (GT/TG, GW/WG, …); ramps and tunnel branches have other codes and are left out.
+ *   (GT/TG, GW/WG, …); ramps have other codes and are left out.
+ * - Detectors in tunnels have the tunnel in the code: `<from>T<tunnel><to>`, e.g. `A7.FTGRN`
+ *   and `A7.NTGRF` (Grouft tunnel), `A1.GTHOT`/`A1.TTHOG` (Howald). They lie on
+ *   the main carriageway `<from><to>` (A7.FN): their metres continue its kilometre points and
+ *   their ALERT-C direction is its one (checked on all roads 2026-12-09), so they join it.
  * - `directionBoundOnLinearSection` (inbound/outbound) can't be trusted (both directions of the
  *   A13 carry the same one), so the driving direction comes from the geometry: the opposite
  *   carriageway lies to the left (`chainDirection`).
@@ -113,15 +117,21 @@ export function parseCitaSite(node: XmlNode): CitaSite | undefined {
 
 const reversed = (s: string) => [...s].reverse().join("");
 
+/** The carriageway a site code is on: a tunnel tube `<from>T<tunnel><to>` is on `<from><to>`. */
+export function citaCarriageway(code: string): string {
+  const tunnel = /^([A-Z])T[A-Z]{2}([A-Z])$/.exec(code);
+  return tunnel ? `${tunnel[1]}${tunnel[2]}` : code;
+}
+
 /**
- * The detectors of the main carriageways: chains whose reversed code exists on the same road,
- * each with the direction found against that opposite chain. Chains without a clear direction
- * are left out.
+ * The detectors of the main carriageways (with their tunnel tubes): chains whose reversed code
+ * exists on the same road, each with the direction found against that opposite chain. Chains
+ * without a clear direction are left out.
  */
 export function citaDetectors(sites: readonly CitaSite[]): Detector[] {
   const chains = new Map<string, Array<CitaSite & ChainPoint>>();
   for (const s of sites) {
-    const key = `${s.road}.${s.code}`;
+    const key = `${s.road}.${citaCarriageway(s.code)}`;
     const list = chains.get(key);
     if (list) list.push(s);
     else chains.set(key, [s]);
@@ -129,7 +139,7 @@ export function citaDetectors(sites: readonly CitaSite[]): Detector[] {
   const out: Detector[] = [];
   for (const [key, chain] of chains) {
     const first = chain[0] as CitaSite;
-    const opposite = chains.get(`${first.road}.${reversed(first.code)}`);
+    const opposite = chains.get(`${first.road}.${reversed(citaCarriageway(first.code))}`);
     if (!opposite || opposite === chain || chain.length < 2) continue;
     const direction = chainDirection(chain, opposite);
     if (!direction) continue;
