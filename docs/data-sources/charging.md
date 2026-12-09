@@ -48,7 +48,7 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   (the polls update the first). It is kept on disk
   (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes; where a status poll
   brought a newer state during the download, that one is kept.
-- **States**, every 66 s (just above the 65 s between bulk requests): `/datex/v3.5/json/realtime?source_uids=…&evse_status_last_updated_since=…&limit=499`
+- **States**, every 70 s (above the 65 s between bulk requests): `/datex/v3.5/json/realtime?source_uids=…&evse_status_last_updated_since=…&limit=499`
   (DATEX II status publication; below the bulk threshold; ~30 kB gzip). It returns every
   site with a charge point reported since then, at most 499 (more needs `offset`, a bulk
   request). The report times are the operators': most sources arrive within 1–2 minutes,
@@ -60,7 +60,8 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   waiting for the bulk limit; what doesn't fit comes with the next snapshot. Eco-Movement's
   window still needs that page on busy afternoons, and while a snapshot runs (an hour every 6
   hours) the snapshot holds the one bulk slot, so most of those pages are refused (12 refused
-  pages in 10 of 19 polls on 2026-12-09, polling every 60 s then). Those charge points can
+  pages in 10 of 19 polls on 2026-12-09, polling every 60 s then), and when several groups
+  overflow in one poll only the first gets its second page. Those charge points can
   keep their state until they change again or until the next snapshot. A filter by when the
   OCPDB received a state would remove the overlap that fills the window (asked MobiData BW).
   `v1`

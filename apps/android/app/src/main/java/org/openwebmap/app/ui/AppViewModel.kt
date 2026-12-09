@@ -89,7 +89,6 @@ import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.freshStatus
 import org.openwebmap.app.core.api.locationFor
 import org.openwebmap.app.core.api.namesOperator
-import org.openwebmap.app.core.api.nearestLocation
 import org.openwebmap.app.core.api.placeFromLocation
 import org.openwebmap.app.core.api.sameCarPark
 import org.openwebmap.app.core.api.tidyName
@@ -1641,7 +1640,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
             for (p in chargers) {
-                val loc = nearestLocation(locations, p.lngLat, 60.0, p.name) ?: continue
+                val loc = locationFor(locations, p) ?: continue
                 // a status not reported for a day isn't shown as live (the card says how old it is)
                 val a = if (freshStatus(loc)) availability(loc) else null
                 if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false)

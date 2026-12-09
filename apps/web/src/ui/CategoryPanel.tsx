@@ -5,8 +5,8 @@ import {
   availability,
   fetchCharging,
   freshStatus,
+  locationFor,
   namesOperator,
-  nearestLocation,
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
@@ -163,7 +163,7 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef }>) {
       .then((res) => {
         const map = new Map<string, { free: number; total: number }>();
         for (const p of chargers) {
-          const loc = nearestLocation(res.locations, p.lngLat, 60, p.name);
+          const loc = locationFor(res.locations, p);
           // a status not reported for a day isn't shown as live (the card says how old it is)
           const a = loc && freshStatus(loc) ? availability(loc) : undefined;
           if (a) map.set(p.id, a);

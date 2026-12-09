@@ -178,27 +178,23 @@ export function parseOcpdbLocation(
     return undefined;
   const groups: Array<ChargeConnectors & { key: string }> = [];
   const evses: OcpdbEvse[] = [];
-  // Eco-Movement lists some charge points twice in a site with the same plugs (one copy
-  // months old): the newer report counts. Copies with other plugs stay
+  // Eco-Movement lists some charge points twice in a site (one record months old, sometimes
+  // with other plugs): the newer report counts. One id is one record, the one polls update
   const present = (raw.evses ?? []).filter((e) => {
     const status = e.status?.toUpperCase();
     return status !== "REMOVED" && status !== "PLANNED" && e.presence !== "ABSENT";
   });
   const reportedAt = (e: RawEvse) => e.status_last_updated ?? e.last_updated ?? "";
   const time = (e: RawEvse) => Date.parse(reportedAt(e)) || 0;
-  const copyKey = (e: RawEvse) =>
-    `${evseKey(e.evse_id ?? e.uid ?? "")}|${(e.connectors ?? [])
-      .map((c) => `${c.standard}:${c.power_type}:${c.max_electric_power}`)
-      .sort()
-      .join(",")}`;
   const latest = new Map<string, RawEvse>();
   for (const e of present) {
-    const seen = latest.get(copyKey(e));
-    if (!seen || time(e) > time(seen)) latest.set(copyKey(e), e);
+    const id = evseKey(e.evse_id ?? e.uid ?? "");
+    const seen = latest.get(id);
+    if (id && (!seen || time(e) > time(seen))) latest.set(id, e);
   }
   for (const e of present) {
     const id = evseKey(e.evse_id ?? e.uid ?? "");
-    if (id && latest.get(copyKey(e)) !== e) continue;
+    if (id && latest.get(id) !== e) continue;
     const status = e.status?.toUpperCase();
     const evse: OcpdbEvse = { id, groups: [] };
     if (status && LIVE.has(status)) evse.status = status;

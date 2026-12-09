@@ -262,14 +262,16 @@ describe("OCPDB locations", () => {
     expect(site?.loc.updated).toBeUndefined();
   });
 
-  it("keeps a second record of one charge point with other plugs; times from reports only", () => {
+  it("keeps the newer of two records of one charge point, even with other plugs", () => {
     const raw = byId("308744");
     const [a, b] = raw.evses ?? [];
     if (!a?.connectors?.[0] || !b) throw new Error("no evses");
-    // the same id once more, with a Type 2 socket of 11 kW (Kaufland: another device)
+    // Kaufland: the same id as a Type 2 11 kW record from August and the current one
+    a.status_last_updated = "2026-12-02T10:00:00Z";
     raw.evses?.push({
       ...a,
       status: "AVAILABLE",
+      status_last_updated: "2026-08-03T10:00:00Z",
       connectors: [
         {
           ...a.connectors[0],
@@ -283,9 +285,10 @@ describe("OCPDB locations", () => {
     b.status = "UNKNOWN";
     delete b.status_last_updated;
     const site = parseOcpdbLocation(raw, enbw);
-    expect(site?.evses).toHaveLength(5);
-    expect(site?.loc.connectors.map((c) => c.plug).sort()).toEqual(["ccs", "type2"]);
-    expect(site?.evses.find((e) => e.id === "DEEBWE9140812")?.at).toBeUndefined();
+    if (!site) throw new Error("no site");
+    expect(site.evses).toHaveLength(4);
+    expect(site.loc.connectors.map((c) => c.plug)).toEqual(["ccs"]);
+    expect(site.evses.find((e) => e.id === "DEEBWE9140812")?.at).toBeUndefined();
   });
 
   it("dates a site by the reports behind the counts it shows", () => {
