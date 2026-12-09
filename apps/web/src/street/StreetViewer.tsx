@@ -41,7 +41,15 @@ async function loadPicture(url: string, signal: AbortSignal): Promise<StreetPict
 }
 
 /** A 360° picture without WebGL: shown flat, drag sideways to look around. */
-function FlatPanorama({ picture, alt }: { picture: StreetPicture; alt: string }) {
+function FlatPanorama({
+  picture,
+  alt,
+  onError,
+}: {
+  picture: StreetPicture;
+  alt: string;
+  onError: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -77,6 +85,7 @@ function FlatPanorama({ picture, alt }: { picture: StreetPicture; alt: string })
         src={picture.url}
         alt={alt}
         draggable={false}
+        onError={onError}
         onLoad={() => {
           const el = ref.current;
           if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
@@ -98,6 +107,10 @@ function useStreetMarker(
   const map = useMap();
   const marker = useRef<maplibregl.Marker | null>(null);
   useEffect(() => {
+    if (!picture) {
+      marker.current?.remove();
+      marker.current = null;
+    }
     if (!map || !picture) return;
     if (!marker.current) {
       const el = document.createElement("div");
@@ -336,9 +349,14 @@ export function StreetViewer({
               />
             </Suspense>
           ) : picture.panorama ? (
-            <FlatPanorama key={picture.id} picture={picture} alt={alt} />
+            <FlatPanorama
+              key={picture.id}
+              picture={picture}
+              alt={alt}
+              onError={() => setStatus("error")}
+            />
           ) : (
-            <img key={picture.id} src={picture.url} alt={alt} />
+            <img key={picture.id} src={picture.url} alt={alt} onError={() => setStatus("error")} />
           )
         ) : null}
         {status === "loading" && !picture ? (

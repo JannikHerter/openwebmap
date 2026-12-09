@@ -258,8 +258,8 @@ export class StreetPictures {
   }
 
   /**
-   * The best Panoramax picture, and whether there are 360° ones. Within 30 m if there is a
-   * 360° picture there, else within 150 m: a flat picture close by doesn't hide them.
+   * The best Panoramax picture, and whether there are 360° ones within 150 m (then Commons
+   * isn't asked). Searched within 30 m, and within 150 m unless the close search had a 360°.
    */
   private async panoramaxNear(
     x: number,
@@ -267,18 +267,28 @@ export class StreetPictures {
     target: [number, number],
   ): Promise<{ best?: StreetPicture; panoramas: boolean }> {
     const pictures: StreetPicture[] = [];
+    // a box's corners are further away than its radius
+    const panorama = (p: StreetPicture) =>
+      p.panorama && distanceM(p.lngLat, target) <= SEARCH_RADIUS_M;
     for (const radius of [CLOSE_RADIUS_M, SEARCH_RADIUS_M]) {
-      const json = (await this.fetchJson(
-        `${API}/search?bbox=${bboxAround(x, y, radius)}&limit=${SEARCH_LIMIT}`,
-      )) as { features?: PanoramaxItem[] };
+      let json: { features?: PanoramaxItem[] };
+      try {
+        json = (await this.fetchJson(
+          `${API}/search?bbox=${bboxAround(x, y, radius)}&limit=${SEARCH_LIMIT}`,
+        )) as { features?: PanoramaxItem[] };
+      } catch (err) {
+        // the wider search failing leaves what the close one found
+        if (!pictures.length) throw err;
+        break;
+      }
       // the close ones too: 150 m in a dense area hold more pictures than one answer lists
       pictures.push(
         ...(json.features ?? []).flatMap((f) => parseStreetItem(f, this.imageUrl) ?? []),
       );
-      if (pictures.some((p) => p.panorama)) break;
+      if (pictures.some(panorama)) break;
     }
     const best = nearestPicture(pictures, target);
-    const panoramas = pictures.some((p) => p.panorama);
+    const panoramas = pictures.some(panorama);
     // the item has the neighbours and tiles the search result lacks
     if (!best) return { panoramas };
     return { best: (await this.byId(best).catch(() => null)) ?? best, panoramas };

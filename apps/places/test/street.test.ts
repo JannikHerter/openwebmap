@@ -322,6 +322,32 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
     expect(urls.some((u) => u.includes("commons"))).toBe(false);
   });
 
+  it("asks Commons when the only Panoramax 360° picture is in the box's corner", async () => {
+    // 120 m north and 120 m east: in the 150 m box, 170 m away
+    const corner = { ...item, geometry: { coordinates: [6.9589, 50.943] as [number, number] } };
+    const { pictures, urls } = street([corner], () => nearby);
+    expect(await pictures.near(6.9572, 50.9419)).toMatchObject({ collection: "commons" });
+    expect(urls.some((u) => u.includes("commons"))).toBe(true);
+  });
+
+  it("keeps the close picture when the wider search fails", async () => {
+    const close = { ...flat, geometry: { coordinates: [6.9572, 50.9419] as [number, number] } };
+    const urls: string[] = [];
+    const pictures = new StreetPictures({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fetchJson: async (url) => {
+        urls.push(url);
+        if (url.startsWith("https://commons.wikimedia.org/")) return { query: { pages: [] } };
+        if (!url.includes("/search?")) return close;
+        if (urls.filter((u) => u.includes("/search?")).length > 1) throw new Error("timeout");
+        return { features: [close] };
+      },
+    });
+    expect((await pictures.near(6.9572, 50.9419))?.id).toBe(ID);
+  });
+
   it("prefers a close Commons 360° picture to a flat one further away", async () => {
     const { pictures } = street([flat], () => nearby);
     expect(await pictures.near(6.9572, 50.9419)).toMatchObject({ collection: "commons", id: "7" });

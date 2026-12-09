@@ -385,7 +385,12 @@ export default function SphereView({
         }, HD_DELAY_MS);
       })
       .catch((err: Error) => {
-        if (err.name !== "AbortError") onError();
+        if (err.name === "AbortError") return;
+        // not the last picture under this one's credit
+        if (shown.current?.tex) gl.deleteTexture(shown.current.tex);
+        shown.current = undefined;
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        onError();
       });
     // more tiles when the view turns (and rests a moment)
     let viewTimer: ReturnType<typeof setTimeout> | undefined;
