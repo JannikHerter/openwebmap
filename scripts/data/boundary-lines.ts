@@ -5,7 +5,7 @@
  *
  * Lines, not polygons: a line layer over a polygon in vector tiles also draws the edges where
  * the polygon was cut at the tile's border. Each outline appears from about two zooms out of
- * the zoom that fits it in a phone's width: a country from zoom 3, a village from zoom 11, so
+ * the zoom that fits it in a phone's width: a country from zoom 3, a village from zoom 9, so
  * no zoomed-out tile has to carry every municipality.
  */
 import { createInterface } from "node:readline";
@@ -39,12 +39,15 @@ export function minZoom(w: number, s: number, e: number, n: number): number {
   return Math.max(0, Math.min(MAX_ZOOM, Math.floor(fits) - 2));
 }
 
-/** One boundary as its outline, keyed like the web app's places ("r964239"); undefined if it has no area. */
+/**
+ * One boundary relation as its outline, keyed like the web app's places ("r964239"); undefined
+ * if it has no area. The export also has closed member ways of the relations: not places.
+ */
 export function outlineOf(f: Input): Outline | undefined {
   const g = f.geometry;
   const type = f.properties?.["@type"];
   const id = f.properties?.["@id"];
-  if (!g || (type !== "relation" && type !== "way") || typeof id !== "number") return undefined;
+  if (!g || type !== "relation" || typeof id !== "number") return undefined;
   const polygons =
     g.type === "Polygon"
       ? [g.coordinates as Position[][]]
@@ -64,7 +67,7 @@ export function outlineOf(f: Input): Outline | undefined {
   return {
     type: "Feature",
     geometry: { type: "MultiLineString", coordinates: rings },
-    properties: { osm: `${type === "relation" ? "r" : "w"}${id}` },
+    properties: { osm: `r${id}` },
     tippecanoe: { minzoom: minZoom(w, s, e, n) },
   };
 }

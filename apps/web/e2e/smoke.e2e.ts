@@ -43,6 +43,7 @@ test("search reads plus codes, and place cards show them", async ({ page }) => {
 });
 
 test("a city found by search is outlined on the map, until its card closes", async ({ page }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.goto("/");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Gundremmingen");
   await page.getByRole("option").filter({ hasText: "Gundremmingen" }).first().click();

@@ -2,23 +2,13 @@ import type { FilterSpecification, LayerSpecification, Map as MapLibreMap } from
 import { useEffect } from "react";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import type { Place } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
+import { outlineKey } from "./outline.ts";
 
 /** Outlines of the admin boundaries (scripts/data/build-overlays.sh → boundaries.pmtiles). */
 const SOURCE = "owm-place-outline";
 const CASING = "owm-place-outline-casing";
 const LINE = "owm-place-outline";
-
-/**
- * The key of a place's outline in the tiles ("r964239"). Only boundary relations and closed
- * ways are in them: a node (a shop, a village's label point) has none.
- */
-export function outlineKey(place: Place | undefined): string | undefined {
-  const osm = place?.osm;
-  if (!osm || osm.type === "node") return undefined;
-  return `${osm.type === "relation" ? "r" : "w"}${osm.id}`;
-}
 
 function layers(key: string): LayerSpecification[] {
   const filter: FilterSpecification = ["==", ["get", "osm"], key];

@@ -45,10 +45,10 @@ their own, `data/tiles/boundaries.pmtiles` (layer `boundaries`), from
 `data/osm/admin-boundaries.osm.pbf` (every `boundary=administrative` relation of the region,
 with complete copies of the country relations; `download.sh osm` fetches it for Valhalla).
 
-- One feature per relation (or closed way), as the lines of its rings, with only `osm`:
-  `r964239` (relation) or `w…` (way), the id the search gives the place. The app filters the
-  layer to that key, so it only draws something for boundaries; a node (a village's label
-  point) has no outline.
+- One feature per relation, as the lines of its rings, with only `osm`: `r964239`, the id the
+  search gives the place. The app asks for it only for a relation that search calls `place=…`
+  or `boundary=…` (a city, a country), not for a park or a station; a village that is only a
+  node has no outline.
 - Lines, not polygons: drawn as a line, a polygon in vector tiles also shows the edges where
   it was cut at a tile's border.
 - Each outline is in the tiles from about two zooms out of the zoom that fits it on a phone

@@ -25,15 +25,13 @@ describe("outlineOf", () => {
     expect(outline?.geometry.coordinates[1]).toEqual(hole);
   });
 
-  it("keys closed ways with w", () => {
-    const outline = outlineOf({
-      geometry: { type: "Polygon", coordinates: [square(5, 52, 0.02)] },
-      properties: { "@type": "way", "@id": 42 },
-    });
-    expect(outline?.properties.osm).toBe("w42");
-  });
-
-  it("skips what has no area", () => {
+  it("skips what has no area, and the relations' member ways", () => {
+    expect(
+      outlineOf({
+        geometry: { type: "Polygon", coordinates: [square(5, 52, 0.02)] },
+        properties: { "@type": "way", "@id": 42 },
+      }),
+    ).toBe(undefined);
     expect(outlineOf({ geometry: null, properties: { "@type": "relation", "@id": 1 } })).toBe(
       undefined,
     );

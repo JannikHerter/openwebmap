@@ -57,8 +57,8 @@ node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
   "$OUT/junctions.geojsonl" "$DATA/tiles"
 
 echo "==> boundaries"
-# admin-boundaries.osm.pbf has the complete country relations (download.sh boundaries); the
-# export also gives the closed ways tagged as a boundary, a few small municipalities are one
+# admin-boundaries.osm.pbf: the boundary relations, with complete country relations
+# (download.sh boundaries)
 run osmium tags-filter /data/osm/admin-boundaries.osm.pbf r/boundary=administrative \
   -o boundaries.osm.pbf --overwrite
 run osmium export boundaries.osm.pbf -o boundaries.raw.geojsonl -f geojsonseq \
