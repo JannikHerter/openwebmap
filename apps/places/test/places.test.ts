@@ -932,16 +932,26 @@ describe("getMedia", () => {
     });
   });
 
-  it("keeps an answer whose searches for extra photos failed", async () => {
-    const media = await getMedia(
-      // (coordinates of its own: not the cached answer of another test)
-      { lat: FRUEH[1] + 0.003, lon: FRUEH[0], wikidata: "Q153852", name: "Früh", lang: "en" },
-      {
+  it("keeps an answer whose searches for extra photos failed, for an hour", async () => {
+    let searches = 0;
+    // (coordinates of its own: not the cached answer of another test)
+    const q = {
+      lat: FRUEH[1] + 0.003,
+      lon: FRUEH[0],
+      wikidata: "Q153852",
+      name: "Früh",
+      lang: "en",
+    };
+    const ask = () =>
+      getMedia(q, {
         userAgent: "t",
         secret: "s",
         publicPrefix: "/p",
         fetchJson: async (url) => {
-          if (/list=(search|geosearch)/.test(url)) throw new Error("too busy");
+          if (/list=(search|geosearch)/.test(url)) {
+            searches += 1;
+            throw new Error("too busy");
+          }
           return answer({
             "wikidata.org": "wikidata-entity.json",
             "prop=imageinfo": "commons-imageinfo.json",
@@ -949,11 +959,20 @@ describe("getMedia", () => {
             "wikipedia.org": "wikipedia-summary.json",
           })(url);
         },
-      },
-    );
+      });
+    const media = await ask();
     // the item's own photo; the extras are left out, but not asked again in 5 minutes
     expect(media.photos.length).toBeGreaterThan(0);
     expect(media.incomplete).toBeUndefined();
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 30 * 60_000);
+    await ask();
+    expect(searches).toBe(1);
+    // an hour later: asked again (not after the day of a complete answer)
+    vi.spyOn(Date, "now").mockReturnValue(now + 61 * 60_000);
+    await ask();
+    vi.restoreAllMocks();
+    expect(searches).toBe(2);
   });
 
   it("adds files that depict the item after its own picture", async () => {

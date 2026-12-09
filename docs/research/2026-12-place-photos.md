@@ -108,8 +108,11 @@ shops) 89–97% of the entries would still show none.
 - Commons search (`list=search` with `haswbstatement`, `list=geosearch`) runs on
   CirrusSearch, which refuses parallel searches from one client ("cirrussearch-too-busy-
   error"); even one at a time, 24 of ~800 were refused during the run. The service now
-  runs them one at a time, retries once, and lets at most 4 wait (a card goes without the
-  extra photos rather than waiting).
+  runs them one at a time, retries once, and lets at most 4 wait. Each has a deadline of
+  4 s from joining the line (one search ahead and its own): too busy, too many in line or
+  too late, and the card goes without the extra photos rather than waiting. That answer is
+  kept for an hour (not the day of a complete one, nor the 5 minutes of one that lacks a
+  source: under load that would ask again all the time).
 - A geosearch takes ~2 s. A place without links now costs one Panoramax search and one
   geosearch (in parallel); one with a Wikidata item one more search. Throughput for
   uncached places is bounded by the search queue (~0.5 per second). Fine for today's

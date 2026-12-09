@@ -65,6 +65,8 @@ const NEARBY_M = 100;
 const DEPICTS_KM = 1;
 /** An answer that lacks a source that didn't answer: asked again after a few minutes. */
 const INCOMPLETE_TTL_MS = 5 * 60_000;
+/** One whose search for extra photos was refused or too late: asked again within the hour. */
+const SKIPPED_TTL_MS = 3600_000;
 const cache = new Map<string, { at: number; ttl: number; value: PlaceMediaResponse }>();
 const fresh = (hit: { at: number; ttl: number } | undefined) =>
   hit !== undefined && Date.now() - hit.at < hit.ttl;
@@ -219,11 +221,14 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
       return undefined;
     }
   };
-  /** A search for extra photos: when it fails the answer lacks only extras, and is kept. */
+  /** A search for extra photos failed: the answer lacks only extras (kept an hour). */
+  let skipped = false;
+  /** A search for extra photos: its failure doesn't make the answer incomplete. */
   const extra = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
     try {
       return await fn();
     } catch {
+      skipped = true;
       return undefined;
     }
   };
@@ -434,7 +439,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
     ? parsePanoramaxTagged(
         taggedPictures as Parameters<typeof parsePanoramaxTagged>[0],
         panoramaxIds,
-      )
+      ).filter((p) => allowedSource(p.src))
     : [];
   if (!files.length && !tagPictures.length && name) {
     const near = await (earlyNearby ?? nearbyFiles());
@@ -566,7 +571,8 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   // a source that didn't answer: asked again next time (an empty answer of 24 h would hide the
   // photos of a Wikidata hiccup for a day)
   if (incomplete) result.incomplete = true;
-  cache.set(key, { at: Date.now(), ttl: incomplete ? INCOMPLETE_TTL_MS : TTL_MS, value: result });
+  const ttl = incomplete ? INCOMPLETE_TTL_MS : skipped ? SKIPPED_TTL_MS : TTL_MS;
+  cache.set(key, { at: Date.now(), ttl, value: result });
   if (cache.size > 5000) cache.delete(cache.keys().next().value as string);
   return result;
 }
