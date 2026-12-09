@@ -44,17 +44,27 @@ translated warning type and time only.
   (shown under the forecast with the station's name and distance).
 - **Stations:** `apps/places/src/weather/mosmix-stations.json`, the ~2,300 stations in and
   around the region (48.6–55.6° N, 1.8–15.8° E), built from DWD's station catalogue by
-  `node scripts/data/mosmix-stations.ts` (positions there are degrees and minutes). Committed:
+  `node scripts/data/mosmix-stations.ts` (`[id, name, lon, lat, height m]`; positions there are
+  degrees and minutes). Committed:
   it changes rarely, and the service needs no second site at runtime. In the Netherlands,
   Belgium and Luxembourg there are fewer stations (De Bilt, Amsterdam, Brussels,
   Luxembourg …): a place farther than 40 km from every station gets no forecast.
 - **How we use it:** `GET /api/places/v1/forecast?lon=&lat=` (`apps/places/src/weather/mosmix.ts`)
-  takes the nearest station (the next one if its file is missing), fetches its file when first
-  asked and keeps it for an hour (at most 400 stations in memory), and answers the next 24
+  takes the station best suited to the place (the next one if its file is missing), fetches
+  its file when first asked and keeps it for an hour (at most 400 stations in memory), and answers the next 24
   hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
   weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
   weather between 07 and 21 h, Europe/Berlin dates). A value belongs to the hour before its
   time stamp. Place cards show it under "Weather".
+- **Which station:** the nearest, unless it lies far above or below the place. Many stations
+  are on summits (Brocken 1,142 m, Großer Arber 1,446 m, Hornisgrinde 1,119 m …), and a summit
+  is several degrees colder and much windier than the villages below it. So the place's
+  ground height comes from Valhalla (`/height`, the routing elevation tiles,
+  `PLACES_VALHALLA_URL`), and a height difference beyond 100 m counts like distance: every
+  20 m like one km more. Torfhaus (790 m) then gets Schierke (609 m, 8 km) instead of the
+  Brocken (5 km), Sasbachwalden (280 m) Achern instead of the Hornisgrinde. On the summit
+  itself, and in flat country, the nearest station still wins. Without an answer from
+  Valhalla within 2 s, or where it has no elevation data, it is the nearest station.
 
 ## Rain radar (DWD)
 

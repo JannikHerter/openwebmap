@@ -1,7 +1,8 @@
 /**
  * The DWD MOSMIX forecast stations in and around the region, for the places service's point
  * forecasts (apps/places/src/weather/mosmix.ts). The catalogue gives positions in degrees and
- * minutes ("50.52" = 50°52'). Rerun when DWD adds or drops stations (rare):
+ * minutes ("50.52" = 50°52') and heights in metres; the service prefers a station at about a
+ * place's own height. Rerun when DWD adds or drops stations (rare):
  *   node scripts/data/mosmix-stations.ts > apps/places/src/weather/mosmix-stations.json
  */
 const CATALOGUE =
@@ -17,18 +18,18 @@ const dm = (text: string) => {
 
 const res = await fetch(CATALOGUE);
 if (!res.ok) throw new Error(`catalogue: HTTP ${res.status}`);
-const out: Array<[id: string, name: string, lon: number, lat: number]> = [];
+const out: Array<[id: string, name: string, lon: number, lat: number, elevationM: number]> = [];
 // The catalogue is Latin-1 (Ü is one byte 0xDC), although the server says charset=UTF-8:
 // res.text() would turn every umlaut into U+FFFD.
 const text = new TextDecoder("latin1").decode(await res.arrayBuffer());
 for (const line of text.split("\n")) {
   // ID (5) ICAO (4) NAME (20) LAT LON ELEV, fixed columns
   const m = /^(.{5}) (.{4}) (.{20}) +(-?\d+\.\d+) +(-?\d+\.\d+) +(-?\d+)/.exec(line);
-  if (!m?.[1] || !m[3] || !m[4] || !m[5]) continue;
+  if (!m?.[1] || !m[3] || !m[4] || !m[5] || !m[6]) continue;
   const lat = dm(m[4]);
   const lon = dm(m[5]);
   if (lon < BBOX.west || lon > BBOX.east || lat < BBOX.south || lat > BBOX.north) continue;
-  out.push([m[1].trim(), m[3].trim(), lon, lat]);
+  out.push([m[1].trim(), m[3].trim(), lon, lat, Number(m[6])]);
 }
 process.stdout.write(`${JSON.stringify(out)}\n`);
 console.error(`${out.length} stations`);

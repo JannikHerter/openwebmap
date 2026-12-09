@@ -26,27 +26,82 @@ const RECENT_FAILURE = new Error("MOSMIX station failed recently");
 const MAX_CACHED = 400;
 const MAX_KML_BYTES = 8 * 1024 * 1024;
 
-type Station = [id: string, name: string, lon: number, lat: number];
+type Station = [id: string, name: string, lon: number, lat: number, elevationM: number];
 let stations: Station[] | undefined;
-/** Read on first use (89 kB). */
+/** Read on first use (100 kB). */
 const allStations = (): Station[] =>
   (stations ??= JSON.parse(
     readFileSync(join(import.meta.dirname, "mosmix-stations.json"), "utf8"),
   ) as Station[]);
 
-/** The stations nearest to a point, nearest first (only those within `maxKm`). */
+/**
+ * How a station's height compared with the place's counts when choosing one: up to 100 m
+ * difference not at all, beyond that every 20 m like a kilometre farther away. A summit
+ * station 500 m above a village (some 3 °C colder, far windier) then loses to a station in the
+ * valley up to 20 km away, while in flat country the nearest station still wins.
+ */
+const FREE_HEIGHT_M = 100;
+const HEIGHT_M_PER_KM = 20;
+
+/**
+ * The stations best suited to a point, best first (only those within `maxKm`): the nearest,
+ * unless the place's own height (`placeM`, from a terrain model) is known and a station lies
+ * far above or below it.
+ */
 export function nearestStations(
   lon: number,
   lat: number,
   n = 3,
   maxKm = MAX_STATION_KM,
   list: Station[] = allStations(),
+  placeM?: number,
 ): Array<{ id: string; name: string; km: number }> {
+  const heightKm = (elevationM: number) =>
+    placeM === undefined
+      ? 0
+      : Math.max(0, Math.abs(elevationM - placeM) - FREE_HEIGHT_M) / HEIGHT_M_PER_KM;
   return list
-    .map(([id, name, slon, slat]) => ({ id, name, km: distanceM([lon, lat], [slon, slat]) / 1000 }))
+    .map(([id, name, slon, slat, elevationM]) => {
+      const km = distanceM([lon, lat], [slon, slat]) / 1000;
+      return { id, name, km, score: km + heightKm(elevationM) };
+    })
     .filter((s) => s.km <= maxKm)
-    .sort((a, b) => a.km - b.km)
-    .slice(0, n);
+    .sort((a, b) => a.score - b.score)
+    .slice(0, n)
+    .map(({ id, name, km }) => ({ id, name, km }));
+}
+
+/** The ground height at a point (metres), or undefined if unknown. */
+export type HeightAt = (lon: number, lat: number) => Promise<number | undefined>;
+
+/**
+ * The ground height from Valhalla's elevation tiles (`/height`, the same terrain model as the
+ * routes' elevation profiles). Undefined when Valhalla doesn't answer within 2 s or has no
+ * elevation data there: the forecast then falls back to the nearest station.
+ */
+export function valhallaHeight(baseUrl: string, fetchImpl: typeof fetch = fetch): HeightAt {
+  let failing = false;
+  return async (lon, lat) => {
+    try {
+      const res = await fetchImpl(`${baseUrl}/height`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shape: [{ lon, lat }] }),
+        signal: AbortSignal.timeout(2_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const h = ((await res.json()) as { height?: unknown[] }).height?.[0];
+      failing = false;
+      // null where the tiles have no data
+      return typeof h === "number" && Number.isFinite(h) ? h : undefined;
+    } catch (err) {
+      // logged once while it keeps failing
+      if (!failing)
+        console.warn(`${new Date().toISOString()} Valhalla height: ${(err as Error).message}`);
+      failing = true;
+      return undefined;
+    }
+  };
 }
 
 /** The first file of a ZIP archive (a KMZ holds one KML). */
@@ -201,10 +256,13 @@ export class ForecastService {
   private readonly failed = new Map<string, number>();
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly heightAt: HeightAt | undefined;
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = globalThis.fetch) {
+  /** `heightAt`: the place's ground height, to prefer a station at about the same height. */
+  constructor(userAgent: string, fetchImpl: typeof fetch = globalThis.fetch, heightAt?: HeightAt) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
+    this.heightAt = heightAt;
   }
 
   private station(id: string): Promise<ParsedForecast> {
@@ -254,9 +312,13 @@ export class ForecastService {
     return v;
   }
 
-  /** The forecast of the nearest station that has one; undefined far from every station. */
+  /**
+   * The forecast of the best-suited station that has one (the nearest at about the place's
+   * height); undefined far from every station.
+   */
   async at(lon: number, lat: number, now = Date.now()): Promise<ForecastResponse | undefined> {
-    for (const s of nearestStations(lon, lat)) {
+    const placeM = await this.heightAt?.(lon, lat);
+    for (const s of nearestStations(lon, lat, 3, MAX_STATION_KM, allStations(), placeM)) {
       // a failure is logged by `station`, once
       const forecast = await this.station(s.id).catch(() => {
         return undefined;

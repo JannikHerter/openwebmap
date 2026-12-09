@@ -23,7 +23,7 @@ import { RadarService } from "./radar.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { WarningStore } from "./weather/dwd.ts";
-import { ForecastService } from "./weather/mosmix.ts";
+import { ForecastService, valhallaHeight } from "./weather/mosmix.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
@@ -88,7 +88,7 @@ const app = createApp({
   ...(reviewMirror ? { reviewMirror } : {}),
   radar: new RadarService(config.userAgent),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
-  forecast: new ForecastService(config.userAgent),
+  forecast: new ForecastService(config.userAgent, fetch, valhallaHeight(config.valhallaUrl)),
   userAgent: config.userAgent,
   secret: config.secret,
   publicPrefix: config.publicPrefix,
