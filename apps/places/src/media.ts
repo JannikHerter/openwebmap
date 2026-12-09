@@ -197,9 +197,10 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     };
     const better =
       wd.wikipedia &&
-      // a list row shows no text: the tagged article, for its lead image (as before)
-      !(q.brief && tagArticle) &&
-      rank(wd.wikipedia.lang) <= rank(tagArticle?.lang);
+      (q.brief
+        ? // a list row shows no text: the article only for its lead image, picked as before
+          wd.wikipedia.lang === q.lang || !tagArticle
+        : rank(wd.wikipedia.lang) <= rank(tagArticle?.lang));
     // a wikidata tag of another item (the operator, the brand): only its article in the user's
     // language beats the tag's article about the place itself (asked only when it decides)
     let otherItem = false;

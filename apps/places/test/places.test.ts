@@ -642,6 +642,31 @@ describe("getMedia", () => {
     expect(titles).toBe("File:Kasteel Doorwerth.jpg");
   });
 
+  it("gives a list row the UI language's article's lead photo, as before", async () => {
+    // an article in the UI language with a lead photo; the tagged German one has none
+    const fetched: string[] = [];
+    await getMedia(
+      { wikidata: "Q5", wikipedia: "de:Ort", lang: "en", brief: true },
+      deps(async (url) => {
+        fetched.push(url);
+        if (url.includes("wikidata.org"))
+          return {
+            entities: {
+              Q5: { sitelinks: { enwiki: { title: "Place" }, dewiki: { title: "Ort" } } },
+            },
+          };
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo-geisingen.json");
+        if (url.startsWith("https://en.wikipedia.org/"))
+          return page("en", "Place", "A place.", LEAD);
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    const titles = new URL(
+      fetched.find((u) => u.includes("prop=imageinfo")) ?? "",
+    ).searchParams.get("titles");
+    expect(titles).toBe("File:Kasteel Doorwerth.jpg");
+  });
+
   it("doesn't wait for the tagged article when the UI language's one wins", async () => {
     // Früh has an English article and a photo of its own: the German summary may never answer
     const media = await getMedia(
