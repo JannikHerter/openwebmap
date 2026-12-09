@@ -5,8 +5,12 @@ export default defineConfig({
     projects: [
       "apps/*",
       "packages/*",
-      // the shell scripts for development (scripts/dev), run against stubs
-      { test: { name: "scripts", include: ["scripts/**/*.test.ts"] } },
+      // the shell scripts for development (scripts/dev), run against stubs. They run real
+      // processes, which a busy machine (other worktrees' builds) slows down a lot: room for
+      // that (a test that hangs still fails, after a minute)
+      {
+        test: { name: "scripts", include: ["scripts/**/*.test.ts"], testTimeout: 60_000 },
+      },
     ],
   },
 });

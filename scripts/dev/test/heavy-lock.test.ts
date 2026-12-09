@@ -28,23 +28,39 @@ function env(extra: Record<string, string> = {}) {
   return e;
 }
 
-function run(args: string[], extra: Record<string, string> = {}) {
+/** Runs the script; `onStderr` sees its messages as they come. */
+function run(
+  args: string[],
+  extra: Record<string, string> = {},
+  onStderr?: (data: string) => void,
+) {
   return new Promise<{ code: number; out: string }>((done) => {
-    execFile(SCRIPT, args, { env: env(extra), timeout: 30_000 }, (error, stdout, stderr) => {
-      done({
-        code: error ? (typeof error.code === "number" ? error.code : -1) : 0,
-        out: stdout + stderr,
-      });
-    });
+    const child = execFile(
+      SCRIPT,
+      args,
+      { env: env(extra), timeout: 30_000 },
+      (error, stdout, stderr) => {
+        done({
+          code: error ? (typeof error.code === "number" ? error.code : -1) : 0,
+          out: stdout + stderr,
+        });
+      },
+    );
+    if (onStderr) child.stderr?.on("data", (d) => onStderr(String(d)));
   });
 }
 
-async function waitForFile(path: string, ms = 10_000) {
+/** Waits until `done()` is true; throws after `ms`. No fixed sleeps: a busy machine is slow. */
+async function waitUntil(done: () => boolean, what: string, ms = 10_000) {
   const deadline = Date.now() + ms;
-  while (!existsSync(path)) {
-    if (Date.now() > deadline) throw new Error(`${path} didn't appear within ${ms} ms`);
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`${what} within ${ms} ms`);
     await new Promise((r) => setTimeout(r, 50));
   }
+}
+
+function waitForFile(path: string, ms = 10_000) {
+  return waitUntil(() => existsSync(path), `${path} didn't appear`, ms);
 }
 
 function exitOf(child: ChildProcess) {
@@ -113,11 +129,16 @@ describe("heavy-lock.sh", () => {
     }
   });
 
-  it("starts the next job as soon as a slot is free", { timeout: 15_000 }, async () => {
+  it("starts the next job as soon as a slot is free", async () => {
     const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
     let r: Awaited<ReturnType<typeof run>>;
     try {
-      const waiting = run(["--slots", "1", "--timeout", "20", "--", "echo", "second"]);
+      let out = "";
+      const waiting = run(["--slots", "1", "--timeout", "20", "--", "echo", "second"], {}, (d) => {
+        out += d;
+      });
+      await waitUntil(() => out.includes("waiting for one of"), "the job didn't wait", 20_000);
+      // a second more: it says how long it waited (whole seconds)
       await new Promise((r) => setTimeout(r, 1000));
       await holder.release();
       r = await waiting;
@@ -130,7 +151,7 @@ describe("heavy-lock.sh", () => {
     expect(r.out).toContain("second");
   });
 
-  it("starts waiting jobs in the order they came", { timeout: 20_000 }, async () => {
+  it("starts waiting jobs in the order they came", async () => {
     const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
     const order = join(dir, "order");
     const waiting: Promise<{ code: number; out: string }>[] = [];
@@ -141,9 +162,7 @@ describe("heavy-lock.sh", () => {
           run(["--slots", "1", "--timeout", "20", "--", "bash", "-c", `echo ${name} >> ${order}`]),
         );
         // the next one comes once this one is in the queue
-        const deadline = Date.now() + 5000;
-        while (tickets().length === before && Date.now() < deadline)
-          await new Promise((r) => setTimeout(r, 20));
+        await waitUntil(() => tickets().length > before, `${name} didn't queue`, 20_000);
       }
       await holder.release();
       for (const r of await Promise.all(waiting)) expect(r.code).toBe(0);
@@ -271,37 +290,61 @@ describe("heavy-lock.sh", () => {
       while (!grandchild) grandchild = Number(readFileSync(pidFile, "utf8"));
       child.kill(signal);
       expect(await exited).toBe(status);
-      const deadline = Date.now() + 5000;
-      while (alive(grandchild) && Date.now() < deadline)
-        await new Promise((r) => setTimeout(r, 50));
-      expect(alive(grandchild)).toBe(false);
+      await waitUntil(() => !alive(grandchild), "the job's child didn't stop");
     } finally {
       if (grandchild && alive(grandchild)) process.kill(grandchild, "SIGKILL");
       child.kill("SIGKILL");
     }
   });
 
-  // the job itself ends at once; its child (a browser, a Gradle worker) takes a second
+  // the job itself ends at once; its child (a browser, a Gradle worker) takes a while: here
+  // until the test releases it, so that a slow machine can't end it before the test looks
   it("keeps the slot after a signal until everything the job started has ended", async () => {
-    const marker = join(dir, "cleaned-up");
+    const jobPid = join(dir, "job.pid");
     const ready = join(dir, "ready");
-    const cleanup = `trap 'sleep 1; touch ${marker}; exit 0' TERM; touch ${ready}; while :; do sleep 0.1; done`;
+    const stopping = join(dir, "stopping");
+    const releaseFile = join(dir, "release");
+    const marker = join(dir, "cleaned-up");
+    // ready holds the pid of that child
+    const cleanup = `trap 'touch ${stopping}; until [ -e ${releaseFile} ]; do sleep 0.1; done; touch ${marker}; exit 0' TERM; echo \\$\\$ > ${ready}; while :; do sleep 0.1; done`;
     const child = spawn(
       SCRIPT,
-      ["--slots", "1", "--", "bash", "-c", `sh -c "${cleanup}"; echo not reached`],
+      [
+        "--slots",
+        "1",
+        "--",
+        "bash",
+        "-c",
+        `echo $$ > ${jobPid}; sh -c "${cleanup}"; echo not reached`,
+      ],
       { env: env(), stdio: "ignore" },
     );
     const exited = exitOf(child);
+    let cleaner = 0;
     try {
-      await waitForFile(ready);
+      await waitUntil(
+        () => existsSync(ready) && (cleaner = Number(readFileSync(ready, "utf8"))) > 0,
+        "the job's child didn't start",
+      );
       child.kill("SIGTERM");
-      await new Promise((r) => setTimeout(r, 300));
+      // the job has ended, its child is still cleaning up
+      await waitForFile(stopping);
+      const job = Number(readFileSync(jobPid, "utf8"));
+      await waitUntil(() => !alive(job), "the job didn't end");
       const during = await run(["--slots", "1", "--timeout", "0", "--", "true"]);
       expect(during.code).toBe(75);
+      expect(child.exitCode).toBe(null);
+      writeFileSync(releaseFile, "");
       expect(await exited).toBe(143);
       expect(existsSync(marker)).toBe(true);
     } finally {
       child.kill("SIGKILL");
+      // a failed test mustn't leave that child polling for a file that is gone
+      try {
+        if (cleaner) process.kill(cleaner, "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
     }
   });
 
@@ -341,7 +384,7 @@ describe("heavy-lock.sh", () => {
     );
     await waitForFile(ready);
     child.kill("SIGKILL");
-    await waitForFile(marker, 5000);
+    await waitForFile(marker);
   });
 
   it("refuses wrong usage", async () => {

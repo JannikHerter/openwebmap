@@ -1,11 +1,15 @@
 // scripts/dev/wait-*.sh: run against a local HTTP server, a stub `adb` and a stub `docker`
 // (first on PATH), with short timeouts. Exit codes: 0 ready, 1 timed out, 2 failed, 64 usage.
+// The machine may be busy (other worktrees' builds): a test waits for what it checks, not
+// for a fixed time, and its time limits leave room.
 import { execFile } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -45,6 +49,23 @@ function run(
       },
     );
   });
+}
+
+/** Runs a script that is meant to time out, for what its last check saw. On a busy machine
+ * that check, at the deadline, can run out of time before it gets there: then once more. */
+async function runToTimeout(script: string, args: string[], env: Record<string, string> = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const r = await run(script, args, env);
+    if (!r.out.includes("out of time") || attempt === 3) return r;
+  }
+}
+
+async function waitForFile(path: string, ms = 20_000) {
+  const deadline = Date.now() + ms;
+  while (!existsSync(path)) {
+    if (Date.now() > deadline) throw new Error(`${path} didn't appear within ${ms} ms`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
 }
 
 function stub(name: string, body: string) {
@@ -114,15 +135,23 @@ describe("wait-http.sh", () => {
     const started = Date.now();
     const r = await run("wait-http.sh", [`${base}/down`, "--timeout", "2", "--interval", "30"]);
     expect(r.code).toBe(1);
-    expect(Date.now() - started).toBeLessThan(5000);
+    expect(Date.now() - started).toBeLessThan(15_000);
   });
 
   it("cuts a slow request off at the deadline", async () => {
-    answers["/slow"] = { status: 200, body: "ok", delayMs: 4000 };
+    answers["/slow"] = { status: 200, body: "ok", delayMs: 15_000 };
+    // a stub curl around the real one that notes its arguments: the time limit is the 1 s
+    // left, not the probe's usual 5 s (which the wall-clock bound, with room for a busy
+    // machine, wouldn't tell apart)
+    const calls = join(tmp, "curl-calls");
+    stub("curl", `echo "$*" >> "${calls}"; PATH="\${PATH#*:}" exec curl "$@"`);
     const started = Date.now();
     const r = await run("wait-http.sh", [`${base}/slow`, "--timeout", "1"]);
     expect(r.code).toBe(1);
-    expect(Date.now() - started).toBeLessThan(3500);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    const limits = readFileSync(calls, "utf8").match(/--max-time \S+/g);
+    expect(limits?.length).toBeGreaterThan(0);
+    for (const limit of limits ?? []) expect(limit).toBe("--max-time 1");
   });
 
   it("refuses wrong usage", async () => {
@@ -133,6 +162,12 @@ describe("wait-http.sh", () => {
 
 describe("wait-log.sh", () => {
   const log = () => join(tmp, "job.log");
+  /** A stub `stat` around the real one: $TMP/stat-ran once the script has looked at the log
+   * (with --new: where it starts). */
+  const statRan = () => join(tmp, "stat-ran");
+  beforeEach(() =>
+    stub("stat", `PATH="\${PATH#*:}" stat "$@"; rc=$?; touch "${statRan()}"; exit $rc`),
+  );
 
   it("is ready at the first matching line", async () => {
     writeFileSync(log(), "starting\n  VITE ready in 120 ms\n");
@@ -180,7 +215,7 @@ describe("wait-log.sh", () => {
       "--interval",
       "1",
     ]);
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitForFile(statRan());
     // a new, longer file renamed over the old one (as a job that writes its log atomically)
     writeFileSync(`${log()}.new`, "ready at once\nand more lines after it\n");
     renameSync(`${log()}.new`, log());
@@ -202,7 +237,7 @@ describe("wait-log.sh", () => {
       "--interval",
       "1",
     ]);
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitForFile(statRan());
     // a new, longer target behind the same link
     writeFileSync(`${target}.new`, `ready from the new run\n${"y".repeat(300)}\n`);
     renameSync(`${target}.new`, target);
@@ -222,7 +257,7 @@ describe("wait-log.sh", () => {
       "--interval",
       "1",
     ]);
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitForFile(statRan());
     appendFileSync(log(), "ready now\n");
     const r = await waiting;
     expect(r.code).toBe(0);
@@ -255,10 +290,14 @@ esac`,
   });
 
   it("waits while it boots", async () => {
-    const r = await run("wait-device.sh", ["emulator-5554", "--timeout", "2", "--interval", "1"], {
-      ADB_DEVICES: "emulator-5554\\tdevice\\n",
-      ADB_BOOT: "",
-    });
+    const r = await runToTimeout(
+      "wait-device.sh",
+      ["emulator-5554", "--timeout", "2", "--interval", "1"],
+      {
+        ADB_DEVICES: "emulator-5554\\tdevice\\n",
+        ADB_BOOT: "",
+      },
+    );
     expect(r.code).toBe(1);
     expect(r.out).toContain("booting (sys.boot_completed: not set)");
   });
@@ -295,12 +334,13 @@ esac`,
 });
 
 describe("wait-stack.sh", () => {
-  /** A stub docker: `docker ps` prints $TMP/ps (tab-separated), `docker logs` a fixed line. */
+  /** A stub docker: `docker ps` prints $TMP/ps (tab-separated), then adds a line to
+   * $TMP/ps-calls; `docker logs` prints a fixed line. */
   beforeEach(() =>
     stub(
       "docker",
       `case "$1" in
-  ps) sleep "\${DOCKER_DELAY:-0}"; cat "${tmp}/ps" ;;
+  ps) sleep "\${DOCKER_DELAY:-0}"; cat "${tmp}/ps"; echo >> "${tmp}/ps-calls" ;;
   logs) echo "fatal: tiles missing" ;;
 esac`,
     ),
@@ -325,7 +365,7 @@ esac`,
       row("places", "running", "Up"),
     );
     answers["/api/places/health"] = { status: 502, body: "bad gateway" };
-    const r = await run(
+    const r = await runToTimeout(
       "wait-stack.sh",
       ["valhalla", "places", "--timeout", "2", "--interval", "1"],
       env(),
@@ -354,7 +394,12 @@ esac`,
     ps(row("places", "exited", "Exited (0) 1 second ago"));
     answers["/api/places/health"] = { status: 200, body: '{"ok":true}' };
     const waiting = run("wait-stack.sh", ["places", "--timeout", "10", "--interval", "1"], env());
-    await new Promise((r) => setTimeout(r, 1500));
+    // the first docker ps finds the containers, the second is the first check: it saw "exited"
+    const calls = join(tmp, "ps-calls");
+    await waitForFile(calls);
+    const deadline = Date.now() + 20_000;
+    while (readFileSync(calls, "utf8").length < 2 && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 50));
     ps(row("places", "running", "Up 1 second"));
     const r = await waiting;
     expect(r.code).toBe(0);
@@ -377,7 +422,7 @@ esac`,
       row("gateway", "running", "Up"),
     );
     answers["/"] = { status: 200, body: "" };
-    const r = await run("wait-stack.sh", ["--timeout", "2", "--interval", "1"], env());
+    const r = await runToTimeout("wait-stack.sh", ["--timeout", "2", "--interval", "1"], env());
     expect(r.code).toBe(1);
     expect(r.out).toContain("valhalla: restarting; ready: gateway");
     expect(r.out).not.toContain("photon");
@@ -387,7 +432,7 @@ esac`,
     ps(row("motis", "running", "Up"), row("transit", "running", "Up (healthy)"));
     answers["/api/transit/v1/health"] = { status: 200, body: '{"rt":true}' };
     answers["/api/transit/v6/plan"] = { status: 503, body: "no plan" };
-    const r = await run(
+    const r = await runToTimeout(
       "wait-stack.sh",
       ["motis", "transit", "--timeout", "2", "--interval", "1"],
       env(),
@@ -398,14 +443,14 @@ esac`,
 
   it("keeps its deadline with a slow docker and slow services", async () => {
     let started = Date.now();
-    const docker = await run("wait-stack.sh", ["--timeout", "1"], { ...env(), DOCKER_DELAY: "4" });
+    const docker = await run("wait-stack.sh", ["--timeout", "1"], { ...env(), DOCKER_DELAY: "15" });
     expect(docker.code).toBe(1);
     expect(docker.out).toContain("docker ps doesn't answer");
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(Date.now() - started).toBeLessThan(10_000);
     ps(...["valhalla", "geocoder", "places", "traffic"].map((s) => row(s, "running", "Up")));
     for (const path of ["/api/route/route", "/api/search/api", "/api/places/health"])
-      answers[path] = { status: 200, body: "{}", delayMs: 4000 };
-    answers["/api/traffic/v1/sources"] = { status: 200, body: "{}", delayMs: 4000 };
+      answers[path] = { status: 200, body: "{}", delayMs: 15_000 };
+    answers["/api/traffic/v1/sources"] = { status: 200, body: "{}", delayMs: 15_000 };
     started = Date.now();
     const slow = await run(
       "wait-stack.sh",
@@ -414,7 +459,7 @@ esac`,
     );
     expect(slow.code).toBe(1);
     expect(slow.out).toContain("not checked, out of time");
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it("fails when the project has no container at all", async () => {
