@@ -18,6 +18,9 @@ are not kept here.
 | Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
 | Dott, Zeus GBFS outside Baden-Württemberg | — | **Not asked.** Dott's partner API terms forbid passing data on; Zeus publishes no feed or terms. Wait for their feeds on Mobilithek (EU 2024/490 obliges operators to publish on the national access point) | — |
+| Licence of the live pool and sauna occupancy (swm.de/baeder/auslastung) | Stadtwerke München (M-Bäder contact form, cc `data.opengov@muenchen.de`) | Drafted 2026-12-09, not sent | Live and usual occupancy of Munich's pools ([popular times](../research/2026-12-popular-times.md)) |
+| Licence of the Seatfinder numbers | KIT-Bibliothek, `infodesk@bibliothek.kit.edu` (same text for Uni Kassel, ULB Darmstadt) | Drafted 2026-12-09, not sent | Free study places in university libraries |
+| Showing hourly footfall counts per site | hystreet.com GmbH (contact form) | Drafted 2026-12-09, not sent; lowest priority (counts streets, not places) | How busy a shopping street is |
 | SNCB, De Lijn/TEC, STIB, KNMI, mobiliteit.lu | Their portals | Not started (transit.md, weather.md) | Belgian transit, NL weather key, LU realtime |
 
 Answered:
