@@ -8,9 +8,9 @@
 # Slots: N lock files (default 2, OWM_HEAVY_SLOTS) in $XDG_RUNTIME_DIR/openwebmap-heavy, shared
 # by every checkout of the user. A slot is a flock: it is free again when the job ends, also
 # when the job is killed, and the folder is emptied on reboot, so nothing goes stale.
-# Waiting jobs start in the order they came (a ticket per waiter in queue/, see below): with
-# flock alone a free slot went to whichever waiter polled first, and a job could wait while
-# later ones started. While waiting it prints which jobs hold the slots and how many wait
+# Waiting jobs queue (a ticket per waiter in queue/, see below): a job never takes a slot an
+# earlier waiter could have. With flock alone a free slot went to whichever waiter polled
+# first, and a job could wait while later ones started. While waiting it prints which jobs hold the slots and how many wait
 # ahead, once a minute. A job started inside a job (OWM_HEAVY_LOCKED=1) runs at once.
 # The command doesn't inherit the lock's file descriptor: a daemon it starts (Gradle, adb,
 # Vite) doesn't keep the slot after the job. The command runs in its own process group with

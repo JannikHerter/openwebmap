@@ -115,9 +115,10 @@ I/O wasn't a limit. So:
   ```
 
   A slot is a `flock` in `$XDG_RUNTIME_DIR/openwebmap-heavy`: free again when the job ends or
-  is killed, gone after a reboot. Waiting jobs start in the order they came (a ticket per
-  waiter in `queue/` there; with plain `flock` a late job could take every freed slot while an
-  early one timed out). While waiting it says which jobs hold the slots and how many wait
+  is killed, gone after a reboot. Waiting jobs queue (a ticket per waiter in `queue/` there): a
+  job never takes a slot an earlier waiting job could have (with plain `flock` a late job could
+  take every freed slot while an early one timed out; two slots freed at once start the two
+  earliest jobs, in either order). While waiting it says which jobs hold the slots and how many wait
   ahead. Exit status is the job's, 75 when no slot was free within `--timeout` (1800 s). Stop
   a job with Ctrl-C or SIGTERM: it goes to everything the job started (Ctrl-Z is ignored).
   Never take a lock of your own with `flock` (an old brief said
@@ -354,13 +355,13 @@ more than five times an hour: the live-location test starts two shares per run).
   - the tests ran against another server: `OWM_BASE_URL` skips the check that the server
     serves this checkout (a port you picked may now belong to another worktree's Vite) and
     skips the dev-build tests. For a second dev server of your own (e.g. other backends), set
-    the same `OWM_WEB_PORT` for `pnpm dev` and `test:e2e` instead.
+    the same `OWM_WEB_PORT` for `pnpm dev:web` and `test:e2e` instead.
   - two Playwright runs at once in one checkout: both write `apps/web/test-results/`, which
     each run empties when it starts, so the error context you read may be the other run's.
   - the servers differed in more than age (one sent `/api/search` to a geocoder of its own),
     or the code changed between the failing and the passing run.
 
-  After installing or upgrading a dependency, restart Vite (`pnpm dev --force` rebuilds its
+  After installing or upgrading a dependency, restart Vite (`pnpm dev:web --force` rebuilds its
   pre-bundled dependencies in `apps/web/node_modules/.vite`, which is per checkout).
 - **The Bash tool of a coding agent dies with exit 144 after `pkill -f <pattern>`**: the
   pattern also matches the agent's own shell command. Kill by PID from `pgrep` in a separate
