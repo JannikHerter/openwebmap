@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.LngLat
@@ -428,12 +429,11 @@ fun parseMenuLink(input: String): String? {
     val value = input.trim()
     if (value.isEmpty() || value.length > MENU_LINK_MAX || value.any { it.isWhitespace() }) return null
     val withScheme = if (Regex("^[a-zA-Z][a-zA-Z\\d+.-]*:").containsMatchIn(value)) value else "https://$value"
-    val uri = runCatching { java.net.URI(withScheme) }.getOrNull() ?: return null
-    val scheme = uri.scheme?.lowercase()
-    if (scheme != "https" && scheme != "http") return null
+    // OkHttp parses like the browser's URL: http(s) only, a host with umlauts as punycode
+    val url = withScheme.toHttpUrlOrNull() ?: return null
     // a host with a dot: "speisekarte" alone is a word, not an address
-    if (uri.host?.contains('.') != true) return null
-    return withScheme
+    if (!url.host.contains('.')) return null
+    return url.toString()
 }
 
 /**

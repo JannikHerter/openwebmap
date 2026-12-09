@@ -7,6 +7,11 @@ describe("parseMenuLink", () => {
       "https://curry36.de/speisekarte",
     );
     expect(parseMenuLink("example.com/karte.pdf")).toBe("https://example.com/karte.pdf");
+    // the same text as the Android app sends (OkHttp's HttpUrl)
+    expect(parseMenuLink("example.com")).toBe("https://example.com/");
+    expect(parseMenuLink("https://bäckerei-müller.de/karte")).toBe(
+      "https://xn--bckerei-mller-bfb28a.de/karte",
+    );
   });
 
   it("refuses what isn't a web address", () => {
@@ -15,6 +20,8 @@ describe("parseMenuLink", () => {
     expect(parseMenuLink("javascript:alert(1)")).toBeUndefined();
     expect(parseMenuLink("ftp://example.com/menu")).toBeUndefined();
     expect(parseMenuLink("see the board outside")).toBeUndefined();
+    // too long is refused, not cut off
+    expect(parseMenuLink(`https://example.com/${"a".repeat(600)}`)).toBeUndefined();
   });
 });
 

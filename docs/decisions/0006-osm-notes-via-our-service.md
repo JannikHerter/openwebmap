@@ -25,8 +25,10 @@ Option 2: `POST /api/places/v1/notes` in `apps/places` creates an anonymous note
   total. Clients are counted by a day-salted hash of the IP, held in memory only; no IPs
   are stored. Notes with a web link (other than openstreetmap.org) also count against a
   lower limit, 2 per client per hour and 50 per day, since links are what spam is after
-  (added with "Add the menu", which sends a link to the menu).
-- **Validation:** 10–1000 characters, at most 2 web links, position inside our region. The text is prefixed
+  (added with "Add the menu", which sends a link to the menu). Like the 300 per day, the 50
+  are shared by everyone: someone with many addresses can use them up for the day, which
+  stops linked notes but nothing else.
+- **Validation:** 10–1000 characters, at most 5 web links, position inside our region. The text is prefixed
   with the place name and ends with `#OpenWebMap`, so mappers know where notes come from.
 - **The UI says plainly** that the note is published anonymously on OSM, and asks people
   not to include personal data.

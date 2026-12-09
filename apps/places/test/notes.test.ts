@@ -30,7 +30,7 @@ describe("OSM notes (report a problem)", () => {
       validateNote({
         lat: 50.94,
         lon: 6.96,
-        text: "cheap https://a.example https://b.example www.c.example",
+        text: "cheap https://a.example https://b.example www.c.example https://d.example https://e.example https://f.example",
       }),
     ).toBe("too many links");
   });

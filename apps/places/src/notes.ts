@@ -26,8 +26,8 @@ export function validateNote(body: unknown): NoteInput | string {
   const text = typeof b.text === "string" ? b.text.replace(/\r\n/g, "\n").trim() : "";
   if (text.length < 10) return "text too short";
   if (text.length > 1000) return "text too long";
-  // a menu link, or an old and a new website; spam brings a list
-  if (noteLinks(text) > 2) return "too many links";
+  // a menu link, an old and a new website …; spam brings a list
+  if (noteLinks(text) > 5) return "too many links";
   return { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, text };
 }
 

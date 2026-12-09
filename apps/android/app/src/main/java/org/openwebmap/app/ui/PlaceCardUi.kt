@@ -41,7 +41,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
-import org.openwebmap.app.core.api.MENU_LINK_MAX
 import org.openwebmap.app.core.api.NOTE_MAX
 import org.openwebmap.app.core.api.NOTE_MIN
 import org.openwebmap.app.core.api.NoteResult
@@ -347,7 +346,7 @@ fun ReportDialog(vm: AppViewModel, at: LngLat, name: String?, menuFor: Place? = 
                         if (menuFor != null) {
                             OutlinedTextField(
                                 value = text,
-                                onValueChange = { text = it.take(MENU_LINK_MAX) },
+                                onValueChange = { text = it },
                                 label = { Text(stringResource(R.string.menuAddLabel)) },
                                 placeholder = { Text("https://") },
                                 singleLine = true,

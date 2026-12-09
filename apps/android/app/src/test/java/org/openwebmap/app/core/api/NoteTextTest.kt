@@ -10,6 +10,9 @@ class NoteTextTest {
     fun `takes http(s) addresses and bare domains as menu links`() {
         assertEquals("https://curry36.de/speisekarte", parseMenuLink(" https://curry36.de/speisekarte "))
         assertEquals("https://example.com/karte.pdf", parseMenuLink("example.com/karte.pdf"))
+        // the same text as the web app sends (URL.href)
+        assertEquals("https://example.com/", parseMenuLink("example.com"))
+        assertEquals("https://xn--bckerei-mller-bfb28a.de/karte", parseMenuLink("https://bäckerei-müller.de/karte"))
     }
 
     @Test
@@ -19,6 +22,7 @@ class NoteTextTest {
         assertNull(parseMenuLink("javascript:alert(1)"))
         assertNull(parseMenuLink("ftp://example.com/menu"))
         assertNull(parseMenuLink("see the board outside"))
+        assertNull(parseMenuLink("https://example.com/" + "a".repeat(600)))
     }
 
     @Test

@@ -97,7 +97,6 @@ export function ReportDialog() {
                 autoCorrect="off"
                 spellCheck={false}
                 value={text}
-                maxLength={600}
                 required
                 placeholder="https://"
                 onChange={(e) => setText(e.target.value)}
