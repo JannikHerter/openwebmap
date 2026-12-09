@@ -37,6 +37,12 @@ data class OfflineRegion(
     val searchBytes: Long = 0,
     /** Its layout's version: the app reads those of `SEARCH_INDEX_FORMATS`. */
     val searchFormat: Int = 0,
+    /**
+     * The routing tiles packed (`<files>.routing.tar.gz`, about 40 % of `routingBytes`): what
+     * the phone downloads and unpacks into the same `.routing.tar`. 0: the server has only the
+     * tar (a build from before, or a server that doesn't pack them).
+     */
+    val routingGzBytes: Long = 0,
 ) {
     /**
      * What its files are called, on the server and on the phone: `<files>.pmtiles`,
@@ -116,7 +122,7 @@ fun parseRegions(json: String): List<OfflineRegion> =
 private fun usable(list: RegionList): List<OfflineRegion> = list.regions.filter { r ->
     val b = r.bounds
     isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0 &&
-        r.searchBytes >= 0 && r.searchFormat >= 0
+        r.searchBytes >= 0 && r.searchFormat >= 0 && r.routingGzBytes >= 0
 }.map { it.copy(name = it.name.take(80).ifBlank { it.id }) }
 
 fun encodeRegions(regions: List<OfflineRegion>): String = lenient.encodeToString(RegionList.serializer(), RegionList(regions))

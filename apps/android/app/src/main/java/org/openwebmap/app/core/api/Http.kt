@@ -49,6 +49,14 @@ interface FileDownloads {
      * False if it failed.
      */
     suspend fun download(path: String, to: java.io.File, bytes: Long, server: String? = null, onProgress: (Long) -> Unit): Boolean
+
+    /**
+     * The same for a file the server has packed (`path`: gzip members, `packedBytes` of them,
+     * `data/Unpack.kt`): `to` gets the unpacked file, `bytes` of it, as the packed one arrives.
+     * A download that was cut off goes on from the last whole member (its note beside `to`).
+     * `onProgress`: the length of `to` so far.
+     */
+    suspend fun downloadPacked(path: String, to: java.io.File, bytes: Long, packedBytes: Long, server: String? = null, onProgress: (Long) -> Unit): Boolean
 }
 
 class HttpResponse(

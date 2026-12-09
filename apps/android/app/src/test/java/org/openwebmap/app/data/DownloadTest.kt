@@ -34,13 +34,34 @@ class DownloadTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val content = ByteArray(300_000) { (it % 251).toByte() }
+    /** Half of it packs well, half doesn't (as routing tiles: a packed member is not a few bytes). */
+    private val content = kotlin.random.Random(1).let { r -> ByteArray(300_000) { if (it % 1024 < 512) r.nextInt().toByte() else (it % 251).toByte() } }
     private val size = content.size.toLong()
     private val path = "/tiles/offline/koeln.20261128T130623Z.routing.tar"
     private lateinit var server: HttpServer
     private val pool = Executors.newCachedThreadPool()
 
-    /** How the server treats a request: "range" (as asked), "whole" (ignores `Range`), "wrong" (another part than asked), "stall". */
+    /** The same packed, as scripts/data/pack-routing.py does it: members (here of 64 kB). */
+    private val packedPath = "$path.gz"
+    /** Where each member begins in it. */
+    private val members = ArrayList<Int>()
+    private val packed: ByteArray = java.io.ByteArrayOutputStream().also { out ->
+        for (at in content.indices step 65_536) {
+            members += out.size()
+            java.util.zip.GZIPOutputStream(out).let {
+                it.write(content, at, minOf(65_536, content.size - at))
+                it.finish()
+            }
+        }
+    }.toByteArray()
+    private val packedSize = packed.size.toLong()
+
+    /** With "cut": how many bytes are sent before the connection ends (once; then "range"). */
+    @Volatile
+    private var cutAt = 0
+    private val encodings = CopyOnWriteArrayList<String?>()
+
+    /** How the server treats a request: "range" (as asked), "whole" (ignores `Range`), "wrong" (another part than asked), "stall", "cut". */
     @Volatile
     private var behaviour = "range"
     private val ranges = CopyOnWriteArrayList<String?>()
@@ -59,54 +80,69 @@ class DownloadTest {
                     it.responseBody.write(byteArrayOf(1, 2, 3))
                     return@createContext
                 }
-                if (it.requestURI.path != path) {
-                    it.sendResponseHeaders(404, -1)
-                    return@createContext
+                // the file, or the same packed
+                val body = when (it.requestURI.path) {
+                    path -> content
+                    packedPath -> packed
+                    else -> {
+                        it.sendResponseHeaders(404, -1)
+                        return@createContext
+                    }
                 }
                 val range = it.requestHeaders.getFirst("Range")
                 ranges += range
+                encodings += it.requestHeaders.getFirst("Accept-Encoding")
                 val from = range?.removePrefix("bytes=")?.removeSuffix("-")?.toIntOrNull() ?: 0
-                val last = content.size - 1
+                val last = body.size - 1
                 when {
+                    behaviour == "cut" -> {
+                        // says all of it, sends some, and the connection ends
+                        if (range != null) it.responseHeaders.add("Content-Range", "bytes $from-$last/${body.size}")
+                        it.sendResponseHeaders(if (range != null) 206 else 200, (body.size - from).toLong())
+                        it.responseBody.write(body, from, minOf(cutAt, body.size - from))
+                        it.responseBody.flush()
+                        behaviour = "range"
+                        throw java.io.IOException("cut")
+                    }
                     behaviour == "stall" -> {
-                        it.sendResponseHeaders(200, content.size.toLong())
-                        it.responseBody.write(content, 0, 100_000)
+                        it.sendResponseHeaders(200, body.size.toLong())
+                        it.responseBody.write(body, 0, 100_000)
                         it.responseBody.flush()
                         // … and nothing more, as in a dead zone
                         stalled.await(30, TimeUnit.SECONDS)
                     }
                     behaviour == "short" -> {
-                        it.responseHeaders.add("Content-Range", "bytes $from-$from/${content.size}")
-                        it.sendResponseHeaders(206, (content.size - from).toLong())
-                        it.responseBody.write(content, from, content.size - from)
+                        it.responseHeaders.add("Content-Range", "bytes $from-$from/${body.size}")
+                        it.sendResponseHeaders(206, (body.size - from).toLong())
+                        it.responseBody.write(body, from, body.size - from)
                     }
                     behaviour == "later" -> {
-                        it.responseHeaders.add("Content-Range", "bytes 100000-$last/${content.size}")
+                        it.responseHeaders.add("Content-Range", "bytes 100000-$last/${body.size}")
                         it.sendResponseHeaders(206, 200_000)
-                        it.responseBody.write(content, 100_000, 200_000)
+                        it.responseBody.write(body, 100_000, 200_000)
                     }
                     behaviour == "unsized" -> {
                         // chunked: no Content-Length
                         it.sendResponseHeaders(200, 0)
-                        it.responseBody.write(content)
+                        it.responseBody.write(body)
                     }
                     behaviour == "whole" || range == null -> {
-                        it.sendResponseHeaders(200, content.size.toLong())
-                        it.responseBody.write(content)
+                        it.sendResponseHeaders(200, body.size.toLong())
+                        it.responseBody.write(body)
                     }
                     behaviour == "wrong" -> {
-                        it.responseHeaders.add("Content-Range", "bytes 0-$last/${content.size}")
-                        it.sendResponseHeaders(206, content.size.toLong())
-                        it.responseBody.write(content)
+                        it.responseHeaders.add("Content-Range", "bytes 0-$last/${body.size}")
+                        it.sendResponseHeaders(206, body.size.toLong())
+                        it.responseBody.write(body)
                     }
                     from > last -> {
-                        it.responseHeaders.add("Content-Range", "bytes */${content.size}")
+                        it.responseHeaders.add("Content-Range", "bytes */${body.size}")
                         it.sendResponseHeaders(416, -1)
                     }
                     else -> {
-                        it.responseHeaders.add("Content-Range", "bytes $from-$last/${content.size}")
-                        it.sendResponseHeaders(206, (content.size - from).toLong())
-                        it.responseBody.write(content, from, content.size - from)
+                        it.responseHeaders.add("Content-Range", "bytes $from-$last/${body.size}")
+                        it.sendResponseHeaders(206, (body.size - from).toLong())
+                        it.responseBody.write(body, from, body.size - from)
                     }
                 }
             }
@@ -294,5 +330,90 @@ class DownloadTest {
         assertEquals(null, answer)
         assertEquals(100_000L, to.length())
         assertArrayEquals(content.copyOfRange(0, 100_000), to.readBytes())
+    }
+
+    @Test
+    fun `a packed file arrives unpacked, the same bytes`() = runBlocking {
+        val to = part()
+        val progress = ArrayList<Long>()
+        assertTrue(api.downloadPacked(packedPath, to, size, packedSize, null) { progress += it })
+        assertArrayEquals(content, to.readBytes())
+        assertEquals(size, progress.last())
+        assertEquals(listOf<String?>(null), ranges.toList())
+        // the bytes as the server has them: nobody on the way unpacks them
+        assertEquals("identity", encodings.single())
+        assertFalse(resumeNote(to).exists())
+    }
+
+    @Test
+    fun `a packed download that was cut off goes on from the last whole member`() = runBlocking {
+        behaviour = "cut"
+        // two members and some of the third
+        val third = members[2]
+        cutAt = third + 500
+        val to = part()
+        assertFalse(api.downloadPacked(packedPath, to, size, packedSize) {})
+        assertEquals(Unpacked(2 * 65_536L, third.toLong()), readResume(resumeNote(to)))
+        // the next try asks for the rest from the third member on, and the file is the same
+        assertTrue(api.downloadPacked(packedPath, to, size, packedSize) {})
+        assertEquals("bytes=$third-", ranges.last())
+        assertArrayEquals(content, to.readBytes())
+        assertFalse(resumeNote(to).exists())
+    }
+
+    @Test
+    fun `a packed download starts over where the note can't be trusted`() = runBlocking {
+        // a part without a note (of the tar as it is, from an older app): from the beginning
+        val plain = part(have = 100_000)
+        assertTrue(api.downloadPacked(packedPath, plain, size, packedSize) {})
+        assertArrayEquals(content, plain.readBytes())
+        assertEquals(null, ranges.last())
+        // a note of more than the part has
+        val short = part(have = 1000)
+        writeResume(resumeNote(short), Unpacked(65_536, 20_000))
+        assertTrue(api.downloadPacked(packedPath, short, size, packedSize) {})
+        assertArrayEquals(content, short.readBytes())
+        assertEquals(null, ranges.last())
+        // a server that ignores the range: the whole packed file, the file starts over
+        behaviour = "whole"
+        val cut = part(have = 65_536 + 1000)
+        val second = members[1]
+        writeResume(resumeNote(cut), Unpacked(65_536, second.toLong()))
+        assertTrue(api.downloadPacked(packedPath, cut, size, packedSize) {})
+        assertArrayEquals(content, cut.readBytes())
+        assertEquals("bytes=$second-", ranges.last())
+    }
+
+    @Test
+    fun `a packed file that is not the one listed, or damaged, is not kept`() = runBlocking {
+        // another size than the list says
+        val other = part()
+        assertFalse(api.downloadPacked(packedPath, other, size, packedSize + 1) {})
+        assertFalse(other.exists())
+        // more unpacked than the list says
+        val longer = part()
+        assertFalse(api.downloadPacked(packedPath, longer, size - 1, packedSize) {})
+        assertFalse(longer.exists())
+        // another part than the one asked for
+        behaviour = "wrong"
+        val cut = part(have = 65_536)
+        val second = members[1]
+        writeResume(resumeNote(cut), Unpacked(65_536, second.toLong()))
+        assertFalse(api.downloadPacked(packedPath, cut, size, packedSize) {})
+        assertFalse(cut.exists())
+        assertFalse(resumeNote(cut).exists())
+        // the tar itself where the packed file was asked for: no gzip
+        behaviour = "range"
+        val tar = part()
+        assertFalse(api.downloadPacked(path, tar, size, size) {})
+        assertFalse(tar.exists())
+    }
+
+    @Test
+    fun `a packed file is not asked of another server, nor outside the offline files`() = runBlocking {
+        val to = part()
+        assertFalse(api.downloadPacked(packedPath, to, size, packedSize, server = "http://elsewhere") {})
+        assertFalse(api.downloadPacked("/tiles/offline/../../api/search/api", to, size, packedSize) {})
+        assertTrue(ranges.isEmpty())
     }
 }

@@ -756,6 +756,9 @@ the app's folder on the shared storage (Android removes them with the app):
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
+  The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
+  the app downloads that when the list names it and unpacks it on the way into the same
+  `.routing.tar` ([below](#packed-routing-tiles)).
 - `<id>.<build>.search.sqlite`, the region search index (ADR 0014): the server's search index
   cut to the region's box by `geocoder offline`, with Wikipedia's first sentences of its
   places. The app searches it with a port of the server's search (`core/offline/search`) and
@@ -889,6 +892,46 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
   -Pandroid.testInstrumentationRunnerArguments.class=org.openwebmap.app.OfflineRoutingTest \
   -Pandroid.testInstrumentationRunnerArguments.owmOffline=true
 ```
+
+### Packed routing tiles
+
+Valhalla's tiles pack well (gzip: Bayern's 1,864 MB tar is 787 MB, 2.37×; the 17 regions'
+15 GB about 6.4 GB), the map and the search index don't (the PMTiles' tiles are packed
+already; a search index gets 13 % smaller, 20 MB for all regions: not worth a second file).
+`build-offline.sh` packs each build's tar beside it (`scripts/data/pack-routing.py`, in
+parallel, under 3 min for Bayern on 2 processes of a busy desktop) and lists it as `routingGzBytes`; the app
+downloads `<files>.routing.tar.gz` where the list names it, else the tar.
+
+- **Members of 4 MiB.** The packed file is gzip members one after the other, each of 4 MiB of
+  the tar (`zcat` reads it like any other; members cost 0.04 % against one stream). The app
+  unpacks it as it arrives (`data/Unpack.kt`, `OkHttpApi.downloadPacked`), checking each
+  member's CRC-32 and length, into the `.routing.tar.part` that becomes the region's
+  `.routing.tar`: the same bytes as the server's tar (`UnpackTest` packs with the script and
+  compares; `PackedRoutingTest` compares the SHA-256 of both downloads on a device). No
+  second copy on the phone, and the room asked for is the tar's.
+- **Going on after a cut.** After each whole member the app notes how far it is in both files
+  (`<part>.resume`: bytes of the tar, bytes of the packed file; written after the bytes,
+  renamed into place). A download that was cut off cuts the part back to the note and asks
+  for the rest of the packed file from there (`Range`): at most one member (~1.7 MB of
+  download) comes again. A part without a note, or longer notes than the part has, starts
+  over; so does a part of the tar begun by an app before this (once, after the update).
+  Notes go with their parts (deleted, pruned or completed); a start of the app removes notes
+  whose part is gone.
+- **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
+  bytes of the tar, so it moves faster than the network while the routing tiles come.
+- **Older apps** (0.1, 0.2) ignore `routingGzBytes` and download the tar. The server keeps
+  both files of every build until 0.3, the first app that reads them, has been the newest
+  release for three months (no app updates itself: the releases are pre-releases installed
+  by hand). That costs ~6.4 GB more on the box (15 GB of tars + 6.4 GB packed; 236 GB were
+  free on openwebmap.org in December 2026). After that, the script stops writing the tar
+  (it then needs the tar's size for `routingBytes` from the packed file or the build's
+  `.json`); an older app's downloads of a region then fail.
+- **Builds from before** have no packed file. `PACK_ONLY=1 scripts/data/build-offline.sh`
+  packs the tar of each listed build without one and adds it to the list (nothing else
+  changes; phones that have the region keep it, a begun download of its tar starts its
+  routing file over); a packed file once listed is never packed again under its name.
+
+What it saves, measured on a phone-sized emulator (`PackedRoutingTest`, Bayern): MEASUREMENT.
 
 ## Not in the app yet
 

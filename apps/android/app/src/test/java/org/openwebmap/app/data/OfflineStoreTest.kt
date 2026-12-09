@@ -56,6 +56,10 @@ class OfflineStoreTest {
         override suspend fun download(path: String, to: File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean =
             run { servers += server; fetch(path, to, onProgress) }.also { if (it) onArrived(path) }
 
+        /** (Here `served` holds the unpacked bytes of a packed path: unpacking is `DownloadTest`'s.) */
+        override suspend fun downloadPacked(path: String, to: File, bytes: Long, packedBytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean =
+            download(path, to, bytes, server, onProgress)
+
         private suspend fun fetch(path: String, to: File, onProgress: (Long) -> Unit): Boolean {
             val bytes = served[path] ?: return false
             val have = if (to.exists()) to.length().toInt() else 0
@@ -1158,5 +1162,42 @@ class OfflineStoreTest {
         store.cancel()
         assertNull(store.download.value)
         assertEquals(3L, File(store.mapFile(koeln).path + ".part").length())
+    }
+
+    @Test
+    fun `routing tiles the server has packed are downloaded packed, into the same file`() = runTest {
+        val packed = koeln.copy(routingGzBytes = 3)
+        files.served["/tiles/offline/koeln.20261128T130623Z.routing.tar.gz"] = "routing".toByteArray()
+        val store = store()
+        store.start(packed)
+        advanceUntilIdle()
+        assertEquals(listOf(packed), store.installed.value)
+        assertEquals("routing", store.routingFile(packed).readText())
+        assertEquals(
+            listOf("/tiles/offline/koeln.20261128T130623Z.pmtiles", "/tiles/offline/koeln.20261128T130623Z.routing.tar.gz"),
+            files.asked.map { it.first },
+        )
+        assertFalse(resumeNote(File(dir, "koeln.20261128T130623Z.routing.tar.part")).exists())
+    }
+
+    @Test
+    fun `the note of a packed part goes with the part`() = runTest {
+        // a begun packed download of a build the server no longer has, and a note whose part is gone
+        val part = File(dir, "koeln.20261101T000000Z.routing.tar.part").apply { writeText("rout") }
+        writeResume(resumeNote(part), Unpacked(4, 2))
+        val orphan = resumeNote(File(dir, "koeln.20261102T000000Z.routing.tar.part"))
+        writeResume(orphan, Unpacked(4, 2))
+        val store = store()
+        advanceUntilIdle()
+        // a start of the app keeps the part and its note, not a note without a part
+        assertTrue(resumeNote(part).exists())
+        assertFalse(orphan.exists())
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z","routingGzBytes":3}]}""")
+        }
+        assertEquals(listOf(koeln.copy(routingGzBytes = 3)), store.available())
+        advanceUntilIdle()
+        assertFalse(part.exists())
+        assertFalse(resumeNote(part).exists())
     }
 }
