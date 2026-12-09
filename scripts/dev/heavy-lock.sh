@@ -152,7 +152,7 @@ holders() {
       continue
     fi
     pid=$(lock_pid "$dir/slot-$i.lock")
-    if [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; then
+    if [[ -n $pid ]] && has_open "$pid" "$real_dir/slot-$i.lock"; then
       local since cwd cmd
       since=$(date -d "$(LC_ALL=C ps -o lstart= -p "$pid")" +%H:%M:%S 2>/dev/null)
       cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null)
