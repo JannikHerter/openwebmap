@@ -25,7 +25,6 @@ import {
   ownColour,
   parseOplTags,
   refList,
-  siblingKey,
   stopOf,
   textColourOn,
   type Way,
@@ -67,13 +66,13 @@ for await (const line of lines(relationsPath)) {
       if (m.startsWith("r")) masterOf.set(Number(m.slice(1, m.indexOf("@"))), tags);
   } else if (tags.type === "route") routes.push({ tags, members: `${id} ${f.M ?? ""}` });
 }
-const coloured = new Map<string, Set<string>>();
+// the colours mapped on the routes of each route_master (the same tags object for all of them;
+// refs repeat from town to town, even within one network: only a master makes them one line)
+const coloured = new Map<Record<string, string>, Set<string>>();
 for (const { tags, members } of routes) {
   const master = masterOf.get(Number(members.split(" ")[0]));
-  const line = lineOf(tags, master);
   const colour = ownColour(tags, master);
-  const key = line && siblingKey(line, tags, master);
-  if (key && colour) coloured.set(key, (coloured.get(key) ?? new Set()).add(colour));
+  if (master && colour) coloured.set(master, (coloured.get(master) ?? new Set()).add(colour));
 }
 const allLines: Line[] = [];
 const indexOf = new Map<string, number>();
@@ -83,9 +82,8 @@ for (const { tags, members } of routes) {
   const master = masterOf.get(Number(rid));
   const found = lineOf(tags, master);
   if (!found) continue;
-  const siblings = siblingKey(found, tags, master);
   const line =
-    ownColour(tags, master) || !siblings ? found : withSiblingColour(found, coloured.get(siblings));
+    ownColour(tags, master) || !master ? found : withSiblingColour(found, coloured.get(master));
   const key = lineKey(line);
   let index = indexOf.get(key);
   if (index === undefined) {

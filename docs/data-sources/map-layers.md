@@ -95,7 +95,10 @@ computes; it would be the next step if the simple order looks too tangled somewh
   wider with more lines, refs from 15. Stations are white circles with a dark ring; their
   names come from this layer up to zoom 13, from there the basemap's station POIs take over.
 - Service `tourism`, `event`, `industrial` and `museum` relations are left out.
-- Line colours missing in OSM get a default per mode (S-Bahn green, U-Bahn blue …).
+- A route without a colour (nor one on its route_master) takes the colour the other routes of
+  its route_master agree on: often only one direction is tagged. Otherwise it gets a default per
+  mode (S-Bahn green, U-Bahn blue …). Refs alone don't make routes one line: they repeat from
+  town to town, even within one network.
 - On the transit map the basemap shows only public transport POIs (stations, stops, ferry
   terminals, airports) until zoom 17, and the badges and station names lie over its labels.
 - A click on a line lists the lines there (`RoutePopups`, like the hiking and cycling routes).
