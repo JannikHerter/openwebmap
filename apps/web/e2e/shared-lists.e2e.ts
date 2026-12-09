@@ -1,6 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** A list "Köln" of two places with a note, and home (also in that list: never shared). */
+/**
+ * A list "Köln" of two places with a note, and home (also in that list: never shared). Ids as
+ * the app gives them: from a link ("w…") and from search ("N…").
+ */
 const SAVED = [
   {
     id: "w4532022",
@@ -12,7 +15,7 @@ const SAVED = [
     note: "Climb the tower",
   },
   {
-    id: "n252716455",
+    id: "N252716455",
     name: "Früh am Dom",
     lngLat: [6.95707, 50.93969],
     osm: { type: "node", id: 252716455 },
@@ -94,8 +97,8 @@ test("a list is shared by link, shown on the map and saved as a copy", async ({
     await expect(list.getByRole("button", { name: "Save a copy" })).toBeDisabled();
     const copy = await saved(other);
     expect(copy.map((p) => [p.id, p.list, p.note])).toEqual([
-      ["w4532022", "Köln", "Climb the tower"],
-      ["n252716455", "Köln", undefined],
+      ["W4532022", "Köln", "Climb the tower"],
+      ["N252716455", "Köln", undefined],
     ]);
 
     await list.getByRole("button", { name: "Close shared list" }).click();
@@ -106,6 +109,12 @@ test("a list is shared by link, shown on the map and saved as a copy", async ({
   } finally {
     await other.close();
   }
+
+  // the sharer's own link: all of it saved already
+  await page.goto(link.replace(/^https?:\/\/[^/]+/, ""));
+  const own = page.getByRole("region", { name: "Shared list" });
+  await expect(own).toContainText("2 places");
+  await expect(own.getByRole("button", { name: "Save a copy" })).toBeDisabled();
 });
 
 test("a shared list cut short by a messenger says so", async ({ page, isMobile }) => {

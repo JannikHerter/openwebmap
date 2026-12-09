@@ -1,4 +1,5 @@
 import { packText, unpackText } from "../lib/transfer.ts";
+import type { Place } from "../search/photon.ts";
 import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "./saved.ts";
 
 /**
@@ -30,6 +31,13 @@ const OSM_TYPES = { node: "n", way: "w", relation: "r" } as const;
 const OSM_LETTERS = { n: "node", w: "way", r: "relation" } as const;
 
 const round = (v: number) => Math.round(v * 1e5) / 1e5;
+
+/**
+ * What makes two places the same one, whatever their ids: saved places have ids of different
+ * forms (search: "W123", links: "w123"), and a pin's coordinates are shared to 5 decimals.
+ */
+export const placeKey = (p: Place) =>
+  p.osm ? `${p.osm.type}${p.osm.id}` : `${round(p.lngLat[0])},${round(p.lngLat[1])}`;
 
 /**
  * The places of a list as they are shared: never home or work (that's where someone lives),
@@ -84,9 +92,8 @@ export function decodeList(json: string): SharedList | undefined {
     if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)
       continue;
     const osmMatch = typeof osm === "string" ? /^([nwr])([1-9]\d{0,14})$/.exec(osm) : null;
-    const id = osmMatch
-      ? `${osmMatch[1]}${osmMatch[2]}`
-      : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`;
+    // (the ids search gives: places saved from a shared list are like the others)
+    const id = osmMatch ? osmMatch[0].toUpperCase() : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`;
     if (ids.has(id)) continue;
     ids.add(id);
     const placeName = text(rawName, 200) || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
@@ -123,21 +130,22 @@ export async function readSharedList(value: string): Promise<SharedList | undefi
 
 /**
  * A shared list saved as a copy: its places go into the user's list of its name (`fallbackName`
- * for a list without one), with the sharer's notes. Places already saved stay as they are.
- * Only as many as fit into the saved places (MAX_SAVED): the user's own are never dropped.
+ * for a list without one), with the sharer's notes, first (the newest). Places already saved
+ * stay as they are. Only as many as fit into the saved places (MAX_SAVED): the user's own are
+ * never dropped.
  */
 export function withSavedCopy(
   saved: SavedPlace[],
   list: SharedList,
   fallbackName: string,
 ): { saved: SavedPlace[]; added: number; skipped: number } {
-  const ids = new Set(saved.map((p) => p.id));
-  const fresh = list.places.filter((p) => !ids.has(p.id));
+  const keys = new Set(saved.map(placeKey));
+  const fresh = list.places.filter((p) => !keys.has(placeKey(p)));
   const room = Math.max(0, MAX_SAVED - saved.length);
   const name = list.name || fallbackName;
   const added = fresh.slice(0, room).map((p) => {
     const { label: _label, ...place } = p;
     return { ...place, list: name };
   });
-  return { saved: [...saved, ...added], added: added.length, skipped: fresh.length - added.length };
+  return { saved: [...added, ...saved], added: added.length, skipped: fresh.length - added.length };
 }

@@ -36,7 +36,7 @@ describe("shared lists", () => {
     expect(back?.name).toBe("Köln");
     expect(back?.places).toEqual([
       {
-        id: "w4532022",
+        id: "W4532022",
         name: "Kölner Dom",
         lngLat: [6.95812, 50.94128],
         osm: { type: "way", id: 4532022 },
@@ -116,7 +116,7 @@ describe("shared lists", () => {
         address: "Some street",
       },
       {
-        id: "w4532022",
+        id: "W4532022",
         name: "Dom",
         lngLat: [6.958, 50.941],
         osm: { type: "way", id: 4532022 },
@@ -131,10 +131,26 @@ describe("shared lists", () => {
     const { saved: next, added, skipped } = withSavedCopy(saved, shared, "Shared list");
     expect(added).toBe(1);
     expect(skipped).toBe(0);
-    expect(next).toEqual([saved[0], { ...pin, list: "Köln" }]);
+    expect(next).toEqual([{ ...pin, list: "Köln" }, saved[0]]);
     expect(withSavedCopy([], { name: "", places: [pin] }, "Shared list").saved[0]?.list).toBe(
       "Shared list",
     );
+  });
+
+  it("know the places already saved, whatever form their ids have", async () => {
+    // saved from search ("W…") and from a link ("w…"), a pin to 6 decimals
+    const mine: SavedPlace[] = [
+      { ...dom, id: "W4532022" },
+      { ...dom, id: "n42", lngLat: [7, 51], osm: { type: "node", id: 42 } },
+      { ...pin, id: "pin:6.900001,50.900002", lngLat: [6.900001, 50.900002] },
+    ];
+    const link = await sharedListLink(
+      { name: "Köln", places: shareablePlaces(mine, false) },
+      "https://owm.test",
+    );
+    const back = await readSharedList(linkValue(link));
+    if (!back) throw new Error("no list");
+    expect(withSavedCopy(mine, back, "x").added).toBe(0);
   });
 
   it("never drop the user's own places to make room for a copy", () => {

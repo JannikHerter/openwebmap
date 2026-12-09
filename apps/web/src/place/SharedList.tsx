@@ -13,6 +13,7 @@ import { type SavedPlace, useSaved } from "./saved.ts";
 import {
   LIST_PARAM,
   LONG_LINK,
+  placeKey,
   readSharedList,
   type SharedList,
   shareablePlaces,
@@ -22,14 +23,18 @@ import {
 
 /*
  * A list someone shared by link (`#list=…`, see sharedList.ts): shown on the home panel and
- * as dots on the map until it is closed. The value leaves the address bar at once (it would
- * otherwise end up in the history and in links copied from here) and is kept in
- * sessionStorage, so a reload of the tab still shows it.
+ * as dots on the map until it is closed. The value leaves the address bar at once (so links
+ * copied from here and the tab's history entry don't carry it; the browser's global history
+ * has seen it already) and is kept in sessionStorage, so a reload of the tab still shows it.
  */
 
 const SESSION_KEY = "owm:shared-list";
 
-type Opened = { status: "loading" } | { status: "ready"; list: SharedList } | { status: "invalid" };
+type Opened =
+  | { status: "loading" }
+  // fromLink: just opened from a link, not restored on a reload (which keeps the map's view)
+  | { status: "ready"; list: SharedList; fromLink: boolean }
+  | { status: "invalid" };
 
 let opened: Opened | undefined;
 const listeners = new Set<() => void>();
@@ -63,21 +68,23 @@ function takeFromHash(): string | undefined {
   return value;
 }
 
-function open(value: string) {
+function open(value: string, fromLink: boolean) {
   session(value);
   setOpened({ status: "loading" });
   void readSharedList(value).then((list) =>
-    setOpened(list ? { status: "ready", list } : { status: "invalid" }),
+    setOpened(list ? { status: "ready", list, fromLink } : { status: "invalid" }),
   );
 }
 
 {
-  const value = takeFromHash() ?? session();
-  if (value) open(value);
+  const value = takeFromHash();
+  const restored = value ? undefined : session();
+  if (value) open(value, true);
+  else if (restored) open(restored, false);
   // a list link opened in a tab that already shows the app only changes the hash
   window.addEventListener("hashchange", () => {
     const next = takeFromHash();
-    if (next) open(next);
+    if (next) open(next, true);
   });
 }
 
@@ -100,7 +107,8 @@ export function useSharedList(): Opened | undefined {
 export function SharedListSection() {
   const current = useSharedList();
   const [saved, setSaved] = useSaved();
-  const [message, setMessage] = useState<string>();
+  // (for the list it was said of: another one may be opened in this tab)
+  const [message, setMessage] = useState<{ list: SharedList; text: string }>();
   const dispatch = useDispatch();
   if (!current || current.status === "loading") return null;
   const close = (
@@ -125,8 +133,9 @@ export function SharedListSection() {
       </section>
     );
   const { list } = current;
-  const ids = new Set(saved.map((p) => p.id));
-  const allSaved = list.places.every((p) => ids.has(p.id));
+  const keys = new Set(saved.map(placeKey));
+  const isSaved = (p: SavedPlace) => keys.has(placeKey(p));
+  const allSaved = list.places.every(isSaved);
   const n = list.places.length;
   return (
     <section className="place-list shared-list" aria-label={t("sharedList")}>
@@ -148,7 +157,7 @@ export function SharedListSection() {
               className="list-item"
               onClick={() => dispatch({ type: "showPlace", place: p })}
             >
-              <Icon name={ids.has(p.id) ? "star" : categoryIcon(p.category)} />
+              <Icon name={isSaved(p) ? "star" : categoryIcon(p.category)} />
               <span>
                 <span className="result-name">{p.name}</span>
                 {p.address ? <span className="result-address">{p.address}</span> : null}
@@ -166,19 +175,20 @@ export function SharedListSection() {
           onClick={() => {
             const copy = withSavedCopy(saved, list, t("sharedList"));
             setSaved(copy.saved);
-            setMessage(
-              copy.skipped
+            setMessage({
+              list,
+              text: copy.skipped
                 ? t("sharedListFull", { n: copy.added, skipped: copy.skipped })
                 : t("sharedListSaved", { name: list.name || t("sharedList"), n: copy.added }),
-            );
+            });
           }}
         >
           <Icon name="star" size={16} /> {t("sharedListSave")}
         </button>
       </div>
-      {message ? (
+      {message?.list === list ? (
         <p className="status" role="status">
-          {message}
+          {message.text}
         </p>
       ) : null}
     </section>
@@ -187,7 +197,7 @@ export function SharedListSection() {
 
 /**
  * The opened list's places as dots on the map (a tap opens the place). The map shows the
- * whole list once when it opens. Hidden while planning or following a route.
+ * whole list once when it is opened from a link. Hidden while planning or following a route.
  */
 export function SharedListMarkers() {
   const map = useMap();
@@ -195,6 +205,7 @@ export function SharedListMarkers() {
   const { view } = useAppState();
   const dispatch = useDispatch();
   const list = current?.status === "ready" ? current.list : undefined;
+  const fromLink = current?.status === "ready" && current.fromLink;
   const visible = Boolean(list) && view !== "directions" && view !== "navigating";
 
   useEffect(() => {
@@ -219,7 +230,7 @@ export function SharedListMarkers() {
 
   const shown = useRef<SharedList | undefined>(undefined);
   useEffect(() => {
-    if (!map || !list || shown.current === list) return;
+    if (!map || !list || !fromLink || shown.current === list) return;
     shown.current = list;
     const lons = list.places.map((p) => p.lngLat[0]);
     const lats = list.places.map((p) => p.lngLat[1]);
@@ -239,7 +250,7 @@ export function SharedListMarkers() {
         ],
         { padding: mapPadding(60), maxZoom: 15, duration: 0 },
       );
-  }, [map, list]);
+  }, [map, list, fromLink]);
 
   return null;
 }
