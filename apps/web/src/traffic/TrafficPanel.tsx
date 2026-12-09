@@ -135,6 +135,7 @@ export function TrafficPanel() {
  */
 function AreaReports() {
   const map = useMap();
+  const dispatch = useDispatch();
   // watching someone's live location: no request may name the area in view (ADR 0009), also
   // not the sharer's area just after closing it
   const watchingLive = useViewingLive();
@@ -165,6 +166,8 @@ function AreaReports() {
                     className="list-item"
                     onClick={() => {
                       if (!map) return;
+                      // the layer turned off meanwhile: there would be nothing to see there
+                      dispatch({ type: "setTrafficVisible", visible: true });
                       flying.current = true;
                       map.flyTo({
                         center: e.point,

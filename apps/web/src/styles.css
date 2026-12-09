@@ -2513,66 +2513,6 @@ details[open] > summary:not(.plain)::after {
     display: none;
   }
 
-  /* phones: one line of name, weather and traffic over the map; the details on a tap */
-  .area-card {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    padding: 2px 4px 2px 6px;
-  }
-
-  /* name, weather and traffic text on one line when they fit; otherwise the traffic text
-     takes its own line (flex-wrap goes by their widths): neither is cut */
-  .area-head {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 4px;
-  }
-
-  .area-name {
-    font-size: 1em;
-  }
-
-  .area-card .area-traffic {
-    width: auto;
-    flex: 0 1 auto;
-    min-width: 0;
-    padding: 6px 4px;
-    gap: 6px;
-  }
-
-  .area-card .area-traffic .result-address,
-  .area-card .area-traffic > .icon:last-child {
-    display: none;
-  }
-
-  .area-card .area-traffic .result-name {
-    font-size: 0.9em;
-  }
-
-  .area-traffic-icon {
-    width: 24px;
-    height: 24px;
-  }
-
-  .area-card .area-warning {
-    order: 3;
-    flex: 1 0 100%;
-    margin: 0 0 4px;
-  }
-
-  /* a severe warning's text is long: scroll it, keep the traffic row on screen */
-  .area-card .area-warning[open] {
-    max-height: 40vh;
-    overflow: auto;
-  }
-
-  .area-card .area-credit {
-    order: 4;
-    flex: 1 0 100%;
-    margin: 0 4px 6px;
-  }
-
   .panel.home-panel .place-list.parked-car,
   .panel.home-panel .place-list.shortcuts,
   .panel.home-panel .place-list.live-share.active {
@@ -4522,6 +4462,69 @@ details[open] > summary:not(.plain)::after {
 
 .area-reports .list-item {
   width: 100%;
+}
+
+@media (max-width: 767px) {
+  /* phones: one line of name, weather and traffic over the map; the details on a tap (after
+     the rules above, which would otherwise win at the same specificity) */
+  .area-card {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 2px 4px 2px 6px;
+  }
+
+  /* name, weather and traffic text on one line when they fit; otherwise the traffic text
+     takes its own line (flex-wrap goes by their widths): neither is cut */
+  .area-head {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 4px;
+  }
+
+  .area-name {
+    font-size: 1em;
+  }
+
+  .area-card .area-traffic {
+    width: auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 6px 4px;
+    gap: 6px;
+  }
+
+  .area-card .area-traffic .result-address,
+  .area-card .area-traffic > .icon:last-child {
+    display: none;
+  }
+
+  .area-card .area-traffic .result-name {
+    font-size: 0.9em;
+  }
+
+  .area-traffic-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .area-card .area-warning {
+    order: 3;
+    flex: 1 0 100%;
+    margin: 0 0 4px;
+  }
+
+  /* a severe warning's text is long: scroll it, keep the traffic row on screen */
+  .area-card .area-warning[open] {
+    max-height: 40vh;
+    overflow: auto;
+  }
+
+  .area-card .area-credit {
+    order: 4;
+    flex: 1 0 100%;
+    margin: 0 4px 6px;
+  }
 }
 
 /* --- public transport -------------------------------------------------------- */

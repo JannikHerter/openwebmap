@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   areaName,
+  flowAt,
   forecastPoint,
   nameLevel,
   namePoint,
@@ -88,6 +89,16 @@ describe("areaName", () => {
     expect(areaName({ name: "Hausen", type: "city", county: "Kreis X" }, "city")).toBe("Hausen");
     expect(areaName({ name: "Bakery", type: "house", county: "Kreis X" }, "city")).toBe("Kreis X");
     expect(areaName({ name: "Bakery", type: "house" }, "city")).toBeUndefined();
+  });
+});
+
+describe("flowAt", () => {
+  const flow = { segments: 40, moderate: 2, slow: 1, jam: 0, closed: 0 };
+  it("keeps the measured flow in the Netherlands, not across the border", () => {
+    expect(flowAt(flow, [5.12, 52.09])).toBe(flow); // Utrecht
+    // Aachen and Kleve with Dutch motorways in view: their own roads aren't measured
+    expect(flowAt(flow, [6.0839, 50.7753]).segments).toBe(0);
+    expect(flowAt(flow, [6.138, 51.788]).segments).toBe(0);
   });
 });
 

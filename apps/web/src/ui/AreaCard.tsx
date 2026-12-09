@@ -18,6 +18,7 @@ import {
   type AreaAddress,
   areaName,
   count,
+  flowAt,
   forecastPoint,
   nameLevel,
   namePoint,
@@ -45,15 +46,6 @@ const TRAFFIC_REFRESH_MS = 120_000;
 const FORECAST_REFRESH_MS = 900_000;
 /** Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes. */
 const WARNINGS_REFRESH_MS = 300_000;
-
-const nearestHour = <T extends { time: string }>(hours: T[], now: number): T | undefined =>
-  hours.reduce<T | undefined>(
-    (best, h) =>
-      !best || Math.abs(Date.parse(h.time) - now) < Math.abs(Date.parse(best.time) - now)
-        ? h
-        : best,
-    undefined,
-  );
 
 /** "from Wed 14:00 until Wed 20:00" for one ahead, "until 20:00" for one in force. */
 function warningTime(w: WeatherWarning): string {
@@ -159,8 +151,8 @@ function useAreaName(view: View | undefined): ShownName | undefined {
         if (names.size > MAX_NAMES) names.delete(names.keys().next().value as string);
         setShown({ key: at.key, address: a ?? null });
       })
-      // failed or timed out: no name rather than the last town's (the card hides); the next
-      // move asks again
+      // failed or timed out: no name rather than the last town's (the card hides); a move to
+      // another cell asks again
       .catch((err: Error) => err.name !== "AbortError" && setShown(undefined));
     return () => controller.abort();
   }, [at?.key]);
@@ -266,9 +258,10 @@ const LEVEL_TEXT = {
   heavy: "areaTrafficHeavy",
 } as const;
 
-function TrafficRow({ summary }: { summary: TrafficSummaryResponse }) {
+function TrafficRow({ summary, center }: { summary: TrafficSummaryResponse; center: LngLat }) {
   const dispatch = useDispatch();
-  const level = trafficLevel(summary.flow);
+  const flow = flowAt(summary.flow, center);
+  const level = trafficLevel(flow);
   const reports = reportCounts(summary);
   // measured speeds say how busy it is; without them only what was reported, and that it is
   // only reports (Germany, Belgium, Luxembourg have no open speed data)
@@ -276,7 +269,7 @@ function TrafficRow({ summary }: { summary: TrafficSummaryResponse }) {
   const headline = level
     ? [t(LEVEL_TEXT[level]), reports].filter(Boolean).join(" · ")
     : reports || t("areaNoReports");
-  const detail = t(level ? "areaMeasured" : summary.flow.segments ? "areaFewFlow" : "areaNoFlow");
+  const detail = t(level ? "areaMeasured" : flow.segments ? "areaFewFlow" : "areaNoFlow");
   return (
     <button
       type="button"
@@ -347,10 +340,10 @@ export function AreaCard() {
   const shown = useAreaName(view);
   const name = shown?.name;
   const forecast = useForecast(view);
-  // the hour nearest to now, re-chosen every minute: a forecast fetched at 10:59 shows 11:00,
-  // and at 11:40 its 12:00, not the 11:00 it was fetched with
+  // the next full hour, re-chosen every minute: the same hour a fresh forecast would start
+  // with (the service sends only hours ahead), and the credit says which one
   useRefresh(60_000);
-  const now = forecast ? nearestHour(forecast.hours, Date.now()) : undefined;
+  const now = forecast?.hours.find((h) => Date.parse(h.time) > Date.now());
   const warnings = useWarnings(view, shown?.key);
   const summary = useTrafficSummary(view);
   const [credit, setCredit] = useState(false);
@@ -386,7 +379,7 @@ export function AreaCard() {
         </p>
       ) : null}
       <WarningRow warnings={warnings} />
-      {summary ? <TrafficRow summary={summary} /> : null}
+      {summary ? <TrafficRow summary={summary} center={view.center} /> : null}
     </section>
   );
 }

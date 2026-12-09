@@ -56,7 +56,14 @@ async function stub(page: Page, traffic: TrafficSummaryResponse) {
       json: {
         station: { name: "TEST", distanceKm: 5 },
         issued: new Date().toISOString(),
-        hours: [{ time: new Date().toISOString(), tempC: -3.2, sky: "partly" }],
+        // as the service sends them: the hours ahead, from the next full one
+        hours: [
+          {
+            time: new Date(Math.ceil(Date.now() / 3600_000) * 3600_000 + 1000).toISOString(),
+            tempC: -3.2,
+            sky: "partly",
+          },
+        ],
         days: [],
       },
     }),

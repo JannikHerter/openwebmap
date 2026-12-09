@@ -205,6 +205,14 @@ function nearLine(index: LineIndex, coords: Coords): boolean {
  */
 const REPORTED_FLOW: ReadonlySet<string> = new Set(["autobahn"]);
 
+/**
+ * Sources whose closures the router doesn't use are display-only layouts, not closures: CITA
+ * keeps "0 operational lanes" records for years while traffic runs on a crossover (cita.ts,
+ * older than 30 days). The area card counts them as works. Elsewhere a closure the router
+ * can't use (one carriageway, not placed on the network) is still a closure.
+ */
+const LAYOUT_CLOSURES: ReadonlySet<string> = new Set(["cita"]);
+
 /** In-memory view of everything the sources currently report. */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
@@ -444,10 +452,16 @@ export class TrafficState {
    * counts as a closure.
    */
   summary(bbox: BBox, topN = 10): TrafficSummaryResponse {
+    const layout = (e: StoredEvent["props"]) => LAYOUT_CLOSURES.has(e.source) && !e.routable;
     const flow = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 };
+    // a measurement drawn as several pieces ("id~1", "id~2": its road splits) counts once
+    const measured = new Set<string>();
     for (const item of this.flowInView(bbox, {})) {
       if (REPORTED_FLOW.has(item.source)) continue;
       if (!(FLOW_LEVELS as readonly string[]).includes(item.level)) continue;
+      const id = item.id.replace(/~\d+$/, "");
+      if (measured.has(id)) continue;
+      measured.add(id);
       flow.segments++;
       if (item.level !== "free") flow[item.level as "moderate" | "slow" | "jam" | "closed"]++;
     }
@@ -468,11 +482,15 @@ export class TrafficState {
         if (!e.active) continue;
         if (e.kind === "jam" || e.kind === "slow-traffic") out.jams++;
         else if (e.kind === "accident") out.accidents++;
-        // a closure the router can't use as one (one carriageway, not placed) is still one
-        else if (e.blocking || e.kind === "closure") out.closures++;
-        else if (e.kind === "roadworks") out.roadworks++;
-        else continue;
-        if (e.kind !== "roadworks" || e.blocking) top.push(stored);
+        // a closure the router can't use as one (one carriageway, not placed) is still one,
+        // except a feed's long-standing layout (LAYOUT_CLOSURES)
+        else if (e.blocking || (e.kind === "closure" && !layout(e))) out.closures++;
+        else {
+          // works (and layouts) are counted, not listed
+          if (e.kind === "roadworks" || e.kind === "closure") out.roadworks++;
+          continue;
+        }
+        top.push(stored);
       }
     // jams by delay, then accidents, then closures
     const rank = (e: StoredEvent["props"]) =>

@@ -1,6 +1,7 @@
 import type { TrafficSummaryResponse } from "@openwebmap/shared";
 import type { LngLat } from "../lib/geo.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { countryAt } from "../lib/region.ts";
 import { snapToGrid } from "../traffic/grid.ts";
 
 /**
@@ -95,6 +96,17 @@ export function areaName(a: AreaAddress, level: NameLevel): string | undefined {
 }
 
 export type TrafficLevel = "light" | "moderate" | "heavy";
+
+type Flow = TrafficSummaryResponse["flow"];
+const UNMEASURED: Flow = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 };
+
+/**
+ * The measured flow that speaks for the place at the centre: only the Netherlands publishes
+ * live speeds (NDW). Aachen or Kleve with Dutch motorways in view would otherwise read
+ * "Traffic flowing · From live speed measurements" though none of their own roads is measured.
+ */
+export const flowAt = (flow: Flow, center: LngLat): Flow =>
+  countryAt(center) === "nl" ? flow : UNMEASURED;
 
 /**
  * How the traffic is, going by the measured road segments in view: the share of them slow or

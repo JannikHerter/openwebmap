@@ -449,7 +449,7 @@ describe("brief events for the map", () => {
 
 describe("the summary of a view (area card)", () => {
   const state = new TrafficState();
-  for (const id of ["autobahn", "ndw-speed"])
+  for (const id of ["autobahn", "ndw-speed", "cita"])
     state.register({
       info: { id, pollIntervalS: 60 },
       poll: async () => emptySnapshot(),
@@ -514,7 +514,23 @@ describe("the summary of a view (area card)", () => {
         segment("b", "free"),
         segment("c", "slow"),
         segment("d", "unknown"),
+        // one measurement whose road splits: drawn as two pieces, counted once
+        segment("e~1", "slow"),
+        segment("e~2", "slow"),
       ].map(compactFlow),
+    },
+    Date.now(),
+  );
+  state.update(
+    "cita",
+    {
+      ...emptySnapshot(),
+      events: [
+        // "0 operational lanes" since 2023: a works layout (traffic on a crossover), shown as a
+        // closure on the map but not routed as one
+        event("lay", "closure", { source: "cita" }),
+        event("cf", "closure", { source: "cita", blocking: true, routable: true }),
+      ],
     },
     Date.now(),
   );
@@ -528,16 +544,17 @@ describe("the summary of a view (area card)", () => {
 
   it("counts the active reports in view and lists jams by delay, then closures", async () => {
     const s = await summary("6.5,50.5,7.5,51.5");
-    expect(s).toMatchObject({ jams: 2, accidents: 0, closures: 3, roadworks: 1 });
+    // CITA's layout counts as works, its fresh closure as a closure
+    expect(s).toMatchObject({ jams: 2, accidents: 0, closures: 4, roadworks: 2 });
     expect(s.flow.segments).toBe(0);
-    expect(s.top.map((e) => e.id)).toEqual(["j2", "j1", "c1", "c2", "w2"]);
+    expect(s.top.map((e) => e.id)).toEqual(["j2", "j1", "c1", "c2", "w2", "cf"]);
     expect(s.top[0]).toMatchObject({ road: "A3", delayMinutes: 25, point: [7, 51] });
     expect(s.top[0]?.description).toEqual(["first line"]);
   });
 
   it("counts measured road segments by level, without unknown or reported ones", async () => {
     const s = await summary("4.9,51.9,5.1,52.1");
-    expect(s.flow).toEqual({ segments: 3, moderate: 0, slow: 1, jam: 0, closed: 0 });
+    expect(s.flow).toEqual({ segments: 4, moderate: 0, slow: 2, jam: 0, closed: 0 });
     expect(s.jams + s.closures + s.top.length).toBe(0);
   });
 
