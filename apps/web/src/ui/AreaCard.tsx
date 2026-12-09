@@ -149,7 +149,7 @@ function useWarnings(view: View | undefined): WeatherWarning[] {
 
 /** The traffic counts in view, refreshed every two minutes while the page is visible. */
 export function useTrafficSummary(view: View | undefined): TrafficSummaryResponse | undefined {
-  const bbox = view ? summaryBBox(view.bounds, view.zoom) : undefined;
+  const bbox = view ? summaryBBox(view.bounds, view.zoom, view.center) : undefined;
   const key = bbox?.join(",");
   const [summary, setSummary] = useState<TrafficSummaryResponse>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the bbox

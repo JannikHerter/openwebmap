@@ -43,16 +43,28 @@ export function namePoint(center: LngLat, zoom: number): { point: LngLat; key: s
 export const forecastPoint = (center: LngLat) => snapPoint(center, 0.1);
 export const warningsPoint = (center: LngLat) => snapPoint(center, 0.02);
 
+/** Widest and tallest view the traffic is counted in, in degrees (the server allows 16 sq°). */
+const MAX_SUMMARY_SPAN = 3;
+
 /**
- * The bbox to count traffic in: the view on a grid of half a map tile at this zoom (the
- * traffic layer's grid is four times coarser and padded: it loads ahead, this counts what
- * is in view).
+ * The bbox to count traffic in: the view, at most `MAX_SUMMARY_SPAN` around its centre (a
+ * tilted view reaches the horizon, a big screen at zoom 9 shows a country), on a grid of half
+ * a map tile at this zoom (the traffic layer's grid is four times coarser and padded: it loads
+ * ahead, this counts what is in view).
  */
 export function summaryBBox(
   view: [number, number, number, number],
   zoom: number,
+  center: [number, number] = [(view[0] + view[2]) / 2, (view[1] + view[3]) / 2],
 ): [number, number, number, number] {
-  return snapToGrid(view, zoom + 2);
+  const h = MAX_SUMMARY_SPAN / 2;
+  const clamped: [number, number, number, number] = [
+    Math.max(view[0], center[0] - h),
+    Math.max(view[1], center[1] - h),
+    Math.min(view[2], center[0] + h),
+    Math.min(view[3], center[1] + h),
+  ];
+  return snapToGrid(clamped, zoom + 2);
 }
 
 /** Address parts of a reverse geocoding result (Photon's properties). */

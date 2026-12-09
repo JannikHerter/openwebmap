@@ -39,8 +39,11 @@ const simplifyFor = (zoom: number) =>
 /** A trip planned ahead asks for its own area; Köln → München is about 20 square degrees. */
 const MAX_PLANNED_AREA = 30;
 
-/** A wide screen at zoom 9 shows about 5 square degrees; the grid adds a bit. */
-const MAX_SUMMARY_AREA = 12;
+/**
+ * The area card asks for at most 3° × 3° around the view's centre (a tilted view reaches the
+ * horizon), on a grid that adds up to a cell per side.
+ */
+const MAX_SUMMARY_AREA = 16;
 
 export function createApp(deps: {
   state: TrafficState;

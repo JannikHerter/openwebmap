@@ -1,5 +1,5 @@
 import type { SourceId, SourceStatus, SourcesResponse } from "@openwebmap/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatAgo, formatCount } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -7,6 +7,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { useSettledView, useTrafficSummary } from "../ui/AreaCard.tsx";
 import { AREA_MIN_ZOOM } from "../ui/area.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { mapPadding } from "../ui/layout.ts";
 import { fetchSources } from "./api.ts";
 import { eventTitle } from "./labels.ts";
 import { FLOW_COLORS } from "./TrafficLayer.tsx";
@@ -127,9 +128,16 @@ export function TrafficPanel() {
 function AreaReports() {
   const map = useMap();
   const settled = useSettledView(map);
-  const view = settled && settled.zoom >= AREA_MIN_ZOOM ? settled : undefined;
+  // flying to a report keeps the list of the view it was picked from: the others stay a tap away
+  const flying = useRef(false);
+  const [listed, setListed] = useState(settled);
+  useEffect(() => {
+    if (flying.current) flying.current = false;
+    else setListed(settled);
+  }, [settled]);
+  const view = listed && listed.zoom >= AREA_MIN_ZOOM ? listed : undefined;
   const summary = useTrafficSummary(view);
-  if (!settled) return null;
+  if (!listed) return null;
   return (
     <section className="area-reports">
       <h3>{t("areaReports")}</h3>
@@ -144,9 +152,15 @@ function AreaReports() {
                   <button
                     type="button"
                     className="list-item"
-                    onClick={() =>
-                      map?.flyTo({ center: e.point, zoom: Math.max(14, map.getZoom()) })
-                    }
+                    onClick={() => {
+                      if (!map) return;
+                      flying.current = true;
+                      map.flyTo({
+                        center: e.point,
+                        zoom: Math.max(14, map.getZoom()),
+                        padding: mapPadding(),
+                      });
+                    }}
                   >
                     <Icon
                       name={e.kind === "accident" ? "warning" : e.blocking ? "close" : "traffic"}

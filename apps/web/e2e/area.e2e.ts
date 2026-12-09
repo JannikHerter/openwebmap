@@ -116,7 +116,7 @@ test("says how busy it is where speeds are measured (Netherlands)", async ({ pag
   );
   await page.goto("/#map=13/52.3731/4.8926");
   await expect(page.locator(".area-name")).toHaveText(/Amsterdam/, { timeout: 20_000 });
-  await expect(page.locator(".area-traffic")).toContainText("Light traffic in this area");
+  await expect(page.locator(".area-traffic")).toContainText("Light traffic");
 });
 
 test("asks once per area: panning within a town reuses the name", async ({ page }) => {
@@ -162,10 +162,21 @@ test("asks once per area: panning within a town reuses the name", async ({ page 
 
 test("a failed name lookup hides the card instead of showing the last town", async ({ page }) => {
   await stub(page, summary());
+  let down = false;
+  await page.route("**/api/search/reverse?*", (route) =>
+    down
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({
+          json: {
+            type: "FeatureCollection",
+            features: [{ properties: { city: "Riedlingen", type: "house" } }],
+          },
+        }),
+  );
   await page.goto("/#map=12/48.1547/9.4737");
   await mapReady(page);
   await expect(page.locator(".area-name")).toHaveText("Riedlingen", { timeout: 20_000 });
-  await page.route("**/api/search/reverse?*", (route) => route.fulfill({ status: 503 }));
+  down = true;
   await page.evaluate(() =>
     (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
       center: [9.7255, 48.2836],

@@ -2521,8 +2521,9 @@ details[open] > summary:not(.plain)::after {
     padding: 2px 4px 2px 6px;
   }
 
+  /* a basis of 0 and a capped traffic text: the line breaks only before the warning */
   .area-head {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
     padding: 4px;
   }
@@ -2535,6 +2536,7 @@ details[open] > summary:not(.plain)::after {
     width: auto;
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 58%;
     padding: 6px 4px;
     gap: 6px;
   }
@@ -4478,7 +4480,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .area-traffic-icon.moderate {
-  background: #ca8a04;
+  background: #a16207;
 }
 
 .area-traffic-icon.heavy {

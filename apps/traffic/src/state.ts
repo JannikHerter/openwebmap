@@ -199,6 +199,13 @@ function nearLine(index: LineIndex, coords: Coords): boolean {
 }
 
 /** In-memory view of everything the sources currently report. */
+/**
+ * Sources whose flow is drawn from their reports, not measured: Autobahn GmbH's jam warnings
+ * with an average speed become slow road segments. A view of them says nothing about how the
+ * rest of the roads flow, so the area card's traffic level leaves them out.
+ */
+const REPORTED_FLOW: ReadonlySet<string> = new Set(["autobahn"]);
+
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
   /** Short numeric ids for flow segments, stable for the life of the process. */
@@ -439,6 +446,7 @@ export class TrafficState {
   summary(bbox: BBox, topN = 10): TrafficSummaryResponse {
     const flow = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 };
     for (const item of this.flowInView(bbox, {})) {
+      if (REPORTED_FLOW.has(item.source)) continue;
       if (!(FLOW_LEVELS as readonly string[]).includes(item.level)) continue;
       flow.segments++;
       if (item.level !== "free") flow[item.level as "moderate" | "slow" | "jam" | "closed"]++;

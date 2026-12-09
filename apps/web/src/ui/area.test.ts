@@ -45,6 +45,16 @@ describe("area card requests", () => {
     // a small pan stays on the same request
     expect(summaryBBox([9.401, 48.101, 9.551, 48.201], 12)).toEqual(bbox);
   });
+
+  it("counts at most 3° × 3° around the centre (a tilted view reaches the horizon)", () => {
+    const [w, s, e, n] = summaryBBox([4, 49, 13, 56], 9, [7, 50.5]);
+    expect(w).toBeLessThanOrEqual(5.5);
+    expect(e).toBeGreaterThanOrEqual(8.5);
+    expect(s).toBeLessThanOrEqual(49.5);
+    expect(n).toBeGreaterThanOrEqual(52);
+    // what the server takes (MAX_SUMMARY_AREA)
+    expect((e - w) * (n - s)).toBeLessThanOrEqual(16);
+  });
 });
 
 describe("areaName", () => {
