@@ -49,8 +49,8 @@ android {
         applicationId = "org.openwebmap.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The routing engine for offline use (Valhalla) comes with native code for four
         // kinds of processor at 6–8 MB each (stripped): 64-bit ARM (phones), 32-bit ARM (old
