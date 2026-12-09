@@ -46,7 +46,8 @@ tiles_area() {
 # extract_fits <dir> <pmtiles extract arguments…>: only with EXTRACT_RESERVE_GB set
 # (remote-build.sh's tiles phase on the serve host): a dry run of the extract (it reads only
 # the archive's directories) says its size, which must fit into <dir>'s free disk with
-# EXTRACT_RESERVE_GB left over. Needs DATA (data/bin/pmtiles).
+# EXTRACT_RESERVE_GB left over (+5 %: the size is rounded and leaves out the archive's
+# header and directories). Needs DATA (data/bin/pmtiles).
 extract_fits() {
   [[ -n ${EXTRACT_RESERVE_GB:-} ]] || return 0
   local dir=$1 out size bytes avail
@@ -56,7 +57,7 @@ extract_fits() {
   size="$(tr '\r' '\n' <<<"$out" | sed -n 's/.*for an archive size of \([0-9.]*\) \([kMGT]\{0,1\}B\).*/\1 \2/p' | tail -n 1)"
   [[ -n $size ]] || { echo "pmtiles extract --dry-run printed no archive size:" >&2; echo "$out" >&2; return 1; }
   bytes="$(awk -v n="${size% *}" -v u="${size#* }" 'BEGIN {
-    m["B"] = 1; m["kB"] = 1e3; m["MB"] = 1e6; m["GB"] = 1e9; m["TB"] = 1e12; printf "%.0f", n * m[u] }')"
+    m["B"] = 1; m["kB"] = 1e3; m["MB"] = 1e6; m["GB"] = 1e9; m["TB"] = 1e12; printf "%.0f", n * m[u] * 1.05 }')"
   avail="$(df -B1 --output=avail "$dir" | tail -n 1)"
   echo "==> disk: the extract is $size, $((avail / 1024 ** 3)) GB free in $dir (keeping $EXTRACT_RESERVE_GB GB)"
   if ((bytes + EXTRACT_RESERVE_GB * 1024 ** 3 > avail)); then

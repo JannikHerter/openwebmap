@@ -7,7 +7,8 @@
 #
 #   staged-tiles  the files remote-build.sh's tiles phase downloaded on this host
 #            (data/tiles/.next, listed in its .done once complete) → data/tiles, one
-#            rename each; fails if nothing complete is staged
+#            rename each; fails if nothing complete is staged, or (STAGED_TILES_REQUEST)
+#            the stage was made for another request. Running it again is a no-op
 #   tiles    nothing to swap (the fetch renamed its files into data/tiles); checks the
 #            map fonts/sprites (data/assets) are there
 #   search   data/$SEARCH_DATA.next → data/$SEARCH_DATA, restart $SEARCH_SERVICE
@@ -365,10 +366,17 @@ swap_routing() {
 # once its .done lists them, renamed into data/tiles one by one (same directory tree, so a
 # rename: the gateway opens a file per request, running requests finish on the old one)
 swap_staged_tiles() {
-  local next="$DATA/tiles/.next" f
+  local next="$DATA/tiles/.next" f want=${STAGED_TILES_REQUEST:-}
+  if [[ $DRY_RUN == 1 && ! -f $next/.done ]]; then
+    echo "[dry-run] nothing staged in data/tiles/.next yet (the tiles phase would stage it)"
+    return 0
+  fi
+  if [[ -n $want && "$(cat "$next/.request" 2>/dev/null)" != "$want" ]]; then
+    echo "data/tiles/.next was staged for another request (STEPS, TERRAIN_*, the scripts): run the tiles phase again" >&2
+    return 1
+  fi
   if [[ ! -f $next/.done ]]; then
     echo "no complete download in data/tiles/.next (no .done): the tiles phase didn't finish" >&2
-    [[ $DRY_RUN == 1 ]] && return 0
     return 1
   fi
   while read -r f; do
@@ -378,7 +386,8 @@ swap_staged_tiles() {
     log "data/tiles/.next/$f → data/tiles/$f ($(du -h "$next/$f" | cut -f1))"
     run mv -f "$next/$f" "$DATA/tiles/$f" || return 1
   done <"$next/.done"
-  run rm -f "$next/.done"
+  # .done stays: a swap run again (routing failed) has nothing left to move; the next tiles
+  # job removes it first
 }
 
 status=0

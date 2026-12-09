@@ -337,6 +337,13 @@ echo seeded"
 # scripts (so the region and the tile schema are this checkout's, whatever its own checkout
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
+TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
+# what the stage is for: the scripts (region, tile schema), the files and the terrain settings.
+# A stage of another request is never reused or swapped in (data/tiles/.next/.request)
+tiles_request() {
+  { (cd "$ROOT" && cat "${TILE_SCRIPTS[@]}")
+    echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}"; } | sha256sum | cut -c1-16
+}
 tiles_script() {
   local basemap=0 terrain=0 v env=""
   [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
@@ -352,6 +359,9 @@ X=\$D/jobs/tile-scripts/scripts/data
 export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}")$env
 # complete only once listed in .done; pmtiles can't resume a cut-off .tmp
 mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
+if [ "\$(cat "\$S/.request" 2>/dev/null)" != $(tiles_request) ]; then
+  rm -f "\$S"/*.pmtiles; echo $(tiles_request) > "\$S/.request"
+fi
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
 basemap=$basemap terrain=$terrain files=()
 if [ \$basemap = 1 ]; then
@@ -381,12 +391,11 @@ EOF
 # not while the tiles job runs there (it still has to open some of them)
 send_tile_scripts() {
   local dir="$SERVE_DIR/data/jobs/tile-scripts" pid="$SERVE_DIR/data/jobs/tiles.pid"
-  local files=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
   if [[ $DRY_RUN == 1 ]]; then
-    echo "[dry-run] copy ${files[*]} to $SERVE:$dir/"
+    echo "[dry-run] copy ${TILE_SCRIPTS[*]} to $SERVE:$dir/"
     return 0
   fi
-  tar -C "$ROOT" -cf - "${files[@]}" | "${SSH[@]}" "$SERVE" "set -e; cd
+  tar -C "$ROOT" -cf - "${TILE_SCRIPTS[@]}" | "${SSH[@]}" "$SERVE" "set -e; cd
     if [ -f $(q "$pid") ] && kill -0 \"\$(cat $(q "$pid"))\" 2>/dev/null; then cat >/dev/null; exit 0; fi
     rm -rf $(q "$dir.new"); mkdir -p $(q "$dir.new"); tar -xf - -C $(q "$dir.new")
     rm -rf $(q "$dir"); mv -T $(q "$dir.new" "$dir")"
@@ -531,9 +540,12 @@ echo fetched"
 
 swap() {
   log "swap on $SERVE"
-  local parts=() script
-  # the tiles phase's downloads only when this run asked for them (not a stale stage)
-  [[ ${#SERVE_TILES[@]} -gt 0 ]] && parts+=(staged-tiles)
+  local parts=() script request=""
+  # the tiles phase's downloads only when this run asked for them, and only its own stage
+  if [[ ${#SERVE_TILES[@]} -gt 0 ]]; then
+    parts+=(staged-tiles)
+    request="STAGED_TILES_REQUEST=$(tiles_request)"
+  fi
   { has_tiles || [[ ${#SERVE_TILES[@]} -gt 0 ]]; } && parts+=(tiles)
   has search && parts+=(search)
   has routing && parts+=(routing)
@@ -542,13 +554,13 @@ swap() {
   script="cat > $(q "$SERVE_DIR/data/jobs/swap-staged.sh") <<'SWAP_STAGED_EOF'
 $(cat "$ROOT/scripts/data/swap-staged.sh")
 SWAP_STAGED_EOF
-env DRY_RUN=$DRY_RUN SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA \\
+env DRY_RUN=$DRY_RUN SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA $request \\
   ${VALHALLA_CLEAR_RESERVED_MEMORY:+VALHALLA_CLEAR_RESERVED_MEMORY=$VALHALLA_CLEAR_RESERVED_MEMORY} ${SWAP_ENV:-} \\
   bash $(q "$SERVE_DIR/data/jobs/swap-staged.sh" "$SERVE_DIR" "${parts[@]}")"
   if [[ $DRY_RUN == 1 ]]; then
     # a dry run of the swap itself: what it would do with what is staged now
     echo "[dry-run] swap-staged.sh on serve (DRY_RUN=1):"
-    "${SSH[@]}" "$SERVE" "env DRY_RUN=1 SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA ${SWAP_ENV:-} bash -s -- $(q "$SERVE_DIR" "${parts[@]}")" \
+    "${SSH[@]}" "$SERVE" "env DRY_RUN=1 SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA $request ${SWAP_ENV:-} bash -s -- $(q "$SERVE_DIR" "${parts[@]}")" \
       <"$ROOT/scripts/data/swap-staged.sh"
     return
   fi

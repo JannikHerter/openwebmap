@@ -599,8 +599,12 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
   file in place.
 - **Reused, not repeated:** the terrain is only downloaded when the served one is older than
   90 days (`FORCE=1` refreshes it); staged files younger than 7 days are kept (also with
-  `FORCE=1`). Fetch runs the job again before it uploads (a finished one only checks its
-  files), so after a failure only what is missing is downloaded. pmtiles can't resume a
+  `FORCE=1`), but only for the same request: `data/tiles/.next/.request` is a hash of the
+  sent scripts (region, tile schema), the files asked for and `TERRAIN_*`, and a stage made
+  for another one is deleted by the job and refused by the swap. Fetch runs the job again
+  before it uploads (a finished one only checks its files), so after a failure only what is
+  missing is downloaded; a swap run again after a failed routing check finds the tiles
+  already in place. pmtiles can't resume a
   cut-off file: that one starts again. `TERRAIN_MAXZOOM` and `TERRAIN_URL` are passed on.
 
 The map overlays, transit lines, low-emission zones and junctions stay with the build: they
@@ -622,13 +626,16 @@ terrain and elevation tiles already in your `data/`.
   your `data/` (a running local geocoder is recreated); the routing graph stays in
   `data/valhalla-next` and the MOTIS build in `data/transit/build` until you swap them in
   yourself (`build-routing.sh swap`, `import-transit.sh`) or the next build replaces them.
+  With `TILES_ON=serve` your own basemap and terrain stay as they were: refresh them with
+  `scripts/data/download.sh tiles` / `download-terrain.sh` when you want them (e.g. after a
+  new Protomaps schema).
 - **RAM:** the build peaks at ~18 GB. Next to a running local stack (up to ~11 GB with
   `compose.12gb.yml`) a 32 GB machine needs swap or zram, or stop the stack for the build
   (`docker compose -f infra/docker-compose.yml stop`).
 - **Disk:** the new versions are built next to the old ones (graph ~10 GB plus Valhalla's
   loose tiles while it builds, index ~5.5 GB, MOTIS ~2 GB, the new OSM and Photon downloads).
 - **Upload:** a full update sends ~14 GB to the box (~16 GB with the MOTIS data; with
-  `TILES_ON=build` ~27 GB); at 40 Mbit/s that is ~45 min (~1.5 h).
+  `TILES_ON=build` ~25 GB, ~27 GB with MOTIS); at 40 Mbit/s that is ~45 min (~1.5 h).
   `RSYNC_OPTS="--bwlimit=3m"` keeps the line usable meanwhile.
 - **Restarts:** the build and the transfer run detached and survive a closed terminal, not a
   reboot (`update-region.sh` keeps the machine from suspending while it builds; the

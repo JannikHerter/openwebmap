@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   readSync,
   rmSync,
@@ -116,7 +117,9 @@ describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
     const buf = Buffer.alloc(64);
     expect(buf.toString("utf8", 0, readSync(open, buf))).toBe("old basemap\n");
     closeSync(open);
-    expect(existsSync(join(serveData(), "tiles/.next/.done"))).toBe(false);
+    expect(
+      readdirSync(join(serveData(), "tiles/.next")).filter((f) => f.endsWith(".pmtiles")),
+    ).toEqual([]);
     // the region of this checkout, sent along
     expect(pmtilesCalls()).toMatch(/extract \S+ \S+basemap.pmtiles.tmp --bbox=2.5,47.2,15.1,55.1/);
     // the fetch leaves them out (the build host's would be old)
@@ -133,15 +136,34 @@ describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
     expect(tile("basemap.pmtiles")).toBe("new from https://build.protomaps.com/20261208.pmtiles");
   });
 
-  it("keeps a served terrain younger than 90 days and a staged basemap of this week", async () => {
-    mkdirSync(join(serveData(), "tiles/.next"));
-    writeFileSync(join(serveData(), "tiles/.next/basemap.pmtiles"), "staged basemap\n");
-    writeFileSync(join(serveData(), "tiles/.next/world-low.pmtiles"), "staged world\n");
-    const r = await remoteBuild();
-    expect(r.code, r.out).toBe(0);
+  it("keeps a served terrain younger than 90 days and reuses only its own stage", async () => {
+    expect((await remoteBuild({}, ["tiles"])).code).toBe(0);
+    expect(pmtilesCalls()).not.toContain("mapterhorn");
+    writeFileSync(join(root, "pmtiles.log"), "");
+    // the same request again (fetch runs the job once more): nothing downloaded
+    const again = await remoteBuild({}, ["tiles"]);
+    expect(again.code, again.out).toBe(0);
     expect(pmtilesCalls()).toBe("");
-    expect(tile("basemap.pmtiles")).toBe("staged basemap");
+    // another request (here other terrain settings): the stage is made again
+    const other = await remoteBuild({ TERRAIN_MAXZOOM: "11" }, ["tiles"]);
+    expect(other.code, other.out).toBe(0);
+    expect(pmtilesCalls()).toContain("basemap.pmtiles.tmp");
     expect(tile("terrain.pmtiles")).toBe("old terrain");
+  });
+
+  it("swaps only its own stage in, and a second swap is a no-op", async () => {
+    expect((await remoteBuild({}, ["tiles"])).code).toBe(0);
+    const foreign = await remoteBuild({ STEPS: "tiles" }, ["swap"]);
+    expect(foreign.code).not.toBe(0);
+    expect(foreign.out).toContain("staged for another request");
+    expect(tile("basemap.pmtiles")).toBe("old basemap");
+    const r = await remoteBuild({}, ["swap"]);
+    expect(r.code, r.out).toBe(0);
+    expect(tile("basemap.pmtiles")).toBe("new from https://build.protomaps.com/20261208.pmtiles");
+    // e.g. after the routing check failed: the tiles are already in place
+    const again = await remoteBuild({}, ["swap"]);
+    expect(again.code, again.out).toBe(0);
+    expect(tile("basemap.pmtiles")).toBe("new from https://build.protomaps.com/20261208.pmtiles");
   });
 
   it("refuses to start the download without room for it", async () => {
