@@ -83,11 +83,16 @@ Recharge, Aral pulse, TotalEnergies, Ionity, Allego, …), chargecloud (28,000: 
 e-clearing.net (17,000: Ladenetz), EnBW (11,800). The register's biggest operators **without**
 a live state: EWE Go (EVSE ids differ, but EWE is in the feed: counted by position), BP
 (Aral pulse is in Eco-Movement's feed under its brand), E.ON Drive, Shell, Hamburger
-Energiewerke, Pfalzwerke, Mercedes-Benz, eze.network, Qwello, TankE, ALDI, Kaufland. Their
-AFIR feeds are on Mobilithek but not (yet) in the OCPDB, or not under an open licence.
+Energiewerke, Pfalzwerke, Mercedes-Benz, eze.network, Qwello, TankE, ALDI, Kaufland. Some
+have an open AFIR feed on Mobilithek that the OCPDB lacks (Qwello, GP JOULE, Audi, …); E.ON,
+Shell, Pfalzwerke, Mercedes-Benz, eze.network, ALDI, Kaufland and TankE have none under their
+own names (checked 2026-12-09; the list is in
+[licence-requests.md](licence-requests.md#afir-charging-offers)).
 
-Quirks: Tesla's feed stopped on 2026-12-05 (`realtime_data_updated_at`); a state older than a
-day isn't shown as "free" in lists (`freshStatus`). `last_updated`/`status_last_updated` are
+Quirks: Tesla's states stopped on 2026-12-05 and EnBW's on 2026-12-06 (`/v1/sources`,
+`realtime_data_updated_at`, still so on 2026-12-09). A source that sent no states for a day
+shows its sites with plugs and prices but no live count (`forgetStates` at each snapshot) until
+it reports again. A state older than a day isn't shown as "free" in lists (`freshStatus`). `last_updated`/`status_last_updated` are
 the time of the last *change*, so a quiet AC charger's state can be days old and still right.
 
 ## Belgium

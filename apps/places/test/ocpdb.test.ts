@@ -292,6 +292,26 @@ describe("OcpdbFeed", () => {
     expect(again.size.sites).toBe(4);
   });
 
+  it("shows no live count for a source that stopped sending states, until it reports again", async () => {
+    const sources = fixture("ocpdb-sources.json");
+    const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+    for (const s of sources.items)
+      s.realtime_data_updated_at = s.uid === "datex2_enbw" ? daysAgo(3) : daysAgo(0);
+    const { impl } = api({ "/v1/sources": sources });
+    const store = new ChargingStore("test");
+    const feed = new OcpdbFeed(store, "test", impl, undefined, { retryMs: 1 });
+    await feed.snapshot();
+    const enbwSite = () =>
+      store.inBbox(9.6, 48.7, 9.62, 48.73).locations.find((l) => l.id === "ocpdb:308744");
+    expect(enbwSite()?.connectors.every((c) => c.available === undefined)).toBe(true);
+    expect(enbwSite()?.connectors.some((c) => c.price?.kWh === 0.79)).toBe(true);
+    // the others stay live (a chargecloud site)
+    const other = store.inBbox(14.06, 52.33, 14.08, 52.34).locations;
+    expect(other.some((l) => l.connectors.some((c) => c.available !== undefined))).toBe(true);
+    await feed.poll();
+    expect(enbwSite()?.connectors.reduce((n, c) => n + (c.available ?? 0), 0)).toBe(4);
+  });
+
   it("changes a charge point when its newer state arrives", async () => {
     const { impl } = api({
       "/datex/v3.5/json/realtime": {

@@ -19,6 +19,8 @@ export interface OcpdbSource {
   uid: string;
   publisher: string;
   licence: "CC0" | "CC BY 4.0";
+  /** When the OCPDB last got states from this source. */
+  realtimeAt?: string;
 }
 
 interface RawSource {
@@ -26,6 +28,7 @@ interface RawSource {
   name?: string;
   attribution_license?: string | null;
   realtime_status?: string;
+  realtime_data_updated_at?: string | null;
 }
 
 /**
@@ -44,7 +47,9 @@ export function openSources(body: { items?: RawSource[] }): OcpdbSource[] {
           : undefined;
     if (!licence) continue;
     const publisher = clean(s.name?.replace(/\s*Datex II$/i, "")) ?? s.uid;
-    out.push({ uid: s.uid, publisher, licence });
+    const source: OcpdbSource = { uid: s.uid, publisher, licence };
+    if (s.realtime_data_updated_at) source.realtimeAt = s.realtime_data_updated_at;
+    out.push(source);
   }
   return out;
 }
@@ -229,6 +234,18 @@ export function recount(site: OcpdbSite): void {
   });
   if (updated) site.loc.updated = updated;
   else delete site.loc.updated;
+}
+
+/**
+ * Forgets a site's states: for a source that stopped sending them (EnBW and Tesla in December
+ * 2026 for days), its last counts would look live. The site keeps its plugs and prices.
+ */
+export function forgetStates(site: OcpdbSite): void {
+  for (const e of site.evses) {
+    delete e.status;
+    delete e.at;
+  }
+  recount(site);
 }
 
 interface RawPriceComponent {

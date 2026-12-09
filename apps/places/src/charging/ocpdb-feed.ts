@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "n
 import { join } from "node:path";
 import type { ChargePrice } from "@openwebmap/shared";
 import {
+  forgetStates,
   OCPDB_BASE,
   type OcpdbSite,
   type OcpdbSource,
@@ -56,6 +57,9 @@ interface Options {
   /** Pages of status changes per poll at most (the first is free, the others are bulk). */
   maxStatusPages?: number;
 }
+
+/** A source that sent no states for this long has stopped: its sites show no live count. */
+const STOPPED_MS = 24 * 3600_000;
 
 const PAGE = 1000;
 /** A status page below the API's bulk threshold (limit ≥ 500 counts as bulk). */
@@ -178,17 +182,22 @@ export class OcpdbFeed {
         items: await this.all(`/ocpi/3.0/tariffs?source_uids=${uids}`),
       });
       const sites: OcpdbSite[] = [];
+      const stopped: OcpdbSite[] = [];
       for (const source of sources) {
         const raw = await this.all<RawLocation>(
           `/v1/locations?source_uid=${source.uid}&country=DEU`,
         );
+        const quiet = Date.now() - Date.parse(source.realtimeAt ?? "") > STOPPED_MS;
         for (const r of raw) {
           const site = parseOcpdbLocation(r, source, tariffs);
           if (site) sites.push(site);
+          if (site && quiet) stopped.push(site);
         }
       }
       if (!sites.length) throw new Error("ocpdb: no locations");
       this.replace(sources, sites, new Date(), startedAt);
+      // after the merge with the old states; a state report brings them back
+      for (const site of stopped) forgetStates(site);
       this.save();
     } finally {
       this.snapshotting = false;
