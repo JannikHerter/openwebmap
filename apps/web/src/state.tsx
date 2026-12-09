@@ -69,7 +69,7 @@ export interface AppState {
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
   transitTime: TransitTime;
-  /** Bumped by "Try again", so the same trip is requested once more. */
+  /** Bumped by "Try again" and "Refresh route", so the same trip is requested once more. */
   routeAttempt?: number;
   /**
    * The request key (`routeRequestKey`) of routes that came in ready-made (navigation took a

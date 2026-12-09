@@ -63,7 +63,11 @@ test("refresh asks for the route again from where the user is now", async ({ pag
   await context.setGeolocation({ longitude: 6.9, latitude: 51.0 });
   await page.getByRole("button", { name: "Refresh route" }).click();
   await expect.poll(starts, { timeout: 20_000 }).toContain(6.9);
-  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  // the old route stays shown while the new one loads: wait for it to be in
+  await expect(page.getByRole("status").filter({ hasText: "Finding routes" })).toBeHidden({
+    timeout: 20_000,
+  });
+  await expect(page.locator(".route-summary")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Start", exact: true })).toHaveValue(
     "Your location",
   );

@@ -6,16 +6,14 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 
 /**
- * The directions header's refresh button: asks for the trip again with the traffic and
- * departures of now, and from where the user is now when a stop is "my location" (that
- * position was taken when the stop was chosen and doesn't follow the user).
+ * Asks for the trip again with the traffic and departures of now, and from where the user is
+ * now when a stop is "my location" (that position was taken when the stop was chosen and
+ * doesn't follow the user). For the refresh button and "Try again" after a failure.
  */
-export function RefreshRoute() {
-  const { waypoints, routeStatus } = useAppState();
+export function useRefreshRoute(): { refresh: () => Promise<void>; locating: boolean } {
+  const { waypoints } = useAppState();
   const dispatch = useDispatch();
   const [locating, setLocating] = useState(false);
-  if (waypoints.length < 2 || waypoints.some((w) => w === null)) return null;
-
   const refresh = async () => {
     if (locating) return;
     let here: LngLat | undefined;
@@ -30,7 +28,14 @@ export function RefreshRoute() {
     }
     dispatch({ type: "retryRoutes", ...(here ? { here } : {}) });
   };
+  return { refresh, locating };
+}
 
+/** The directions header's refresh button (see `useRefreshRoute`). */
+export function RefreshRoute() {
+  const { waypoints, routeStatus } = useAppState();
+  const { refresh, locating } = useRefreshRoute();
+  if (waypoints.length < 2 || waypoints.some((w) => w === null)) return null;
   const busy = locating || routeStatus === "loading";
   return (
     <button
