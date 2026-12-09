@@ -7,7 +7,9 @@
 //       follow-ups (reroute with an excluded spot, trace_attributes, trace_route lanes, the
 //       traffic service's map matching, height), bike and walking routes with elevation,
 //       isochrones, the transit service's trees, matrices and walks. Keeps only requests
-//       Valhalla answers with 200.
+//       Valhalla answers with 200. With --traffic-cache data/traffic/match-cache.sqlite (a
+//       copy: the service writes the original) the traffic service's matches are the real
+//       feeds' stretches.
 //   node scripts/bench/valhalla.ts run --url http://localhost:8012 --requests <file> \
 //       [--clients 1,4,8] [--seconds 120] [--warmup] [--container <name>] [--label <text>] [--out <file.jsonl>]
 //       closed loop: each client sends the next request when the last one answered. One line
@@ -21,6 +23,7 @@
 // Run a comparison on a quiet machine: on a busy one the latencies measure the other jobs.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { type Memory, readMemory } from "./valhalla-memory.ts";
 import {
@@ -36,6 +39,7 @@ import {
   type LngLat,
   percentile,
   rng,
+  trafficMatch,
   transitMatrix,
   transitTree,
   transitWalk,
@@ -57,6 +61,7 @@ const { positionals, values: opts } = parseArgs({
     container: { type: "string" },
     pid: { type: "string" },
     label: { type: "string", default: "" },
+    "traffic-cache": { type: "string" },
   },
 });
 
@@ -185,6 +190,27 @@ function readRequests(): BenchRequest[] {
     .map((l) => JSON.parse(l) as BenchRequest);
 }
 
+/**
+ * Matched shapes from the traffic service's cache (data/traffic/match-cache.sqlite, built
+ * from the public feeds): the 5 longest, then a seeded sample.
+ */
+function trafficShapes(path: string, n: number, rand: () => number): LngLat[][] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  const rows = db.prepare("SELECT result FROM matches WHERE result IS NOT NULL").all() as Array<{
+    result: string;
+  }>;
+  db.close();
+  const shapes = rows
+    .map((r) => (JSON.parse(r.result) as { shape?: LngLat[]; lengthM?: number } | null) ?? {})
+    .filter((m): m is { shape: LngLat[]; lengthM: number } => (m.shape?.length ?? 0) >= 2)
+    .map((m) => ({ shape: m.shape, lengthM: m.lengthM ?? 0 }));
+  const longest = [...shapes].sort((a, b) => b.lengthM - a.lengthM).slice(0, 5);
+  const sample = Array.from({ length: Math.max(0, n - 5) }, () => {
+    return shapes[Math.floor(rand() * shapes.length)];
+  });
+  return [...longest, ...sample].flatMap((m) => (m ? [m.shape] : []));
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function buildRequests() {
@@ -195,7 +221,8 @@ async function buildRequests() {
   // car trips until there are enough of every follow-up kind
   let tries = 0;
   while (
-    (count("car") < total * 0.3 || count("traffic-match") < total * 0.15) &&
+    (count("car") < total * 0.3 ||
+      (!opts["traffic-cache"] && count("traffic-match") < total * 0.25)) &&
     tries < total * 3
   ) {
     tries++;
@@ -212,6 +239,16 @@ async function buildRequests() {
   for (let i = 0; i < total * 0.3; i++) {
     pool.push(bikeRoute(rand), walkRoute(rand), isochrone(rand), transitTree(rand, false));
     pool.push(transitTree(rand, true), transitMatrix(rand), transitWalk(rand));
+  }
+  if (opts["traffic-cache"]) {
+    // the real feeds' stretches instead of pieces of car routes: the longest few (a restart
+    // matches them all) and a seeded sample of the rest
+    const fromRoutes = pool.filter((r) => r.kind !== "traffic-match");
+    pool.length = 0;
+    pool.push(
+      ...trafficShapes(opts["traffic-cache"], Math.round(total * 0.25), rand).map(trafficMatch),
+    );
+    pool.push(...fromRoutes);
   }
   // keep only what Valhalla answers (a random point in a lake, a walk over 4 km on a ferry)
   const kept: BenchRequest[] = [];

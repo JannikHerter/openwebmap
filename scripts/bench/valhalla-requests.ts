@@ -30,12 +30,14 @@ export interface BenchRequest {
 
 /** Share of each kind in the set (car trips bring their follow-ups: see buildFollowUps). */
 export const MIX: Record<Kind, number> = {
-  car: 0.2,
-  "car-exclude": 0.1,
-  "trace-attributes": 0.1,
+  car: 0.16,
+  "car-exclude": 0.08,
+  "trace-attributes": 0.08,
   "trace-lanes": 0.05,
-  "traffic-match": 0.1,
-  bike: 0.1,
+  // most of what Valhalla answers in production (2026-12-09: 15k of 22k requests in 96 h of
+  // logs), and the most after a restart of the traffic service: it matches every feed again
+  "traffic-match": 0.2,
+  bike: 0.08,
   walk: 0.06,
   isochrone: 0.05,
   height: 0.04,
@@ -409,14 +411,29 @@ export function buildFollowUps(
       },
     });
   }
-  // the traffic service: a feed's road stretch, 10–40 vertices of a real road
+  // the traffic service: a feed's road stretch, 10–40 vertices of a real road (or, with
+  // --traffic-cache, the real feeds' stretches: trafficMatch)
   const n = Math.min(shape.length - 1, 10 + Math.floor(rand() * 30));
   const start = Math.floor(rand() * (shape.length - n));
-  out.push({
+  out.push(trafficMatch(shape.slice(start, start + n)));
+  // heights along up to 50 km of the route
+  const piece = chunk(shape, 50_000)[0];
+  if (piece)
+    out.push({
+      kind: "height",
+      action: "height",
+      body: { encoded_polyline: encodePolyline(piece), range: true, resample_distance: 30 },
+    });
+  return out;
+}
+
+/** The traffic service's map matching of a feed's road stretch (apps/traffic/src/valhalla.ts). */
+export function trafficMatch(shape: LngLat[]): BenchRequest {
+  return {
     kind: "traffic-match",
     action: "trace_attributes",
     body: {
-      shape: shape.slice(start, start + n).map(([lon, lat]) => ({ lat, lon })),
+      shape: shape.map(([lon, lat]) => ({ lat, lon })),
       costing: "auto",
       shape_match: "map_snap",
       trace_options: { search_radius: 25, breakage_distance: 6000, interpolation_distance: 10 },
@@ -436,16 +453,7 @@ export function buildFollowUps(
         action: "include",
       },
     },
-  });
-  // heights along up to 50 km of the route
-  const piece = chunk(shape, 50_000)[0];
-  if (piece)
-    out.push({
-      kind: "height",
-      action: "height",
-      body: { encoded_polyline: encodePolyline(piece), range: true, resample_distance: 30 },
-    });
-  return out;
+  };
 }
 
 /**
