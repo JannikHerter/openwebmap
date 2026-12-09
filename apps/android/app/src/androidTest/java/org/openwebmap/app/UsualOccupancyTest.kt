@@ -10,7 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +22,7 @@ import org.openwebmap.app.ui.ParkingInfo
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.ceil
 
 /** A car park's usual chart on a narrow phone: a whole day's hour labels stay readable. */
 @RunWith(AndroidJUnit4::class)
@@ -46,7 +47,11 @@ class UsualOccupancyTest {
             val node = compose.onNodeWithText(label).fetchSemanticsNode()
             val layouts = mutableListOf<TextLayoutResult>()
             node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-            assertFalse("hour label \"$label\" cut off", layouts.single().hasVisualOverflow)
+            // as wide as its text (hasVisualOverflow can't tell: this layout is redone with the
+            // label's unbounded width), not cut to its bar's
+            val layout = layouts.single()
+            val textWidth = ceil(layout.multiParagraph.intrinsics.maxIntrinsicWidth).toInt()
+            assertTrue("hour label \"$label\" cut off: ${layout.size.width} of $textWidth px", layout.size.width >= textWidth)
         }
     }
 }
