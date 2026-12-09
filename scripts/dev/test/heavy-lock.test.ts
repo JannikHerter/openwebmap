@@ -322,10 +322,9 @@ describe("heavy-lock.sh", () => {
     const exited = exitOf(child);
     let cleaner = 0;
     try {
-      await waitUntil(
-        () => existsSync(ready) && (cleaner = Number(readFileSync(ready, "utf8"))) > 0,
-        "the job's child didn't start",
-      );
+      const pid = () => (existsSync(ready) ? Number(readFileSync(ready, "utf8")) : 0);
+      await waitUntil(() => pid() > 0, "the job's child didn't start");
+      cleaner = pid();
       child.kill("SIGTERM");
       // the job has ended, its child is still cleaning up
       await waitForFile(stopping);
@@ -339,12 +338,11 @@ describe("heavy-lock.sh", () => {
       expect(existsSync(marker)).toBe(true);
     } finally {
       child.kill("SIGKILL");
-      // a failed test mustn't leave that child polling for a file that is gone
+      // a failed test mustn't leave that child polling for a file that is gone (it may have
+      // ended meanwhile: ESRCH)
       try {
         if (cleaner) process.kill(cleaner, "SIGKILL");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-      }
+      } catch {}
     }
   });
 
