@@ -246,16 +246,14 @@ export function SharedListMarkers() {
       Math.min(...lats),
       Math.max(...lats),
     ];
-    if (e - w < 0.002 && n - s < 0.002)
-      map.jumpTo({ center: [(w + e) / 2, (s + n) / 2], zoom: Math.max(map.getZoom(), 15) });
-    else
-      map.fitBounds(
-        [
-          [w, s],
-          [e, n],
-        ],
-        { padding: mapPadding(60), maxZoom: 15, duration: 0 },
-      );
+    // (also a single place: clear of the list's card, like a wider list)
+    map.fitBounds(
+      [
+        [w, s],
+        [e, n],
+      ],
+      { padding: mapPadding(60), maxZoom: Math.max(map.getZoom(), 15), duration: 0 },
+    );
   }, [map, list, fromLink]);
 
   return null;

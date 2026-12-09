@@ -84,7 +84,7 @@ export function decodeList(json: string): SharedList | undefined {
   if (v !== 1 || !Array.isArray(p)) return undefined;
   const name = text(n, MAX_LIST_NAME);
   const places: SavedPlace[] = [];
-  const ids = new Set<string>();
+  const keys = new Set<string>();
   for (const row of p.slice(0, MAX_SHARED_PLACES)) {
     if (!Array.isArray(row)) continue;
     const [rawName, lon, lat, osm, category, address, note] = row as unknown[];
@@ -94,8 +94,6 @@ export function decodeList(json: string): SharedList | undefined {
     const osmMatch = typeof osm === "string" ? /^([nwr])([1-9]\d{0,14})$/.exec(osm) : null;
     // (the ids search gives: places saved from a shared list are like the others)
     const id = osmMatch ? osmMatch[0].toUpperCase() : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`;
-    if (ids.has(id)) continue;
-    ids.add(id);
     const placeName = text(rawName, 200) || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
     const place: SavedPlace = { id, name: placeName, lngLat: [lon, lat] };
     if (osmMatch?.[1] && osmMatch[2])
@@ -103,6 +101,9 @@ export function decodeList(json: string): SharedList | undefined {
         type: OSM_LETTERS[osmMatch[1] as keyof typeof OSM_LETTERS],
         id: Number(osmMatch[2]),
       };
+    // the same place twice: once (as "already saved" sees it, placeKey)
+    if (keys.has(placeKey(place))) continue;
+    keys.add(placeKey(place));
     const cat = text(category, 100);
     if (cat.includes("=")) place.category = cat;
     const addr = text(address, 300);
@@ -113,10 +114,6 @@ export function decodeList(json: string): SharedList | undefined {
     places.push(place);
   }
   return places.length ? { name, places } : undefined;
-}
-
-export function sharedListLink(list: SharedList, origin = window.location.origin) {
-  return linkOfJson(encodeList(list), origin);
 }
 
 /** The link of a list already encoded (encodeList). */
@@ -145,9 +142,6 @@ export function withSavedCopy(
   const fresh = list.places.filter((p) => !keys.has(placeKey(p)));
   const room = Math.max(0, MAX_SAVED - saved.length);
   const name = list.name || fallbackName;
-  const added = fresh.slice(0, room).map((p) => {
-    const { label: _label, ...place } = p;
-    return { ...place, list: name };
-  });
+  const added = fresh.slice(0, room).map((p) => ({ ...p, list: name }));
   return { saved: [...added, ...saved], added: added.length, skipped: fresh.length - added.length };
 }

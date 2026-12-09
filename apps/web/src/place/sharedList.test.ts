@@ -4,9 +4,9 @@ import { MAX_SAVED, type SavedPlace } from "./saved.ts";
 import {
   decodeList,
   encodeList,
+  linkOfJson,
   readSharedList,
   shareablePlaces,
-  sharedListLink,
   withSavedCopy,
 } from "./sharedList.ts";
 
@@ -27,8 +27,8 @@ const linkValue = (link: string) => link.split("#list=")[1] ?? "";
 
 describe("shared lists", () => {
   it("round-trip through the link", async () => {
-    const link = await sharedListLink(
-      { name: "Köln", places: shareablePlaces([dom, pin], true) },
+    const link = await linkOfJson(
+      encodeList({ name: "Köln", places: shareablePlaces([dom, pin], true) }),
       "https://owm.test",
     );
     expect(link.startsWith("https://owm.test/#list=")).toBe(true);
@@ -72,7 +72,7 @@ describe("shared lists", () => {
       category: "amenity=restaurant",
       address: `Venloer Straße ${i + 3}, 50672 Köln`,
     }));
-    const link = await sharedListLink({ name: "Brauhäuser", places }, "https://owm.test");
+    const link = await linkOfJson(encodeList({ name: "Brauhäuser", places }), "https://owm.test");
     expect(link.length).toBeLessThan(MAX_QR_LENGTH);
   });
 
@@ -83,7 +83,10 @@ describe("shared lists", () => {
   });
 
   it("reject broken, cut-off and crafted links", async () => {
-    const link = await sharedListLink({ name: "Köln", places: [dom, pin] }, "https://owm.test");
+    const link = await linkOfJson(
+      encodeList({ name: "Köln", places: [dom, pin] }),
+      "https://owm.test",
+    );
     expect(await readSharedList(linkValue(link).slice(0, -6))).toBeUndefined();
     expect(await readSharedList("not base64!")).toBeUndefined();
     expect(await readSharedList("AAAAAAAAAAAAAAAA")).toBeUndefined();
@@ -144,8 +147,8 @@ describe("shared lists", () => {
       { ...dom, id: "n42", lngLat: [7, 51], osm: { type: "node", id: 42 } },
       { ...pin, id: "pin:6.900001,50.900002", lngLat: [6.900001, 50.900002] },
     ];
-    const link = await sharedListLink(
-      { name: "Köln", places: shareablePlaces(mine, false) },
+    const link = await linkOfJson(
+      encodeList({ name: "Köln", places: shareablePlaces(mine, false) }),
       "https://owm.test",
     );
     const back = await readSharedList(linkValue(link));
