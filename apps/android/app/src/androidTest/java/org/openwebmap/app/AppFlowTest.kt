@@ -186,7 +186,6 @@ class AppFlowTest {
         compose.onAllNodesWithText(query, substring = true)[result].performClick()
     }
 
-    /** How many nodes carry the tag, also inside buttons (which read as one node otherwise). */
     /** A spot of the map in the root node's coordinates (for `performTouchInput`). */
     private fun stationOnScreen(spot: org.maplibre.android.geometry.LatLng): Offset {
         val point = java.util.concurrent.CompletableFuture<Offset>()
@@ -205,6 +204,7 @@ class AppFlowTest {
         return point.get(5, java.util.concurrent.TimeUnit.SECONDS) - root
     }
 
+    /** How many nodes carry the tag, also inside buttons (which read as one node otherwise). */
     private fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
     private fun fakeHttp() = app.container.http as FakeHttp
@@ -1011,7 +1011,7 @@ class AppFlowTest {
     @Test
     fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
-        // the map at a station in Köln: a tap at its centre is on that station's dot
+        // the map at a station in Köln (a tap on its dot below)
         app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.9473,12").commit()
         launch()
         lateinit var vm: AppViewModel

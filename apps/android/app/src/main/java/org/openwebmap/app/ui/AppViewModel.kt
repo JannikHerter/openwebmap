@@ -534,7 +534,8 @@ const val AIR_REFRESH_MS = 15 * 60_000L
 
 /**
  * The air quality layer while it is on: the stations (null: on their way, or `failed`) and
- * when they came (what "old" is measured from).
+ * when they were last asked for (what "old" is measured from, also after a failed refresh:
+ * readings kept from before a pause are faded as what they are). 0: not yet.
  */
 data class AirUi(val stations: List<AirStation>? = null, val failed: Boolean = false, val atMs: Long = 0)
 
@@ -794,7 +795,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val stations = c.placeInfo.airStations()
         // a refresh that fails keeps the stations there are
         _air.update {
-            if (stations != null) AirUi(stations, failed = false, atMs = now()) else it.copy(failed = it.stations == null)
+            if (stations != null) AirUi(stations, failed = false, atMs = now()) else it.copy(failed = it.stations == null, atMs = now())
         }
     }
 
@@ -805,7 +806,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * again (the loop's delay doesn't count while the phone sleeps).
      */
     fun onStarted() {
-        if (prefs.value.layers.air && now() - _air.value.atMs > AIR_REFRESH_MS) syncAir(keep = true)
+        val at = _air.value.atMs
+        // (0: the first answer is still on its way)
+        if (prefs.value.layers.air && at > 0 && now() - at > AIR_REFRESH_MS) syncAir(keep = true)
     }
 
     val hasLocationPermission: Boolean get() = c.location.hasPermission

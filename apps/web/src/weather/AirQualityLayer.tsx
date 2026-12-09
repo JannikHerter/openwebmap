@@ -51,6 +51,11 @@ function stationPopup(s: AirStation): HTMLElement {
   return root;
 }
 
+/** The light colours (very good, good) need an edge on a light map, very poor on a dark one. */
+function strokeColor(): string {
+  return isDark() ? "rgba(255, 255, 255, 0.75)" : "rgba(17, 24, 39, 0.55)";
+}
+
 function addLayer(map: maplibregl.Map) {
   if (map.getSource(SOURCE)) return;
   map.addSource(SOURCE, {
@@ -58,7 +63,6 @@ function addLayer(map: maplibregl.Map) {
     data: { type: "FeatureCollection", features: [] },
     attribution: `${t("attrAir")} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)`,
   });
-  const dark = isDark();
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addLayer(
     {
@@ -74,8 +78,7 @@ function addLayer(map: maplibregl.Map) {
           "#888888",
         ] as never,
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 3.5, 9, 6, 14, 9],
-        // the light colours (very good, good) need an edge on a light map, very poor on a dark one
-        "circle-stroke-color": dark ? "rgba(255, 255, 255, 0.75)" : "rgba(17, 24, 39, 0.55)",
+        "circle-stroke-color": strokeColor(),
         "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 12, 1.5],
         // an old reading (over two hours) faded: still there, but not as sure as the rest
         "circle-opacity": ["case", ["get", "old"], 0.4, 1],
@@ -99,6 +102,9 @@ export function AirQualityLayer() {
   const on = layers.air;
   const [stations, setStations] = useState<AirStation[]>();
   const [failed, setFailed] = useState(false);
+  // when the stations were last asked for: what "old" is measured from (also after a failed
+  // refresh, so readings kept from before a pause are faded as what they are)
+  const [checkedAt, setCheckedAt] = useState(() => Date.now());
   const controller = useRef<AbortController | undefined>(undefined);
 
   const load = useCallback(() => {
@@ -113,9 +119,12 @@ export function AirQualityLayer() {
       .then((body) => {
         setStations(Array.isArray(body.stations) ? body.stations : []);
         setFailed(false);
+        setCheckedAt(Date.now());
       })
       .catch((err: unknown) => {
-        if (!c.signal.aborted && (err as Error).name !== "AbortError") setFailed(true);
+        if (c.signal.aborted || (err as Error).name === "AbortError") return;
+        setFailed(true);
+        setCheckedAt(Date.now());
       });
   }, []);
 
@@ -142,9 +151,11 @@ export function AirQualityLayer() {
   // the map layer (again after a style swap, e.g. light ↔ dark)
   useEffect(() => {
     if (!map || !on) return;
-    const data = stationsToGeoJson(stations ?? []);
+    const data = stationsToGeoJson(stations ?? [], checkedAt);
     const add = () => {
       addLayer(map);
+      // (a layer carried over into the other theme's style keeps its paint: the edge again)
+      map.setPaintProperty(AIR_LAYER, "circle-stroke-color", strokeColor());
       (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data);
     };
     add();
@@ -152,7 +163,7 @@ export function AirQualityLayer() {
     return () => {
       map.off("style.load", add);
     };
-  }, [map, on, stations]);
+  }, [map, on, stations, checkedAt]);
 
   // a click on a dot: what was measured there
   useEffect(() => {
@@ -208,8 +219,7 @@ export function AirQualityLayer() {
       </div>
     );
   const newest = newestReading(stations ?? []);
-  const now = Date.now();
-  const someOld = (stations ?? []).some((s) => isOldReading(s, now));
+  const someOld = (stations ?? []).some((s) => isOldReading(s, checkedAt));
   return (
     <section className={className} aria-label={t("airQuality")}>
       <ol className="air-scale" aria-label={t("airLegend")}>
