@@ -190,7 +190,7 @@ class AppFlowTest {
      * (the camera's target sits in the middle of what the panels and buttons leave of the map,
      * not in the middle of the screen).
      */
-    private fun airDotOnScreen(spot: org.maplibre.android.geometry.LatLng): android.graphics.PointF {
+    private fun airDotOnScreen(spot: org.maplibre.android.geometry.LatLng, clearOf: androidx.compose.ui.geometry.Rect? = null): android.graphics.PointF {
         val deadline = android.os.SystemClock.uptimeMillis() + 15_000
         while (true) {
             val found = java.util.concurrent.CompletableFuture<android.graphics.PointF?>()
@@ -203,7 +203,14 @@ class AppFlowTest {
                 view.getMapAsync { map ->
                     val p = map.projection.toScreenLocation(spot)
                     val drawn = map.queryRenderedFeatures(p, "owm-air-stations").isNotEmpty()
-                    found.complete(if (drawn) android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1]) else null)
+                    val at = android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1])
+                    if (drawn && clearOf != null && clearOf.contains(Offset(at.x, at.y))) {
+                        // under it: the map moved so that the dot is at a third of the view's width and height
+                        map.scrollBy(view.width / 3f - p.x, view.height / 3f - p.y)
+                        found.complete(null)
+                    } else {
+                        found.complete(if (drawn) at else null)
+                    }
                 }
             }
             found.get(5, java.util.concurrent.TimeUnit.SECONDS)?.let { return it }
@@ -1030,9 +1037,8 @@ class AppFlowTest {
     @Test
     fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
-        // the map a little south of a station in Köln: its dot in the upper half, clear of the
-        // legend (on a phone it sits over the middle of the map, as the radar's bar does)
-        app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.92,12").commit()
+        // the map at a station in Köln
+        app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.9473,12").commit()
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -1045,10 +1051,10 @@ class AppFlowTest {
         // the Belgian reading is almost three hours old: faded, and the legend says what that means
         waitForText(app.getString(R.string.airOld))
         compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
-        val dot = airDotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576))
+        // (on a phone the legend sits over the middle of the map, as the radar's bar does: the
+        // dot is moved clear of it first)
         val legend = compose.onNodeWithTag("airLegend").fetchSemanticsNode().boundsInWindow
-        assertFalse("the dot is under the legend: move the camera", legend.contains(Offset(dot.x, dot.y)))
-        tapScreen(dot)
+        tapScreen(airDotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576), clearOf = legend))
         waitForTag("airStation", 5_000)
         waitForText("Köln Turiner Straße")
         waitForText("NO2 32 µg/m³")
