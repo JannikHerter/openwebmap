@@ -4,6 +4,7 @@ import type {
   PlaceMediaResponse,
   PlacePhoto,
 } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
 import { allowedSource, proxyUrl } from "./proxy.ts";
 import {
   commonsTitlesFromTags,
@@ -68,6 +69,8 @@ const DEPICTS_KM = 1;
 const INCOMPLETE_TTL_MS = 5 * 60_000;
 /** One whose search for extra photos was refused or too late: asked again within the hour. */
 const SKIPPED_TTL_MS = 3600_000;
+/** How far an item's coordinates may be from the place for its "depicts" files (a big park). */
+const ITEM_NEAR_M = 5000;
 const cache = new Map<string, { at: number; ttl: number; value: PlaceMediaResponse }>();
 const fresh = (hit: { at: number; ttl: number } | undefined) =>
   hit !== undefined && Date.now() - hit.at < hit.ttl;
@@ -139,6 +142,8 @@ export function commonsSearch(
   fetchJson: (url: string) => Promise<unknown>,
   pauseMs = 1000,
   deadlineMs = SEARCH_DEADLINE_MS,
+  /** Gets the answer also when it comes after the deadline (Commons did the work). */
+  onAnswer?: (json: unknown) => void,
 ): Promise<unknown> {
   if (searchesWaiting >= MAX_SEARCHES_WAITING)
     return Promise.reject(new Error("commons search: queue full"));
@@ -170,6 +175,7 @@ export function commonsSearch(
     searchesWaiting -= 1;
   });
   searchChain = result.catch(() => {});
+  if (onAnswer) result.then(onAnswer, () => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -202,18 +208,49 @@ type SearchAnswer = {
   };
 };
 
-/** `commonsSearch`, answered from the cache when it can (a failed search isn't kept). */
-export async function cachedSearch(
+/** Searches under way by URL: a second card asking the same waits for the first. */
+const searchesRunning = new Map<string, Promise<unknown>>();
+
+/**
+ * `commonsSearch`, answered from the cache when it can. A failed search isn't kept; one that
+ * answers after its card stopped waiting is (the next card gets it).
+ */
+export function cachedSearch(
   url: string,
   fetchJson: (url: string) => Promise<unknown>,
 ): Promise<unknown> {
   const hit = searchCache.get(url);
-  if (hit && Date.now() - hit.at < SEARCH_TTL_MS) return hit.json;
-  const { query } = ((await commonsSearch(url, fetchJson)) ?? {}) as SearchAnswer;
-  const json: SearchAnswer = {
+  if (hit && Date.now() - hit.at < SEARCH_TTL_MS) return Promise.resolve(hit.json);
+  const running = searchesRunning.get(url);
+  if (running) return running;
+  let kept: SearchAnswer | undefined;
+  const keep = (answer: unknown) => {
+    kept = trimSearch(answer);
+    if (!kept) return;
+    searchCache.delete(url);
+    searchCache.set(url, { at: Date.now(), json: kept });
+    if (searchCache.size > SEARCH_CACHE_MAX)
+      searchCache.delete(searchCache.keys().next().value as string);
+  };
+  const search = commonsSearch(url, fetchJson, undefined, undefined, keep)
+    .then(() => {
+      // not an answer of the API (an error page, an HTTP error): a failed search
+      if (!kept) throw new Error("commons search: no answer");
+      return kept;
+    })
+    .finally(() => searchesRunning.delete(url));
+  searchesRunning.set(url, search);
+  return search;
+}
+
+/** The titles of a search answer; undefined for something that isn't one. */
+function trimSearch(answer: unknown): SearchAnswer | undefined {
+  const query = (answer as SearchAnswer | undefined)?.query;
+  if (typeof query !== "object" || query === null) return undefined;
+  return {
     query: {
-      ...(query?.search ? { search: query.search.map(({ title }) => ({ title })) } : {}),
-      ...(query?.geosearch
+      ...(query.search ? { search: query.search.map(({ title }) => ({ title })) } : {}),
+      ...(query.geosearch
         ? {
             geosearch: query.geosearch
               .filter((r) => /\.jpe?g$/i.test(r.title))
@@ -222,11 +259,6 @@ export async function cachedSearch(
         : {}),
     },
   };
-  searchCache.delete(url);
-  searchCache.set(url, { at: Date.now(), json });
-  if (searchCache.size > SEARCH_CACHE_MAX)
-    searchCache.delete(searchCache.keys().next().value as string);
-  return json;
 }
 
 type PanoramaxSearch = Parameters<typeof selectPanoramax>[0];
@@ -407,7 +439,12 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
       tagArticle?.lang,
     );
     addFiles(wd.images, "wikidata");
-    located = wd.located;
+    // the item is this place: it has coordinates, and they are near it (a chain's item
+    // has none, or its head office's; a place's are within ~200 m of the OSM object)
+    located =
+      !!wd.coords &&
+      hasPosition &&
+      distanceM(wd.coords, [lon as number, lat as number]) < ITEM_NEAR_M;
     wikidataDescription = wd.description;
     // the item's article in the first language of textLanguages(): the user's, English, the
     // OSM tag's (often the local language). The tag's own article if it comes earlier or the

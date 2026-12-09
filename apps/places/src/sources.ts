@@ -242,7 +242,12 @@ interface WikidataEntityResponse {
     string,
     {
       descriptions?: Record<string, { value: string }>;
-      claims?: { P18?: Array<{ mainsnak?: { datavalue?: { value?: string } } }>; P625?: unknown[] };
+      claims?: {
+        P18?: Array<{ mainsnak?: { datavalue?: { value?: string } } }>;
+        P625?: Array<{
+          mainsnak?: { datavalue?: { value?: { latitude?: number; longitude?: number } } };
+        }>;
+      };
       sitelinks?: Record<string, { title: string }>;
     }
   >;
@@ -286,24 +291,24 @@ export function parseWikidata(
 ): {
   images: string[];
   /**
-   * The item has coordinates (P625): it is a place, not a chain or a company, whose files that
-   * depict it near one branch would be of another (Rossmann, Kruidvat: no coordinates).
+   * The item's coordinates (P625), [lon, lat]. A chain's or a company's item has none
+   * (Rossmann, Kruidvat), or those of its head office (REWE, Carrefour).
    */
-  located: boolean;
+  coords?: [number, number];
   description?: { text: string; lang: string };
   wikipedia?: { lang: string; title: string };
   wikivoyage?: { lang: string; title: string };
 } {
   const entity = Object.values(json.entities ?? {})[0];
-  if (!entity) return { images: [], located: false };
+  if (!entity) return { images: [] };
   const images = (entity.claims?.P18 ?? [])
     .map((c) => c.mainsnak?.datavalue?.value)
     .filter((v): v is string => typeof v === "string")
     .map((v) => `File:${v}`);
-  const result: ReturnType<typeof parseWikidata> = {
-    images,
-    located: (entity.claims?.P625?.length ?? 0) > 0,
-  };
+  const result: ReturnType<typeof parseWikidata> = { images };
+  const at = entity.claims?.P625?.[0]?.mainsnak?.datavalue?.value;
+  if (typeof at?.longitude === "number" && typeof at.latitude === "number")
+    result.coords = [at.longitude, at.latitude];
   // a description says what the place is ("museum in Germany"): only the UI language and
   // English are worth it (the card already names the kind of place in the UI language)
   for (const l of [lang, "en"]) {

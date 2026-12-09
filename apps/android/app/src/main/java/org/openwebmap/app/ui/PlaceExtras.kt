@@ -202,7 +202,8 @@ private fun PhotoTile(vm: AppViewModel, photo: PlacePhoto, name: String, onClick
             Modifier.padding(top = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
+            // (with a label in front, three lines keep the licence on a 180 dp tile)
+            maxLines = if (label != null) 3 else 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

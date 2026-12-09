@@ -123,8 +123,10 @@ shops) 89–97% of the entries would still show none.
 - A geosearch takes ~2 s. A place without links now costs one Panoramax search and one
   geosearch (in parallel); one with a Wikidata item one more search. Throughput for
   uncached places is bounded by the search queue (~0.5 per second). The search answers are
-  kept 3 days by URL (the item and the exact position are in it), titles only, at most 500:
-  the same place asked in another language or by another name spelling costs no search.
+  kept 3 days by URL (the item and the exact position are in it), titles only, at most 500
+  (2–8 MB, 40–58 MB at worst): the same place asked in another language or by another name
+  spelling costs no search. An answer that comes after its card stopped waiting is kept too,
+  and two cards asking the same search at once share it.
   With more users, a cache per ~100 m cell would share them between neighbours too.
 - Answers whose search was skipped say so (`skipped`): the browser keeps them 5 minutes
   (on top of the service's hour), not the hour of a complete one.
@@ -151,9 +153,10 @@ shops) 89–97% of the entries would still show none.
    `wikidata` is the chain's item (its logo, other branches' photos), but that happens
    5 times in Belgium and 18 times in the Netherlands among 108,000 objects with a
    `wikidata` tag, while the tag sits on every chain store. For those few, the service
-   leaves out files that depict an item without coordinates (P625): a chain's item has
-   none (checked: Rossmann, Kruidvat), a place's has them, so a store tagged with its chain
-   doesn't get the branch next door's photos.
+   uses the files that depict an item only when the item's coordinates (P625) are within
+   5 km of the place: of 27 chain items 25 have none (Rossmann, Kruidvat), REWE and
+   Carrefour have their head office's; all 148 sample places with an item are within 176 m
+   of its coordinates. A REWE near REWE's head office still passes.
 4. Photos found by name nearby are labelled on the card ("Taken nearby", web and Android):
    about one in seven of them is wrong or doubtful, and the label says they aren't linked to
    the place. The "Add a photo" link says (as its tooltip, on the web) that the photo shows

@@ -9,6 +9,7 @@ import {
   withoutTagged,
 } from "../src/media.ts";
 import { allowedSource, proxyUrl, sign, verify } from "../src/proxy.ts";
+import { createApp } from "../src/server.ts";
 import {
   commonsTitlesFromTags,
   formatLicense,
@@ -315,6 +316,60 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     };
     await expect(cachedSearch("geo-v", down)).rejects.toThrow(/down/);
     expect(await cachedSearch("geo-v", fetchJson)).toEqual(first);
+  });
+
+  it("keeps a search answer that came after its card stopped waiting", async () => {
+    let release = () => {};
+    let got: unknown;
+    const late = commonsSearch(
+      "slow-u",
+      () =>
+        new Promise<unknown>((resolve) => {
+          release = () => resolve({ query: { search: [] } });
+        }),
+      1,
+      20,
+      (json) => {
+        got = json;
+      },
+    );
+    await expect(late).rejects.toThrow(/too late/);
+    release();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(got).toEqual({ query: { search: [] } });
+  });
+
+  it("asks Commons once for a search two cards want at the same time", async () => {
+    let asked = 0;
+    const fetchJson = async () => {
+      asked += 1;
+      return { query: { search: [{ ns: 6, title: "File:A.jpg" }] } };
+    };
+    const [a, b] = await Promise.all([
+      cachedSearch("same-u", fetchJson),
+      cachedSearch("same-u", fetchJson),
+    ]);
+    expect(asked).toBe(1);
+    expect(a).toEqual({ query: { search: [{ title: "File:A.jpg" }] } });
+    expect(b).toEqual(a);
+  });
+
+  it("keeps no search answer that isn't one, and at most 500", async () => {
+    // an error page or an HTTP error: a failed search, asked again
+    await expect(cachedSearch("odd-u", async () => undefined)).rejects.toThrow(/no answer/);
+    let asked = 0;
+    const fetchJson = async () => {
+      asked += 1;
+      return { query: { search: [] } };
+    };
+    await cachedSearch("odd-u", fetchJson);
+    expect(asked).toBe(1);
+    for (let i = 0; i < 500; i++) await cachedSearch(`many-${i}`, fetchJson);
+    // the oldest one went out for the 501st
+    await cachedSearch("odd-u", fetchJson);
+    expect(asked).toBe(502);
+    await cachedSearch("many-499", fetchJson);
+    expect(asked).toBe(502);
   });
 
   it("lets only a few Commons searches wait", async () => {
@@ -982,6 +1037,28 @@ describe("getMedia", () => {
     });
   });
 
+  it("lets the browser keep an answer whose search was skipped minutes only", async () => {
+    const app = createApp({
+      userAgent: "t",
+      secret: "s",
+      publicPrefix: "/p",
+      images: {} as never,
+      fetchJson: async (url) => {
+        if (/list=(search|geosearch)/.test(url)) throw new Error("too busy");
+        return answer({
+          "wikidata.org": "wikidata-entity.json",
+          "prop=imageinfo": "commons-imageinfo.json",
+          "panoramax.xyz": "panoramax-search.json",
+          "wikipedia.org": "wikipedia-summary.json",
+        })(url);
+      },
+    });
+    const at = `lat=${FRUEH[1] + 0.005}&lon=${FRUEH[0]}&wikidata=Q153852&lang=en`;
+    const res = await app.request(`/v1/media?${at}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=300");
+  });
+
   it("keeps an answer whose searches for extra photos failed, for an hour", async () => {
     let searches = 0;
     // (coordinates of its own: not the cached answer of another test)
@@ -1061,38 +1138,53 @@ describe("getMedia", () => {
     ]);
   });
 
-  it("adds no files that depict a chain (an item without coordinates)", async () => {
-    const fetched: string[] = [];
-    const chain = fixture("wikidata-entity.json") as {
-      entities: Record<string, { claims: Record<string, unknown> }>;
+  it("adds no files that depict a chain (an item without coordinates, or far away)", async () => {
+    const run = async (dLat: number, p625: (claims: Record<string, unknown>) => void) => {
+      const fetched: string[] = [];
+      const chain = fixture("wikidata-entity.json") as {
+        entities: Record<string, { claims: Record<string, unknown> }>;
+      };
+      for (const e of Object.values(chain.entities)) p625(e.claims);
+      await getMedia(
+        // (a position of its own: not the cached answer of another test)
+        { lat: FRUEH[1] + dLat, lon: FRUEH[0], wikidata: "Q153852", lang: "en" },
+        {
+          userAgent: "t",
+          secret: "s",
+          publicPrefix: "/p",
+          fetchJson: async (url) =>
+            url.includes("wikidata.org")
+              ? chain
+              : answer(
+                  {
+                    haswbstatement: "commons-search-depicts.json",
+                    "prop=imageinfo": "commons-imageinfo.json",
+                    "panoramax.xyz": "panoramax-search.json",
+                    "wikipedia.org": "wikipedia-summary.json",
+                  },
+                  fetched,
+                )(url),
+        },
+      );
+      return new URL(fetched.find((u) => u.includes("prop=imageinfo")) ?? "").searchParams
+        .get("titles")
+        ?.split("|");
     };
-    for (const e of Object.values(chain.entities)) delete e.claims.P625;
-    await getMedia(
-      // (a position of its own: not the cached answer of the test above)
-      { lat: FRUEH[1] + 0.002, lon: FRUEH[0], wikidata: "Q153852", lang: "en" },
-      {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
-        fetchJson: async (url) =>
-          url.includes("wikidata.org")
-            ? chain
-            : answer(
-                {
-                  haswbstatement: "commons-search-depicts.json",
-                  "prop=imageinfo": "commons-imageinfo.json",
-                  "panoramax.xyz": "panoramax-search.json",
-                  "wikipedia.org": "wikipedia-summary.json",
-                },
-                fetched,
-              )(url),
-      },
-    );
-    const titles = new URL(fetched.find((u) => u.includes("prop=imageinfo")) ?? "").searchParams
-      .get("titles")
-      ?.split("|");
+    const own = ["File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg"];
     // its own picture only, not a file of the branch next door
-    expect(titles).toEqual(["File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg"]);
+    expect(
+      await run(0.002, (claims) => {
+        delete claims.P625;
+      }),
+    ).toEqual(own);
+    // a head office's coordinates (REWE, Carrefour), 300 km away
+    expect(
+      await run(0.004, (claims) => {
+        claims.P625 = [{ mainsnak: { datavalue: { value: { latitude: 53.6, longitude: 9.9 } } } }];
+      }),
+    ).toEqual(own);
+    // the place's own (within ~200 m): its depicts files too
+    expect(await run(0.0025, () => {})).toHaveLength(2);
   });
 
   it("uses a nearby Commons file only if its title names the place", async () => {
