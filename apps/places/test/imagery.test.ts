@@ -89,6 +89,8 @@ describe("border tiles", () => {
     expect(ids(10.12, 48.5, 12)).toEqual(["de-bw", "de-by"]);
     // Riedhausen (BY), its tile reaches into Baden-Württemberg
     expect(ids(10.25, 48.47, 12)).toEqual(["de-by", "de-bw"]);
+    // Vaals corner (NRW, NL, Wallonia): the opaque Dutch WMTS tile at the bottom
+    expect(ids(6.03, 50.76, 13)).toEqual(["de-nw", "be-wal", "nl"]);
     // Bremen in Niedersachsen: the city state on top
     expect(ids(8.807, 53.075, 11)).toEqual(["de-hb", "de-ni"]);
   });

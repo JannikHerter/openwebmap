@@ -433,7 +433,7 @@ function tileBounds(z: number, x: number, y: number): [number, number, number, n
   return [(x / n) * 360 - 180, lat(y + 1), ((x + 1) / n) * 360 - 180, lat(y)];
 }
 
-/** ~300 m tolerance of the coverage outlines, plus some. */
+/** The coverage outlines are simplified by ~300 m; 0.005° is ~350 m east–west, ~550 m north–south. */
 const BORDER_MARGIN_DEG = 0.005;
 
 /** Whether a source's area may reach into the box (vertices inside it, or its corners inside). */
@@ -474,7 +474,9 @@ export function tileSources(
   const m = BORDER_MARGIN_DEG;
   const box: [number, number, number, number] = [w - m, s - m, e + m, n + m];
   const below = sources.filter((r) => r.source !== top && reaches(r, box)).map((r) => r.source);
-  return [top, ...below];
+  // WMTS tiles are opaque: at the bottom, so they don't hide a transparent neighbour
+  const opaque = (s: ImagerySource) => Number(s.upstream.kind !== "wms");
+  return [top, ...below.sort((a, b) => opaque(a) - opaque(b))];
 }
 
 /** The source for a tile: the first one whose area contains the tile's centre. */

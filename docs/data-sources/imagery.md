@@ -102,9 +102,9 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   are listed before the state around them).
 - **Border tiles**: publishers cut their photos at their border (Baden-Württemberg and
   Bavaria exactly) and leave the rest white. When other sources' areas reach into a tile
-  (coverage + ~500 m), the proxy fetches the tile from each of them as a transparent PNG
+  (coverage + 0.005°, ~350–550 m), the proxy fetches the tile from each of them as a transparent PNG
   (WMS `FORMAT=image/png&TRANSPARENT=TRUE`, cached apart as `<z>-<x>-<y>-t.png`), lays the
-  tile's own source on top, the neighbours below, and answers one JPEG
+  tile's own source on top, the neighbours below (opaque WMTS ones last), and answers one JPEG
   (`apps/places/src/imagery-stack.ts`, sharp). `x-imagery-source` then names all of them
   (`de-bw+de-by`). If a neighbour fails, its part stays white and the tile is cached for a
   minute only. WMTS sources (NL, Flanders, Luxembourg) can't send transparent tiles, so a
