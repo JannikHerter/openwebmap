@@ -1,9 +1,10 @@
 // scripts/dev/wait-*.sh: run against a local HTTP server, a stub `adb` and a stub `docker`
 // (first on PATH), with short timeouts. Exit codes: 0 ready, 1 timed out, 2 failed, 64 usage.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   renameSync,
@@ -53,6 +54,16 @@ function stub(name: string, body: string) {
   chmodSync(path, 0o755);
 }
 
+/** Waits until a stub has left `path` behind: the script has got that far. A fixed time
+ * isn't enough, on a busy machine a script can take seconds to start. */
+async function until(path: string, ms = 20_000) {
+  const deadline = Date.now() + ms;
+  while (!existsSync(path)) {
+    if (Date.now() > deadline) throw new Error(`${path} didn't appear within ${ms} ms`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 let server: Server;
 let base = "";
 /** What the server answers, by path; `brokenOff`: the connection drops in the middle of the
@@ -69,7 +80,8 @@ beforeAll(async () => {
       res.write(a.body, () => res.socket?.destroy());
       return;
     }
-    setTimeout(() => res.writeHead(a.status).end(a.body), a.delayMs ?? 0);
+    const answer = setTimeout(() => res.writeHead(a.status).end(a.body), a.delayMs ?? 0);
+    res.on("close", () => clearTimeout(answer));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -109,20 +121,24 @@ describe("wait-http.sh", () => {
     expect(r.out).toContain("HTTP 200, but the answer broke off");
   });
 
+  // The limits in these tests lie between the script's time (the timeout, plus seconds for
+  // starting on a busy machine) and what it would take without the fix
   it("doesn't sleep past the timeout", async () => {
     answers["/down"] = { status: 503, body: "starting" };
     const started = Date.now();
     const r = await run("wait-http.sh", [`${base}/down`, "--timeout", "2", "--interval", "30"]);
     expect(r.code).toBe(1);
-    expect(Date.now() - started).toBeLessThan(5000);
+    // a sleep of the whole interval: 30 s
+    expect(Date.now() - started).toBeLessThan(15_000);
   });
 
   it("cuts a slow request off at the deadline", async () => {
-    answers["/slow"] = { status: 200, body: "ok", delayMs: 4000 };
+    answers["/slow"] = { status: 200, body: "ok", delayMs: 10_000 };
     const started = Date.now();
     const r = await run("wait-http.sh", [`${base}/slow`, "--timeout", "1"]);
     expect(r.code).toBe(1);
-    expect(Date.now() - started).toBeLessThan(3500);
+    // a request with curl's own limit: 5 s
+    expect(Date.now() - started).toBeLessThan(4500);
   });
 
   it("refuses wrong usage", async () => {
@@ -133,6 +149,11 @@ describe("wait-http.sh", () => {
 
 describe("wait-log.sh", () => {
   const log = () => join(tmp, "job.log");
+  /** With --new, the script's first `stat` takes the log's size at the start: it leaves
+   * `stat-ran` behind, after it. */
+  const STAT = execFileSync("bash", ["-c", "command -v stat"], { encoding: "utf8" }).trim();
+  const statRan = () => join(tmp, "stat-ran");
+  beforeEach(() => stub("stat", `"${STAT}" "$@"; rc=$?; touch "${statRan()}"; exit $rc`));
 
   it("is ready at the first matching line", async () => {
     writeFileSync(log(), "starting\n  VITE ready in 120 ms\n");
@@ -180,7 +201,7 @@ describe("wait-log.sh", () => {
       "--interval",
       "1",
     ]);
-    await new Promise((r) => setTimeout(r, 1500));
+    await until(statRan());
     // a new, longer file renamed over the old one (as a job that writes its log atomically)
     writeFileSync(`${log()}.new`, "ready at once\nand more lines after it\n");
     renameSync(`${log()}.new`, log());
@@ -202,7 +223,7 @@ describe("wait-log.sh", () => {
       "--interval",
       "1",
     ]);
-    await new Promise((r) => setTimeout(r, 1500));
+    await until(statRan());
     // a new, longer target behind the same link
     writeFileSync(`${target}.new`, `ready from the new run\n${"y".repeat(300)}\n`);
     renameSync(`${target}.new`, target);
@@ -222,7 +243,7 @@ describe("wait-log.sh", () => {
       "--interval",
       "1",
     ]);
-    await new Promise((r) => setTimeout(r, 1500));
+    await until(statRan());
     appendFileSync(log(), "ready now\n");
     const r = await waiting;
     expect(r.code).toBe(0);
@@ -396,16 +417,17 @@ esac`,
     expect(r.out).toContain("transit: no transit plan through the gateway yet; ready: motis");
   });
 
+  // without the deadline: docker ps and each request up to their own limit of 20 s
   it("keeps its deadline with a slow docker and slow services", async () => {
     let started = Date.now();
-    const docker = await run("wait-stack.sh", ["--timeout", "1"], { ...env(), DOCKER_DELAY: "4" });
+    const docker = await run("wait-stack.sh", ["--timeout", "1"], { ...env(), DOCKER_DELAY: "30" });
     expect(docker.code).toBe(1);
     expect(docker.out).toContain("docker ps doesn't answer");
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(Date.now() - started).toBeLessThan(10_000);
     ps(...["valhalla", "geocoder", "places", "traffic"].map((s) => row(s, "running", "Up")));
     for (const path of ["/api/route/route", "/api/search/api", "/api/places/health"])
-      answers[path] = { status: 200, body: "{}", delayMs: 4000 };
-    answers["/api/traffic/v1/sources"] = { status: 200, body: "{}", delayMs: 4000 };
+      answers[path] = { status: 200, body: "{}", delayMs: 30_000 };
+    answers["/api/traffic/v1/sources"] = { status: 200, body: "{}", delayMs: 30_000 };
     started = Date.now();
     const slow = await run(
       "wait-stack.sh",
@@ -414,7 +436,7 @@ esac`,
     );
     expect(slow.code).toBe(1);
     expect(slow.out).toContain("not checked, out of time");
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it("fails when the project has no container at all", async () => {
