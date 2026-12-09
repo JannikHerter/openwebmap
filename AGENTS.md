@@ -179,9 +179,10 @@ build, update-region) only there: through the links they change what the Docker 
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own; `test:e2e` and
   `connected-test.sh` take a slot by themselves. Batch a change's heavy checks into one
-  script and one slot; `pnpm check`, Biome and single Vitest files need no slot. Start emulators with `-gpu host` and close the ones you started. Never
-  `./gradlew --stop` or `pkill java`/`gradle`: that kills other worktrees' builds; stop only
-  your own daemon, by PID. Don't put big copies or build outputs in `/tmp` (it is RAM).
+  script and one slot; `pnpm check`, Biome and single Vitest files need no slot. Start
+  emulators with `-gpu host` and close the ones you started. Never `./gradlew --stop` or
+  `pkill java`/`gradle`: that kills other worktrees' builds; stop only your own daemon, by
+  PID. Don't put big copies or build outputs in `/tmp` (it is RAM).
 - **Waiting**: no hand-written `until …; do sleep …; done` loops. Run a command that should
   finish in the background; wait for a condition with `scripts/dev/wait-stack.sh`,
   `wait-device.sh`, `wait-log.sh` or `wait-http.sh`, started in the background or with
