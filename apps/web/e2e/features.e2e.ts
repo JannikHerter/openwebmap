@@ -225,7 +225,7 @@ test("a full list imports only the places that fit", async ({ page }) => {
     ),
   });
   await expect(page.getByRole("status")).toHaveText(
-    "Your saved places are full (100 at most): 1 imported, 2 didn't fit.",
+    "1 imported, no room for 2 more: you can save 100 places at most.",
   );
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("owm:saved") ?? "[]"));
   expect(saved).toHaveLength(100);
@@ -990,13 +990,18 @@ test("a transfer link into a full list says what doesn't fit", async ({ page, br
   try {
     await other.goto(link);
     const ask = other.getByRole("dialog", { name: "Places from another device" });
-    await expect(ask).toContainText("1 of them don't fit: you can save 100 places at most.");
+    await expect(ask).toContainText("No room for 1 of them: you can save 100 places at most.");
     await ask.getByRole("button", { name: "Add" }).click();
     await expect
       .poll(() =>
         other.evaluate(() => JSON.parse(localStorage.getItem("owm:saved") ?? "[]").length),
       )
       .toBe(100);
+    // full now: the place already saved is no news, the other one has no room
+    await other.goto("about:blank");
+    await other.goto(link);
+    await expect(ask).toContainText("No room for 1 of them: you can save 100 places at most.");
+    await expect(ask.getByRole("button", { name: "Add" })).toBeDisabled();
   } finally {
     await context.close();
   }
