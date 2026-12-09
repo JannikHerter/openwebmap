@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MatchRequest } from "../src/matcher.ts";
 import {
+  createHamburgFlowSource,
   currentSegments,
   type HamburgSegment,
   hamburgClass,
@@ -14,6 +15,7 @@ import {
   verkehrslageUrl,
 } from "../src/sources/hamburg-flow.ts";
 import type { MatchedEdge, MatchResult } from "../src/valhalla.ts";
+import { pollContext, stubFetch } from "./poll-context.ts";
 
 const fixture = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures", "hamburg-verkehrslage.json"), "utf8"),
@@ -244,5 +246,92 @@ describe("Verkehrslage Hamburg", () => {
       now,
     );
     expect(both.edgeSpeeds.get(1)?.speedKph).toBe(5);
+  });
+});
+
+describe("Verkehrslage Hamburg: polling", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  type Feature = { properties: { zustandsklasse: string; zeitstempel_utc: string } };
+  const features = fixture.features as Feature[];
+  const isJamList = (url: string) => new URL(url).searchParams.has("FILTER");
+  const fullSize = parseVerkehrslage(fixture).segments.length;
+  const jamSize = parseVerkehrslage({
+    features: features.filter((f) => f.properties.zustandsklasse !== "fliessend"),
+  }).segments.length;
+
+  /**
+   * The WFS: the full set answers with `full.answer` (the fixture, an error or an empty
+   * collection), the jam list with the fixture's slow segments; all timed at the poll.
+   */
+  function wfs(now: () => number) {
+    const full = { answer: "ok" as "ok" | "error" | "empty" };
+    const urls = stubFetch((url) => {
+      const jams = isJamList(url);
+      if (!jams && full.answer === "error") return new Response("busy", { status: 503 });
+      const at = new Date(now()).toISOString().slice(0, 19); // UTC without a zone, as the feed
+      const list = jams ? features.filter((f) => f.properties.zustandsklasse !== "fliessend") : [];
+      const picked = jams ? list : full.answer === "empty" ? [] : features;
+      return Response.json({
+        type: "FeatureCollection",
+        features: picked.map((f) => ({
+          ...f,
+          properties: { ...f.properties, zeitstempel_utc: at },
+        })),
+      });
+    });
+    /** The requests since the last call: "full" or "jams" each. */
+    const requests = () => urls.splice(0).map((u) => (isJamList(u) ? "jams" : "full"));
+    return { full, requests };
+  }
+
+  it("keeps the last full set when a full download fails and tries again after 30 minutes", async () => {
+    expect(jamSize).toBeLessThan(fullSize);
+    const clock = pollContext("2026-12-06T09:00:00Z");
+    const { full, requests } = wfs(clock.now);
+    const source = createHamburgFlowSource();
+
+    // a fresh full set needs no jam list
+    expect((await source.poll(clock.ctx)).itemCount).toBe(fullSize);
+    expect(requests()).toEqual(["full"]);
+    clock.advance(5 * 60_000);
+    expect((await source.poll(clock.ctx)).itemCount).toBe(fullSize);
+    expect(requests()).toEqual(["jams"]);
+
+    // the full set is due and fails: the last one with the new jam list
+    full.answer = "error";
+    clock.advance(25 * 60_000);
+    expect((await source.poll(clock.ctx)).itemCount).toBe(fullSize);
+    expect(requests()).toEqual(["full", "jams"]);
+    expect(clock.logs.at(-1)).toMatch(/full download failed, keeping the last one: .*503/);
+
+    // the 22 MB download isn't tried on every poll, only 30 minutes after the failure
+    clock.advance(5 * 60_000);
+    await source.poll(clock.ctx);
+    expect(requests()).toEqual(["jams"]);
+
+    // an empty answer (a service hiccup) doesn't wipe the network either
+    full.answer = "empty";
+    clock.advance(25 * 60_000);
+    expect((await source.poll(clock.ctx)).itemCount).toBe(fullSize);
+    expect(requests()).toEqual(["full", "jams"]);
+    expect(clock.logs.at(-1)).toMatch(/no segments/);
+
+    full.answer = "ok";
+    clock.advance(30 * 60_000);
+    await source.poll(clock.ctx);
+    expect(requests()).toEqual(["full"]);
+  });
+
+  it("fails while it never had a full set, and asks for it again on the next poll", async () => {
+    const clock = pollContext("2026-12-06T09:00:00Z");
+    const { full, requests } = wfs(clock.now);
+    full.answer = "error";
+    const source = createHamburgFlowSource();
+    await expect(source.poll(clock.ctx)).rejects.toThrow(/Verkehrslage Hamburg: .*503/);
+    clock.advance(5 * 60_000);
+    full.answer = "ok";
+    expect((await source.poll(clock.ctx)).itemCount).toBe(fullSize);
+    expect(requests()).toEqual(["full", "full"]);
   });
 });

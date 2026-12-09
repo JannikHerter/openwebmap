@@ -353,10 +353,17 @@ Rules (`src/sources/miv.ts`, the shared point-detector code in `src/sources/dete
 
 Rules (`src/sources/cita-flow.ts`):
 - Site ids are `<road>.<carriageway>.<metres>` (`A1.GT.35069`). Main carriageways come in
-  pairs with reversed codes (GT/TG, GW/WG, MV/VM, HR/RH, FN/NF, PS/SP); ramps and most
-  tunnel branches have other codes and are left out (the A7's FTSTN/NTSTF happen to be
-  reversed and are kept). Open: the A7 tunnel codes NTGRF/FTGRN, NTGOF/FTGON, NTMEF/FTMEN
-  (20 sites) look like main carriageways too.
+  pairs with reversed codes (GT/TG, GW/WG, MV/VM, HR/RH, FN/NF, PS/SP); ramps have other
+  codes and are left out.
+- **Tunnels**: detectors in a tunnel have its name in the code, `<from>T<tunnel><to>`: the
+  A7's FTGRN/NTGRF (Grouft), FTGON/NTGOF (Gousselerbierg), FTMEN/NTMEF (Mersch),
+  FTSTN/NTSTF (Stafelter), the A1's GTHOT/TTHOG (Howald) and GTCET/TTCEG (Cents), the A13's
+  PTxxS/STxxP and the B40's HTMIR/RTMIH (Micheville). They lie on the main carriageway
+  `<from><to>` (FTGRN on FN) and join it: their metres continue its kilometre points and
+  their ALERT-C direction is its one, on every road (2026-12-09, 42 sites). Map-matched
+  against Valhalla, the links of 41 of them follow the motorway in driving direction, at
+  most 6% longer than the straight line (a wrong tube would need a detour); A7.FTGRN.6875
+  lies 28 m from the mapped tube, outside the 20 m search radius, and stays unmatched.
 - **Direction from the opposite carriageway**: with right-hand traffic it lies to the left.
   `directionBoundOnLinearSection` can't be trusted (both directions of the A13 carry the same
   value). Then the same linking and coverage as for `miv`.
