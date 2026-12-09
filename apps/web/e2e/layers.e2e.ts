@@ -64,6 +64,8 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
 });
 
 test("an aerial tile the publisher was too busy for is loaded again", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
   const refused = new Set<string>();
   const retried: string[] = [];
   await page.route(imageryTile, async (route) => {
@@ -74,6 +76,9 @@ test("an aerial tile the publisher was too busy for is loaded again", async ({ p
       await route.fulfill({ status: 503, headers: { "retry-after": "5" }, body: "busy" });
     } else {
       retried.push(url);
+      // the map draws frames while the retry is on its way: a retried tile without an image
+      // must not count as drawable (it threw "reading 'bind'" in every frame, MapLibre #8612)
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
       await route.continue();
     }
   });
@@ -83,6 +88,8 @@ test("an aerial tile the publisher was too busy for is loaded again", async ({ p
   await page.getByRole("button", { name: "Satellite", exact: true }).click();
   await expect.poll(() => refused.size, { timeout: 15_000 }).toBeGreaterThan(0);
   await expect.poll(() => retried.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  await mapIdle(page);
+  expect(errors).toEqual([]);
 });
 
 test("the map stays usable while aerial tiles are still loading", async ({ page }) => {
