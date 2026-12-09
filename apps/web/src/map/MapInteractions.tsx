@@ -254,7 +254,7 @@ export function MapInteractions() {
       // a public transport line under the click: its popup, unless the line gives way
       const lines = TRANSIT_CLICK_LAYERS.filter((l) => map.getLayer(l));
       const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
-      if (onLine && !poi && currentView !== "directions") return;
+      if (onLine && !transitLineYields(map, e.point, currentView)) return;
 
       // Directions: a click fills the next empty field (start, then destination). Filled
       // fields are not overwritten by a stray click — use the pin buttons or drag markers.

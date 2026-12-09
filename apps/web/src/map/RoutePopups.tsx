@@ -36,15 +36,18 @@ const NETWORK: Record<string, MessageKey> = {
  */
 export function RoutePopups() {
   const map = useMap();
-  const { view } = useAppState();
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  const { view, measure } = useAppState();
+  const stateRef = useRef({ view, measure });
+  stateRef.current = { view, measure };
   useEffect(() => {
     if (!map) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: "300px" });
     const onClick = (e: MapLayerMouseEvent) => {
       if (trafficReportAt(map, e.point)) return;
-      const linesYield = transitLineYields(map, e.point, viewRef.current);
+      // a click there measures, or nothing happens while navigating (MapInteractions)
+      const { view: currentView, measure: measuring } = stateRef.current;
+      if (measuring || currentView === "navigating") return;
+      const linesYield = transitLineYields(map, e.point, currentView);
       const seen = new Set<string>();
       const list = document.createElement("ul");
       list.className = "route-popup";

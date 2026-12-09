@@ -22,11 +22,14 @@ import {
   lineOf,
   minZoomOf,
   orientChains,
+  ownColour,
   parseOplTags,
   refList,
+  siblingKey,
   stopOf,
   textColourOn,
   type Way,
+  withSiblingColour,
 } from "./transit-lines.ts";
 
 const [relationsPath, waysPath, nodesPath, linesOut, stopsOut] = process.argv.slice(2);
@@ -64,13 +67,25 @@ for await (const line of lines(relationsPath)) {
       if (m.startsWith("r")) masterOf.set(Number(m.slice(1, m.indexOf("@"))), tags);
   } else if (tags.type === "route") routes.push({ tags, members: `${id} ${f.M ?? ""}` });
 }
+const coloured = new Map<string, Set<string>>();
+for (const { tags, members } of routes) {
+  const master = masterOf.get(Number(members.split(" ")[0]));
+  const line = lineOf(tags, master);
+  const colour = ownColour(tags, master);
+  const key = line && siblingKey(line, tags, master);
+  if (key && colour) coloured.set(key, (coloured.get(key) ?? new Set()).add(colour));
+}
 const allLines: Line[] = [];
 const indexOf = new Map<string, number>();
 const wayLines = new Map<number, number[]>();
 for (const { tags, members } of routes) {
   const [rid, list = ""] = members.split(" ");
-  const line = lineOf(tags, masterOf.get(Number(rid)));
-  if (!line) continue;
+  const master = masterOf.get(Number(rid));
+  const found = lineOf(tags, master);
+  if (!found) continue;
+  const siblings = siblingKey(found, tags, master);
+  const line =
+    ownColour(tags, master) || !siblings ? found : withSiblingColour(found, coloured.get(siblings));
   const key = lineKey(line);
   let index = indexOf.get(key);
   if (index === undefined) {

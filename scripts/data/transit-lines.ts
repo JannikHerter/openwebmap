@@ -225,10 +225,40 @@ export function lineOf(
   const mode = modeOf(tags);
   if (!mode) return undefined;
   const ref = normalizeRef(tags.ref ?? master?.ref ?? "");
-  const colour =
-    normalizeColour(tags.colour) ?? normalizeColour(master?.colour) ?? DEFAULT_COLOUR[mode];
+  const colour = ownColour(tags, master) ?? DEFAULT_COLOUR[mode];
   const name = master?.name ?? tags.name ?? "";
   return { mode, ref, colour, name, longDistance: mode === "rail" && isLongDistance(tags) };
+}
+
+/** A route's colour as mapped on it or its route_master (without the mode's default). */
+export function ownColour(
+  tags: Record<string, string>,
+  master: Record<string, string> | undefined,
+): string | undefined {
+  return normalizeColour(tags.colour) ?? normalizeColour(master?.colour);
+}
+
+/**
+ * Routes that are one line in both directions: same mode, ref and network (refs repeat from
+ * town to town). Undefined without ref or network.
+ */
+export function siblingKey(
+  line: Line,
+  tags: Record<string, string>,
+  master: Record<string, string> | undefined,
+): string | undefined {
+  const network = tags.network ?? master?.network;
+  return line.ref && network ? `${line.mode}|${line.ref}|${network}` : undefined;
+}
+
+/**
+ * Often only one direction's relation has a colour. A route without one takes the colour its
+ * siblings agree on; with none or several it keeps the mode's default. `colours`: the colours
+ * mapped on its siblings.
+ */
+export function withSiblingColour(line: Line, colours: Set<string> | undefined): Line {
+  const [colour] = colours?.size === 1 ? colours : [];
+  return colour ? { ...line, colour } : line;
 }
 
 /** Lines that look the same are one line: mode, ref (or name without one) and colour. */

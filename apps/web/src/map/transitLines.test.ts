@@ -17,9 +17,11 @@ import {
   orientChains,
   parseOplTags,
   refList,
+  siblingKey,
   stopOf,
   textColourOn,
   type Way,
+  withSiblingColour,
 } from "../../../../scripts/data/transit-lines.ts";
 
 describe("relations → lines", () => {
@@ -80,6 +82,18 @@ describe("relations → lines", () => {
       undefined,
     );
     expect(back && line && lineKey(back)).toBe(line && lineKey(line));
+  });
+
+  it("gives a route without colour the one its siblings agree on", () => {
+    const tags = { route: "train", service: "suburban", ref: "S 2", network: "VRS" };
+    const s2 = lineOf(tags, undefined);
+    if (!s2) throw new Error("no line");
+    expect(siblingKey(s2, tags, undefined)).toBe("suburban|S2|VRS");
+    // the same ref in another town is another line: no network, no siblings
+    expect(siblingKey(s2, { ...tags, network: "" }, undefined)).toBeUndefined();
+    expect(withSiblingColour(s2, new Set(["#006db6"])).colour).toBe("#006db6");
+    // siblings in two colours: which one is meant is unclear, the default stays
+    expect(withSiblingColour(s2, new Set(["#e30613", "#f39200"])).colour).toBe(s2.colour);
   });
 
   it("picks readable badge text and lightens dark lines for the dark map", () => {
