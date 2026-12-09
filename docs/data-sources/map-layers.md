@@ -1,4 +1,4 @@
-# Our own map layers (hiking, cycling, junctions, indoor)
+# Our own map layers (hiking, cycling, junctions, indoor, place outlines)
 
 `scripts/data/build-overlays.sh` builds `data/tiles/overlays.pmtiles` from the region's OSM
 extract (`data/valhalla/region.osm.pbf`) in the `infra/datatools` image (osmium, GDAL,
@@ -35,6 +35,27 @@ walking route, which usually but not always follows the signposted network link.
 - Traffic lights on a route come from the routing graph (Valhalla's `traffic_signal` on
   the route's nodes), not from these tiles.
 - `update-region.sh` runs it after the downloads (step `overlays`).
+
+## Outline of a selected place
+
+When the place card shows a city, a district, a region or a country, the map draws its
+boundary as a dashed red line (the pin's colour) on a white casing, as Google Maps does
+(`apps/web/src/place/PlaceOutline.tsx`). The same build writes the outlines to an archive of
+their own, `data/tiles/boundaries.pmtiles` (layer `boundaries`), from
+`data/osm/admin-boundaries.osm.pbf` (every `boundary=administrative` relation of the region,
+with complete copies of the country relations; `download.sh osm` fetches it for Valhalla).
+
+- One feature per relation, as the lines of its rings, with only `osm`: `r964239`, the id the
+  search gives the place. The app asks for it only for a relation that search calls
+  `place=…` or `boundary=administrative` (a city, a country), not for a park or a station; a
+  village that is only a node has no outline.
+- Lines, not polygons: drawn as a line, a polygon in vector tiles also shows the edges where
+  it was cut at a tile's border.
+- Each outline is in the tiles from about two zooms out of the zoom that fits it on a phone
+  (`boundary-lines.ts`): a country from z3, a village from z9–10. Up to z13, overzoomed
+  beyond, with no dropped features (`--no-feature-limit --no-tile-size-limit`).
+- The web app loads the archive only while a place card is open. The Android app doesn't
+  draw outlines yet.
 
 ## World overview beyond the region
 

@@ -5,17 +5,23 @@
 #   junctions  numbered junctions of the cycling and walking node networks (fietsknooppunten,
 #            wandelknooppunten, Knotenpunkte; OSM rcn_ref / rwn_ref), zoom 11–15
 # and data/tiles/junctions-{cycling,hiking}.json, the same junctions for planning a trip by
-# their numbers.
+# their numbers, and data/tiles/boundaries.pmtiles, the outlines of the admin boundaries
+# (countries to districts) that the web app draws around a selected place.
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap). Traffic lights on a route
 # come from the routing graph (Valhalla), not from these tiles.
 #
-#   scripts/data/build-overlays.sh        (~5 min; needs data/valhalla/region.osm.pbf)
+#   scripts/data/build-overlays.sh        (~5 min; needs data/valhalla/region.osm.pbf and
+#                                          data/osm/admin-boundaries.osm.pbf: download.sh osm)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="$ROOT/data"
 OUT="$DATA/overlays"
 IMAGE="openwebmap/datatools:local"
 mkdir -p "$OUT" "$DATA/tiles"
+[[ -s "$DATA/osm/admin-boundaries.osm.pbf" ]] || {
+  echo "no data/osm/admin-boundaries.osm.pbf — run: scripts/data/download.sh osm" >&2
+  exit 1
+}
 docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -v "$ROOT/scripts/data:/scripts:ro" \
@@ -50,6 +56,15 @@ run ogr2ogr -f GeoJSONSeq junctions.raw.geojsonl filtered.osm.pbf points \
 node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
   "$OUT/junctions.geojsonl" "$DATA/tiles"
 
+echo "==> boundaries"
+# admin-boundaries.osm.pbf: the boundary relations, with complete country relations
+# (download.sh boundaries)
+run osmium tags-filter /data/osm/admin-boundaries.osm.pbf r/boundary=administrative \
+  -o boundaries.osm.pbf --overwrite
+run osmium export boundaries.osm.pbf -o boundaries.raw.geojsonl -f geojsonseq \
+  --geometry-types=polygon -a type,id --overwrite
+node "$ROOT/scripts/data/boundary-lines.ts" <"$OUT/boundaries.raw.geojsonl" >"$OUT/boundaries.geojsonl"
+
 echo "==> tiles"
 # every layer up to zoom 15, the archive's maximum (indoor): beyond the last zoom a layer has,
 # MapLibre finds nothing in the archive's deeper tiles (routes vanished from zoom 15 on)
@@ -60,6 +75,12 @@ run tippecanoe -o junctions.mbtiles -l junctions -Z11 -z15 -r1 --force junctions
 run tile-join -o overlays.mbtiles --force routes.mbtiles indoor.mbtiles junctions.mbtiles
 "$DATA/bin/pmtiles" convert "$OUT/overlays.mbtiles" "$DATA/tiles/overlays.pmtiles.tmp"
 mv "$DATA/tiles/overlays.pmtiles.tmp" "$DATA/tiles/overlays.pmtiles"
-ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles"/junctions-*.json
+# an archive of its own: up to z13 and overzoomed beyond (in overlays.pmtiles it would have to
+# go to z15 like the indoor maps). No dropped features: the selected outline must be there.
+run tippecanoe -o boundaries.mbtiles -l boundaries -Z0 -z13 --no-feature-limit \
+  --no-tile-size-limit --force boundaries.geojsonl
+"$DATA/bin/pmtiles" convert "$OUT/boundaries.mbtiles" "$DATA/tiles/boundaries.pmtiles.tmp"
+mv "$DATA/tiles/boundaries.pmtiles.tmp" "$DATA/tiles/boundaries.pmtiles"
+ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles/boundaries.pmtiles" "$DATA/tiles"/junctions-*.json
 # intermediates are several GB
 rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.mbtiles
