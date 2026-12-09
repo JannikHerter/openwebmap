@@ -295,6 +295,13 @@
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
     <string name="website">Website</string>
+    <string name="menuLink">Menu</string>
+    <string name="menuAdd">Add the menu</string>
+    <string name="menuAddTitle">Add a link to the menu</string>
+    <string name="menuAddLabel">Link to the menu (on the place\'s own website)</string>
+    <string name="menuAddHint">It becomes a public, anonymous note on OpenStreetMap. A local mapper checks the link and adds it to the map, for every app that uses OpenStreetMap.</string>
+    <string name="menuAddInvalid">Please enter a web address, e.g. https://example.com/menu</string>
+    <string name="menuNote">link to the menu</string>
     <string name="work">Work</string>
     <string name="zoomIn">Zoom in</string>
     <string name="zoomOut">Zoom out</string>

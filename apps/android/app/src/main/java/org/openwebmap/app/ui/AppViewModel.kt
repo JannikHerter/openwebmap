@@ -118,6 +118,7 @@ import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.api.NoteResult
+import org.openwebmap.app.core.api.menuNoteText
 import org.openwebmap.app.core.api.LezZone
 import org.openwebmap.app.core.trip.JunctionsResolved
 import org.openwebmap.app.core.trip.MAX_JUNCTIONS
@@ -1271,6 +1272,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** "Report a problem" at a spot: an anonymous OpenStreetMap note (ADR 0006). */
     suspend fun reportProblem(at: LngLat, name: String?, text: String): NoteResult = c.placeInfo.reportProblem(at, noteText(name, text))
+
+    /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */
+    suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
+        c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
 
     /**
      * The departures of a stop's card. The card asks while it is on the screen, again every

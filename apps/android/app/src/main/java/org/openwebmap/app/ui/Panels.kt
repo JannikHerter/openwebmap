@@ -116,6 +116,8 @@ import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.matchCategory
 import org.openwebmap.app.core.model.rowMediaWanted
+import org.openwebmap.app.core.text.menuUrl
+import org.openwebmap.app.core.text.servesFood
 import org.openwebmap.app.core.text.EventCause
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.eventCause
@@ -539,6 +541,13 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         val hours = place.tags["opening_hours"]
         val phone = place.tags["phone"] ?: place.tags["contact:phone"]
         val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        val menu = menuUrl(place.tags)
+        // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (web: the
+        // card's "Add the menu"). Only for a mapped place whose details are known: a place from
+        // a link or an imported list has none, and its menu may well be mapped. The tag itself
+        // decides, not whether it makes a link ("ask at the bar" is the mappers' to fix).
+        val canAddMenu = place.osmId != null && place.tags.isNotEmpty() && place.tags["website:menu"] == null &&
+            servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
@@ -572,6 +581,15 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             DetailRow(R.drawable.ic_globe, stringResource(R.string.website), url.removePrefix("https://").removePrefix("http://").trimEnd('/')) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
             }
+        }
+        if (menu != null) {
+            DetailRow(R.drawable.ic_food, stringResource(R.string.menuLink), stringResource(R.string.menuLink), Modifier.testTag("placeMenu")) {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, menu.toUri())) }
+            }
+        } else if (canAddMenu) {
+            var addingMenu by rememberSaveable(place.id) { mutableStateOf(false) }
+            DetailRow(R.drawable.ic_food, stringResource(R.string.menuAdd), stringResource(R.string.menuAdd), Modifier.testTag("addMenu")) { addingMenu = true }
+            if (addingMenu) ReportDialog(vm, place.lngLat, place.name, menuFor = place) { addingMenu = false }
         }
         // its plus code, copied by a tap (web: PlaceCard's `place-plus-code`)
         val plusCode = remember(place.lngLat) { plusCodeOf(place.lngLat) }

@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.LngLat
@@ -449,6 +450,34 @@ sealed interface NoteResult {
 /** The text of a note: the place's name in front, when there is one (web: ReportDialog). */
 fun noteText(name: String?, text: String): String = if (name != null) "$name: ${text.trim()}" else text.trim()
 
+/** A menu link as typed or pasted: an http(s) address, else null (web: reportNote.ts). */
+fun parseMenuLink(input: String): String? {
+    val value = input.trim()
+    if (value.isEmpty() || value.length > MENU_LINK_MAX || value.any { it.isWhitespace() }) return null
+    val withScheme = if (Regex("^[a-zA-Z][a-zA-Z\\d+.-]*:").containsMatchIn(value)) value else "https://$value"
+    // OkHttp parses like the browser's URL: http(s) only, a host with umlauts as punycode
+    val url = withScheme.toHttpUrlOrNull() ?: return null
+    // a host with a dot: "speisekarte" alone is a word, not an address
+    if (!url.host.contains('.')) return null
+    // umlauts in the path grow as %C3%A4: the note must still fit (the server takes 1000)
+    return url.toString().takeIf { it.length <= MENU_LINK_MAX }
+}
+
+/**
+ * The note for a missing menu link: it names the tag and the object, so a mapper can add it
+ * without searching (web: reportNote.ts, `website:menu`, the wiki's documented key). [label] is
+ * "link to the menu" in the user's language, like the rest of what they write.
+ */
+fun menuNoteText(name: String?, osmType: String?, osmId: Long?, input: String, label: String): String {
+    val link = parseMenuLink(input) ?: input.trim()
+    val obj = if (osmType != null && osmId != null) " https://www.openstreetmap.org/$osmType/$osmId" else ""
+    val prefix = if (name != null) "$name: " else ""
+    return "$prefix$label: $link\n(website:menu=*$obj)"
+}
+
 /** At least this much to say (the service's own limit), at most this much. */
 const val NOTE_MIN = 10
 const val NOTE_MAX = 900
+
+/** The longest menu link the dialog takes. */
+const val MENU_LINK_MAX = 600

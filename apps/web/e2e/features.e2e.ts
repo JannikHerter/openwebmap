@@ -447,6 +447,106 @@ test("report a problem sends an OSM note through our service (intercepted)", asy
   await expect(dialog).toBeHidden();
 });
 
+/** A restaurant as the search service returns it, with these OSM tags. */
+function restaurantFeature(id: number, extra: Record<string, string>) {
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [13.38769, 52.49349] },
+        properties: {
+          osm_type: "N",
+          osm_id: id,
+          osm_key: "amenity",
+          osm_value: "restaurant",
+          type: "house",
+          name: "Testlokal",
+          street: "Mehringdamm",
+          housenumber: "36",
+          postcode: "10961",
+          city: "Berlin",
+          countrycode: "DE",
+          extra,
+        },
+      },
+    ],
+  };
+}
+
+test("a restaurant's card links its menu and says how to reserve (OSM tags)", async ({ page }) => {
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({
+      json: restaurantFeature(900001, {
+        "website:menu": "https://testlokal.example/speisekarte.pdf",
+        reservation: "recommended",
+        delivery: "Mo-Su 17:00-22:00",
+        outdoor_seating: "sidewalk",
+      }),
+    }),
+  );
+  await page.goto("/?place=13.38769,52.49349&name=Testlokal&osm=n900001");
+  const card = page.locator(".place-card");
+  await expect(card.getByRole("link", { name: "Menu", exact: true })).toHaveAttribute(
+    "href",
+    "https://testlokal.example/speisekarte.pdf",
+  );
+  const features = card.getByRole("list", { name: "Features" });
+  await expect(features).toContainText("Reservation recommended");
+  await expect(features).toContainText("Delivery");
+  await expect(features).toContainText("Outdoor seating");
+  await expect(card.getByRole("button", { name: "Add the menu" })).toHaveCount(0);
+});
+
+test("a missing menu link goes to OpenStreetMap as a note (intercepted)", async ({ page }) => {
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({ json: restaurantFeature(900002, { website: "https://testlokal.example" }) }),
+  );
+  const sent: Array<{ lat: number; lon: number; text: string }> = [];
+  await page.route("**/api/places/v1/notes", async (route) => {
+    sent.push(JSON.parse(route.request().postData() ?? "{}"));
+    await route.fulfill({ json: { id: 2, url: "https://www.openstreetmap.org/note/2" } });
+  });
+  await page.goto("/?place=13.38769,52.49349&name=Testlokal&osm=n900002");
+  await page.locator(".place-card").getByRole("button", { name: "Add the menu" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a link to the menu" });
+  const send = dialog.getByRole("button", { name: "Send to OpenStreetMap" });
+  const field = dialog.getByLabel("Link to the menu");
+  await field.fill("speisekarte");
+  await expect(send).toBeDisabled();
+  await expect(dialog).toContainText("Please enter a web address");
+  await field.fill("testlokal.example/karte");
+  await send.click();
+  await expect(dialog.getByRole("status")).toHaveText(/Thank you/);
+  expect(sent[0]).toMatchObject({ lat: 52.49349, lon: 13.38769 });
+  expect(sent[0]?.text).toBe(
+    "Testlokal: link to the menu: https://testlokal.example/karte\n" +
+      "(website:menu=* https://www.openstreetmap.org/node/900002)",
+  );
+});
+
+test("the menu note is written in the user's language (intercepted)", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({ json: restaurantFeature(900003, {}) }),
+  );
+  const sent: Array<{ text: string }> = [];
+  await page.route("**/api/places/v1/notes", async (route) => {
+    sent.push(JSON.parse(route.request().postData() ?? "{}"));
+    await route.fulfill({ json: { id: 3, url: "https://www.openstreetmap.org/note/3" } });
+  });
+  await page.goto("/?place=13.38769,52.49349&name=Testlokal&osm=n900003");
+  await page.locator(".place-card").getByRole("button", { name: "Speisekarte ergänzen" }).click();
+  const dialog = page.getByRole("dialog", { name: "Link zur Speisekarte ergänzen" });
+  await dialog.getByLabel("Link zur Speisekarte").fill("https://testlokal.example/karte");
+  await dialog.getByRole("button", { name: "An OpenStreetMap senden" }).click();
+  await expect(dialog.getByRole("status")).toBeVisible();
+  expect(sent[0]?.text).toBe(
+    "Testlokal: Link zur Speisekarte: https://testlokal.example/karte\n" +
+      "(website:menu=* https://www.openstreetmap.org/node/900003)",
+  );
+});
+
 test("weather warnings show on place cards and along routes (injected DWD warning)", async ({
   page,
 }) => {

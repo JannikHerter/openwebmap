@@ -1,0 +1,36 @@
+import type { Report } from "../state.tsx";
+
+/** A menu link as typed or pasted: an http(s) address, else undefined. */
+export function parseMenuLink(input: string): string | undefined {
+  const value = input.trim();
+  if (!value || value.length > 600 || /\s/.test(value)) return undefined;
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+    // a host with a dot: "speisekarte" alone is a word, not an address
+    if (!url.hostname.includes(".")) return undefined;
+    // umlauts in the path grow as %C3%A4: the note must still fit (the server takes 1000)
+    if (url.href.length > 600) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The text of the OpenStreetMap note. A menu link names the tag and the object, so a mapper
+ * can add it without searching (`website:menu`, the wiki's documented key); `menuNote` is
+ * "link to the menu" in the user's language, like the rest of what they write.
+ */
+export function reportNoteText(report: Report, input: string, menuNote: string): string {
+  const text = input.trim();
+  if (report.kind === "menu") {
+    const link = parseMenuLink(text) ?? text;
+    const object = report.osm
+      ? ` https://www.openstreetmap.org/${report.osm.type}/${report.osm.id}`
+      : "";
+    const prefix = report.name ? `${report.name}: ` : "";
+    return `${prefix}${menuNote}: ${link}\n(website:menu=*${object})`;
+  }
+  return report.name ? `${report.name}: ${text}` : text;
+}

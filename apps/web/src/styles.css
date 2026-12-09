@@ -975,6 +975,13 @@ details[open] > summary:not(.plain)::after {
   padding-block: 7px;
 }
 
+/* "Add the menu": reads as a link in the list */
+.place-details .link-button {
+  padding: 0;
+  font: inherit;
+  text-align: start;
+}
+
 .oh-state.open {
   color: var(--ok);
   font-weight: 600;

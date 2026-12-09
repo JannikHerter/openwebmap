@@ -26,7 +26,25 @@ export function validateNote(body: unknown): NoteInput | string {
   const text = typeof b.text === "string" ? b.text.replace(/\r\n/g, "\n").trim() : "";
   if (text.length < 10) return "text too short";
   if (text.length > 1000) return "text too long";
+  // a menu link, an old and a new website …; spam brings a list
+  if (noteLinks(text) > 5) return "too many links";
   return { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, text };
+}
+
+/**
+ * Web links in a note, not counting a link to an OSM object (a menu note names its object).
+ * OSM shows them as links to everyone, which is what spam is after (ADR 0006). Anywhere in a
+ * word: "_https://…" is still a link to a reader, and a word boundary would let it through.
+ */
+export function noteLinks(text: string): number {
+  let n = 0;
+  for (const m of text.matchAll(/(?:(?:https?|ftp):\/\/|www\.)([^\s/?#)]+)([^\s)]*)/gi)) {
+    const host = (m[1] ?? "").toLowerCase().replace(/^www\./, "");
+    // only an object: a diary or a profile on openstreetmap.org is anyone's to write
+    const object = /^\/(?:node|way|relation)\/\d+\/?$/i.test(m[2] ?? "");
+    if (host !== "openstreetmap.org" || !object) n++;
+  }
+  return n;
 }
 
 /** Text as it appears on OSM: the user's words plus where it came from. */

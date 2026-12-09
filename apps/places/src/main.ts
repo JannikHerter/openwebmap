@@ -82,7 +82,8 @@ const app = createApp({
   air: [air, airBe],
   // at most 10 new shares per client and hour
   live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },
-  notes: { limiter: new NoteLimiter(), osmApi: config.osmApi },
+  // notes with a link: 2 per client and hour, 50 a day in total (ADR 0006)
+  notes: { limiter: new NoteLimiter(), linkLimiter: new NoteLimiter(2, 50), osmApi: config.osmApi },
   // a review is public for good: few per person, and a daily cap across everyone
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
   ...(reviewMirror ? { reviewMirror } : {}),

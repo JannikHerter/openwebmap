@@ -294,6 +294,13 @@
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
     <string name="website">Webseite</string>
+    <string name="menuLink">Speisekarte</string>
+    <string name="menuAdd">Speisekarte ergänzen</string>
+    <string name="menuAddTitle">Link zur Speisekarte ergänzen</string>
+    <string name="menuAddLabel">Link zur Speisekarte (auf der eigenen Website des Lokals)</string>
+    <string name="menuAddHint">Daraus wird ein öffentlicher, anonymer Hinweis auf OpenStreetMap. Mapper vor Ort prüfen den Link und tragen ihn ein – für alle Apps, die OpenStreetMap nutzen.</string>
+    <string name="menuAddInvalid">Bitte eine Webadresse eingeben, z. B. https://example.com/speisekarte</string>
+    <string name="menuNote">Link zur Speisekarte</string>
     <string name="work">Arbeit</string>
     <string name="zoomIn">Hineinzoomen</string>
     <string name="zoomOut">Herauszoomen</string>

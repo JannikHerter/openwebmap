@@ -130,7 +130,9 @@ private val ATTRIBUTES: Map<String, Map<String, String>> = mapOf(
     "glutenFree" to mapOf("en" to "Gluten-free options", "de" to "Glutenfrei", "nl" to "Glutenvrij", "fr" to "Options sans gluten"),
     "outdoor" to mapOf("en" to "Outdoor seating", "de" to "Außenplätze", "nl" to "Terras", "fr" to "Terrasse"),
     "takeaway" to mapOf("en" to "Takeaway", "de" to "Zum Mitnehmen", "nl" to "Afhalen", "fr" to "À emporter"),
+    "takeawayOnly" to mapOf("en" to "Takeaway only", "de" to "Nur zum Mitnehmen", "nl" to "Alleen afhalen", "fr" to "Uniquement à emporter"),
     "delivery" to mapOf("en" to "Delivery", "de" to "Lieferung", "nl" to "Bezorging", "fr" to "Livraison"),
+    "deliveryOnly" to mapOf("en" to "Delivery only", "de" to "Nur Lieferung", "nl" to "Alleen bezorging", "fr" to "Livraison uniquement"),
     "wifi" to mapOf("en" to "Wi-Fi", "de" to "WLAN", "nl" to "Wifi", "fr" to "Wi-Fi"),
     "wifiFree" to mapOf("en" to "Free Wi-Fi", "de" to "Kostenloses WLAN", "nl" to "Gratis wifi", "fr" to "Wi-Fi gratuit"),
     "cards" to mapOf("en" to "Cards accepted", "de" to "Kartenzahlung", "nl" to "Pinnen mogelijk", "fr" to "Cartes acceptées"),
@@ -140,6 +142,7 @@ private val ATTRIBUTES: Map<String, Map<String, String>> = mapOf(
     "accessibleToilet" to mapOf("en" to "Accessible toilet", "de" to "Rollstuhlgerechtes WC", "nl" to "Aangepast toilet", "fr" to "Toilettes accessibles"),
     "toilets" to mapOf("en" to "Toilets", "de" to "Toiletten", "nl" to "Toiletten", "fr" to "Toilettes"),
     "reservation" to mapOf("en" to "Reservations", "de" to "Reservierung möglich", "nl" to "Reserveren mogelijk", "fr" to "Réservation possible"),
+    "reservationRecommended" to mapOf("en" to "Reservation recommended", "de" to "Reservierung empfohlen", "nl" to "Reserveren aanbevolen", "fr" to "Réservation conseillée"),
     "reservationRequired" to mapOf("en" to "Reservation required", "de" to "Reservierung nötig", "nl" to "Reserveren verplicht", "fr" to "Réservation obligatoire"),
     "noReservation" to mapOf("en" to "No reservations", "de" to "Keine Reservierung", "nl" to "Niet reserveren", "fr" to "Sans réservation"),
 )
@@ -185,12 +188,17 @@ fun placeAttributes(tags: Map<String, String>, language: String): List<Attribute
     if (tags["diet:vegetarian"] == "only") add("vegetarianOnly", "leaf")
     else if (yes(tags["diet:vegetarian"])) add("vegetarian", "leaf")
     if (yes(tags["diet:gluten_free"])) add("glutenFree", "leaf")
-    if (yes(tags["outdoor_seating"])) add("outdoor", "sun")
-    if (yes(tags["takeaway"]) || tags["takeaway"] == "only") add("takeaway", "bag")
-    if (yes(tags["delivery"])) add("delivery", "bike")
+    // yes, or where: terrace, garden, sidewalk, pedestrian_zone, …
+    tags["outdoor_seating"]?.let { if (it.isNotEmpty() && it != "no") add("outdoor", "sun") }
+    if (tags["takeaway"] == "only") add("takeawayOnly", "bag")
+    else if (yes(tags["takeaway"])) add("takeaway", "bag")
+    // yes, or the hours it delivers ("Mo-Su 17:00-22:00")
+    if (tags["delivery"] == "only") add("deliveryOnly", "bike")
+    else if (yes(tags["delivery"]) || tags["delivery"].orEmpty().any { it.isDigit() }) add("delivery", "bike")
     when (tags["reservation"]) {
         "required" -> add("reservationRequired", "calendar")
-        "yes", "recommended" -> add("reservation", "calendar")
+        "recommended" -> add("reservationRecommended", "calendar")
+        "yes" -> add("reservation", "calendar")
         "no" -> add("noReservation", "calendar")
     }
     if (tags["internet_access"] in setOf("wlan", "yes", "wifi")) add(if (tags["internet_access:fee"] == "no") "wifiFree" else "wifi", "wifi")
@@ -205,3 +213,23 @@ fun placeAttributes(tags: Map<String, String>, language: String): List<Attribute
     if (yes(tags["toilets:wheelchair"])) add("accessibleToilet", "wheelchair")
     return out
 }
+
+private val SERVES_FOOD = Regex("^amenity=(restaurant|cafe|fast_food|bar|pub|biergarten|ice_cream|food_court)$")
+
+/** Restaurants, cafés, bars and the like: the places a menu link belongs to. */
+fun servesFood(category: String?): Boolean = category != null && SERVES_FOOD.matches(category)
+
+private val HTTP_URL = Regex("^https?://[^\\s/]+.*", RegexOption.IGNORE_CASE)
+private val BARE_DOMAIN = Regex("^[\\w-]+(\\.[\\w-]+)+(/\\S*)?$")
+
+/** A web address from a tag: http(s), or a bare domain ("example.com/karte"); else null. */
+fun webUrl(value: String?): String? {
+    val v = value?.substringBefore(';')?.trim()
+    if (v.isNullOrEmpty()) return null
+    if (HTTP_URL.matches(v)) return v
+    if (BARE_DOMAIN.matches(v)) return "https://$v"
+    return null
+}
+
+/** The link to a place's menu, if it is mapped: `website:menu` (web: osmLabels.ts `menuUrl`). */
+fun menuUrl(tags: Map<String, String>): String? = webUrl(tags["website:menu"])
