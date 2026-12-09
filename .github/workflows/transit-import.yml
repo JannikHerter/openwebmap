@@ -25,6 +25,7 @@ on:
       - .github/workflows/transit-import.yml
       - scripts/data/download-transit.sh
       - scripts/data/import-transit.sh
+      - scripts/data/refresh-transit.sh
       - scripts/data/transit-feeds.sh
       - scripts/data/transit-lock.sh
       - scripts/data/upload-transit.sh
@@ -108,6 +109,9 @@ jobs:
             sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
           du -sh data/transit/build/data
           df -h .
+      # the box's own checks on what an upload may name (refresh-transit.sh check)
+      - name: Check as the box will
+        run: scripts/data/refresh-transit.sh check data/transit/build/data
       # an older file of a feed still makes an import, but the run fails before the upload:
       # yesterday's data stays, and the box's monitor alerts on the missing run
       - if: steps.download.outcome == 'failure'

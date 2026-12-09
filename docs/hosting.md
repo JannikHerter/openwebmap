@@ -530,7 +530,7 @@ timetable and after the monitor's 05:00 slot (a run before it would count for th
 before, and the check would alert at 07:00). GitHub starts schedules late under load
 (sometimes not at all) and turns them off in a public repository after 60 days without
 activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runner (2026-12-09, nothing cached): downloads 51 s, import
-1.5 min with an 8.2 GB peak, 84 GB of disk free; the whole run ~3.5 min.
+1.5 min with an 8.2 GB peak, 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
 1. It restores the feed files of the last run from the Actions cache, with the publishers'
    file times, so `download-transit.sh` asks with `If-Modified-Since` as the box did: DELFI's
@@ -542,6 +542,8 @@ activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runne
 2. `import-transit.sh build` with the upstream MOTIS image (the patched one is in no
    registry). The box serves the result with its patched build: an upstream import of the
    same feeds gave the same answers there as a patched one ([data-sources/transit.md#import](data-sources/transit.md#import)).
+   Then the box's own checks on the addresses it names (`refresh-transit.sh check`), so a
+   change the box would refuse fails its pull request, not the next morning's upload.
 3. `upload-transit.sh` rsyncs `data/transit/build/data` into the box's
    `data/transit/upload/data` (yesterday's copy is rsync's basis; how much that saves isn't
    measured: OpenOV renumbers its trips every night), then `manifest.sha256` (every file's
@@ -584,7 +586,8 @@ fails without one, so that it can't count as the day's run for the monitor.
    ```
 
 3. In the repository's settings: an environment `transit-upload` whose deployment branches
-   are only `main`, with the secret `TRANSIT_UPLOAD_KEY` (the private key); repository
+   are only `main` (if it exists already, e.g. GitHub made it at an earlier run, set that
+   before adding the secret), with the secret `TRANSIT_UPLOAD_KEY` (the private key); repository
    variables `TRANSIT_UPLOAD_TARGET=owm@62.83.174.116` and `TRANSIT_UPLOAD_KNOWN_HOSTS` (the
    box's host key as a known_hosts line: `ssh-keyscan -t ed25519 62.83.174.116`, compared with
    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the box). Delete the private key

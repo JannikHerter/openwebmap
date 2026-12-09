@@ -34,38 +34,6 @@ fi
 MODE="${MODE:-import}"
 [[ $MODE == import || $MODE == upload ]] || { echo "TRANSIT_REFRESH must be import or upload, not $MODE" >&2; exit 1; }
 
-# An upload's manifest is taken out of the upload directory before anything else (whatever
-# is at that path, so nothing there survives this run): this run then decides about that
-# upload whatever happens below, and the path unit (PathExists) doesn't start it again and
-# again
-U="$T/upload"
-taken=0
-if [[ $MODE == upload ]] && [[ -e $U/manifest.sha256 || -L $U/manifest.sha256 ]]; then
-  rm -rf "$T/upload.sha256"
-  mv -fT "$U/manifest.sha256" "$T/upload.sha256" && taken=1
-fi
-
-# one transit data job at a time; download and import below run under this lock
-source "$ROOT/scripts/data/transit-lock.sh"
-lock=0
-# (an upload waits, but less than the service's 2 h timeout: its swap must fit after it)
-if [[ $MODE == upload ]]; then transit_lock "$T" 3600 || lock=$?; else transit_lock "$T" now || lock=$?; fi
-if [[ $lock == 1 ]]; then
-  echo "another transit data job is running (download, import or refresh): skipped"
-  exit $taken # (an upload skipped is an upload lost: a failure)
-fi
-[[ $lock == 0 ]] || exit 1
-
-echo "==> $(date -Is) refreshing the public transport timetables"
-# first (not after the downloads, which can take ~25 min): an import whose swap a reboot
-# interrupted before the check, or whose rollback's restart failed — its unverified data
-# mustn't count as live (swap-staged.sh puts the previous data back and restarts). Exit 3:
-# only the restart on that data failed (data/transit/live.restore) — then import anyway: the
-# new data's own checked swap ends it.
-repair=0
-"$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair || repair=$?
-[[ $repair == 0 || $repair == 3 ]] || exit 1
-
 # check_urls <data dir>: every address the services will fetch from is one this checkout
 # lists (transit-feeds.sh): MOTIS' config.yml only the transit service's realtime relay (which
 # asks each publisher one feed at a time), the transit service's lists only their own feeds.
@@ -109,6 +77,48 @@ for name, kind in (("gbfs-feeds.json", "gbfs"), ("gtfsrt-feeds.json", "rt")):
 ' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 }
 
+# "refresh-transit.sh check <data dir>": only these checks, on an import made elsewhere (the
+# workflow runs it on every import, also for pull requests: a change that the box would refuse
+# shows there, not as the next morning's alert)
+if [[ ${1:-} == check ]]; then
+  check_urls "${2:?usage: refresh-transit.sh check <data dir>}"
+  echo "==> $2: only feeds this checkout lists"
+  exit 0
+fi
+
+# An upload's manifest is taken out of the upload directory before anything else (whatever
+# is at that path, so nothing there survives this run): this run then decides about that
+# upload whatever happens below, and the path unit (PathExists) doesn't start it again and
+# again
+U="$T/upload"
+taken=0
+if [[ $MODE == upload ]] && [[ -e $U/manifest.sha256 || -L $U/manifest.sha256 ]]; then
+  rm -rf "$T/upload.sha256"
+  mv -fT "$U/manifest.sha256" "$T/upload.sha256" && taken=1
+fi
+
+# one transit data job at a time; download and import below run under this lock
+source "$ROOT/scripts/data/transit-lock.sh"
+lock=0
+# (an upload waits, but less than the service's 2 h timeout: its swap must fit after it)
+if [[ $MODE == upload ]]; then transit_lock "$T" 3600 || lock=$?; else transit_lock "$T" now || lock=$?; fi
+if [[ $lock == 1 ]]; then
+  echo "another transit data job is running (download, import or refresh): skipped"
+  exit $taken # (an upload skipped is an upload lost: a failure)
+fi
+[[ $lock == 0 ]] || exit 1
+
+echo "==> $(date -Is) refreshing the public transport timetables"
+# first (not after the downloads, which can take ~25 min): an import whose swap a reboot
+# interrupted before the check, or whose rollback's restart failed — its unverified data
+# mustn't count as live (swap-staged.sh puts the previous data back and restarts). Exit 3:
+# only the restart on that data failed (data/transit/live.restore) — then import anyway: the
+# new data's own checked swap ends it.
+repair=0
+"$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair || repair=$?
+[[ $repair == 0 || $repair == 3 ]] || exit 1
+
+
 if [[ $MODE == upload ]]; then
   # (an error: a run that starts without one, e.g. by hand, mustn't count as the day's run)
   [[ $taken == 1 ]] || { echo "no upload waiting ($U/manifest.sha256)" >&2; exit 1; }
@@ -130,13 +140,15 @@ if [[ $MODE == upload ]]; then
   check_urls "$staged.partial" || reject "names feeds this box doesn't list"
   # never back to older data (an upload that waited while the box imported itself), nor to a
   # date that would hold off the next days' uploads
-  new="$(date -d "$(cat "$staged.partial/.import-done")" +%s)" || reject "has an unreadable .import-done"
-  ((new <= $(date +%s) + 3600)) || reject "is from the future ($(cat "$staged.partial/.import-done"))"
+  # (the uploader's small files read capped: the journal and the monitor show them)
+  done_at="$(head -c 64 "$staged.partial/.import-done")"
+  new="$(date -d "$done_at" +%s)" || reject "has an unreadable .import-done"
+  ((new <= $(date +%s) + 3600)) || reject "is from the future ($done_at)"
   if [[ -f $T/live/.import-done ]] && old="$(date -d "$(cat "$T/live/.import-done")" +%s)"; then
     ((new > old)) || reject "is not newer than the live data ($(cat "$T/live/.import-done"))"
   fi
   mv -T "$staged.partial" "$staged"
-  echo "==> upload checked: import of $(cat "$staged/.import-done"), from $(cat "$staged/.built-by" 2>/dev/null || echo "?")"
+  echo "==> upload checked: import of $done_at, from $(head -c 200 "$staged/.built-by" 2>/dev/null || echo "?")"
   STAGED=.upload "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
   echo "==> $(date -Is) done"
   exit 0
