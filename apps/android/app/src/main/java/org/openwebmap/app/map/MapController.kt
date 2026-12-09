@@ -556,8 +556,12 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             circleOpacity(opacity),
             circleStrokeOpacity(opacity),
         )
-        // under the labels, as the web app's
-        if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(layer, LABELS_START_LAYER) else style.addLayer(layer)
+        // over the rain radar (whichever came first), under the labels, as the web app's
+        when {
+            style.getLayer(LAYER_RADAR) != null -> style.addLayerAbove(layer, LAYER_RADAR)
+            style.getLayer(LABELS_START_LAYER) != null -> style.addLayerBelow(layer, LABELS_START_LAYER)
+            else -> style.addLayer(layer)
+        }
     }
 
     private var styleKind = MapStyleKind.LIGHT
@@ -682,9 +686,10 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             return
         }
         style.addSource(ImageSource(SRC_RADAR, quad, java.net.URI(image.url)))
-        // under the labels, as the web app's
+        // under the labels and the air quality dots, as the web app's
         val layer = RasterLayer(LAYER_RADAR, SRC_RADAR).withProperties(rasterOpacity(0.75f), rasterFadeDuration(0f)).apply { minZoom = image.minZoom }
-        if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(layer, LABELS_START_LAYER) else style.addLayer(layer)
+        val below = listOf(LAYER_AIR, LABELS_START_LAYER).firstOrNull { style.getLayer(it) != null }
+        if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
     }
 
     private fun addOverlays(style: Style) {

@@ -187,6 +187,24 @@ class AppFlowTest {
     }
 
     /** How many nodes carry the tag, also inside buttons (which read as one node otherwise). */
+    /** A spot of the map in the root node's coordinates (for `performTouchInput`). */
+    private fun stationOnScreen(spot: org.maplibre.android.geometry.LatLng): Offset {
+        val point = java.util.concurrent.CompletableFuture<Offset>()
+        scenario!!.onActivity { activity ->
+            fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
+                v as? org.maplibre.android.maps.MapView
+                    ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+            val view = find(activity.window.decorView)!!
+            val inWindow = IntArray(2).also(view::getLocationInWindow)
+            view.getMapAsync { map ->
+                val p = map.projection.toScreenLocation(spot)
+                point.complete(Offset(p.x + inWindow[0], p.y + inWindow[1]))
+            }
+        }
+        val root = compose.onNodeWithTag("root").fetchSemanticsNode().positionInWindow
+        return point.get(5, java.util.concurrent.TimeUnit.SECONDS) - root
+    }
+
     private fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
     private fun fakeHttp() = app.container.http as FakeHttp
@@ -1009,7 +1027,10 @@ class AppFlowTest {
         compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
         // (the dots are drawn once the map has the data)
         Thread.sleep(1_500)
-        compose.onNodeWithTag("root").performTouchInput { click(center) }
+        // where the map draws the station (the camera's target sits in the middle of what the
+        // panels and buttons leave of it, not in the middle of the screen)
+        val at = stationOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576))
+        compose.onNodeWithTag("root").performTouchInput { click(at) }
         waitForTag("airStation", 5_000)
         waitForText("Köln Turiner Straße")
         waitForText("NO2 32 µg/m³")

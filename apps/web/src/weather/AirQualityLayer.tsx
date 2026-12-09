@@ -14,6 +14,8 @@ import { AIR_COLORS, AIR_LEVELS, isOldReading, newestReading, stationsToGeoJson 
 
 const SOURCE = "owm-air";
 const AIR_LAYER = "owm-air-stations";
+/** The rain radar's layer (RadarLayer.tsx): drawn under the dots. */
+const RADAR_LAYER = "owm-radar";
 /** The stations are polled hourly by the places service; a quarter hour is fresh enough. */
 const REFRESH_MS = 15 * 60_000;
 
@@ -82,6 +84,8 @@ function addLayer(map: maplibregl.Map) {
     },
     before,
   );
+  // over the rain radar, whichever was switched on first
+  if (map.getLayer(RADAR_LAYER)) map.moveLayer(RADAR_LAYER, AIR_LAYER);
 }
 
 /**
@@ -115,13 +119,22 @@ export function AirQualityLayer() {
       });
   }, []);
 
-  // load while on, and again every quarter hour while the tab is visible
+  // load while on, and again every quarter hour while the tab is visible (also at once when it
+  // is shown again after longer: the dots would be old, and not faded as old)
   useEffect(() => {
     if (!on) return;
+    let loadedAt = Date.now();
     load();
-    const timer = setInterval(() => !document.hidden && load(), REFRESH_MS);
+    const refresh = () => {
+      if (document.hidden || Date.now() - loadedAt < REFRESH_MS) return;
+      loadedAt = Date.now();
+      load();
+    };
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
       controller.current?.abort();
     };
   }, [on, load]);

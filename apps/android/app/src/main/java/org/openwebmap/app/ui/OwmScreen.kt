@@ -412,7 +412,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
-                    airLegend = { AirLegend(air, vm::retryAir) },
+                    // (offline the dots aren't drawn: no legend for them either)
+                    airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
                     imageryNote = when (val note = imagery) {
                         null -> null
                         ImageryNote.ZoomIn -> stringResource(R.string.imageryZoomIn)

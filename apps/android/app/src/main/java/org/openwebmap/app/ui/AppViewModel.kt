@@ -774,10 +774,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         syncAir()
     }
 
-    /** On: the stations now and every quarter hour (the places service polls them hourly). */
-    private fun syncAir() {
+    /**
+     * On: the stations now and every quarter hour (the places service polls them hourly).
+     * `keep`: the stations there are stay shown until the new ones are there.
+     */
+    private fun syncAir(keep: Boolean = false) {
         airJob?.cancel()
-        _air.value = AirUi()
+        _air.update { if (keep) it.copy(failed = false) else AirUi() }
         if (!prefs.value.layers.air) return
         airJob = viewModelScope.launch {
             while (true) {
@@ -795,9 +798,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun retryAir() {
-        _air.update { it.copy(failed = false) }
-        viewModelScope.launch { loadAirStations() }
+    fun retryAir() = syncAir(keep = true)
+
+    /**
+     * The app is on the screen again: stations of more than a quarter hour ago are asked for
+     * again (the loop's delay doesn't count while the phone sleeps).
+     */
+    fun onStarted() {
+        if (prefs.value.layers.air && now() - _air.value.atMs > AIR_REFRESH_MS) syncAir(keep = true)
     }
 
     val hasLocationPermission: Boolean get() = c.location.hasPermission

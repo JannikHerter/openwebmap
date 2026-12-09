@@ -86,7 +86,10 @@ export function RadarLayer() {
       // image sources carry no attribution of their own
       const source = map.getSource(SOURCE) as (ImageSource & { attribution?: string }) | undefined;
       if (source) source.attribution = attribution();
-      const labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+      // under the labels, and under the air quality dots when they are on
+      const labels = map.getLayer("owm-air-stations")
+        ? "owm-air-stations"
+        : map.getStyle().layers.find((l) => l.type === "symbol")?.id;
       map.addLayer(
         {
           id: LAYER,
