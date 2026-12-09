@@ -149,6 +149,7 @@ import org.openwebmap.app.core.api.osmRef
 import org.openwebmap.app.core.api.reviewName
 import org.openwebmap.app.core.api.reviewable
 import org.openwebmap.app.core.api.signReview
+import org.openwebmap.app.core.text.MergedPlaces
 import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.parsePlaces
 import org.openwebmap.app.core.text.readTransfer
@@ -1691,20 +1692,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun acceptImport() {
         val offered = _importOffer.value
         _importOffer.value = emptyList()
-        c.places.update { it.copy(saved = mergePlaces(it.saved, offered)) }
+        // what doesn't fit into the saved places stays out (the next save would drop it again)
+        c.places.update { it.copy(saved = mergePlaces(it.saved, offered).saved) }
     }
 
     fun dismissImport() {
         _importOffer.value = emptyList()
     }
 
-    /** Adds the places of a GeoJSON, GPX or KML file to the saved ones; how many were new. */
-    suspend fun importPlaces(text: String): Int {
+    /**
+     * Adds the places of a GeoJSON, GPX or KML file to the saved ones, as many as fit; how many
+     * were added and how many didn't fit.
+     */
+    suspend fun importPlaces(text: String): MergedPlaces {
         val imported = withContext(Dispatchers.Default) { parsePlaces(text) }
-        val before = c.places.places.value.saved
-        val added = mergePlaces(before, imported).size - before.size
-        if (added > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported)) }
-        return added
+        val merged = mergePlaces(c.places.places.value.saved, imported)
+        if (merged.added > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported).saved) }
+        return merged
     }
 
     private fun offerTransfer(value: String) {

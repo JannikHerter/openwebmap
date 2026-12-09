@@ -45,9 +45,11 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.MAX_LIST_NAME
 import org.openwebmap.app.core.model.MAX_NOTE
+import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.listNames
+import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.toGPX
 import org.openwebmap.app.core.text.toGeoJSON
 import org.openwebmap.app.core.text.transferLink
@@ -108,8 +110,12 @@ fun DataSettings(vm: AppViewModel) {
                     }
                 }.getOrNull().orEmpty()
             }
-            val added = vm.importPlaces(text)
-            message = if (added > 0) resources.getString(R.string.importedN, added.toString()) else resources.getString(R.string.importNone)
+            val (_, added, skipped) = vm.importPlaces(text)
+            message = when {
+                skipped > 0 -> resources.getString(R.string.importFull, MAX_SAVED.toString(), added.toString(), skipped.toString())
+                added > 0 -> resources.getString(R.string.importedN, added.toString())
+                else -> resources.getString(R.string.importNone)
+            }
         }
     }
     Column(Modifier.padding(horizontal = 16.dp).testTag("dataSettings")) {
@@ -154,13 +160,19 @@ fun DataSettings(vm: AppViewModel) {
 @Composable
 fun ImportOfferDialog(vm: AppViewModel) {
     val offer by vm.importOffer.collectAsStateWithLifecycle()
+    val places by vm.places.collectAsStateWithLifecycle()
     if (offer.isEmpty()) return
+    // what doesn't fit into the saved places stays out (the next save would drop it again)
+    val skipped = mergePlaces(places.saved, offer).skipped
     AlertDialog(
         onDismissRequest = vm::dismissImport,
         title = { Text(stringResource(R.string.transferTitle)) },
         text = {
             Column {
                 Text(if (offer.size == 1) stringResource(R.string.transferAskOne) else stringResource(R.string.transferAsk, offer.size.toString()))
+                if (skipped > 0) {
+                    Text(stringResource(R.string.transferFull, skipped.toString(), MAX_SAVED.toString()), Modifier.padding(top = 8.dp))
+                }
                 for (p in offer.take(5)) Text("• ${p.place.name}", Modifier.padding(top = 4.dp))
                 if (offer.size > 5) Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

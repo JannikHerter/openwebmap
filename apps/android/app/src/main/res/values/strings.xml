@@ -483,9 +483,11 @@
     <string name="importPlaces">Import places (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s places imported.</string>
     <string name="importNone">No new places found in this file.</string>
+    <string name="importFull">Your saved places are full (%1$s at most): %2$s imported, %3$s didn\'t fit.</string>
     <string name="transferTitle">Places from another device</string>
     <string name="transferAsk">Add %1$s places to your saved places?</string>
     <string name="transferAskOne">Add 1 place to your saved places?</string>
+    <string name="transferFull">%1$s of them don\'t fit: you can save %2$s places at most.</string>
     <string name="transferAdd">Add</string>
     <string name="cancel">Cancel</string>
     <string name="placeList">List</string>

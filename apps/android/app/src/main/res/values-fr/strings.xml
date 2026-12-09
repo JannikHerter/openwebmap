@@ -482,9 +482,11 @@
     <string name="importPlaces">Importer des lieux (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s lieux importés.</string>
     <string name="importNone">Aucun nouveau lieu trouvé dans ce fichier.</string>
+    <string name="importFull">Vos lieux enregistrés sont pleins (%1$s au maximum) : %2$s importés, %3$s n\'ont plus de place.</string>
     <string name="transferTitle">Lieux d\'un autre appareil</string>
     <string name="transferAsk">Ajouter %1$s lieux à vos lieux enregistrés ?</string>
     <string name="transferAskOne">Ajouter 1 lieu à vos lieux enregistrés ?</string>
+    <string name="transferFull">%1$s d\'entre eux n\'ont plus de place : vous pouvez enregistrer %2$s lieux au maximum.</string>
     <string name="transferAdd">Ajouter</string>
     <string name="cancel">Annuler</string>
     <string name="placeList">Liste</string>
