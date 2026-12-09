@@ -57,7 +57,8 @@ class QueryIntentTest {
     fun `filters check the places' tags and name, and ask the geocoder for the same`() {
         assertTrue(matchesIntent("Slice it!", mapOf("cuisine" to "italian;pizza"), Cuisine.PIZZA, emptyList()))
         assertTrue(matchesIntent("Pizzeria Bürgerhof", emptyMap(), Cuisine.PIZZA, emptyList()))
-        // the name only without a cuisine tag, umlauts kept, a short word whole
+        // a related cuisine tag doesn't hide the name; umlauts kept; a three-letter word whole
+        assertTrue(matchesIntent("Pizza Licata", mapOf("cuisine" to "italian"), Cuisine.PIZZA, emptyList()))
         assertTrue(!matchesIntent("Bürgerhof", mapOf("cuisine" to "german"), Cuisine.BURGER, emptyList()))
         assertTrue(!matchesIntent("Bürgerstuben", emptyMap(), Cuisine.BURGER, emptyList()))
         assertTrue(matchesIntent("Burgerladen", emptyMap(), Cuisine.BURGER, emptyList()))

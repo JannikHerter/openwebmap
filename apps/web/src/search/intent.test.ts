@@ -124,7 +124,8 @@ describe("filters", () => {
       true,
     );
     expect(matchesIntent({ name: "Pizzeria Bürgerhof" }, pizza)).toBe(true);
-    // the name only without a cuisine tag, umlauts kept, a short word whole
+    // a related cuisine tag doesn't hide the name; umlauts kept; a three-letter word whole
+    expect(matchesIntent({ name: "Pizza Licata", tags: { cuisine: "italian" } }, pizza)).toBe(true);
     const burger = { cuisine: "burger" as const, filters: [] as FilterId[] };
     expect(matchesIntent({ name: "Bürgerhof", tags: { cuisine: "german" } }, burger)).toBe(false);
     expect(matchesIntent({ name: "Bürgerstuben" }, burger)).toBe(false);

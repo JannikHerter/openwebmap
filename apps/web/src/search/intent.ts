@@ -880,9 +880,10 @@ export function matchesFilter(tags: Record<string, string>, filter: FilterId): b
 }
 
 /**
- * Whether a place serves the cuisine: by its `cuisine` tag, else (none) by a word of its name.
- * The name as written, umlauts kept ("Bürgerhof" is no burger place); a short word is a whole
- * word ("vis", not "Visconti"), a longer one may begin one ("Pizzahaus").
+ * Whether a place serves the cuisine: by its `cuisine` tag, or by a word of its name ("Pizza
+ * Licata" tagged italian). The name as written, umlauts kept ("Bürgerhof" is no burger place);
+ * a word of three letters is a whole word ("vis", not "Visconti"), a longer one may begin one
+ * ("Pizzahaus").
  */
 export function matchesCuisine(
   name: string,
@@ -890,9 +891,9 @@ export function matchesCuisine(
   cuisine: CuisineId,
 ): boolean {
   const def = CUISINES[cuisine];
-  if (tags?.cuisine) return listHas(tags.cuisine, def.values);
+  if (listHas(tags?.cuisine, def.values)) return true;
   const words = name.toLowerCase().split(/[^\p{L}\p{N}]+/u);
-  return def.names.some((n) => words.some((w) => (n.length < 5 ? w === n : w.startsWith(n))));
+  return def.names.some((n) => words.some((w) => (n.length < 4 ? w === n : w.startsWith(n))));
 }
 
 /** Whether a found place passes the intent's cuisine and tag filters (not "open"). */

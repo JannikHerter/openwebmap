@@ -327,14 +327,15 @@ fun matchesFilter(tags: Map<String, String>, filter: Filter): Boolean =
 private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
 
 /**
- * Whether a place serves the cuisine: by its `cuisine` tag, else (none) by a word of its name.
- * The name as written, umlauts kept ("Bürgerhof" is no burger place); a short word is a whole
- * word ("vis", not "Visconti"), a longer one may begin one ("Pizzahaus").
+ * Whether a place serves the cuisine: by its `cuisine` tag, or by a word of its name ("Pizza
+ * Licata" tagged italian). The name as written, umlauts kept ("Bürgerhof" is no burger place);
+ * a word of three letters is a whole word ("vis", not "Visconti"), a longer one may begin one
+ * ("Pizzahaus").
  */
 fun matchesCuisine(name: String, tags: Map<String, String>, cuisine: Cuisine): Boolean {
-    tags["cuisine"]?.takeIf { it.isNotEmpty() }?.let { return listHas(it, cuisine.values) }
+    if (listHas(tags["cuisine"], cuisine.values)) return true
     val words = name.lowercase(Locale.ROOT).split(NOT_WORD)
-    return cuisine.names.any { n -> words.any { if (n.length < 5) it == n else it.startsWith(n) } }
+    return cuisine.names.any { n -> words.any { if (n.length < 4) it == n else it.startsWith(n) } }
 }
 
 /** Whether a found place passes the cuisine and tag filters (not OPEN). */
