@@ -97,9 +97,12 @@ export class FuelStore {
     return this.stations.length;
   }
 
-  /** A station we show prices for (a complaint can only be about one of those). */
-  has(id: string): boolean {
-    return this.stations.some((s) => s.id === id);
+  /**
+   * Where a station we show prices for comes from (a complaint can only be about one of
+   * those); undefined for any other.
+   */
+  sourceOf(id: string): FuelStation["source"] | undefined {
+    return this.stations.find((s) => s.id === id)?.source;
   }
 
   inBbox(w: number, s: number, e: number, n: number): FuelResponse {

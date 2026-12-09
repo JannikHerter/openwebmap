@@ -1292,10 +1292,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.reviewKeys.promptOff = true
     }
 
-    /** "Report a problem" at a spot: an anonymous OpenStreetMap note (ADR 0006). */
     /** "Wrong data" at a gas station with MTS-K prices (web: FuelComplaintDialog). */
     suspend fun reportFuel(station: String, type: String, price: Double?, text: String?): ComplaintResult = c.fuel.complain(station, type, price, text)
 
+    /** "Report a problem" at a spot: an anonymous OpenStreetMap note (ADR 0006). */
     suspend fun reportProblem(at: LngLat, name: String?, text: String): NoteResult = c.placeInfo.reportProblem(at, noteText(name, text))
 
     /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */

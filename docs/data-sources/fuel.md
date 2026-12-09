@@ -23,7 +23,7 @@ and the card says "Example data, not real prices". Never set it in production.
 Both countries cap pump prices; stations may sell for less, not more. The cap is a real
 upper bound for every station in the country, so the card shows it as "Maximum prices"
 with the date it applies from and "Stations may charge less", and the list shows
-"Super E10 max. 1,825 €". In Luxembourg nearly all stations charge the cap; in Belgium
+"Super E10 max. price 1,825 €". In Luxembourg nearly all stations charge the cap; in Belgium
 supermarket and unmanned stations are often several cents below it.
 
 - **Belgium**: the FPS Economy sets the caps every working day under the programme
@@ -102,13 +102,15 @@ Datenbezugs" (07/2023) and its Mobilithek notes (04/2026):
   ("Reported for ESSO …, Gneisenaustraße 106") and "Source: Markttransparenzstelle für
   Kraftstoffe (MTS-K)"; the list shows the chosen fuel's price per station, a fuel chooser
   (remembered in localStorage) and "Cheapest first". MTS-K stations OSM doesn't have are
-  added to the list, so the list covers every station.
+  added to the list, so the list covers every station. Under a list with stations' own
+  prices a line names the source; the station's MTS-K name and address are on its card.
 - The complaints office: "Report wrong data" on the card opens a form with MTS-K's own
   complaint types (a wrong E5/E10/diesel price with the price at the pump; a wrong name,
   brand, street, house number, postcode or place with the right value; ComplaintTypeEnum
   of model 01-01-00). `POST /api/places/v1/fuel/complaints` checks it (only stations we show,
   prices 0.20–5 €/l, texts up to 120 characters), limits it per client (10 an hour, 1000 a
-  day in all) and appends it with its time to `fuel-complaints.jsonl` in the places cache
+  day in all) and appends it with its time and the station's source (`example` for the
+  development example: never to be sent) to `fuel-complaints.jsonl` in the places cache
   (`data/places-cache`, a volume in Docker). Nothing about the sender is saved. Open/closed
   complaints are left out: we show OSM's opening hours, not MTS-K's status.
 - Android (`core/api/Fuel.kt`, `ui/FuelInfo.kt`): the same card, the report form, the

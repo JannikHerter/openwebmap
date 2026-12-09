@@ -125,6 +125,12 @@ fun FuelPriceBadge(badge: FuelBadge, locale: Locale) {
     )
 }
 
+/** Under a list with stations' own prices: where they come from. */
+@Composable
+fun FuelListSource() {
+    Note("${stringResource(R.string.fuelPrices)} · ${stringResource(R.string.chargingSource)}: $MTSK_SOURCE")
+}
+
 /**
  * "Report wrong data" at a station with MTS-K prices: the complaints office § 7 MTSKraftV asks
  * of us. Saved by the places service for MTS-K's weekly upload; nothing about the sender.

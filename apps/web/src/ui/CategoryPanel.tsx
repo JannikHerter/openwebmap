@@ -10,6 +10,7 @@ import {
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
+import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
   FUEL_KINDS,
@@ -605,8 +606,6 @@ export function CategoryPanel() {
             });
           }
         }
-        // (a lookup replaced while it waited for a live feed: not the old area's rows again)
-        if (controller.signal.aborted) return;
         const fuelDef = defs.find((d) => d.id === "fuel");
         if (fuelDef) {
           // stations with prices (MTS-K) that the search index doesn't have
@@ -626,6 +625,8 @@ export function CategoryPanel() {
             list.push({ ...placeFromStation(station), def: fuelDef, distance });
           }
         }
+        // (a lookup replaced while it waited for a live feed: not the old area's rows again)
+        if (controller.signal.aborted) return;
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);
         setStatus("ready");
@@ -990,6 +991,12 @@ export function CategoryPanel() {
           );
         })}
       </ul>
+      {fuel.byId.size ? (
+        // the stations' own prices name their source (§ 7 MTSKraftV); the card adds the station's
+        <p className="muted small fuel-source">
+          {t("fuelPrices")} · {t("chargingSource")}: {MTSK_SOURCE}
+        </p>
+      ) : null}
       <PhotoCredits places={visible} media={media} />
     </section>
   );

@@ -166,7 +166,7 @@ describe("FuelStore and /v1/fuel", () => {
       userAgent: "test",
       secret: "s",
       publicPrefix: "/api/places",
-      fuel: { inBbox: () => ({ stations: [], max: [] }), has: () => false },
+      fuel: { inBbox: () => ({ stations: [], max: [] }), sourceOf: () => undefined },
     } as never);
     expect((await app.request("/v1/fuel")).status).toBe(400);
     expect((await app.request("/v1/fuel?bbox=5,50,7,52")).status).toBe(400);
@@ -212,9 +212,14 @@ describe("wrong data reports", () => {
       userAgent: "test",
       secret: "s",
       publicPrefix: "/api/places",
-      fuel: { inBbox: () => ({ stations: [], max: [] }), has: known },
+      fuel: {
+        inBbox: () => ({ stations: [], max: [] }),
+        sourceOf: (id: string) => (known(id) ? "example" : undefined),
+      },
       fuelComplaints: {
-        log: { add: async (c: unknown) => void added.push(c) },
+        log: {
+          add: async (c: unknown, source: string) => void added.push({ ...(c as object), source }),
+        },
         limiter: new NoteLimiter(1, 10),
       },
     } as never);
@@ -228,7 +233,8 @@ describe("wrong data reports", () => {
     expect((await post(report, { "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await post({ ...report, station: "mtsk:x" })).status).toBe(400);
     expect((await post(report)).status).toBe(200);
-    expect(added).toEqual([report]);
+    // reports about the example are marked as such: never sent to MTS-K
+    expect(added).toEqual([{ ...report, source: "example" }]);
     expect((await post(report)).status).toBe(429);
   });
 });

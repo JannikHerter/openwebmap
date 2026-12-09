@@ -1,5 +1,5 @@
 import { appendFile } from "node:fs/promises";
-import type { FuelComplaint, FuelComplaintType } from "@openwebmap/shared";
+import type { FuelComplaint, FuelComplaintType, FuelStation } from "@openwebmap/shared";
 
 const PRICE_TYPES = new Set<FuelComplaintType>([
   "wrongPriceE5",
@@ -52,7 +52,13 @@ export class ComplaintLog {
     this.file = file;
   }
 
-  async add(complaint: FuelComplaint, now = new Date()): Promise<void> {
-    await appendFile(this.file, `${JSON.stringify({ time: now.toISOString(), ...complaint })}\n`);
+  /** `source` "example": about the development example, never to be sent to MTS-K. */
+  async add(
+    complaint: FuelComplaint,
+    source: FuelStation["source"],
+    now = new Date(),
+  ): Promise<void> {
+    const line = { time: now.toISOString(), source, ...complaint };
+    await appendFile(this.file, `${JSON.stringify(line)}\n`);
   }
 }

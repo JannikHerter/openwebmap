@@ -83,7 +83,7 @@ export function createApp(
     charging?: ChargingStore;
     parking?: ParkingStore;
     /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
-    fuel?: Pick<FuelStore, "inBbox" | "has">;
+    fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
     fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
     warnings?: WarningStore;
@@ -315,14 +315,15 @@ export function createApp(
   app.post("/v1/fuel/complaints", async (c) => {
     const { fuel, fuelComplaints } = deps;
     if (!fuel || !fuelComplaints) return c.json({ error: "complaints disabled" }, 503);
-    const input = validateComplaint(await c.req.json().catch(() => undefined), (id) =>
-      fuel.has(id),
+    const input = validateComplaint(
+      await c.req.json().catch(() => undefined),
+      (id) => fuel.sourceOf(id) !== undefined,
     );
     if (typeof input === "string") return c.json({ error: input }, 400);
     if (!fuelComplaints.limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
       return c.json({ error: "too many reports, try later" }, 429);
     try {
-      await fuelComplaints.log.add(input);
+      await fuelComplaints.log.add(input, fuel.sourceOf(input.station) ?? "mtsk");
     } catch (err) {
       console.warn(`${new Date().toISOString()} fuel complaint not saved: ${String(err)}`);
       return c.json({ error: "not saved" }, 500);
