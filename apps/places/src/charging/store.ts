@@ -78,7 +78,7 @@ export const FEEDS: Feed[] = [
 export class ChargingStore {
   private bySource = new Map<ChargeLocation["source"], FeedLocation[]>();
   /** Charge point ids (`evseKey`) per live source, to leave out their register entries. */
-  private liveEvses = new Map<ChargeLocation["source"], Set<string>>();
+  private liveEvses = new Map<ChargeLocation["source"], Map<string, FeedLocation>>();
   private grid = new Map<string, FeedLocation[]>();
   private fetched: ChargingResponse["fetched"] = {};
   private etags = new Map<string, string>();
@@ -117,14 +117,14 @@ export class ChargingStore {
   }
 
   /**
-   * Replaces a source's locations. `evseIds`: the charge points a live source covers, for
-   * `registerDuplicates`.
+   * Replaces a source's locations. `evseIds`: the charge points a live source covers, with
+   * their location, for `registerDuplicates`.
    */
   set(
     source: ChargeLocation["source"],
     locations: FeedLocation[],
     at = new Date(),
-    evseIds?: Set<string>,
+    evseIds?: Map<string, FeedLocation>,
   ): void {
     this.bySource.set(source, locations);
     if (evseIds) this.liveEvses.set(source, evseIds);
@@ -151,12 +151,13 @@ export class ChargingStore {
 
   /**
    * German register entries (bnetza) that the live feed (ocpdb) has too, so a site isn't
-   * listed twice and its card shows the live one: all of its charge point ids are in the feed,
-   * or a live location is within 50 m under the same operator, or within 15 m at all (the
+   * listed twice and its card shows the live one: all of its charge point ids are at live
+   * locations within 1 km, or a live location is within 50 m under the same operator, or
+   * within 15 m at all (the
    * feeds often name a roaming network or brand instead: "Ladenetz", "Aral pulse"). Only a
    * third of the register's points carry an id, so position decides most of them; a register
-   * entry with DC charging isn't hidden behind a live location without it (a fast charger
-   * next to another operator's AC one).
+   * entry with DC charging isn't hidden behind live locations without it (a fast charger next
+   * to another operator's AC one, or a feed that lists the register's CCS points as AC).
    */
   private registerDuplicates(): Set<FeedLocation> {
     const out = new Set<FeedLocation>();
@@ -174,20 +175,26 @@ export class ChargingStore {
       else fine.set(k, [l]);
     }
     for (const r of register) {
-      if (ids && r.evseIds?.split(",").every((id) => ids.has(id))) {
-        out.add(r);
-        continue;
-      }
       const dc = r.connectors.some((c) => c.dc);
       const [lon, lat] = r.lngLat;
       const kx = 111_320 * Math.cos((lat * Math.PI) / 180);
+      const metres = (l: FeedLocation) =>
+        Math.hypot((l.lngLat[0] - lon) * kx, (l.lngLat[1] - lat) * 110_540);
+      const byId = ids && r.evseIds?.split(",").map((id) => ids.get(id));
+      if (
+        byId?.every((l) => l && metres(l) <= 1000) &&
+        (!dc || byId.some((l) => l?.connectors.some((c) => c.dc)))
+      ) {
+        out.add(r);
+        continue;
+      }
       const x0 = Math.floor(lon / FINE);
       const y0 = Math.floor(lat / FINE);
       search: for (let x = x0 - 1; x <= x0 + 1; x++)
         for (let y = y0 - 1; y <= y0 + 1; y++)
           for (const l of fine.get(key(x, y)) ?? []) {
             if (dc && !l.connectors.some((c) => c.dc)) continue;
-            const d = Math.hypot((l.lngLat[0] - lon) * kx, (l.lngLat[1] - lat) * 110_540);
+            const d = metres(l);
             if (d <= 15 || (d <= 50 && sameOperator(r.operator, l.operator))) {
               out.add(r);
               break search;

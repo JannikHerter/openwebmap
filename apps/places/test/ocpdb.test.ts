@@ -206,6 +206,16 @@ describe("OCPDB locations", () => {
       states.filter((s) => s.status === "AVAILABLE").length,
     );
   });
+
+  it("gives a group no count while one of its charge points reports nothing", () => {
+    const site = parseOcpdbLocation(byId("308744"), enbw);
+    if (!site) throw new Error("no site");
+    for (const e of site.evses) e.status = "CHARGING";
+    const first = site.evses[0];
+    if (first) delete first.status;
+    recount(site);
+    expect(site.loc.connectors[0]?.available).toBeUndefined();
+  });
 });
 
 describe("register entries a live feed has", () => {
@@ -226,13 +236,41 @@ describe("register entries a live feed has", () => {
     expect(store.inBbox(9.6, 48.7, 9.62, 48.81).locations).toHaveLength(2);
     const site = parseOcpdbLocation(byId("308744"), enbw);
     if (!site) throw new Error("no site");
-    store.set("ocpdb", [site.loc], new Date(), new Set(site.evses.map((e) => e.id)));
+    store.set("ocpdb", [site.loc], new Date(), new Map(site.evses.map((e) => [e.id, site.loc])));
     const ids = store.inBbox(9.6, 48.7, 9.62, 48.81).locations.map((l) => l.id);
     expect(ids.sort()).toEqual(["bnetza:2", "ocpdb:308744"]);
     expect(store.hiddenRegister).toBe(1);
     // the store's own field isn't sent
     for (const l of store.inBbox(9.6, 48.7, 9.62, 48.81).locations)
       expect(Object.keys(l)).not.toContain("evseIds");
+  });
+
+  it("keeps entries the ids don't cover: a point without one, far away, or AC in the feed", () => {
+    const site = parseOcpdbLocation(byId("308744"), enbw);
+    if (!site) throw new Error("no site");
+    const store = new ChargingStore("test");
+    store.set(
+      "bnetza",
+      parseBnetza(
+        header +
+          // one of two points has an id (3.5 km away), both ids but 20 km away
+          row("3", "48,75", "DE*EBW*E914081*1", "") +
+          row("4", "48,9", "DE*EBW*E914081*1", "DE*EBW*E914081*2"),
+      ),
+    );
+    store.set("ocpdb", [site.loc], new Date(), new Map(site.evses.map((e) => [e.id, site.loc])));
+    expect(store.hiddenRegister).toBe(0);
+    // the feed lists the register's CCS points as AC: the register's fast charger stays
+    const ac = {
+      ...site.loc,
+      connectors: site.loc.connectors.map((c) => ({ ...c, plug: "type2" as const, dc: false })),
+    };
+    store.set(
+      "bnetza",
+      parseBnetza(`${header}${row("5", "48,718544", "DE*EBW*E914081*1", "DE*EBW*E914081*2")}`),
+    );
+    store.set("ocpdb", [ac], new Date(), new Map(site.evses.map((e) => [e.id, ac])));
+    expect(store.hiddenRegister).toBe(0);
   });
 });
 
@@ -263,7 +301,7 @@ describe("register entries next to a live location", () => {
 
   it("leaves out the same operator within 50 m and any operator within 15 m", () => {
     const store = new ChargingStore("test");
-    store.set("ocpdb", [at("live", "ocpdb", 0, "ENBW")], new Date(), new Set());
+    store.set("ocpdb", [at("live", "ocpdb", 0, "ENBW")], new Date(), new Map());
     store.set("bnetza", [
       at("same-op-40m", "bnetza", 40, "EnBW mobility+ AG und Co.KG"),
       at("other-op-10m", "bnetza", 10, "Stadtwerke Göppingen"),
@@ -278,7 +316,7 @@ describe("register entries next to a live location", () => {
 
   it("keeps a register fast charger next to a live location without DC", () => {
     const store = new ChargingStore("test");
-    store.set("ocpdb", [at("live-ac", "ocpdb", 0, "Stadtwerke")], new Date(), new Set());
+    store.set("ocpdb", [at("live-ac", "ocpdb", 0, "Stadtwerke")], new Date(), new Map());
     const fast = {
       ...at("gp-joule-hpc", "bnetza", 14, "GP Joule Connect GmbH"),
       connectors: [{ plug: "ccs" as const, powerKw: 150, dc: true, total: 2 }],
@@ -473,6 +511,40 @@ describe("OcpdbFeed", () => {
     const here = store.inBbox(9.6, 48.7, 9.62, 48.73).locations;
     expect(here.map((l) => l.id)).toEqual(["ocpdb:308744"]);
     expect(here[0]?.connectors.some((c) => c.price?.kWh === 0.79)).toBe(true);
+  });
+
+  it("gives a site that shares some charge points with an earlier one no state for them", async () => {
+    // a later hub repeats EnBW's site, all free, plus one charge point of its own
+    const [enbwSite] = locations().filter((l) => String(l.id) === "308744");
+    if (!enbwSite?.evses) throw new Error("no site");
+    const own = { ...enbwSite.evses[0], uid: "own-1", evse_id: "DE*XYZ*E1*1" };
+    const copy = {
+      ...enbwSite,
+      id: 999_308_744,
+      source: "datex2_chargecloud",
+      // without prices, so EnBW's own site ranks first
+      evses: [...enbwSite.evses, own].map((e) => ({
+        ...e,
+        status: "AVAILABLE",
+        connectors: e.connectors?.map(({ tariff_ids: _, ...c }) => c),
+      })),
+    };
+    const { impl } = api();
+    const both = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (
+        url.pathname.endsWith("/v1/locations") &&
+        url.searchParams.get("source_uid") === "datex2_chargecloud"
+      )
+        return new Response(JSON.stringify({ items: [copy], next_offset: null }));
+      return impl(input, init);
+    }) as typeof fetch;
+    const store = new ChargingStore("test");
+    await new OcpdbFeed(store, "test", both, undefined, { retryMs: 1 }).snapshot();
+    const here = store.inBbox(9.6, 48.7, 9.62, 48.73).locations;
+    const later = here.find((l) => l.id === "ocpdb:999308744");
+    expect(later?.connectors.length).toBeGreaterThan(0);
+    expect(later?.connectors.every((c) => c.available === undefined)).toBe(true);
   });
 
   it.each([

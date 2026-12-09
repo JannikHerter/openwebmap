@@ -232,14 +232,19 @@ export function parseOcpdbLocation(
 
 /**
  * Sets the free counts and the report time of a site from its charge points' states. A group
- * counts as live once one of its charge points reports; one without a state isn't free.
+ * has a count when all of its charge points report one.
  */
 export function recount(site: OcpdbSite): void {
   const free = site.loc.connectors.map(() => 0);
   const live = site.loc.connectors.map(() => false);
+  // one point without a state: no count ("0 of 2 free" with one of them unknown)
+  const unknown = site.loc.connectors.map(() => false);
   let updated: string | undefined;
   for (const e of site.evses) {
-    if (!e.status) continue;
+    if (!e.status) {
+      for (const g of e.groups) unknown[g] = true;
+      continue;
+    }
     if (e.at && (!updated || newer(e.at, updated))) updated = e.at;
     for (const g of e.groups) {
       live[g] = true;
@@ -247,7 +252,7 @@ export function recount(site: OcpdbSite): void {
     }
   }
   site.loc.connectors.forEach((c, i) => {
-    if (live[i]) c.available = Math.min(c.total, free[i] ?? 0);
+    if (live[i] && !unknown[i]) c.available = Math.min(c.total, free[i] ?? 0);
     else delete c.available;
   });
   if (updated) site.loc.updated = updated;

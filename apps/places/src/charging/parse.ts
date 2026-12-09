@@ -411,9 +411,11 @@ function bnetzaRow(row: string[]): (FeedLocation & { postcode?: string }) | unde
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || !lat || !lon) return undefined;
   const groups = new Map<string, ChargeConnectors>();
   const evseIds: string[] = [];
+  let points = 0;
   for (let k = 0; k < 6; k++) {
     const types = row[23 + 4 * k];
     if (!types) continue;
+    points++;
     const evse = evseKey(row[25 + 4 * k] ?? "");
     if (evse.length >= 6) evseIds.push(evse);
     const kw = Number((row[24 + 4 * k] ?? "").replace(",", ".")) || 0;
@@ -434,7 +436,8 @@ function bnetzaRow(row: string[]): (FeedLocation & { postcode?: string }) | unde
     connectors: [...groups.values()],
     source: "bnetza",
   };
-  if (evseIds.length) loc.evseIds = evseIds.join(",");
+  // only when every point has one: a part of the ids doesn't say the feed has the whole site
+  if (evseIds.length && evseIds.length === points) loc.evseIds = evseIds.join(",");
   // a private person running a charger is named in the register; we show the charger, not them
   const operator = row[1]?.replace(/\s+/g, " ").trim();
   const person = !!operator && looksLikePerson(operator);

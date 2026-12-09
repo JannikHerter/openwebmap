@@ -30,8 +30,11 @@ import type { ChargingStore } from "./store.ts";
  * them, EnBW in batches 3–7 minutes late (measured 2026-12-06), so a poll looks back. An answer
  * holds at most 499 sites without counting as bulk, and on a busy afternoon ~400 sites change
  * a minute (Eco-Movement ~190, chargecloud ~120, e-clearing.net ~70): the big sources are
- * asked for on their own, each with a window that stays below that. Reports later than their
- * window come with the next snapshot.
+ * asked for on their own. Eco-Movement's two-minute window still overflows on busy afternoons,
+ * and its second page is a bulk request: while a snapshot runs (an hour every 6 hours) it
+ * holds the one bulk slot, so those pages are mostly refused. What a window misses, and
+ * reports later than their window, come with the next snapshot (a filter by when the OCPDB
+ * received a state would avoid the overlap: asked MobiData BW).
  */
 
 /**
@@ -249,12 +252,18 @@ export class OcpdbFeed {
     const sites: OcpdbSite[] = [];
     for (const site of all) {
       // the same charge points through two hubs (Eco-Movement and e-clearing.net, ~100 sites):
-      // one pin; a charge point id belongs to the first site that has it
+      // one pin; a charge point id belongs to the first site that has it, and the polls only
+      // update that one, so a later site that shares some keeps no state for them
       const ids = site.evses.flatMap((e) => (e.id ? [e.id] : []));
       if (ids.length && ids.every((id) => this.byEvse.has(id))) continue;
       sites.push(site);
       let merged = false;
       site.evses.forEach((e, i) => {
+        if (e.id && this.byEvse.has(e.id)) {
+          delete e.status;
+          delete e.at;
+          merged = true;
+        }
         if (!e.id || this.byEvse.has(e.id)) return;
         this.byEvse.set(e.id, { site, i });
         const before = old.get(e.id);
@@ -275,7 +284,7 @@ export class OcpdbFeed {
       "ocpdb",
       sites.map((s) => s.loc),
       at,
-      new Set(this.byEvse.keys()),
+      new Map([...this.byEvse].map(([id, hit]) => [id, hit.site.loc])),
     );
   }
 
@@ -331,7 +340,7 @@ export class OcpdbFeed {
       if (!body && page === 0) throw new Error("ocpdb: status poll refused");
       if (!body) {
         console.warn(
-          `${new Date().toISOString()} charging ocpdb: status page ${page + 1} refused (bulk limit); the rest comes with the next snapshot`,
+          `${new Date().toISOString()} charging ocpdb: status page ${page + 1} for ${uids} refused (bulk limit); the rest comes with the next snapshot`,
         );
         return changed;
       }

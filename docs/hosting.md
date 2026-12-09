@@ -50,7 +50,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   ~0.3–0.4 GB (peak ~0.6 GB while the German live charging snapshot downloads, every 6 hours,
   and ~0.7 GB for a few seconds while the charging register downloads: after every start, and
   on the days it publishes a new file; measured 2026-12-09: live heap 104 MB without it, 213
-  MB with it, ~300 MB at the snapshot's peak, peak RSS 699 MiB after a start).
+  MB with it, ~300 MB at the snapshot's peak, peak RSS 699 MiB after a start). The two can
+  add up when a new register file arrives late in a snapshot (~0.8 GB, over the 768 MB
+  limit: a restart; rare, the register changes every few weeks).
   - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 512; `PLACES_HEAP_MB`, default
     512, 384 on 8 GB; set in the shell or `.env` for compose). Rule of thumb: **cap ≈ 3.5 × the live heap**.
     Much tighter and the polls get expensive (traffic: 384 MB doubled the CPU of a poll,
