@@ -330,7 +330,7 @@ fetch() {
   else
     log "fetch: $SERVE pulls from $BUILD (as $BUILD_FROM_SERVE)"
   fi
-  peek build "test ! -d $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA") || test -f $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA/.import-done")" ||
+  ! has transit || peek build "test ! -d $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA") || test -f $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA/.import-done")" ||
     { echo "the MOTIS import on the build host didn't finish" >&2; return 1; }
   check_disk
   local script header kind src dst
