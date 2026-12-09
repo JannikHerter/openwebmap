@@ -737,7 +737,7 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
 
     // Photon's lenient retry (typos): fuzzy words, and with more than two words one may be
     // missing ("2<-1 6<-2"). Photon only retries without any hit; we also retry when nothing
-    // matched the name well near the map, and rank exact matches first.
+    // matched every word with a good name match (`strong`), and rank exact matches first.
     // Not for tag-filtered queries: the app's airport lookup (osm_tag=aeroway:aerodrome) has no
     // match for almost every query, and a typo search on each keystroke is the slowest thing
     // we do (Photon retries there too).
@@ -1073,9 +1073,8 @@ pub struct Weights {
     pub k_global: usize,
     pub k_local: usize,
     /// no typo search when a candidate matched every word and the name this well, wherever it
-    /// is: a weaker match near the location bias no longer stops it, since "near" grows with
-    /// the zoom (zoom 8: 265 km), and such a match there ("Berliner Hütte" in Dommershausen for
-    /// "berliner domm") kept the typo search from finding the Berliner Dom
+    /// is ("near" the map grows with the zoom, zoom 8: 265 km, so a weaker match near it, such
+    /// as the "Berliner Hütte" in Dommershausen for "berliner domm", is no reason to skip it)
     pub strong: f64,
     /// … near the location bias: the written-apart street search abbreviates by what is near
     pub strong_near: f64,
@@ -1113,7 +1112,9 @@ pub struct Weights {
     /// typo search: 0 off, 1 global only, 2 + bias cells, 3 + finest cells (for measurements)
     pub fuzzy_on: f64,
     /// reranker score of a query that is the default name (the one on the map) where the
-    /// request language names the place otherwise (other languages' names: 0.95)
+    /// request language names the place otherwise (other languages' names: 0.95): as exact,
+    /// only a tie goes to the name in the request language (Tournai the city before its
+    /// district, which is "Dornick" in German and would hide the city as its duplicate)
     pub local_exact: f64,
 }
 
@@ -1155,7 +1156,7 @@ impl Default for Weights {
             dupes_nearest: 0.0,
             strong: 0.5,
             strong_near: 0.3,
-            local_exact: 1.0,
+            local_exact: 0.999,
         }
     }
 }
@@ -1201,7 +1202,7 @@ pub fn weights() -> &'static Weights {
                         "prefix_len" => w.prefix_len = v as usize,
                         "dupes" => w.dupes = v,
                         "dupes_nearest" => w.dupes_nearest = v,
-                        "strong" => w.strong = v,
+                        "strong" | "strong_far" => w.strong = v,
                         "strong_near" => w.strong_near = v,
                         "local_exact" => w.local_exact = v,
                         "pre1" => w.pre[1] = v,

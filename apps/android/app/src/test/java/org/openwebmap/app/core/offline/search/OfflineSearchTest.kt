@@ -583,8 +583,8 @@ class OfflineSearchTest {
     @Test
     fun `the local name is as exact as the name in the request language`() {
         val v = View(name = "museum island", secondary = mutableListOf("museumsinsel"), local = "museumsinsel")
-        assertEquals(1.0, rerank(RerankQuery("Museumsinsel"), v), 1e-9)
-        assertEquals(1.0, rerank(RerankQuery("Hofbräuhaus"), View(name = "hofbrauhaus am platzl", local = "hofbrauhaus")), 1e-9)
+        assertEquals(0.999, rerank(RerankQuery("Museumsinsel"), v), 1e-9)
+        assertEquals(0.999, rerank(RerankQuery("Hofbräuhaus"), View(name = "hofbrauhaus am platzl", local = "hofbrauhaus")), 1e-9)
         val alt = View(name = "museum island", secondary = mutableListOf("museumsinsel"))
         assertEquals(0.95, rerank(RerankQuery("Museumsinsel"), alt), 1e-9)
     }

@@ -239,16 +239,16 @@ mod tests {
             View { name: Some("dam square".into()), others: vec!["damplatz".into()], ..Default::default() };
         assert_eq!(rerank(&Query::new("Damplatz"), &v), 0.95);
         assert_eq!(rerank(&Query::new("Dampl"), &v), 0.75);
-        // the local name (on the map) as exact as the name in the request language
+        // the local name (on the map) as exact as the name in the request language (but for ties)
         let v = View {
             name: Some("museum island".into()),
             secondary: vec!["museumsinsel".into()],
             local: Some("museumsinsel".into()),
             ..Default::default()
         };
-        assert_eq!(rerank(&Query::new("Museumsinsel"), &v), 1.0);
+        assert_eq!(rerank(&Query::new("Museumsinsel"), &v), 0.999);
         let v2 = View { name: Some("hofbrauhaus am platzl".into()), local: Some("hofbrauhaus".into()), ..Default::default() };
-        assert_eq!(rerank(&Query::new("Hofbräuhaus"), &v2), 1.0);
+        assert_eq!(rerank(&Query::new("Hofbräuhaus"), &v2), 0.999);
         assert_eq!(rerank(&Query::new("Museumsinsel,"), &v), rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v }));
     }
 

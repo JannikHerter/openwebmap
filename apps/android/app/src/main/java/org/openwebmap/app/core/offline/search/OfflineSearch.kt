@@ -303,8 +303,11 @@ internal object W {
     const val ADDR = 0.25
     const val HN_IMP = 0.0
     const val FUZZY = 0.5
-    /** reranker score of a query that is the default name where the request language names the place otherwise */
-    const val LOCAL_EXACT = 1.0
+    /**
+     * reranker score of a query that is the default name where the request language names the
+     * place otherwise: as exact, only a tie goes to the name in the request language (search.rs)
+     */
+    const val LOCAL_EXACT = 0.999
     const val SPLIT = 0.2
     const val POSTCODE = 0.3
     val PRE = doubleArrayOf(0.0, 3.0, 6.0, 10.0)
