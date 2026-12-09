@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# Daily refresh of the public transport timetables: downloads the feeds that changed
-# (download-transit.sh), then imports and swaps them in (import-transit.sh), which restarts
-# motis and transit. Run by the systemd timer from install-transit-timer.sh.
+# Daily refresh of the public transport timetables, in one of two ways (TRANSIT_REFRESH: the
+# shell variable, else TRANSIT_REFRESH= in infra/.env; install-transit-timer.sh reads the same):
+#   import  (default) downloads the feeds that changed (download-transit.sh), then imports
+#           and swaps them in (import-transit.sh), which restarts motis and transit. Run by
+#           the daily systemd timer from install-transit-timer.sh.
+#   upload  the import ran elsewhere (the daily GitHub Actions run, upload-transit.sh) and
+#           left data/transit/upload/{data,manifest.sha256}: takes the manifest, copies the
+#           data, checks every file against the manifest and swaps the copy in like an
+#           import (swap-staged.sh: a plan as the health check, else the previous data
+#           back). Run by owm-transit-upload.path whenever a manifest arrives. Without one:
+#           nothing to do.
 #
 # Why daily: OpenOV rebuilds the Dutch timetable every night with new trip ids. With a copy a
 # few days old, MOTIS matches only ~40 % of the Dutch realtime updates instead of ~95 %
@@ -17,10 +25,18 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 T="$ROOT/data/transit"
 mkdir -p "$T"
 
+MODE="${TRANSIT_REFRESH:-}"
+if [[ -z $MODE && -f "$ROOT/infra/.env" ]]; then
+  MODE="$(sed -n 's/^TRANSIT_REFRESH=//p' "$ROOT/infra/.env" | tail -n 1 | tr -d "\"'")"
+fi
+MODE="${MODE:-import}"
+[[ $MODE == import || $MODE == upload ]] || { echo "TRANSIT_REFRESH must be import or upload, not $MODE" >&2; exit 1; }
+
 # one transit data job at a time; download and import below run under this lock
 source "$ROOT/scripts/data/transit-lock.sh"
 lock=0
-transit_lock "$T" now || lock=$?
+# an upload waits: the path unit starts this again at once while the manifest is there
+if [[ $MODE == upload ]]; then transit_lock "$T" 7200 || lock=$?; else transit_lock "$T" now || lock=$?; fi
 if [[ $lock == 1 ]]; then
   echo "another transit data job is running (download, import or refresh): skipped"
   exit 0
@@ -36,6 +52,40 @@ echo "==> $(date -Is) refreshing the public transport timetables"
 repair=0
 "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair || repair=$?
 [[ $repair == 0 || $repair == 3 ]] || exit 1
+
+if [[ $MODE == upload ]]; then
+  U="$T/upload"
+  [[ -f $U/manifest.sha256 ]] || { echo "==> no upload waiting ($U/manifest.sha256)"; exit 0; }
+  # taken out of the upload directory first: this run decides about this upload, and the path
+  # unit doesn't start it again (whatever happens below)
+  mv -f "$U/manifest.sha256" "$T/upload.sha256"
+  staged="$T/live.upload"
+  rm -rf "$staged" "$staged.partial"
+  # a copy, not a rename: an uploader still (or already again) writing into upload/data
+  # changes neither this copy nor what the check below saw
+  cp -a --reflink=auto "$U/data" "$staged.partial"
+  # only regular files (no links pointing out of the data), exactly those the manifest lists
+  # ("<sha256>  ./<path>" lines, upload-transit.sh), each with its listed contents
+  if [[ -n "$(find "$staged.partial" ! -type f ! -type d -print -quit)" ]]; then
+    echo "the upload has something other than files and directories: rejected" >&2
+    exit 1
+  fi
+  if ! diff <(cut -c67- "$T/upload.sha256" | sort) <(cd "$staged.partial" && find . -type f | sort) >/dev/null; then
+    echo "the upload's files differ from its manifest (cut short, or a newer upload under way): rejected" >&2
+    exit 1
+  fi
+  if ! (cd "$staged.partial" && sha256sum --quiet --strict -c "$T/upload.sha256"); then
+    echo "the upload's contents differ from its manifest: rejected" >&2
+    exit 1
+  fi
+  [[ -f "$staged.partial/.import-done" ]] || { echo "the upload has no .import-done: rejected" >&2; exit 1; }
+  mv -T "$staged.partial" "$staged"
+  echo "==> upload checked: import of $(cat "$staged/.import-done"), from $(cat "$staged/.built-by" 2>/dev/null || echo "?")"
+  STAGED=.upload "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
+  echo "==> $(date -Is) done"
+  exit 0
+fi
+
 download_ok=1
 "$ROOT/scripts/data/download-transit.sh" || download_ok=0
 [[ $download_ok == 1 ]] || echo "    some downloads failed: importing with the older files of those" >&2

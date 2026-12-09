@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Installs the daily refresh of the public transport timetables as a systemd user timer
-# (infra/systemd/owm-transit-refresh.{service,timer}, running scripts/data/refresh-transit.sh
-# from this checkout) for the user running this script, who must be allowed to use Docker.
+# Installs the daily refresh of the public transport timetables as systemd user units
+# (infra/systemd/owm-transit-refresh.service, running scripts/data/refresh-transit.sh from
+# this checkout) for the user running this script, who must be allowed to use Docker. What
+# starts it depends on TRANSIT_REFRESH (the shell variable, else TRANSIT_REFRESH= in
+# infra/.env, as refresh-transit.sh reads it):
+#   import  (default) the daily timer owm-transit-refresh.timer: the box imports itself
+#   upload  owm-transit-upload.path: whenever an upload's manifest arrives in
+#           data/transit/upload (created here); the timer is disabled
 #
-#   scripts/data/install-transit-timer.sh            install and enable
+#   scripts/data/install-transit-timer.sh            install and enable (again after
+#                                                    changing TRANSIT_REFRESH)
 #   scripts/data/install-transit-timer.sh remove     disable and remove
 #
 # A user timer runs only while that user has a session, unless lingering is on:
@@ -15,29 +21,45 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 NAME=owm-transit-refresh
+UPLOAD=owm-transit-upload
 
 case "${1:-install}" in
   install)
     case "$ROOT" in
       *[[:space:]]*) echo "the checkout's path must not contain spaces (systemd units): $ROOT" >&2; exit 1 ;;
     esac
+    mode="${TRANSIT_REFRESH:-}"
+    if [[ -z $mode && -f "$ROOT/infra/.env" ]]; then
+      mode="$(sed -n 's/^TRANSIT_REFRESH=//p' "$ROOT/infra/.env" | tail -n 1 | tr -d "\"'")"
+    fi
+    mode="${mode:-import}"
+    [[ $mode == import || $mode == upload ]] || { echo "TRANSIT_REFRESH must be import or upload, not $mode" >&2; exit 1; }
     mkdir -p "$UNIT_DIR"
-    for ext in service timer; do
+    for unit in "$NAME.service" "$NAME.timer" "$UPLOAD.path"; do
       # @ROOT@ → this checkout ("|" as sed's separator: paths have no "|" … checked here)
       [[ $ROOT != *"|"* ]] || { echo "unsupported path: $ROOT" >&2; exit 1; }
-      sed "s|@ROOT@|$ROOT|g" "$ROOT/infra/systemd/$NAME.$ext" >"$UNIT_DIR/$NAME.$ext"
+      sed "s|@ROOT@|$ROOT|g" "$ROOT/infra/systemd/$unit" >"$UNIT_DIR/$unit"
     done
     systemctl --user daemon-reload
-    systemctl --user enable --now "$NAME.timer"
-    systemctl --user list-timers "$NAME.timer"
+    if [[ $mode == upload ]]; then
+      # where upload-transit.sh's key may write (rrsync's directory)
+      mkdir -p "$ROOT/data/transit/upload"
+      systemctl --user disable --now "$NAME.timer" 2>/dev/null || true
+      systemctl --user enable --now "$UPLOAD.path"
+      systemctl --user status --no-pager "$UPLOAD.path" | head -n 3
+    else
+      systemctl --user disable --now "$UPLOAD.path" 2>/dev/null || true
+      systemctl --user enable --now "$NAME.timer"
+      systemctl --user list-timers "$NAME.timer"
+    fi
     if [[ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]]; then
       echo "note: lingering is off, so the timer runs only while $(id -un) is logged in" \
         "(sudo loginctl enable-linger $(id -un) to change that)"
     fi
     ;;
   remove)
-    systemctl --user disable --now "$NAME.timer" 2>/dev/null || true
-    rm -f "$UNIT_DIR/$NAME.service" "$UNIT_DIR/$NAME.timer"
+    systemctl --user disable --now "$NAME.timer" "$UPLOAD.path" 2>/dev/null || true
+    rm -f "$UNIT_DIR/$NAME.service" "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$UPLOAD.path"
     systemctl --user daemon-reload
     echo "removed $NAME"
     ;;

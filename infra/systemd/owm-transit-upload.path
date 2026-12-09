@@ -1,0 +1,13 @@
+# Swaps in a public transport import that was uploaded to the box (TRANSIT_REFRESH=upload,
+# scripts/data/upload-transit.sh): starts the refresh whenever a manifest is waiting, also at
+# boot. The refresh takes the manifest out of data/transit/upload before anything else.
+# Installed by scripts/data/install-transit-timer.sh, which fills in @ROOT@.
+[Unit]
+Description=OpenWebMap: swap in uploaded public transport timetables
+
+[Path]
+PathExists=@ROOT@/data/transit/upload/manifest.sha256
+Unit=owm-transit-refresh.service
+
+[Install]
+WantedBy=paths.target
