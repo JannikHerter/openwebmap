@@ -10,7 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -162,7 +164,7 @@ class NavigationBannerTest {
         show {
             ArrivalRating("Rudolfplatz", onPublish = { published += it; true }, onTurnOff = { turnedOff = true })
         }
-        compose.onNodeWithTag("arrivalRating").assertTextContains("Rudolfplatz", substring = true)
+        compose.onNodeWithText(app.getString(R.string.arrivalRate, "Rudolfplatz")).assertIsDisplayed()
         compose.onNodeWithTag("arrivalStar4").performClick()
         compose.waitForIdle()
         // picked, not sent: the notice that it's public, and the button to publish
