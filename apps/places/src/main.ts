@@ -6,6 +6,7 @@ import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
+import { ComplaintLog } from "./fuel/complaints.ts";
 import { FuelStore } from "./fuel/store.ts";
 import {
   type Coverage,
@@ -88,6 +89,11 @@ const app = createApp({
   charging,
   parking,
   fuel,
+  // "wrong data" reports at stations, kept with the cache (a volume in Docker)
+  fuelComplaints: {
+    log: new ComplaintLog(join(config.cacheDir, "fuel-complaints.jsonl")),
+    limiter: new NoteLimiter(10, 1000),
+  },
   warnings,
   air: [air, airBe],
   // at most 10 new shares per client and hour

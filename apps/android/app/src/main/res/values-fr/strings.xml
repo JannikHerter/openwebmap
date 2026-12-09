@@ -745,4 +745,28 @@
         <item quantity="many">%d lieux</item>
         <item quantity="other">%d lieux</item>
     </plurals>
+    <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelPrices">Prix des carburants</string>
+    <string name="fuelMaxPrices">Prix maximums</string>
+    <string name="fuelMaxNoteBe">Prix maximums officiels en Belgique à partir du %1$s. Les stations peuvent vendre moins cher.</string>
+    <string name="fuelMaxNoteLu">Prix maximums officiels au Luxembourg à partir du %1$s. Les stations peuvent vendre moins cher.</string>
+    <string name="fuelMaxBadge">%1$s prix max. %2$s</string>
+    <string name="fuelExample">Données d’exemple, pas de vrais prix</string>
+    <string name="fuelReportedFor">Déclaré pour %1$s</string>
+    <string name="fuelReport">Signaler une erreur</string>
+    <string name="fuelReportWhat">Qu’est-ce qui est faux ?</string>
+    <string name="fuelReportPrice">Prix du %1$s</string>
+    <string name="fuelReportName">Nom</string>
+    <string name="fuelReportBrand">Marque</string>
+    <string name="fuelReportStreet">Rue</string>
+    <string name="fuelReportHouseNumber">Numéro</string>
+    <string name="fuelReportPostcode">Code postal</string>
+    <string name="fuelReportPlace">Localité</string>
+    <string name="fuelReportPriceSeen">Prix à la pompe (€/l)</string>
+    <string name="fuelReportCorrect">La bonne valeur</string>
+    <string name="fuelReportHint">Nous transmettons le signalement à la Markttransparenzstelle für Kraftstoffe (MTS-K), qui le fait vérifier par la station. Rien sur vous n’est enregistré.</string>
+    <string name="fuelReportSend">Envoyer</string>
+    <string name="fuelReportSent">Merci ! Votre signalement est enregistré.</string>
+    <string name="fuelReportFailed">Le signalement n’a pas pu être envoyé. Veuillez réessayer plus tard.</string>
+    <string name="fuelReportTooMany">Trop de signalements en peu de temps. Veuillez réessayer plus tard.</string>
 </resources>

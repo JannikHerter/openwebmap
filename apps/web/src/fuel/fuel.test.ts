@@ -1,5 +1,6 @@
 import type { FuelMaxPrices, FuelStation } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
+import { parsePumpPrice } from "./FuelComplaintDialog.tsx";
 import { assignStations, maxPricesAt, placeFromStation, sortByPrice } from "./fuel.ts";
 
 const station = (id: string, lngLat: [number, number], extra: Partial<FuelStation> = {}) =>
@@ -68,5 +69,13 @@ describe("fuel", () => {
       category: "amenity=fuel",
       address: "Hornstraße 3, 10963 Berlin",
     });
+  });
+
+  it("reads a pump price typed with a comma or a point", () => {
+    expect(parsePumpPrice("1,639")).toBe(1.639);
+    expect(parsePumpPrice(" 1.7 ")).toBe(1.7);
+    expect(parsePumpPrice("")).toBeUndefined();
+    expect(parsePumpPrice("16,39")).toBeUndefined();
+    expect(parsePumpPrice("abc")).toBeUndefined();
   });
 });

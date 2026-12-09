@@ -529,6 +529,24 @@ test("gas stations show their prices and sort by the cheapest", async ({ page })
   await expect(card).toContainText("Example data, not real prices");
   await expect(card).toContainText("Reported for Esso Gneisenaustraße, Gneisenaustraße 106");
   await expect(card).toContainText("Markttransparenzstelle für Kraftstoffe (MTS-K)");
+
+  // wrong data goes to the complaints office (§ 7 MTSKraftV)
+  let sent: unknown;
+  await page.route("**/api/places/v1/fuel/complaints", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { ok: true } });
+  });
+  await card.getByRole("button", { name: "Report wrong data" }).click();
+  const dialog = page.getByRole("dialog", { name: "Report wrong data" });
+  await dialog.getByLabel("What is wrong?").selectOption({ label: "Price of Diesel" });
+  await dialog.getByLabel("Price at the pump (€/l)").fill("1,639");
+  await dialog.getByRole("button", { name: "Send report" }).click();
+  await expect(dialog).toContainText("Thank you! Your report has been saved.");
+  expect(sent).toEqual({
+    station: "mtsk:0e2a1c3b-0000-4000-8000-000000000001",
+    type: "wrongPriceDiesel",
+    price: 1.639,
+  });
 });
 
 test("Belgian gas stations show the official maximum prices", async ({ page }) => {
@@ -546,7 +564,7 @@ test("Belgian gas stations show the official maximum prices", async ({ page }) =
       .catch(() => false)),
     "no gas station near Brussels centre in the search index",
   );
-  await expect(badge).toHaveText("Super E10 max. 1.825 €");
+  await expect(badge).toHaveText("Super E10 max. price 1.825 €");
   // no station prices: no sorting by them
   await expect(page.getByRole("button", { name: "Cheapest first" })).toHaveCount(0);
   await list.locator(".list-item").first().click();

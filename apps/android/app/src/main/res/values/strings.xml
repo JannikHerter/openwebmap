@@ -745,4 +745,28 @@
         <item quantity="one">%d place</item>
         <item quantity="other">%d places</item>
     </plurals>
+    <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelPrices">Fuel prices</string>
+    <string name="fuelMaxPrices">Maximum prices</string>
+    <string name="fuelMaxNoteBe">Official maximum prices in Belgium from %1$s. Stations may charge less.</string>
+    <string name="fuelMaxNoteLu">Official maximum prices in Luxembourg from %1$s. Stations may charge less.</string>
+    <string name="fuelMaxBadge">%1$s max. price %2$s</string>
+    <string name="fuelExample">Example data, not real prices</string>
+    <string name="fuelReportedFor">Reported for %1$s</string>
+    <string name="fuelReport">Report wrong data</string>
+    <string name="fuelReportWhat">What is wrong?</string>
+    <string name="fuelReportPrice">Price of %1$s</string>
+    <string name="fuelReportName">Name</string>
+    <string name="fuelReportBrand">Brand</string>
+    <string name="fuelReportStreet">Street</string>
+    <string name="fuelReportHouseNumber">House number</string>
+    <string name="fuelReportPostcode">Postcode</string>
+    <string name="fuelReportPlace">Town</string>
+    <string name="fuelReportPriceSeen">Price at the pump (€/l)</string>
+    <string name="fuelReportCorrect">The right value</string>
+    <string name="fuelReportHint">We pass the report on to the Markttransparenzstelle für Kraftstoffe (MTS-K), which has the station check it. Nothing about you is saved with it.</string>
+    <string name="fuelReportSend">Send report</string>
+    <string name="fuelReportSent">Thank you! Your report has been saved.</string>
+    <string name="fuelReportFailed">The report could not be sent. Please try again later.</string>
+    <string name="fuelReportTooMany">Too many reports from here in a short time. Please try again later.</string>
 </resources>

@@ -66,6 +66,9 @@ class FakeHttp(private val context: Context) : Http {
             // how full it usually is: 40 % at every hour
             path == "/api/places/v1/parking/typical" ->
                 """{"id":"rdw:1","week":${List(7) { List(24) { 40 } }},"since":"2026-11-20"}"""
+            // prices for the same Total (the example in MTS-K's structure, marked as such)
+            path == "/api/places/v1/fuel" ->
+                """{"stations":[{"id":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","name":"TotalEnergies Köln","brand":"TotalEnergies","address":"Luxemburger Str. 1, 50674 Köln","lngLat":[6.96215,50.93139],"prices":{"e5":1.789,"e10":1.729,"diesel":1.659},"source":"example"}],"max":[]}"""
             path == "/tiles/offline/regions.json" ->
                 """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"}]}"""
             else -> return HttpResponse(404, "Not found")
@@ -109,8 +112,12 @@ class FakeHttp(private val context: Context) : Http {
         }
     }
 
+    /** The "wrong data" reports sent, in order (the JSON bodies). */
+    val fuelReports = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
         if (path == "/api/route/route") routeRequests += body
+        if (path == "/api/places/v1/fuel/complaints") fuelReports += body
         // long enough to see the screen while routes load
         delay(if (path == "/api/route/route") 300 else 30)
         if (path == "/api/route/route") routesHeld?.await()
@@ -119,6 +126,7 @@ class FakeHttp(private val context: Context) : Http {
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
+            "/api/places/v1/fuel/complaints" -> HttpResponse(200, """{"ok":true}""")
             else -> HttpResponse(404, "Not found")
         }
     }

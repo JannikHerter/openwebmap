@@ -5,6 +5,7 @@ import { formatAgo } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { FuelComplaintDialog } from "./FuelComplaintDialog.tsx";
 import {
   assignStations,
   FUEL_KINDS,
@@ -57,6 +58,7 @@ function PriceRows({ prices }: { prices: FuelPrices }) {
 export function FuelInfo({ place }: { place: Place }) {
   const [station, setStation] = useState<FuelStation>();
   const [max, setMax] = useState<FuelMaxPrices>();
+  const [reporting, setReporting] = useState(false);
   useEffect(() => {
     setStation(undefined);
     setMax(undefined);
@@ -102,6 +104,12 @@ export function FuelInfo({ place }: { place: Place }) {
             .filter(Boolean)
             .join(" · ")}
         </p>
+        <button type="button" className="link-button" onClick={() => setReporting(true)}>
+          {t("fuelReport")}
+        </button>
+        {reporting ? (
+          <FuelComplaintDialog station={station} onClose={() => setReporting(false)} />
+        ) : null}
       </section>
     );
   }

@@ -8,6 +8,7 @@ import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
+import { type ComplaintLog, validateComplaint } from "./fuel/complaints.ts";
 import type { FuelStore } from "./fuel/store.ts";
 import {
   IMAGERY_MAX_ZOOM,
@@ -82,7 +83,9 @@ export function createApp(
     charging?: ChargingStore;
     parking?: ParkingStore;
     /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
-    fuel?: Pick<FuelStore, "inBbox">;
+    fuel?: Pick<FuelStore, "inBbox" | "has">;
+    /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
+    fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
     warnings?: WarningStore;
     /** Point forecasts (DWD MOSMIX); without it /v1/forecast answers 404. */
     forecast?: Pick<ForecastService, "at">;
@@ -120,7 +123,7 @@ export function createApp(
   // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
   // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
   // no-cors fetch can't send.
-  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*"])
+  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*", "/v1/fuel/complaints"])
     app.use(path, async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD") return next();
       const site = c.req.header("sec-fetch-site");
@@ -132,7 +135,7 @@ export function createApp(
       await next();
     });
   // bodies are read before they're checked: cap them first (the gateway does too)
-  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*"])
+  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*", "/v1/fuel/complaints"])
     app.use(
       path,
       bodyLimit({
@@ -306,6 +309,25 @@ export function createApp(
     if (!deps.fuel) return c.json({ stations: [], max: [] });
     c.header("cache-control", "public, max-age=120");
     return c.json(deps.fuel.inBbox(W, S, E, N));
+  });
+
+  /** "Wrong data" at a station: kept for MTS-K's weekly complaints upload (fuel/complaints.ts). */
+  app.post("/v1/fuel/complaints", async (c) => {
+    const { fuel, fuelComplaints } = deps;
+    if (!fuel || !fuelComplaints) return c.json({ error: "complaints disabled" }, 503);
+    const input = validateComplaint(await c.req.json().catch(() => undefined), (id) =>
+      fuel.has(id),
+    );
+    if (typeof input === "string") return c.json({ error: input }, 400);
+    if (!fuelComplaints.limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+      return c.json({ error: "too many reports, try later" }, 429);
+    try {
+      await fuelComplaints.log.add(input);
+    } catch (err) {
+      console.warn(`${new Date().toISOString()} fuel complaint not saved: ${String(err)}`);
+      return c.json({ error: "not saved" }, 500);
+    }
+    return c.json({ ok: true });
   });
 
   /**

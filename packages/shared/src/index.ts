@@ -447,6 +447,32 @@ export interface FuelResponse {
   max: FuelMaxPrices[];
 }
 
+/**
+ * What a "wrong data" report says, in MTS-K's own terms (ComplaintTypeEnum of its complaint
+ * model 01-01-00): a wrong price comes with the price seen, the others with the right value.
+ */
+export type FuelComplaintType =
+  | "wrongPriceE5"
+  | "wrongPriceE10"
+  | "wrongPriceDiesel"
+  | "wrongPetrolStationName"
+  | "wrongPetrolStationBrand"
+  | "wrongPetrolStationStreet"
+  | "wrongPetrolStationHouseNumber"
+  | "wrongPetrolStationPostcode"
+  | "wrongPetrolStationPlace";
+
+/** POST /v1/fuel/complaints. Nothing about the sender is kept. */
+export interface FuelComplaint {
+  /** The station's id as /v1/fuel gives it ("mtsk:<uuid>"). */
+  station: string;
+  type: FuelComplaintType;
+  /** wrongPrice*: the price at the pump (€/l). */
+  price?: number;
+  /** The others: the right name, brand, street, house number, postcode or place. */
+  text?: string;
+}
+
 // --- Weather warnings (apps/places /v1/warnings) ------------------------------------------
 
 export type WarningSeverity = "moderate" | "severe" | "extreme";

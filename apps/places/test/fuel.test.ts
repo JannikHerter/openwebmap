@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { validateComplaint } from "../src/fuel/complaints.ts";
 import { joinStations, parseFuelPrices, parsePetrolStations } from "../src/fuel/mtsk.ts";
 import { localDay, parseStatbel, parseStatec, statbelDay } from "../src/fuel/official.ts";
 import { FuelStore } from "../src/fuel/store.ts";
+import { NoteLimiter } from "../src/notes.ts";
 import { createApp } from "../src/server.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures");
@@ -164,12 +166,69 @@ describe("FuelStore and /v1/fuel", () => {
       userAgent: "test",
       secret: "s",
       publicPrefix: "/api/places",
-      fuel: { inBbox: () => ({ stations: [], max: [] }) },
+      fuel: { inBbox: () => ({ stations: [], max: [] }), has: () => false },
     } as never);
     expect((await app.request("/v1/fuel")).status).toBe(400);
     expect((await app.request("/v1/fuel?bbox=5,50,7,52")).status).toBe(400);
     const ok = await app.request("/v1/fuel?bbox=13.38,52.48,13.40,52.50");
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ stations: [], max: [] });
+  });
+});
+
+describe("wrong data reports", () => {
+  const station = "mtsk:0e2a1c3b-0000-4000-8000-000000000001";
+  const known = (id: string) => id === station;
+
+  it("takes what MTS-K's complaint model carries, for stations we show", () => {
+    expect(validateComplaint({ station, type: "wrongPriceE10", price: 1.7491 }, known)).toEqual({
+      station,
+      type: "wrongPriceE10",
+      price: 1.749,
+    });
+    expect(
+      validateComplaint(
+        { station, type: "wrongPetrolStationName", text: "  Esso\n Mehringdamm " },
+        known,
+      ),
+    ).toEqual({ station, type: "wrongPetrolStationName", text: "Esso Mehringdamm" });
+    expect(
+      validateComplaint({ station: "mtsk:other", type: "wrongPriceE5", price: 1.7 }, known),
+    ).toBe("unknown station");
+    expect(validateComplaint({ station, type: "wrongPriceE5", price: 17 }, known)).toMatch(/price/);
+    expect(validateComplaint({ station, type: "wrongPriceE5", text: "1.70" }, known)).toMatch(
+      /price/,
+    );
+    expect(
+      validateComplaint({ station, type: "wrongPetrolStationPlace", text: " " }, known),
+    ).toMatch(/text/);
+    expect(validateComplaint({ station, type: "wrongStatusOpen" }, known)).toBe("unknown type");
+  });
+
+  it("keeps a report, from our own pages only", async () => {
+    const added: unknown[] = [];
+    const app = createApp({
+      images: {} as never,
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fuel: { inBbox: () => ({ stations: [], max: [] }), has: known },
+      fuelComplaints: {
+        log: { add: async (c: unknown) => void added.push(c) },
+        limiter: new NoteLimiter(1, 10),
+      },
+    } as never);
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      app.request("/v1/fuel/complaints", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const report = { station, type: "wrongPriceDiesel", price: 1.659 };
+    expect((await post(report, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await post({ ...report, station: "mtsk:x" })).status).toBe(400);
+    expect((await post(report)).status).toBe(200);
+    expect(added).toEqual([report]);
+    expect((await post(report)).status).toBe(429);
   });
 });

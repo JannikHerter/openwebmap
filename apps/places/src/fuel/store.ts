@@ -97,6 +97,11 @@ export class FuelStore {
     return this.stations.length;
   }
 
+  /** A station we show prices for (a complaint can only be about one of those). */
+  has(id: string): boolean {
+    return this.stations.some((s) => s.id === id);
+  }
+
   inBbox(w: number, s: number, e: number, n: number): FuelResponse {
     const stations = this.stations.filter(
       ({ lngLat: [x, y] }) => x >= w && x <= e && y >= s && y <= n,

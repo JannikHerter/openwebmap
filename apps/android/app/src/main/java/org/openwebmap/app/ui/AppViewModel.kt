@@ -69,7 +69,15 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.api.ChargersUnavailableException
 import org.openwebmap.app.core.api.ChargeLocation
+import org.openwebmap.app.core.api.ComplaintResult
+import org.openwebmap.app.core.api.FuelMaxPrices
+import org.openwebmap.app.core.api.FuelStation
 import org.openwebmap.app.core.api.ParkSpot
+import org.openwebmap.app.core.api.assignStations
+import org.openwebmap.app.core.api.isFuelStation
+import org.openwebmap.app.core.api.listFuelKind
+import org.openwebmap.app.core.api.maxPricesAt
+import org.openwebmap.app.core.api.placeFromStation
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
 import org.openwebmap.app.core.api.assignSites
@@ -235,6 +243,8 @@ data class UiState(
     val categoryLive: Map<String, LiveCount> = emptyMap(),
     /** Open-review summaries of the list's places, by id (only those with reviews). */
     val categoryRatings: Map<String, ReviewSummary> = emptyMap(),
+    /** The list's gas stations: each one's price of the fuel the list shows, or the country's cap. */
+    val categoryFuel: Map<String, FuelBadge> = emptyMap(),
     /** The charging list's plug and power filters. */
     val chargerFilters: Set<ChargerFilter> = emptySet(),
     /** Only what is open now (where the opening hours are simple enough to tell). */
@@ -406,13 +416,21 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 /** "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no total). */
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean)
 
-/** A charging station's or car park's live state on its card, asked for again while the card is open. */
+/** A gas station's price in the list: its own (MTS-K), or the country's maximum price (`max`). */
+data class FuelBadge(val kind: String, val price: Double, val max: Boolean)
+
+/**
+ * A charging station's, car park's or gas station's live state on its card, asked for again
+ * while the card is open: `fuel` its own prices, else `fuelMax` the country's caps (BE, LU).
+ */
 data class PlaceLive(
     val charger: ChargeLocation? = null,
     val chargerFetched: String? = null,
     val parking: ParkingSite? = null,
     /** How full the car park usually is (learnt from the operator's counts). */
     val parkingTypical: ParkingTypical? = null,
+    val fuel: FuelStation? = null,
+    val fuelMax: FuelMaxPrices? = null,
 )
 
 /** The parked car as a place to show and go to (its id "parking", as the web app's). */
@@ -433,6 +451,10 @@ fun chargingRow(place: Place, categories: List<Category>) =
 /** A car park of a "nearby" list (with parking alone: every row). */
 fun parkingRow(place: Place, categories: List<Category>) =
     categories == listOf(Category.PARKING) || (Category.PARKING in categories && isCarPark(place))
+
+/** A gas station of a "nearby" list (with gas stations alone: every row). */
+fun fuelRow(place: Place, categories: List<Category>) =
+    categories == listOf(Category.FUEL) || (Category.FUEL in categories && isFuelStation(place))
 
 fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("mobidata-bw:")
 
@@ -688,7 +710,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // its categories as they were then (one added in the area belongs to the area)
             _ui.update {
                 it.copy(
-                    near = place, categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryMoved = false,
+                    near = place, categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false,
                     chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(), nearbyFilters = emptySet(),
                 )
             }
@@ -709,7 +731,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
-                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false)
+                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
@@ -1271,6 +1293,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** "Report a problem" at a spot: an anonymous OpenStreetMap note (ADR 0006). */
+    /** "Wrong data" at a gas station with MTS-K prices (web: FuelComplaintDialog). */
+    suspend fun reportFuel(station: String, type: String, price: Double?, text: String?): ComplaintResult = c.fuel.complain(station, type, price, text)
+
     suspend fun reportProblem(at: LngLat, name: String?, text: String): NoteResult = c.placeInfo.reportProblem(at, noteText(name, text))
 
     /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */
@@ -1409,7 +1434,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val center = at ?: return
         categoryCenter = center to zoom
         areaFrom = null
-        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }
+        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }
         push(Panel.CATEGORY)
         loadCategory(listOf(category), near, center, zoom, fit = true)
     }
@@ -1431,7 +1456,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val categories = if (category in s.categories) s.categories - category else s.categories + category
         _ui.update {
             it.copy(
-                categories = categories, categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(),
+                categories = categories, categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(),
                 categoryLoad = if (categories.isEmpty()) Load.DONE else Load.LOADING,
                 chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(),
                 // the chips are made from the categories' places: other categories, other chips
@@ -1460,7 +1485,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (the first search of the area remembers the place; a second one keeps it)
         s.near?.let { areaFrom = it to s.categories }
         // around the map's middle now, not the place the list was opened from (Google does the same)
-        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryMoved = false, near = null) }
+        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, near = null) }
         // (the view stays as the user put it)
         loadCategory(s.categories, null, center, viewZoom, fit = false)
     }
@@ -1523,11 +1548,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * The charging stations (NL, LU) and car parks with live counts that the search index doesn't
-     * have, within `radiusKm` of `center`, in the list by distance (web: CategoryPanel.tsx).
+     * The charging stations (NL, LU), car parks with live counts and gas stations with prices
+     * (MTS-K) that the search index doesn't have, within `radiusKm` of `center`, in the list by distance (web: CategoryPanel.tsx).
      */
     private suspend fun withFeedPlaces(categories: List<Category>, places: List<Place>, center: LngLat, radiusKm: Double): List<Place> {
-        if (Category.CHARGING !in categories && Category.PARKING !in categories) return places
+        if (Category.CHARGING !in categories && Category.PARKING !in categories && Category.FUEL !in categories) return places
         // a little more than the radius: the availability lookup for the list then lies inside this answer
         val box = boxAround(center, radiusKm * 1000 + 330)
         val added = ArrayList<Place>()
@@ -1555,11 +1580,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 added += Place(id = site.id, name = tidyName(site.name), lngLat = site.at, category = "amenity=parking")
             }
         }
+        if (Category.FUEL in categories) {
+            // stations with prices (MTS-K) that the search index doesn't have
+            val feed = c.fuel.inBox(box).stations
+            val matched = assignStations(places.filter { fuelRow(it, categories) }, feed).values.map { it.id }.toSet()
+            for (station in feed) {
+                if (station.id in matched || distanceM(center, station.at) > radiusKm * 1000) continue
+                added += placeFromStation(station)
+            }
+        }
         if (added.isEmpty()) return places
         return (places + added).sortedBy { distanceM(center, it.lngLat) }
     }
 
-    /** Live "2 of 4 free" for the list's charging stations and car parks (web: `useChargingAvailability`, `useParkingAvailability`). */
     /** The list's open-review summaries ("★ 4.2 (3)"), one request for the list (web: CategoryPanel). */
     private suspend fun loadCategoryRatings(places: List<Place>) {
         // (a list without its ratings is still the list)
@@ -1574,10 +1607,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryRatings = ratings) else it }
     }
 
+    /**
+     * Live "2 of 4 free" for the list's charging stations and car parks, prices for its gas
+     * stations (web: `useChargingAvailability`, `useParkingAvailability`, `useFuelPrices`).
+     */
     private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>) {
         val chargers = places.filter { chargingRow(it, categories) }
         val parks = places.filter { parkingRow(it, categories) }
-        if (chargers.isEmpty() && parks.isEmpty()) return
+        val stations = places.filter { fuelRow(it, categories) }
+        if (chargers.isEmpty() && parks.isEmpty() && stations.isEmpty()) return
         fun boxOf(list: List<Place>): BBox {
             val pad = 0.002
             return BBox(
@@ -1604,12 +1642,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true) }
             }
         }
-        _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryLive = live) else it }
+        val fuel = HashMap<String, FuelBadge>()
+        if (stations.isNotEmpty()) {
+            val res = c.fuel.inBox(boxOf(stations))
+            // feed stations added to the list carry their own id: theirs, and not an OSM one's
+            val listed = stations.map { it.id }.toSet()
+            val byId = HashMap(assignStations(stations.filter { !it.id.startsWith("mtsk:") }, res.stations.filter { it.id !in listed }))
+            for (s in res.stations) if (s.id in listed) byId[s.id] = s
+            val caps = stations.associate { it.id to maxPricesAt(it.lngLat, res.max) }
+            val kind = listFuelKind(byId.values.map { it.prices } + caps.values.mapNotNull { it?.prices })
+            if (kind != null) for (p in stations) {
+                val own = byId[p.id]?.prices?.get(kind)
+                val cap = caps[p.id]?.prices?.get(kind)
+                when {
+                    own != null -> fuel[p.id] = FuelBadge(kind, own, max = false)
+                    cap != null -> fuel[p.id] = FuelBadge(kind, cap, max = true)
+                }
+            }
+        }
+        _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryLive = live, categoryFuel = fuel) else it }
     }
 
     /**
-     * A charging station's live availability (refreshed every minute while its card is open) or
-     * a car park's free spaces (every two minutes): web ChargingInfo.tsx, ParkingInfo.tsx.
+     * A charging station's live availability (refreshed every minute while its card is open),
+     * a car park's free spaces or a gas station's prices (every two minutes): web
+     * ChargingInfo.tsx, ParkingInfo.tsx, FuelInfo.tsx.
      */
     suspend fun refreshLive(place: Place) {
         fun publish(live: PlaceLive) = _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
@@ -1630,6 +1687,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 publish(PlaceLive(parking = site, parkingTypical = shown))
                 if (site == null) return
                 PlaceLive(parking = site, parkingTypical = c.parking.typical(site.id))
+            }
+            isFuelStation(place) -> {
+                val res = c.fuel.inBox(boxAround(place.lngLat, 200.0))
+                PlaceLive(
+                    fuel = if (place.id.startsWith("mtsk:")) res.stations.firstOrNull { it.id == place.id } else assignStations(listOf(place), res.stations)[place.id],
+                    fuelMax = maxPricesAt(place.lngLat, res.max),
+                )
             }
             else -> return
         }
