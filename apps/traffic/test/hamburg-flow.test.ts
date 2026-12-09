@@ -306,19 +306,22 @@ describe("Verkehrslage Hamburg: polling", () => {
     expect(clock.logs.at(-1)).toMatch(/full download failed, keeping the last one: .*503/);
 
     // the 22 MB download isn't tried on every poll, only 30 minutes after the failure
-    clock.advance(5 * 60_000);
+    clock.advance(29 * 60_000);
     await source.poll(clock.ctx);
     expect(requests()).toEqual(["jams"]);
 
     // an empty answer (a service hiccup) doesn't wipe the network either
     full.answer = "empty";
-    clock.advance(25 * 60_000);
+    clock.advance(60_000);
     expect((await source.poll(clock.ctx)).itemCount).toBe(fullSize);
     expect(requests()).toEqual(["full", "jams"]);
     expect(clock.logs.at(-1)).toMatch(/no segments/);
 
     full.answer = "ok";
-    clock.advance(30 * 60_000);
+    clock.advance(29 * 60_000);
+    await source.poll(clock.ctx);
+    expect(requests()).toEqual(["jams"]);
+    clock.advance(60_000);
     await source.poll(clock.ctx);
     expect(requests()).toEqual(["full"]);
   });
