@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import java.time.Instant
@@ -35,6 +36,15 @@ class ChargingTest {
         val total = loc("total", LngLat(4.902, 52.37)).copy(operator = "TotalEnergies")
         assertEquals("total", nearestLocation(listOf(total), at, 60.0, "TotalEnergies Laadstation")?.id)
         assertNull(nearestLocation(listOf(total), at, 60.0, "Shell Recharge"))
+    }
+
+    @Test
+    fun `shows the feed's own location for a row from the feed, even with another at the spot`() {
+        val at = LngLat(10.53, 52.27)
+        val a = loc("ocpdb:1", at).copy(source = "ocpdb")
+        val b = loc("ocpdb:2", at).copy(source = "ocpdb")
+        assertEquals("ocpdb:2", locationFor(listOf(a, b), Place("charging:ocpdb:ocpdb:2", "B", at))?.id)
+        assertEquals("ocpdb:1", locationFor(listOf(a, b), Place("osm:node:1", "Station", at))?.id)
     }
 
     @Test

@@ -21,7 +21,7 @@ import type { ChargingStore } from "./store.ts";
  * - a snapshot every 6 hours: the open sources' German locations and their ad-hoc tariffs,
  *   page by page, one bulk request a minute (the API's limit; it answers 429 beyond that, and
  *   we wait and retry), each page parsed as it arrives so only one raw page is in memory
- * - every minute the charge points whose state changed since shortly before the last poll
+ * - every 66 s the charge points whose state changed since shortly before the last poll
  *   (a few small gzip requests, ~30 kB each), applied to the snapshot in place.
  * The data is kept on disk (after a snapshot and every 15 minutes), so a restart doesn't
  * start empty.
@@ -32,10 +32,9 @@ import type { ChargingStore } from "./store.ts";
  * a minute (Eco-Movement ~190, chargecloud ~120, e-clearing.net ~70): the big sources are
  * asked for on their own. Eco-Movement's two-minute window still overflows on busy afternoons,
  * and its second page is a bulk request: while a snapshot runs (an hour every 6 hours) it
- * holds the one bulk slot, so those pages are mostly refused (and a page 65 s after the last
- * bulk request at the earliest, so in busy minutes one after the other every second one). What a window misses, and
- * reports later than their window, come with the next snapshot (a filter by when the OCPDB
- * received a state would avoid the overlap: asked MobiData BW).
+ * holds the one bulk slot, so those pages are mostly refused. What a window misses, and
+ * reports later than their window, can be missing until the next snapshot (a filter by when
+ * the OCPDB received a state would avoid the overlap: asked MobiData BW).
  */
 
 /**
@@ -121,7 +120,8 @@ export class OcpdbFeed {
     this.cacheDir = cacheDir;
     this.opts = {
       snapshotEveryS: 6 * 3600,
-      statusEveryS: 60,
+      // above retryMs, so a poll's second page isn't refused by our own pacing
+      statusEveryS: 66,
       lookbackS: 120,
       maxWindowS: 900,
       retryMs: 65_000,

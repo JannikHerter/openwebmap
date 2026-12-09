@@ -178,28 +178,34 @@ export function parseOcpdbLocation(
     return undefined;
   const groups: Array<ChargeConnectors & { key: string }> = [];
   const evses: OcpdbEvse[] = [];
-  // Eco-Movement lists some charge points twice in a site (one copy months old): the newer
-  // report counts
+  // Eco-Movement lists some charge points twice in a site with the same plugs (one copy
+  // months old): the newer report counts. Copies with other plugs stay
   const present = (raw.evses ?? []).filter((e) => {
     const status = e.status?.toUpperCase();
     return status !== "REMOVED" && status !== "PLANNED" && e.presence !== "ABSENT";
   });
   const reportedAt = (e: RawEvse) => e.status_last_updated ?? e.last_updated ?? "";
+  const time = (e: RawEvse) => Date.parse(reportedAt(e)) || 0;
+  const copyKey = (e: RawEvse) =>
+    `${evseKey(e.evse_id ?? e.uid ?? "")}|${(e.connectors ?? [])
+      .map((c) => `${c.standard}:${c.power_type}:${c.max_electric_power}`)
+      .sort()
+      .join(",")}`;
   const latest = new Map<string, RawEvse>();
   for (const e of present) {
-    const id = evseKey(e.evse_id ?? e.uid ?? "");
-    const seen = latest.get(id);
-    if (id && (!seen || newer(reportedAt(e), reportedAt(seen)))) latest.set(id, e);
+    const seen = latest.get(copyKey(e));
+    if (!seen || time(e) > time(seen)) latest.set(copyKey(e), e);
   }
   for (const e of present) {
     const id = evseKey(e.evse_id ?? e.uid ?? "");
-    if (id && latest.get(id) !== e) continue;
+    if (id && latest.get(copyKey(e)) !== e) continue;
     const status = e.status?.toUpperCase();
     const evse: OcpdbEvse = { id, groups: [] };
     if (status && LIVE.has(status)) evse.status = status;
-    // an UNKNOWN keeps its time: a newer "don't know" isn't overruled by an older "free"
-    const at = reportedAt(e);
-    if (at && (evse.status || status === "UNKNOWN")) evse.at = at;
+    // an UNKNOWN keeps the time of its report (not of an edit of the record): a newer "don't
+    // know" isn't overruled by an older "free"
+    const at = evse.status ? reportedAt(e) : status === "UNKNOWN" ? e.status_last_updated : "";
+    if (at) evse.at = at;
     const connectors = e.connectors ?? [];
     // a household socket next to a Type 2 one is no extra place to charge
     const hasPlug = connectors.some((c) => PLUGS[c.standard ?? ""]);
@@ -263,27 +269,26 @@ export function recount(site: OcpdbSite): void {
   const live = site.loc.connectors.map(() => false);
   // one point without a state: no count ("0 of 2 free" with one of them unknown)
   const unknown = site.loc.connectors.map(() => false);
-  let updated: string | undefined;
   for (const e of site.evses) {
     if (!e.status) {
       for (const g of e.groups) unknown[g] = true;
       continue;
     }
-    if (e.at && (!updated || newer(e.at, updated))) updated = e.at;
     for (const g of e.groups) {
       live[g] = true;
       if (e.status === "AVAILABLE") free[g] = (free[g] ?? 0) + 1;
     }
   }
-  let counted = false;
   site.loc.connectors.forEach((c, i) => {
-    if (live[i] && !unknown[i]) {
-      c.available = Math.min(c.total, free[i] ?? 0);
-      counted = true;
-    } else delete c.available;
+    if (live[i] && !unknown[i]) c.available = Math.min(c.total, free[i] ?? 0);
+    else delete c.available;
   });
-  // "reported 2 min ago" only next to a count
-  if (updated && counted) site.loc.updated = updated;
+  // "reported 2 min ago": the newest report behind a count shown
+  let updated: string | undefined;
+  for (const e of site.evses)
+    if (e.at && e.status && e.groups.some((g) => site.loc.connectors[g]?.available !== undefined))
+      if (!updated || newer(e.at, updated)) updated = e.at;
+  if (updated) site.loc.updated = updated;
   else delete site.loc.updated;
 }
 

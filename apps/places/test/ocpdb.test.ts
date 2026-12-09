@@ -262,6 +262,55 @@ describe("OCPDB locations", () => {
     expect(site?.loc.updated).toBeUndefined();
   });
 
+  it("keeps a second record of one charge point with other plugs; times from reports only", () => {
+    const raw = byId("308744");
+    const [a, b] = raw.evses ?? [];
+    if (!a?.connectors?.[0] || !b) throw new Error("no evses");
+    // the same id once more, with a Type 2 socket of 11 kW (Kaufland: another device)
+    raw.evses?.push({
+      ...a,
+      status: "AVAILABLE",
+      connectors: [
+        {
+          ...a.connectors[0],
+          standard: "IEC_62196_T2",
+          power_type: "AC_3_PHASE",
+          max_electric_power: 11000,
+        },
+      ],
+    });
+    // an UNKNOWN whose record was only edited: no report time
+    b.status = "UNKNOWN";
+    delete b.status_last_updated;
+    const site = parseOcpdbLocation(raw, enbw);
+    expect(site?.evses).toHaveLength(5);
+    expect(site?.loc.connectors.map((c) => c.plug).sort()).toEqual(["ccs", "type2"]);
+    expect(site?.evses.find((e) => e.id === "DEEBWE9140812")?.at).toBeUndefined();
+  });
+
+  it("dates a site by the reports behind the counts it shows", () => {
+    const raw = byId("308744");
+    const [a] = raw.evses ?? [];
+    if (!a?.connectors?.[0]) throw new Error("no evses");
+    // a Type 2 group without a count (one point reports, one doesn't), a CCS group with one
+    const type2 = { ...a.connectors[0], standard: "IEC_62196_T2", power_type: "AC_3_PHASE" };
+    raw.evses?.push(
+      {
+        ...a,
+        uid: "t2a",
+        evse_id: "DE*EBW*E9*1",
+        status: "CHARGING",
+        status_last_updated: "2099-01-01T00:00:00Z",
+        connectors: [type2],
+      },
+      { ...a, uid: "t2b", evse_id: "DE*EBW*E9*2", status: "UNKNOWN", connectors: [type2] },
+    );
+    const site = parseOcpdbLocation(raw, enbw);
+    expect(site?.loc.connectors.find((c) => c.plug === "type2")?.available).toBeUndefined();
+    expect(site?.loc.updated).toBeDefined();
+    expect(site?.loc.updated).not.toBe("2099-01-01T00:00:00Z");
+  });
+
   it("gives no price where a connector's ad-hoc tariffs disagree", () => {
     const raw = byId("308744");
     for (const e of raw.evses ?? []) for (const c of e.connectors ?? []) c.tariff_ids = ["a", "b"];

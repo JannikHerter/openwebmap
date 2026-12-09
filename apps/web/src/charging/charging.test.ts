@@ -1,6 +1,12 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
-import { availability, boxAround, formatChargePrice, nearestLocation } from "./charging.ts";
+import {
+  availability,
+  boxAround,
+  formatChargePrice,
+  locationFor,
+  nearestLocation,
+} from "./charging.ts";
 
 const loc = (id: string, lngLat: [number, number], available?: number): ChargeLocation => ({
   id,
@@ -31,6 +37,18 @@ describe("charging helpers", () => {
     const total = { ...loc("total", [4.902, 52.37]), operator: "TotalEnergies" }; // ~140 m
     expect(nearestLocation([total], at, 60, "TotalEnergies Laadstation")?.id).toBe("total");
     expect(nearestLocation([total], at, 60, "Shell Recharge")).toBeUndefined();
+  });
+
+  it("shows the feed's own location for a row from the feed, even with another at the spot", () => {
+    const at: [number, number] = [10.53, 52.27];
+    const a = { ...loc("ocpdb:1", at), source: "ocpdb" as const };
+    const b = { ...loc("ocpdb:2", at), source: "ocpdb" as const };
+    expect(locationFor([a, b], { id: "charging:ocpdb:ocpdb:2", name: "B", lngLat: at })?.id).toBe(
+      "ocpdb:2",
+    );
+    expect(locationFor([a, b], { id: "osm:node:1", name: "Station", lngLat: at })?.id).toBe(
+      "ocpdb:1",
+    );
   });
 
   it("sums availability only when live data is there", () => {

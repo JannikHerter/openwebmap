@@ -4,7 +4,7 @@ import { formatAgo } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { boxAround, fetchCharging, formatChargePrice, nearestLocation } from "./charging.ts";
+import { boxAround, fetchCharging, formatChargePrice, locationFor } from "./charging.ts";
 
 const PLUGS: Record<PlugType, MessageKey> = {
   type2: "plugType2",
@@ -35,7 +35,11 @@ export function ChargingInfo({ place }: { place: Place }) {
     const load = () =>
       fetchCharging(boxAround(place.lngLat, 250), controller.signal)
         .then((res) => {
-          const found = nearestLocation(res.locations, place.lngLat, 60, place.name);
+          const found = locationFor(res.locations, {
+            id: place.id,
+            lngLat: place.lngLat,
+            name: place.name,
+          });
           setLoc(found);
           setFetched(found ? res.fetched[found.source] : undefined);
         })
@@ -46,7 +50,7 @@ export function ChargingInfo({ place }: { place: Place }) {
       clearInterval(timer);
       controller.abort();
     };
-  }, [place.lngLat, place.name]);
+  }, [place.id, place.lngLat, place.name]);
 
   if (!loc) return null;
   // the German register has plugs and power, no live state

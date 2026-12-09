@@ -87,6 +87,7 @@ import org.openwebmap.app.core.api.availability
 import org.openwebmap.app.core.api.boxAround
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.freshStatus
+import org.openwebmap.app.core.api.locationFor
 import org.openwebmap.app.core.api.namesOperator
 import org.openwebmap.app.core.api.nearestLocation
 import org.openwebmap.app.core.api.placeFromLocation
@@ -1682,7 +1683,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val live = when {
             isChargingStation(place) -> try {
                 val res = c.charging.inBox(boxAround(place.lngLat, 250.0))
-                val found = nearestLocation(res.locations, place.lngLat, 60.0, place.name)
+                val found = locationFor(res.locations, place)
                 PlaceLive(charger = found, chargerFetched = found?.let { res.fetched[it.source] })
             } catch (_: ApiException) {
                 return

@@ -202,6 +202,14 @@ fun namesOperator(name: String?, loc: ChargeLocation): Boolean {
 }
 
 /**
+ * The feed location a station's card shows: a row from the feed is that location (another
+ * hub can have one at the same spot), an OSM station the nearest one.
+ */
+fun locationFor(locations: List<ChargeLocation>, place: Place): ChargeLocation? =
+    locations.firstOrNull { place.id == "charging:${it.source}:${it.id}" }
+        ?: nearestLocation(locations, place.lngLat, 60.0, place.name)
+
+/**
  * The feed location for an OSM charging station: the nearest one within `maxM`, or up to
  * `sameNameM` when the OSM name names its operator (feeds and OSM often place a site at
  * different ends of a car park).

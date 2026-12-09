@@ -149,6 +149,20 @@ export function nearestLocation(
   return best;
 }
 
+/**
+ * The feed location a station's card shows: a row from the feed is that location (another
+ * hub can have one at the same spot), an OSM station the nearest one.
+ */
+export function locationFor(
+  locations: ChargeLocation[],
+  place: Pick<Place, "id" | "lngLat" | "name">,
+): ChargeLocation | undefined {
+  return (
+    locations.find((l) => place.id === `charging:${l.source}:${l.id}`) ??
+    nearestLocation(locations, place.lngLat, 60, place.name)
+  );
+}
+
 /** Free / total connectors over all plugs, if the location has live data. */
 export function availability(loc: ChargeLocation): { free: number; total: number } | undefined {
   if (loc.connectors.some((c) => c.available === undefined)) return undefined;
