@@ -158,9 +158,10 @@ const MAX_DOCS: usize = 100_000;
 const MIN_DOCS: u32 = 3;
 /// … spread over more than one site (479 chalets of one holiday park carry its brand).
 const MIN_SPREAD_KM: f64 = 3.0;
-/// Stores this close to a listed one are the same store mapped twice (a node and its building);
-/// two shops of a chain in one street are both listed.
-const SAME_SITE_KM: f64 = 0.05;
+/// Stores this close to a listed one are the same store mapped twice (IKEA Ludwigsburg: two
+/// buildings, 195 m between their middles). Two shops of a chain this close are one entry too
+/// (rare: 2 of 270 stores of nine chains), the other is right there.
+const SAME_SITE_KM: f64 = 0.2;
 
 /// Brand terms whose key begins with the query's words, with their document counts (summed
 /// over segments), in key order.

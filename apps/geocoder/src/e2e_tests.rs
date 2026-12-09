@@ -505,10 +505,10 @@ fn brand_stores_nearest_first() {
     assert_eq!(spk.len(), 8, "{spk:?}");
     // Aldi: plain Aldi, Aldi Süd and Aldi Nord, nearest first
     let aldi = ids(&format!("q=aldi&{near}&limit=50"));
-    assert_eq!(aldi.len(), 10, "{aldi:?}");
+    assert_eq!(aldi.len(), 9, "{aldi:?}");
     assert_eq!(aldi[0], 5018);
-    // two stores 120 m apart are two
-    assert_eq!(ids(&format!("q=Aldi+S%C3%BCd&{near}&limit=50")), [5018, 5040, 5019, 5020]);
+    // one store mapped twice (two buildings, 120 m apart): once
+    assert_eq!(ids(&format!("q=Aldi+S%C3%BCd&{near}&limit=50")), [5018, 5019, 5020]);
     // no chain: a word brands only begin with, an unfinished word, one holiday park's chalets
     assert!(ids(&format!("q=deutsche&{near}")).is_empty());
     assert!(ids(&format!("q=nord&{near}")).is_empty());

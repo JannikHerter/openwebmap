@@ -333,7 +333,7 @@ documents; the longer keys it begins come along ("aldi" → Aldi Nord, Aldi Süd
 REWE To Go), a word that only begins brands names none ("deutsche", "post"). `/brand` reads
 all documents of those terms (Edeka, the biggest chain: ~5,000; 3–20 ms warm, up to
 ~0.4 s cold) and answers the nearest of the brand's main class (its fuel stations, not its
-chargers; IKEA's stores, not its restaurants), a store mapped twice once (within 50 m), and
+chargers; IKEA's stores, not its restaurants), a store mapped twice once (within 200 m), and
 nothing for one site's brand (holiday park chalets: all within 3 km). DE + NL + BE + LU: 2,636 brands with classes of their own.
 
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
