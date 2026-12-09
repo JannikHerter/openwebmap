@@ -120,28 +120,36 @@ async function limited<T>(run: () => Promise<T>, row: boolean): Promise<T> {
 /**
  * Commons searches (structured data, geosearch) one at a time: CirrusSearch answers
  * "cirrussearch-too-busy-error" to a client with several searches running. Such an answer
- * is retried once after a pause; a second one fails the search (the answer then counts as
- * incomplete and is asked again in a few minutes). A search takes about
- * 2 s, so at most a few wait: with more in line a card goes without (photos found by
- * search are extras), rather than waiting half a minute.
+ * is retried once after a pause. A search takes about 2 s, so at most a few wait, and each
+ * has a deadline from the moment it joins the line (a card waits for its P18 and description
+ * with it): too busy, too many in line or too late, and the card goes without the photos
+ * found by search, which are extras.
  */
 let searchChain: Promise<unknown> = Promise.resolve();
 let searchesWaiting = 0;
 const MAX_SEARCHES_WAITING = 4;
+/** One search ahead in line and its own (about 2 s each). */
+const SEARCH_DEADLINE_MS = 4000;
 
 export function commonsSearch(
   url: string,
   fetchJson: (url: string) => Promise<unknown>,
   pauseMs = 1000,
+  deadlineMs = SEARCH_DEADLINE_MS,
 ): Promise<unknown> {
   if (searchesWaiting >= MAX_SEARCHES_WAITING)
     return Promise.reject(new Error("commons search: queue full"));
   const busy = (json: unknown) =>
     (json as { error?: { code?: string } } | undefined)?.error?.code ===
     "cirrussearch-too-busy-error";
+  const deadline = Date.now() + deadlineMs;
+  /** The card stopped waiting (its timer fired; Date.now() may still be a millisecond short). */
+  let gaveUp = false;
   const run = async () => {
+    // its time ran out while it waited: not asked at all
+    if (gaveUp) throw new Error("commons search: too late");
     let json = await fetchJson(url);
-    if (busy(json)) {
+    if (busy(json) && Date.now() + pauseMs < deadline) {
       await new Promise((r) => setTimeout(r, pauseMs));
       json = await fetchJson(url);
     }
@@ -156,7 +164,23 @@ export function commonsSearch(
     searchesWaiting -= 1;
   });
   searchChain = result.catch(() => {});
-  return result;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      gaveUp = true;
+      reject(new Error("commons search: too late"));
+    }, deadlineMs);
+  });
+  return Promise.race([result, late]).finally(() => clearTimeout(timer));
+}
+
+type PanoramaxSearch = Parameters<typeof selectPanoramax>[0];
+
+/** A Panoramax search answer without the pictures the OSM object is tagged with (shown already). */
+export function withoutTagged(json: unknown, ids: string[]): PanoramaxSearch {
+  const search = json as PanoramaxSearch;
+  if (!ids.length || !Array.isArray(search?.features)) return search;
+  return { ...search, features: search.features.filter((f) => !ids.includes(f.id ?? "")) };
 }
 
 export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
@@ -171,15 +195,15 @@ export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   if (fresh(hit) && hit) return Promise.resolve(hit.value);
   const running = inFlight.get(key);
   if (running) return running;
-  const loading = limited(() => loadMedia(rounded, deps), !!q.brief).finally(() =>
+  // (the exact position for the lookups: ±25° from 10 m away is no angle to round)
+  const loading = limited(() => loadMedia(q, deps, key), !!q.brief).finally(() =>
     inFlight.delete(key),
   );
   inFlight.set(key, loading);
   return loading;
 }
 
-async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
-  const key = JSON.stringify(q);
+async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<PlaceMediaResponse> {
   const hit = cache.get(key);
   if (fresh(hit) && hit) return hit.value;
 
@@ -192,6 +216,14 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       return await fn();
     } catch {
       incomplete = true;
+      return undefined;
+    }
+  };
+  /** A search for extra photos: when it fails the answer lacks only extras, and is kept. */
+  const extra = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn();
+    } catch {
       return undefined;
     }
   };
@@ -230,7 +262,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   // staircase). Without the distance, paintings that only name the museum come up too
   const depictsOf = (id: string) =>
     searches
-      ? attempt(() =>
+      ? extra(() =>
           commonsSearch(
             commonsApi({
               action: "query",
@@ -249,7 +281,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   const name = q.name?.trim();
   const nearbyFiles = () =>
     searches && name
-      ? attempt(() =>
+      ? extra(() =>
           commonsSearch(
             commonsApi({
               action: "query",
@@ -270,10 +302,16 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   // whether the wikidata tag is the same place (a list row only needs it to find the item)
   const tagArticle = wikipedia;
   const tagSummary = tagArticle && (!q.brief || !wikidataTag) ? summaryOf(tagArticle) : undefined;
-  const linked = !!(wikidataTag || tagArticle || tagged.files.length || tagged.category);
+  const panoramaxIds = panoramaxIdsFromTag(q.panoramax);
+  const linked = !!(
+    wikidataTag ||
+    tagArticle ||
+    tagged.files.length ||
+    tagged.category ||
+    panoramaxIds.length
+  );
   // a place that links to nothing: the nearby search right away, alongside Panoramax
   const earlyNearby = linked ? undefined : nearbyFiles();
-  const panoramaxIds = panoramaxIdsFromTag(q.panoramax);
   const [item, panoramax, taggedPictures] = await Promise.all([
     (async () => {
       // without a wikidata tag: the item of the article the wikipedia tag names
@@ -451,7 +489,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     ...tagPictures,
     ...commons.filter((p) => p.via !== "osm"),
     ...(panoramax && hasPosition
-      ? selectPanoramax(panoramax as Parameters<typeof selectPanoramax>[0], [lon, lat], 25, 2)
+      ? selectPanoramax(withoutTagged(panoramax, panoramaxIds), [lon, lat], 25, 2)
       : []),
   ];
 

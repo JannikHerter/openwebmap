@@ -106,9 +106,15 @@ function mediaParams(s: Sample): URLSearchParams {
   if (t.wikipedia) p.set("wikipedia", t.wikipedia);
   if (t.image) p.set("image", t.image);
   if (t.wikimedia_commons) p.set("commons", t.wikimedia_commons);
-  if (t.panoramax) p.set("panoramax", t.panoramax);
-  if (t.mapillary) p.set("mapillary", t.mapillary);
-  if (s.name) p.set("name", s.name);
+  // all of the object's Panoramax keys (apps/web/src/place/panoramax.ts)
+  const panoramax = ["panoramax", "panoramax:0", "panoramax:1", "panoramax:2", "panoramax:3"]
+    .map((k) => t[k]?.trim())
+    .filter(Boolean)
+    .join(";");
+  if (panoramax) p.set("panoramax", panoramax);
+  // both names, as the card sends them
+  const names = [...new Set([s.name, t.name].filter(Boolean))].join(" / ");
+  if (names) p.set("name", names);
   return p;
 }
 

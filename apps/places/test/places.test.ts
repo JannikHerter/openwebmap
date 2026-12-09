@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { commonsSearch, getMedia } from "../src/media.ts";
+import { commonsSearch, getMedia, withoutTagged } from "../src/media.ts";
 import { allowedSource, proxyUrl, sign, verify } from "../src/proxy.ts";
 import {
   commonsTitlesFromTags,
@@ -279,6 +279,40 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
       release();
       await w;
     }
+  });
+
+  it("gives up on a Commons search that waited past its deadline, without asking", async () => {
+    let release = () => {};
+    const first = commonsSearch(
+      "a",
+      () =>
+        new Promise<unknown>((resolve) => {
+          release = () => resolve({});
+        }),
+      1,
+      1000,
+    );
+    let asked = false;
+    const late = commonsSearch(
+      "b",
+      async () => {
+        asked = true;
+        return {};
+      },
+      1,
+      20,
+    );
+    await expect(late).rejects.toThrow(/too late/);
+    release();
+    await first;
+    await new Promise((r) => setTimeout(r, 5));
+    expect(asked).toBe(false);
+  });
+
+  it("doesn't show a tagged Panoramax picture again as a street view", () => {
+    const search = { features: [{ id: "a" }, { id: "b" }] };
+    expect(withoutTagged(search, ["a"]).features?.map((f) => f.id)).toEqual(["b"]);
+    expect(withoutTagged(search, [])).toBe(search);
   });
 });
 
@@ -898,6 +932,30 @@ describe("getMedia", () => {
     });
   });
 
+  it("keeps an answer whose searches for extra photos failed", async () => {
+    const media = await getMedia(
+      // (coordinates of its own: not the cached answer of another test)
+      { lat: FRUEH[1] + 0.003, lon: FRUEH[0], wikidata: "Q153852", name: "Früh", lang: "en" },
+      {
+        userAgent: "t",
+        secret: "s",
+        publicPrefix: "/p",
+        fetchJson: async (url) => {
+          if (/list=(search|geosearch)/.test(url)) throw new Error("too busy");
+          return answer({
+            "wikidata.org": "wikidata-entity.json",
+            "prop=imageinfo": "commons-imageinfo.json",
+            "panoramax.xyz": "panoramax-search.json",
+            "wikipedia.org": "wikipedia-summary.json",
+          })(url);
+        },
+      },
+    );
+    // the item's own photo; the extras are left out, but not asked again in 5 minutes
+    expect(media.photos.length).toBeGreaterThan(0);
+    expect(media.incomplete).toBeUndefined();
+  });
+
   it("adds files that depict the item after its own picture", async () => {
     const fetched: string[] = [];
     await getMedia(
@@ -919,8 +977,9 @@ describe("getMedia", () => {
       },
     );
     const search = new URL(fetched.find((u) => u.includes("list=search")) ?? "");
-    expect(search.searchParams.get("srsearch")).toMatch(
-      /^haswbstatement:P180=Q153852 filemime:image\/jpeg nearcoord:1km,50\.9406\d*,6\.9567\d*$/,
+    // around the place's own position, not the one rounded for the cache key
+    expect(search.searchParams.get("srsearch")).toBe(
+      "haswbstatement:P180=Q153852 filemime:image/jpeg nearcoord:1km,50.94055,6.95665",
     );
     const titles = new URL(fetched.find((u) => u.includes("prop=imageinfo")) ?? "").searchParams
       .get("titles")

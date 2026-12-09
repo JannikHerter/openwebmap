@@ -245,7 +245,7 @@ export interface PlacePhoto {
   sourceUrl: string;
   source: "Wikimedia Commons" | "Panoramax";
   takenAt?: string;
-  /** How it was found; "nearby" photos are labelled as such on the card. */
+  /** How it was found (for checks; the card doesn't show it, a "nearby" one included). */
   via?: PhotoVia;
 }
 
