@@ -126,11 +126,13 @@ function useStreetMarker(
       p.y < box.height - padding.bottom;
     if (!inside) map.easeTo({ center: picture.lngLat, padding, duration: 400 });
   }, [map, picture, panel]);
+  // after the marker is made for a picture, also when the heading stays undefined
   useEffect(() => {
+    if (!picture) return;
     const el = marker.current?.getElement();
     if (el) el.classList.toggle("no-heading", heading === undefined);
     marker.current?.setRotation(heading ?? 0);
-  }, [heading]);
+  }, [heading, picture]);
   useEffect(
     () => () => {
       marker.current?.remove();
@@ -176,7 +178,7 @@ function WalkRing({
 }
 
 /**
- * Street-level photos near a place (Panoramax, through our places service): 360° pictures
+ * Street-level photos near a place (Panoramax, Commons, through our places service): 360° pictures
  * on a sphere to look around in and walk through, others flat with their sequence's
  * neighbours. Docked over part of the map, which shows where one stands and looks.
  */
@@ -243,7 +245,8 @@ export function StreetViewer({
   const dates = useMemo(() => (picture ? otherDates(picture) : []), [picture]);
   useStreetMarker(
     status === "none" ? undefined : picture,
-    sphere ? view.yaw : picture?.azimuth,
+    // without the camera's heading (Commons) there is no north in the picture either
+    sphere && picture?.azimuth !== undefined ? view.yaw : picture?.azimuth,
     panel,
   );
 
@@ -376,10 +379,13 @@ export function StreetViewer({
             ) : picture.takenAt ? (
               monthYear(picture.takenAt)
             ) : null}
-            {picture.panorama ? ` · ${t(sphere ? "streetSphereHint" : "streetPanoHint")}` : ""}
+            {picture.panorama
+              ? ` · ${t(sphere && ways.length ? "streetSphereHint" : "streetPanoHint")}`
+              : ""}
           </span>
           <a href={picture.sourceUrl} target="_blank" rel="noopener noreferrer">
-            {credit ? `© ${credit} · ` : ""}Panoramax
+            {credit ? `© ${credit} · ` : ""}
+            {picture.source}
           </a>
         </footer>
       ) : null}

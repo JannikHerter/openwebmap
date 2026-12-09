@@ -22,6 +22,9 @@ yet" at the same spot and showed 360° photos flat.
   dates of the same spot, the full resolution loaded tile by tile, and the position and
   view direction on the map. It's our own WebGL code (about 4 kB gzipped, loaded with the first 360°
   picture) instead of Photo Sphere Viewer with three.js (about 200 kB).
+- **Wikimedia Commons' 360° pictures fill in** where Panoramax has no 360° picture
+  (added 2026-12-09): at Gendarmenmarkt, the spot of the Google test, the viewer now opens a
+  CC BY-SA 360° picture from a Mapillary sequence its photographer re-published on Commons.
 
 ## Why "no street photos" at Berlin Mitte
 
@@ -73,7 +76,7 @@ figure is one long 360° drive through a small sample: don't read it as typical.
 |---|---|---|---|
 | **Panoramax** (federation: OSM-FR, IGN, OSM Belgium, `nl.panoramax.xyz`, multimodall, MapComplete, ~30 instances) | Per picture, mostly CC BY-SA 4.0 (IGN: Etalab 2.0, one instance CC0, one CC BY-NC-SA). Open API, no key | Above | **Use** (done). Skip NC/ND pictures: `foxel` (Rhein-Sieg, Oberberg) is CC BY-NC-SA |
 | **City of Amsterdam panoramas** ("Kernregistratie Panoramabeelden", data.overheid.nl) | CC BY 4.0 | All of Amsterdam, yearly | Already in Panoramax (`nl.panoramax.xyz`): nothing to add |
-| **Wikimedia Commons** 360° (`{{Pano360}}`) | Free licences (CC BY-SA, CC0) | 528 within 2 km of Berlin Mitte, 725 in Amsterdam, none found in Brussels, Luxembourg, Riedlingen. Includes Mapillary 360° sequences re-published on Commons (CC BY-SA, e.g. "Mapillary (eserte)") and a CC0 16384 × 8192 panorama at the Konzerthaus on Gendarmenmarkt (Poly Haven) | **Next step**: a second source when Panoramax has nothing; our proxy already fetches Commons. No sequence links: walking would use nearby Commons panoramas |
+| **Wikimedia Commons** 360° (`{{Pano360}}`) | Free licences (CC BY-SA, CC0) | 528 within 2 km of Berlin Mitte, 725 in Amsterdam, none found in Brussels, Luxembourg, Riedlingen. Includes Mapillary 360° sequences re-published on Commons (CC BY-SA, e.g. "Mapillary (eserte)") and a CC0 16384 × 8192 panorama at the Konzerthaus on Gendarmenmarkt (Poly Haven) | **Use** (done 2026-12-09): when Panoramax has no 360° picture near the point, Commons' 360° pictures within 30 m, else 150 m, compete with Panoramax's flat one (`street-commons.ts`). Commons has no camera heading and no sequence: no view cone on the map, no arrows to walk |
 | **Mapillary** (Meta) | Images CC BY-SA 4.0, but API access needs a registered app (client token) and is governed by Mapillary's Terms: apps must "materially supplement" Mapillary and "not merely redistribute Content"; serving downloaded images from your own servers requires the Mapillary logo and a link per image; §5 forbids copying/distributing the Services except as permitted; commercial use falls under §12 (purposes that don't clearly include a consumer map app); tiles limited to 50,000 requests a day | By far the largest set in Germany (not measured: needs a token) | **Not now.** Proxying is not clearly allowed, needs a registration only the user can do, and ties the feature to Meta's terms. Ask Mapillary in writing if wanted. Mapillary contributors own their pictures and can upload them to Panoramax too |
 | **KartaView** (Grab) | Images CC BY-SA 4.0 | `api.openstreetcam.org` didn't answer on 2026-12-06; development stalled since 2021 | No |
 | **Berlin Straßenbefahrung** (new 360° survey 2025) | Senate says the derived geodata will be open data; the 2021/22 images are not public (OSM wiki) | Berlin | Watch: if Berlin publishes the panoramas (dl-de/by or zero), import them into Panoramax like Amsterdam's |
@@ -113,6 +116,11 @@ other images.
   leaves the visible part.
 - No WebGL: the 360° picture is shown flat as before. Flat pictures keep previous/next.
 
+Commons pictures (2026-12-09) open on the same sphere, without arrows (Commons knows no
+sequences) and without a view cone (no camera heading: the map shows a dot, and the view
+starts at the middle of the picture). The 3840 px thumbnail is loaded at once, about 1.5 MB:
+Commons has no tiles. The coverage layer still draws Panoramax's pictures only.
+
 Not done: the Android app still shows 360° pictures flat (`StreetPhotosUi.kt`); it gets
 the better search (server side) and the new fields are ignored by its lenient JSON. A
 sphere on Android would be the same shader in a `GLSurfaceView`. The "pegman" (drag a
@@ -135,8 +143,9 @@ figure onto the map) is covered by clicking the coverage layer and "Street photo
    Hamburg's, NRW's and Luxembourg's.
 4. **Mapillary contributors** own their pictures: they can upload them to Panoramax as
    well (some re-publish on Commons).
-5. **Commons 360°** as a second source (above): fills landmarks and squares in Berlin and
-   Amsterdam at once.
+5. **Commons 360°** as a second source (done 2026-12-09): fills landmarks and squares in
+   Berlin at once. Uploading 360° pictures to Commons (with `{{Pano360}}` and a camera
+   location) makes them show up in the app.
 6. Uploading through our app (a Panoramax account per user, or one OpenWebMap account
    uploading for everyone) conflicts with "no accounts" and would make us responsible for
    blurring and moderation: not recommended; link out instead.

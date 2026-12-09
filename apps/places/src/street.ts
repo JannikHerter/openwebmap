@@ -2,9 +2,11 @@ import type { StreetLink, StreetPicture, StreetPictureRef } from "@openwebmap/sh
 import { distanceM } from "@openwebmap/shared/geo";
 import { allowedSource, allowFederatedHosts, proxyUrl } from "./proxy.ts";
 import { formatLicense, openLicense } from "./sources.ts";
+import { commonsPanoramas } from "./street-commons.ts";
 
 /**
- * Street-level pictures from Panoramax (open, mostly CC BY-SA). The browser only talks to us:
+ * Street-level pictures from Panoramax (open, mostly CC BY-SA), and where it has no 360°
+ * picture also Wikimedia Commons' (street-commons.ts). The browser only talks to us:
  * metadata is fetched here and images go through the signed image proxy.
  *
  * api.panoramax.xyz is the federation's catalogue: it lists the pictures of every instance
@@ -114,6 +116,7 @@ export function parseStreetItem(
     lngLat: [lngLat[0], lngLat[1]],
     url: imageUrl(src),
     panorama: item.properties?.["pers:interior_orientation"]?.field_of_view === 360,
+    source: "Panoramax",
     sourceUrl: `https://api.panoramax.xyz/#focus=pic&pic=${id}`,
   };
   const { datetime, license } = item.properties ?? {};
@@ -236,25 +239,40 @@ export class StreetPictures {
   /**
    * Best picture near a point (positions are rounded to ~10 m for caching). Any picture in
    * a box around it, not Panoramax's `place_position`: that one only finds pictures looking
-   * at the point and missed most flat ones (Berlin Mitte had none).
+   * at the point and missed most flat ones (Berlin Mitte had none). Without a 360° picture
+   * from Panoramax, Wikimedia Commons' 360° pictures compete too.
    */
   near(lon: number, lat: number): Promise<StreetPicture | null> {
     const x = Number(lon.toFixed(4));
     const y = Number(lat.toFixed(4));
     return this.cached(`near:${x},${y}`, async () => {
-      for (const radius of [CLOSE_RADIUS_M, SEARCH_RADIUS_M]) {
-        const json = (await this.fetchJson(
-          `${API}/search?bbox=${bboxAround(x, y, radius)}&limit=${SEARCH_LIMIT}`,
-        )) as { features?: PanoramaxItem[] };
-        const pictures = (json.features ?? []).flatMap(
-          (f) => parseStreetItem(f, this.imageUrl) ?? [],
-        );
-        const best = nearestPicture(pictures, [lon, lat]);
-        // the item has the neighbours and tiles the search result lacks
-        if (best) return (await this.byId(best).catch(() => null)) ?? best;
+      let best = await this.panoramaxNear(x, y, [lon, lat]);
+      if (!best?.panorama) {
+        // Commons being down leaves Panoramax' answer
+        const commons = await commonsPanoramas(this.fetchJson, x, y, this.imageUrl).catch(() => []);
+        best = nearestPicture([...(best ? [best] : []), ...commons], [lon, lat]) ?? best;
       }
-      return null;
+      return best ?? null;
     });
+  }
+
+  private async panoramaxNear(
+    x: number,
+    y: number,
+    target: [number, number],
+  ): Promise<StreetPicture | undefined> {
+    for (const radius of [CLOSE_RADIUS_M, SEARCH_RADIUS_M]) {
+      const json = (await this.fetchJson(
+        `${API}/search?bbox=${bboxAround(x, y, radius)}&limit=${SEARCH_LIMIT}`,
+      )) as { features?: PanoramaxItem[] };
+      const pictures = (json.features ?? []).flatMap(
+        (f) => parseStreetItem(f, this.imageUrl) ?? [],
+      );
+      const best = nearestPicture(pictures, target);
+      // the item has the neighbours and tiles the search result lacks
+      if (best) return (await this.byId(best).catch(() => null)) ?? best;
+    }
+    return undefined;
   }
 
   /** With its neighbours and tiles: search results don't list the other sequences. */

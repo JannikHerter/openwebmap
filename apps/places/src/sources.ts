@@ -53,7 +53,7 @@ export function commonsTitlesFromTags(tags: { image?: string; commons?: string }
   return { files: [...new Set(files)], ...(category ? { category } : {}) };
 }
 
-function stripHtml(html: string | undefined): string | undefined {
+export function stripHtml(html: string | undefined): string | undefined {
   if (!html) return undefined;
   const text = html
     .replace(/<[^>]*>/g, "")
@@ -454,7 +454,6 @@ export function parsePanoramaxTagged(json: PanoramaxSearchResponse, ids: string[
   return out;
 }
 
-/** "CC-BY-SA-4.0" → "CC BY-SA 4.0" */
 /** Non-commercial or no-derivatives: not open data, not shown. */
 const NOT_OPEN = /(^|[-_ ])(NC|ND)([-_ ]|$)/i;
 
@@ -463,6 +462,7 @@ export function openLicense(license: string | undefined): boolean {
   return !license || !NOT_OPEN.test(license);
 }
 
+/** "CC-BY-SA-4.0" → "CC BY-SA 4.0" */
 export function formatLicense(id: string): string {
   return id
     .replace(/^CC-BY-SA-/i, "CC BY-SA ")

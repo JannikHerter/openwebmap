@@ -32,6 +32,7 @@ const picture = (extra: Partial<StreetPicture>): StreetPicture => ({
   lngLat: here,
   url: "/x.jpg",
   panorama: true,
+  source: "Panoramax",
   sourceUrl: "https://example.org",
   takenAt: "2025-06-16T05:36:57Z",
   ...extra,
@@ -78,6 +79,8 @@ describe("view helpers", () => {
   it("looks towards the place asked about, else the camera's way", () => {
     expect(initialYaw(picture({ azimuth: 200 }), at(45, 30))).toBeCloseTo(45, 0);
     expect(initialYaw(picture({ azimuth: 200 }), here)).toBe(200);
+    // no heading (Commons): the middle of the picture, wherever the place is
+    expect(initialYaw(picture({}), at(45, 30))).toBe(0);
   });
 
   it("names compass points and angles", () => {

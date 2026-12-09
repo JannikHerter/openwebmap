@@ -78,10 +78,14 @@ export function otherDates(picture: StreetPicture): StreetLink[] {
   return [...byMonth.values()].sort((a, b) => month(b).localeCompare(month(a)));
 }
 
-/** Where to look first: towards the place asked about, else the way the camera faced. */
+/**
+ * Where to look first: towards the place asked about, else the way the camera faced. Without
+ * the camera's heading, the middle of the picture.
+ */
 export function initialYaw(picture: StreetPicture, target: LngLat | undefined): number {
+  if (picture.azimuth === undefined) return 0;
   if (target && distanceM(picture.lngLat, target) > 3) return bearingDeg(picture.lngLat, target);
-  return picture.azimuth ?? 0;
+  return picture.azimuth;
 }
 
 /** One of eight compass points for a bearing: 0 = north, 1 = north-east … 7 = north-west. */

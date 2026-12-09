@@ -250,7 +250,7 @@ fun samplesAlong(shape: List<LngLat>, n: Int = 60): List<LngLat> {
 data class StreetPictureRef(val collection: String = "", val id: String = "")
 
 /**
- * A street-level photo (Panoramax, through the places service: packages/shared
+ * A street-level photo (Panoramax or Commons, through the places service: packages/shared
  * `StreetPicture`); the web app's street/StreetViewer.tsx.
  */
 @Serializable
@@ -267,6 +267,8 @@ data class StreetPicture(
     val azimuth: Double? = null,
     val author: String? = null,
     val license: String? = null,
+    /** Who publishes it, for the credit line: "Panoramax" or "Wikimedia Commons". */
+    val source: String = "Panoramax",
     val sourceUrl: String = "",
     /** Neighbours in the same sequence. */
     val prev: StreetPictureRef? = null,

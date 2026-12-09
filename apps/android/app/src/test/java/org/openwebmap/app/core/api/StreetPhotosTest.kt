@@ -21,6 +21,8 @@ class StreetPhotosTest {
         assertTrue(found.picture.url.startsWith("/api/places/v1/image/"))
         assertTrue(found.picture.sourceUrl.startsWith("https://"))
         assertEquals("JoKa60", found.picture.author)
+        // an answer that names no source: a server from before Commons
+        assertEquals("Panoramax", found.picture.source)
         val query = http.to("/api/places/v1/street").single().query.toMap()
         assertEquals("50.941300", query["lat"])
         assertEquals("6.958300", query["lon"])
@@ -28,6 +30,16 @@ class StreetPhotosTest {
         val prev = found.picture.prev!!
         http.on("/api/places/v1/street/${prev.collection}/${prev.id}") { ok(fixture("places/street-koeln.json")) }
         assertTrue(api.streetPicture(prev) is StreetResult.Found)
+    }
+
+    @Test
+    fun `a Commons 360° picture is credited to Commons`() = runTest {
+        http.on("/api/places/v1/street") {
+            ok("""{"picture":{"id":"203922931","collection":"commons","lngLat":[13.3895,52.5139],"url":"/api/places/v1/image/x?src=y","panorama":true,"author":"eserte","license":"CC BY-SA 4.0","source":"Wikimedia Commons","sourceUrl":"https://commons.wikimedia.org/wiki/File:x.jpg"}}""")
+        }
+        val found = api.streetPicture(LngLat(13.3895, 52.5139)) as StreetResult.Found
+        assertEquals("Wikimedia Commons", found.picture.source)
+        assertEquals(null, found.picture.azimuth)
     }
 
     @Test

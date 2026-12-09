@@ -8,8 +8,10 @@ import {
   nearestPicture,
   type PanoramaxItem,
   parseStreetItem,
+  StreetPictures,
   tileSource,
 } from "../src/street.ts";
+import { commonsSearchUrl, parseCommonsPanorama } from "../src/street-commons.ts";
 
 const ID = "e14083d7-8149-49d9-858c-285b5514ace1";
 const COLLECTION = "1cfc5bf7-f500-4b6b-8e33-ef41c71485c0";
@@ -204,5 +206,105 @@ describe("GET /v1/street", () => {
     expect((await app.request("/v1/street?lat=999&lon=6")).status).toBe(400);
     expect((await app.request(`/v1/street/${COLLECTION}/not-a-uuid`)).status).toBe(400);
     expect(urls.length).toBe(before);
+  });
+});
+
+/** A Commons search answer, trimmed from a real one at Gendarmenmarkt (Berlin). */
+const commonsPage = (pageid: number, lat: number, lon: number, extra: object = {}) => ({
+  pageid,
+  title: `File:Mapillary (eserte) 2022-05-12 ${pageid}.jpg`,
+  imageinfo: [
+    {
+      width: 5760,
+      height: 2880,
+      mime: "image/jpeg",
+      url: `https://upload.wikimedia.org/wikipedia/commons/0/00/${pageid}.jpg`,
+      thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/0/00/${pageid}.jpg/3840px-${pageid}.jpg`,
+      descriptionurl: `https://commons.wikimedia.org/wiki/File:${pageid}.jpg`,
+      extmetadata: {
+        DateTimeOriginal: { value: "Taken on 12 May 2022, 15:51:35" },
+        Artist: { value: 'eserte <span class="noprint"><a href="//commons"><img></a></span>' },
+        LicenseShortName: { value: "CC BY-SA 4.0" },
+      },
+    },
+  ],
+  coordinates: [{ lat, lon, primary: true }],
+  ...extra,
+});
+
+describe("Commons 360° pictures", () => {
+  it("maps an equirectangular file, behind our proxy, without heading or neighbours", () => {
+    const p = parseCommonsPanorama(commonsPage(203922931, 52.5139147, 13.3894981), proxied);
+    expect(p).toEqual({
+      collection: "commons",
+      id: "203922931",
+      lngLat: [13.3894981, 52.5139147],
+      url: proxied(
+        "https://upload.wikimedia.org/wikipedia/commons/thumb/0/00/203922931.jpg/3840px-203922931.jpg",
+      ),
+      panorama: true,
+      source: "Wikimedia Commons",
+      sourceUrl: "https://commons.wikimedia.org/wiki/File:203922931.jpg",
+      author: "eserte",
+      license: "CC BY-SA 4.0",
+      takenAt: "2022-05-12T00:00:00.000Z",
+    });
+  });
+
+  it("skips partial panoramas and files without a position", () => {
+    const wide = commonsPage(1, 52.5, 13.4);
+    wide.imageinfo[0] = { ...wide.imageinfo[0], height: 1000 } as never;
+    expect(parseCommonsPanorama(wide, proxied)).toBeUndefined();
+    expect(parseCommonsPanorama(commonsPage(2, 52.5, 13.4, { coordinates: [] }), proxied)).toBe(
+      undefined,
+    );
+  });
+
+  it("searches {{Pano360}} files around the point", () => {
+    const url = decodeURIComponent(commonsSearchUrl(13.3895, 52.5139, 30));
+    expect(url).toContain("hastemplate:Pano360 nearcoord:30m,52.51390,13.38950");
+  });
+});
+
+describe("near: Panoramax first, Commons where it has no 360° picture", () => {
+  const flat: PanoramaxItem = {
+    ...item,
+    // 60 m north, not a panorama
+    geometry: { coordinates: [6.9572, 50.9425] },
+    properties: { ...item.properties, "pers:interior_orientation": { field_of_view: 70 } },
+  };
+  const street = (panoramax: PanoramaxItem[], commons: () => unknown) => {
+    const urls: string[] = [];
+    const pictures = new StreetPictures({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fetchJson: async (url) => {
+        urls.push(url);
+        if (url.startsWith("https://commons.wikimedia.org/")) return commons();
+        if (url.includes("/search?")) return { features: panoramax };
+        return panoramax.find((f) => url.endsWith(`/items/${f.id}`)) ?? null;
+      },
+    });
+    return { pictures, urls };
+  };
+  const nearby = { query: { pages: [commonsPage(7, 50.94192, 6.95722)] } };
+
+  it("keeps a Panoramax 360° picture without asking Commons", async () => {
+    const { pictures, urls } = street([item], () => nearby);
+    expect((await pictures.near(6.9572, 50.9419))?.source).toBe("Panoramax");
+    expect(urls.some((u) => u.includes("commons"))).toBe(false);
+  });
+
+  it("prefers a close Commons 360° picture to a flat one further away", async () => {
+    const { pictures } = street([flat], () => nearby);
+    expect(await pictures.near(6.9572, 50.9419)).toMatchObject({ collection: "commons", id: "7" });
+  });
+
+  it("keeps the flat picture when Commons fails", async () => {
+    const { pictures } = street([flat], () => {
+      throw new Error("down");
+    });
+    expect((await pictures.near(6.9572, 50.9419))?.source).toBe("Panoramax");
   });
 });

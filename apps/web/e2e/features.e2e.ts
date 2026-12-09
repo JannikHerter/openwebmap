@@ -681,6 +681,7 @@ test("street photos: opens the nearest picture and steps through the sequence", 
     takenAt: "2025-06-01T10:00:00Z",
     author: "Test Author",
     license: "CC BY-SA 4.0",
+    source: "Panoramax",
     sourceUrl: "https://example.org/pic",
     ...extra,
   });
@@ -703,6 +704,12 @@ test("street photos: opens the nearest picture and steps through the sequence", 
   await expect(dialog).toBeHidden();
 });
 
+/** A 2:1 picture (any image does for the sphere). */
+const PANO_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGM4IQcEJwAHIwIJ5FiIOQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 test("street photos: a 360° picture on a sphere, walking, dates and the heading on the map", async ({
   page,
 }) => {
@@ -724,18 +731,12 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
     azimuth: 0,
     takenAt: "2025-06-01T10:00:00Z",
     license: "CC BY-SA 4.0",
+    source: "Panoramax",
     sourceUrl: "https://example.org/pic",
     ...extra,
   });
-  // a 2:1 picture (any image does for the sphere)
   await page.route("**/test-pano.png", (route) =>
-    route.fulfill({
-      contentType: "image/png",
-      body: Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGM4IQcEJwAHIwIJ5FiIOQAAAABJRU5ErkJggg==",
-        "base64",
-      ),
-    }),
+    route.fulfill({ contentType: "image/png", body: PANO_PNG }),
   );
   const first = { picture: pano(here, { next: north, related: [older] }) };
   await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: first }));
@@ -775,6 +776,35 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
   await expect(dialog.getByRole("button", { name: "Walk north, 6 m" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+test("street photos: a Commons 360° picture, credited, without a heading", async ({ page }) => {
+  await page.route("**/test-pano.png", (route) =>
+    route.fulfill({ contentType: "image/png", body: PANO_PNG }),
+  );
+  const picture = {
+    collection: "commons",
+    id: "203922931",
+    lngLat: [6.9583, 50.9413],
+    url: "/test-pano.png",
+    panorama: true,
+    takenAt: "2022-05-12T00:00:00.000Z",
+    author: "eserte",
+    license: "CC BY-SA 4.0",
+    source: "Wikimedia Commons",
+    sourceUrl: "https://commons.wikimedia.org/wiki/File:Example.jpg",
+  };
+  await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: { picture } }));
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Street photos" }).click();
+  const dialog = page.getByRole("dialog", { name: "Street photos" });
+  await expect(dialog.locator("canvas.street-sphere")).toBeVisible();
+  await expect(dialog).toContainText("© eserte · CC BY-SA 4.0 · Wikimedia Commons");
+  await expect(dialog).toContainText("360° photo, drag to look around");
+  await expect(dialog.locator(".street-arrow")).toHaveCount(0);
+  // Commons knows no camera heading: a dot on the map, no view cone
+  if (await devMapLoaded(page))
+    await expect(page.locator(".street-marker.no-heading")).toHaveCount(1);
 });
 
 test("street photos: says so when there are none", async ({ page }) => {

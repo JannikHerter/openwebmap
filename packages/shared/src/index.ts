@@ -385,6 +385,8 @@ export interface StreetPicture extends StreetPictureRef {
   azimuth?: number;
   author?: string;
   license?: string;
+  /** Who publishes it, for the credit line; Commons pictures have no neighbours or heading. */
+  source: "Panoramax" | "Wikimedia Commons";
   sourceUrl: string;
   /** Neighbours in the same photo sequence. */
   prev?: StreetLink;
