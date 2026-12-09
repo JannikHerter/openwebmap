@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from "react";
+import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { distanceM, type LngLat } from "./lib/geo.ts";
@@ -288,6 +289,7 @@ function Panel() {
             <Icon name="back" />
           </button>
           <h1>{t("directions")}</h1>
+          <RefreshRoute />
           <button
             type="button"
             className="sheet-toggle"

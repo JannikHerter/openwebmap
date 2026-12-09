@@ -48,6 +48,27 @@ test("route details show exit numbers and toll/ferry badges come from the route"
   await expect(page.locator(".maneuvers .exit-number").first()).toContainText("Exit");
 });
 
+test("refresh asks for the route again from where the user is now", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ longitude: 6.9603, latitude: 50.9375 });
+  const bodies = routeBodies(page);
+  const starts = () =>
+    bodies.map((b) => (b.locations as Array<{ lon: number; lat: number }>)[0]?.lon);
+  await page.goto("/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto");
+  await page.getByRole("combobox", { name: "Start", exact: true }).click();
+  await page.getByRole("option", { name: "Your location" }).click();
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  expect(starts()).toContain(6.9603);
+  // a few kilometres on: the start moves along with the refresh
+  await context.setGeolocation({ longitude: 6.9, latitude: 51.0 });
+  await page.getByRole("button", { name: "Refresh route" }).click();
+  await expect.poll(starts, { timeout: 20_000 }).toContain(6.9);
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("combobox", { name: "Start", exact: true })).toHaveValue(
+    "Your location",
+  );
+});
+
 test("bike type is sent to the router and remembered on this device", async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto("/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=bicycle");

@@ -130,6 +130,15 @@ describe("reducer", () => {
     expect(twice.routeAttempt).toBe(2);
     expect(twice.waypoints).toBe(initialState.waypoints);
   });
+
+  it("refreshing moves the stops at 'my location' to where the user is now", () => {
+    const here: Place = { id: "my-location", name: "Here", lngLat: [6, 51], isMyLocation: true };
+    const before = { ...initialState, view: "directions" as const, waypoints: [here, place(7)] };
+    const after = reducer(before, { type: "retryRoutes", here: [6.1, 51.1] });
+    expect(after.waypoints[0]).toEqual({ ...here, lngLat: [6.1, 51.1] });
+    expect(after.waypoints[1]).toBe(before.waypoints[1]);
+    expect(routeRequestKey(after)).not.toBe(routeRequestKey(before));
+  });
 });
 
 describe("GPX tracks", () => {

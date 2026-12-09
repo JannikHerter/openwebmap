@@ -152,8 +152,11 @@ export type Action =
   | { type: "reroute"; waypoints: Array<Place | null> }
   /** While navigating: switch to a route already looked up (from here, with the traffic of now). */
   | { type: "takeRoute"; waypoints: Array<Place | null>; route: Route }
-  /** After a failure: ask the router again with the same trip. */
-  | { type: "retryRoutes" }
+  /**
+   * Ask the router again with the same trip: after a failure, or to refresh it (traffic,
+   * departures from now). `here`: a fresh position for the stops at "my location".
+   */
+  | { type: "retryRoutes"; here?: LngLat }
   | { type: "routesLoaded"; routes: Route[] }
   /**
    * The same routes with their extras (time without traffic, road labels), maybe followed by
@@ -433,8 +436,18 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...clearRoutes(state), mode: action.mode };
     case "setOptions":
       return { ...clearRoutes(state), options: { ...state.options, ...action.options } };
-    case "retryRoutes":
-      return { ...state, routeAttempt: (state.routeAttempt ?? 0) + 1 };
+    case "retryRoutes": {
+      const { here } = action;
+      return {
+        ...state,
+        ...(here
+          ? {
+              waypoints: state.waypoints.map((w) => (w?.isMyLocation ? { ...w, lngLat: here } : w)),
+            }
+          : {}),
+        routeAttempt: (state.routeAttempt ?? 0) + 1,
+      };
+    }
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
     case "routesEnriched":
