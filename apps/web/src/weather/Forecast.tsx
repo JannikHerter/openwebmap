@@ -30,7 +30,7 @@ const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UT
 export const temp = (c: number) => `${Math.round(c)}°`;
 
 /** DWD writes station names in capitals: "KOELN/BONN" → "Koeln/Bonn". */
-const stationName = (name: string) =>
+export const stationName = (name: string) =>
   name
     .toLowerCase()
     .replace(/(^|[\s/(.-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());

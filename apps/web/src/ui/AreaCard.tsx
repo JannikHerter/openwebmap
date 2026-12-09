@@ -1,9 +1,4 @@
-import type {
-  ForecastHour,
-  ForecastResponse,
-  TrafficSummaryResponse,
-  WeatherWarning,
-} from "@openwebmap/shared";
+import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@openwebmap/shared";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
@@ -14,7 +9,7 @@ import { useMap } from "../map/MapView.tsx";
 import { reverseArea } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { fetchSummary } from "../traffic/api.ts";
-import { SKY, temp } from "../weather/Forecast.tsx";
+import { SKY, stationName, temp } from "../weather/Forecast.tsx";
 import { fetchWarnings, WarningText, warningLabel } from "../weather/WeatherWarnings.tsx";
 import {
   AREA_MIN_ZOOM,
@@ -103,11 +98,11 @@ function useAreaName(view: View | undefined): string | undefined {
   return address ? areaName(address, level) : undefined;
 }
 
-/** The forecast's current hour; the request is the same for the whole grid cell. */
-function useWeatherNow(view: View | undefined): ForecastHour | undefined {
+/** The forecast for the view (its current hour first); the same request for the whole grid cell. */
+function useForecast(view: View | undefined): ForecastResponse | undefined {
   const point = view ? forecastPoint(view.center) : undefined;
   const key = point?.join(",");
-  const [now, setNow] = useState<ForecastHour>();
+  const [forecast, setForecast] = useState<ForecastResponse>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
   useEffect(() => {
     if (!point) return;
@@ -116,11 +111,11 @@ function useWeatherNow(view: View | undefined): ForecastHour | undefined {
       signal: withTimeout(controller.signal),
     })
       .then((r) => (r.ok ? (r.json() as Promise<ForecastResponse>) : undefined))
-      .then((d) => setNow(d?.hours[0]))
-      .catch((err: Error) => err.name !== "AbortError" && setNow(undefined));
+      .then(setForecast)
+      .catch((err: Error) => err.name !== "AbortError" && setForecast(undefined));
     return () => controller.abort();
   }, [key]);
-  return now;
+  return forecast;
 }
 
 const SEVERITY_RANK: Record<WeatherWarning["severity"], number> = {
@@ -167,8 +162,11 @@ export function useTrafficSummary(view: View | undefined): TrafficSummaryRespons
     };
     load();
     const timer = setInterval(load, TRAFFIC_REFRESH_MS);
+    // a tab opened in the background, or back after a while: now, not at the next tick
+    document.addEventListener("visibilitychange", load);
     return () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
       controller?.abort();
     };
   }, [key]);
@@ -223,6 +221,11 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
         ) : null}
       </summary>
       <WarningText warning={first} />
+      {warnings.slice(1).map((w) => (
+        <p key={w.id}>
+          <strong>{warningLabel(w)}</strong>
+        </p>
+      ))}
       <p className="muted small">{t(first.source === "knmi" ? "wxSourceKnmi" : "wxSource")}</p>
     </details>
   );
@@ -240,7 +243,8 @@ export function AreaCard() {
   const view =
     settled && settled.zoom >= AREA_MIN_ZOOM && inCountries(settled.center) ? settled : undefined;
   const name = useAreaName(view);
-  const now = useWeatherNow(view);
+  const forecast = useForecast(view);
+  const now = forecast?.hours[0];
   const warnings = useWarnings(view);
   const summary = useTrafficSummary(view);
   if (!view || !name) return null;
@@ -248,8 +252,15 @@ export function AreaCard() {
     <section className="area-card" aria-label={t("areaCard")}>
       <div className="area-head">
         <h2 className="area-name">{name}</h2>
-        {now ? (
-          <span className="area-weather" title={t(SKY[now.sky])}>
+        {forecast && now ? (
+          <span
+            className="area-weather"
+            // the station and DWD's attribution, as under every forecast (CC BY 4.0)
+            title={`${t(SKY[now.sky])} · ${t("forecastSource", {
+              station: stationName(forecast.station.name),
+              distance: forecast.station.distanceKm,
+            })}`}
+          >
             {temp(now.tempC)}
             <Icon name={`sky-${now.sky}`} size={20} />
             <span className="visually-hidden">{t(SKY[now.sky])}</span>

@@ -198,7 +198,6 @@ function nearLine(index: LineIndex, coords: Coords): boolean {
   return false;
 }
 
-/** In-memory view of everything the sources currently report. */
 /**
  * Sources whose flow is drawn from their reports, not measured: Autobahn GmbH's jam warnings
  * with an average speed become slow road segments. A view of them says nothing about how the
@@ -206,6 +205,7 @@ function nearLine(index: LineIndex, coords: Coords): boolean {
  */
 const REPORTED_FLOW: ReadonlySet<string> = new Set(["autobahn"]);
 
+/** In-memory view of everything the sources currently report. */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
   /** Short numeric ids for flow segments, stable for the life of the process. */

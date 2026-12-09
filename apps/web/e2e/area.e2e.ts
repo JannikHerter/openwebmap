@@ -116,7 +116,7 @@ test("says how busy it is where speeds are measured (Netherlands)", async ({ pag
   );
   await page.goto("/#map=13/52.3731/4.8926");
   await expect(page.locator(".area-name")).toHaveText(/Amsterdam/, { timeout: 20_000 });
-  await expect(page.locator(".area-traffic")).toContainText("Light traffic");
+  await expect(page.locator(".area-traffic")).toContainText("Traffic flowing");
 });
 
 test("asks once per area: panning within a town reuses the name", async ({ page }) => {

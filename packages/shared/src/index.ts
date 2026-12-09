@@ -212,7 +212,7 @@ export interface TrafficSummaryResponse {
   accidents: number;
   closures: number;
   roadworks: number;
-  /** Up to 10 active jams, accidents and closures, longest delay first. */
+  /** Up to 10 active jams (longest delay first), then accidents, then closures. */
   top: SummaryEvent[];
 }
 
