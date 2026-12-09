@@ -153,6 +153,18 @@ describe("Verkeerscentrum classification", () => {
     expect(items.filter((i) => i === undefined)).toHaveLength(3);
   });
 
+  it("names temporary traffic lights (regional roads in the full feed)", async () => {
+    const records = await parsed("verkeerscentrum-situations.xml", "EPSG:31370");
+    const record = records.find((r) => r?.subtype === "roadClosed");
+    if (!record) throw new Error("fixture record missing");
+    const lights = {
+      ...record,
+      type: "GeneralNetworkManagement",
+      subtype: "temporaryTrafficLights",
+    };
+    expect(classifyVerkeerscentrum(lights, NOW)?.event.title).toBe("Tijdelijke verkeerslichten");
+  });
+
   it("caps the assumed queue speed at the road's own speed", async () => {
     const edge = (id: number, speedKph: number): MatchedEdge => ({
       id,

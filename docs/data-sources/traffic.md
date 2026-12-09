@@ -165,15 +165,18 @@ Comments are road-crew notes in Luxembourgish/French; phone numbers in them are 
 
 | | |
 |---|---|
-| Endpoint | `https://www.verkeerscentrum.be/uitwisseling/datex2v3` (`/situations` needs auth) |
-| Format | DATEX II **v3** `SituationPublication` (~100 records, ~260 KB) |
-| Content | Queues (with length), accidents, broken-down vehicles, roadworks and lane layouts on the Flemish motorway network |
+| Endpoint | `https://www.verkeerscentrum.be/uitwisseling/datex2v3full` (`/situations` needs auth) |
+| Format | DATEX II **v3** `SituationPublication` (~500 records, ~1.2 MB, not compressed) |
+| Content | Queues (with length), accidents, broken-down vehicles, roadworks, lane layouts and temporary traffic lights on the Flemish motorways and AWV's regional roads (N roads) |
 | Locations | **Lambert 72 (EPSG:31370)** everywhere — GML `posList` "x y", and even inside `<latitude>`/`<longitude>` of points (y/x). Converted in `src/lambert72.ts` (verified against PROJ). ALERT-C codes (table 601) are ignored |
 | Refresh | Live; we poll every 2 min |
 | Licence | **[Modellicentie Gratis Hergebruik v1.0](https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0)**: free reuse, also commercial, with attribution (AWV named none, so we name the publisher: "Vlaams Verkeerscentrum", AWV in the sources list); no impression of acting for AWV (confirmed by AWV 2026-12-09, [licence-requests.md](licence-requests.md)) |
 
-The publisher also has `…/uitwisseling/datex2v3full`; `datex2v3` is its set limited to the
-main roads (verkeerscentrum.be, 2022-01-27).
+`…/uitwisseling/datex2v3` is the same feed limited to the motorways (verkeerscentrum.be,
+2022-01-27). On 2026-12-09 the full feed had all of its 187 records plus 307 more, nearly all
+on regional roads: mostly lane closures and roadworks (display only), 11 road closures (2
+short enough to be penalised), 3 queues, 18 temporary traffic lights. Only 8 of them lay
+within 100 m of a GIPOD zone, so the two sources rarely show the same works twice.
 
 Quirks and rules:
 - No road names or comments; titles are generic (File, Wegenwerken, …).

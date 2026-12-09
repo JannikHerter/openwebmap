@@ -14,8 +14,8 @@ import { reportTime, type TrafficSource } from "./types.ts";
 
 /**
  * Verkeerscentrum Vlaanderen (Flemish traffic centre, AWV) — incidents, queues, roadworks
- * on the Flemish motorway network, DATEX II v3 SituationPublication.
- * https://www.verkeerscentrum.be/uitwisseling/datex2v3
+ * on the Flemish motorways and AWV's regional roads, DATEX II v3 SituationPublication.
+ * https://www.verkeerscentrum.be/uitwisseling/datex2v3full (`datex2v3` has the motorways only)
  *
  * Modellicentie Gratis Hergebruik v1.0 (free reuse with attribution, AWV 2026-12-09).
  *
@@ -26,7 +26,7 @@ import { reportTime, type TrafficSource } from "./types.ts";
  *   hard-blocked, and only when short-lived (long ones are lane layouts of big works).
  */
 
-const URL = "https://www.verkeerscentrum.be/uitwisseling/datex2v3";
+const URL = "https://www.verkeerscentrum.be/uitwisseling/datex2v3full";
 
 const TITLES: Record<string, string> = {
   roadClosed: "Wegafsluiting",
@@ -38,6 +38,7 @@ const TITLES: Record<string, string> = {
   stationaryTraffic: "Stilstaand verkeer",
   slowTraffic: "Traag verkeer",
   brokenDownVehicle: "Pechverhelping",
+  temporaryTrafficLights: "Tijdelijke verkeerslichten",
 };
 
 const TYPE_TITLES: Record<string, string> = {
