@@ -233,6 +233,20 @@ class GeocoderTest {
     }
 
     @Test
+    fun `keeps a landmark beside the station named after it`() {
+        val berlin = SearchView(LngLat(13.41, 52.52), 10.0)
+        val gate = at("W518071791", "Brandenburger Tor", 13.3777, 52.5163, "tourism=attraction", "Q82425")
+        val station = at("N3862767512", "Brandenburger Tor", 13.381, 52.5166, "railway=station", "Q477185")
+        val merged = mergeResults(listOf(gate, station), listOf(gate, station), "Brandenburger Tor", 8, berlin)
+        assertEquals(listOf("W518071791", "N3862767512"), ids(merged))
+        // … but the station's railway land is the station
+        val bremen = SearchView(LngLat(8.81, 53.08), 10.0)
+        val hbf = at("N8041901931", "Bremen Hauptbahnhof", 8.8134, 53.0832, "railway=station")
+        val land = at("W371237889", "Bremen Hauptbahnhof", 8.8125, 53.0838, "landuse=railway")
+        assertEquals(listOf("N8041901931"), ids(mergeResults(listOf(land, hbf), emptyList(), "Bremen Hauptbahnhof", 8, bremen)))
+    }
+
+    @Test
     fun `a house number means that address, not the station of the street's name`() {
         val berlin = SearchView(LngLat(13.41, 52.52), 10.0)
         val station = at("N1", "Alexanderplatz", 13.411, 52.521, "railway=station", "Q1", address = "Dircksenstraße 2, 10178 Berlin")

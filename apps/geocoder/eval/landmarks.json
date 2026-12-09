@@ -1,0 +1,1296 @@
+[
+  {
+    "q": "Brandenburger Tor",
+    "en": "Brandenburg Gate",
+    "typos": ["brandenburgr tor"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 518071791,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Brandenburger Tor",
+      "lon": 13.377703,
+      "lat": 52.51627
+    }
+  },
+  {
+    "q": "Reichstagsgebäude",
+    "en": "Reichstag Building",
+    "typos": ["reichstagsgebeude"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 2201742,
+      "osm_key": "building",
+      "osm_value": "government",
+      "name": "Reichstagsgebäude",
+      "lon": 13.376102,
+      "lat": 52.518654
+    }
+  },
+  {
+    "q": "Checkpoint Charlie",
+    "typos": ["checkpoint charly"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 417346627,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Checkpoint Charlie",
+      "lon": 13.390381,
+      "lat": 52.507432
+    }
+  },
+  {
+    "q": "Museumsinsel",
+    "en": "Museum Island",
+    "typos": ["museumsinsl"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 330840129,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Museumsinsel",
+      "lon": 13.397816,
+      "lat": 52.520033
+    }
+  },
+  {
+    "q": "Berliner Fernsehturm",
+    "en": "Berlin TV Tower",
+    "typos": ["berliner fernsehturn"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 556435241,
+      "osm_key": "building",
+      "osm_value": "tower",
+      "name": "Berliner Fernsehturm",
+      "lon": 13.409421,
+      "lat": 52.520828
+    }
+  },
+  {
+    "q": "Berliner Dom",
+    "en": "Berlin Cathedral",
+    "typos": ["berliner domm"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 313670734,
+      "osm_key": "amenity",
+      "osm_value": "place_of_worship",
+      "name": "Berliner Dom",
+      "lon": 13.401094,
+      "lat": 52.519082
+    }
+  },
+  {
+    "q": "Siegessäule",
+    "en": "Victory Column",
+    "typos": ["siegessaeule"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 718035022,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Siegessäule",
+      "lon": 13.350111,
+      "lat": 52.514508
+    }
+  },
+  {
+    "q": "East Side Gallery",
+    "typos": ["east side galery"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 6807791,
+      "osm_key": "tourism",
+      "osm_value": "gallery",
+      "name": "East Side Gallery",
+      "lon": 13.440839,
+      "lat": 52.504454
+    }
+  },
+  {
+    "q": "Kölner Dom",
+    "en": "Cologne Cathedral",
+    "typos": ["koelner dom"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 4532022,
+      "osm_key": "amenity",
+      "osm_value": "place_of_worship",
+      "name": "Kölner Dom",
+      "lon": 6.958138,
+      "lat": 50.941303
+    }
+  },
+  {
+    "q": "Schloss Neuschwanstein",
+    "en": "Neuschwanstein Castle",
+    "typos": ["schloss neuschwanstien"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 221601969,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Schloss Neuschwanstein",
+      "lon": 10.749696,
+      "lat": 47.557552
+    }
+  },
+  {
+    "q": "Marienplatz",
+    "typos": ["marienplaz münchen"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 96619179,
+      "osm_key": "highway",
+      "osm_value": "pedestrian",
+      "name": "Marienplatz",
+      "lon": 11.575041,
+      "lat": 48.137489
+    }
+  },
+  {
+    "q": "Hofbräuhaus",
+    "typos": ["hofbrauhaus"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 11829267544,
+      "osm_key": "amenity",
+      "osm_value": "restaurant",
+      "name": "Hofbräuhaus",
+      "lon": 11.579979,
+      "lat": 48.137633
+    }
+  },
+  {
+    "q": "Englischer Garten",
+    "en": "English Garden",
+    "typos": ["englischer gartn"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 159075298,
+      "osm_key": "leisure",
+      "osm_value": "park",
+      "name": "Englischer Garten",
+      "lon": 11.606404,
+      "lat": 48.164861
+    }
+  },
+  {
+    "q": "Deutsches Museum",
+    "typos": ["deutsches musem"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 3866522,
+      "osm_key": "tourism",
+      "osm_value": "museum",
+      "name": "Deutsches Museum",
+      "lon": 11.582909,
+      "lat": 48.130041
+    }
+  },
+  {
+    "q": "Allianz Arena",
+    "typos": ["allianz arnea"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 18413487,
+      "osm_key": "leisure",
+      "osm_value": "stadium",
+      "name": "Allianz Arena",
+      "lon": 11.623623,
+      "lat": 48.21879
+    }
+  },
+  {
+    "q": "Frauenkirche Dresden",
+    "en": "Church of Our Lady",
+    "typos": ["frauenkirche dresdn"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 23040893,
+      "osm_key": "emergency",
+      "osm_value": "fire_detection_system",
+      "name": "Frauenkirche",
+      "lon": 13.741619,
+      "lat": 51.051957
+    }
+  },
+  {
+    "q": "Zwinger",
+    "typos": ["dresdner zwinger"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 4283218,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Zwinger",
+      "lon": 13.734977,
+      "lat": 51.05303
+    }
+  },
+  {
+    "q": "Elbphilharmonie",
+    "typos": ["elbphilharmonie"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 24981342,
+      "osm_key": "amenity",
+      "osm_value": "theatre",
+      "name": "Elbphilharmonie",
+      "lon": 9.984206,
+      "lat": 53.541292
+    }
+  },
+  {
+    "q": "Miniatur Wunderland",
+    "typos": ["miniatur wunderlnd"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 10946039386,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Miniatur Wunderland",
+      "lon": 9.988945,
+      "lat": 53.543823
+    }
+  },
+  {
+    "q": "Speicherstadt",
+    "typos": ["speicherstad"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 4417808181,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Speicherstadt",
+      "lon": 9.986979,
+      "lat": 53.544015
+    }
+  },
+  {
+    "q": "Heidelberger Schloss",
+    "en": "Heidelberg Castle",
+    "typos": ["heidelberger schlos"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 254154168,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Heidelberger Schloss",
+      "lon": 8.715196,
+      "lat": 49.410473
+    }
+  },
+  {
+    "q": "Schloss Sanssouci",
+    "en": "Sanssouci Palace",
+    "typos": ["schloss sansouci"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 142038726,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Schloss Sanssouci",
+      "lon": 13.039297,
+      "lat": 52.404347
+    }
+  },
+  {
+    "q": "Holstentor",
+    "typos": ["holstentoor"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 27075168,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Holstentor",
+      "lon": 10.679684,
+      "lat": 53.866273
+    }
+  },
+  {
+    "q": "Porta Nigra",
+    "typos": ["porta negra"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 1739171,
+      "osm_key": "historic",
+      "osm_value": "city_gate",
+      "name": "Porta Nigra",
+      "lon": 6.644165,
+      "lat": 49.759659
+    }
+  },
+  {
+    "q": "Aachener Dom",
+    "en": "Aachen Cathedral",
+    "typos": ["aachner dom"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 20470246,
+      "osm_key": "amenity",
+      "osm_value": "place_of_worship",
+      "name": "Aachener Dom",
+      "lon": 6.083986,
+      "lat": 50.774755
+    }
+  },
+  {
+    "q": "Römer",
+    "typos": ["römerberg frankfurt"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 34223060,
+      "osm_key": "amenity",
+      "osm_value": "townhall",
+      "name": "Römer",
+      "lon": 8.681659,
+      "lat": 50.110468
+    }
+  },
+  {
+    "q": "Flughafen Frankfurt Main",
+    "en": "Frankfurt Airport",
+    "typos": ["flughafen frankfrut"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 5813621,
+      "osm_key": "aeroway",
+      "osm_value": "aerodrome",
+      "name": "Flughafen Frankfurt am Main",
+      "lon": 8.5552,
+      "lat": 50.024413
+    }
+  },
+  {
+    "q": "Flughafen Berlin Brandenburg",
+    "en": "Berlin Brandenburg Airport",
+    "typos": ["flughafen berlin brandenburgg"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 859790021,
+      "osm_key": "aeroway",
+      "osm_value": "aerodrome",
+      "name": "Flughafen Berlin Brandenburg",
+      "lon": 13.488891,
+      "lat": 52.365797
+    }
+  },
+  {
+    "q": "Flughafen München",
+    "en": "Munich Airport",
+    "typos": ["flughafen münchn"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 20786018,
+      "osm_key": "aeroway",
+      "osm_value": "aerodrome",
+      "name": "Flughafen München",
+      "lon": 11.778593,
+      "lat": 48.353963
+    }
+  },
+  {
+    "q": "Wartburg",
+    "typos": ["wartbrug"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 2272817622,
+      "osm_key": "historic",
+      "osm_value": "castle",
+      "name": "Wartburg",
+      "lon": 10.306314,
+      "lat": 50.965902
+    }
+  },
+  {
+    "q": "Hermannsdenkmal",
+    "typos": ["hermansdenkmal"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 241929305,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Hermannsdenkmal",
+      "lon": 8.839479,
+      "lat": 51.911651
+    }
+  },
+  {
+    "q": "Externsteine",
+    "typos": ["exsternsteine"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 10524800,
+      "osm_key": "natural",
+      "osm_value": "bare_rock",
+      "name": "Externsteine",
+      "lon": 8.91712,
+      "lat": 51.86909
+    }
+  },
+  {
+    "q": "Zeche Zollverein",
+    "en": "Zollverein Coal Mine",
+    "typos": ["zeche zolverein"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 570667299,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Zeche Zollverein (Schacht 4/5/11)",
+      "lon": 7.051575,
+      "lat": 51.503723
+    },
+    "also": [{ "osm_type": "W", "osm_id": 35100527 }]
+  },
+  {
+    "q": "Völkerschlachtdenkmal",
+    "en": "Monument to the Battle of the Nations",
+    "typos": ["voelkerschlachtdenkmal"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 21357018,
+      "osm_key": "building",
+      "osm_value": "public",
+      "name": "Völkerschlachtdenkmal",
+      "lon": 12.4132,
+      "lat": 51.3123
+    }
+  },
+  {
+    "q": "Brocken",
+    "typos": ["brockn"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 26862634,
+      "osm_key": "natural",
+      "osm_value": "peak",
+      "name": "Brocken",
+      "lon": 10.615637,
+      "lat": 51.799125
+    }
+  },
+  {
+    "q": "Zugspitze",
+    "typos": ["zugspitz"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 27384190,
+      "osm_key": "natural",
+      "osm_value": "peak",
+      "name": "Zugspitze",
+      "lon": 10.986297,
+      "lat": 47.421215
+    }
+  },
+  {
+    "q": "Loreley",
+    "typos": ["lorelei"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 3594972102,
+      "osm_key": "natural",
+      "osm_value": "peak",
+      "name": "Loreley",
+      "lon": 7.728689,
+      "lat": 50.139289
+    }
+  },
+  {
+    "q": "Europa-Park",
+    "typos": ["europapark"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 33076717,
+      "osm_key": "tourism",
+      "osm_value": "theme_park",
+      "name": "Europa-Park",
+      "lon": 7.720728,
+      "lat": 48.264986
+    }
+  },
+  {
+    "q": "Phantasialand",
+    "typos": ["fantasialand"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 31052062,
+      "osm_key": "tourism",
+      "osm_value": "theme_park",
+      "name": "Phantasialand",
+      "lon": 6.879255,
+      "lat": 50.800508
+    }
+  },
+  {
+    "q": "Zoologischer Garten Berlin",
+    "en": "Berlin Zoological Garden",
+    "typos": ["zoologischer gartn berlin"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 9393789,
+      "osm_key": "tourism",
+      "osm_value": "zoo",
+      "name": "Zoo Berlin",
+      "lon": 13.339231,
+      "lat": 52.508449
+    }
+  },
+  {
+    "q": "Tierpark Hagenbeck",
+    "typos": ["tierpark hagenbek"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 148874791,
+      "osm_key": "tourism",
+      "osm_value": "zoo",
+      "name": "Tierpark Hagenbeck",
+      "lon": 9.938141,
+      "lat": 53.596815
+    }
+  },
+  {
+    "q": "Ulmer Münster",
+    "en": "Ulm Minster",
+    "typos": ["ulmer munster"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 25697707,
+      "osm_key": "amenity",
+      "osm_value": "place_of_worship",
+      "name": "Ulmer Münster",
+      "lon": 9.992502,
+      "lat": 48.398511
+    }
+  },
+  {
+    "q": "Burg Hohenzollern",
+    "en": "Hohenzollern Castle",
+    "typos": ["burg hohenzolern"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 93612350,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Burg Hohenzollern",
+      "lon": 8.967383,
+      "lat": 48.323577
+    }
+  },
+  {
+    "q": "Bastei",
+    "typos": ["basteibrücke"],
+    "country": "de",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 30114719,
+      "osm_key": "natural",
+      "osm_value": "peak",
+      "name": "Bastei",
+      "lon": 14.071963,
+      "lat": 50.961747
+    }
+  },
+  {
+    "q": "Mercedes-Benz Museum",
+    "typos": ["mercedes benz musuem"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 14292942,
+      "osm_key": "tourism",
+      "osm_value": "museum",
+      "name": "Mercedes-Benz Museum",
+      "lon": 9.233992,
+      "lat": 48.788201
+    }
+  },
+  {
+    "q": "Signal Iduna Park",
+    "typos": ["signal iduna prak"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 17235929,
+      "osm_key": "leisure",
+      "osm_value": "stadium",
+      "name": "SIGNAL IDUNA PARK",
+      "lon": 7.451855,
+      "lat": 51.492492
+    }
+  },
+  {
+    "q": "Olympiastadion Berlin",
+    "en": "Olympic Stadium",
+    "typos": ["olympiastadion berln"],
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 38862723,
+      "osm_key": "leisure",
+      "osm_value": "stadium",
+      "name": "Olympiastadion Berlin",
+      "lon": 13.239814,
+      "lat": 52.514585
+    }
+  },
+  {
+    "q": "Königssee",
+    "typos": ["koenigssee"],
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 56916,
+      "osm_key": "water",
+      "osm_value": "lake",
+      "name": "Königssee",
+      "lon": 12.976567,
+      "lat": 47.555105
+    }
+  },
+  {
+    "q": "Rijksmuseum",
+    "typos": ["rijksmusem"],
+    "country": "nl",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 29989787,
+      "osm_key": "tourism",
+      "osm_value": "museum",
+      "name": "Rijksmuseum",
+      "lon": 4.88504,
+      "lat": 52.359843
+    }
+  },
+  {
+    "q": "Anne Frank Huis",
+    "en": "Anne Frank House",
+    "typos": ["anne frank haus"],
+    "country": "nl",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 601081859,
+      "osm_key": "tourism",
+      "osm_value": "museum",
+      "name": "Anne Frank Huis",
+      "lon": 4.884081,
+      "lat": 52.375156
+    }
+  },
+  {
+    "q": "Van Gogh Museum",
+    "typos": ["van gogh musem"],
+    "country": "nl",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 6577680,
+      "osm_key": "tourism",
+      "osm_value": "museum",
+      "name": "Van Gogh Museum",
+      "lon": 4.88109,
+      "lat": 52.358367
+    }
+  },
+  {
+    "q": "Luchthaven Schiphol",
+    "en": "Amsterdam Airport Schiphol",
+    "typos": ["schiphol"],
+    "country": "nl",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 12470437,
+      "osm_key": "aeroway",
+      "osm_value": "aerodrome",
+      "name": "Luchthaven Schiphol",
+      "lon": 4.741505,
+      "lat": 52.32698
+    }
+  },
+  {
+    "q": "Keukenhof",
+    "typos": ["keukenhoff"],
+    "country": "nl",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 24463630,
+      "osm_key": "leisure",
+      "osm_value": "garden",
+      "name": "Keukenhof",
+      "lon": 4.547257,
+      "lat": 52.269873
+    }
+  },
+  {
+    "q": "Kinderdijk",
+    "typos": ["kinderdyk"],
+    "country": "nl",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 2712091,
+      "osm_key": "place",
+      "osm_value": "village",
+      "name": "Kinderdijk",
+      "lon": 4.635697,
+      "lat": 51.888695
+    }
+  },
+  {
+    "q": "Koninklijk Paleis Amsterdam",
+    "en": "Royal Palace Amsterdam",
+    "typos": ["paleis op de damm"],
+    "country": "nl",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 3580875,
+      "osm_key": "building",
+      "osm_value": "yes",
+      "name": "Koninklijk Paleis",
+      "lon": 4.891336,
+      "lat": 52.373145
+    }
+  },
+  {
+    "q": "Efteling",
+    "typos": ["efteling"],
+    "country": "nl",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 42889240,
+      "osm_key": "tourism",
+      "osm_value": "theme_park",
+      "name": "Efteling",
+      "lon": 5.047726,
+      "lat": 51.649952
+    }
+  },
+  {
+    "q": "Erasmusbrug",
+    "en": "Erasmus Bridge",
+    "typos": ["erasmusburg"],
+    "country": "nl",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 315069701,
+      "osm_key": "man_made",
+      "osm_value": "bridge",
+      "name": "Erasmusbrug",
+      "lon": 4.485461,
+      "lat": 51.909613
+    }
+  },
+  {
+    "q": "Markthal",
+    "typos": ["markthall rotterdam"],
+    "country": "nl",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 4355663292,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Markthal",
+      "lon": 4.486259,
+      "lat": 51.919771
+    },
+    "also": [{ "osm_type": "W", "osm_id": 437982193 }]
+  },
+  {
+    "q": "Binnenhof",
+    "typos": ["binnenhoff"],
+    "country": "nl",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 13094316,
+      "osm_key": "highway",
+      "osm_value": "construction",
+      "name": "Binnenhof",
+      "lon": 4.312374,
+      "lat": 52.079333
+    }
+  },
+  {
+    "q": "Madurodam",
+    "typos": ["madurodamm"],
+    "country": "nl",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 32275292,
+      "osm_key": "tourism",
+      "osm_value": "theme_park",
+      "name": "Madurodam",
+      "lon": 4.297384,
+      "lat": 52.099537
+    }
+  },
+  {
+    "q": "Johan Cruijff ArenA",
+    "en": "Johan Cruyff Arena",
+    "typos": ["johan cruyff arena"],
+    "country": "nl",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 1458682,
+      "osm_key": "leisure",
+      "osm_value": "stadium",
+      "name": "Johan Cruijff ArenA",
+      "lon": 4.942843,
+      "lat": 52.314353
+    }
+  },
+  {
+    "q": "Euromast",
+    "typos": ["euromasr"],
+    "country": "nl",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 238220164,
+      "osm_key": "man_made",
+      "osm_value": "tower",
+      "name": "Euromast",
+      "lon": 4.466604,
+      "lat": 51.905405
+    }
+  },
+  {
+    "q": "Zaanse Schans",
+    "typos": ["zaanse schanz"],
+    "country": "nl",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 177095326,
+      "osm_key": "place",
+      "osm_value": "neighbourhood",
+      "name": "Zaanse Schans",
+      "lon": 4.817976,
+      "lat": 52.475053
+    }
+  },
+  {
+    "q": "Mauritshuis",
+    "typos": ["mauritshuys"],
+    "country": "nl",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 2718100253,
+      "osm_key": "tourism",
+      "osm_value": "museum",
+      "name": "Mauritshuis",
+      "lon": 4.314463,
+      "lat": 52.080439
+    }
+  },
+  {
+    "q": "Amsterdam Centraal",
+    "en": "Amsterdam Central Station",
+    "typos": ["amsterdam centraal station"],
+    "country": "nl",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 4290854847,
+      "osm_key": "railway",
+      "osm_value": "station",
+      "name": "Amsterdam Centraal",
+      "lon": 4.900581,
+      "lat": 52.378901
+    }
+  },
+  {
+    "q": "Rotterdam Centraal",
+    "typos": ["rotterdm centraal"],
+    "country": "nl",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 4048801967,
+      "osm_key": "railway",
+      "osm_value": "station",
+      "name": "Rotterdam Centraal",
+      "lon": 4.469229,
+      "lat": 51.925057
+    },
+    "also": [{ "osm_type": "N", "osm_id": 5193927668 }]
+  },
+  {
+    "q": "Vondelpark",
+    "typos": ["vondelpak"],
+    "country": "nl",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 17080648,
+      "osm_key": "leisure",
+      "osm_value": "park",
+      "name": "Vondelpark",
+      "lon": 4.864119,
+      "lat": 52.357197
+    }
+  },
+  {
+    "q": "Kröller-Müller Museum",
+    "typos": ["kroller muller museum"],
+    "country": "nl",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 3629288,
+      "osm_key": "tourism",
+      "osm_value": "museum",
+      "name": "Kröller-Müller Museum",
+      "lon": 5.81783,
+      "lat": 52.095914
+    }
+  },
+  {
+    "q": "Atomium",
+    "typos": ["atomium"],
+    "country": "be",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 19189218,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Atomium",
+      "lon": 4.341377,
+      "lat": 50.894921
+    }
+  },
+  {
+    "q": "Manneken Pis",
+    "typos": ["mannekin pis"],
+    "country": "be",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 240866019,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Manneken Pis",
+      "lon": 4.349993,
+      "lat": 50.844986
+    }
+  },
+  {
+    "q": "Grote Markt Brussel",
+    "en": "Grand Place",
+    "typos": ["grand place brussel"],
+    "country": "be",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 3517898,
+      "osm_key": "place",
+      "osm_value": "square",
+      "name": "Grand-Place - Grote Markt",
+      "lon": 4.352515,
+      "lat": 50.846714
+    },
+    "also": [{ "osm_type": "W", "osm_id": 991425177 }]
+  },
+  {
+    "q": "Mini-Europe",
+    "typos": ["mini europa"],
+    "country": "be",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 208501459,
+      "osm_key": "tourism",
+      "osm_value": "theme_park",
+      "name": "Mini-Europe",
+      "lon": 4.338744,
+      "lat": 50.894164
+    }
+  },
+  {
+    "q": "Belfort van Brugge",
+    "en": "Belfry of Bruges",
+    "typos": ["belfort brugge"],
+    "country": "be",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 182727710,
+      "osm_key": "man_made",
+      "osm_value": "tower",
+      "name": "Belfort",
+      "lon": 3.224785,
+      "lat": 51.208231
+    }
+  },
+  {
+    "q": "Gravensteen",
+    "typos": ["gravenstein gent"],
+    "country": "be",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 493778720,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Gravensteen",
+      "lon": 3.720765,
+      "lat": 51.057181
+    }
+  },
+  {
+    "q": "Brussels Airport",
+    "typos": ["brussels airprot"],
+    "country": "be",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 370594935,
+      "osm_key": "aeroway",
+      "osm_value": "aerodrome",
+      "name": "Brussels Airport",
+      "lon": 4.480965,
+      "lat": 50.9009
+    },
+    "also": [{ "osm_type": "W", "osm_id": 234282757 }]
+  },
+  {
+    "q": "Antwerpen-Centraal",
+    "en": "Antwerp Central Station",
+    "typos": ["antwerpen centraal"],
+    "country": "be",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 348421822,
+      "osm_key": "railway",
+      "osm_value": "station",
+      "name": "Antwerpen-Centraal",
+      "lon": 4.421051,
+      "lat": 51.216021
+    },
+    "also": [{ "osm_type": "W", "osm_id": 24029676 }]
+  },
+  {
+    "q": "Onze-Lieve-Vrouwekathedraal",
+    "en": "Cathedral of Our Lady",
+    "typos": ["onze lieve vrouwe kathedraal antwerpen"],
+    "country": "be",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 26495164,
+      "osm_key": "amenity",
+      "osm_value": "place_of_worship",
+      "name": "Onze-Lieve-Vrouwekathedraal",
+      "lon": 4.401356,
+      "lat": 51.22029
+    }
+  },
+  {
+    "q": "Basilique Nationale du Sacré-Cœur",
+    "en": "Basilica of the Sacred Heart",
+    "typos": ["basiliek koekelberg"],
+    "country": "be",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 30163817,
+      "osm_key": "amenity",
+      "osm_value": "place_of_worship",
+      "name": "Basilique du Sacré-Coeur - Basiliek van het Heilig Hart",
+      "lon": 4.316937,
+      "lat": 50.86708
+    }
+  },
+  {
+    "q": "Pairi Daiza",
+    "typos": ["pairi daisa"],
+    "country": "be",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 251508700,
+      "osm_key": "tourism",
+      "osm_value": "zoo",
+      "name": "Pairi Daiza",
+      "lon": 3.886362,
+      "lat": 50.584549
+    }
+  },
+  {
+    "q": "Butte du Lion",
+    "en": "Lion's Mound",
+    "typos": ["butte du lyon"],
+    "country": "be",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 267878387,
+      "osm_key": "natural",
+      "osm_value": "peak",
+      "name": "Butte du Lion",
+      "lon": 4.404822,
+      "lat": 50.678446
+    }
+  },
+  {
+    "q": "Parc du Cinquantenaire",
+    "en": "Cinquantenaire Park",
+    "typos": ["parc du cinquantenair"],
+    "country": "be",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 555230,
+      "osm_key": "leisure",
+      "osm_value": "park",
+      "name": "Parc du Cinquantenaire - Jubelpark",
+      "lon": 4.393492,
+      "lat": 50.841037
+    }
+  },
+  {
+    "q": "Menenpoort",
+    "en": "Menin Gate",
+    "typos": ["meenpoort"],
+    "country": "be",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 2458288,
+      "osm_key": "building",
+      "osm_value": "monument",
+      "name": "Menenpoort",
+      "lon": 2.891246,
+      "lat": 50.852032
+    }
+  },
+  {
+    "q": "Palais Royal de Bruxelles",
+    "en": "Royal Palace of Brussels",
+    "typos": ["palais royal brusels"],
+    "country": "be",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 3299902,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Palais Royal - Koninklijk Paleis",
+      "lon": 4.362272,
+      "lat": 50.841928
+    }
+  },
+  {
+    "q": "Gare de Luxembourg",
+    "en": "Luxembourg railway station",
+    "typos": ["gare centrale luxembourg"],
+    "country": "lu",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 3964570119,
+      "osm_key": "railway",
+      "osm_value": "station",
+      "name": "Luxembourg",
+      "lon": 6.134249,
+      "lat": 49.599968
+    },
+    "also": [{ "osm_type": "W", "osm_id": 209293282 }]
+  },
+  {
+    "q": "Casemates du Bock",
+    "typos": ["casemates du bok"],
+    "country": "lu",
+    "place": {
+      "osm_type": "N",
+      "osm_id": 8080240552,
+      "osm_key": "tourism",
+      "osm_value": "museum",
+      "name": "Casemates du Bock",
+      "lon": 6.136689,
+      "lat": 49.611663
+    }
+  },
+  {
+    "q": "Palais grand-ducal",
+    "en": "Grand Ducal Palace",
+    "typos": ["palais grand ducal"],
+    "country": "lu",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 9653074,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Palais Grand Ducal",
+      "lon": 6.132869,
+      "lat": 49.610941
+    }
+  },
+  {
+    "q": "Château de Vianden",
+    "en": "Vianden Castle",
+    "typos": ["chateau de viandn"],
+    "country": "lu",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 191609796,
+      "osm_key": "tourism",
+      "osm_value": "attraction",
+      "name": "Château de Vianden",
+      "lon": 6.202804,
+      "lat": 49.93488
+    }
+  },
+  {
+    "q": "Aéroport de Luxembourg",
+    "en": "Luxembourg Airport",
+    "typos": ["findel airport"],
+    "country": "lu",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 389958279,
+      "osm_key": "place",
+      "osm_value": "locality",
+      "name": "Aéroport de Luxembourg",
+      "lon": 6.216252,
+      "lat": 49.634785
+    }
+  },
+  {
+    "q": "Philharmonie Luxembourg",
+    "typos": ["philharmonie luxemburg"],
+    "country": "lu",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 37847301,
+      "osm_key": "building",
+      "osm_value": "concert_hall",
+      "name": "Philharmonie Luxembourg",
+      "lon": 6.142449,
+      "lat": 49.618424
+    }
+  }
+]

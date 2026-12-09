@@ -258,6 +258,15 @@ node apps/geocoder/eval/run.ts --report data/geocoder-eval/report.json --show-mi
 node apps/geocoder/eval/bench.ts --engine new=http://localhost:2322 --clients 1,8,16
 ```
 
+The generated set picks its places by importance from the dumps. Well-known places whose
+importance is missing there, searched from far away, by their English name or with a typo, are
+a hand-picked set of its own (`apps/geocoder/eval/landmarks.json`, category `landmark`):
+
+```bash
+node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --engine new=http://localhost:2322
+```
+
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 

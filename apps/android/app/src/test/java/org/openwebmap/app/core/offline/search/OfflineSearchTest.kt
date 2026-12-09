@@ -570,6 +570,26 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a typo is corrected by one name of a place, not by the closest words of all of them`() {
+        // "brandenburgr" is one edit from "brandenburg" (English name) and from "brandenburger"
+        // (local name); the words of all names together correct it to "brandenburg tor"
+        val vw = View(name = "brandenburg gate", secondary = mutableListOf("brandenburger tor"))
+        val words = listOf("brandenburgr", "tor")
+        val rr = region.typoRerank(words, listOf("brandenburg", "tor"), false, listOf("Brandenburger Tor", "Brandenburg Gate"), emptySet(), vw)
+        assertEquals(0.95, rr, 1e-9)
+        assertTrue(rerank(RerankQuery("brandenburg tor"), vw) < 0.5)
+    }
+
+    @Test
+    fun `the local name is as exact as the name in the request language`() {
+        val v = View(name = "museum island", secondary = mutableListOf("museumsinsel"), local = "museumsinsel")
+        assertEquals(0.999, rerank(RerankQuery("Museumsinsel"), v), 1e-9)
+        assertEquals(0.999, rerank(RerankQuery("Hofbräuhaus"), View(name = "hofbrauhaus am platzl", local = "hofbrauhaus")), 1e-9)
+        val alt = View(name = "museum island", secondary = mutableListOf("museumsinsel"))
+        assertEquals(0.95, rerank(RerankQuery("Museumsinsel"), alt), 1e-9)
+    }
+
+    @Test
     fun `the typo distance is editDistance`() {
         val rnd = Random(7)
         val alphabet = "abcdeäöüß"

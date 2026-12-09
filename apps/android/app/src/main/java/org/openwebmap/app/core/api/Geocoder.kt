@@ -146,6 +146,14 @@ private val PART_OF_STATION = setOf(
 )
 private val STATION = setOf("railway=station", "public_transport=station")
 
+/**
+ * What has a station's name because it is part of the station: its building, its heritage
+ * listing, its stops, platforms and entrances, its railway land, the bus station and taxi rank
+ * in front of it. Not a landmark the station is named after (Brandenburger Tor, Museumsinsel,
+ * Alexanderplatz).
+ */
+private val OF_STATION = Regex("^(building|railway|public_transport)=|^historic=heritage$|^amenity=(bus_station|taxi)$|^landuse=railway$")
+
 /** Not what someone searching "IKEA" or a café's name means, unless they ask for it. */
 private val BESIDE_PLACES = setOf(
     "amenity=bicycle_parking", "amenity=parking", "amenity=parking_entrance", "highway=bus_stop",
@@ -231,10 +239,11 @@ fun mergeResults(
         fallback != null -> ranked + fallback
         else -> ranked
     }
-    // the station itself instead of its building or a single stop of the same name
+    // the station itself instead of its building or a single stop of the same name; a landmark
+    // beside the station it named stays itself
     val stations = (global + biased + native).filter { it.category in STATION }
     fun asStation(p: Place): Place =
-        if (p.category in STATION || isStreet(p)) p
+        if (p.category in STATION || !OF_STATION.containsMatchIn(p.category ?: "")) p
         else stations.firstOrNull {
             normalize(it.name) == normalize(p.name) && distanceM(it.lngLat, p.lngLat) < 500
         } ?: p

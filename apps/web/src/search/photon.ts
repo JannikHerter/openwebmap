@@ -165,6 +165,15 @@ const PART_OF_STATION = new Set([
 
 const STATION = new Set(["railway=station", "public_transport=station"]);
 
+/**
+ * What has a station's name because it is part of the station: its building, its heritage
+ * listing, its stops, platforms and entrances, its railway land, the bus station and taxi rank
+ * in front of it. Not a landmark the station is named after (Brandenburger Tor, Museumsinsel,
+ * Alexanderplatz).
+ */
+const OF_STATION =
+  /^(building|railway|public_transport)=|^historic=heritage$|^amenity=(bus_station|taxi)$|^landuse=railway$/;
+
 /** Not what someone searching "IKEA" or a café's name means, unless they ask for it. */
 const BESIDE_PLACES = new Set([
   "amenity=bicycle_parking",
@@ -261,10 +270,11 @@ export function mergeResults(
   const local = landmark ? [landmark, ...ranked] : fallback ? [...ranked, fallback] : ranked;
   // The station itself instead of its building, heritage listing or a single stop of the same
   // name (Hamburg Hauptbahnhof, Utrecht Centraal, Rotterdam Centraal): its card has the
-  // departures, and it is what people searching a station name mean.
+  // departures, and it is what people searching a station name mean. A landmark beside the
+  // station it named stays itself.
   const stations = [...global, ...biased, ...native].filter((p) => STATION.has(p.category ?? ""));
   const asStation = (p: Place) =>
-    STATION.has(p.category ?? "") || p.category?.startsWith("highway=")
+    STATION.has(p.category ?? "") || !OF_STATION.test(p.category ?? "")
       ? p
       : (stations.find(
           (s) => normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < 500,

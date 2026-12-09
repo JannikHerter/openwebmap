@@ -737,7 +737,7 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
 
     // Photon's lenient retry (typos): fuzzy words, and with more than two words one may be
     // missing ("2<-1 6<-2"). Photon only retries without any hit; we also retry when nothing
-    // matched the name well near the map, and rank exact matches first.
+    // matched every word with a good name match (`strong`), and rank exact matches first.
     // Not for tag-filtered queries: the app's airport lookup (osm_tag=aeroway:aerodrome) has no
     // match for almost every query, and a typo search on each keystroke is the slowest thing
     // we do (Photon retries there too).
@@ -875,6 +875,29 @@ fn matches(
     (m, corrected)
 }
 
+/// A typo reranked as if the query had been typed right, corrected by each of the result's
+/// names in turn, the best counts. The closest word of all its names can come from another name
+/// than the one the query means: "brandenburgr" is as close to "brandenburg" (English "Brandenburg
+/// Gate") as to "brandenburger" ("Brandenburger Tor"), and "brandenburg tor" is no name of it.
+/// `corrected`: the words corrected by all names and the address together.
+fn typo_rerank(
+    words: &[String],
+    corrected: &[String],
+    last_partial: bool,
+    names: &Names,
+    ctx_words: &HashSet<String>,
+    vw: &View,
+) -> f64 {
+    names
+        .values()
+        .map(|n| {
+            let own = word_set(std::iter::once(n));
+            let (_, by_name) = matches(words, last_partial, &own, ctx_words, true);
+            rerank::rerank(&rerank::Query::new(&by_name.join(" ")), vw)
+        })
+        .fold(rerank::rerank(&rerank::Query::new(&corrected.join(" ")), vw), f64::max)
+}
+
 /// Text match quality 0..1: name words best, then name prefixes, address words, prefixes.
 fn coverage(m: &[Match], last_partial: bool) -> f64 {
     let n = m.len();
@@ -993,6 +1016,7 @@ fn view(e: &Engine, d: &DocRec, info: &Info, lang: &str) -> View {
     View {
         name,
         secondary,
+        local: info.n.get("default").map(|n| text::norm_phrase(n)).filter(|n| !n.is_empty()),
         others,
         housenumber: info.hn.as_deref().map(text::norm_phrase),
         street: info.s.as_ref().and_then(|s| localized(s, lang, false)).map(|s| text::norm_phrase(s)),
@@ -1048,9 +1072,11 @@ pub struct Weights {
     /// matches read per candidate query, globally and per cell level
     pub k_global: usize,
     pub k_local: usize,
-    /// no typo search when a candidate matched every word and the name this well (anywhere /
-    /// near the location bias)
-    pub strong_far: f64,
+    /// no typo search when a candidate matched every word and the name this well, wherever it
+    /// is ("near" the map grows with the zoom, zoom 8: 265 km, so a weaker match near it, such
+    /// as the "Berliner Hütte" in Dommershausen for "berliner domm", is no reason to skip it)
+    pub strong: f64,
+    /// … near the location bias: the written-apart street search abbreviates by what is near
     pub strong_near: f64,
     /// selection bonus when a name starts with the query (Photon's name.prefix match)
     pub sel_start: f64,
@@ -1085,6 +1111,12 @@ pub struct Weights {
     pub dupes_nearest: f64,
     /// typo search: 0 off, 1 global only, 2 + bias cells, 3 + finest cells (for measurements)
     pub fuzzy_on: f64,
+    /// reranker score of a query that is the default name (the one on the map) where the
+    /// request language names the place otherwise (other languages' names: 0.95): as exact,
+    /// only a tie goes to the name in the request language (Tournai the city before its
+    /// district, which is "Dornick" in German and would hide the city as its duplicate; from
+    /// nearby the district's nearer centre outweighs it, 600 m ≈ 0.003)
+    pub local_exact: f64,
 }
 
 impl Default for Weights {
@@ -1123,8 +1155,9 @@ impl Default for Weights {
             prefix_len: 8,
             dupes: 1.0,
             dupes_nearest: 0.0,
-            strong_far: 0.5,
+            strong: 0.5,
             strong_near: 0.3,
+            local_exact: 0.999,
         }
     }
 }
@@ -1170,8 +1203,9 @@ pub fn weights() -> &'static Weights {
                         "prefix_len" => w.prefix_len = v as usize,
                         "dupes" => w.dupes = v,
                         "dupes_nearest" => w.dupes_nearest = v,
-                        "strong_far" => w.strong_far = v,
+                        "strong" | "strong_far" => w.strong = v,
                         "strong_near" => w.strong_near = v,
+                        "local_exact" => w.local_exact = v,
                         "pre1" => w.pre[1] = v,
                         "pre2" => w.pre[2] = v,
                         "pre3" => w.pre[3] = v,
@@ -1386,7 +1420,7 @@ fn score(
             });
         // a typo: rerank as if the matched words had been typed
         let rr = if fuzzy && corrected != ctx.words {
-            rerank::rerank(&rerank::Query::new(&corrected.join(" ")), &vw)
+            typo_rerank(&ctx.words, &corrected, ctx.last_partial, &info.n, &ctx_words, &vw)
         } else {
             rerank::rerank(q, &vw)
         };
@@ -1429,21 +1463,13 @@ fn score(
             c.sel += w.sel_city;
         }
     }
-    // a good name match near the map (or anywhere without location bias): no typo search
-    let strong = cands.iter().any(|c| {
-        matches!(c.target, Target::Hn(_))
-            || (c.all
-                && (c.rr >= w.strong_far
-                    || (c.rr >= w.strong_near && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5))))
+    // an address or a good name match: no typo search
+    let strong = cands.iter().any(|c| matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong));
+    // near the map (anywhere without location bias): an address, or a fair name match
+    let near = cands.iter().any(|c| {
+        (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
+            && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5)
     });
-    // … and near the map (anywhere without location bias): an address, or a good name match
-    let near = match bias {
-        None => strong,
-        Some(b) => cands.iter().any(|c| {
-            (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
-                && decay(b, c.lon, c.lat) >= 0.5
-        }),
-    };
     cands.sort_by(|a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
     // Photon reranks the best `limit * 1.5`; the next ones follow in selection order, as a
     // reserve for when duplicates are removed
@@ -2017,6 +2043,25 @@ pub const MAX_QUERY_WORDS: usize = 20;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typo_is_corrected_by_one_name_of_a_place() {
+        // "brandenburgr" is one edit from "brandenburg" (English name) and from "brandenburger"
+        // (local name); the words of all names together correct it to "brandenburg tor"
+        let vw = View {
+            name: Some("brandenburg gate".into()),
+            secondary: vec!["brandenburger tor".into()],
+            ..Default::default()
+        };
+        let names: Names = [("default", "Brandenburger Tor"), ("en", "Brandenburg Gate")]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let words = vec!["brandenburgr".to_string(), "tor".to_string()];
+        let all = vec!["brandenburg".to_string(), "tor".to_string()];
+        assert_eq!(typo_rerank(&words, &all, false, &names, &HashSet::new(), &vw), 0.95);
+        assert!(rerank::rerank(&rerank::Query::new("brandenburg tor"), &vw) < 0.5);
+    }
 
     #[test]
     fn top_k_keeps_the_nearest() {

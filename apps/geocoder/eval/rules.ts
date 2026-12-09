@@ -10,7 +10,9 @@
  *   ways of a street into one result); place and boundary count as one key (a town's node and
  *   its municipality, within 5 km); or has the same name, of whatever kind, within 100 m (one
  *   place mapped twice: a museum node in a castle building); or, for
- *   addresses, the same normalized street and house number within 300 m.
+ *   addresses, the same normalized street and house number within 300 m; or one of the
+ *   objects listed as also right (`also`: the same station as a node and a building). A
+ *   hand-picked place (`exact`) is only its own object or one listed in `also`.
  * - Postcode: a postcode result (osm_value/type "postcode") of that postcode (upper case, no
  *   spaces) within 5 km.
  * - category_near: @1 = the first result is the true nearest matching document (same OSM
@@ -169,7 +171,11 @@ const fromRank = (rank: number, empty: boolean): Score => ({
 });
 
 export function scoreItem(features: PhotonFeature[], e: ItemExpect): Score {
-  const rank = features.findIndex((f) => isExpectedPlace(f, e.place, e.address));
+  const rank = features.findIndex(
+    (f) =>
+      (e.exact ? sameOsm(f, e.place) : isExpectedPlace(f, e.place, e.address)) ||
+      (e.also ?? []).some((o) => sameOsm(f, o)),
+  );
   return fromRank(rank, features.length === 0);
 }
 
