@@ -10,6 +10,7 @@ import {
   detectorSnapshot,
   laneHeading,
   linkDetectors,
+  MAX_SNAP_M,
   REACH_M,
 } from "../src/sources/detectors.ts";
 import type { MatchedEdge, MatchResult } from "../src/valhalla.ts";
@@ -186,6 +187,25 @@ describe("detectorSnapshot", () => {
     expect(snapshot.itemCount).toBe(1);
     expect(snapshot.edgeSpeeds.size).toBe(0);
     expect(snapshot.flow.map((f) => f.id)).toEqual(["miv:a>b:to"]);
+  });
+
+  it("drops a match that runs beside its detectors (the opposite carriageway)", async () => {
+    const beside = (eastM: number): MatchResult => ({
+      ...straightMatch(0, 2000, 500),
+      shape: [0, 500, 1000, 1500, 2000].map((n) => at(n, eastM)),
+    });
+    const run = (eastM: number) =>
+      detectorSnapshot(
+        "miv",
+        [detector("a", 0, NORTH, 40), detector("b", 2000, NORTH, 40)],
+        matcher(new Map([[0, beside(eastM)]])),
+        NOW,
+      );
+    const opposite = await run(14); // the wrong carriageway of the E313 ran 13.8 m away
+    expect(opposite.flow).toEqual([]);
+    expect(opposite.edgeSpeeds.size).toBe(0);
+    expect(opposite.matchedCount).toBe(0);
+    expect((await run(MAX_SNAP_M - 2)).matchedCount).toBe(2); // a wide lane: still the road
   });
 
   it("skips links without values and links it can't match, keeps the budget", async () => {

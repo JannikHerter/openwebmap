@@ -80,6 +80,14 @@ Both feeds give each detector as a point, without the road it measures. The shar
    instead), so the headings were checked on real data: where both directions of a link
    match, the forward match runs closer to the detector points in 353 of 354 links (in a
    sample of 565 links; 3 more matched only backwards or not at all and are not drawn).
+   The one exception (E313 near Ranst, `A0130001-10.034 > -9.521`, 672 m) has its lane
+   numbering reversed in the configuration: forward it snaps to the westbound carriageway
+   13.8 m from the detectors, backwards to the eastbound one at 0.7 m (review, 2026-12-09;
+   11 of 1,255 cross-sections have such a heading). So a match must also pass within 10 m
+   of both detectors (`MAX_SNAP_M`). Over all links (2026-12-09): median 1.2 m, 99th
+   percentile 8.5 m (MIV) and 5.9 m (CITA). The limit drops 7 of 1,082 MIV links (the wrong
+   one, four on the R2 and R4 where both directions run 11–20 m away, two more) and 1 of 165
+   CITA links (A13, 10.4 m forward, 12.5 m backwards).
 4. **Coverage.** Each detector's speed covers the road from halfway to its neighbour, at most
    1.5 km each way; an edge across the middle gets the slower of the two. Only slow-downs are
    written (below 85% of the limit, as for NDW).
@@ -139,8 +147,8 @@ keeps ADR 0004 (no accounts, no tracking):
 
 ## Recommendation
 
-1. **Now:** merge `hamburg-flow`, `miv`, `cita-flow` and `verkeerscentrum` on by default (this
-   branch). Hamburg covers more German roads with live flow than all other German sources
+1. **Now:** merge `hamburg-flow`, `miv` and `cita-flow`, on by default (PR #46;
+   `verkeerscentrum` is already on by default, from main). Hamburg covers more German roads with live flow than all other German sources
    together; MIV and CITA give measured flow on the motorways of Flanders and Luxembourg.
 2. **After Mobilithek approval:** Autobahn GmbH Verlustzeiten (all motorways), Cologne,
    Potsdam, Autobahn GmbH NL Nord detectors.

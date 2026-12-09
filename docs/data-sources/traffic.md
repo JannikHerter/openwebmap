@@ -264,7 +264,7 @@ Rules (`src/sources/bw-roadworks.ts`):
 | Values | Four classes of the speed index GI = current / free-flow speed: `fliessend` (GI > 0.7), `dicht` (0.4–0.7), `zäh` (0.2–0.4), `gestaut` (< 0.2). **No speeds** |
 | Locations | GeoJSON LineString per segment, **in driving direction** (checked: motorway segments only map-match forwards) |
 | Refresh | Every 5 minutes. We download the full set every 30 min and, in between, only the segments that aren't free-flowing (WFS filter `zustandsklasse <> 'fliessend'`) |
-| Licence | **Datenlizenz Deutschland – Namensnennung 2.0** (dl-de/by-2-0), attribution "Freie und Hansestadt Hamburg, BVM" |
+| Licence | **Datenlizenz Deutschland – Namensnennung 2.0** (dl-de/by-2-0), attribution "© Freie und Hansestadt Hamburg, BVM (dl-de/by-2-0) [Daten bearbeitet]": the licence asks for a note on changes, and the km/h are estimated from the levels |
 
 Rules (`src/sources/hamburg-flow.ts`):
 - Each segment is map-matched as a directed line (like NDW travel times) and drawn with the
@@ -284,8 +284,10 @@ Rules (`src/sources/hamburg-flow.ts`):
   wins.
 
 Quirks (2026-12-06):
-- The WFS doesn't compress: ~22 MB per full download, ~1.3 MB for the jam list. Hence the
-  two kinds of polls (~1.4 GB a day instead of ~6 GB).
+- The WFS doesn't compress: ~22 MB per full download, 1.3 MB (Sunday morning) to 5.4 MB
+  (weekday afternoon) for the jam list. Hence the two kinds of polls (~1.4–2.4 GB a day
+  instead of ~6 GB). An empty jam list while the last full set had 100 or more jams is taken
+  for a hiccup: that poll fails and the last snapshot stays.
 - Feature ids are **neither unique nor stable**: the `strassenklasse: "unbekannt"` segments
   reuse the other segments' ids (20,430 features, 11,021 ids), and the set of segments
   changes with every refresh (segments without data drop out). Segments are known by their
@@ -327,7 +329,16 @@ Rules (`src/sources/miv.ts`, the shared point-detector code in `src/sources/dete
   link is map-matched as a two-point trace in driving direction, and each cross-section's
   speed covers the road halfway to its neighbours, at most 1.5 km each way. Only slow-downs
   (below 85% of the limit) are written to the router, as for NDW. Values older than 15
-  minutes are ignored (a feed that answers but stops updating must not keep a jam).
+  minutes are ignored (a feed that answers but stops updating must not keep a jam), and so
+  is a lane more than 5 minutes older than the rest of its cross-section.
+- A link's match must pass within 10 m of both of its detectors (`MAX_SNAP_M`). Where the
+  lane numbering is reversed in the configuration (11 of 1,255 cross-sections), the heading
+  is wrong and a link can snap to the opposite carriageway, 11–20 m away. The limit drops 7
+  of 1,082 links; good matches lie at a median of 1.2 m.
+- Known limits: a standstill gives no value (fewer than 3 vehicles pass), so the core of a
+  stopped queue isn't seen, only its moving tail. Inferring a jam from zero flow at high
+  occupancy (`bezettingsgraad`) is possible but untested. 36 cross-sections are on N roads
+  with traffic lights, where a red phase may read as a slow-down.
 
 ### CITA detector speeds (LU) — `cita-flow`
 
@@ -355,6 +366,10 @@ Rules (`src/sources/cita-flow.ts`):
   is more than 10× what the occupancy allows is dropped. On 2026-12-06 one detector reported
   4 km/h at 801 veh/h and 3 % occupancy, which would have been a 3 km jam in routing; good
   readings stay below 4×.
+- Below 36 veh/h (3 vehicles in 5 minutes, as for `miv`) the speed is dropped: one truck at
+  night would otherwise slow the motorway. 4 of 236 sites with a speed on a Sunday morning.
+  The feed gives `measurementOrCalculationPeriod` 3600 for the flow, so the threshold still
+  needs a look at night-time data. A standstill (no vehicles) gives no value, as for `miv`.
 
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 

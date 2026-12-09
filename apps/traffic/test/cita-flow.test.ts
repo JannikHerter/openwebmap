@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   type CitaSite,
   citaDetectors,
+  MIN_FLOW_PER_H,
   parseCitaSite,
   plausibleSpeed,
 } from "../src/sources/cita-flow.ts";
@@ -63,6 +64,9 @@ describe("CITA detector speeds", () => {
     expect(plausibleSpeed(20, 800, 25)).toBe(true); // a real jam: dense and slow
     expect(plausibleSpeed(111, 1363, 2)).toBe(true); // the busiest good reading of 2026-12-06
     expect(plausibleSpeed(4)).toBe(true); // nothing to compare with
+    // one truck at night: too few vehicles to speak for the road
+    expect(plausibleSpeed(80, MIN_FLOW_PER_H - 1)).toBe(false);
+    expect(plausibleSpeed(80, MIN_FLOW_PER_H, 1)).toBe(true);
   });
 
   it("links the detectors downstream on each carriageway", async () => {

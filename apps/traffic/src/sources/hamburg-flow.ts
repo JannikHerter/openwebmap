@@ -35,7 +35,7 @@ import {
  * - `strassenklasse` is unreliable (motorways appear as "Hauptverkehrsstraße"): unused.
  * - No compression, ~22 MB per full download. So the full set is fetched every
  *   `FULL_EVERY_MS`, and the polls in between ask only for the segments that are not
- *   free-flowing (a WFS filter, ~1.3 MB). Between two full downloads, a segment of the last
+ *   free-flowing (a WFS filter, 1.3 MB on a Sunday morning, 5.4 MB on a weekday afternoon). Between two full downloads, a segment of the last
  *   full set that is missing from the jam list counts as free-flowing again.
  */
 
@@ -43,6 +43,12 @@ const WFS = "https://geodienste.hamburg.de/wfs_hh_verkehrslage";
 const FULL_EVERY_MS = 30 * 60_000;
 /** Max new (uncached) map-matching requests per poll (NDW: same), the rest next poll. */
 const MATCH_BUDGET_PER_POLL = 4000;
+/**
+ * A jam list this much shorter than the last full set's jams is taken for a service hiccup:
+ * the poll fails and the last snapshot stays (an empty list would clear every jam for 5
+ * minutes). Below this many jams in the full set, an empty list is plausible (night).
+ */
+const MIN_JAMS_FOR_EMPTY_CHECK = 100;
 /**
  * Slow segments older than this are ignored: a feed that keeps answering but stops updating
  * must not keep a jam in routing (the state only drops a source after failed polls).
@@ -82,7 +88,7 @@ export function hamburgClass(value: unknown): HamburgClass | undefined {
   if (v === "fliessend" || v === "fließend") return "fliessend";
   if (v === "dicht") return "dicht";
   if (v === "zäh" || v === "zaeh") return "zäh";
-  // the documentation names class 4 "gestauter Verkehr"; not seen in the feed yet
+  // class 4, "gestauter Verkehr" in the documentation, comes as "gestaut"
   if (v.startsWith("gestaut") || v === "stau") return "gestaut";
   return undefined;
 }
@@ -225,7 +231,12 @@ export async function hamburgSnapshot(
     (s) => s.state === "fliessend" || now - Date.parse(s.measuredAt) <= MAX_JAM_AGE_MS,
   );
   snapshot.itemCount = segments.length;
-  await mapConcurrent(segments, 8, async (s) => {
+  // jams first: after a start or a graph rebuild the match budget reaches them in the first poll
+  const ordered = [
+    ...segments.filter((s) => s.state !== "fliessend"),
+    ...segments.filter((s) => s.state === "fliessend"),
+  ];
+  await mapConcurrent(ordered, 8, async (s) => {
     const req = { coords: s.line, options: matchOptions, expectedLengthM: lineLengthM(s.line) };
     let match: MatchResult | undefined | null = matcher.cached(req);
     if (match === null) {
@@ -292,7 +303,8 @@ export function createHamburgFlowSource(): TrafficSource {
       country: "DE",
       publisher: "Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende",
       license: "Datenlizenz Deutschland – Namensnennung 2.0",
-      attribution: "Freie und Hansestadt Hamburg, BVM (dl-de/by-2-0)",
+      // dl-de/by-2-0 asks for a note on changes: km/h are estimated from the traffic levels
+      attribution: "© Freie und Hansestadt Hamburg, BVM (dl-de/by-2-0) [Daten bearbeitet]",
       homepage: "https://api.hamburg.de/datasets/v1/verkehrslage",
       provides: ["flow"],
       pollIntervalS: 300,
@@ -320,8 +332,12 @@ export function createHamburgFlowSource(): TrafficSource {
           full.at = ctx.now();
         }
       }
-      if (!downloaded)
+      if (!downloaded) {
         jams = parseVerkehrslage(await fetchJson(verkehrslageUrl(true), ctx)).segments;
+        const before = full.segments.filter((s) => s.state !== "fliessend").length;
+        if (!jams.length && before >= MIN_JAMS_FOR_EMPTY_CHECK)
+          throw new Error(`Verkehrslage Hamburg: empty jam list, the last full set had ${before}`);
+      }
       const segments = currentSegments(full.segments, jams);
       const snapshot = await hamburgSnapshot(segments, ctx.matcher, ctx.now());
       if (snapshot.matchErrors)
