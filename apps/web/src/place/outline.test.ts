@@ -20,6 +20,9 @@ describe("outlineKey", () => {
     expect(outlineKey({ ...at, osm: { type: "node", id: 1 }, category: "place=village" })).toBe(
       undefined,
     );
+    expect(
+      outlineKey({ ...at, osm: { type: "relation", id: 1 }, category: "boundary=national_park" }),
+    ).toBe(undefined);
     expect(outlineKey(at)).toBe(undefined);
   });
 });
