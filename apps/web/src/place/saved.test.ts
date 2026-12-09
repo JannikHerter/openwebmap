@@ -3,6 +3,7 @@ import { mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
 import {
   groupByList,
+  MAX_SAVED,
   namesOnePlace,
   resolveTapped,
   type SavedPlace,
@@ -50,13 +51,45 @@ describe("export and import", () => {
     const back = parsePlaces(toGeoJSON(mine));
     expect(back[0]).toMatchObject({ note: "Tower", list: "Trip", label: "home" });
     expect(parsePlaces(toGPX(mine))[0]?.note).toBe("Tower");
-    const merged = mergePlaces([{ ...office, label: "home" }], back);
+    const merged = mergePlaces([{ ...office, label: "home" }], back).saved;
     expect(merged.filter((p) => p.label === "home")).toHaveLength(1);
     expect(merged[1]?.label).toBeUndefined();
   });
 });
 
 describe("withSaved", () => {
+  const places = (prefix: string, n: number): SavedPlace[] =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `${prefix}${i}`,
+      name: `${prefix}${i}`,
+      lngLat: [6, 50],
+    }));
+
+  it("imports only what fits, so the next save drops none of it", () => {
+    const own = places("own", 90);
+    const { saved, added, skipped } = mergePlaces(own, [
+      ...places("imp", 200),
+      own[0] as SavedPlace,
+    ]);
+    expect(saved).toHaveLength(MAX_SAVED);
+    expect(added).toBe(10);
+    expect(skipped).toBe(190);
+    expect(saved.slice(0, 90)).toEqual(own);
+    const next = withSaved(saved, dom);
+    expect(next).toHaveLength(MAX_SAVED);
+    expect(next.filter((p) => p.id.startsWith("own"))).toHaveLength(90);
+    expect(next.filter((p) => p.id.startsWith("imp"))).toHaveLength(9);
+  });
+
+  it("drops one place at most from a list over the limit", () => {
+    // imported before imports kept to the limit
+    const over = places("p", 290);
+    const next = withSaved(over, dom);
+    expect(next).toHaveLength(290);
+    expect(next[0]?.id).toBe("w1");
+    expect(next.some((p) => p.id === "p289")).toBe(false);
+  });
+
   it("drops the oldest place when full, but never home or work", () => {
     const many: SavedPlace[] = Array.from({ length: 100 }, (_, i) => ({
       id: `n${i}`,

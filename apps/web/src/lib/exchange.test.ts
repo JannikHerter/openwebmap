@@ -47,7 +47,7 @@ describe("place export/import", () => {
 
   it("merges without duplicates", () => {
     const first = places[0] as Place;
-    expect(mergePlaces([first], places).map((p) => p.id)).toEqual([
+    expect(mergePlaces([first], places).saved.map((p) => p.id)).toEqual([
       "w123",
       "pin:4.900300,52.379100",
     ]);
