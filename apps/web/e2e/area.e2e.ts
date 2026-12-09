@@ -7,7 +7,9 @@ import { expect, type Page, test } from "./fixtures.ts";
  * the shared stack may run a traffic service without /v1/summary, and the weather changes.
  */
 
-test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+test.beforeEach(({ devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+});
 
 interface DevMap {
   loaded(): boolean;
@@ -68,6 +70,9 @@ async function stub(page: Page, traffic: TrafficSummaryResponse) {
         group: "SLIPPERINESS",
         headline: "Amtliche Unwetterwarnung vor Glätte",
         lang: "de",
+        // issued ahead of its start
+        onset: new Date(Date.now() + 3 * 3600_000).toISOString(),
+        expires: new Date(Date.now() + 9 * 3600_000).toISOString(),
       },
     ],
   };
@@ -87,6 +92,11 @@ test("names the town in view with its weather, warnings and traffic", async ({
   await expect(card.locator(".area-name")).toHaveText("Riedlingen", { timeout: 20_000 });
   await expect(card.locator(".area-weather")).toContainText("-3°");
   await expect(card.locator(".area-warning")).toContainText("Severe weather warning: icy roads");
+  // one that starts later says so, and the opened warning says until when
+  await expect(card.locator(".area-warning summary")).toContainText("from ");
+  await card.locator(".area-warning summary").click();
+  await expect(card.locator(".area-warning")).toContainText("until ");
+  await card.locator(".area-warning summary").click();
   await expect(card.locator(".area-traffic")).toContainText("1 jam · 2 closures");
   // honest about Germany: reports only, no measured speeds
   if (!isMobile) await expect(card.locator(".area-traffic")).toContainText("No live speeds");

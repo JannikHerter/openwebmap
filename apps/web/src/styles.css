@@ -4410,9 +4410,8 @@ details[open] > summary:not(.plain)::after {
   font-size: 1.05em;
   font-weight: 600;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* "Altstadt-Lehel, München" on a 320 px phone: a second line, not "Altstadt-Lehel, Mü…" */
+  overflow-wrap: anywhere;
 }
 
 .area-weather {

@@ -51,6 +51,9 @@ describe("area card requests", () => {
     const [w, s, e, n] = summaryBBox([4.90018, 51.99995, 4.9002, 52.00005], 22);
     expect(e).toBeGreaterThan(w);
     expect(n).toBeGreaterThan(s);
+    // and close to the view: a street at zoom 18 doesn't count reports a kilometre away
+    const [w2, , e2] = summaryBBox([4.9, 52.37, 4.901, 52.3705], 18);
+    expect((e2 - w2) * 68_000).toBeLessThan(250);
   });
 
   it("counts at most 3° × 3° around the centre (a tilted view reaches the horizon)", () => {

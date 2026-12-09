@@ -1,7 +1,7 @@
 import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@openwebmap/shared";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
-import { formatTime } from "../lib/format.ts";
+import { formatDateTime, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
@@ -45,6 +45,24 @@ const TRAFFIC_REFRESH_MS = 120_000;
 const FORECAST_REFRESH_MS = 900_000;
 /** Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes. */
 const WARNINGS_REFRESH_MS = 300_000;
+
+const nearestHour = <T extends { time: string }>(hours: T[], now: number): T | undefined =>
+  hours.reduce<T | undefined>(
+    (best, h) =>
+      !best || Math.abs(Date.parse(h.time) - now) < Math.abs(Date.parse(best.time) - now)
+        ? h
+        : best,
+    undefined,
+  );
+
+/** "from Wed 14:00 until Wed 20:00" for one ahead, "until 20:00" for one in force. */
+function warningTime(w: WeatherWarning): string {
+  const parts: string[] = [];
+  if (w.onset && Date.parse(w.onset) > Date.now())
+    parts.push(t("wxFrom", { time: formatDateTime(w.onset) }));
+  if (w.expires) parts.push(t("wxUntil", { time: formatDateTime(w.expires) }));
+  return parts.join(" ");
+}
 
 /** Counts up every `ms` while the page is visible, and when it is shown again. */
 function useRefresh(ms: number): number {
@@ -288,6 +306,10 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
       <summary>
         <Icon name="warning" size={16} />
         <strong>{warningLabel(first)}</strong>
+        {/* issued ahead of its start: "from 14:00", or it reads as if in force now */}
+        {first.onset && Date.parse(first.onset) > Date.now() ? (
+          <span className="muted"> · {t("wxFrom", { time: formatDateTime(first.onset) })}</span>
+        ) : null}
         {warnings.length > 1 ? (
           <span className="muted">
             {" "}
@@ -295,10 +317,12 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
           </span>
         ) : null}
       </summary>
+      {warningTime(first) ? <p className="muted small">{warningTime(first)}</p> : null}
       <WarningText warning={first} />
       {warnings.slice(1).map((w) => (
         <p key={w.id}>
           <strong>{warningLabel(w)}</strong>
+          {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
         </p>
       ))}
       <p className="muted small">{t(first.source === "knmi" ? "wxSourceKnmi" : "wxSource")}</p>
@@ -323,7 +347,10 @@ export function AreaCard() {
   const shown = useAreaName(view);
   const name = shown?.name;
   const forecast = useForecast(view);
-  const now = forecast?.hours[0];
+  // the hour nearest to now, re-chosen every minute: a forecast fetched at 10:59 shows 11:00,
+  // and at 11:40 its 12:00, not the 11:00 it was fetched with
+  useRefresh(60_000);
+  const now = forecast ? nearestHour(forecast.hours, Date.now()) : undefined;
   const warnings = useWarnings(view, shown?.key);
   const summary = useTrafficSummary(view);
   const [credit, setCredit] = useState(false);

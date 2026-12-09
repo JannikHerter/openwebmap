@@ -67,8 +67,9 @@ export function summaryBBox(
     Math.min(view[2], center[0] + h),
     Math.min(view[3], center[1] + h),
   ];
-  // capped: at zoom 22 a cell would be finer than snapToGrid's 4 decimals (an empty bbox)
-  return snapToGrid(clamped, Math.min(zoom + 2, 16));
+  // capped at grid zoom 20 (~50 m cells): finer than that, snapToGrid's 4 decimals would round
+  // a cell to nothing; coarser, a street view would count reports a kilometre off screen
+  return snapToGrid(clamped, Math.min(zoom + 2, 20));
 }
 
 /** Address parts of a reverse geocoding result (Photon's properties). */

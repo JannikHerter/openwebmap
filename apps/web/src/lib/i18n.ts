@@ -686,6 +686,7 @@ const en = {
   wxHeat: "heat",
   wxOther: "weather",
   wxUntil: "until {time}",
+  wxFrom: "from {time}",
   wxSource: "Source: Deutscher Wetterdienst",
   // public transport
   wxSourceKnmi: "Source: KNMI (CC BY 4.0)",
@@ -1483,6 +1484,7 @@ const de: Dictionary = {
   wxHeat: "Hitze",
   wxOther: "Wetter",
   wxUntil: "bis {time}",
+  wxFrom: "ab {time}",
   wxSource: "Quelle: Deutscher Wetterdienst",
   // ÖPNV
   wxSourceKnmi: "Quelle: KNMI (CC BY 4.0)",
@@ -2273,6 +2275,7 @@ const nl: Dictionary = {
   wxHeat: "hitte",
   wxOther: "weer",
   wxUntil: "tot {time}",
+  wxFrom: "vanaf {time}",
   wxSource: "Bron: Deutscher Wetterdienst",
   // openbaar vervoer
   wxSourceKnmi: "Bron: KNMI (CC BY 4.0)",
@@ -3073,6 +3076,7 @@ const fr: Dictionary = {
   wxHeat: "chaleur",
   wxOther: "météo",
   wxUntil: "jusqu'à {time}",
+  wxFrom: "à partir de {time}",
   wxSource: "Source : Deutscher Wetterdienst",
   // public transport
   wxSourceKnmi: "Source : KNMI (CC BY 4.0)",
