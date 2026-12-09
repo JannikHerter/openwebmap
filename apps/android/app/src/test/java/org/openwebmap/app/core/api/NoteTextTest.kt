@@ -23,6 +23,8 @@ class NoteTextTest {
         assertNull(parseMenuLink("ftp://example.com/menu"))
         assertNull(parseMenuLink("see the board outside"))
         assertNull(parseMenuLink("https://example.com/" + "a".repeat(600)))
+        // short as typed, too long once the umlauts are encoded
+        assertNull(parseMenuLink("example.com/" + "ä".repeat(200)))
     }
 
     @Test

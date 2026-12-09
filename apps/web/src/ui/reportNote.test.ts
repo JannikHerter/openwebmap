@@ -22,6 +22,8 @@ describe("parseMenuLink", () => {
     expect(parseMenuLink("see the board outside")).toBeUndefined();
     // too long is refused, not cut off
     expect(parseMenuLink(`https://example.com/${"a".repeat(600)}`)).toBeUndefined();
+    // short as typed, too long once the umlauts are encoded
+    expect(parseMenuLink(`example.com/${"ä".repeat(200)}`)).toBeUndefined();
   });
 });
 

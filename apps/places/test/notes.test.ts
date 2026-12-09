@@ -25,6 +25,13 @@ describe("OSM notes (report a problem)", () => {
     expect(noteLinks("Closed since the summer, the sign is gone")).toBe(0);
     // looks like OSM, goes elsewhere
     expect(noteLinks("see https://openstreetmap.org@spam.example/x")).toBe(1);
+    // glued to a word, another scheme, user content on openstreetmap.org
+    expect(noteLinks("_https://a.example 1https://b.example buy_www.c.example")).toBe(3);
+    expect(noteLinks("ftp://spam.example/list")).toBe(1);
+    expect(noteLinks("https://www.openstreetmap.org/user/someone/diary/1")).toBe(1);
+    expect(
+      noteLinks("https://www.openstreetmap.org/way/42/ and www.openstreetmap.org/relation/7"),
+    ).toBe(0);
     expect(validateNote({ lat: 50.94, lon: 6.96, text: menu })).toMatchObject({ text: menu });
     expect(
       validateNote({
@@ -104,5 +111,32 @@ describe("OSM notes (report a problem)", () => {
     expect((await post("Menu: https://example.com/karte2")).status).toBe(429);
     // without a link the usual limit applies
     expect((await post("The entrance is around the corner")).status).toBe(200);
+  });
+
+  it("a note the general limit refuses leaves the link notes alone", async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ properties: { id: 1 } }), { status: 200 })) as typeof fetch;
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      notes: {
+        limiter: new NoteLimiter(1, 10),
+        linkLimiter: new NoteLimiter(1, 1),
+        osmApi: "https://api.openstreetmap.org",
+        fetch: fakeFetch,
+      },
+    });
+    const post = (ip: string, text: string) =>
+      app.request("/v1/notes", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-client-ip": ip },
+        body: JSON.stringify({ lat: 50.94, lon: 6.96, text }),
+      });
+    expect((await post("1.2.3.4", "The entrance is around the corner")).status).toBe(200);
+    // over the general limit: refused before it counts as the day's one link note
+    expect((await post("1.2.3.4", "Menu: https://example.com/karte")).status).toBe(429);
+    expect((await post("5.6.7.8", "Menu: https://example.com/karte")).status).toBe(200);
   });
 });

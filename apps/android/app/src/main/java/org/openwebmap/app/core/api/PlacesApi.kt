@@ -433,7 +433,8 @@ fun parseMenuLink(input: String): String? {
     val url = withScheme.toHttpUrlOrNull() ?: return null
     // a host with a dot: "speisekarte" alone is a word, not an address
     if (!url.host.contains('.')) return null
-    return url.toString()
+    // umlauts in the path grow as %C3%A4: the note must still fit (the server takes 1000)
+    return url.toString().takeIf { it.length <= MENU_LINK_MAX }
 }
 
 /**

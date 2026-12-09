@@ -32,13 +32,18 @@ export function validateNote(body: unknown): NoteInput | string {
 }
 
 /**
- * Web links in a note, not counting openstreetmap.org (a menu note names its object there).
- * OSM shows them as links to everyone, which is what spam is after (ADR 0006).
+ * Web links in a note, not counting a link to an OSM object (a menu note names its object).
+ * OSM shows them as links to everyone, which is what spam is after (ADR 0006). Anywhere in a
+ * word: "_https://…" is still a link to a reader, and a word boundary would let it through.
  */
 export function noteLinks(text: string): number {
   let n = 0;
-  for (const m of text.matchAll(/(?:\bhttps?:\/\/|\bwww\.)([^\s/?#)]+)/gi))
-    if ((m[1] ?? "").toLowerCase().replace(/^www\./, "") !== "openstreetmap.org") n++;
+  for (const m of text.matchAll(/(?:(?:https?|ftp):\/\/|www\.)([^\s/?#)]+)([^\s)]*)/gi)) {
+    const host = (m[1] ?? "").toLowerCase().replace(/^www\./, "");
+    // only an object: a diary or a profile on openstreetmap.org is anyone's to write
+    const object = /^\/(?:node|way|relation)\/\d+\/?$/i.test(m[2] ?? "");
+    if (host !== "openstreetmap.org" || !object) n++;
+  }
   return n;
 }
 

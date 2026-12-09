@@ -9,6 +9,8 @@ export function parseMenuLink(input: string): string | undefined {
     if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
     // a host with a dot: "speisekarte" alone is a word, not an address
     if (!url.hostname.includes(".")) return undefined;
+    // umlauts in the path grow as %C3%A4: the note must still fit (the server takes 1000)
+    if (url.href.length > 600) return undefined;
     return url.href;
   } catch {
     return undefined;

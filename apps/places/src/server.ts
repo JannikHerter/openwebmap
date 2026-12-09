@@ -319,9 +319,10 @@ export function createApp(
     const input = validateNote(await c.req.json().catch(() => undefined));
     if (typeof input === "string") return c.json({ error: input }, 400);
     const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
-    if (noteLinks(input.text) > 0 && !deps.notes.linkLimiter.take(client))
-      return c.json({ error: "too many notes, try later" }, 429);
+    // the general limit first: a note it refuses doesn't use up one of the few link notes
     if (!deps.notes.limiter.take(client))
+      return c.json({ error: "too many notes, try later" }, 429);
+    if (noteLinks(input.text) > 0 && !deps.notes.linkLimiter.take(client))
       return c.json({ error: "too many notes, try later" }, 429);
     try {
       const id = await createOsmNote(deps.notes.osmApi, input, deps.userAgent, deps.notes.fetch);
