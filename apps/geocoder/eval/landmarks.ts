@@ -16,8 +16,9 @@
  * - typo_hand: typos people make ("brandenburgr tor", "checkpoint charly"), wide view, lang en
  *
  * Each place in landmarks.json was looked up in the index by hand (osm id), so a right answer is
- * that object (or the usual same-name rules of rules.ts). Run the result with run.ts like any
- * other query set.
+ * that object or one listed in `also`, without the same-name rules of rules.ts (`exact`: a
+ * namesake beside a landmark is another thing). Typos that are only the name in other case or
+ * spelling are left out. Run the result with run.ts like any other query set.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -27,6 +28,7 @@ import {
   type ExpectedPlace,
   type ItemExpect,
   mulberry32,
+  normalizeName,
   parseArgs,
   type Query,
 } from "./common.ts";
@@ -78,7 +80,7 @@ export function landmarkQueries(list: Landmark[], seed: number): Query[] {
       variant,
       path: "/api",
       params: { q, limit: "8", lang, ...view },
-      expect: { kind: "item", place: l.place, ...(l.also ? { also: l.also } : {}) },
+      expect: { kind: "item", place: l.place, exact: true, ...(l.also ? { also: l.also } : {}) },
     });
   list.forEach((l, i) => {
     add(l, "name", l.q, "en", WIDE_VIEW);
@@ -86,7 +88,10 @@ export function landmarkQueries(list: Landmark[], seed: number): Query[] {
     if (l.en) add(l, "english", l.en, "en", WIDE_VIEW);
     const t = typo(l.q, mulberry32(seed * 1000 + i));
     if (t) add(l, "typo", t, "en", WIDE_VIEW);
-    for (const h of l.typos ?? []) add(l, "typo_hand", h, "en", WIDE_VIEW);
+    const same = new Set([l.q, l.en].filter((n) => n !== undefined).map(normalizeName));
+    for (const h of l.typos ?? []) {
+      if (!same.has(normalizeName(h))) add(l, "typo_hand", h, "en", WIDE_VIEW);
+    }
   });
   return out;
 }

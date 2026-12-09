@@ -57,6 +57,12 @@ export interface ItemExpect {
   address?: boolean;
   /** Other objects that are right too (hand-picked sets: a station's node and its building). */
   also?: { osm_type: OsmType; osm_id: number }[];
+  /**
+   * Only the place's own OSM object (or one in `also`), no same-name rules: for hand-picked
+   * places, where a namesake beside the place is another thing (the Gravensteen hotel 100 m from
+   * the castle, a ticket shop at the Atomium).
+   */
+  exact?: boolean;
 }
 
 export interface PostcodeExpect {
