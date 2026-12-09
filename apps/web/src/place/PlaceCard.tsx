@@ -475,7 +475,7 @@ export function PlaceCard({ place }: { place: Place }) {
           </a>
         ) : null}
         {addPhoto ? (
-          <a href={addPhoto} target="_blank" rel="noopener noreferrer">
+          <a href={addPhoto} target="_blank" rel="noopener noreferrer" title={t("addPhotoHint")}>
             <Icon name="camera" size={16} /> {t("addPhoto")}
           </a>
         ) : null}

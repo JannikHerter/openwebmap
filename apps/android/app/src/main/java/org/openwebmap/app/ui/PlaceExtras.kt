@@ -191,8 +191,14 @@ private fun PhotoTile(vm: AppViewModel, photo: PlacePhoto, name: String, onClick
                 Image(it, stringResource(R.string.photoOf, name.take(60)), Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             } ?: OwmIcon(R.drawable.ic_image, null, Modifier.align(Alignment.Center), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        // what it is when it isn't simply a photo of the place (web: PlaceMedia's Attribution)
+        val label = when {
+            photo.kind == "street" -> stringResource(R.string.streetView)
+            photo.via == "nearby" -> stringResource(R.string.photoNearby)
+            else -> null
+        }
         Text(
-            stringResource(R.string.photoCredit, credit),
+            label?.let { "$it · $credit" } ?: stringResource(R.string.photoCredit, credit),
             Modifier.padding(top = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

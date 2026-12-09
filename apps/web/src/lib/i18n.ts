@@ -131,6 +131,7 @@ const en = {
   opensAt: "opens {time}",
   wheelchair: "Wheelchair access",
   streetView: "Street view",
+  photoNearby: "Taken nearby",
   softwareRendering:
     "Your browser draws the map on the CPU instead of the graphics card, so a lighter map is shown. Check its hardware acceleration and graphics driver.",
   mapDetail: "Map detail",
@@ -356,6 +357,7 @@ const en = {
   limited: "limited",
   editOsm: "Improve this place on OpenStreetMap",
   addPhoto: "Add a photo on MapComplete",
+  addPhotoHint: "Your photo shows here after our next update of the map data",
   reportProblem: "Report a problem",
   noResults: "No results",
   searching: "Searching…",
@@ -900,6 +902,7 @@ const de: Dictionary = {
   opensAt: "öffnet um {time}",
   wheelchair: "Rollstuhlgerecht",
   streetView: "Straßenansicht",
+  photoNearby: "In der Nähe aufgenommen",
   softwareRendering:
     "Ihr Browser zeichnet die Karte auf dem Prozessor statt auf der Grafikkarte, daher wird eine leichtere Karte angezeigt. Prüfen Sie Hardwarebeschleunigung und Grafiktreiber.",
   mapDetail: "Kartendetails",
@@ -1126,6 +1129,7 @@ const de: Dictionary = {
   limited: "eingeschränkt",
   editOsm: "Diesen Ort auf OpenStreetMap verbessern",
   addPhoto: "Foto auf MapComplete hinzufügen",
+  addPhotoHint: "Ihr Foto erscheint hier nach unserer nächsten Aktualisierung der Kartendaten",
   reportProblem: "Problem melden",
   noResults: "Keine Ergebnisse",
   searching: "Suche…",
@@ -1668,6 +1672,7 @@ const nl: Dictionary = {
   opensAt: "opent om {time}",
   wheelchair: "Rolstoeltoegankelijk",
   streetView: "Straatbeeld",
+  photoNearby: "In de buurt gemaakt",
   softwareRendering:
     "Je browser tekent de kaart op de processor in plaats van de videokaart, daarom zie je een lichtere kaart. Controleer hardwareversnelling en videostuurprogramma.",
   mapDetail: "Kaartdetail",
@@ -1894,6 +1899,7 @@ const nl: Dictionary = {
   limited: "beperkt",
   editOsm: "Verbeter deze plek op OpenStreetMap",
   addPhoto: "Foto toevoegen op MapComplete",
+  addPhotoHint: "Je foto verschijnt hier na onze volgende update van de kaartgegevens",
   reportProblem: "Probleem melden",
   noResults: "Geen resultaten",
   searching: "Zoeken…",
@@ -2439,6 +2445,7 @@ const fr: Dictionary = {
   opensAt: "ouvre à {time}",
   wheelchair: "Accès en fauteuil roulant",
   streetView: "Vue de la rue",
+  photoNearby: "Prise à proximité",
   softwareRendering:
     "Votre navigateur dessine la carte avec le processeur au lieu de la carte graphique : une carte allégée est affichée. Vérifiez son accélération matérielle et le pilote graphique.",
   mapDetail: "Détail de la carte",
@@ -2669,6 +2676,8 @@ const fr: Dictionary = {
   limited: "limité",
   editOsm: "Améliorer ce lieu sur OpenStreetMap",
   addPhoto: "Ajouter une photo sur MapComplete",
+  addPhotoHint:
+    "Votre photo apparaîtra ici après notre prochaine mise à jour des données de la carte",
   reportProblem: "Signaler un problème",
   noResults: "Aucun résultat",
   searching: "Recherche…",

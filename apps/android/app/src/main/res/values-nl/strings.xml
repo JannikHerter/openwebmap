@@ -658,6 +658,7 @@
     <string name="transitWheelchairNote">De looproutes naar de eerste en van de laatste halte vermijden trappen en roltrappen. Overstappen, en of stations en voertuigen drempelvrij zijn, worden nog niet meegenomen: vraag het na bij de vervoerder.</string>
     <string name="streetPhotos">Straatfoto\'s</string>
     <string name="streetView">Straatbeeld</string>
+    <string name="photoNearby">In de buurt gemaakt</string>
     <string name="streetLoading">Foto\'s zoeken…</string>
     <string name="streetNone">Hier zijn nog geen straatfoto\'s.</string>
     <string name="streetError">Straatfoto\'s konden niet worden geladen.</string>

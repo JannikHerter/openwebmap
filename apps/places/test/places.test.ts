@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import { commonsSearch, getMedia, withoutTagged } from "../src/media.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cachedSearch,
+  clearSearchCache,
+  commonsSearch,
+  getMedia,
+  withoutTagged,
+} from "../src/media.ts";
 import { allowedSource, proxyUrl, sign, verify } from "../src/proxy.ts";
 import {
   commonsTitlesFromTags,
@@ -29,6 +35,10 @@ const fixture = (name: string) =>
 
 // Brauhaus Früh am Dom, Am Hof 12, Köln (OSM way 142820042)
 const FRUEH: [number, number] = [6.95665, 50.94055];
+
+// each test asks Commons itself; a fake clock never outlives its test (also when it fails)
+beforeEach(() => clearSearchCache());
+afterEach(() => vi.restoreAllMocks());
 
 describe("source parsers (real API responses)", () => {
   it("reads Commons titles from OSM image / wikimedia_commons tags", () => {
@@ -276,6 +286,37 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     await expect(commonsSearch("u", async () => backend, 1)).rejects.toThrow(/backend-error/);
   });
 
+  it("keeps a Commons search answer for other languages of the place, titles only", async () => {
+    let asked = 0;
+    const fetchJson = async () => {
+      asked += 1;
+      return {
+        batchcomplete: "",
+        query: {
+          geosearch: [
+            { pageid: 1, ns: 6, title: "File:Dom.jpg", lat: 1, lon: 2, dist: 12.5, primary: "" },
+            { pageid: 2, ns: 6, title: "File:Plan.svg", lat: 1, lon: 2, dist: 3, primary: "" },
+          ],
+        },
+      };
+    };
+    const first = await cachedSearch("geo-u", fetchJson);
+    expect(first).toEqual({ query: { geosearch: [{ title: "File:Dom.jpg", dist: 12.5 }] } });
+    expect(await cachedSearch("geo-u", fetchJson)).toEqual(first);
+    expect(asked).toBe(1);
+    // a few days later: asked again
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 4 * 24 * 3600_000);
+    await cachedSearch("geo-u", fetchJson);
+    expect(asked).toBe(2);
+    // a failed one isn't kept
+    const down = async () => {
+      throw new Error("commons down");
+    };
+    await expect(cachedSearch("geo-v", down)).rejects.toThrow(/down/);
+    expect(await cachedSearch("geo-v", fetchJson)).toEqual(first);
+  });
+
   it("lets only a few Commons searches wait", async () => {
     let release = () => {};
     const slow = () =>
@@ -453,7 +494,6 @@ describe("getMedia", () => {
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 6 * 60_000);
     const second = await getMedia(q, deps);
-    vi.restoreAllMocks();
     expect(asked).toBe(2);
     expect(second.incomplete).toBeUndefined();
     expect(second.photos.length).toBeGreaterThan(0);
@@ -974,6 +1014,8 @@ describe("getMedia", () => {
     // the item's own photo; the extras are left out, but not asked again in 5 minutes
     expect(media.photos.length).toBeGreaterThan(0);
     expect(media.incomplete).toBeUndefined();
+    // (and the browser keeps it minutes only: the answer says so)
+    expect(media.skipped).toBe(true);
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 30 * 60_000);
     await ask();
@@ -981,7 +1023,6 @@ describe("getMedia", () => {
     // an hour later: asked again (not after the day of a complete answer)
     vi.spyOn(Date, "now").mockReturnValue(now + 61 * 60_000);
     await ask();
-    vi.restoreAllMocks();
     expect(searches).toBe(2);
   });
 
@@ -1018,6 +1059,40 @@ describe("getMedia", () => {
       "File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg",
       "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
     ]);
+  });
+
+  it("adds no files that depict a chain (an item without coordinates)", async () => {
+    const fetched: string[] = [];
+    const chain = fixture("wikidata-entity.json") as {
+      entities: Record<string, { claims: Record<string, unknown> }>;
+    };
+    for (const e of Object.values(chain.entities)) delete e.claims.P625;
+    await getMedia(
+      // (a position of its own: not the cached answer of the test above)
+      { lat: FRUEH[1] + 0.002, lon: FRUEH[0], wikidata: "Q153852", lang: "en" },
+      {
+        userAgent: "t",
+        secret: "s",
+        publicPrefix: "/p",
+        fetchJson: async (url) =>
+          url.includes("wikidata.org")
+            ? chain
+            : answer(
+                {
+                  haswbstatement: "commons-search-depicts.json",
+                  "prop=imageinfo": "commons-imageinfo.json",
+                  "panoramax.xyz": "panoramax-search.json",
+                  "wikipedia.org": "wikipedia-summary.json",
+                },
+                fetched,
+              )(url),
+      },
+    );
+    const titles = new URL(fetched.find((u) => u.includes("prop=imageinfo")) ?? "").searchParams
+      .get("titles")
+      ?.split("|");
+    // its own picture only, not a file of the branch next door
+    expect(titles).toEqual(["File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg"]);
   });
 
   it("uses a nearby Commons file only if its title names the place", async () => {

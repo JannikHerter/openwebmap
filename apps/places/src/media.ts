@@ -180,6 +180,55 @@ export function commonsSearch(
   return Promise.race([result, late]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Commons search answers by URL (the item and the position are in it): shared by the languages
+ * and name spellings a place is asked in, and kept longer than a card's answer, since the
+ * one-at-a-time line is what limits how many new places the service can show. Only the titles
+ * (a geosearch in a city centre answers with 500 files).
+ */
+const searchCache = new Map<string, { at: number; json: unknown }>();
+const SEARCH_TTL_MS = 3 * 24 * 3600_000;
+const SEARCH_CACHE_MAX = 500;
+
+/** For tests: forget the search answers. */
+export function clearSearchCache(): void {
+  searchCache.clear();
+}
+
+type SearchAnswer = {
+  query?: {
+    search?: Array<{ title: string }>;
+    geosearch?: Array<{ title: string; dist?: number }>;
+  };
+};
+
+/** `commonsSearch`, answered from the cache when it can (a failed search isn't kept). */
+export async function cachedSearch(
+  url: string,
+  fetchJson: (url: string) => Promise<unknown>,
+): Promise<unknown> {
+  const hit = searchCache.get(url);
+  if (hit && Date.now() - hit.at < SEARCH_TTL_MS) return hit.json;
+  const { query } = ((await commonsSearch(url, fetchJson)) ?? {}) as SearchAnswer;
+  const json: SearchAnswer = {
+    query: {
+      ...(query?.search ? { search: query.search.map(({ title }) => ({ title })) } : {}),
+      ...(query?.geosearch
+        ? {
+            geosearch: query.geosearch
+              .filter((r) => /\.jpe?g$/i.test(r.title))
+              .map(({ title, dist }) => ({ title, dist })),
+          }
+        : {}),
+    },
+  };
+  searchCache.delete(url);
+  searchCache.set(url, { at: Date.now(), json });
+  if (searchCache.size > SEARCH_CACHE_MAX)
+    searchCache.delete(searchCache.keys().next().value as string);
+  return json;
+}
+
 type PanoramaxSearch = Parameters<typeof selectPanoramax>[0];
 
 /** A Panoramax search answer without the pictures the OSM object is tagged with (shown already). */
@@ -272,7 +321,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   const depictsOf = (id: string) =>
     searches
       ? extra(() =>
-          commonsSearch(
+          cachedSearch(
             commonsApi({
               action: "query",
               list: "search",
@@ -291,7 +340,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   const nearbyFiles = () =>
     searches && name && nameCanMatch(name)
       ? extra(() =>
-          commonsSearch(
+          cachedSearch(
             commonsApi({
               action: "query",
               list: "geosearch",
@@ -350,6 +399,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   ]);
 
   const wikidataId = item?.id;
+  let located = false;
   if (item?.json) {
     const wd = parseWikidata(
       item.json as Parameters<typeof parseWikidata>[0],
@@ -357,6 +407,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
       tagArticle?.lang,
     );
     addFiles(wd.images, "wikidata");
+    located = wd.located;
     wikidataDescription = wd.description;
     // the item's article in the first language of textLanguages(): the user's, English, the
     // OSM tag's (often the local language). The tag's own article if it comes earlier or the
@@ -431,8 +482,9 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
       );
   }
 
-  // more of the item's own photos: after its P18, which its editors chose
-  if (item?.depicts)
+  // more of the item's own photos: after its P18, which its editors chose. Only of a place
+  // (a store tagged with its chain's item would get the photos of the branch next door)
+  if (item?.depicts && located)
     addFiles(
       parseCommonsSearch(item.depicts as Parameters<typeof parseCommonsSearch>[0]),
       "depicts",
@@ -575,6 +627,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   // a source that didn't answer: asked again next time (an empty answer of 24 h would hide the
   // photos of a Wikidata hiccup for a day)
   if (incomplete) result.incomplete = true;
+  else if (skipped) result.skipped = true;
   const ttl = incomplete ? INCOMPLETE_TTL_MS : skipped ? SKIPPED_TTL_MS : TTL_MS;
   cache.set(key, { at: Date.now(), ttl, value: result });
   if (cache.size > 5000) cache.delete(cache.keys().next().value as string);

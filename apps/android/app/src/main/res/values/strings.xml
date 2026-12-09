@@ -660,6 +660,7 @@
     <string name="transitWheelchairNote">The walks to the first and from the last stop avoid steps and escalators. Changes between stops, and whether stations and vehicles are step-free, aren\'t covered yet: check with the operator.</string>
     <string name="streetPhotos">Street photos</string>
     <string name="streetView">Street view</string>
+    <string name="photoNearby">Taken nearby</string>
     <string name="streetLoading">Looking for photos…</string>
     <string name="streetNone">No street photos near this place yet.</string>
     <string name="streetError">Street photos could not be loaded.</string>

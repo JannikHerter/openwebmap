@@ -23,6 +23,27 @@
             "id": "Q153852$2A6C6718-40B2-4E31-B6E6-8860A008BD1F",
             "rank": "normal"
           }
+        ],
+        "P625": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P625",
+              "datavalue": {
+                "value": {
+                  "latitude": 50.939722222222,
+                  "longitude": 6.9572222222222,
+                  "altitude": null,
+                  "precision": 0.00027777777777778,
+                  "globe": "http://www.wikidata.org/entity/Q2"
+                },
+                "type": "globecoordinate"
+              },
+              "datatype": "globe-coordinate"
+            },
+            "type": "statement",
+            "rank": "normal"
+          }
         ]
       },
       "sitelinks": {

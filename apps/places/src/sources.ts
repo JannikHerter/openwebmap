@@ -242,7 +242,7 @@ interface WikidataEntityResponse {
     string,
     {
       descriptions?: Record<string, { value: string }>;
-      claims?: { P18?: Array<{ mainsnak?: { datavalue?: { value?: string } } }> };
+      claims?: { P18?: Array<{ mainsnak?: { datavalue?: { value?: string } } }>; P625?: unknown[] };
       sitelinks?: Record<string, { title: string }>;
     }
   >;
@@ -285,17 +285,25 @@ export function parseWikidata(
   tagLang?: string,
 ): {
   images: string[];
+  /**
+   * The item has coordinates (P625): it is a place, not a chain or a company, whose files that
+   * depict it near one branch would be of another (Rossmann, Kruidvat: no coordinates).
+   */
+  located: boolean;
   description?: { text: string; lang: string };
   wikipedia?: { lang: string; title: string };
   wikivoyage?: { lang: string; title: string };
 } {
   const entity = Object.values(json.entities ?? {})[0];
-  if (!entity) return { images: [] };
+  if (!entity) return { images: [], located: false };
   const images = (entity.claims?.P18 ?? [])
     .map((c) => c.mainsnak?.datavalue?.value)
     .filter((v): v is string => typeof v === "string")
     .map((v) => `File:${v}`);
-  const result: ReturnType<typeof parseWikidata> = { images };
+  const result: ReturnType<typeof parseWikidata> = {
+    images,
+    located: (entity.claims?.P625?.length ?? 0) > 0,
+  };
   // a description says what the place is ("museum in Germany"): only the UI language and
   // English are worth it (the card already names the kind of place in the UI language)
   for (const l of [lang, "en"]) {
