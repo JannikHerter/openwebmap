@@ -538,7 +538,7 @@ Things that cost runs before:
 - **`connectedDebugAndroidTest` exits 0 without running anything** when the APK can't be
   installed, e.g. "device is still booting". Check `tests="N"` in
   `app/build/outputs/androidTest-results/connected/**/*.xml`, not only the exit code, and wait
-  for `adb shell getprop sys.boot_completed` to say `1` on a freshly started emulator.
+  until a freshly started emulator has booted: `scripts/dev/wait-device.sh <serial>`.
 - **"UiAutomationService … already registered"**: Compose tests and agent-device's `snapshot`
   helper both use UiAutomation. After a `snapshot` on that device, run
   `adb shell am force-stop com.callstack.agentdevice.snapshothelper` first. For the same reason,
@@ -546,7 +546,9 @@ Things that cost runs before:
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
-  the same time: rerun them on an otherwise idle machine before believing the failure.
+  the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
+  rendering in software cause most of that load: start them with `-gpu host`, and run heavy
+  jobs through `scripts/dev/heavy-lock.sh` (docs/development.md#shared-machine).
 
 Driving the app by hand with agent-device (the device tool):
 

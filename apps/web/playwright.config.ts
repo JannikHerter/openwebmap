@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 import { devUrl } from "./dev-server.ts";
 
@@ -12,18 +13,38 @@ import { devUrl } from "./dev-server.ts";
 const baseURL = process.env.OWM_BASE_URL ?? devUrl.replace(/\/$/, "");
 const devServer = !process.env.OWM_BASE_URL;
 
+// The map's WebGL on the GPU where there is one (docs/development.md#shared-machine):
+// SwiftShader, headless Chromium's default, renders it on the CPU, ~8 cores per browser
+// while the map moves. CI has no GPU. OWM_E2E_GPU=1/0 forces it on or off.
+const gpu =
+  process.env.OWM_E2E_GPU === undefined
+    ? !process.env.CI && existsSync("/dev/dri/renderD128")
+    : process.env.OWM_E2E_GPU === "1";
+// Parallel browsers on a machine that other agent threads share; CI: Playwright's default.
+// OWM_E2E_WORKERS: a number or a share of the cores ("50%").
+const workersEnv = process.env.OWM_E2E_WORKERS;
+const workers = workersEnv
+  ? /^\d+$/.test(workersEnv)
+    ? Number(workersEnv)
+    : workersEnv
+  : process.env.CI
+    ? undefined
+    : 3;
+
 export default defineConfig({
   testDir: "e2e",
   testMatch: "**/*.e2e.ts",
   timeout: 60_000,
+  workers,
   use: {
     baseURL,
+    launchOptions: { args: gpu ? ["--use-angle=gl-egl", "--ignore-gpu-blocklist"] : [] },
     locale: "en-US",
     geolocation: { latitude: 52.52, longitude: 13.405 },
     permissions: ["geolocation"],
     // the offline test turns it on; everywhere else `page.route` must see every request
     serviceWorkers: "block",
-    // headless Chromium has no GPU: test the normal map, not the lite one it would detect
+    // without a GPU (SwiftShader): test the normal map, not the lite one the app would pick
     storageState: {
       cookies: [],
       origins: [{ origin: baseURL, localStorage: [{ name: "owm:map-detail", value: '"full"' }] }],

@@ -18,4 +18,5 @@ fi
 # the map tiles (and, with `live`, everything else) come from the gateway on this machine
 adb -s "$serial" reverse tcp:8080 tcp:8080 >/dev/null
 
-ANDROID_SERIAL="$serial" ./gradlew :app:connectedDebugAndroidTest "${args[@]}"
+# a heavy job: waits for one of the machine's slots (docs/development.md#shared-machine)
+ANDROID_SERIAL="$serial" ../../scripts/dev/heavy-lock.sh -- ./gradlew :app:connectedDebugAndroidTest "${args[@]}"
