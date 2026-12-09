@@ -299,7 +299,8 @@ function unrestricted(restrictions: object | undefined): boolean {
 /**
  * OCPI tariffs (`/ocpi/3.0/tariffs`: 2.2 has other ids) as ad-hoc prices by the id the
  * connectors use (`tariff_ids`). Only elements that always apply count (a blocking fee after 30
- * minutes or a night price is left out); net prices get their VAT added, and a tariff with a
+ * minutes or a night price is left out), and of those the first time and session price, as
+ * OCPI says; net prices get their VAT added, and a tariff with a
  * net price but no VAT rate (e-clearing.net) is left out rather than shown too low. Tariffs for
  * contract customers (`type` other than ad hoc) are skipped.
  */
@@ -311,7 +312,8 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
     if (!currency) continue;
     const price: ChargePrice = { currency };
     const energy: number[] = [];
-    const time: number[] = [];
+    let minute: number | undefined;
+    let session: number | undefined;
     let net = false;
     for (const el of t.elements ?? []) {
       if (!unrestricted(el.restrictions)) continue;
@@ -320,18 +322,17 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
         const vat = pc.tax_included === false ? vatPercent(pc) : 0;
         if (pc.tax_included === false && !vat) net = true;
         const gross = Math.round(pc.price * (1 + vat / 100) * 100) / 100;
-        // a time or session price of 0 says nothing ("€0.00/min"); 0 per kWh is free charging
         if (pc.type === "ENERGY") energy.push(gross);
-        // the OCPDB gives time prices per minute (OCPI 2.2 says per hour: chargecloud's
-        // 0.05 and the €0.10 blocking fees after 4 hours are per minute)
-        else if (pc.type === "TIME" && gross > 0) time.push(gross);
-        else if (pc.type === "FLAT" && gross > 0) price.session = gross;
+        // the first one counts, a 0 too (chargecloud: "TIME 0" first, a parking fee later in
+        // the list that never applies). The OCPDB gives time prices per minute (OCPI 2.2 says
+        // per hour: chargecloud's 0.05 and the €0.10 blocking fees after 4 hours are per minute)
+        else if (pc.type === "TIME") minute ??= gross;
+        else if (pc.type === "FLAT") session ??= gross;
       }
     }
-    // some chargecloud tariffs repeat the energy price as a time price (€0.52/kWh and
-    // "€0.52/min"): not a time price
-    const minute = time.find((t) => !energy.includes(t));
+    // a time or session price of 0 says nothing ("€0.00/min"); 0 per kWh is free charging
     if (minute) price.minute = minute;
+    if (session) price.session = session;
     if (energy.length) {
       price.kWh = Math.min(...energy);
       const max = Math.max(...energy);

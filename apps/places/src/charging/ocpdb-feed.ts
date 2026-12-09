@@ -329,7 +329,12 @@ export class OcpdbFeed {
         false,
       );
       if (!body && page === 0) throw new Error("ocpdb: status poll refused");
-      if (!body) break;
+      if (!body) {
+        console.warn(
+          `${new Date().toISOString()} charging ocpdb: status page ${page + 1} refused (bulk limit); the rest comes with the next snapshot`,
+        );
+        return changed;
+      }
       const { sites, states } = parseOcpdbRealtime(body);
       for (const s of states) {
         const hit = this.byEvse.get(s.id);

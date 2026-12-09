@@ -317,6 +317,117 @@
         }
       ],
       "original_id": "a2cb6ae73c7d99831fd66f16c8d99788"
+    },
+    {
+      "source": "datex2_chargecloud",
+      "currency": "EUR",
+      "last_updated": "2026-12-05T15:17:40Z",
+      "id": "133478",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "FLAT",
+              "price": 1.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.51
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ],
+          "restrictions": {
+            "min_duration": 10800
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ],
+          "restrictions": {
+            "min_duration": 10800
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ]
+        }
+      ],
+      "original_id": "127e52484ccebe39db0a72fe65139287"
     }
   ],
   "total_count": 3

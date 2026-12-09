@@ -58,8 +58,14 @@ describe("OCPDB tariffs", () => {
       minute: 0.05,
       session: 1,
     });
-    // chargecloud repeating its energy price as a time price ("€0.45/min"): left out
+    // only the first time price counts: chargecloud's "TIME 0" first, then €0.45 that never applies
     expect(tariffs.get("a2cb6ae73c7d99831fd66f16c8d99788")).toEqual({ currency: "EUR", kWh: 0.45 });
+    // … and a €0.05 after 3 hours, then €0.05 without a restriction: nothing per minute
+    expect(tariffs.get("127e52484ccebe39db0a72fe65139287")).toEqual({
+      currency: "EUR",
+      kWh: 0.51,
+      session: 1,
+    });
     // Eco-Movement (TotalEnergies) writes 19 % VAT as "0.19…": 0.6639 net is 0.79
     expect(tariffs.get("d040a55f968f55110122dc1c64a6ea92")).toEqual({ currency: "EUR", kWh: 0.79 });
     // Tesla: several energy prices without saying when (times of day): a range
@@ -469,56 +475,62 @@ describe("OcpdbFeed", () => {
     expect(here[0]?.connectors.some((c) => c.price?.kWh === 0.79)).toBe(true);
   });
 
-  it("shows the states a poll applied even when a later request fails", async () => {
-    // EnBW's group reports a charge point now charging, the last group's request fails
-    const charging = {
-      payload: {
-        aegiEnergyInfrastructureStatusPublication: {
-          energyInfrastructureSiteStatus: [
-            {
-              energyInfrastructureStationStatus: [
-                {
-                  refillPointStatus: [
-                    {
-                      aegiRefillPointStatus: {
-                        reference: { idG: "DE*EBW*E914081*1" },
-                        lastUpdated: "2099-01-01T00:00:00Z",
-                        status: { value: "charging" },
+  it.each([
+    [503, /503/],
+    [429, /refused/],
+  ])(
+    "shows the states a poll applied even when a later request fails (%i)",
+    async (status, error) => {
+      // EnBW's group reports a charge point now charging, the last group's request fails
+      const charging = {
+        payload: {
+          aegiEnergyInfrastructureStatusPublication: {
+            energyInfrastructureSiteStatus: [
+              {
+                energyInfrastructureStationStatus: [
+                  {
+                    refillPointStatus: [
+                      {
+                        aegiRefillPointStatus: {
+                          reference: { idG: "DE*EBW*E914081*1" },
+                          lastUpdated: "2099-01-01T00:00:00Z",
+                          status: { value: "charging" },
+                        },
                       },
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
         },
-      },
-    };
-    const { impl } = api({ "/datex/v3.5/json/realtime": charging });
-    let failing = false;
-    const flaky = (async (input: string | URL, init?: RequestInit) => {
-      const url = new URL(String(input));
-      if (
-        failing &&
-        url.pathname.endsWith("/realtime") &&
-        url.searchParams.get("source_uids")?.includes("datex2_tesla")
-      )
-        return new Response("unavailable", { status: 503 });
-      return impl(input, init);
-    }) as typeof fetch;
-    const store = new ChargingStore("test");
-    const feed = new OcpdbFeed(store, "test", flaky, undefined, { retryMs: 1 });
-    await feed.snapshot();
-    const free = () =>
-      store
-        .inBbox(9.6, 48.7, 9.62, 48.73)
-        .locations.find((l) => l.id === "ocpdb:308744")
-        ?.connectors.reduce((n, c) => n + (c.available ?? 0), 0) ?? -1;
-    const before = free();
-    failing = true;
-    await expect(feed.poll()).rejects.toThrow(/503/);
-    expect(free()).toBe(before - 1);
-  });
+      };
+      const { impl } = api({ "/datex/v3.5/json/realtime": charging });
+      let failing = false;
+      const flaky = (async (input: string | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (
+          failing &&
+          url.pathname.endsWith("/realtime") &&
+          url.searchParams.get("source_uids")?.includes("datex2_tesla")
+        )
+          return new Response("unavailable", { status });
+        return impl(input, init);
+      }) as typeof fetch;
+      const store = new ChargingStore("test");
+      const feed = new OcpdbFeed(store, "test", flaky, undefined, { retryMs: 1 });
+      await feed.snapshot();
+      const free = () =>
+        store
+          .inBbox(9.6, 48.7, 9.62, 48.73)
+          .locations.find((l) => l.id === "ocpdb:308744")
+          ?.connectors.reduce((n, c) => n + (c.available ?? 0), 0) ?? -1;
+      const before = free();
+      failing = true;
+      await expect(feed.poll()).rejects.toThrow(error);
+      expect(free()).toBe(before - 1);
+    },
+  );
 
   it("doesn't wait for a refused second page of state changes", async () => {
     const full = fixture("ocpdb-realtime.json");

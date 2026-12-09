@@ -48,8 +48,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results and the 56 MB shortcut
   index outside it, `/v1/sources` → `shortcutIndex.bytes`), places
   ~0.3–0.4 GB (peak ~0.6 GB while the German live charging snapshot downloads, every 6 hours,
-  and ~0.7 GB for a few seconds after a start, while the caches load; measured 2026-12-09:
-  live heap 104 MB without it, 213 MB with it, ~300 MB at the snapshot's peak).
+  and ~0.7 GB for a few seconds while the charging register downloads: after every start, and
+  on the days it publishes a new file; measured 2026-12-09: live heap 104 MB without it, 213
+  MB with it, ~300 MB at the snapshot's peak, peak RSS 699 MiB after a start).
   - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 512; `PLACES_HEAP_MB`, default
     512, 384 on 8 GB; set in the shell or `.env` for compose). Rule of thumb: **cap ≈ 3.5 × the live heap**.
     Much tighter and the polls get expensive (traffic: 384 MB doubled the CPU of a poll,
