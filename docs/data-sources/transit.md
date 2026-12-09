@@ -485,10 +485,12 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   are listed by agency or line name, per country, and a trip with one gets no label at all. In
   the Netherlands: international and open-access trains (NS International, GoVolta, Eurobahn,
   Vias, Bentheimer, Flix), the Intercity direct (a supplement between Schiphol and Rotterdam),
-  night buses (`N…`: flat fares, GVB €5.70). In Germany: railways the Deutschlandticket doesn't
-  cover although MOTIS calls them regional trains (Bayerische Zugspitzbahn, Harzer
-  Schmalspurbahnen, Chiemseebahn, Autozug Sylt). Add a line there when a rule turns out wrong
-  for it.
+  night buses (`N…`: flat fares, GVB €5.70), heritage railways and museum trams (Miljoenenlijn,
+  Electrische Museumtramlijn). In Germany: what the Deutschlandticket doesn't cover although
+  MOTIS calls it a regional train, tram or bus (Bayerische Zugspitzbahn, Harzer
+  Schmalspurbahnen, Chiemseebahn, Autozug Sylt, steam and museum railways and trams, the
+  airport buses of "Private nicht im VRN"). Add a line there when a rule turns out wrong for
+  it.
 
 - **Country of a stop:** DELFI's stop ids are IFOPT ids with the country first (`de:05315:…`,
   `pl:…`). ATP's ids start with a country number (`0001`, `0002`, `0009` Luxembourg, `0003`
@@ -512,12 +514,12 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   (`de:11000:…` Berlin, `12054` Potsdam, `02000` Hamburg, `09162` Munich), so a trip whose
   stops are all in one of them needs that city's ticket:
 
-  | Ticket | Districts | 2026 | 2027 | Source |
+  | Ticket | Districts | 2026 | 2027 | Source (checked 2026-12-09) |
   |---|---|---|---|---|
-  | Berlin AB | Berlin | €4.00 | €4.00 | VBB price lists |
-  | Berlin ABC | Berlin + Potsdam (Potsdam is in Berlin C) | €5.00 | €5.20 | VBB |
-  | Hamburg AB | Hamburg (AB reaches beyond the city) | €4.10 | €4.10 | hvv |
-  | München Zone M | Munich (zone M reaches beyond the city) | €4.20 | €4.20 | MVV |
+  | Berlin AB | Berlin | €4.00 | €4.00 | [VBB 2026](https://www.vbb.de/news/neue-fahrpreise-im-vbb-ab-1-januar-2026/), [VBB 2027](https://www.vbb.de/news/neue-fahrpreise-im-vbb-zum-1-januar-2027/) |
+  | Berlin ABC | Berlin + Potsdam (Potsdam is in Berlin C) | €5.00 | €5.20 | same |
+  | Hamburg AB | Hamburg (AB is the city and some towns around it) | €4.10 | €4.10 | [hvv 2027](https://www.hvv.de/resource/blob/176882/5e2b515babc1d28643afb5275f3e356b/PM260922_Tarifanpassung.pdf) ("unverändert bei 4,10 Euro") |
+  | München Zone M | Munich (zone M is the city and some places around it) | €4.20 | €4.20 | [MVV 2027](https://www.mvv-muenchen.de/mvv-im-ueberblick/die-gesellschaft/presse/pressemeldung/neue-fahrpreise-im-mvv-zum-01012027/) (zone M "unverändert") |
 
   A trip only within Potsdam has Potsdam's own tickets: no price. Stops in the surrounding
   districts are only partly in these zones: no price. Kurzstrecke tickets (2–3 stops) are

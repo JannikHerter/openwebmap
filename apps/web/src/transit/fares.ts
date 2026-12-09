@@ -51,7 +51,8 @@ const LONG_DISTANCE_MODES: ReadonlySet<MotisMode> = new Set([
  * with a country number: 0001, 0002 and 0009 Luxembourg, 0003 Belgium, 0004 France, 0005 Germany
  * (only Luxembourg's are of use: its outline is too rough for the Moselle villages). Otherwise
  * the rough outlines of region.ts, which call everything outside NL, BE and LU Germany: a stop
- * of the Dutch feed there (Emmerich) is left unknown.
+ * of the Dutch feed there (Emmerich) is left unknown. (OpenOV's station ids are IFOPT ids too:
+ * "nl_DE:S:…" is Aachen Hbf.)
  */
 export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Country | undefined {
   const id = stop.stopId ?? "";
@@ -196,13 +197,17 @@ const OWN_FARES: readonly { country: Country; agency?: RegExp; line?: RegExp }[]
   // international and open-access trains in the Netherlands
   { country: "nl", agency: /^(ns international|govolta|eurobahn|vias|bentheimer|flix)/i },
   // a supplement between Schiphol and Rotterdam
-  { country: "nl", line: /^(intercity direct|icd)\b/i },
+  { country: "nl", line: /^(intercity direct|icd(?![a-z]))/i },
   // night buses: flat fares (GVB: €5.70 in 2026)
   { country: "nl", line: /^N ?\d/ },
-  // mountain, island and heritage railways the Deutschlandticket doesn't cover
+  // heritage railways and museum trams
+  { country: "nl", agency: /miljoenenlijn|museum/i },
+  // mountain, island and heritage railways and museum trams the Deutschlandticket doesn't
+  // cover, private buses outside the transport association (airport buses in the VRN)
   {
     country: "de",
-    agency: /^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt)/i,
+    agency:
+      /^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn/i,
   },
 ];
 

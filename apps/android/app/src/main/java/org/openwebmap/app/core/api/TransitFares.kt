@@ -157,11 +157,20 @@ private val OWN_FARES = listOf(
     // international and open-access trains in the Netherlands
     OwnFare("nl", agency = Regex("^(ns international|govolta|eurobahn|vias|bentheimer|flix)", RegexOption.IGNORE_CASE)),
     // a supplement between Schiphol and Rotterdam
-    OwnFare("nl", line = Regex("^(intercity direct|icd)\\b", RegexOption.IGNORE_CASE)),
+    OwnFare("nl", line = Regex("^(intercity direct|icd(?![a-z]))", RegexOption.IGNORE_CASE)),
     // night buses: flat fares (GVB: €5.70 in 2026)
     OwnFare("nl", line = Regex("^N ?\\d")),
-    // mountain, island and heritage railways the Deutschlandticket doesn't cover
-    OwnFare("de", agency = Regex("^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt)", RegexOption.IGNORE_CASE)),
+    // heritage railways and museum trams
+    OwnFare("nl", agency = Regex("miljoenenlijn|museum", RegexOption.IGNORE_CASE)),
+    // mountain, island and heritage railways and museum trams the Deutschlandticket doesn't
+    // cover, private buses outside the transport association (airport buses in the VRN)
+    OwnFare(
+        "de",
+        agency = Regex(
+            "^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn",
+            RegexOption.IGNORE_CASE,
+        ),
+    ),
 )
 
 private fun ownFare(leg: TransitLeg, country: String) = OWN_FARES.any { o ->

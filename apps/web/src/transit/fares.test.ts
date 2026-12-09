@@ -87,6 +87,8 @@ describe("stopCountry", () => {
   it("takes the country from DELFI's IFOPT ids", () => {
     expect(stopCountry(berlinHbf)).toBe("de");
     expect(stopCountry(venlo)).toBe("nl");
+    // OpenOV's station ids
+    expect(stopCountry({ stopId: "nl_DE:S:8000001", lngLat: [6.091, 50.768] })).toBe("de");
     expect(stopCountry({ stopId: "de_pl:02:123", lngLat: [14.5, 52.3] })).toBeUndefined();
   });
   it("uses the outlines for other feeds, but no guess of Germany from them", () => {
@@ -264,6 +266,12 @@ describe("itineraryFare", () => {
     // night buses have flat fares
     const n85 = { agency: "GVB", line: "N 85" }; // as OpenOV names it
     expect(itineraryFare(trip([ride("BUS", amsterdam, amsterdam, n85)]))).toBeUndefined();
+    // heritage railways
+    const ms1 = { agency: "Miljoenenlijn", line: "MS1" };
+    expect(itineraryFare(trip([ride("REGIONAL_RAIL", schiphol, amsterdam, ms1)]))).toBeUndefined();
+    // "ICD7", as OpenOV names the routes
+    const icd7 = { agency: "NS", line: "ICD7" };
+    expect(itineraryFare(trip([ride("REGIONAL_RAIL", schiphol, amsterdam, icd7)]))).toBeUndefined();
   });
 
   it("Germany: no label on railways the Deutschlandticket doesn't cover", () => {
@@ -271,6 +279,8 @@ describe("itineraryFare", () => {
     const eibsee = stop("Eibsee", [10.99, 47.457], "de_de:09180:2");
     const rb64 = { agency: "Bayerische Zugspitzbahn", line: "RB64" };
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", garmisch, eibsee, rb64)]))).toBeUndefined();
+    const sdg = { agency: "SDG Sächsische Dampfeisenbahngesellschaft mbH" };
+    expect(itineraryFare(trip([ride("REGIONAL_RAIL", koeln, berlinHbf, sdg)]))).toBeUndefined();
     // Eurobahn and Vias are excluded in the Netherlands only
     const eurobahn = { agency: "eurobahn", line: "RE 13" };
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", koeln, berlinHbf, eurobahn)]))).toEqual({

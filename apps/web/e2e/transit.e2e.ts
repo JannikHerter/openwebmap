@@ -70,7 +70,8 @@ test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ pag
 test("Berlin Hbf → Potsdam Hbf: the Berlin ABC single ticket", async ({ page }) => {
   await page.goto(BERLIN_POTSDAM);
   await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
-  // S7 and RE1 stop only in Berlin and Potsdam (fares.ts, DE_SINGLES)
+  // S7 and RE1 stop only in Berlin and Potsdam (fares.ts, DE_SINGLES). From 2028 this fails
+  // until next year's prices are added: the yearly upkeep (docs/data-sources/transit.md)
   const priced = page.locator(".itinerary-option", { hasText: "(Berlin ABC)" }).first();
   await expect(priced).toContainText("€");
   await priced.click();

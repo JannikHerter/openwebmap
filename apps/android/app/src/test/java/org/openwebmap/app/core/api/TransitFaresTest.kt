@@ -101,6 +101,7 @@ class TransitFaresTest {
         val garmisch = stop("Garmisch-Partenkirchen", 11.096, 47.491, "de_de:09180:1")
         val eibsee = stop("Eibsee", 10.99, 47.457, "de_de:09180:2")
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", garmisch, eibsee, agency = "Bayerische Zugspitzbahn", line = "RB64")))))
+        assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, berlinHbf, agency = "SDG Sächsische Dampfeisenbahngesellschaft mbH")))))
         assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, berlinHbf, agency = "eurobahn", line = "RE 13")))))
         assertNull(itineraryFare(trip(listOf(ride("HIGHSPEED_RAIL", koeln, berlinHbf)))))
         assertNull(itineraryFare(trip(listOf(ride("FERRY", koeln, koeln)))))
@@ -180,6 +181,9 @@ class TransitFaresTest {
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, agency = "NS", line = "Intercity direct")))))
         // night buses have flat fares
         assertNull(itineraryFare(trip(listOf(ride("BUS", amsterdam, amsterdam, agency = "GVB", line = "N 85")))))
+        // heritage railways; "ICD7", as OpenOV names the routes
+        assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, agency = "Miljoenenlijn", line = "MS1")))))
+        assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, agency = "NS", line = "ICD7")))))
         val rental = walk(luxGare, kirchberg).copy(kind = LegKind.RENTAL)
         assertNull(itineraryFare(trip(listOf(rental, ride("TRAM", luxGare, kirchberg)))))
         assertNull(itineraryFare(trip(listOf(walk(luxGare, kirchberg)))))
