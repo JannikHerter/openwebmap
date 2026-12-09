@@ -183,6 +183,8 @@ export interface TransitLeg {
     url?: string;
   };
   vehicle?: VehicleKind;
+  /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
+  mode?: MotisMode;
   from: TransitStop;
   to: TransitStop;
   /** Epoch milliseconds (realtime when known). */
@@ -464,6 +466,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
   if (!street) {
     const vehicle = vehicleKind(leg.mode);
     out.vehicle = vehicle;
+    out.mode = leg.mode;
     const line = lineLabel(leg);
     if (line) out.line = line;
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);

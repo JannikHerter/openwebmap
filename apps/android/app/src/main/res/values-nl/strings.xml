@@ -259,6 +259,15 @@
     <string name="trafficIncidentsOnRoute">%1$s verkeersmeldingen op deze route</string>
     <string name="closureOnRoute">Afsluiting gemeld bij deze route</string>
     <string name="transfersMany">%1$s overstappen</string>
+    <string name="fareFree">Gratis</string>
+    <string name="fareFreeNote">Het openbaar vervoer in Luxemburg is gratis in de 2e klas.</string>
+    <string name="fareDeutschlandticket">Deutschlandticket</string>
+    <string name="fareDeutschlandticketNote">Alleen stads- en streekvervoer: inbegrepen in het Deutschlandticket. Zonder heb je een kaartje van het regionale vervoersverbond nodig; die prijzen zijn nog geen open data. Controleer de voorwaarden van het kaartje.</string>
+    <string name="fareEstimate">≈ %1$s</string>
+    <string name="fareEstimateNote">Geschat vol tarief voor één volwassene: de prijstabel van NS voor treinen, basistarief en kilometertarief voor bus, tram en metro. De werkelijke prijs kan afwijken: vraag het na bij de vervoerder.</string>
+    <string name="fareSingle">%1$s (%2$s)</string>
+    <string name="fareSingleNote">Enkeltje %1$s, vol tarief voor één volwassene; een kaartje voor een korte rit kan goedkoper zijn. Inbegrepen in het Deutschlandticket.</string>
+    <string name="everyMin">elke %1$s min</string>
     <string name="transfersNone">Rechtstreeks</string>
     <string name="transfersOne">1 overstap</string>
     <string name="transit">Openbaar vervoer</string>

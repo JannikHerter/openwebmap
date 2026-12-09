@@ -6,6 +6,8 @@ import { expect, type Page, test } from "./fixtures.ts";
  */
 const KOELN_DUESSELDORF =
   "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit";
+const BERLIN_POTSDAM =
+  "/?dir=13.3694,52.5251;13.0669,52.3921&names=Berlin Hbf|Potsdam Hbf&mode=transit";
 const AMSTERDAM_UTRECHT =
   "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam Centraal|Utrecht Centraal&mode=transit";
 
@@ -33,6 +35,10 @@ test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with l
   await expect(page.locator(".legs .transit-leg").first()).toContainText("Köln");
   await expect(page.locator(".legs .transit-leg").last()).toContainText("Düsseldorf");
   await expect(page.locator(".transit-attribution")).toContainText("DELFI");
+  // the RE/RB/S connections are covered by the Deutschlandticket (fares.ts), ICEs aren't
+  await expect(
+    page.locator(".itinerary-option", { hasText: "Deutschlandticket" }).first(),
+  ).toBeVisible();
   // the selected itinerary is drawn on the map (data of the transit line source)
   await expect
     .poll(() =>
@@ -54,6 +60,23 @@ test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ pag
   await expect(first.locator(".line-chip").first()).toBeVisible();
   await expect(page.locator(".legs .transit-leg").first()).toContainText("Amsterdam");
   await expect(page.locator(".legs .transit-leg").last()).toContainText("Utrecht");
+  // NS trains: an estimated fare, explained with the selected connection. From 2027-06-01 this
+  // fails until NS' next table is added: the yearly upkeep (docs/data-sources/transit.md)
+  const priced = page.locator(".itinerary-option", { hasText: "≈ €" }).first();
+  await expect(priced).toBeVisible();
+  await priced.click();
+  await expect(page.locator(".fare-note")).toContainText("Estimated full fare");
+});
+
+test("Berlin Hbf → Potsdam Hbf: the Berlin ABC single ticket", async ({ page }) => {
+  await page.goto(BERLIN_POTSDAM);
+  await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
+  // S7 and RE1 stop only in Berlin and Potsdam (fares.ts, DE_SINGLES). From 2028 this fails
+  // until next year's prices are added: the yearly upkeep (docs/data-sources/transit.md)
+  const priced = page.locator(".itinerary-option", { hasText: "(Berlin ABC)" }).first();
+  await expect(priced).toContainText("€");
+  await priced.click();
+  await expect(page.locator(".fare-note")).toContainText("Single ticket Berlin ABC");
 });
 
 test("a shared transit link restores mode and 'arrive by' time", async ({ page }) => {

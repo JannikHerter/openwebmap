@@ -163,6 +163,8 @@ data class TransitLeg(
     /** The operator's page for renting it (https only). */
     val rentalUrl: String? = null,
     val vehicle: VehicleKind? = null,
+    /** MOTIS' class of the line (rides): which tickets cover it (TransitFares.kt). */
+    val mode: String? = null,
     val departureDelayMin: Int? = null,
     val arrivalDelayMin: Int? = null,
     /** "RE 1", "S 6", "ICE 104", "132". */
@@ -404,6 +406,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         val color = cssColor(leg.routeColor) ?: DEFAULT_LINE_COLORS.getValue(vehicle)
         out = out.copy(
             vehicle = vehicle,
+            mode = leg.mode,
             line = lineLabel(leg.displayName, leg.routeShortName, leg.tripShortName, leg.mode).takeIf { it.isNotEmpty() },
             headsign = headsignOf(leg.headsign, leg.tripTo?.name).takeIf { it.isNotEmpty() },
             agency = leg.agencyName?.takeIf { it.isNotEmpty() },

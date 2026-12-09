@@ -8,6 +8,13 @@ export function formatDecimal(n: number): string {
   return numberFmt.format(n);
 }
 
+const priceFmt = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
+
+/** 1160 (cents) → "€11.60" / "11,60 €" depending on the language. */
+export function formatPrice(cents: number): string {
+  return priceFmt.format(cents / 100);
+}
+
 /** 104831 → "104,831" / "104.831" depending on the language. */
 export function formatCount(n: number): string {
   return integerFmt.format(n);

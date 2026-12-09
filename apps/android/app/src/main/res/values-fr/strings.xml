@@ -259,6 +259,15 @@
     <string name="trafficIncidentsOnRoute">%1$s signalements de trafic sur cet itinéraire</string>
     <string name="closureOnRoute">Fermeture signalée près de l\'itinéraire</string>
     <string name="transfersMany">%1$s correspondances</string>
+    <string name="fareFree">Gratuit</string>
+    <string name="fareFreeNote">Les transports publics sont gratuits au Luxembourg en 2e classe.</string>
+    <string name="fareDeutschlandticket">Deutschlandticket</string>
+    <string name="fareDeutschlandticketNote">Transports locaux et régionaux uniquement : inclus dans le Deutschlandticket. Sans lui, il faut un billet de la communauté tarifaire locale ; ses prix ne sont pas encore des données ouvertes. Vérifiez les conditions du billet.</string>
+    <string name="fareEstimate">≈ %1$s</string>
+    <string name="fareEstimateNote">Plein tarif estimé pour un adulte : grille tarifaire de NS pour les trains, prix de base et prix au kilomètre pour les bus, trams et métros. Le prix réel peut différer : renseignez-vous auprès de l\'opérateur.</string>
+    <string name="fareSingle">%1$s (%2$s)</string>
+    <string name="fareSingleNote">Ticket simple %1$s, plein tarif pour un adulte ; un ticket courte distance peut être moins cher. Inclus dans le Deutschlandticket.</string>
+    <string name="everyMin">toutes les %1$s min</string>
     <string name="transfersNone">Direct</string>
     <string name="transfersOne">1 correspondance</string>
     <string name="transit">Transports en commun</string>
