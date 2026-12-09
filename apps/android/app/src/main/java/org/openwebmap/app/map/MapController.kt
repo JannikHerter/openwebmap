@@ -20,8 +20,6 @@ import okhttp3.OkHttpClient
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
-import org.maplibre.android.maps.ImageContent
-import org.maplibre.android.maps.ImageStretches
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
@@ -174,13 +172,17 @@ private const val LAYER_RADAR = "owm-radar"
 data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
 private const val IMG_ARROW = "owm-nav-arrow"
 private const val IMG_CONE = "owm-me-cone"
-/** The transit layer's badge (the style's `owm-pt-badge`) and its size: pixel ratio 2, 8 px SDF buffer. */
+/**
+ * The transit layer's badge (the style's `owm-pt-badge`): pixel ratio 2, the SDF falling over
+ * 8 px as MapLibre expects, but only 2 px of it around the box: the whole image is fitted to the
+ * text (no content box on Android, see addOverlays), so the box must nearly fill it.
+ */
 private const val IMG_TRANSIT_BADGE = "owm-pt-badge"
 private const val TB_RATIO = 2f
-private const val TB_BUFFER = 8 * TB_RATIO
-private const val TB_W = 24 * TB_RATIO + 2 * TB_BUFFER
-private const val TB_H = 18 * TB_RATIO + 2 * TB_BUFFER
-private const val TB_LEFT = TB_BUFFER + 5 * TB_RATIO
+private const val TB_SDF = 8 * TB_RATIO
+private const val TB_MARGIN = 2 * TB_RATIO
+private const val TB_W = 24 * TB_RATIO + 2 * TB_MARGIN
+private const val TB_H = 18 * TB_RATIO + 2 * TB_MARGIN
 
 /** Layers a tap is checked against, most specific first. */
 const val LAYER_EVENT_POINTS = "owm-event-points"
@@ -829,7 +831,10 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             ).withFilter(Expression.has("n")),
         )
 
-        style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true, listOf(ImageStretches(TB_LEFT, TB_W - TB_LEFT)), listOf(ImageStretches(TB_H / 2f - 1, TB_H / 2f + 1)), ImageContent(TB_LEFT, TB_BUFFER + TB_RATIO, TB_W - TB_LEFT, TB_H - TB_BUFFER - TB_RATIO))
+        // without the web's stretch zones and content box: MapLibre Native drew the badges
+        // hundreds of pixels wide with them; scaled as a whole, the corners of a long ref get a
+        // little wider
+        style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true)
         style.addImage(IMG_ARROW, arrowBitmap())
         style.addImage(IMG_CONE, coneBitmap())
         style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
@@ -875,7 +880,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
 
     /**
      * The badge behind a transit line's ref, tinted per line by the style: a rounded box as an
-     * SDF (web: transitLayer.ts `transitBadge`, the same numbers).
+     * SDF (web: transitLayer.ts `transitBadge`, with a narrower margin).
      */
     private fun transitBadge(): Bitmap {
         val w = TB_W.toInt()
@@ -884,11 +889,11 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val pixels = IntArray(w * h)
         for (y in 0 until h) for (x in 0 until w) {
             // signed distance to the rounded box (negative inside)
-            val qx = abs(x + 0.5f - w / 2f) - (w / 2f - TB_BUFFER - r)
-            val qy = abs(y + 0.5f - h / 2f) - (h / 2f - TB_BUFFER - r)
+            val qx = abs(x + 0.5f - w / 2f) - (w / 2f - TB_MARGIN - r)
+            val qy = abs(y + 0.5f - h / 2f) - (h / 2f - TB_MARGIN - r)
             val d = hypot(max(qx, 0f), max(qy, 0f)) + min(max(qx, qy), 0f) - r
             // MapLibre's SDF icons: 191 (0.75) is the edge, falling by 255 over 8 px per pixel ratio
-            val a = (191 - d / TB_BUFFER * 191).roundToInt().coerceIn(0, 255)
+            val a = (191 - d / TB_SDF * 191).roundToInt().coerceIn(0, 255)
             pixels[y * w + x] = a shl 24
         }
         val bitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
