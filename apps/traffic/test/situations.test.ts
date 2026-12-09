@@ -135,6 +135,14 @@ describe("Verkeerscentrum classification", () => {
     expect(long?.closure).toBeUndefined();
     const short = classifyVerkeerscentrum({ ...record, endsAt: "2026-12-18T23:55:00+01:00" }, NOW);
     expect(short?.closure).toBe("soft");
+    // per direction: a two-way N road keeps its other direction open
+    expect(short?.oneWay).toBe(true);
+    // the feed draws lines against traffic; matched in driving direction
+    const reversed = [...(record.lines[0] ?? [])].reverse();
+    expect(short?.lines[0]).toEqual(reversed);
+    expect(short?.lines[0]?.[0]).not.toEqual(record.lines[0]?.[0]);
+    // the clients' on-route check needs the driving direction too
+    expect(short?.event.geometry).toEqual({ type: "LineString", coordinates: reversed });
     expect(short?.event.blocking).toBe(false);
     expect(short?.event.penalized).toBe(true);
   });
@@ -151,6 +159,18 @@ describe("Verkeerscentrum classification", () => {
     expect(accident?.lines).toEqual([]);
     // ReroutingManagement stubs without location
     expect(items.filter((i) => i === undefined)).toHaveLength(3);
+  });
+
+  it("names temporary traffic lights", async () => {
+    const records = await parsed("verkeerscentrum-situations.xml", "EPSG:31370");
+    const record = records.find((r) => r?.subtype === "roadClosed");
+    if (!record) throw new Error("fixture record missing");
+    const lights = {
+      ...record,
+      type: "GeneralNetworkManagement",
+      subtype: "temporaryTrafficLights",
+    };
+    expect(classifyVerkeerscentrum(lights, NOW)?.event.title).toBe("Tijdelijke verkeerslichten");
   });
 
   it("caps the assumed queue speed at the road's own speed", async () => {
