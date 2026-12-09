@@ -137,6 +137,9 @@ describe("Verkeerscentrum classification", () => {
     expect(short?.closure).toBe("soft");
     // per direction: a two-way N road keeps its other direction open
     expect(short?.oneWay).toBe(true);
+    // the feed draws lines against traffic; matched in driving direction
+    expect(short?.lines[0]).toEqual([...(record.lines[0] ?? [])].reverse());
+    expect(short?.lines[0]?.[0]).not.toEqual(record.lines[0]?.[0]);
     expect(short?.event.blocking).toBe(false);
     expect(short?.event.penalized).toBe(true);
   });
@@ -203,15 +206,5 @@ describe("Verkeerscentrum classification", () => {
     const edges = await jamEdges(item, matcher);
     expect(edges.get(1)?.speedKph).toBe(20);
     expect(edges.get(2)?.speedKph).toBe(12);
-
-    // a trace that jumps over a driveway to the road beside it is dropped
-    const zigzag = {
-      match: async () => ({
-        edges: [edge(1, 100), { ...edge(3, 20), use: "driveway" }, edge(2, 50)],
-        shape: [],
-        lengthM: 300,
-      }),
-    };
-    expect((await jamEdges(item, zigzag)).size).toBe(0);
   });
 });

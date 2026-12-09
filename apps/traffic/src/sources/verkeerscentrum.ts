@@ -21,7 +21,8 @@ import { reportTime, type TrafficSource } from "./types.ts";
  *
  * Quirks:
  * - All geometry is Belgian Lambert 72 (EPSG:31370), also inside <latitude>/<longitude>.
- * - No road names, no comments; locations are directional (ALERT-C codes + LineString).
+ * - No road names, no comments; locations are directional (ALERT-C codes + LineString),
+ *   the lines drawn against the direction of traffic.
  * - Every record is "advisory", even roadClosed, so closures are only penalised, never
  *   hard-blocked, and only when short-lived (long ones are lane layouts of big works).
  */
@@ -84,9 +85,11 @@ export function classifyVerkeerscentrum(record: Datex3Record, now: number): Clas
   const jamKph = record.active ? jamSpeedKph(record) : undefined;
   return {
     event,
-    lines: record.lines,
+    // The feed draws each line from the head of the event back upstream: reversed, it runs in
+    // driving direction (matched forward it lands on the opposite carriageway or fails). Both
+    // closed directions come as two records.
+    lines: record.lines.map((line) => [...line].reverse()),
     rampOnly: rampOnly(record),
-    // lines run in driving direction; both closed directions come as two records
     oneWay: true,
     ...(closes ? { closure: "soft" as const } : {}),
     ...(jamKph !== undefined ? { jamKph } : {}),
