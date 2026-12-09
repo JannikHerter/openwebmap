@@ -991,7 +991,7 @@ export function CategoryPanel() {
           );
         })}
       </ul>
-      {fuel.byId.size ? (
+      {kind && shown.some((p) => fuel.byId.get(p.id)?.prices[kind] !== undefined) ? (
         // the stations' own prices name their source (§ 7 MTSKraftV); the card adds the station's
         <p className="muted small fuel-source">
           {t("fuelPrices")} · {t("chargingSource")}: {MTSK_SOURCE}

@@ -517,6 +517,9 @@ test("gas stations show their prices and sort by the cheapest", async ({ page })
   await expect(list.getByText("Super E10 1.729 €")).toBeVisible({ timeout: 20_000 });
   // a station only the feed knows is listed too
   await expect(list.getByText("Freie Tankstelle Hornstraße")).toBeVisible();
+  await expect(page.locator(".category .fuel-source")).toContainText(
+    "Markttransparenzstelle für Kraftstoffe (MTS-K)",
+  );
 
   await page.getByRole("button", { name: "Cheapest first" }).click();
   await expect(list.locator(".fuel-price").first()).toHaveText("Super E10 1.689 €");

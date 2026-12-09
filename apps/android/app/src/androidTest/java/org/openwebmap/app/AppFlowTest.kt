@@ -335,6 +335,7 @@ class AppFlowTest {
         val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
         val price = { p: Double -> org.openwebmap.app.core.api.formatFuelPrice(p, locale) }
         compose.onAllNodesWithText("Super E10 ${price(1.729)}", useUnmergedTree = true).onFirst().assertExists()
+        compose.onNodeWithTag("categoryResults").performScrollToNode(hasText("Markttransparenzstelle", substring = true))
         compose.onAllNodesWithText("Total").onFirst().performClick()
         waitForTag("fuelInfo")
         compose.onNodeWithText(app.getString(R.string.fuelExample)).assertExists()

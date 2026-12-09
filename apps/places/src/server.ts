@@ -315,15 +315,16 @@ export function createApp(
   app.post("/v1/fuel/complaints", async (c) => {
     const { fuel, fuelComplaints } = deps;
     if (!fuel || !fuelComplaints) return c.json({ error: "complaints disabled" }, 503);
-    const input = validateComplaint(
-      await c.req.json().catch(() => undefined),
-      (id) => fuel.sourceOf(id) !== undefined,
-    );
-    if (typeof input === "string") return c.json({ error: input }, 400);
+    let source: ReturnType<typeof fuel.sourceOf>;
+    const input = validateComplaint(await c.req.json().catch(() => undefined), (id) => {
+      source = fuel.sourceOf(id);
+      return source !== undefined;
+    });
+    if (typeof input === "string" || !source) return c.json({ error: input }, 400);
     if (!fuelComplaints.limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
       return c.json({ error: "too many reports, try later" }, 429);
     try {
-      await fuelComplaints.log.add(input, fuel.sourceOf(input.station) ?? "mtsk");
+      await fuelComplaints.log.add(input, source);
     } catch (err) {
       console.warn(`${new Date().toISOString()} fuel complaint not saved: ${String(err)}`);
       return c.json({ error: "not saved" }, 500);
