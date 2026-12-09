@@ -17,8 +17,11 @@ pnpm install
 #    ~20 GB (incl. 1.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
 scripts/data/download.sh
 
-# 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps:
-#    ~18 min, peak RSS ~3.8 GB (GEOCODER_MEM_MB=2500), ~16 GB temporary disk, index 5.7 GB;
+# 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps, plus the
+#    house numbers of the official address registers if downloaded first (optional, ~500 MB,
+#    docs/data-sources/addresses.md: scripts/data/download-addresses.sh; without a live
+#    index the import then builds an OSM-only index first to compare them with, +18 min):
+#    18–24 min, own memory ~4 GB (GEOCODER_MEM_MB=2500), ~16 GB temporary disk, index 5.8 GB;
 #    checks the new index, swaps it in and keeps the previous one as data/geocoder/index.old.
 #    (The Photon fallback: PHOTON_HEAP=8g scripts/data/import-photon.sh, ~55 min.)
 scripts/data/import-geocoder.sh

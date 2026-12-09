@@ -15,7 +15,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufWriter, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Once, mpsc};
 use std::thread;
 use std::time::Instant;
 
@@ -228,7 +229,27 @@ fn importance_key(imp: f64, serial: u64) -> String {
 }
 
 fn log(start: &Instant, msg: &str) {
-    eprintln!("[{:7.1}s {:5.0} MB] {msg}", start.elapsed().as_secs_f64(), rss_mb("VmRSS:"));
+    let peak = PEAK_ANON_MB.load(Ordering::Relaxed);
+    eprintln!("[{:7.1}s {:5.0} MB, peak {peak:5} MB] {msg}", start.elapsed().as_secs_f64(), rss_mb("VmRSS:"));
+}
+
+/// The highest RssAnon (the process's own memory) and RssFile (pages of memory-mapped files:
+/// tantivy reads its segments that way, and the kernel drops them under pressure) seen, in MB.
+/// VmHWM is their highest sum, so it says little about what the build needs.
+static PEAK_ANON_MB: AtomicU64 = AtomicU64::new(0);
+static PEAK_FILE_MB: AtomicU64 = AtomicU64::new(0);
+
+fn sample_rss() {
+    static START: Once = Once::new();
+    START.call_once(|| {
+        thread::spawn(|| {
+            loop {
+                PEAK_ANON_MB.fetch_max(rss_mb("RssAnon:") as u64, Ordering::Relaxed);
+                PEAK_FILE_MB.fetch_max(rss_mb("RssFile:") as u64, Ordering::Relaxed);
+                thread::sleep(std::time::Duration::from_millis(100));
+            }
+        });
+    });
 }
 
 fn rss_mb(key: &str) -> f64 {
@@ -249,6 +270,7 @@ pub fn peak_rss_mb() -> f64 {
 
 pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     let start = Instant::now();
+    sample_rss();
     if opts.out.join("meta.json").exists() {
         return Err(io::Error::other(format!(
             "{} already holds an index: build into a new directory",
@@ -420,7 +442,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     let mut group_key = String::new();
     let mut group: Vec<String> = Vec::new();
     let mut serial2 = 0u64;
-    let (mut n_streets, mut n_hidden) = (0u64, 0u64);
+    let (mut n_streets, mut n_hidden, mut n_register_dupes) = (0u64, 0u64, 0u64);
     loop {
         let next = merged.next_pair()?;
         let done = next.is_none();
@@ -435,6 +457,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                 &mut hn_parts,
                 &mut hn_parts_out,
                 &mut links,
+                &mut n_register_dupes,
             )?;
             for d in docs {
                 serial2 += 1;
@@ -464,7 +487,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     log(
         &start,
         &format!(
-            "grouped: {serial2} documents ({n_streets} streets, {n_hidden} hidden), {hn_count} house numbers"
+            "grouped: {serial2} documents ({n_streets} streets, {n_hidden} hidden), {hn_count} house numbers ({n_register_dupes} register duplicates dropped)"
         ),
     );
 
@@ -664,8 +687,10 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     log(
         &start,
         &format!(
-            "done: {id} documents, {hn_count} house numbers, {n_rev} reverse points, peak RSS {:.0} MB",
-            peak_rss_mb()
+            "done: {id} documents, {hn_count} house numbers, {n_rev} reverse points, peak RSS {:.0} MB (own memory {} MB, mapped files {} MB)",
+            peak_rss_mb(),
+            PEAK_ANON_MB.load(Ordering::Relaxed),
+            PEAK_FILE_MB.load(Ordering::Relaxed)
         ),
     );
     Ok(())
@@ -681,6 +706,7 @@ fn finish_group(
     hn_parts: &mut Interner,
     hn_parts_out: &mut BufWriter<File>,
     links: &mut Sorter,
+    n_register_dupes: &mut u64,
 ) -> io::Result<Vec<DocTmp>> {
     let mut places: Vec<Place> = Vec::new();
     let mut hns: Vec<HnTmp> = Vec::new();
@@ -835,7 +861,7 @@ fn finish_group(
             continue;
         }
         let first = *hn_count;
-        let mut list = list;
+        let mut list = dedupe_register(list, n_register_dupes);
         list.sort_by(|a, b| text::norm_housenumber(&a.hn).cmp(&text::norm_housenumber(&b.hn)));
         for h in &list {
             let mut hb = [0u8; 8];
@@ -880,6 +906,41 @@ fn finish_group(
         doc.f |= store::F_HAS_HN;
     }
     Ok(docs)
+}
+
+/// A house number from an address register (`geocoder conflate`): no OSM object of its own.
+fn is_register(h: &HnTmp) -> bool {
+    h.o.is_empty() && h.pk.is_none()
+}
+
+/// Drops the register house numbers of one street that OSM has too (the same number within
+/// 1.5 km: OSM wins), and repeated register numbers within 50 m. `conflate` already skipped
+/// what the index it read had; this catches what a newer dump added since.
+fn dedupe_register(list: Vec<HnTmp>, dropped: &mut u64) -> Vec<HnTmp> {
+    if !list.iter().any(is_register) {
+        return list;
+    }
+    let near = |a: &HnTmp, b: &HnTmp, km: f64| crate::search::dist_km(a.lon, a.lat, b.lon, b.lat) <= km;
+    let mut by_number: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, h) in list.iter().enumerate() {
+        by_number.entry(text::norm_housenumber(&h.hn)).or_default().push(i);
+    }
+    let mut keep = vec![true; list.len()];
+    for idx in by_number.values().filter(|v| v.len() > 1) {
+        for (k, &i) in idx.iter().enumerate() {
+            if !is_register(&list[i]) {
+                continue;
+            }
+            let osm = idx.iter().any(|&j| !is_register(&list[j]) && near(&list[i], &list[j], 1.5));
+            let earlier =
+                idx[..k].iter().any(|&j| keep[j] && is_register(&list[j]) && near(&list[i], &list[j], 0.05));
+            if osm || earlier {
+                keep[i] = false;
+                *dropped += 1;
+            }
+        }
+    }
+    list.into_iter().zip(keep).filter_map(|(h, k)| k.then_some(h)).collect()
 }
 
 /// What the rescoring compares query words with, besides names: address parts in all

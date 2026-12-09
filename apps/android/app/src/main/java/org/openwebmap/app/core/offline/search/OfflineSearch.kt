@@ -181,6 +181,8 @@ private fun isAsciiDigits(w: String) = w.all { it in '0'..'9' }
 internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<String>>> {
     val out = ArrayList<Triple<Int, String, List<String>>>()
     if (words.size < 2) return out
+    // readings of "18/2" and "15-17" don't count towards the limit below ("Straße 7 12 13059 Berlin")
+    var joined = 0
     for ((i, w) in words.withIndex()) {
         if (!isHnWord(w)) continue
         val variants = ArrayList<Pair<String, Set<Int>>>()
@@ -191,8 +193,16 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
                 variants += "$w$next" to setOf(i, i + 1)
             }
         }
+        // "18/2", "15-17": split at the slash or dash, OSM writes the number in one
+        words.getOrNull(i + 1)?.let { next ->
+            if (next.length in 1..3 && isAsciiDigits(next) && isAsciiDigits(w)) {
+                variants += "$w/$next" to setOf(i, i + 1)
+                variants += "$w-$next" to setOf(i, i + 1)
+            }
+        }
         variants += w to setOf(i)
         for ((hn, skip) in variants) {
+            val before = out.size
             val rest = words.filterIndexed { j, _ -> j !in skip }
             if (rest.all(::isAsciiDigits)) continue
             out += Triple(i, hn, rest)
@@ -209,8 +219,9 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
                 k++
             }
             if (noPc.size != rest.size && noPc.isNotEmpty()) out += Triple(i, hn, noPc)
+            if ('/' in hn || '-' in hn) joined += out.size - before
         }
-        if (out.size >= 4) break
+        if (out.size - joined >= 4) break
     }
     return out
 }

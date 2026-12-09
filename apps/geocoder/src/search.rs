@@ -307,6 +307,9 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
     if words.len() < 2 {
         return out;
     }
+    // readings of "18/2" and "15-17" don't count towards the limit below: "Straße 7 12 13059
+    // Berlin" still reads 12 as the number of "Straße 7"
+    let mut joined = 0;
     for (i, w) in words.iter().enumerate() {
         if !is_hn_word(w) {
             continue;
@@ -321,8 +324,21 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
                 variants.push((format!("{w}{next}"), vec![i, i + 1]));
             }
         }
+        // "18/2", "15-17": the query's words split at the slash or dash, OSM writes the number
+        // in one ("14/1" is a usual number in Baden-Württemberg)
+        if let Some(next) = words.get(i + 1) {
+            if (1..=3).contains(&next.len())
+                && next.chars().all(|c| c.is_ascii_digit())
+                && w.chars().all(|c| c.is_ascii_digit())
+            {
+                variants.push((format!("{w}/{next}"), vec![i, i + 1]));
+                variants.push((format!("{w}-{next}"), vec![i, i + 1]));
+            }
+        }
         variants.push((w.clone(), vec![i]));
         for (hn, skip) in variants {
+            let is_joined = hn.contains(['/', '-']);
+            let before = out.len();
             let rest: Vec<String> =
                 words.iter().enumerate().filter(|(j, _)| !skip.contains(j)).map(|(_, w)| w.clone()).collect();
             if rest.iter().all(|w| w.chars().all(|c| c.is_ascii_digit())) {
@@ -347,8 +363,11 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
             if no_pc.len() != rest.len() && !no_pc.is_empty() {
                 out.push((i, hn, no_pc));
             }
+            if is_joined {
+                joined += out.len() - before;
+            }
         }
-        if out.len() >= 4 {
+        if out.len() - joined >= 4 {
             break;
         }
     }
@@ -458,7 +477,7 @@ fn cells_around(lon: f64, lat: f64, level: u32) -> Vec<String> {
 }
 
 /// The (2r+1)² cells around a point at a level.
-fn cells_around_n(lon: f64, lat: f64, level: u32, r: i64) -> Vec<String> {
+pub fn cells_around_n(lon: f64, lat: f64, level: u32, r: i64) -> Vec<String> {
     let (x, y) = store::tile(lon, lat, level);
     let n = 1i64 << level;
     let mut out = Vec::new();
@@ -2123,6 +2142,15 @@ mod tests {
         assert!(r.iter().any(|x| x.1 == "69" && x.2.contains(&"gravenzande".to_string())));
         assert!(hn_readings(&w("10115")).is_empty());
         assert!(hn_readings(&w("16 Rue de la Loi")).iter().any(|x| x.1 == "16"));
+        let r = hn_readings(&w("Schießwasen 14/1 Waldstetten"));
+        assert_eq!((r[0].1.as_str(), &r[0].2), ("14/1", &vec!["schiesswasen".to_string(), "waldstetten".to_string()]));
+        assert!(r.iter().any(|x| x.1 == "14-1") && r.iter().any(|x| x.1 == "14"));
+        // a street named with a number keeps its readings ("Straße 7 1")
+        assert!(hn_readings(&w("Straße 7 1 Berlin")).iter().any(|x| x.1 == "1" && x.2.contains(&"7".to_string())));
+        // also with a postcode, after the readings of "7/12" and "7-12"
+        assert!(
+            hn_readings(&w("Straße 7 12 13059 Berlin")).iter().any(|x| x.1 == "12" && x.2.contains(&"7".to_string()))
+        );
     }
 
     #[test]

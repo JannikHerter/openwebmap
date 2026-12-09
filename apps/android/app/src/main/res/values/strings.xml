@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="about">About</string>
     <string name="aboutData">Map data © OpenStreetMap contributors (ODbL). Map tiles and style: Protomaps. Routing: Valhalla.</string>
+    <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
+    <string name="aboutAddresses" tools:ignore="TypographyDashes">House numbers in search also come from the official address registers, converted and added where OpenStreetMap has none: ACT Luxembourg (CC0); Flemish, Walloon and Brussels-Capital Region via FPS BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (all dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0). Datasets and licences: legal notice.</string>
     <string name="aboutLicence">Free software under the AGPL-3.0. Source code: github.com/JannikHerter/openwebmap</string>
     <string name="aboutPrivacy">No account, no tracking. Saved places and recent destinations stay on this device. The app only talks to the server set above.</string>
     <string name="aboutTraffic">Live traffic comes from public open-data feeds of the road authorities: Autobahn GmbH, MobiData BW and Polizei Hamburg (Germany), NDW (Netherlands), CITA (Luxembourg), Verkeerscentrum and GIPOD (Flanders).</string>

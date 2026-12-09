@@ -73,6 +73,10 @@ class OfflineSearchTest {
         val again = ask("/api", "q" to "72070 Tübingen, Münzgasse 32").first()
         assertEquals("32", again.s("housenumber"))
         assertEquals("Münzgasse", again.s("street"))
+        // a sub-number ("9/1"): the query's words split at the slash
+        assertEquals("9/1", ask("/api", "q" to "Münzgasse 9/1 Tübingen").first().s("housenumber"))
+        // the readings of "7/12" don't crowd out 12 as the number of a street named "Straße 7"
+        assertTrue(hnReadings(listOf("strasse", "7", "12", "13059", "berlin")).any { it.second == "12" && "7" in it.third })
     }
 
     @Test

@@ -6,8 +6,11 @@
 //!   geocoder health [127.0.0.1:2322]                (exit 0 if /status answers)
 //!   geocoder query --index DIR 'q=Berlin&lang=de'      (one /api request, for debugging)
 //!   geocoder reverse --index DIR 'lat=52.5&lon=13.4'
+//!   geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl
+//!       (address registers → house numbers OSM lacks, as dump lines for `build`; conflate.rs)
 
 mod build;
+mod conflate;
 mod dump;
 #[cfg(test)]
 mod e2e_tests;
@@ -53,7 +56,7 @@ fn health(addr: &str) -> io::Result<()> {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N]\n  geocoder health [ADDR]\n  geocoder query|reverse --index DIR 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite"
+        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N]\n  geocoder health [ADDR]\n  geocoder query|reverse --index DIR 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl"
     );
     std::process::exit(2)
 }
@@ -137,6 +140,18 @@ fn main() -> io::Result<()> {
                     std::process::exit(1);
                 }
             }
+            Ok(())
+        }
+        "conflate" => {
+            let dir = PathBuf::from(arg(&args, "--index").unwrap_or_else(|| usage()));
+            let threads = arg(&args, "--threads").and_then(|s| s.parse().ok()).unwrap_or(2);
+            let engine = engine::Engine::open(&dir)?;
+            let t = std::time::Instant::now();
+            let stdin = io::stdin();
+            let stdout = io::stdout();
+            let out = io::BufWriter::with_capacity(1 << 20, stdout.lock());
+            let st = conflate::run(&engine, BufReader::with_capacity(1 << 20, stdin.lock()), out, threads)?;
+            eprintln!("conflate: {st:?} in {:.0} s", t.elapsed().as_secs_f64());
             Ok(())
         }
         "offline" => {
