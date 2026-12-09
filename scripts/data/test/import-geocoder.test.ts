@@ -1,0 +1,194 @@
+// scripts/data/import-geocoder.sh, the swap and its rollback: the script runs in a temporary
+// checkout (its data/ is a temporary folder) against a stub `docker`, a stub `docker compose`
+// and a stub geocoder. Like the real one (Engine::open), the stub geocoder only answers when
+// the index's format is the one its image reads.
+import { execFile } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+const SCRIPTS = resolve(import.meta.dirname, "..");
+
+let root = "";
+const G = () => join(root, "data/geocoder");
+const read = (path: string) =>
+  existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8").trim() : undefined;
+/** Which build an index directory holds ("old", "new"), or undefined if it doesn't exist. */
+const build = (dir: string) => {
+  const meta = read(`data/geocoder/${dir}/meta.json`);
+  return meta ? (JSON.parse(meta) as { build: string }).build : undefined;
+};
+/** The image the stub geocoder container runs (an image id: sha256:v<index format>). */
+const running = () => read("state/container");
+const tagged = (tag: string) => read(`state/tags/${tag.replace(/[/:]/g, "_")}`);
+
+/** The stub geocoder rejects the new index even when it can read it (e.g. out of memory). */
+let rejectNew = false;
+let server: Server;
+let port = 0;
+beforeAll(async () => {
+  server = createServer((_req, res) => {
+    const image = running();
+    const meta = read("data/geocoder/index/meta.json");
+    const index = meta ? (JSON.parse(meta) as { version: number; build: string }) : undefined;
+    const ok =
+      image !== undefined &&
+      index !== undefined &&
+      image === `sha256:v${index.version}` &&
+      !(rejectNew && index.build === "new");
+    if (ok) res.end('{"type":"FeatureCollection","features":[{"type":"Feature"}]}');
+    else res.writeHead(502).end("bad gateway");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  port = (server.address() as AddressInfo).port;
+});
+afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+const stub = (path: string, body: string) => {
+  writeFileSync(path, `#!/bin/sh\n${body}`);
+  chmodSync(path, 0o755);
+};
+
+beforeEach(() => {
+  rejectNew = false;
+  root = mkdtempSync(join(tmpdir(), "owm-import-geocoder-"));
+  mkdirSync(join(root, "scripts/data"), { recursive: true });
+  for (const f of ["import-geocoder.sh", "regions.sh"]) {
+    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
+  }
+  mkdirSync(join(root, "data/photon"), { recursive: true });
+  for (const c of ["germany", "netherlands", "belgium", "luxemburg"]) {
+    writeFileSync(join(root, `data/photon/${c}.jsonl.zst`), "");
+  }
+  // the live index: format 1, served by the image that reads format 1
+  mkdirSync(join(G(), "index"), { recursive: true });
+  writeFileSync(
+    join(G(), "index/meta.json"),
+    '{\n  "version": 1,\n  "docs": 100,\n  "build": "old"\n}\n',
+  );
+  mkdirSync(join(root, "state/tags"), { recursive: true });
+  writeFileSync(join(root, "state/tags/openwebmap_geocoder_local"), "sha256:v1");
+  writeFileSync(join(root, "state/container"), "sha256:v1");
+  const S = join(root, "state");
+  mkdirSync(join(root, "bin"));
+  // docker: images are ids "sha256:v<format>" behind tags (state/tags/<name>); a build
+  // writes an index of its image's format
+  stub(
+    join(root, "bin/docker"),
+    `S="${S}"
+resolve() { case "$1" in sha256:*) echo "$1" ;; *) cat "$S/tags/$(echo "$1" | tr '/:' '__')" ;; esac; }
+echo "docker $*" >>"$S/calls.log"
+case "$1" in
+  rm) exit 0 ;;
+  inspect)
+    case "$3" in
+      *Config.Image*) echo openwebmap/geocoder:local ;;
+      *) cat "$S/container" ;;
+    esac ;;
+  tag) resolve "$2" >"$S/tags/$(echo "$3" | tr '/:' '__')" ;;
+  image) [ "$2" = inspect ] && resolve "$5" ;;
+  run)
+    case "$*" in
+      *"geocoder build"*)
+        geo=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/data .*/\\1/p')
+        format=$(resolve openwebmap/geocoder:local | sed 's/sha256:v//')
+        mkdir -p "$geo/new"
+        printf '{\\n  "version": %s,\\n  "docs": 100,\\n  "build": "new"\\n}\\n' "$format" >"$geo/new/meta.json" ;;
+      *) echo '{"features":[{"type":"Feature"}]}' ;;
+    esac ;;
+esac
+`,
+  );
+  // docker compose: build tags the new binary (format 2), up recreates the container on the
+  // tagged image (STUB_UP=fail-first: the first up fails)
+  stub(
+    join(root, "compose"),
+    `S="${S}"
+echo "compose $*" >>"$S/calls.log"
+case "$1" in
+  build) echo sha256:v2 >"$S/tags/openwebmap_geocoder_local" ;;
+  ps) [ -e "$S/container" ] && echo 0123abcd ;;
+  up)
+    if [ "$STUB_UP" = fail-first ] && [ ! -e "$S/up-failed" ]; then touch "$S/up-failed"; exit 1; fi
+    cp "$S/tags/openwebmap_geocoder_local" "$S/container" ;;
+esac
+exit 0
+`,
+  );
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function importGeocoder(env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
+  return new Promise((done) => {
+    execFile(
+      "bash",
+      [join(root, "scripts/data/import-geocoder.sh")],
+      {
+        env: {
+          PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
+          COMPOSE: join(root, "compose"),
+          GEOCODER_URL: `http://127.0.0.1:${port}`,
+          HEALTH_TIMEOUT: "0",
+          ...env,
+        },
+        timeout: 30_000,
+      },
+      (err, stdout, stderr) =>
+        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
+    );
+  });
+}
+
+describe("import-geocoder.sh", () => {
+  it("swaps the new index in and recreates the geocoder on the new image", async () => {
+    const r = await importGeocoder();
+    expect(r.code, r.out).toBe(0);
+    expect([build("index"), build("index.old"), build("index.failed")]).toEqual([
+      "new",
+      "old",
+      undefined,
+    ]);
+    expect(running()).toBe("sha256:v2");
+  });
+
+  it("rolls back to the previous index and the previous image when the new one isn't healthy", async () => {
+    // the new image reads only format 2: on the old (format 1) index it wouldn't start
+    rejectNew = true;
+    const r = await importGeocoder();
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("new index kept in data/geocoder/index.failed");
+    expect(r.out).not.toContain("unhealthy after the rollback");
+    expect([build("index"), build("index.old"), build("index.failed")]).toEqual([
+      "old",
+      undefined,
+      "new",
+    ]);
+    expect(running()).toBe("sha256:v1");
+    // a later `up` (a reboot, pnpm infra:up) also starts the binary that reads the index
+    expect(tagged("openwebmap/geocoder:local")).toBe("sha256:v1");
+  });
+
+  it("rolls back when the geocoder can't be recreated on the new index", async () => {
+    const r = await importGeocoder({ STUB_UP: "fail-first" });
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("new index kept in data/geocoder/index.failed");
+    expect([build("index"), build("index.old"), build("index.failed")]).toEqual([
+      "old",
+      undefined,
+      "new",
+    ]);
+    expect(running()).toBe("sha256:v1");
+  });
+});

@@ -231,8 +231,9 @@ are Nominatim's:
   0.1 % unparseable or non-UTF-8 lines) and never writes into an existing index.
   `import-geocoder.sh` then checks the new index (document count at least 90 % of the live
   one, a test search and reverse lookup), swaps it in with one rename exchange, recreates the
-  container, and puts the previous index back if the geocoder doesn't answer; the previous
-  index stays as `index.old`. The server checks file sizes and counts when it opens an index
+  container, and puts the previous index back if the geocoder doesn't answer (with the
+  previous image: a new binary may not read the old index's format); the previous index
+  stays as `index.old`. The server checks file sizes and counts when it opens an index
   and reads every record through bounds-checked accessors.
 
 **Search**: candidates come from cheap queries whose matches are read in id (= importance)

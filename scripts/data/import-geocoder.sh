@@ -11,8 +11,10 @@
 #
 # Before the swap the new index must hold >= 90 % of the live index's documents and answer a
 # test search and reverse lookup; after it, the recreated geocoder must answer, otherwise the
-# previous index is put back (the new one stays in data/geocoder/index.failed). The previous
-# index is kept as data/geocoder/index.old until the next import.
+# previous index is put back and served by the previous image (a new binary may not read the
+# previous index's format; the new index stays in data/geocoder/index.failed, its image is
+# tagged openwebmap/geocoder:failed). The previous index is kept as data/geocoder/index.old
+# until the next import.
 #
 # Env: GEOCODER_MEM_MB (sort + indexing buffers, default 2500), GEOCODER_THREADS (default 5),
 #      GEOCODER_BUILD_MEMORY (container limit, default 6g), GEOCODER_MAX_BAD_RATIO (0.001),
@@ -72,6 +74,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# the image the running geocoder uses, for a rollback (the build below replaces the tag):
+# tagged so that an image prune keeps it once its container has been recreated
+image="" prev_image=""
+cid="$("${COMPOSE[@]}" ps -q geocoder 2>/dev/null)" || true
+if [[ -n $cid ]]; then
+  image="$(docker inspect --format '{{.Config.Image}}' "$cid")"
+  prev_image="$(docker inspect --format '{{.Image}}' "$cid")"
+  docker tag "$prev_image" openwebmap/geocoder:rollback
+fi
 "${COMPOSE[@]}" build geocoder
 mkdir -p "$GEO"
 # repair a swap interrupted between its two renames
@@ -128,14 +139,19 @@ log "swapped in (previous index kept as data/geocoder/index.old)"
 # a running geocoder keeps the old files mapped until it restarts
 if running; then
   # recreated, not restarted: the image was just rebuilt too
-  "${COMPOSE[@]}" up -d --no-deps --force-recreate geocoder
-  if ! wait_serving; then
+  if ! "${COMPOSE[@]}" up -d --no-deps --force-recreate geocoder || ! wait_serving; then
     log "the geocoder doesn't answer on the new index: rolling back"
     rm -rf "$GEO/index.failed"
     mv -T "$LIVE" "$GEO/index.failed"
     [[ -d $OLD ]] && mv -T "$OLD" "$LIVE"
-    "${COMPOSE[@]}" up -d --no-deps --force-recreate geocoder
-    wait_serving || echo "WARNING: the geocoder is unhealthy after the rollback too" >&2
+    # with the previous binary too: the new one may not read the previous index's format
+    if [[ -n $prev_image ]]; then
+      docker tag "$image" openwebmap/geocoder:failed
+      docker tag "$prev_image" "$image"
+    fi
+    if ! "${COMPOSE[@]}" up -d --no-deps --force-recreate geocoder || ! wait_serving; then
+      echo "WARNING: the geocoder is unhealthy after the rollback too" >&2
+    fi
     fail "new index kept in data/geocoder/index.failed"
   fi
   # warm the page cache a little: the first searches otherwise each read from disk
