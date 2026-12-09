@@ -414,6 +414,8 @@ fn house_numbers_in_street_names() {
     dump.push(street(300, "Rue du 9 mai 1944", "Hesperange", 0.05, 6.14, 49.58));
     dump.push(house(3000, "Rue du 9 mai 1944", "9", "Hesperange", 6.1395, 49.5802));
     dump.push(house(3001, "Rue du 9 mai 1944", "50B", "Hesperange", 6.1405, 49.5802));
+    dump.push(house(3002, "Rue du 9 mai 1944", "50", "Hesperange", 6.1406, 49.5803));
+    dump.push(house(3003, "Rue du 9 mai 1944", "50/1", "Hesperange", 6.1407, 49.5803));
     let dump = dump.join("\n") + "\n";
 
     let dir = TempDir::new("hn-names");
@@ -427,4 +429,7 @@ fn house_numbers_in_street_names() {
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2000), Some("14")), "{p}");
     let p = first(&e, "q=Rue+du+9+mai+1944+50B&lang=fr", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("50B")), "{p}");
+    // a sub-number read whole ("50/1") comes before the 50 and the 9 the street has too
+    let p = first(&e, "q=Rue+du+9+mai+1944+50%2F1&lang=fr", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3003), Some("50/1")), "{p}");
 }
