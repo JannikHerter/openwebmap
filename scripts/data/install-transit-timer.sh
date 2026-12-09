@@ -3,7 +3,8 @@
 # (infra/systemd/owm-transit-refresh.service, running scripts/data/refresh-transit.sh from
 # this checkout) for the user running this script, who must be allowed to use Docker. What
 # starts it depends on TRANSIT_REFRESH (the shell variable, else TRANSIT_REFRESH= in
-# infra/.env, as refresh-transit.sh reads it):
+# infra/.env), which is written into the service, so the service and what starts it agree
+# until this runs again:
 #   import  (default) the daily timer owm-transit-refresh.timer: the box imports itself
 #   upload  owm-transit-upload.path: whenever an upload's manifest arrives in
 #           data/transit/upload (created here); the timer is disabled
@@ -38,7 +39,7 @@ case "${1:-install}" in
     for unit in "$NAME.service" "$NAME.timer" "$UPLOAD.path"; do
       # @ROOT@ → this checkout ("|" as sed's separator: paths have no "|" … checked here)
       [[ $ROOT != *"|"* ]] || { echo "unsupported path: $ROOT" >&2; exit 1; }
-      sed "s|@ROOT@|$ROOT|g" "$ROOT/infra/systemd/$unit" >"$UNIT_DIR/$unit"
+      sed "s|@ROOT@|$ROOT|g; s|@MODE@|$mode|g" "$ROOT/infra/systemd/$unit" >"$UNIT_DIR/$unit"
     done
     systemctl --user daemon-reload
     if [[ $mode == upload ]]; then

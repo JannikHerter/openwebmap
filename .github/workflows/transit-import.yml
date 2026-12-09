@@ -13,7 +13,9 @@ name: Transit import
 
 on:
   schedule:
-    # after OpenOV's nightly timetable (published ~04:30 UTC); GitHub starts it a few minutes late
+    # after OpenOV's nightly timetable (published ~04:30 UTC). GitHub starts schedules late
+    # under load (sometimes not at all), and turns them off in a public repository after 60
+    # days without activity: the box's monitor (grace until 07:00 UTC) catches each of these
     - cron: "45 4 * * *"
   workflow_dispatch:
   pull_request:
@@ -75,16 +77,21 @@ jobs:
             [[ -s data/transit/feeds/${line%%|*}.gtfs.zip ]] || { echo "::error::no ${line%%|*} feed"; exit 1; }
           done
           echo "key=transit-feeds-$(cd data/transit/feeds && stat -c '%n %s %Y' -- *.gtfs.zip | sha1sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
-      - if: steps.key.outputs.key != steps.feeds.outputs.cache-matched-key
+      # (pull requests only restore: main's cache is the one that matters, and a fork's token
+      # may not delete)
+      - if: github.event_name != 'pull_request' && steps.key.outputs.key != steps.feeds.outputs.cache-matched-key
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/transit/feeds
           key: ${{ steps.key.outputs.key }}
-      - if: steps.key.outputs.key != steps.feeds.outputs.cache-matched-key
+      - if: github.event_name != 'pull_request' && steps.key.outputs.key != steps.feeds.outputs.cache-matched-key
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.key.outputs.key }}
         run: |
+          # only once the new entry is there (a failed save is just a warning)
+          gh cache list --ref "$GITHUB_REF" --key "$KEY" --json key --jq '.[].key' | grep -qxF "$KEY" ||
+            { echo "::warning::the new feed cache isn't listed: the older ones stay"; exit 0; }
           gh cache list --ref "$GITHUB_REF" --key transit-feeds- --limit 100 --json id,key \
             --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete
       - name: Import
@@ -94,6 +101,12 @@ jobs:
             sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
           du -sh data/transit/build/data
           df -h .
+      # an older file of a feed still makes an import, but the run fails before the upload:
+      # yesterday's data stays, and the box's monitor alerts on the missing run
+      - if: steps.download.outcome == 'failure'
+        run: |
+          echo "::error::some feeds weren't downloaded: not uploaded"
+          exit 1
       - name: Upload to the box
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
@@ -108,8 +121,3 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" >"$d/known_hosts"
           UPLOAD_SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             scripts/data/upload-transit.sh "$TARGET" "$d/key" "$d/known_hosts"
-      # an older file of a feed still makes an import; the failed download should be seen
-      - if: steps.download.outcome == 'failure'
-        run: |
-          echo "::error::some feeds weren't downloaded (imported with their older files)"
-          exit 1

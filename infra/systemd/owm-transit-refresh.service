@@ -1,5 +1,7 @@
 # Refreshes the public transport timetables (scripts/data/refresh-transit.sh).
-# Installed by scripts/data/install-transit-timer.sh, which fills in @ROOT@.
+# Installed by scripts/data/install-transit-timer.sh, which fills in @ROOT@ and @MODE@
+# (TRANSIT_REFRESH: import, started by owm-transit-refresh.timer; upload, started by
+# owm-transit-upload.path).
 [Unit]
 Description=OpenWebMap: refresh the public transport timetables
 Wants=network-online.target
@@ -20,4 +22,5 @@ IOSchedulingClass=idle
 # manual import's container (owm-transit-import) is never touched. ($$: the shell expands
 # the variables, not systemd.)
 Environment=TRANSIT_IMPORT_CONTAINER=owm-transit-import-timer
+Environment=TRANSIT_REFRESH=@MODE@
 ExecStopPost=/bin/sh -c 'if [ "$$SERVICE_RESULT" = timeout ] || [ "$$EXIT_STATUS" = TERM ]; then docker rm -f owm-transit-import-timer; fi; true'
