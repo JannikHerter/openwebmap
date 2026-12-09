@@ -529,7 +529,7 @@
     <string name="reviewPublish">Publish review</string>
     <string name="rateIt">Rate it:</string>
     <string name="arrivalRate">How was %1$s?</string>
-    <string name="arrivalRatePublic">Published openly (Mangrove, CC BY 4.0), signed on this phone. Can\'t be taken back completely.</string>
+    <string name="arrivalRatePublic">Published openly with its date and time (Mangrove, CC BY 4.0), signed on this phone. Can\'t be taken back completely.</string>
     <string name="reviewPromptOff">Don\'t ask after trips</string>
     <plurals name="ratingInList">
         <item quantity="one">%1$s of 5 stars, %2$d open review</item>

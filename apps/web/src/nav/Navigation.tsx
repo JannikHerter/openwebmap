@@ -780,7 +780,7 @@ export function Navigation() {
   // destination is "0 m to go" on the route). The fix must really be there, and be precise.
   const routeEnd = route?.shape[route.shape.length - 1];
   const fromEndM = fix && routeEnd ? distanceM(fix.lngLat, routeEnd) : Number.POSITIVE_INFINITY;
-  const arrived =
+  const arrivedNow =
     progress !== undefined &&
     // the route must be the one being driven: while a new one is asked for, its end may be
     // across a canal from the road the car is on; and the fix must be on it (one that snaps
@@ -790,6 +790,11 @@ export function Navigation() {
     progress.remainingM < ARRIVAL_M &&
     (fix?.accuracyM ?? 0) <= ARRIVAL_MAX_ACCURACY_M &&
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);
+  // once reached, it stays reached on this route (as on Android): the walk to the door, or one
+  // vague fix, doesn't bring the turns back (nor take away the question how it was)
+  const [arrivedOn, setArrivedOn] = useState<typeof route>();
+  if (arrivedNow && route && arrivedOn !== route) setArrivedOn(route);
+  const arrived = arrivedNow || (route !== undefined && arrivedOn === route);
   useEffect(() => {
     // after what is being said, not cutting it off (a "stop reached" of the last stop just
     // before the end may still be spoken)

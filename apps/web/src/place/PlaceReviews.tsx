@@ -36,7 +36,6 @@ export function PlaceReviews({ place }: { place: Place }) {
   const [writing, setWriting] = useState<false | true | number>(false);
   const [published, setPublished] = useState(false);
   const [reload, setReload] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` refetches after publishing
   useEffect(() => {
     setData(undefined);
     // towns and areas get no reviews section: reviews are about places you visit
@@ -56,6 +55,8 @@ export function PlaceReviews({ place }: { place: Place }) {
         if (place.city) params.set("city", place.city);
         return fetch(`/api/places/v1/reviews?${params}`, {
           signal: withTimeout(controller.signal),
+          // after publishing: not the copy the browser keeps for half an hour
+          ...(reload ? { cache: "reload" as const } : {}),
         });
       })
       .then((r) => (r.ok ? (r.json() as Promise<ReviewsResponse>) : undefined))

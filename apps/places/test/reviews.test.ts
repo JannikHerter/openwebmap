@@ -247,6 +247,37 @@ describe("reviews that don't count", () => {
     expect(r.count).toBe(1);
     expect(r.average).toBe(25);
   });
+
+  it("counts an edited review once, whichever comes first", () => {
+    const original = { signature: "abc", ...review("geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom") };
+    const edit = {
+      original_sub: "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom",
+      ...review("urn:maresi:abc", { action: "edit", rating: 25 }),
+    };
+    for (const reviews of [
+      [edit, original],
+      [original, edit],
+    ]) {
+      const r = selectReviews({ reviews }, place);
+      expect(r.count).toBe(1);
+      expect(r.average).toBe(25);
+    }
+  });
+
+  it("leaves out reviews of reviews (they rate the review, not the place)", () => {
+    const r = selectReviews(
+      {
+        reviews: [
+          {
+            original_sub: "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom",
+            ...review("urn:maresi:abc", { rating: 0 }),
+          },
+        ],
+      },
+      place,
+    );
+    expect(r.count).toBe(0);
+  });
 });
 
 describe("a place named with its town", () => {
@@ -316,6 +347,27 @@ describe("ReviewMirror", () => {
     expect(urls.at(-1)).toContain("gt_iat=300");
   });
 
+  it("keeps the edit, not the original, when a full load lists both", async () => {
+    const { ReviewMirror } = await import("../src/reviews.ts");
+    const dom = "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom";
+    const mirror = new ReviewMirror("test", async () => ({
+      // newest first, as Mangrove lists them: the edit before the review it replaces
+      reviews: [
+        {
+          ...signed("edit", "urn:maresi:orig", { iat: 300, rating: 0, action: "edit" }),
+          original_sub: dom,
+        },
+        // a review of that review: about the review, not the place
+        { ...signed("meta", "urn:maresi:orig", { iat: 200, rating: 100 }), original_sub: dom },
+        signed("orig", dom),
+      ],
+    }));
+    await mirror.refresh();
+    const r = selectReviews({ reviews: mirror.near(place.lat, place.lon) }, place);
+    expect(r.count).toBe(1);
+    expect(r.average).toBe(0);
+  });
+
   it("loads everything again when the new ones fill a page", async () => {
     const { ReviewMirror } = await import("../src/reviews.ts");
     const urls: string[] = [];
@@ -375,5 +427,22 @@ describe("ReviewMirror", () => {
       body: JSON.stringify({ places: Array.from({ length: 51 }, () => ({})) }),
     });
     expect(tooMany.status).toBe(400);
+  });
+
+  it("gives lists no answer while the copy isn't loaded (not one they'd keep as none)", async () => {
+    const { ReviewMirror } = await import("../src/reviews.ts");
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      reviewMirror: new ReviewMirror("test", async () => ({ reviews: [] })),
+    });
+    const list = await app.request("/v1/reviews/summary", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ places: [{ name: "Früh am Dom", lat: 50.9413, lon: 6.9583 }] }),
+    });
+    expect(list.status).toBe(503);
   });
 });

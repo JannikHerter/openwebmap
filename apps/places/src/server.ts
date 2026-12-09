@@ -368,6 +368,8 @@ export function createApp(
     if (!Array.isArray(body?.places) || body.places.length > 50)
       return c.json({ error: "places: a list of at most 50" }, 400);
     const qs = body.places.map((p) => reviewQuery((p ?? {}) as Record<string, unknown>));
+    // not loaded yet (or turned off): no answer, rather than "none" a list would keep
+    if (!deps.reviewMirror?.ready) return c.json({ error: "reviews not loaded yet" }, 503);
     const found = reviews.summaries(qs.filter((q): q is ReviewQuery => !!q));
     let i = 0;
     c.header("cache-control", "no-store");

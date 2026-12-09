@@ -237,7 +237,7 @@ const en = {
   rateIt: "Rate it:",
   arrivalRate: "How was {name}?",
   arrivalRatePublic:
-    "Published openly (Mangrove, CC BY 4.0), signed on this device. Can't be taken back completely.",
+    "Published openly with its date and time (Mangrove, CC BY 4.0), signed on this device. Can't be taken back completely.",
   reviewPromptOff: "Don't ask after trips",
   ratingInList: "{n} of 5 stars, {count} open reviews",
   ratingInList1: "{n} of 5 stars, 1 open review",
@@ -997,7 +997,7 @@ const de: Dictionary = {
   rateIt: "Bewerten:",
   arrivalRate: "Wie war es bei {name}?",
   arrivalRatePublic:
-    "Wird offen veröffentlicht (Mangrove, CC BY 4.0), signiert auf diesem Gerät. Lässt sich nicht vollständig zurücknehmen.",
+    "Wird offen mit Datum und Uhrzeit veröffentlicht (Mangrove, CC BY 4.0), signiert auf diesem Gerät. Lässt sich nicht vollständig zurücknehmen.",
   reviewPromptOff: "Nach Fahrten nicht mehr fragen",
   ratingInList: "{n} von 5 Sternen, {count} offene Bewertungen",
   ratingInList1: "{n} von 5 Sternen, 1 offene Bewertung",
@@ -1757,7 +1757,7 @@ const nl: Dictionary = {
   rateIt: "Beoordeel:",
   arrivalRate: "Hoe was {name}?",
   arrivalRatePublic:
-    "Wordt openbaar gepubliceerd (Mangrove, CC BY 4.0), ondertekend op dit apparaat. Niet volledig terug te nemen.",
+    "Wordt openbaar gepubliceerd met datum en tijd (Mangrove, CC BY 4.0), ondertekend op dit apparaat. Niet volledig terug te nemen.",
   reviewPromptOff: "Niet meer vragen na ritten",
   ratingInList: "{n} van 5 sterren, {count} open beoordelingen",
   ratingInList1: "{n} van 5 sterren, 1 open beoordeling",
@@ -2521,7 +2521,7 @@ const fr: Dictionary = {
   rateIt: "Noter :",
   arrivalRate: "Comment était {name} ?",
   arrivalRatePublic:
-    "Publié ouvertement (Mangrove, CC BY 4.0), signé sur cet appareil. Ne peut pas être entièrement retiré.",
+    "Publié ouvertement avec la date et l'heure (Mangrove, CC BY 4.0), signé sur cet appareil. Ne peut pas être entièrement retiré.",
   reviewPromptOff: "Ne plus demander après les trajets",
   ratingInList: "{n} sur 5 étoiles, {count} avis ouverts",
   ratingInList1: "{n} sur 5 étoiles, 1 avis ouvert",

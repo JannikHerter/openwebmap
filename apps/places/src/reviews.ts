@@ -50,7 +50,26 @@ export interface MangroveReview {
 /** The place a review is about: its own subject, or for an edit the reviewed one's. */
 export function subjectOf(r: MangroveReview): string | undefined {
   const sub = r.payload?.sub;
-  return sub?.startsWith("urn:maresi:") ? r.original_sub : sub;
+  if (!sub?.startsWith("urn:maresi:")) return sub;
+  // a review of a review (rating someone's review) is about the review, not the place
+  return r.payload?.action === "edit" ? r.original_sub : undefined;
+}
+
+/** The review an edit replaces (its signature), if it is one. */
+const editedBy = (r: MangroveReview): string | undefined =>
+  r.payload?.action === "edit" && r.payload.sub?.startsWith("urn:maresi:")
+    ? r.payload.sub.slice("urn:maresi:".length)
+    : undefined;
+
+/**
+ * Without the reviews an edit in the same list replaces: Mangrove keeps the original next to
+ * its edit, in any order.
+ */
+export function withoutReplaced(reviews: MangroveReview[]): MangroveReview[] {
+  const replaced = new Set(reviews.map(editedBy).filter((s): s is string => !!s));
+  return replaced.size
+    ? reviews.filter((r) => !r.signature || !replaced.has(r.signature))
+    : reviews;
 }
 
 const flag = (v: unknown) => v === true || v === "true";
@@ -121,7 +140,7 @@ export function selectReviews(
   q: ReviewQuery,
 ): ReviewsResponse {
   const found: Array<PlaceReview & { affiliated: boolean }> = [];
-  for (const r of json.reviews ?? []) {
+  for (const r of withoutReplaced(json.reviews ?? [])) {
     const p = r.payload;
     const sub = subjectOf(r);
     if (!p || !sub || (p.action !== undefined && p.action !== "edit")) continue;
@@ -240,7 +259,7 @@ export class ReviewMirror {
     const bySignature = new Map<string, MangroveReview>();
     const grid = new Map<string, MangroveReview[]>();
     let newest = 0;
-    for (const r of all) newest = Math.max(newest, this.put(r, bySignature, grid));
+    for (const r of withoutReplaced(all)) newest = Math.max(newest, this.put(r, bySignature, grid));
     this.bySignature = bySignature;
     this.grid = grid;
     this.newestIat = newest;
@@ -283,10 +302,9 @@ export class ReviewMirror {
     const sub = subjectOf(r);
     const at = sub ? geoSubject(sub) : undefined;
     if (!r.signature || !at || !inBounds(at.lat, at.lon)) return 0;
-    // an edit replaces the review it names
-    const edited = r.payload?.sub?.startsWith("urn:maresi:")
-      ? bySignature.get(r.payload.sub.slice("urn:maresi:".length))
-      : undefined;
+    // an edit replaces the review it names (one that came in an update, after it)
+    const original = editedBy(r);
+    const edited = original ? bySignature.get(original) : undefined;
     const old = bySignature.get(r.signature) ?? edited;
     if (old) {
       const key = this.cellOf(old);

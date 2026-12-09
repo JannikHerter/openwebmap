@@ -94,7 +94,9 @@ export async function fetchReviewSummaries(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         places: chunk.map((p) => ({
-          name: p.name,
+          // filed under the local name ("Kölner Dom"), as on the card; the shown one too
+          name: p.tags?.name ?? p.name,
+          ...(p.tags?.name && p.tags.name !== p.name ? { alt: p.name } : {}),
           lat: Number(p.lngLat[1].toFixed(6)),
           lon: Number(p.lngLat[0].toFixed(6)),
           ...(p.osm ? { osm: osmRef(p) } : {}),
