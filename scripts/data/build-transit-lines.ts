@@ -175,7 +175,8 @@ for (const group of ["rail", "urban", "bus", "ferry"] as const) {
         const props = {
           g: group,
           m: l.mode,
-          ref: l.ref || l.name,
+          // without a ref no badge (a full name is too long for one); the popup names it
+          ref: l.ref,
           c: l.colour,
           cd,
           tc,

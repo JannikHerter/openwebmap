@@ -41,8 +41,8 @@ class WaymarkedRoutesTest {
             listOf(
                 mapOf("g" to "urban", "m" to "suburban", "ref" to "S11", "name" to "S11: Düsseldorf – Bergisch Gladbach"),
                 mapOf("g" to "urban", "m" to "tram", "ref" to "4", "name" to "Lijn 4"),
-                mapOf("g" to "rail", "refs" to "RE1, RE5, ICE"),
-                mapOf("g" to "bus", "refs" to "130, 132"),
+                mapOf("g" to "rail", "refs" to "RE1 · RE5 · ICE"),
+                mapOf("g" to "bus", "refs" to "130 · 132"),
                 // without refs: by kind, once
                 mapOf("g" to "rail"),
                 mapOf("g" to "rail"),
@@ -52,11 +52,21 @@ class WaymarkedRoutesTest {
             listOf(
                 WaymarkedRoute("S11: Düsseldorf – Bergisch Gladbach", RouteKind.SUBURBAN, null),
                 WaymarkedRoute("4 Lijn 4", RouteKind.TRAM, null),
-                WaymarkedRoute("RE1, RE5, ICE", RouteKind.RAIL, null),
-                WaymarkedRoute("130, 132", RouteKind.BUS, null),
+                WaymarkedRoute("RE1 · RE5 · ICE", RouteKind.RAIL, null),
+                WaymarkedRoute("130 · 132", RouteKind.BUS, null),
                 WaymarkedRoute("", RouteKind.RAIL, null),
             ),
             routes,
+        )
+        // the same ref on a tram and a bus: both
+        assertEquals(
+            listOf(WaymarkedRoute("1", RouteKind.TRAM, null), WaymarkedRoute("1", RouteKind.BUS, null)),
+            waymarkedRoutes(
+                listOf(
+                    mapOf("g" to "urban", "m" to "tram", "ref" to "1"),
+                    mapOf("g" to "bus", "refs" to "1"),
+                ),
+            ),
         )
         assertEquals("U2", lineName("U2", "U2"))
         assertEquals("Linie 7", lineName(null, "Linie 7"))

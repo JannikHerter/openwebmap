@@ -61,7 +61,8 @@ fun waymarkedRoutes(features: List<Map<String, String?>>): List<WaymarkedRoute> 
         // any, "" (the list names it by its kind)
         val name = if (transit != null) p["refs"] ?: lineName(p["ref"], p["name"]) ?: "" else p["name"] ?: p["ref"]
         if (name == null || (name.isEmpty() && transit == null)) continue
-        val key = name.ifEmpty { "$transit" }
+        // (a tram "1" and the buses "1" there are two entries)
+        val key = if (transit != null) "$transit|$name" else name
         if (key in seen) continue
         val kind = transit ?: if (p["route"] == "bicycle" || p["route"] == "mtb") RouteKind.CYCLING else RouteKind.HIKING
         seen[key] = WaymarkedRoute(name, kind, routeNetwork(p["network"]))

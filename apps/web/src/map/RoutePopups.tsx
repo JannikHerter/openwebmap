@@ -60,8 +60,11 @@ export function RoutePopups() {
         const name = transit
           ? (p.refs ?? lineName(p.ref, p.name) ?? t(transit))
           : (p.name ?? p.ref);
-        if (!name || seen.has(name)) continue;
-        seen.add(name);
+        if (!name) continue;
+        // (a tram "1" and the buses "1" there are two entries)
+        const key = transit ? `${transit}|${name}` : name;
+        if (seen.has(key)) continue;
+        seen.add(key);
         const li = document.createElement("li");
         const strong = document.createElement("strong");
         strong.textContent = name; // OSM text: never as HTML
