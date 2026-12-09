@@ -513,7 +513,6 @@
     <string name="sourceInLanguage">%1$s (in het %2$s)</string>
     <string name="reviews">Beoordelingen</string>
     <string name="writeReview">Beoordeling schrijven</string>
-    <string name="writeFirstReview">Eerste open beoordeling schrijven</string>
     <string name="reviewThanks">Bedankt – je beoordeling is gepubliceerd.</string>
     <string name="reviewAverage">%1$s van 5 sterren</string>
     <string name="reviewStar1">1 ster</string>
@@ -526,6 +525,16 @@
     <string name="reviewFailed">De beoordeling kon niet worden gepubliceerd. Probeer het later opnieuw.</string>
     <string name="reviewNeedsRating">Kies sterren of schrijf een paar woorden.</string>
     <string name="reviewPublish">Beoordeling publiceren</string>
+    <string name="rateIt">Beoordeel:</string>
+    <string name="arrivalRate">Hoe was %1$s?</string>
+    <string name="arrivalRatePublic">Wordt openbaar gepubliceerd (Mangrove, CC BY 4.0), ondertekend op deze telefoon. Niet volledig terug te nemen.</string>
+    <string name="reviewPromptOff">Niet meer vragen na ritten</string>
+    <plurals name="ratingInList">
+        <item quantity="one">%1$s van 5 sterren, %2$d open beoordeling</item>
+        <item quantity="other">%1$s van 5 sterren, %2$d open beoordelingen</item>
+    </plurals>
+    <string name="hotelStars">%1$s sterren</string>
+    <string name="hotelStarsSuperior">%1$s sterren superior</string>
     <string name="reportProblem">Probleem melden</string>
     <string name="reportWhat">Wat klopt er niet of ontbreekt hier?</string>
     <string name="reportHint">Je melding wordt anoniem op deze plek op OpenStreetMap gepubliceerd, zodat vrijwilligers de kaart kunnen verbeteren. Vermeld geen persoonsgegevens.</string>

@@ -142,6 +142,7 @@ import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.core.api.RoadBreakdown
 import org.openwebmap.app.core.api.zonesOnRoute
 import org.openwebmap.app.core.api.ReviewDraft
+import org.openwebmap.app.core.api.ReviewSummary
 import org.openwebmap.app.core.api.ReviewsResponse
 import org.openwebmap.app.core.api.noteText
 import org.openwebmap.app.core.api.osmRef
@@ -230,6 +231,8 @@ data class UiState(
     val categoryFromPhone: Boolean = false,
     /** Live counts of the list's charging stations and car parks, by place id. */
     val categoryLive: Map<String, LiveCount> = emptyMap(),
+    /** Open-review summaries of the list's places, by id (only those with reviews). */
+    val categoryRatings: Map<String, ReviewSummary> = emptyMap(),
     /** The charging list's plug and power filters. */
     val chargerFilters: Set<ChargerFilter> = emptySet(),
     /** Only what is open now (where the opening hours are simple enough to tell). */
@@ -683,7 +686,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // its categories as they were then (one added in the area belongs to the area)
             _ui.update {
                 it.copy(
-                    near = place, categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false,
+                    near = place, categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryMoved = false,
                     chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(), nearbyFilters = emptySet(),
                 )
             }
@@ -704,7 +707,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
-                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false)
+                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
@@ -1229,12 +1232,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             c.reviewKeys.nickname = value
         }
 
-    /** Signs a review on the phone and publishes it; the reviews are asked for again after. */
-    suspend fun publishReview(place: Place, stars: Int?, opinion: String, nickname: String): Boolean {
+    /**
+     * Signs a review on the phone and publishes it; the reviews are asked for again after.
+     * `visited`: rated at the end of a trip there (a first-hand visit).
+     */
+    suspend fun publishReview(place: Place, stars: Int?, opinion: String, nickname: String, visited: Boolean = false): Boolean {
         val jwt = try {
             withContext(Dispatchers.Default) {
                 signReview(
-                    ReviewDraft(reviewName(place), place.lngLat, stars, opinion, nickname, osmRef(place)),
+                    ReviewDraft(reviewName(place), place.lngLat, stars, opinion, nickname, osmRef(place), visited),
                     c.reviewKeys.key(),
                     prefs.value.serverUrl,
                     System.currentTimeMillis(),
@@ -1248,8 +1254,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return false
         }
         if (!c.placeInfo.publishReview(jwt)) return false
+        osmRef(place)?.let { c.reviewKeys.rememberRated(it) }
         c.placeInfo.reviews(place)?.let { r -> _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(reviews = r)) else it } }
         return true
+    }
+
+    /** "How was it?" at the end of a trip to `place` (web: ArrivalRating)? */
+    fun askAfterArrival(place: Place): Boolean =
+        org.openwebmap.app.core.api.askAfterArrival(place, c.reviewKeys.promptOff, c.reviewKeys.rated)
+
+    /** No more "How was it?" after trips. */
+    fun turnReviewPromptOff() {
+        c.reviewKeys.promptOff = true
     }
 
     /** "Report a problem" at a spot: an anonymous OpenStreetMap note (ADR 0006). */
@@ -1387,7 +1403,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val center = at ?: return
         categoryCenter = center to zoom
         areaFrom = null
-        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }
+        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }
         push(Panel.CATEGORY)
         loadCategory(listOf(category), near, center, zoom, fit = true)
     }
@@ -1409,7 +1425,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val categories = if (category in s.categories) s.categories - category else s.categories + category
         _ui.update {
             it.copy(
-                categories = categories, categoryPlaces = emptyList(), categoryLive = emptyMap(),
+                categories = categories, categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(),
                 categoryLoad = if (categories.isEmpty()) Load.DONE else Load.LOADING,
                 chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(),
                 // the chips are made from the categories' places: other categories, other chips
@@ -1438,7 +1454,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (the first search of the area remembers the place; a second one keeps it)
         s.near?.let { areaFrom = it to s.categories }
         // around the map's middle now, not the place the list was opened from (Google does the same)
-        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false, near = null) }
+        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryMoved = false, near = null) }
         // (the view stays as the user put it)
         loadCategory(s.categories, null, center, viewZoom, fit = false)
     }
@@ -1468,7 +1484,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
                 if (fit && found.isNotEmpty() && userGestures == gesturesBefore) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
-                if (!answer.fromPhone) loadCategoryLive(categories, found)
+                if (!answer.fromPhone) {
+                    launch { loadCategoryRatings(found) }
+                    loadCategoryLive(categories, found)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1535,6 +1554,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Live "2 of 4 free" for the list's charging stations and car parks (web: `useChargingAvailability`, `useParkingAvailability`). */
+    /** The list's open-review summaries ("★ 4.2 (3)"), one request for the list (web: CategoryPanel). */
+    private suspend fun loadCategoryRatings(places: List<Place>) {
+        // (a list without its ratings is still the list)
+        val ratings = try {
+            c.placeInfo.reviewSummaries(places)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        if (ratings.isEmpty()) return
+        _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryRatings = ratings) else it }
+    }
+
     private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>) {
         val chargers = places.filter { chargingRow(it, categories) }
         val parks = places.filter { parkingRow(it, categories) }

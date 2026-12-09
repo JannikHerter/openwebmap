@@ -70,7 +70,7 @@ Two things we got wrong before:
 | Wikivoyage listings | editors' picks (See/Eat/Drink/Sleep), price range | CC BY-SA 4.0 | towns with articles | a "recommended by Wikivoyage" badge is possible; we already fetch the article. Follow-up |
 | lib.reviews | open reviews | CC BY-SA 4.0 | 181, already imported into Mangrove | nothing extra |
 | Belgian Food Hygiene Rating (FAVV-AFSCA, Nov 2025) | inspection smileys | site terms: non-commercial reuse only | all of BE | **can't use** under the terms; no export |
-| NVWA inspection results (NL) | hygiene inspections of restaurants | nvwa.nl content is CC0, but the data.overheid.nl entry is a placeholder since 2022 | all of NL | no data file. Ask NVWA for an export (open question) |
+| NVWA inspection results (NL) | hygiene inspections of restaurants | nvwa.nl content is CC0, but the data.overheid.nl entry is a placeholder since 2022 | all of NL | no data file. An export was asked for (December 2026); a Woo request if not |
 | Topf Secret (DE, foodwatch + FragDenStaat) | hygiene reports people requested under the VIG | per document; no API or bulk licence | patchy | no |
 | atproto review apps (e.g. fooodz), Mapky (Pubky, OSM-referenced) | place reviews on other networks | per app | tiny | watch; Mangrove itself links atproto identities (`did:plc`) now |
 | Mangrove's Fediverse bridge (social.mangrove.reviews) | posts each review to ActivityPub | Apache-2.0 code | outbound only | no new reviews from it |
@@ -94,7 +94,7 @@ at the right moment and making it one tap:
 3. **Ratings in result lists (built).** Lists show "★ 4.2 (3)" where there are reviews, so
    people see that ratings exist and come from users like them.
 4. **Not built, worth considering:** a "places you went" list on the device (from finished
-   trips) to rate later; Android's arrival prompt (see below); a Wikivoyage "recommended"
+   trips) to rate later; a Wikivoyage "recommended"
    badge; importing more open review sets into Mangrove (it has an import tool) rather than
    into our own store.
 
@@ -122,9 +122,19 @@ to 50 places) are answered from it; while it isn't loaded, cards fall back to th
 and lists get nothing. That's fewer requests to Mangrove than before at any traffic, and it
 made list ratings possible. `PLACES_REVIEWS_MIRROR=0` turns it off.
 
+## Reviews imported from Google
+
+2,589 of the region's Mangrove reviews were imported by their authors from their own Google
+Maps accounts (Mangrove's import of one's own reviews, `original_url` on google.com); the
+Rijksmuseum's one review is one of them. They are the authors' own texts, which they publish
+under CC BY 4.0 themselves, not data we take from Google, so they are shown like any other
+review (decided December 2026). Leaving them out would be one more rule in `selectReviews`.
+
 ## Android
 
 The service changes (mirror, bot filter, affiliated reviews out of the average) reach the
-Android app without an update. Not ported yet: sending the town with the lookup (the app's
-`Place` has no town field yet), the arrival prompt, one-tap stars and list ratings
-(`ui/PlaceCardUi.kt`, the navigation screen, `core/api/Reviews.kt`).
+Android app without an update. The app has the rest too (`core/api/Reviews.kt`,
+`ui/PlaceCardUi.kt`): the town in the lookup, the arrival question on the navigation banner
+of the phone (not on Android Auto's screen: that is for driving), one-tap stars on the card,
+and "★ 4.2 (3)" and hotel stars in the nearby lists. Rated places and "don't ask" are kept in
+the app's own preferences.

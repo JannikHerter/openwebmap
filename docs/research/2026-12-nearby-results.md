@@ -36,7 +36,7 @@ the `extra` tags of `scripts/data/import-geocoder.sh`):
   practically no answers. Not used for the order.
 - **Price**: OSM has no common price tag for restaurants (`price:*`, `charge`, `fee` are rare
   or something else). There's no price filter.
-- **Hotel stars** (`stars`) count toward notability and show in the row ("4★").
+- **Hotel stars** (`stars`) count toward notability and show in the row ("4 stars superior", on places to stay only: [ratings and reviews](2026-12-ratings-reviews.md)).
 - **Wikidata sitelinks / page views** would be a finer notability signal ("how many
   Wikipedias have an article"). They aren't in the Photon dumps, and adding them means a
   Wikidata dump step in the import. Possible later (see Open questions).

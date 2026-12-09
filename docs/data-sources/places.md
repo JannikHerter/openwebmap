@@ -30,6 +30,8 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
   Summarizer" bot's summaries in Brussels), and records that aren't reviews (claims, reports,
   deletions). An edit replaces the review it names. Reviews by the owner or staff
   (`is_affiliated`) are shown but don't count towards the average.
+- Reviews the authors imported from their own Google Maps accounts are shown like the rest:
+  their own texts, published by them under CC BY 4.0.
 - Hotel classification (OSM `stars` on places to stay, "4 stars superior") is shown next to
   the kind of place; it is the official classification, not a rating by visitors.
 
@@ -55,12 +57,14 @@ The place card's "Write a review" form publishes to Mangrove **without an accoun
 
 The form says that the review is public (CC BY 4.0) and can't be taken back completely.
 
-Asking at the right moment: when navigation in the web app arrives at a place of OSM, the
-banner asks "How was …?" with five stars (`place/ArrivalRating.tsx`). A tap only picks the
+Asking at the right moment: when navigation arrives at a place of OSM, the banner asks "How
+was …?" with five stars (web: `place/ArrivalRating.tsx`; Android: `ArrivalRating` in
+`ui/PlaceCardUi.kt`, on the phone's banner only, not on Android Auto). A tap only picks the
 stars; the review is published with a second tap under the same public notice, with the
 standard's `is_personal_experience: true`. Places this device rated (by OSM id) aren't asked
 about again, and "Don't ask after trips" turns the question off; both are kept in
-`localStorage` (`owm:rated-places`, `owm:review-prompt-off`) and never sent. On a place card
+`localStorage` (`owm:rated-places`, `owm:review-prompt-off`; Android: the app's `reviews`
+preferences) and never sent. On a place card
 without reviews, five stars stand in for the "write a review" link; a tap opens the form with
 that rating chosen.
 

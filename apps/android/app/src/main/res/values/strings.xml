@@ -515,7 +515,6 @@
     <string name="sourceInLanguage">%1$s (in %2$s)</string>
     <string name="reviews">Reviews</string>
     <string name="writeReview">Write a review</string>
-    <string name="writeFirstReview">Write the first open review</string>
     <string name="reviewThanks">Thanks – your review is published.</string>
     <string name="reviewAverage">%1$s of 5 stars</string>
     <string name="reviewStar1">1 star</string>
@@ -528,6 +527,16 @@
     <string name="reviewFailed">The review couldn\'t be published. Please try again later.</string>
     <string name="reviewNeedsRating">Choose stars or write a few words.</string>
     <string name="reviewPublish">Publish review</string>
+    <string name="rateIt">Rate it:</string>
+    <string name="arrivalRate">How was %1$s?</string>
+    <string name="arrivalRatePublic">Published openly (Mangrove, CC BY 4.0), signed on this phone. Can\'t be taken back completely.</string>
+    <string name="reviewPromptOff">Don\'t ask after trips</string>
+    <plurals name="ratingInList">
+        <item quantity="one">%1$s of 5 stars, %2$d open review</item>
+        <item quantity="other">%1$s of 5 stars, %2$d open reviews</item>
+    </plurals>
+    <string name="hotelStars">%1$s stars</string>
+    <string name="hotelStarsSuperior">%1$s stars superior</string>
     <string name="reportProblem">Report a problem</string>
     <string name="reportWhat">What is wrong or missing here?</string>
     <string name="reportHint">Your note is published anonymously on OpenStreetMap at this spot, so that local volunteers can fix the map. Don\'t include personal data.</string>

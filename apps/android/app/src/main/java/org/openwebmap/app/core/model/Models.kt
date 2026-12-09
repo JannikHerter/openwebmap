@@ -29,6 +29,8 @@ data class Place(
     val kind: String? = null,
     /** ISO country code, lower case ("de"). */
     val country: String? = null,
+    /** The town it is in, as the search named it (open reviews often name it: "Rijksmuseum Amsterdam"). */
+    val city: String? = null,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }

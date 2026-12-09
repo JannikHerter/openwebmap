@@ -40,6 +40,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -338,6 +339,21 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 onStop = vm::stopNavigation,
                 onTopHeight = { navTopPx = it },
                 onBottomHeight = { navBottomPx = it },
+                arrival = {
+                    // asked once per arrival: rating it mustn't make the question vanish before the thanks
+                    currentNav.destination?.let { dest ->
+                        key(dest.id) {
+                            val ask = remember { vm.askAfterArrival(dest) }
+                            if (ask) {
+                                ArrivalRating(
+                                    dest.name,
+                                    onPublish = { stars -> vm.publishReview(dest, stars, "", "", visited = true) },
+                                    onTurnOff = vm::turnReviewPromptOff,
+                                )
+                            }
+                        }
+                    }
+                },
             )
         } else {
             val panel: @Composable () -> Unit = {
