@@ -13,13 +13,19 @@ are not kept here.
 | Mobilithek account + organisation | Mobilithek (BMV) | Account created; organisation "OpenWebMap" **waiting for review** | See [Mobilithek](#mobilithek) |
 | Terms of reuse of the DATEX II feed | AWV / Verkeerscentrum Vlaanderen, `wegen.verkeer@mow.vlaanderen.be` | Asked 2026-12-05 | Traffic source `verkeerscentrum` on by default |
 | Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05 | Imagery `de-sl` |
-| Current DOP WMS address | LGV Hamburg, `fernerkundung@gv.hamburg.de` | Asked 2026-12-05 | Imagery `de-hh` |
 | Reuse of the NINA warnings API | BBK, `nina@bbk.bund.de` | Asked 2026-12-05 | Civil-protection warnings (weather.md) |
 | Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05 | Dutch air quality (weather.md) |
 | Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
 | Dott, Zeus GBFS outside Baden-Württemberg | — | **Not asked.** Dott's partner API terms forbid passing data on; Zeus publishes no feed or terms. Wait for their feeds on Mobilithek (EU 2024/490 obliges operators to publish on the national access point) | — |
 | SNCB, De Lijn/TEC, STIB, KNMI, mobiliteit.lu | Their portals | Not started (transit.md, weather.md) | Belgian transit, NL weather key, LU realtime |
+
+Answered:
+
+- **LGV Hamburg** (2026-12-08): the DOP time series `wms_dop_zeitreihe_unbelaubt` / `…_belaubt`
+  replace `HH_WMS_DOP` and may be used and embedded; only 2023 leaf-off (Maxar) and 2022
+  leaf-on (Pléiades) have their own source notes, all other years are dl-de/by-2-0. Imagery
+  `de-hh` is on (imagery.md).
 
 Settled without asking:
 

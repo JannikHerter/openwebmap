@@ -394,7 +394,7 @@ const en = {
   layersBase: "Map type",
   layersOverlays: "Map details",
   imageryNote:
-    "Aerial photos of the national and state mapping agencies, from zoom level 11. Not available yet in Hamburg and Saarland.",
+    "Aerial photos of the national and state mapping agencies, from zoom level 11. Not available yet in Saarland.",
   imageryCredit: "Imagery",
   imageryZoomIn: "Zoom in to see aerial photos",
   minutesAgo: "{n} min ago",
@@ -1088,7 +1088,7 @@ const de: Dictionary = {
   layersBase: "Kartentyp",
   layersOverlays: "Kartendetails",
   imageryNote:
-    "Luftbilder der Vermessungsverwaltungen, ab Zoomstufe 11. In Hamburg und im Saarland noch nicht verfügbar.",
+    "Luftbilder der Vermessungsverwaltungen, ab Zoomstufe 11. Im Saarland noch nicht verfügbar.",
   imageryCredit: "Luftbild",
   imageryZoomIn: "Für Luftbilder hineinzoomen",
   minutesAgo: "vor {n} Min.",
@@ -1779,7 +1779,7 @@ const nl: Dictionary = {
   layersBase: "Kaarttype",
   layersOverlays: "Kaartdetails",
   imageryNote:
-    "Luchtfoto's van de nationale en regionale karteringsdiensten, vanaf zoomniveau 11. Nog niet beschikbaar in Hamburg en Saarland.",
+    "Luchtfoto's van de nationale en regionale karteringsdiensten, vanaf zoomniveau 11. Nog niet beschikbaar in Saarland.",
   imageryCredit: "Luchtfoto",
   imageryZoomIn: "Zoom in voor luchtfoto's",
   minutesAgo: "{n} min geleden",
@@ -2477,7 +2477,7 @@ const fr: Dictionary = {
   layersBase: "Type de carte",
   layersOverlays: "Détails de la carte",
   imageryNote:
-    "Photos aériennes des instituts géographiques nationaux et régionaux, à partir du niveau de zoom 11. Pas encore disponibles à Hambourg et en Sarre.",
+    "Photos aériennes des instituts géographiques nationaux et régionaux, à partir du niveau de zoom 11. Pas encore disponibles en Sarre.",
   imageryCredit: "Imagerie",
   imageryZoomIn: "Zoomez pour voir les photos aériennes",
   minutesAgo: "il y a {n} min",

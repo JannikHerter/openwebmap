@@ -130,13 +130,20 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     id: "de-hh",
     regions: ["DE-HH"],
     name: "Landesbetrieb Geoinformation und Vermessung Hamburg",
-    attribution: "Freie und Hansestadt Hamburg, LGV (dl-de/by-2-0)",
+    attribution:
+      "Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV); dl-de/by-2-0",
     license: "dl-de/by-2-0",
     licenseUrl: DL_BY,
     url: "https://www.hamburg.de/politik-und-verwaltung/behoerden/behoerde-fuer-stadtentwicklung-und-wohnen/aemter-und-landesbetrieb/landesbetrieb-geoinformation-und-vermessung",
-    // The documented WMS (geodienste.hamburg.de/HH_WMS_DOP) answers 404 since 2026.
-    disabled: "no working open WMS/WMTS found",
-    upstream: { kind: "wms", url: "https://geodienste.hamburg.de/HH_WMS_DOP", layers: "DOP" },
+    // The time series of the leaf-off orthophotos (2001–2026). Without TIME the service
+    // shows its default, the newest year. Never pin TIME=2023 (leaf-off) or use the leaf-on
+    // series' 2022: those years are satellite images under closed licences (Maxar,
+    // Pléiades), all others dl-de/by-2-0 (LGV, 2026-12-08; docs/data-sources/imagery.md).
+    upstream: {
+      kind: "wms",
+      url: "https://geodienste.hamburg.de/wms_dop_zeitreihe_unbelaubt",
+      layers: "dop_zeitreihe_unbelaubt",
+    },
   },
   {
     id: "de-nw",
