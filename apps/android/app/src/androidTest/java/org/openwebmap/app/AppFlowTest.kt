@@ -28,7 +28,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
@@ -186,22 +185,42 @@ class AppFlowTest {
         compose.onAllNodesWithText(query, substring = true)[result].performClick()
     }
 
-    /** A spot of the map in the root node's coordinates (for `performTouchInput`). */
-    private fun stationOnScreen(spot: org.maplibre.android.geometry.LatLng): Offset {
-        val point = java.util.concurrent.CompletableFuture<Offset>()
-        scenario!!.onActivity { activity ->
-            fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
-                v as? org.maplibre.android.maps.MapView
-                    ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
-            val view = find(activity.window.decorView)!!
-            val inWindow = IntArray(2).also(view::getLocationInWindow)
-            view.getMapAsync { map ->
-                val p = map.projection.toScreenLocation(spot)
-                point.complete(Offset(p.x + inWindow[0], p.y + inWindow[1]))
+    /**
+     * Where the map draws the air quality dot of a station, on the screen, once it is drawn
+     * (the camera's target sits in the middle of what the panels and buttons leave of the map,
+     * not in the middle of the screen).
+     */
+    private fun airDotOnScreen(spot: org.maplibre.android.geometry.LatLng): android.graphics.PointF {
+        val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+        while (true) {
+            val found = java.util.concurrent.CompletableFuture<android.graphics.PointF?>()
+            scenario!!.onActivity { activity ->
+                fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
+                    v as? org.maplibre.android.maps.MapView
+                        ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+                val view = find(activity.window.decorView)!!
+                val onScreen = IntArray(2).also(view::getLocationOnScreen)
+                view.getMapAsync { map ->
+                    val p = map.projection.toScreenLocation(spot)
+                    val drawn = map.queryRenderedFeatures(p, "owm-air-stations").isNotEmpty()
+                    found.complete(if (drawn) android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1]) else null)
+                }
             }
+            found.get(5, java.util.concurrent.TimeUnit.SECONDS)?.let { return it }
+            check(android.os.SystemClock.uptimeMillis() < deadline) { "the station's dot was never drawn" }
+            Thread.sleep(250)
         }
-        val root = compose.onNodeWithTag("root").fetchSemanticsNode().positionInWindow
-        return point.get(5, java.util.concurrent.TimeUnit.SECONDS) - root
+    }
+
+    /** A finger's tap at a point of the screen, through the system's input (as MapLibre gets it). */
+    private fun tapScreen(p: android.graphics.PointF) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val t = android.os.SystemClock.uptimeMillis()
+        for ((action, time) in listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 50)) {
+            val e = android.view.MotionEvent.obtain(t, time, action, p.x, p.y, 0)
+            instrumentation.sendPointerSync(e)
+            e.recycle()
+        }
     }
 
     /** How many nodes carry the tag, also inside buttons (which read as one node otherwise). */
@@ -1025,12 +1044,7 @@ class AppFlowTest {
         // the Belgian reading is almost three hours old: faded, and the legend says what that means
         waitForText(app.getString(R.string.airOld))
         compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
-        // (the dots are drawn once the map has the data)
-        Thread.sleep(1_500)
-        // where the map draws the station (the camera's target sits in the middle of what the
-        // panels and buttons leave of it, not in the middle of the screen)
-        val at = stationOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576))
-        compose.onNodeWithTag("root").performTouchInput { click(at) }
+        tapScreen(airDotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576)))
         waitForTag("airStation", 5_000)
         waitForText("Köln Turiner Straße")
         waitForText("NO2 32 µg/m³")
