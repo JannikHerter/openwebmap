@@ -94,7 +94,8 @@ case "$1" in
   rm) exit 0 ;;
   inspect)
     case "$3" in
-      *Config.Image*) echo openwebmap/geocoder:local ;;
+      # started from infra/compose.images.yml, while the import builds with the default file
+      *Config.Image*) echo ghcr.io/example/openwebmap/geocoder:0123abc ;;
       *) cat "$S/container" ;;
     esac ;;
   tag) resolve "$2" >"$S/tags/$(echo "$3" | tr '/:' '__')" ;;
@@ -112,16 +113,19 @@ esac
 `,
   );
   // docker compose: build tags the new binary (format 2), up recreates the container on the
-  // tagged image (STUB_UP=fail-first: the first up fails)
+  // tagged image (STUB_UP=fail-first: the first up fails, after removing the old container)
   stub(
     join(root, "compose"),
     `S="${S}"
 echo "compose $*" >>"$S/calls.log"
 case "$1" in
   build) echo sha256:v2 >"$S/tags/openwebmap_geocoder_local" ;;
+  config) [ "$2" = --images ] && echo openwebmap/geocoder:local ;;
   ps) [ -e "$S/container" ] && echo 0123abcd ;;
   up)
-    if [ "$STUB_UP" = fail-first ] && [ ! -e "$S/up-failed" ]; then touch "$S/up-failed"; exit 1; fi
+    if [ "$STUB_UP" = fail-first ] && [ ! -e "$S/up-failed" ]; then
+      touch "$S/up-failed"; rm "$S/container"; exit 1
+    fi
     cp "$S/tags/openwebmap_geocoder_local" "$S/container" ;;
 esac
 exit 0

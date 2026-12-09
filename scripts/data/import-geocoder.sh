@@ -74,12 +74,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# the image the running geocoder uses, for a rollback (the build below replaces the tag):
-# tagged so that an image prune keeps it once its container has been recreated
+# the image the running geocoder uses, for a rollback: put back under the name the build
+# below replaces (the one $COMPOSE starts the geocoder from, which may not be the one the
+# running container came from, e.g. infra/compose.images.yml), and tagged so that an image
+# prune keeps it once its container has been recreated
 image="" prev_image=""
 cid="$("${COMPOSE[@]}" ps -q geocoder 2>/dev/null)" || true
 if [[ -n $cid ]]; then
-  image="$(docker inspect --format '{{.Config.Image}}' "$cid")"
+  image="$("${COMPOSE[@]}" config --images geocoder)"
   prev_image="$(docker inspect --format '{{.Image}}' "$cid")"
   docker tag "$prev_image" openwebmap/geocoder:rollback
 fi
