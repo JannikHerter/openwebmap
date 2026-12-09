@@ -265,3 +265,89 @@ fn cuts_an_offline_region() {
     let want = e.info(&e.doc(street).unwrap()).unwrap().o;
     assert!(text.lines().any(|l| serde_json::from_str::<Value>(l).unwrap()["o"] == want.as_str()), "{want}: {text}");
 }
+
+#[test]
+fn adds_register_addresses_osm_lacks() {
+    use crate::conflate::{self, Address};
+    let dir = TempDir::new("conflate");
+    let opts = options(&dir);
+    build::build(FIXTURE.as_bytes(), &opts).unwrap();
+    let osm = Engine::open(&opts.out).unwrap();
+    let addr = |street: &str, n: &str, city: &str, lon: f64, lat: f64| -> String {
+        serde_json::json!({ "c": "de", "s": { "default": street }, "n": n, "city": { "default": city },
+            "lon": lon, "lat": lat, "src": "test" })
+        .to_string()
+    };
+    let lines = [
+        // OSM has it (the same house, a few metres off; and "Hauptstrasse" is the same name)
+        addr("Hauptstrasse", "3", "Köln", 6.95002, 50.94012),
+        // OSM has number 5 as the café's address
+        addr("Hauptstraße", "5", "Köln", 6.9511, 50.9401),
+        // new numbers on the OSM street, one near its other way
+        addr("Hauptstraße", "9", "Köln", 6.9530, 50.9402),
+        addr("Hauptstraße", "21a", "Köln", 6.9562, 50.9401),
+        addr("Hauptstraße", "11/2", "Köln", 6.9535, 50.9402),
+        // a street OSM doesn't have
+        addr("Am Weiher", "4", "Köln", 6.9600, 50.9450),
+        // twice in the register
+        addr("Am Weiher", "4", "Köln", 6.96001, 50.94501),
+        "not json".to_string(),
+        // a register of another country, right at OSM's house 3 (as at Baarle's border): neither
+        // that house nor Köln's Hauptstraße is its
+        addr("Hauptstraße", "3", "Baarle", 6.95002, 50.94012).replace(r#""c":"de""#, r#""c":"nl""#),
+    ];
+    let mut out = Vec::new();
+    let st = conflate::run(&osm, lines.join("\n").as_bytes(), &mut out, 2).unwrap();
+    assert_eq!((st.read, st.bad, st.dup_near + st.dup_street), (9, 1, 2), "{st:?}");
+    assert_eq!((st.matched, st.own), (3, 3), "{st:?}");
+    let extra = String::from_utf8(out).unwrap();
+    // matched houses carry the OSM street's address (its suburb, state), own ones the register's
+    let first: serde_json::Value = serde_json::from_str(extra.lines().next().unwrap()).unwrap();
+    let a = &first["content"][0]["address"];
+    assert_eq!((a["street"].as_str(), a["suburb"].as_str()), (Some("Hauptstraße"), Some("Altstadt-Nord")));
+    let _: Address = serde_json::from_str(&lines[2]).unwrap();
+
+    // an index of OSM + the register: the new numbers are found, attached to the OSM street
+    let dir2 = TempDir::new("conflate2");
+    let opts2 = options(&dir2);
+    let input = format!("{FIXTURE}\n{extra}");
+    build::build(input.as_bytes(), &opts2).unwrap();
+    let e = Engine::open(&opts2.out).unwrap();
+    let p = first_of(&e, "q=Hauptstra%C3%9Fe+9+K%C3%B6ln");
+    assert_eq!((p["housenumber"].as_str(), p["district"].as_str()), (Some("9"), Some("Altstadt-Nord")), "{p}");
+    assert!(p["osm_id"].is_null(), "a register house has no OSM id: {p}");
+    assert_eq!(first_of(&e, "q=Hauptstra%C3%9Fe+21a+K%C3%B6ln")["housenumber"], "21a");
+    // a sub-number as Baden-Württemberg writes them (the query splits it at the slash)
+    assert_eq!(first_of(&e, "q=Hauptstra%C3%9Fe+11/2+K%C3%B6ln")["housenumber"], "11/2");
+    // the Köln street is still one result (the houses joined it, no hidden duplicate)
+    let streets = features(&e, "q=Hauptstra%C3%9Fe+K%C3%B6ln&layer=street", false);
+    assert_eq!(streets.iter().filter(|f| f["properties"]["city"] == "Köln").count(), 1);
+    // OSM's house 3 is still OSM's
+    assert_eq!(first_of(&e, "q=Hauptstra%C3%9Fe+3+K%C3%B6ln")["osm_id"], 1002);
+    let p = first_of(&e, "q=Am+Weiher+4+K%C3%B6ln");
+    assert_eq!((p["street"].as_str(), p["housenumber"].as_str()), (Some("Am Weiher"), Some("4")));
+    let weiher = features(&e, "q=Am+Weiher+4+K%C3%B6ln", false);
+    assert_eq!(weiher.iter().filter(|f| f["properties"]["housenumber"] == "4").count(), 1);
+
+    // the next import conflates against this index: its register houses aren't OSM's, so they
+    // are written again instead of being dropped as duplicates of themselves
+    let mut again = Vec::new();
+    let st2 = conflate::run(&e, lines.join("\n").as_bytes(), &mut again, 2).unwrap();
+    // … and those that had no OSM street keep the register's names (not their old hidden street's)
+    assert_eq!((st2.dup_near + st2.dup_street, st2.matched, st2.own), (2, 3, 3), "{st2:?}");
+
+    // a dump newer than the index conflate read: the build drops the register's copy
+    let newer = r#"{"type":"Place","content":[{"object_type":"N","object_id":1009,"osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"9","address":{"street":"Hauptstraße","city":"Köln","suburb":"Altstadt-Nord","state":"Nordrhein-Westfalen"},"postcode":"50667","country_code":"de","centroid":[6.95301,50.94021]}]}"#;
+    let dir3 = TempDir::new("conflate3");
+    let opts3 = options(&dir3);
+    build::build(format!("{FIXTURE}\n{newer}\n{extra}").as_bytes(), &opts3).unwrap();
+    let e = Engine::open(&opts3.out).unwrap();
+    let nines = features(&e, "q=Hauptstra%C3%9Fe+9+K%C3%B6ln", false);
+    let nines: Vec<_> = nines.iter().filter(|f| f["properties"]["housenumber"] == "9").collect();
+    assert_eq!(nines.len(), 1, "{nines:?}");
+    assert_eq!(nines[0]["properties"]["osm_id"], 1009);
+}
+
+fn first_of(e: &Engine, query: &str) -> Value {
+    first(e, query, false)
+}

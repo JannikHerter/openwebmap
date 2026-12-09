@@ -222,6 +222,13 @@ are Nominatim's:
 - Document ids are ranks by importance; besides tantivy everything is a fixed-size or offset
   table: `docs.bin` (32 bytes per document), `info.bin` (output fields as JSON), `rev.bin`
   (16-byte points sorted by z16 cell, for reverse geocoding), interned address parts.
+- House numbers OSM lacks can come from the official address registers (LU, BE, German
+  states; `docs/data-sources/addresses.md`): `geocoder conflate` skips what the index already
+  has and writes the rest as dump lines under the address of the OSM street they belong to;
+  the build reads them after the dumps and drops a register number its street has from OSM.
+  They have no OSM id, and conflate doesn't count them, so the next import (which compares
+  with the live index) writes them again. `import-geocoder.sh` does this when
+  `scripts/data/download-addresses.sh` has fetched the registers.
 - A house number of a named place or of an unnamed shop (a café with an address) points to
   that place's document instead of carrying its own OSM id: an address search returns the
   café, once, as Photon does.
@@ -239,7 +246,8 @@ are Nominatim's:
 **Search**: candidates come from cheap queries whose matches are read in id (= importance)
 order and cut after a few dozen: all words as name prefixes, all as whole name words, every
 word in name or address — each globally, in the 3×3 cells around the location bias and right
-around the point — plus streets with house numbers for "street number" readings. A query
+around the point — plus streets with house numbers for "street number" readings (a number
+split by the query's word splitting is read whole too: "14/1", "15-17"). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add
 anything), which keeps full addresses fast. A name too common for the global cut
 ("Bahnhofstraße": thousands) with fewer than three matches in those cells is looked up in
@@ -309,7 +317,7 @@ limit, Photon 1.3 with 4 GB heap and no limit):
 | typing round (up to 4 parallel requests), 1 client, p50 / p95 / p99 | 12.6 / 32.1 / 48.3 ms | 3.9 / 15.1 / 33.9 ms |
 | `/reverse` and nearby (`osm_tag`), 1 client, p95 | 9.8 / 9.4 ms | 4.6 / 6.0 ms |
 | throughput, 8 clients | 413 req/s | 1,905 req/s (2,450–2,630 when its index stays in the page cache) |
-| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18 min, peak RSS 3.8 GB (`GEOCODER_MEM_MB=2500`), ~16 GB temporary disk |
+| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk |
 
 Recall (R@1 / R@5, %), same queries and hit rules, tuning set | holdout:
 

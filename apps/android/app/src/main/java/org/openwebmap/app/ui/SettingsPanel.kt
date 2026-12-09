@@ -114,8 +114,9 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text("OpenWebMap ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
             for (line in listOf(
-                R.string.aboutData, R.string.attrImagery, R.string.attrImagerySources,
-                R.string.aboutTraffic, R.string.aboutPrivacy, R.string.aboutLicence,
+                R.string.aboutData, R.string.aboutAddresses, R.string.attrImagery,
+                R.string.attrImagerySources, R.string.aboutTraffic, R.string.aboutPrivacy,
+                R.string.aboutLicence,
             )) {
                 Text(
                     stringResource(line),

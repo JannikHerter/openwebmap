@@ -43,7 +43,7 @@
 # after the fetch. The serve host checks the build host's key against the build host's own
 # /etc/ssh/ssh_host_ed25519_key.pub, read here over your authenticated connection.
 #
-# The build host needs Docker with compose, rsync (with rrsync), python3, curl and
+# The build host needs Docker with compose, rsync (with rrsync), python3, curl, unzip and
 # Node >= 24, and should run the build as uid 1000 (the compose file runs containers as
 # ${UID:-1000}); for DE + NL + BE + LU ~32 GB RAM (peak ~18 GB: Valhalla build + geocoder
 # import in parallel, MOTIS import ~8 GB after them) and ~150 GB disk.

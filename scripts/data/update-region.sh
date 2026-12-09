@@ -5,7 +5,8 @@
 #   2. then, in parallel:
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
 #        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
-#        - search index import          (import-geocoder.sh: ~22 min, ≤ 6 GB; or Photon's
+#        - search index import          (download-addresses.sh, then import-geocoder.sh:
+#                                        ~25 min, ≤ 6 GB; or Photon's
 #                                        import-photon.sh: ~55 min, ~8 GB heap + OpenSearch)
 #        - Valhalla routing graph build (~25 min, ~10–12 GB; +9 min the first time for
 #          the elevation tiles)
@@ -89,7 +90,16 @@ if has download; then
   read -r _ photon_code <"$LOGS/.download-photon.result"
   [[ $osm_code == 0 && $photon_code == 0 ]] || { echo "downloads failed — stopping"; wait; exit 1; }
 fi
-has search && run_bg search "$SEARCH_IMPORT"
+# the address registers first (house numbers OSM lacks): if they fail, the import keeps the
+# previous conversions or builds OSM's house numbers only, and only says so in its log
+# shellcheck disable=SC2329 # called by step
+search_step() {
+  if has download && [[ $SEARCH_IMPORT == */import-geocoder.sh ]]; then
+    "$ROOT/scripts/data/download-addresses.sh" || echo "WARNING: address registers failed (see above)" >&2
+  fi
+  "$SEARCH_IMPORT"
+}
+has search && run_bg search search_step
 # low-emission zones from the fresh extract (~1 min)
 has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
 # hiking/cycling routes and indoor maps from the same extract (~5 min), then the public

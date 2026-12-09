@@ -57,7 +57,7 @@ YAML
   sed 's/^/    /' "$STATE/host_ed25519"
   echo "  ed25519_public: $(cat "$STATE/host_ed25519.pub")"
   cat <<'YAML'
-packages: [docker.io, docker-compose-v2, rsync, python3, curl, xz-utils, zstd]
+packages: [docker.io, docker-compose-v2, rsync, python3, curl, xz-utils, zstd, unzip]
 users:
   - default
   - name: owm
@@ -120,7 +120,7 @@ case "$cmd" in
       echo "cloud-init failed on $addr (server kept; check /var/log/cloud-init-output.log)" >&2
       exit 1
     fi
-    "${SSH[@]}" "owm@$addr" 'docker compose version && node --version && command -v rrsync' >&2
+    "${SSH[@]}" "owm@$addr" 'docker compose version && node --version && command -v rrsync && command -v unzip' >&2
     log "ready: owm@$addr"
     echo "$addr"
     ;;
