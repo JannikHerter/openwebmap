@@ -29,7 +29,9 @@ export type SourceId =
   | "bw-roadworks"
   | "bw-incidents"
   | "hamburg"
-  | "hamburg-flow";
+  | "hamburg-flow"
+  | "miv"
+  | "cita-flow";
 
 export type TrafficEventKind =
   | "closure"

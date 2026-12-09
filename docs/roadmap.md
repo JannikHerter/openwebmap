@@ -35,6 +35,9 @@
 - Public transport: Dutch delays no longer drop out (realtime fetched by the transit service,
   one feed at a time; timetables refreshed daily), "local and regional transport only"
   (Deutschlandticket) on the web and Android (2026-12-04)
+- Measured traffic flow beyond the Netherlands: Verkehrslage Hamburg (city-wide, and the
+  motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
+  Luxembourg (CITA); Verkeerscentrum Vlaanderen on by default (CC BY 4.0) (2026-12-09)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -42,14 +45,18 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 
 - **Top blocker for Germany: Mobilithek registration** (account created 2026-12-05, the
   organisation is in review; then subscriptions and a client certificate, see
-  data-sources/licence-requests.md). Germany currently gets closures and a handful of motorway
-  jam warnings, but no measured flow, and no transit delays.
-- **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites);
-  loop detector speeds of Flanders (Meten-in-Vlaanderen) and Luxembourg (CITA), both open
-  without registration; migrate Autobahn to official DATEX II via Mobilithek; Cologne and
-  Potsdam traffic levels via Mobilithek. Options and order:
-  [research/2026-12-traffic-flow-gap.md](research/2026-12-traffic-flow-gap.md). (Verkehrslage
-  Hamburg, city-wide flow for Hamburg and the motorways of the north: on this branch.)
+  data-sources/licence-requests.md). Outside Hamburg, Germany currently gets closures and a
+  handful of motorway jam warnings, but no measured flow, and no transit delays.
+  **Once the organisation is approved**, in this order (offer ids in licence-requests.md):
+  1. Autobahn GmbH "Verkehrsmeldungen mit Verlustzeiten": jams with delay times on all
+     German motorways (replaces the unofficial Autobahn JSON, ADR 0010)
+  2. Stadt Köln: traffic levels on Cologne's main roads and detector speeds
+  3. Potsdam: traffic state (DATEX II v3.6)
+  4. Autobahn GmbH NL Nord: detector speeds on the motorways of Lower Saxony, Bremen,
+     Schleswig-Holstein and Hamburg (point detectors, like Meten-in-Vlaanderen)
+- **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites).
+  Options and order for more flow:
+  [research/2026-12-traffic-flow-gap.md](research/2026-12-traffic-flow-gap.md).
 - Predicted speeds for trips planned ahead (depart at / arrive by and scheduled roadworks are
   in, durations are still typical speeds); planned bridge openings (NDW
   `planningsfeed_brugopeningen`) for trips planned ahead

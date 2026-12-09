@@ -297,6 +297,56 @@ Quirks (2026-12-06):
   3.5 MB zip with the same 20,430 segments in WGS84 and UTM. It would need a zip reader;
   the WFS needs none.
 
+### Meten-in-Vlaanderen loop detectors (BE, Flanders) — `miv`
+
+| | |
+|---|---|
+| Publisher | Agentschap Wegen en Verkeer – Vlaams Verkeerscentrum ([catalogue](https://www.vlaanderen.be/datavindplaats/catalogus/meten-in-vlaanderen-minuutwaarden-verkeersmetingen)) |
+| Endpoints | `http://miv.opendata.belfla.be/miv/verkeersdata` (values, ~10 MB, 360 KB gzipped) and `/miv/configuratie/xml` (detectors, loaded once a day). Plain http: the https certificate chain lacks its intermediate certificate. No registration |
+| Content | 1-minute count and mean speed per lane and vehicle class of 5,113 lane detectors on the Flemish motorways and some regional roads. We use the main carriageways: 1,304 cross-sections on 73 carriageways |
+| Locations | Each lane detector as a point (WGS84 and Lambert 72), with its carriageway (`Ident_8`), lane (`Rijstrook`) and a kilometre point |
+| Refresh | Every minute; we poll every 2 min |
+| Licence | **Modellicentie Gratis Hergebruik v1.0** (the catalogue's DCAT record; the same licence as GIPOD), attribution "Agentschap Wegen en Verkeer" |
+
+Rules (`src/sources/miv.ts`, the shared point-detector code in `src/sources/detectors.ts`):
+- Only main carriageways (`Ident_8` ending in `0001`/`0002`) and normal lanes (`R…`); ramps,
+  junction branches, hard shoulders (`S…`), bus and rush-hour lanes are left out. The lanes at
+  the same carriageway and kilometre point form a cross-section.
+- A lane counts only when `beschikbaar` = 1, `defect` = 0, `geldig` = 0 and
+  `actueel_publicatie` ≠ 0. Speeds 251 (initial value), 252 (no vehicles) and 254 (not
+  computable) are not speeds. A cross-section's speed is the harmonic mean over the vehicles
+  of all its lanes and classes (the space-mean speed); without vehicles in the minute, it has
+  no value.
+- **Direction from the lanes**: R10 is the rightmost lane and higher numbers lie further left,
+  so the driving direction is the vector from the rightmost to the leftmost lane turned 90°
+  clockwise. `Kmp_Rsys` can't order the detectors: E19 "kmpt 3.3" has 0,335 and "kmpt 13.3"
+  1,354.
+- Each cross-section is linked to the nearest one downstream on its carriageway (≤ 5 km). The
+  link is map-matched as a two-point trace in driving direction, and each cross-section's
+  speed covers the road halfway to its neighbours, at most 1.5 km each way. Only slow-downs
+  (below 85% of the limit) are written to the router, as for NDW.
+
+### CITA detector speeds (LU) — `cita-flow`
+
+| | |
+|---|---|
+| Publisher | Administration des ponts et chaussées – CITA ([data.public.lu](https://data.public.lu/en/datasets/5c701a900f7fb027d89849db/)) |
+| Endpoints | `https://www.cita.lu/info_trafic/datex/trafficstatus_{a1,a3,a4,a6,a7,a13,b40}`, one file per road. No registration |
+| Format | DATEX II v2 `MeasuredDataPublication`: speed, occupancy and flow of ~250 detectors |
+| Locations | A point per detector and direction, with road and metres along it (`distanceAlong`) |
+| Refresh | Every 5 minutes; we poll every 5 min |
+| Licence | **CC0 1.0** |
+
+Rules (`src/sources/cita-flow.ts`):
+- Site ids are `<road>.<carriageway>.<metres>` (`A1.GT.35069`). Main carriageways come in
+  pairs with reversed codes (GT/TG, GW/WG, MV/VM, HR/RH, FN/NF, PS/SP); ramps and tunnel
+  branches have other codes and are left out.
+- **Direction from the opposite carriageway**: with right-hand traffic it lies to the left.
+  `directionBoundOnLinearSection` can't be trusted (both directions of the A13 carry the same
+  value). Then the same linking and coverage as for `miv`.
+- A site without vehicles in the period has no speed and no position: it is left out of that
+  poll, and its neighbours link past it.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -413,8 +463,8 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | BE (Wallonia) | SPW Mobilité et Infrastructures | Events as DATEX II on transportdata.be; **no open real-time counts or speeds** (the SPW told the CADA in 2026 that no such data set exists) | — |
 | BE (Brussels) | Brussels Mobility counts API `data.mobility.brussels/traffic/api/counts/` | 1-minute counts and speeds of 89 detectors, mostly in the tunnels | CC0, no registration; **stale**: no value newer than 2026-10-19 (checked 2026-12-06) |
 | BE (Flanders) | GIPOD | Planned closures (municipal roads) | ✅ in use (`gipod`) |
-| BE (Flanders) | Meten-in-Vlaanderen (`miv.opendata.belfla.be/miv/verkeersdata` + `/miv/configuratie/xml`, plain http) | 1-minute speeds and counts per lane and vehicle class, 5,113 lane detectors on the motorways and some regional roads; sites as points (WGS84) with road, kilometre point and direction | **Modellicentie Gratis Hergebruik v1.0** (the catalogue's DCAT record, checked 2026-12-06; the same licence as GIPOD), no registration. Next flow source for Belgium, see [the research note](../research/2026-12-traffic-flow-gap.md) |
-| LU | CITA `cita.lu/info_trafic/datex/trafficstatus_{a1,a3,a4,a6,a7,a13,b40}` | DATEX II v2 `MeasuredDataPublication`: speed, occupancy, flow of 249 motorway detectors, every few minutes; points with road, kilometre point and direction | **CC0** ([data.public.lu](https://data.public.lu/en/datasets/5c701a900f7fb027d89849db/)), no registration. Same point-detector handling as MIV |
+| BE (Flanders) | Meten-in-Vlaanderen | Loop detector speeds on the motorways | ✅ in use (`miv`) |
+| LU | CITA trafficstatus | Motorway detector speeds | ✅ in use (`cita-flow`) |
 | DE | Mobilithek (Autobahn GmbH, Länder) | DATEX II incidents, roadworks; flow: see the next rows | Registration, partly mTLS |
 | DE (HH) | Verkehrslage Hamburg | Traffic state of ~20,000 segments, Hamburg and the motorways of the north | ✅ in use (`hamburg-flow`) |
 | DE (NI, HB, SH, HH) | Mobilithek: Autobahn GmbH "Fahrstreifendaten (q und v) von Messstellen auf BAB im Bereich der NL Nord" (`781571665935880192`) + its "Verortung" offer | Raw lane counts and speeds of the motorway detectors of the Nord branch | Mobilithek, GeoNutzV; the only Autobahn GmbH detector offer found (GovData, 2026-12-06) |

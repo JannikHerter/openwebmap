@@ -68,8 +68,9 @@ the routing engine's live traffic memory.
 | NDW loop detectors | NL | Measured speeds every minute (~1.5k of ~20k sites matched so far, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
-| CITA | LU | Works, obstructions and closures on the motorways (CC0) |
+| CITA | LU | Works, obstructions and closures on the motorways; measured speeds of ~250 motorway detectors every 5 minutes (CC0) |
 | Verkeerscentrum Vlaanderen | BE (Flanders) | Queues, accidents, roadworks on motorways and regional roads |
+| Meten-in-Vlaanderen | BE (Flanders) | Measured speeds of ~1,300 loop detector cross-sections on the motorways, every minute (Modellicentie Gratis Hergebruik) |
 | GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
 | MobiData BW | DE (Baden-Württemberg) | Roadworks and closures on federal, state, district and municipal roads; the police's traffic reports (closures, jams, accidents) (dl-de/by-2-0) |
 | Polizei Hamburg | DE (Hamburg) | The police's traffic reports: closures, roadworks, jams, accidents in Hamburg and on the motorways around it (dl-de/by-2-0) |
