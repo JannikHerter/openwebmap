@@ -228,6 +228,15 @@ fun parseShared(title: String, text: String, link: String = ""): Incoming? {
         coordinatesInLink(l)?.let { return Incoming.Spot(it, name.ifEmpty { null }) }
     }
     parseCoordinates(words.trim())?.let { return Incoming.Spot(it, title.trim().ifEmpty { null }) }
+    // a plus code: a full one is the spot, a short one ("9V5P+X3 Amsterdam") is searched for
+    // with its line, which names the town it is near
+    for (line in words.lines()) {
+        val plus = findPlusCode(line) ?: continue
+        if (!plus.full) return Incoming.Query(line.trim().take(200))
+        // named by the title, or the first line ("Rijksmuseum\n9F469V5P+X3")
+        val label = if (line.trim() == firstLine) title.trim() else name
+        plusCodeSpot(plus.code)?.let { return Incoming.Spot(it, label.ifEmpty { null }) }
+    }
     if (text.trim().startsWith("geo:", ignoreCase = true)) return parseGeoUri(text.trim())
     // only a link we can't read (a short link): shown in the search box, which says "no
     // results", rather than an app that opens as if nothing was shared

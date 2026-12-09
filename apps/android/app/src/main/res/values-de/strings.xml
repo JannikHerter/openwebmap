@@ -118,6 +118,9 @@
     <string name="moveUp">Nach oben</string>
     <string name="mute">Sprachansagen stummschalten</string>
     <string name="myLocation">Mein Standort</string>
+    <string name="plusCode">Plus Code</string>
+    <string name="copyPlusCode">Plus Code kopieren</string>
+    <string name="plusCodeCopied">Plus Code kopiert</string>
     <string name="navServiceRefused">Öffnen Sie OpenWebMap auf dem Handy, sobald es sicher ist: Sonst wird der Standort eventuell nicht mehr aktualisiert.</string>
     <string name="navigation">Navigation</string>
     <string name="navigationRunning">Navigation läuft</string>

@@ -682,4 +682,13 @@ class GeocoderTest {
         assertNull(geocoder.lookup(Place(id = "pin", name = "Dropped pin", lngLat = amsterdam, isPin = true)))
         assertEquals(emptyList<Request>(), http.requests)
     }
+
+    @Test
+    fun `a short plus code's town is the town, not a café of that name nearer by`() {
+        val cafe = Place(id = "c", name = "Amsterdam", lngLat = LngLat(13.4, 52.5), kind = "house")
+        val city = Place(id = "a", name = "Amsterdam", lngLat = amsterdam, kind = "city")
+        assertEquals(city, firstSettlement(listOf(cafe, city)))
+        assertEquals(cafe, firstSettlement(listOf(cafe)))
+        assertNull(firstSettlement(emptyList()))
+    }
 }

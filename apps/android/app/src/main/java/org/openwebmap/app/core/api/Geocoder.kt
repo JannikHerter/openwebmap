@@ -118,6 +118,9 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String): Place? {
 private val MAJOR_KINDS = setOf("city", "state", "country")
 private val SETTLEMENT_KINDS = MAJOR_KINDS + setOf("county", "district", "locality")
 
+/** The first city, town or district among search results, else the first result: the town a short plus code names (web: `firstSettlement`). */
+fun firstSettlement(places: List<Place>): Place? = places.firstOrNull { it.kind in SETTLEMENT_KINDS } ?: places.firstOrNull()
+
 private val DIACRITICS = Regex("[\\u0300-\\u036f]")
 
 internal fun normalize(s: String): String =

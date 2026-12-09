@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
@@ -8,8 +9,9 @@ import type { CategoryId } from "../state.tsx";
 import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { parseCoordinates } from "./coords.ts";
-import { type Place, searchPlaces } from "./photon.ts";
+import { firstSettlement, type Place, searchPlaces } from "./photon.ts";
 import { lastPosition, searchPivot } from "./pivot.ts";
+import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 
 interface Props {
   value: Place | null;
@@ -52,6 +54,17 @@ export function myLocationPlace(): Promise<Place> {
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
     );
   });
+}
+
+/** A spot a plus code names; `town`: the place a short code was found from. */
+function plusCodePlace(code: string, at: LngLat, town?: Place): Place {
+  return {
+    id: `pin:${at[0].toFixed(6)},${at[1].toFixed(6)}`,
+    name: town ? `${code} ${town.name}` : code,
+    address: [t("plusCode"), town?.name].filter(Boolean).join(" · "),
+    lngLat: at,
+    isPin: true,
+  };
 }
 
 function dedupe(places: Place[]): Place[] {
@@ -100,7 +113,11 @@ export function PlaceInput({
   // Debounced autocomplete, biased to the visible map area (or the user on it)
   useEffect(() => {
     const query = text.trim();
-    if (!focused || query.length < 2 || query === value?.name) {
+    const plus = findPlusCode(query);
+    // a short plus code with a town ("9V5P+X3 Amsterdam"): look for the town, the code is
+    // found near it; other plus codes need no search (see `plusOption`)
+    const town = plus && !plus.full && plus.near ? plus.near : undefined;
+    if (!focused || query.length < 2 || query === value?.name || (plus && !town)) {
       setResults([]);
       setStatus("idle");
       return;
@@ -114,10 +131,17 @@ export function PlaceInput({
         // the view follows a watched live share: don't tell the search server where that is
         // around the user while they are on the map, else around the map's middle
         const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
-        const places = await searchPlaces(query, {
+        const found = await searchPlaces(town ?? query, {
           ...(isViewingLive() ? {} : { near, zoom: view.zoom }),
           signal: controller.signal,
         });
+        const first = town ? firstSettlement(found) : undefined;
+        const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
+        const places = town
+          ? plus && first && spot
+            ? [plusCodePlace(plus.code, spot, first)]
+            : []
+          : found;
         setResults(places);
         resultsFor.current = query;
         setActive(places.length ? 0 : -1);
@@ -125,8 +149,7 @@ export function PlaceInput({
         // Enter was pressed while these were on their way: it meant the first of them
         if (enterPending.current) {
           enterPending.current = false;
-          const first = places[0];
-          if (first) void chooseRef.current(first);
+          if (places[0]) void chooseRef.current(places[0]);
         }
       } catch (err) {
         if ((err as Error).name !== "AbortError") setStatus("error");
@@ -163,6 +186,14 @@ export function PlaceInput({
         isPin: true,
       }
     : undefined;
+  // a plus code: a full one, or a short one without a town near where the search looks
+  const plus = empty ? undefined : findPlusCode(text);
+  const view = plus && (plus.full || !plus.near) ? currentView() : undefined;
+  const plusSpot =
+    plus && view
+      ? plusCodeSpot(plus.code, searchPivot(view.center, view.bounds, lastPosition(), Date.now()))
+      : undefined;
+  const plusOption = plus && plusSpot ? plusCodePlace(plus.code, plusSpot) : undefined;
   // typed text that matches a saved or recent place puts it first
   const query = text.trim().toLocaleLowerCase();
   // the name of one of the user's lists: all of its places (phones show lists only here)
@@ -185,6 +216,7 @@ export function PlaceInput({
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
       : [
           ...(coordsOption ? [coordsOption] : []),
+          ...(plusOption ? [plusOption] : []),
           ...(categoryOption ? [categoryOption] : []),
           ...ownMatches,
           // only the results of what is typed now: a click on the previous query's would

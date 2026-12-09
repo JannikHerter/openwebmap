@@ -13,8 +13,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.firstSettlement
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.text.findPlusCode
 import org.openwebmap.app.core.text.parseCoordinates
+import org.openwebmap.app.core.text.plusCodeSpot
 import kotlin.math.min
 
 /** Search results are asked for around the car as if looking at its town. */
@@ -52,6 +56,16 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
             show(State.Found(listOf(pinPlace(at))))
             return
         }
+        // a plus code: a full one, or a short one near the car, or near the town it names
+        // ("9V5P+X3 Amsterdam"), as on the phone
+        val plus = findPlusCode(query)
+        val town = plus?.near?.takeIf { !plus.full && it.isNotEmpty() }
+        if (plus != null && town == null) {
+            // near the car, else where the map was last (the phone: the middle of its map)
+            val near = env.currentFix()?.lngLat ?: env.container.settings.prefs.value.camera?.let { (lon, lat) -> LngLat(lon, lat) }
+            show(State.Found(listOfNotNull(plusCodeSpot(plus.code, near)?.let { pinPlace(it, plus.code) })))
+            return
+        }
         job = lifecycleScope.launch {
             // typing: one request per pause, not per key
             if (typing) delay(250)
@@ -59,7 +73,9 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
             val limit = min(8, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))
             show(
                 try {
-                    State.Found(env.container.geocoder.searchPlaces(query, env.currentFix()?.lngLat, SEARCH_ZOOM, limit).take(limit))
+                    val found = env.container.geocoder.searchPlaces(town ?: query, env.currentFix()?.lngLat, SEARCH_ZOOM, limit).take(limit)
+                    if (plus == null || town == null) State.Found(found)
+                    else State.Found(listOfNotNull(firstSettlement(found)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { pinPlace(it, "${plus.code} ${t.name}") } }))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

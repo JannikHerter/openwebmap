@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_OSM_TAGS, mergeResults, nearbyPlaces, type Place } from "./photon.ts";
+import { firstSettlement, MAX_OSM_TAGS, mergeResults, nearbyPlaces, type Place } from "./photon.ts";
 
 const place = (id: string, name: string, kind: string): Place => ({
   id,
@@ -373,5 +373,15 @@ describe("nearbyPlaces", () => {
     expect(found.map((p) => p.lngLat[0])).toEqual([3.7248]);
     // and knows it is a museum too
     expect(found[0]?.otherCategories).toEqual(["tourism=museum"]);
+  });
+});
+
+describe("firstSettlement", () => {
+  it("takes the town, not a café of that name nearer by", () => {
+    const cafe: Place = { id: "c", name: "Amsterdam", lngLat: [13.4, 52.5], kind: "house" };
+    const city: Place = { id: "a", name: "Amsterdam", lngLat: [4.9, 52.37], kind: "city" };
+    expect(firstSettlement([cafe, city])).toBe(city);
+    expect(firstSettlement([cafe])).toBe(cafe);
+    expect(firstSettlement([])).toBeUndefined();
   });
 });

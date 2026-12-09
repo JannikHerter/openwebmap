@@ -135,6 +135,7 @@ open class EnglishStrings : AppStrings {
     override val language = "en"
     override val locale = "en-US"
     override val myLocation = "Your location"
+    override val plusCode = "Plus code"
     override val minAbbr = "min"
     override val hourAbbr = "h"
     override val rerouting = "Recalculating…"

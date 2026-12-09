@@ -118,6 +118,9 @@
     <string name="moveUp">Omhoog</string>
     <string name="mute">Gesproken aanwijzingen dempen</string>
     <string name="myLocation">Mijn locatie</string>
+    <string name="plusCode">Pluscode</string>
+    <string name="copyPlusCode">Pluscode kopiëren</string>
+    <string name="plusCodeCopied">Pluscode gekopieerd</string>
     <string name="navServiceRefused">Open OpenWebMap op je telefoon zodra het veilig is: anders wordt de locatie mogelijk niet meer bijgewerkt.</string>
     <string name="navigation">Navigatie</string>
     <string name="navigationRunning">Navigatie is actief</string>

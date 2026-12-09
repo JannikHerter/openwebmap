@@ -42,6 +42,7 @@ class AndroidStrings(private val context: Context) : AppStrings {
         }
 
     override val myLocation: String get() = context.getString(R.string.myLocation)
+    override val plusCode: String get() = context.getString(R.string.plusCode)
     override val minAbbr: String get() = context.getString(R.string.minAbbr)
     override val hourAbbr: String get() = context.getString(R.string.hourAbbr)
     override val rerouting: String get() = context.getString(R.string.rerouting)

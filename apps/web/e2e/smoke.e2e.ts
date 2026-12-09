@@ -25,6 +25,23 @@ test("search finds a city", async ({ page }) => {
   await expect(page.getByRole("article", { name: /Amsterdam/ })).toBeHidden();
 });
 
+test("search reads plus codes, and place cards show them", async ({ page }) => {
+  await page.goto("/");
+  const box = page.getByRole("combobox", { name: "Search places and addresses" });
+  // a short code and the town it is near: the Rijksmuseum
+  await box.fill("9V5P+X3 Amsterdam");
+  await page.getByRole("option").filter({ hasText: "Plus code · Amsterdam" }).first().click();
+  const card = page.getByRole("article", { name: /^9V5P\+X3 Amsterdam/ });
+  await expect(card.locator(".place-plus-code")).toContainText("9F469V5P+X3");
+  await expect(card.getByRole("button", { name: "Copy plus code" })).toBeVisible();
+  // a full code needs no search: the Brandenburg Gate
+  await box.fill("9F4MG98H+G3");
+  await page.getByRole("option").filter({ hasText: "Plus code" }).first().click();
+  await expect(
+    page.getByRole("article", { name: "9F4MG98H+G3" }).locator(".place-plus-code"),
+  ).toContainText("9F4MG98H+G3");
+});
+
 test("public transport in Belgium says why there is no connection", async ({ page }) => {
   await page.goto("/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit");
   // no connection at all, or only cross-border trains: either way it says why

@@ -152,6 +152,23 @@ function readPackage(dir: string): PackageLicense & { dependencies: string[] } {
 
 class MissingLicense extends Error {}
 
+/**
+ * Code of other projects ported into the app's own source, which no package brings along:
+ * the file (from apps/web), and its section. The texts are files, from apps/web.
+ */
+const PORTED: Array<{ file: string; section: Omit<PackageLicense, "texts">; texts: string[] }> = [
+  {
+    file: "src/search/plusCode.ts",
+    section: {
+      name: "open-location-code (ported to src/search/plusCode.ts)",
+      version: "83986da",
+      license: "Apache-2.0",
+      homepage: "https://github.com/google/open-location-code",
+    },
+    texts: ["src/search/fixtures/plus-codes/NOTICE", "src/search/fixtures/plus-codes/LICENSE"],
+  },
+];
+
 /** The packages behind the given bundled modules, with their runtime dependencies, by name. */
 export function collectLicenses(moduleIds: Iterable<string>): PackageLicense[] {
   const queue: string[] = [];
@@ -187,6 +204,13 @@ export function collectLicenses(moduleIds: Iterable<string>): PackageLicense[] {
   }
   const byName = new Map<string, PackageLicense>();
   for (const pkg of seen.values()) byName.set(`${pkg.name}@${pkg.version}`, pkg);
+  const files = new Set([...moduleIds].map((id) => id.split("?")[0]));
+  for (const { file, section, texts } of PORTED)
+    if (files.has(join(import.meta.dirname, file)))
+      byName.set(section.name, {
+        ...section,
+        texts: texts.map((t) => readFileSync(join(import.meta.dirname, t), "utf8").trim()),
+      });
   return [...byName.values()].sort(
     (a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version),
   );

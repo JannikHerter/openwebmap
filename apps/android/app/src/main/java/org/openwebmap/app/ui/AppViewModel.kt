@@ -154,6 +154,9 @@ import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.withDetails
 import org.openwebmap.app.core.text.parseCoordinates
+import org.openwebmap.app.core.text.findPlusCode
+import org.openwebmap.app.core.text.plusCodeSpot
+import org.openwebmap.app.core.api.firstSettlement
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.location.anyFix
@@ -1007,6 +1010,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(results = listOf(pin(at)), searchLoad = Load.DONE) }
             return
         }
+        // a plus code: a full one, or a short one without a town near where the search looks;
+        // a short one with a town ("9V5P+X3 Amsterdam") is found near the town (web: PlaceInput)
+        val plus = findPlusCode(query)
+        val town = plus?.near?.takeIf { !plus.full && it.isNotEmpty() }
+        if (plus != null && town == null) {
+            // before the map has shown anything (a code shared to the app): where it opens
+            val opens = prefs.value.camera?.let { (lon, lat) -> LngLat(lon, lat) }
+            val spot = plusCodeSpot(plus.code, searchCenter(_ui.value.near).first ?: opens)
+            _ui.update { it.copy(results = listOfNotNull(spot?.let { at -> plusCodePlace(plus.code, at) }), resultsFromPhone = false, searchLoad = Load.DONE) }
+            return
+        }
         searchJob = viewModelScope.launch {
             // typing: one request per pause, not per key
             delay(250)
@@ -1016,8 +1030,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // watching someone's live location: the view is where they are, which the search
                 // isn't told (web: `isViewingLive`); the own position or nothing instead
                 val (center, zoom) = if (_ui.value.liveView != null && near == null) c.location.anyFix()?.lngLat to 12.0 else searchCenter(near)
-                val found = c.geocoder.find(query, center, zoom)
-                _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
+                val found = c.geocoder.find(town ?: query, center, zoom)
+                val first = firstSettlement(found.places)
+                val places = if (plus == null || town == null) found.places
+                else listOfNotNull(first?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
+                _ui.update { it.copy(results = places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1033,6 +1050,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Search failed and no downloaded region can search: the way to one is Offline maps. */
     private fun searchNeedsRegion(): Boolean = c.offlineSearch.available().isEmpty()
+
+    /** A spot a plus code names; `town`: the place a short code was found from (web: PlaceInput's `plusCodePlace`). */
+    private fun plusCodePlace(code: String, at: LngLat, town: Place? = null) = Place(
+        id = "pin:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat),
+        name = listOfNotNull(code, town?.name).joinToString(" "),
+        lngLat = at,
+        address = listOfNotNull(c.strings.plusCode, town?.name).joinToString(" · "),
+        isPin = true,
+    )
 
     private fun pin(at: LngLat, name: String? = null) = Place(
         id = "pin:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat),

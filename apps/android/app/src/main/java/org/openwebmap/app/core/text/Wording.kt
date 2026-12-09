@@ -22,6 +22,9 @@ interface AppStrings {
     /** BCP-47 tag for Valhalla's instructions and number formatting ("de-DE"). */
     val locale: String
     val myLocation: String
+
+    /** "Plus code", under a search result that is one. */
+    val plusCode: String
     val minAbbr: String
     val hourAbbr: String
     val rerouting: String
