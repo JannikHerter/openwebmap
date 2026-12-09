@@ -37,6 +37,10 @@ Answered:
   for channels that push every warning to people unchanged within 60–120 s with a wake-up
   effect; a map that shows warnings on request doesn't qualify. They suggest pointing to the
   NINA app. Civil-protection warnings stay out (weather.md).
+- **Mapillary** (2026-12-09, support request 44992): **no.** §5(a) of its terms forbids use
+  "in connection with real-time navigation or route guidance", and OpenWebMap has turn-by-turn
+  navigation; no exception or separate agreement. Street photos stay Panoramax (+ Commons);
+  details in `research/2026-12-mapillary.md`.
 
 Settled without asking:
 

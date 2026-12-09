@@ -7,6 +7,16 @@ Mapillary on "not now" without measuring it.
 
 ## Summary
 
+- **Answer (2026-12-09): no.** Mapillary (community manager, support request 44992) won't
+  approve showing its imagery in OpenWebMap: we offer turn-by-turn navigation, including on
+  Android Auto, so §5(a) applies even if the photos never appear in the navigation view. No
+  separate agreement or exception is possible; the other questions (proxy, attribution, open
+  source, volume) "don't arise". Allowed: using the Mapillary layer in OSM editors (iD, JOSM)
+  to improve OpenStreetMap (§13). Changes to the API or terms are announced on their blog and
+  forum; there is no contact list. **So: no Mapillary in the product.** What is left is in
+  [5. Alternatives](#5-alternatives-with-the-same-effect): the Commons copies and the
+  contributors' own Panoramax uploads.
+
 - **Coverage: Mapillary would close most of the gap.** Measured with a client token on the
   same 13 sample areas and the same method as the Panoramax figures, Panoramax + Mapillary
   reach 91–100 % of public road length in Berlin, Brussels, Cologne and Ghent (Panoramax
@@ -23,9 +33,9 @@ Mapillary on "not now" without measuring it.
   and Android apps *are* turn-by-turn navigation apps. The rest is workable: the terms
   explicitly foresee "downloading individual images and serving them from your own
   servers" (with the Mapillary logo and a link per image), and say nothing about caching.
-- **Recommendation: not now for the product; yes, ask in writing (a cheap email).** Build
-  nothing until a written answer covers the navigation clause, the proxy with a cache, and
-  the attribution. Meanwhile use the free route: the Mapillary copies on Wikimedia Commons
+- **Recommendation (before the answer): not now for the product; yes, ask in writing (a
+  cheap email).** Build nothing until a written answer covers the navigation clause, the
+  proxy with a cache, and the attribution. Meanwhile use the free route: the Mapillary copies on Wikimedia Commons
   (no Mapillary terms) and asking the big Berlin contributors to upload to Panoramax too.
 
 ## 1. Coverage
@@ -184,7 +194,7 @@ enough to rely on; a forum reply isn't):
    coverage tiles cached server-side, a few thousand image views a day at most).
 6. **Notice**: a contact and, ideally, notice before changes that would break it.
 
-### Email draft (not sent)
+### Email draft (sent 2026-12-09; answered the same day: no, see the summary)
 
 To: Mapillary support (help center request form, https://help.mapillary.com) — or a
 Mapillary staff contact if we get one through the forum or the OSM community.
@@ -266,6 +276,9 @@ Risks:
 
 ## Recommendation
 
+**Settled: no Mapillary in the product** (Mapillary's answer, 2026-12-09, in the summary).
+Below, the recommendation as written before the answer.
+
 **Not now for the product, but send the email.** Mapillary is the only source that comes
 close to Google's coverage in our region (measured: 91–100 % of road length in Berlin,
 Brussels, Cologne and Ghent, where Panoramax has 2–74 %), and the quality is fine with a
@@ -277,4 +290,5 @@ Commons copies and the contributors' own Panoramax uploads give part of the gain
 terms risk, and are worth doing either way.
 
 Registered for the measurement (2026-12-09, by the maintainer): a Mapillary account and a
-read-only app "OpenWebMap research"; its token is not in the repository.
+read-only app "OpenWebMap research"; its token is not in the repository. After the "no" the
+app is only good for further measurements.
