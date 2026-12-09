@@ -1,6 +1,7 @@
+import type * as maplibregl from "maplibre-gl";
 import { describe, expect, it } from "vitest";
 import type { Place } from "../search/photon.ts";
-import { houseIn, type Outline } from "./house.ts";
+import { buildingAt, houseIn, type Outline } from "./house.ts";
 
 // Kettenacker Straße 34, Pfronstetten: a house about 20 m × 15 m
 const outline: Outline = [
@@ -56,5 +57,33 @@ describe("houseIn", () => {
   it("is no street or town the tap is in", () => {
     const street: Place = { ...house, id: "W1", category: "highway=residential", kind: "street" };
     expect(houseIn([street], outline)).toBeUndefined();
+  });
+});
+
+describe("buildingAt", () => {
+  // a church tower (a building:part) drawn over the church: the tap hits the tower first
+  const ring = (w: number, s: number, e: number, n: number) => [
+    [
+      [w, s],
+      [e, s],
+      [e, n],
+      [w, n],
+      [w, s],
+    ],
+  ];
+  const tower = ring(9.4011, 48.2329, 9.40112, 48.23292);
+  const church = outline[0] ?? [];
+  const map = {
+    getZoom: () => 18,
+    getLayer: () => ({}),
+    queryRenderedFeatures: () => [
+      { properties: { kind: "building_part" }, geometry: { type: "Polygon", coordinates: tower } },
+      { properties: { kind: "building" }, geometry: { type: "Polygon", coordinates: church } },
+    ],
+  } as unknown as maplibregl.Map;
+
+  it("is the whole building, not a part of it", () => {
+    expect(buildingAt(map, { x: 10, y: 10 })).toEqual([church]);
+    expect(houseIn([house], buildingAt(map, { x: 10, y: 10 }) ?? [])).toBe(house);
   });
 });

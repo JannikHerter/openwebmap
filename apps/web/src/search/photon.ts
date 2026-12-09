@@ -19,6 +19,8 @@ export interface Place {
   bbox?: [number, number, number, number];
   /** Coordinates the user picked, not a known place. */
   isPin?: boolean;
+  /** A pin named after the place of the index nearest to it: "Near …" on its card. */
+  namedNear?: boolean;
   isMyLocation?: boolean;
   /** Photon result type: house, street, city, district, county, state, country, other … */
   kind?: string;

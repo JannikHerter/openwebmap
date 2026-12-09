@@ -73,7 +73,12 @@ function pinAt(lngLat: LngLat): Place {
 function namedPin(lngLat: LngLat, nearest: Place | undefined): Place {
   const pin = pinAt(lngLat);
   if (!nearest || distanceM(nearest.lngLat, lngLat) >= 60) return pin;
-  return { ...pin, name: nearest.name, ...(nearest.address ? { address: nearest.address } : {}) };
+  return {
+    ...pin,
+    name: nearest.name,
+    namedNear: true,
+    ...(nearest.address ? { address: nearest.address } : {}),
+  };
 }
 
 /** Places nearest a point, none when the search can't be reached. */

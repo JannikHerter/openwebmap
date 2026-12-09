@@ -28,7 +28,11 @@ export function buildingAt(
         [point.x - r, point.y - r],
         [point.x + r, point.y + r],
       ]);
-  for (const f of features) {
+  // a building before its parts: the address lies in the whole building, not in each part
+  const sorted = [...features].sort(
+    (a, b) => Number(a.properties.kind !== "building") - Number(b.properties.kind !== "building"),
+  );
+  for (const f of sorted) {
     const g = f.geometry;
     if (g.type === "Polygon") return [g.coordinates as Ring[]];
     if (g.type === "MultiPolygon") return g.coordinates as Ring[][];
