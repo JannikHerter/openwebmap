@@ -1509,6 +1509,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * a car park's free spaces (every two minutes): web ChargingInfo.tsx, ParkingInfo.tsx.
      */
     suspend fun refreshLive(place: Place) {
+        fun publish(live: PlaceLive) = _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
         val live = when {
             isChargingStation(place) -> try {
                 val res = c.charging.inBox(boxAround(place.lngLat, 250.0))
@@ -1520,12 +1521,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // with its name: "P2" takes P2's count, not the closer P3's
             isCarPark(place) -> {
                 val site = assignSites(listOf(ParkSpot(place.id, place.name, place.lngLat)), c.parking.inBox(boxAround(place.lngLat, 200.0)))[place.id]
-                // cached for an hour by the API: the two-minute refresh doesn't ask again
-                PlaceLive(parking = site, parkingTypical = site?.let { c.parking.typical(it.id) })
+                // the count at once, with the chart shown so far; then the chart (cached for an
+                // hour by the API: the two-minute refresh doesn't ask again)
+                val shown = _ui.value.placeExtras.takeIf { it.id == place.id }?.live?.parkingTypical?.takeIf { it.id == site?.id }
+                publish(PlaceLive(parking = site, parkingTypical = shown))
+                if (site == null) return
+                PlaceLive(parking = site, parkingTypical = c.parking.typical(site.id))
             }
             else -> return
         }
-        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
+        publish(live)
     }
 
     // ---- saved places -------------------------------------------------------------------------

@@ -31,10 +31,15 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
+    @Volatile
+    var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         // a little latency, as a network has: loading states get shown
         delay(30)
         if (path == "/api/search/api") searchHeld?.await()
+        if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
@@ -58,6 +63,9 @@ class FakeHttp(private val context: Context) : Http {
             // live free spaces at the first of the nearby places (the "Total" in nearby-fuel.json)
             path == "/api/places/v1/parking" ->
                 """{"sites":[{"id":"rdw:1","name":"Total","lngLat":[6.96215,50.93139],"capacity":300,"free":12,"source":"rdw","updated":"2026-12-01T10:00:00Z"}]}"""
+            // how full it usually is: 40 % at every hour
+            path == "/api/places/v1/parking/typical" ->
+                """{"id":"rdw:1","week":${List(7) { List(24) { 40 } }},"since":"2026-11-20"}"""
             path == "/tiles/offline/regions.json" ->
                 """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"}]}"""
             else -> return HttpResponse(404, "Not found")
