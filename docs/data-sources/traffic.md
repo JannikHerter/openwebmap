@@ -342,8 +342,10 @@ Rules (`src/sources/miv.ts`, the shared point-detector code in `src/sources/dete
 
 Rules (`src/sources/cita-flow.ts`):
 - Site ids are `<road>.<carriageway>.<metres>` (`A1.GT.35069`). Main carriageways come in
-  pairs with reversed codes (GT/TG, GW/WG, MV/VM, HR/RH, FN/NF, PS/SP); ramps and tunnel
-  branches have other codes and are left out.
+  pairs with reversed codes (GT/TG, GW/WG, MV/VM, HR/RH, FN/NF, PS/SP); ramps and most
+  tunnel branches have other codes and are left out (the A7's FTSTN/NTSTF happen to be
+  reversed and are kept). Open: the A7 tunnel codes NTGRF/FTGRN, NTGOF/FTGON, NTMEF/FTMEN
+  (20 sites) look like main carriageways too.
 - **Direction from the opposite carriageway**: with right-hand traffic it lies to the left.
   `directionBoundOnLinearSection` can't be trusted (both directions of the A13 carry the same
   value). Then the same linking and coverage as for `miv`.

@@ -48,7 +48,7 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results and the 56 MB shortcut
   index outside it, `/v1/sources` → `shortcutIndex.bytes`; measured before the flow sources of
   2026-12-09: Verkehrslage Hamburg adds an estimated ~70 MB of live heap, ~20k segments and
-  their flow, and ~40 MB more while it parses its full download every 30 min; MIV and CITA
+  their flow, and ~80 MB more while it parses its full download every 30 min; MIV and CITA
   ~5 MB), places
   ~0.2–0.3 GB (peak ~0.5 GB while re-reading the German charging register).
   - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 768, 512 on the 8 GB box; `PLACES_HEAP_MB`, default

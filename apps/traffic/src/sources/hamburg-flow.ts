@@ -312,10 +312,12 @@ export function createHamburgFlowSource(): TrafficSource {
           if (skipped) ctx.log(`hamburg-flow: ${skipped} features skipped`);
         } catch (err) {
           // without any full set there is nothing to show; with one, the jam list still works
+          // and the 22 MB download is tried again in FULL_EVERY_MS, not every poll
           if (!full) throw new Error(`Verkehrslage Hamburg: ${(err as Error).message}`);
           ctx.log(
             `hamburg-flow: full download failed, keeping the last one: ${(err as Error).message}`,
           );
+          full.at = ctx.now();
         }
       }
       if (!downloaded)
