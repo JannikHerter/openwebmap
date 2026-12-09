@@ -485,9 +485,9 @@ class AppFlowTest {
     @Test
     fun aTransferLinkAddsOnlyWhatFitsAndSaysSo() {
         app.container.places.update {
-            it.copy(saved = List(MAX_SAVED - 1) { i -> SavedPlace(Place(id = "n$i", name = "P$i", lngLat = LngLat(6.9, 50.9))) })
+            it.copy(saved = List(MAX_SAVED - 1) { i -> SavedPlace(Place(id = "saved$i", name = "P$i", lngLat = LngLat(6.9, 50.9))) })
         }
-        // the same two places as above: one fits
+        // the same two places as above (Kölner Dom is n1): one fits
         val value = "vVC7CgIxEOzvK5YUViKKD_SwU0SwsbATi6jrGUiyx96KiPhb_oA_Jhf1iFoKpghhZnZnMucEQMkpR5WCmqCWA-OIrMWNGPKqXtK7B1yoFJYJAMA53N-DQR6IDMmh8EmllTiSz8l4qcQAakPEW-O1RCaP02sMuv16BHSbjUGnVQGr5-tSWedMObKYsCoy99oF89ntaj0yjMnFEahwJetbMehJwsyCjsgxYU0hgWCTv-F6jbYk9uRQvbIlUcL_dvfZ3A-9Tckh1CDTvEUPw_bH75Jy5-UO"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#import=$value")).setClass(app, MainActivity::class.java))
         waitForTag("importOffer")
