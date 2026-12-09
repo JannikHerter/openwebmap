@@ -44,6 +44,26 @@ describe("OCPDB sources", () => {
 });
 
 describe("OCPDB tariffs", () => {
+  it("leaves out a tariff whose time fee rounds to nothing", () => {
+    // ChargePoint: 0.0035 € net a minute (€0.25 an hour with VAT) next to its energy price
+    const vat = [{ name: "VAT", percentage: "19" }];
+    const tariffs = parseOcpdbTariffs({
+      items: [
+        {
+          original_id: "tiny",
+          currency: "EUR",
+          elements: [
+            { price_components: [{ type: "ENERGY", price: 0.5, taxes: vat, tax_included: false }] },
+            {
+              price_components: [{ type: "TIME", price: 0.0035, taxes: vat, tax_included: false }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(tariffs.has("tiny")).toBe(false);
+  });
+
   it("reads ad-hoc prices with VAT, without restricted elements", () => {
     const tariffs = parseOcpdbTariffs(fixture("ocpdb-tariffs.json"));
     // EnBW: 0.66386555 € net + 19 % = 0.79 €/kWh; the 0.20 €/min after 30 min is left out
@@ -216,6 +236,44 @@ describe("OCPDB locations", () => {
     recount(site);
     expect(site.loc.connectors[0]?.available).toBeUndefined();
   });
+
+  it("counts each charge point once: two same sockets, listed twice, UNKNOWN keeps its time", () => {
+    const raw = byId("308744");
+    const [a, b, c] = raw.evses ?? [];
+    if (!a?.connectors || !b || !c) throw new Error("no evses");
+    // one charge point with two identical sockets charges one car
+    a.connectors = [...a.connectors, ...a.connectors];
+    // Eco-Movement lists some charge points twice, one copy months old: the newer counts
+    b.status = "CHARGING";
+    b.status_last_updated = "2026-12-09T10:00:00Z";
+    raw.evses?.push({ ...b, status: "AVAILABLE", status_last_updated: "2026-05-01T00:00:00Z" });
+    // a newer "don't know" keeps its time, so an older "free" isn't merged back over it
+    c.status = "UNKNOWN";
+    c.status_last_updated = "2026-12-09T11:00:00Z";
+    const site = parseOcpdbLocation(raw, enbw);
+    expect(site?.evses).toHaveLength(4);
+    expect(site?.loc.connectors.reduce((n, g) => n + g.total, 0)).toBe(4);
+    expect(site?.evses.find((e) => e.id === "DEEBWE9140812")?.status).toBe("CHARGING");
+    const unknown = site?.evses.find((e) => e.id === "DEEBWE9140821");
+    expect(unknown?.status).toBeUndefined();
+    expect(unknown?.at).toBe("2026-12-09T11:00:00Z");
+    // and with a point unknown, no count and no "reported …" time
+    expect(site?.loc.connectors[0]?.available).toBeUndefined();
+    expect(site?.loc.updated).toBeUndefined();
+  });
+
+  it("gives no price where a connector's ad-hoc tariffs disagree", () => {
+    const raw = byId("308744");
+    for (const e of raw.evses ?? []) for (const c of e.connectors ?? []) c.tariff_ids = ["a", "b"];
+    const both = (b: number) =>
+      new Map([
+        ["a", { currency: "EUR", kWh: 0.69 }],
+        ["b", { currency: "EUR", kWh: b }],
+      ]);
+    // Emobility East: €0.69 and €0.59 for one connector
+    expect(parseOcpdbLocation(raw, enbw, both(0.59))?.loc.connectors[0]?.price).toBeUndefined();
+    expect(parseOcpdbLocation(raw, enbw, both(0.69))?.loc.connectors[0]?.price?.kWh).toBe(0.69);
+  });
 });
 
 describe("register entries a live feed has", () => {
@@ -245,6 +303,15 @@ describe("register entries a live feed has", () => {
       expect(Object.keys(l)).not.toContain("evseIds");
   });
 
+  it("drops the ids of register rows merged into one site when a row has none", () => {
+    const merged = parseBnetza(
+      `${header}${row("6", "48,718544", "DE*EBW*E914081*1", "DE*EBW*E914081*2")}${row("7", "48,718544", "", "")}`,
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.connectors.reduce((n, c) => n + c.total, 0)).toBe(4);
+    expect(Object.keys(merged[0] ?? {})).not.toContain("evseIds");
+  });
+
   it("keeps entries the ids don't cover: a point without one, far away, or AC in the feed", () => {
     const site = parseOcpdbLocation(byId("308744"), enbw);
     if (!site) throw new Error("no site");
@@ -253,8 +320,8 @@ describe("register entries a live feed has", () => {
       "bnetza",
       parseBnetza(
         header +
-          // one of two points has an id (3.5 km away), both ids but 20 km away
-          row("3", "48,75", "DE*EBW*E914081*1", "") +
+          // one of two points has an id (400 m away), both ids but 20 km away
+          row("3", "48,7222", "DE*EBW*E914081*1", "") +
           row("4", "48,9", "DE*EBW*E914081*1", "DE*EBW*E914081*2"),
       ),
     );

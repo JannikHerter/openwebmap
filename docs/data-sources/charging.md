@@ -59,9 +59,10 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   chargecloud 2, all others together 2 (`LOOKBACK_S`). A second page is tried once, without
   waiting for the bulk limit; what doesn't fit comes with the next snapshot. Eco-Movement's
   window still needs that page on busy afternoons, and while a snapshot runs (an hour every 6
-  hours) the snapshot holds the one bulk slot, so most of those pages are refused (12 of 17
-  polls on 2026-12-09) and those charge points keep their state until they change again or
-  until the next snapshot. A filter by when the OCPDB received a state would remove the
+  hours) the snapshot holds the one bulk slot, so most of those pages are refused (12 refused
+  pages in 10 of 19 polls on 2026-12-09). A second page also has to wait 65 s after the last
+  bulk request, so in busy minutes one after the other every second one is refused. Those
+  charge points keep their state until they change again or until the next snapshot. A filter by when the OCPDB received a state would remove the
   overlap that fills the window (asked MobiData BW). `v1`
   `last_updated_since` doesn't work for this: chargecloud's and Tesla's state changes don't
   move `last_updated`.
@@ -70,10 +71,13 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   than their window (mostly Eco-Movement). The next snapshot corrects those. A filter on the
   time the OCPDB *received* a state would fix this; ask MobiData BW
   ([licence-requests.md](licence-requests.md)).
-- **Counting**: each connector counts once with its charge point's state (as in DOT-NL);
+- **Counting**: each charge point counts once per plug group with its state (as in DOT-NL; two
+  identical sockets on one charge point are one place to charge, and Eco-Movement's charge
+  points listed twice in one site count once, with the newer report);
   `AVAILABLE` is free, `CHARGING`/`BLOCKED`/`RESERVED`/`OUTOFORDER`/`INOPERATIVE` are not,
-  `STATIC`/`UNKNOWN` mean no live data. A plug group gets a count only when all of its charge
-  points report a state (0.8 % of the groups don't). A household socket next to a Type 2 one
+  `STATIC`/`UNKNOWN` mean no live data (an `UNKNOWN` keeps its time, so an older "free" doesn't
+  come back over it). A plug group gets a count only when all of its charge points report a
+  state (0.8 % of the groups don't). A household socket next to a Type 2 one
   isn't counted.
 - **Prices**: OCPI tariff elements that always apply (no restrictions, or only ones that always
   hold: Eco-Movement writes its normal price with `min_duration: 0`), as €/kWh, €/min and per
@@ -87,14 +91,18 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
     first and an unrestricted parking fee further down. That fee's condition isn't known (the
     OCPDB's tariffs have only `min_duration`/`max_duration` restrictions, no times of day), so
     it isn't shown. Energy prices are the exception, as a range (below). 0 €/min and 0 per
-    session aren't shown; a tariff of only "FLAT 0" isn't free charging (E.ON Drive's and
+    session aren't shown, and a tariff with a time fee that rounds to €0.00 (ChargePoint:
+    €0.004/min) gets no price rather than one too low. Where a connector's ad-hoc tariffs
+    disagree (10 connectors, Emobility East: €0.69 and €0.59/kWh), it has no price. A tariff
+    of only "FLAT 0" isn't free charging (E.ON Drive's and
     Mercedes-Benz's HPC sites use one at Eco-Movement): no price.
   - Blocking fees (EnBW: €0.24/min after 30 min) and time-of-day prices are left out. Tesla
     sends several energy prices without restrictions (one per time of day): shown as a range
     ("€0.47–€0.57/kWh").
   - 60 % of the sites have a price (2026-12-09; e-clearing.net's 14,000 sites have none: all
     its tariffs are net without a VAT rate).
-- **Register duplicates**: a register entry is left out when every point has an EVSE id and the
+- **Register duplicates**: a register entry (rows of one site merged: only when all have ids)
+  is left out when every point has an EVSE id and the
   OCPDB has all of them within 1 km (only a third of the register's points carry one, often in
   another format), a live
   location of the same operator lies within 50 m, or any live location within 15 m (feeds

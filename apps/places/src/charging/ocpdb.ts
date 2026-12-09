@@ -178,15 +178,28 @@ export function parseOcpdbLocation(
     return undefined;
   const groups: Array<ChargeConnectors & { key: string }> = [];
   const evses: OcpdbEvse[] = [];
-  for (const e of raw.evses ?? []) {
+  // Eco-Movement lists some charge points twice in a site (one copy months old): the newer
+  // report counts
+  const present = (raw.evses ?? []).filter((e) => {
     const status = e.status?.toUpperCase();
-    if (status === "REMOVED" || status === "PLANNED" || e.presence === "ABSENT") continue;
-    const evse: OcpdbEvse = { id: evseKey(e.evse_id ?? e.uid ?? ""), groups: [] };
-    if (status && LIVE.has(status)) {
-      evse.status = status;
-      const at = e.status_last_updated ?? e.last_updated;
-      if (at) evse.at = at;
-    }
+    return status !== "REMOVED" && status !== "PLANNED" && e.presence !== "ABSENT";
+  });
+  const reportedAt = (e: RawEvse) => e.status_last_updated ?? e.last_updated ?? "";
+  const latest = new Map<string, RawEvse>();
+  for (const e of present) {
+    const id = evseKey(e.evse_id ?? e.uid ?? "");
+    const seen = latest.get(id);
+    if (id && (!seen || newer(reportedAt(e), reportedAt(seen)))) latest.set(id, e);
+  }
+  for (const e of present) {
+    const id = evseKey(e.evse_id ?? e.uid ?? "");
+    if (id && latest.get(id) !== e) continue;
+    const status = e.status?.toUpperCase();
+    const evse: OcpdbEvse = { id, groups: [] };
+    if (status && LIVE.has(status)) evse.status = status;
+    // an UNKNOWN keeps its time: a newer "don't know" isn't overruled by an older "free"
+    const at = reportedAt(e);
+    if (at && (evse.status || status === "UNKNOWN")) evse.at = at;
     const connectors = e.connectors ?? [];
     // a household socket next to a Type 2 one is no extra place to charge
     const hasPlug = connectors.some((c) => PLUGS[c.standard ?? ""]);
@@ -195,7 +208,16 @@ export function parseOcpdbLocation(
       if (plug === "other" && hasPlug) continue;
       const dc = c.power_type === "DC";
       const powerKw = Math.round((c.max_electric_power ?? 0) / 100) / 10;
-      const price = c.tariff_ids?.map((id) => tariffs.get(id)).find(Boolean);
+      // several ad-hoc tariffs that disagree (Emobility East: €0.69 and €0.59): no price
+      const prices = new Set(
+        (c.tariff_ids ?? []).flatMap((id) => {
+          const p = tariffs.get(id);
+          return p ? [JSON.stringify(p)] : [];
+        }),
+      );
+      const [only] = prices;
+      const price: ChargePrice | undefined =
+        prices.size === 1 && only ? JSON.parse(only) : undefined;
       const key = `${plug}:${powerKw}:${dc}:${price ? JSON.stringify(price) : ""}`;
       let i = groups.findIndex((g) => g.key === key);
       if (i < 0) {
@@ -203,8 +225,10 @@ export function parseOcpdbLocation(
         if (price) group.price = price;
         i = groups.push(group) - 1;
       }
+      // a charge point with two identical sockets charges one car: it counts once
+      if (evse.groups.includes(i)) continue;
       (groups[i] as ChargeConnectors).total += 1;
-      if (!evse.groups.includes(i)) evse.groups.push(i);
+      evse.groups.push(i);
     }
     if (evse.groups.length) evses.push(evse);
   }
@@ -251,11 +275,15 @@ export function recount(site: OcpdbSite): void {
       if (e.status === "AVAILABLE") free[g] = (free[g] ?? 0) + 1;
     }
   }
+  let counted = false;
   site.loc.connectors.forEach((c, i) => {
-    if (live[i] && !unknown[i]) c.available = Math.min(c.total, free[i] ?? 0);
-    else delete c.available;
+    if (live[i] && !unknown[i]) {
+      c.available = Math.min(c.total, free[i] ?? 0);
+      counted = true;
+    } else delete c.available;
   });
-  if (updated) site.loc.updated = updated;
+  // "reported 2 min ago" only next to a count
+  if (updated && counted) site.loc.updated = updated;
   else delete site.loc.updated;
 }
 
@@ -320,6 +348,7 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
     let minute: number | undefined;
     let session: number | undefined;
     let net = false;
+    let tiny = false;
     for (const el of t.elements ?? []) {
       if (!unrestricted(el.restrictions)) continue;
       for (const pc of el.price_components ?? []) {
@@ -331,8 +360,12 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
         // the first one counts, a 0 too (chargecloud: "TIME 0" first, a parking fee later in
         // the list that never applies). The OCPDB gives time prices per minute (OCPI 2.2 says
         // per hour: chargecloud's 0.05 and the €0.10 blocking fees after 4 hours are per minute)
-        else if (pc.type === "TIME") minute ??= gross;
-        else if (pc.type === "FLAT") session ??= gross;
+        // a time fee that rounds to €0.00 (ChargePoint: €0.004165/min, €0.25 an hour) would
+        // read as none: no price rather than one too low
+        else if (pc.type === "TIME") {
+          if (minute === undefined && pc.price > 0 && !gross) tiny = true;
+          minute ??= gross;
+        } else if (pc.type === "FLAT") session ??= gross;
       }
     }
     // a time or session price of 0 says nothing ("€0.00/min"); 0 per kWh is free charging
@@ -343,7 +376,7 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
       const max = Math.max(...energy);
       if (max > price.kWh) price.kWhMax = max;
     }
-    if (net) continue;
+    if (net || tiny) continue;
     if (price.kWh === undefined && price.minute === undefined && price.session === undefined)
       continue;
     out.set(t.original_id, price);

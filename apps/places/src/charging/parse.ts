@@ -510,7 +510,9 @@ export function mergeSameSite(list: FeedLocation[]): FeedLocation[] {
       if (same) same.total += c.total;
       else near.connectors.push({ ...c });
     }
-    if (l.evseIds) near.evseIds = near.evseIds ? `${near.evseIds},${l.evseIds}` : l.evseIds;
+    // the merged site's ids cover it only when both rows' ids covered them
+    if (near.evseIds && l.evseIds) near.evseIds = `${near.evseIds},${l.evseIds}`;
+    else delete near.evseIds;
     // "Wallbox 1", "Wallbox 3" name devices, not the site: keep a name only if all agree
     if (near.name !== l.name) delete near.name;
   }

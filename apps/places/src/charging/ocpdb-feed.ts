@@ -32,7 +32,8 @@ import type { ChargingStore } from "./store.ts";
  * a minute (Eco-Movement ~190, chargecloud ~120, e-clearing.net ~70): the big sources are
  * asked for on their own. Eco-Movement's two-minute window still overflows on busy afternoons,
  * and its second page is a bulk request: while a snapshot runs (an hour every 6 hours) it
- * holds the one bulk slot, so those pages are mostly refused. What a window misses, and
+ * holds the one bulk slot, so those pages are mostly refused (and a page 65 s after the last
+ * bulk request at the earliest, so in busy minutes one after the other every second one). What a window misses, and
  * reports later than their window, come with the next snapshot (a filter by when the OCPDB
  * received a state would avoid the overlap: asked MobiData BW).
  */
