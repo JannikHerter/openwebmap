@@ -122,7 +122,9 @@ I/O wasn't a limit. So:
   ahead. Exit status is the job's, 75 when no slot was free within `--timeout` (1800 s). Stop
   a job with Ctrl-C or SIGTERM: it goes to everything the job started (Ctrl-Z is ignored).
   Never take a lock of your own with `flock` (an old brief said
-  `flock ~/.cache/openwebmap/heavy.lock`): a second lock doesn't limit anything.
+  `flock ~/.cache/openwebmap/heavy.lock`): a second lock doesn't limit anything. Where that
+  file is a link to `slot-1.lock`, such a job holds slot 1 outside the queue: a waiting job
+  names it as "a plain flock", and a `heavy-lock.sh` inside it runs at once.
 - **Batch a change's checks into one slot.** Queueing each check separately waits once per
   check (about 30 queued jobs and 20–60 min waits were seen with ~27 threads). Write one
   script that runs them in sequence and take the slot once (after `pnpm check`, which needs

@@ -11,7 +11,8 @@
 # Waiting jobs queue (a ticket per waiter in queue/, see below): a job never takes a slot an
 # earlier waiter could have. With flock alone a free slot went to whichever waiter polled
 # first, and a job could wait while later ones started. While waiting it prints which jobs hold the slots and how many wait
-# ahead, once a minute. A job started inside a job (OWM_HEAVY_LOCKED=1) runs at once.
+# ahead, once a minute. A job started inside a job (OWM_HEAVY_LOCKED=1, or inside a plain
+# `flock` of a slot file) runs at once.
 # The command doesn't inherit the lock's file descriptor: a daemon it starts (Gradle, adb,
 # Vite) doesn't keep the slot after the job. The command runs in its own process group with
 # stdin from /dev/null. SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group; after
@@ -48,6 +49,20 @@ done
 
 dir="${OWM_HEAVY_DIR:-${XDG_RUNTIME_DIR:-/tmp/owm-$UID}/openwebmap-heavy}"
 mkdir -p "$dir" || usage "cannot create $dir"
+
+# A job started inside a plain `flock` of a slot (an old brief's ~/.cache/openwebmap/heavy.lock
+# is a link to slot 1 here) holds that slot through a file descriptor it inherited, without
+# OWM_HEAVY_LOCKED: run it at once too, or the one job would take a second slot. The slot is
+# ours when another open of its file can't lock it but the inherited one can.
+real_dir=$(cd "$dir" && pwd -P)
+for f in /proc/$$/fd/[0-9]*; do
+  lock=$(readlink "$f" 2>/dev/null) || continue
+  [[ $lock == "$real_dir"/slot-*.lock ]] || continue
+  if ! flock -n "$lock" true 2>/dev/null && flock -n "${f##*/}" 2>/dev/null; then
+    export OWM_HEAVY_LOCKED=1
+    exec "$@"
+  fi
+done
 
 # The queue: each waiter has a ticket, queue/<arrival in ns>-<pid>, that it holds a flock on
 # while it waits. A waiter takes a slot only when fewer tickets are ahead of it than slots are
@@ -105,12 +120,48 @@ take_slot() {
   return 1
 }
 
-# the jobs in the slots now (a slot's .info is only shown while its lock is held)
+# whether process $1 has the file $2 open
+has_open() {
+  local f
+  for f in /proc/"$1"/fd/[0-9]*; do
+    [[ $(readlink "$f" 2>/dev/null) == "$2" ]] && return 0
+  done
+  return 1
+}
+
+# the pid that took a lock on a file, from /proc/locks (major:minor:inode in hex, hex, decimal).
+# For a plain `flock <file> <command>` that is the flock that runs the command; for this script
+# a flock that has ended.
+lock_pid() {
+  local maj min ino id
+  read -r maj min ino < <(stat -L -c '%Hd %Ld %i' "$1" 2>/dev/null) || return
+  printf -v id '%02x:%02x:%s' "$maj" "$min" "$ino"
+  awk -v id="$id" '$2 == "FLOCK" && $6 == id { print $5; exit }' /proc/locks 2>/dev/null
+}
+
+# the jobs in the slots now. A slot's .info names the last heavy-lock.sh job in it: shown only
+# while that job is in the slot. A plain `flock` of a slot file writes no .info.
 holders() {
-  local i
+  local i pid info
   for ((i = 1; i <= slots; i++)); do
     flock -n "$dir/slot-$i.lock" true 2>/dev/null && continue
-    echo "  slot $i: $(cat "$dir/slot-$i.info" 2>/dev/null || echo '(unknown job)')"
+    info=$(cat "$dir/slot-$i.info" 2>/dev/null)
+    pid=${info#pid } pid=${pid%% *}
+    if [[ $pid =~ ^[0-9]+$ ]] && has_open "$pid" "$real_dir/slot-$i.lock"; then
+      echo "  slot $i: $info"
+      continue
+    fi
+    pid=$(lock_pid "$dir/slot-$i.lock")
+    if [[ -n $pid ]] && has_open "$pid" "$real_dir/slot-$i.lock"; then
+      local since cwd cmd
+      since=$(date -d "$(LC_ALL=C ps -o lstart= -p "$pid")" +%H:%M:%S 2>/dev/null)
+      cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null)
+      cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)
+      echo "  slot $i: pid $pid since ${since:-?} in ${cwd/#"$HOME"/\~}: ${cmd% }" \
+        "(a plain flock, not heavy-lock.sh)"
+    else
+      echo "  slot $i: (unknown job)"
+    fi
   done
 }
 

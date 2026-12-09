@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -205,6 +206,51 @@ describe("heavy-lock.sh", () => {
     ]);
     expect(r.code).toBe(0);
     expect(r.out).toContain("nested");
+  });
+
+  // `flock ~/.cache/openwebmap/heavy.lock …` from an old brief: that file is a link to slot 1
+  /** A plain `flock` of slot 1, through a link to it like that one, that runs `command`. */
+  async function plainFlock(command: string) {
+    const started = join(dir, `started-${Math.random()}`);
+    const link = join(dir, "heavy.lock");
+    if (!existsSync(link)) symlinkSync(join(dir, "slot-1.lock"), link);
+    const child = spawn("flock", [link, "bash", "-c", `touch ${started}; ${command}`], {
+      env: env(),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout?.on("data", (d) => (out += d));
+    child.stderr?.on("data", (d) => (out += d));
+    const exited = exitOf(child);
+    await waitForFile(started);
+    return { child, done: async () => ({ code: await exited, out }) };
+  }
+
+  it("names a plain flock that holds a slot, not the slot's last heavy-lock job", async () => {
+    // the .info of a job that has ended long ago
+    writeFileSync(join(dir, "slot-1.info"), "pid 999999 since 09:51:21 in ~/x: old job\n");
+    const releaseFile = join(dir, "release");
+    const holder = await plainFlock(`until [ -e ${releaseFile} ]; do sleep 0.1; done`);
+    try {
+      const r = await run(["--slots", "1", "--timeout", "1", "--", "true"]);
+      expect(r.code).toBe(75);
+      expect(r.out).not.toContain("old job");
+      expect(r.out).toMatch(
+        new RegExp(`slot 1: pid ${holder.child.pid} since .*: flock .*heavy\\.lock bash -c`),
+      );
+    } finally {
+      writeFileSync(releaseFile, "");
+      await holder.done();
+    }
+  });
+
+  it("runs a job inside a plain flock of a slot at once, without taking another slot", async () => {
+    const holder = await plainFlock(
+      `${SCRIPT} --slots 2 --timeout 2 -- bash -c 'echo nested; [ ! -e ${join(dir, "slot-2.info")} ]'`,
+    );
+    const r = await holder.done();
+    expect(r.out).toContain("nested");
+    expect(r.code).toBe(0);
   });
 
   // the job's own child (Gradle's workers, Playwright's browsers) must stop too
