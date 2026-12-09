@@ -135,7 +135,7 @@ graph alone (~28 GB) _(estimate)_.
 |---|---|---|
 | Offline regions | 20.7 GB | **15 GB of it uncompressed routing tiles** (`*.routing.tar`) |
 | Basemap + world-low + terrain + overlays | 11.3 GB | |
-| Routing tiles, loose | 6.5 GB | `data/valhalla/valhalla_tiles/` next to the tar Valhalla reads: a leftover of the first rsync. `build-offline.sh` would read the tar without it |
+| ~~Routing tiles, loose~~ | ~~6.5 GB~~ | `data/valhalla/valhalla_tiles/` next to the tar Valhalla reads: a leftover of the first rsync. Deleted on 2026-12-09: nothing reads it (`hosting.md#deploying`) |
 | Routing tiles, tar + traffic.tar | 7.1 GB | |
 | Search index | 5.7 GB | |
 | `transit/build` | 2.4 GB | the import's working copy (it skips unchanged steps with it): needed |
@@ -179,7 +179,8 @@ data.
 2. Move the daily import off the box (Finding 3), or add swap for it first as a stopgap.
 3. `download.sh tiles`/`terrain` and the search import on the box as part of
    `monthly-update.sh` (Finding 4).
-4. Delete the leftover loose routing tiles on the box (6.5 GB, disk only).
+4. ~~Delete the leftover loose routing tiles on the box (6.5 GB, disk only).~~ Done
+   2026-12-09.
 5. Compressed offline routing tars (server and Android).
 6. Re-run `scripts/dev/page-cache.py` on the box after a week of normal use, before
    choosing the box size for new countries.
