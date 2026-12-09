@@ -42,7 +42,6 @@ export interface SituationSourceOptions {
   url: string;
   classify: Classifier;
   defaultCrs?: Crs;
-  optIn?: boolean;
 }
 
 interface JamMatcher {
@@ -74,7 +73,6 @@ export async function jamEdges(
 export function createSituationSource(opts: SituationSourceOptions): TrafficSource {
   return {
     info: opts.info,
-    ...(opts.optIn ? { optIn: true } : {}),
     async poll(ctx): Promise<SourceSnapshot> {
       const now = ctx.now();
       const items: Classified[] = [];

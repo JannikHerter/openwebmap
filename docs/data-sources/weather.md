@@ -9,7 +9,7 @@ samples along a route). Browsers never contact the weather services.
 |---|---|---|---|
 | DE | DWD Open Data, GeoServer WFS `dwd:Warnungen_Gemeinden_vereinigt` (merged municipality areas, CAP fields) | GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst" (shown with every warning) | ✅ |
 | NL | KNMI Data Platform, dataset `KNMI-public-weather-warnings` v1.0 (JSON, warned area as polygons, texts in Dutch and English) | CC BY 4.0, attribution "KNMI" | ✅ |
-| DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **no stated licence** | ❌ not included — the API is public, but we found no terms of reuse; ask BBK first |
+| DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **not authorised** | ❌ not included — BBK (2026-12-09): there is no official free interface; `api31` only exists for warnung.bund.de, is undocumented, unauthorised and will change, and part of its data isn't free of copyright. A direct MoWaS connection is only for "Warnmultiplikatoren" that push every warning to people within 60–120 s with a wake-up alert, which a map isn't. They suggest pointing to the NINA app ([licence-requests.md](licence-requests.md)) |
 | BE | KMI/IRM | not open | ❌ |
 | LU | MeteoLux warnings (data.public.lu, HVD, CSV per region) | CC0 (verify) | not integrated yet |
 

@@ -116,8 +116,8 @@ services:
       # V8 heap cap (MB). ~3.5 × the live heap (`memory.heap.used_heap_size` in /v1/sources,
       # ~145 MB for DE+NL+BE+LU); raise it with more sources or countries (docs/hosting.md)
       NODE_OPTIONS: "--max-old-space-size=${TRAFFIC_HEAP_MB:-512}"
-    # Settings from the repo .env (e.g. TRAFFIC_SOURCES=all,verkeerscentrum for the opt-in
-    # Flanders feed). Compose's own .env lookup only checks infra/. The keys above win.
+    # Settings from the repo .env (e.g. TRAFFIC_SOURCES=autobahn,ndw-speed to run only some
+    # sources). Compose's own .env lookup only checks infra/. The keys above win.
     env_file:
       - path: ../.env
         required: false

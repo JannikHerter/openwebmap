@@ -33,11 +33,9 @@ const allSources: TrafficSource[] = [
   createBwIncidentsSource(),
   createHamburgSource(),
 ];
-// "all" = every source except opt-in ones; "all,verkeerscentrum" adds an opt-in source
+// "all" = every source, or a list of ids
 const wanted = config.sources.split(",").map((s) => s.trim());
-const enabled = allSources.filter(
-  (s) => wanted.includes(s.info.id) || (wanted.includes("all") && !s.optIn),
-);
+const enabled = allSources.filter((s) => wanted.includes("all") || wanted.includes(s.info.id));
 
 const valhalla = new ValhallaClient(config.valhallaUrl, config.userAgent);
 const matcher = new Matcher(

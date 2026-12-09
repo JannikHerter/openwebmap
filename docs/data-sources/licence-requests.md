@@ -11,9 +11,7 @@ are not kept here.
 | Request | To | Status (2026-12-05) | Unblocks |
 |---|---|---|---|
 | Mobilithek account + organisation | Mobilithek (BMV) | Account created; organisation "OpenWebMap" **waiting for review** | See [Mobilithek](#mobilithek) |
-| Terms of reuse of the DATEX II feed | AWV / Verkeerscentrum Vlaanderen, `wegen.verkeer@mow.vlaanderen.be` | Asked 2026-12-05 | Traffic source `verkeerscentrum` on by default |
 | Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05 | Imagery `de-sl` |
-| Reuse of the NINA warnings API | BBK, `nina@bbk.bund.de` | Asked 2026-12-05 | Civil-protection warnings (weather.md) |
 | Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05 | Dutch air quality (weather.md) |
 | Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
@@ -26,6 +24,16 @@ Answered:
   replace `HH_WMS_DOP` and may be used and embedded; only 2023 leaf-off (Maxar) and 2022
   leaf-on (Pléiades) have their own source notes, all other years are dl-de/by-2-0. Imagery
   `de-hh` is on (imagery.md).
+- **AWV / Verkeerscentrum Vlaanderen** (2026-12-09): the DATEX II feed is under the
+  Modellicentie Gratis Hergebruik (v1.0: free reuse, also commercial, with attribution; no
+  impression of acting for the publisher). Traffic source `verkeerscentrum` is on by default
+  (traffic.md).
+- **BBK** (2026-12-09, team Warnmultiplikatoren): **no.** There is no official free interface
+  to the warnings; `warnung.bund.de/api31` is undocumented and unauthorised, will change, and
+  part of its data isn't free of copyright. A MoWaS connection as "Warnmultiplikator" is only
+  for channels that push every warning to people unchanged within 60–120 s with a wake-up
+  effect; a map that shows warnings on request doesn't qualify. They suggest pointing to the
+  NINA app. Civil-protection warnings stay out (weather.md).
 
 Settled without asking:
 

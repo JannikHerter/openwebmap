@@ -161,7 +161,7 @@ Trips planned ahead follow the same rule: only reports marked `routable` (the ro
 close the road while they are in force) are avoided, in every source.
 Comments are road-crew notes in Luxembourgish/French; phone numbers in them are removed.
 
-### Verkeerscentrum Vlaanderen (BE, Flanders) — `verkeerscentrum` (opt-in)
+### Verkeerscentrum Vlaanderen (BE, Flanders) — `verkeerscentrum`
 
 | | |
 |---|---|
@@ -170,10 +170,10 @@ Comments are road-crew notes in Luxembourgish/French; phone numbers in them are 
 | Content | Queues (with length), accidents, broken-down vehicles, roadworks and lane layouts on the Flemish motorway network |
 | Locations | **Lambert 72 (EPSG:31370)** everywhere — GML `posList` "x y", and even inside `<latitude>`/`<longitude>` of points (y/x). Converted in `src/lambert72.ts` (verified against PROJ). ALERT-C codes (table 601) are ignored |
 | Refresh | Live; we poll every 2 min |
-| Licence | Listed as public on the Flemish data catalogue, **no explicit licence** → **off by default** |
+| Licence | **[Modellicentie Gratis Hergebruik v1.0](https://www.vlaanderen.be/digitaal-vlaanderen/onze-oplossingen/open-data/voorwaarden-voor-het-hergebruik-van-overheidsinformatie/modellicentie-gratis-hergebruik)**: free reuse, also commercial, with attribution "Vlaams Verkeerscentrum"; no impression of acting for AWV (confirmed by AWV 2026-12-09, [licence-requests.md](licence-requests.md)) |
 
-**Opt-in:** `TRAFFIC_SOURCES=all,verkeerscentrum`. Keep it off in production until AWV /
-Verkeerscentrum has confirmed the terms of reuse in writing.
+The publisher also has `…/uitwisseling/datex2v3full`; `datex2v3` is its set limited to the
+main roads (verkeerscentrum.be, 2022-01-27).
 
 Quirks and rules:
 - No road names or comments; titles are generic (File, Wegenwerken, …).
@@ -389,6 +389,4 @@ thresholds, never store traces. This is on the roadmap, not built.
 ## Open questions
 
 - Licence/redistribution of the INRIX-sourced warnings in the Autobahn feed.
-- Licence of the Verkeerscentrum Vlaanderen feed (asked AWV 2026-12-05; source stays opt-in until then).
-  Status: [licence-requests.md](licence-requests.md).
 - Terms of the unofficial Autobahn JSON endpoints — migrating to Mobilithek resolves this.

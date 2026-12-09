@@ -8,7 +8,7 @@ texts, coordinates and location codes, so the repo doesn't republish their data.
 | File | Source | Licence |
 |---|---|---|
 | `autobahn-sample.json` | **Hand-written** in the structure of verkehr.autobahn.de's JSON (`warning`, `closure`, `roadworks`); place names are invented. | The feed states no licence, and its warnings come from INRIX ([ADR 0010](../../../../docs/decisions/0010-autobahn-traffic-feed.md)) |
-| `verkeerscentrum-situations.xml` | **Hand-written** in the structure of the Verkeerscentrum Vlaanderen DATEX II v3 feed (Lambert 72, ALERT-C table 601) | The feed states no licence |
+| `verkeerscentrum-situations.xml` | **Hand-written** in the structure of the Verkeerscentrum Vlaanderen DATEX II v3 feed (Lambert 72, ALERT-C table 601), written before AWV confirmed the licence | Modellicentie Gratis Hergebruik v1.0, © Vlaams Verkeerscentrum (a real sample may replace it) |
 | `cita-situations.xml` | CITA (LU), DATEX II v3.6 situation records | [CC0](https://data.public.lu/en/datasets/cita-evenements-trafic-en-datex-ii-v3-6/) |
 | `bw-roadworks.xml` | MobiData BW roadworks (DATEX II v2, `roadworks_svzbw.datex2.xml`): five situations, ALERT-C blocks removed, lines thinned | [Datenlizenz Deutschland – Namensnennung 2.0](https://www.govdata.de/dl-de/by-2-0), © Ministerium für Verkehr Baden-Württemberg (MobiData BW) |
 | `bw-incidents.xml` | MobiData BW traffic reports of the Landesmeldestelle BW (DATEX II v2, `incidents_lmsbw.datex2.xml`): seven situations, OpenLR/ALERT-C blocks removed, lines thinned | [Datenlizenz Deutschland – Namensnennung 2.0](https://www.govdata.de/dl-de/by-2-0), © Ministerium für Verkehr Baden-Württemberg (MobiData BW) |
