@@ -102,13 +102,16 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   are listed before the state around them).
 - **Border tiles**: publishers cut their photos at their border (Baden-Württemberg and
   Bavaria exactly) and leave the rest white. When other sources' areas reach into a tile
-  (coverage + 0.005°, ~350–550 m), the proxy fetches the tile from each of them as a transparent PNG
-  (WMS `FORMAT=image/png&TRANSPARENT=TRUE`, cached apart as `<z>-<x>-<y>-t.png`), lays the
-  tile's own source on top, the neighbours below (opaque WMTS ones last), and answers one JPEG
+  (coverage + 0.005°, ~350–550 m; a corner counts for its first source only, so Berlin and
+  Bremen aren't border tiles of the state around them), the proxy fetches the tile from each
+  WMS source as a transparent PNG (`FORMAT=image/png&TRANSPARENT=TRUE`, cached apart as
+  `<z>-<x>-<y>-t.png`), lays the tile's own source on top, the WMS neighbours below and at
+  most one opaque WMTS neighbour at the bottom, and answers one JPEG
   (`apps/places/src/imagery-stack.ts`, sharp). `x-imagery-source` then names all of them
   (`de-bw+de-by`). If a neighbour fails, its part stays white and the tile is cached for a
-  minute only. WMTS sources (NL, Flanders, Luxembourg) can't send transparent tiles, so a
-  tile whose centre is in their area still shows their white beyond the border.
+  minute only; if the tile's own source fails, the plain tile is served as before (a stale
+  copy, or 503). A tile whose centre is in a WMTS source's area (NL, Flanders, Luxembourg) is
+  not stacked and still shows that publisher's white beyond the border.
 - **Cache**: `data/places-cache/imagery/<source>/<z>-<x>-<y>.<ext>` on disk, TTL 30 days
   (`IMAGERY_TTL_DAYS`), size limit 4 GB (`IMAGERY_CACHE_MAX_MB`, oldest written first out,
   pruned to 90 % every 500 writes and at startup). A stale tile is refetched; if the publisher
