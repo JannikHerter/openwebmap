@@ -481,6 +481,15 @@
     <string name="transferNone">Aucun nouveau lieu dans ce lien.</string>
     <string name="exportFailed">Le fichier n\'a pas pu être enregistré.</string>
     <string name="layerTerrain">Relief</string>
+    <string name="layerTransit">Transports en commun</string>
+    <string name="ptRail">Train</string>
+    <string name="ptSuburban">Train de banlieue</string>
+    <string name="ptSubway">Métro</string>
+    <string name="ptLightRail">Métro léger</string>
+    <string name="ptTram">Tramway</string>
+    <string name="ptMonorail">Monorail</string>
+    <string name="ptBus">Bus</string>
+    <string name="ptFerry">Ferry</string>
     <string name="layerHiking">Itinéraires de randonnée</string>
     <string name="layerCycling">Itinéraires cyclables</string>
     <string name="layerIndoor">Plans intérieurs</string>

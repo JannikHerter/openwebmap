@@ -17,6 +17,7 @@ import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { gl } from "./gl.ts";
 import { useMap } from "./MapView.tsx";
+import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
 /** A place for a raw coordinate, named after the nearest address if one is found. */
 /** Town, region and country names of the basemap (Protomaps layers). */
@@ -44,6 +45,19 @@ export const OVERLAY_LAYERS = [
   "owm-routes-hiking",
   "owm-routes-cycling",
 ];
+
+/**
+ * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
+ * stops on the track, and in directions to the click that fills a field: most main roads
+ * carry a bus line.
+ */
+export function transitLineYields(
+  map: maplibregl.Map,
+  point: { x: number; y: number },
+  view: string,
+): boolean {
+  return view === "directions" || poiAt(map, point) !== undefined;
+}
 
 /** A pin at a spot of the map, named by its coordinates until its address is known. */
 function pinAt(lngLat: LngLat): Place {
@@ -237,6 +251,10 @@ export function MapInteractions() {
       const { view: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
       const poi = poiAt(map, e.point);
+      // a public transport line under the click: its popup, unless the line gives way
+      const lines = TRANSIT_CLICK_LAYERS.filter((l) => map.getLayer(l));
+      const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
+      if (onLine && !transitLineYields(map, e.point, currentView)) return;
 
       // Directions: a click fills the next empty field (start, then destination). Filled
       // fields are not overwritten by a stray click — use the pin buttons or drag markers.

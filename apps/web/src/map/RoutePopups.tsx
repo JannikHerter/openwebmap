@@ -1,11 +1,24 @@
 import type { MapLayerMouseEvent } from "maplibre-gl";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { useAppState } from "../state.tsx";
 import { gl } from "./gl.ts";
-import { trafficReportAt } from "./MapInteractions.tsx";
+import { trafficReportAt, transitLineYields } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
+import { lineName, TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
-const LAYERS = ["owm-routes-hiking", "owm-routes-cycling"];
+const LAYERS = ["owm-routes-hiking", "owm-routes-cycling", ...TRANSIT_CLICK_LAYERS];
+/** Public transport lines (transitLayer.ts): `m` for urban lines, else the group `g`. */
+const PT_MODE: Record<string, MessageKey> = {
+  rail: "ptRail",
+  suburban: "ptSuburban",
+  subway: "ptSubway",
+  light_rail: "ptLightRail",
+  tram: "ptTram",
+  monorail: "ptMonorail",
+  bus: "ptBus",
+  ferry: "ptFerry",
+};
 const NETWORK: Record<string, MessageKey> = {
   iwn: "networkInternational",
   icn: "networkInternational",
@@ -17,32 +30,57 @@ const NETWORK: Record<string, MessageKey> = {
   lcn: "networkLocal",
 };
 
-/** Which waymarked routes run here: a click on a hiking or cycling route lists them. */
+/**
+ * Which waymarked routes or public transport lines run here: a click on a hiking or cycling
+ * route, or on a line of the public transport layer, lists them.
+ */
 export function RoutePopups() {
   const map = useMap();
+  const { view, measure, picking } = useAppState();
+  const stateRef = useRef({ view, measure, picking });
+  stateRef.current = { view, measure, picking };
   useEffect(() => {
     if (!map) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: "300px" });
     const onClick = (e: MapLayerMouseEvent) => {
       if (trafficReportAt(map, e.point)) return;
+      // a click there measures, or nothing happens while navigating (MapInteractions)
+      const { view: currentView, measure: measuring } = stateRef.current;
+      if (measuring || currentView === "navigating") return;
+      const linesYield = transitLineYields(map, e.point, currentView);
       const seen = new Set<string>();
       const list = document.createElement("ul");
       list.className = "route-popup";
       for (const f of e.features ?? []) {
         const p = f.properties as Record<string, string | undefined>;
-        const name = p.name ?? p.ref;
-        if (!name || seen.has(name)) continue;
-        seen.add(name);
+        if (p.g && linesYield) continue;
+        const transit = p.g ? PT_MODE[p.m ?? p.g] : undefined;
+        // a line: its ref and name ("S11", "S11: Düsseldorf – Bergisch Gladbach"), or the refs
+        // of the trains or buses on the stretch
+        const name = transit
+          ? (p.refs ?? lineName(p.ref, p.name) ?? t(transit))
+          : (p.name ?? p.ref);
+        if (!name) continue;
+        // (a tram "1" and the buses "1" there are two entries)
+        const key = transit ? `${transit}|${name}` : name;
+        if (seen.has(key)) continue;
+        seen.add(key);
         const li = document.createElement("li");
         const strong = document.createElement("strong");
         strong.textContent = name; // OSM text: never as HTML
         li.append(strong);
-        const kind =
-          p.route === "bicycle" || p.route === "mtb" ? t("layerCycling") : t("layerHiking");
+        const kind = transit
+          ? t(transit)
+          : p.route === "bicycle" || p.route === "mtb"
+            ? t("layerCycling")
+            : t("layerHiking");
         const network = p.network ? NETWORK[p.network] : undefined;
         const meta = document.createElement("div");
         meta.className = "muted";
-        meta.textContent = [kind, network ? t(network) : undefined].filter(Boolean).join(" · ");
+        // (a line without ref or name is named by its mode already)
+        meta.textContent = [kind === name ? undefined : kind, network ? t(network) : undefined]
+          .filter(Boolean)
+          .join(" · ");
         li.append(meta);
         list.append(li);
         if (seen.size >= 5) break;
@@ -50,23 +88,23 @@ export function RoutePopups() {
       if (!seen.size) return;
       popup.setLngLat(e.lngLat).setDOMContent(list).addTo(map);
     };
+    // measuring or picking a point: the crosshair stays (MapInteractions)
+    const crosshair = () =>
+      Boolean(stateRef.current.measure) || stateRef.current.picking !== undefined;
     const pointer = () => {
-      map.getCanvas().style.cursor = "pointer";
+      if (!crosshair()) map.getCanvas().style.cursor = "pointer";
     };
     const unpointer = () => {
-      map.getCanvas().style.cursor = "";
+      if (!crosshair()) map.getCanvas().style.cursor = "";
     };
-    for (const id of LAYERS) {
-      map.on("click", id, onClick);
-      map.on("mouseenter", id, pointer);
-      map.on("mouseleave", id, unpointer);
-    }
+    // one listener for all layers: a click on overlapping lines lists them in one popup
+    map.on("click", LAYERS, onClick);
+    map.on("mouseenter", LAYERS, pointer);
+    map.on("mouseleave", LAYERS, unpointer);
     return () => {
-      for (const id of LAYERS) {
-        map.off("click", id, onClick);
-        map.off("mouseenter", id, pointer);
-        map.off("mouseleave", id, unpointer);
-      }
+      map.off("click", LAYERS, onClick);
+      map.off("mouseenter", LAYERS, pointer);
+      map.off("mouseleave", LAYERS, unpointer);
       popup.remove();
     };
   }, [map]);

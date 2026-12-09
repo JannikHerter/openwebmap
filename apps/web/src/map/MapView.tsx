@@ -23,6 +23,7 @@ import {
   type StyleOptions,
   syncBackdrop,
 } from "./style.ts";
+import { TRANSIT_BADGE, transitBadge } from "./transitLayer.ts";
 
 // start downloading MapLibre right away, in parallel with the app's first render
 void loadGl().catch(() => {});
@@ -79,6 +80,7 @@ function initialStyleOptions(): StyleOptions {
     hiking: layers.hiking,
     cycling: layers.cycling,
     indoor: layers.indoor,
+    transit: layers.transit,
     imageryYear: layers.imageryYear,
     globe: layers.globe,
     // contours load lazily once the map is up (MapStyle)
@@ -137,6 +139,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       hiking: layers.hiking,
       cycling: layers.cycling,
       indoor: layers.indoor,
+      transit: layers.transit,
       imageryYear: layers.imageryYear,
       globe: layers.globe,
     };
@@ -157,6 +160,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     layers.hiking,
     layers.cycling,
     layers.indoor,
+    layers.transit,
     layers.imageryYear,
     layers.globe,
     tilted,
@@ -365,6 +369,11 @@ export function MapView({ children }: { children?: ReactNode }) {
     // the basemap style names a few icons its sprite doesn't have: a similar one, or nothing
     instance.setMissingStyleImageResolver((id) => {
       if (instance.hasImage(id)) return;
+      if (id === TRANSIT_BADGE) {
+        const { options, ...image } = transitBadge();
+        instance.addImage(id, image, options);
+        return;
+      }
       const junction = JUNCTION_COLORS[id];
       if (junction) {
         addPill(instance, id, junction);

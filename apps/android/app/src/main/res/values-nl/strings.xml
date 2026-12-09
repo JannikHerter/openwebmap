@@ -481,6 +481,15 @@
     <string name="transferNone">Geen nieuwe plekken in deze link.</string>
     <string name="exportFailed">Het bestand kon niet worden opgeslagen.</string>
     <string name="layerTerrain">Reliëf</string>
+    <string name="layerTransit">Openbaar vervoer</string>
+    <string name="ptRail">Trein</string>
+    <string name="ptSuburban">Voorstadstrein</string>
+    <string name="ptSubway">Metro</string>
+    <string name="ptLightRail">Sneltram</string>
+    <string name="ptTram">Tram</string>
+    <string name="ptMonorail">Monorail</string>
+    <string name="ptBus">Bus</string>
+    <string name="ptFerry">Veerboot</string>
     <string name="layerHiking">Wandelroutes</string>
     <string name="layerCycling">Fietsroutes</string>
     <string name="layerIndoor">Binnenkaarten</string>

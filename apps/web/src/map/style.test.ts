@@ -13,6 +13,7 @@ import {
   type StyleOptions,
   TERRAIN_SOURCE,
 } from "./style.ts";
+import { TRANSIT_SOURCE, transitBadge } from "./transitLayer.ts";
 
 beforeAll(() => {
   vi.stubGlobal("window", { location: { origin: "https://owm.test" } });
@@ -97,10 +98,52 @@ describe("buildStyle", () => {
     expect(tilted.sources[TERRAIN_SOURCE]).toBeDefined();
   });
 
+  it("public transport: its own tiles, a dimmed map under the lines, labels on top", () => {
+    expect(ids(buildStyle(base)).filter((id) => id.startsWith("owm-pt"))).toEqual([]);
+    const style = buildStyle({ ...base, transit: true, hiking: true });
+    expect(style.sources[TRANSIT_SOURCE]).toMatchObject({
+      url: "pmtiles://https://owm.test/tiles/transit.pmtiles",
+    });
+    // the dimming covers ground and roads, and the hiking routes, but not the lines or labels
+    const dim = index(style, "owm-pt-dim");
+    expect(dim).toBeGreaterThan(index(style, "roads_highway"));
+    expect(dim).toBeLessThan(index(style, "owm-pt-rail"));
+    expect(dim).toBeLessThan(index(style, "owm-routes-hiking"));
+    // the badges over the basemap's labels, so POIs don't push them away
+    expect(index(style, "owm-pt-urban-labels")).toBeGreaterThan(index(style, "pois"));
+    // only public transport POIs before zoom 17
+    const pois = style.layers.find((l) => l.id === "pois") as { filter?: unknown };
+    expect(JSON.stringify(pois.filter)).toContain("bus_stop");
+    // "owm-transit…" belongs to a planned trip's layers (transit/TransitLayer.tsx)
+    expect(
+      [...ids(style), ...Object.keys(style.sources)].filter((id) => id.startsWith("owm-transit")),
+    ).toEqual([]);
+    // a bundle's casings all lie under its lines
+    expect(index(style, "owm-pt-urban-casing")).toBe(index(style, "owm-pt-urban") - 1);
+    // dark lines are lightened on the dark map (`cd`, from the build)
+    const urban = (dark: boolean) =>
+      buildStyle({ ...base, dark, transit: true }).layers.find((l) => l.id === "owm-pt-urban");
+    expect(urban(false)).toMatchObject({ paint: { "line-color": ["get", "c"] } });
+    expect(urban(true)).toMatchObject({ paint: { "line-color": ["get", "cd"] } });
+  });
+
   it("contours only with a contour tile URL", () => {
     const style = buildStyle({ ...base, contoursUrl: "dem-contour://{z}/{x}/{y}" });
     expect(style.sources[CONTOUR_SOURCE]).toBeDefined();
     expect(ids(style)).toContain("owm-contour-lines");
+  });
+});
+
+describe("transit badge", () => {
+  it("is a distance field: opaque inside, the edge at 191, empty outside", () => {
+    const { width, height, data, options } = transitBadge();
+    const alpha = (x: number, y: number) => data[(y * width + x) * 4 + 3];
+    expect(options.sdf).toBe(true);
+    expect(alpha(width / 2, height / 2)).toBe(255);
+    expect(alpha(0, 0)).toBe(0);
+    // the box's straight edge lies one buffer (16 px) in
+    expect(alpha(width / 2, 16)).toBeGreaterThan(180);
+    expect(alpha(width / 2, 16)).toBeLessThan(205);
   });
 });
 

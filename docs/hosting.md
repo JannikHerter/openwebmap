@@ -434,7 +434,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Data | How often | How |
 |---|---|---|
 | Traffic | continuous | traffic service |
-| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh`, `build-overlays.sh` |
+| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh`, `build-overlays.sh`, `build-transit-lines.sh` |
 | Search index | monthly | the search import script (atomic swap) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), scheduled with `scripts/data/install-transit-timer.sh` (see below) |

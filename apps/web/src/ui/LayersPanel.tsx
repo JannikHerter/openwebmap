@@ -95,6 +95,13 @@ export function LayersPanel({
     },
     { id: "3d", icon: "cube", label: t("layer3d"), on: tilted, toggle: onToggle3d },
     {
+      id: "transit",
+      icon: "transit",
+      label: t("layerTransit"),
+      on: layers.transit,
+      toggle: () => setLayers({ transit: !layers.transit }),
+    },
+    {
       id: "hiking",
       icon: "hiking",
       label: t("layerHiking"),

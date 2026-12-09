@@ -1,14 +1,41 @@
 package org.openwebmap.app.core.model
 
 /*
- * Which waymarked routes run where the map was tapped: a tap on a hiking or cycling route
- * lists them (a port of the web app's map/RoutePopups.tsx).
+ * Which waymarked routes or public transport lines run where the map was tapped: a tap on a
+ * hiking or cycling route, or on a line of the public transport layer, lists them (a port of
+ * the web app's map/RoutePopups.tsx).
  */
 
 enum class RouteNetwork { INTERNATIONAL, NATIONAL, REGIONAL, LOCAL }
 
-/** A route relation's name (or ref), cycling or hiking, and how far it reaches. */
-data class WaymarkedRoute(val name: String, val cycling: Boolean, val network: RouteNetwork?)
+/** What runs there: a waymarked route or a public transport line of a mode. */
+enum class RouteKind { HIKING, CYCLING, RAIL, SUBURBAN, SUBWAY, LIGHT_RAIL, TRAM, MONORAIL, BUS, FERRY }
+
+/**
+ * A route's name (or ref; "" for a transit line without either), its kind, and how far it
+ * reaches (waymarked routes only).
+ */
+data class WaymarkedRoute(val name: String, val kind: RouteKind, val network: RouteNetwork?)
+
+/**
+ * Public transport lines (web: map/transitLayer.ts): `m` for urban lines, else the group `g`.
+ */
+private val TRANSIT_KINDS = mapOf(
+    "rail" to RouteKind.RAIL,
+    "suburban" to RouteKind.SUBURBAN,
+    "subway" to RouteKind.SUBWAY,
+    "light_rail" to RouteKind.LIGHT_RAIL,
+    "tram" to RouteKind.TRAM,
+    "monorail" to RouteKind.MONORAIL,
+    "bus" to RouteKind.BUS,
+    "ferry" to RouteKind.FERRY,
+)
+
+/** "S11" and "S11: Düsseldorf – Bergisch Gladbach" → the name; "4" and "Lijn 4" → both. */
+fun lineName(ref: String?, name: String?): String? {
+    if (name.isNullOrEmpty() || name == ref) return ref?.ifEmpty { null }
+    return if (ref.isNullOrEmpty() || name.startsWith(ref)) name else "$ref $name"
+}
 
 /** OSM's network codes: iwn/icn international … lwn/lcn local (walking/cycling). */
 fun routeNetwork(code: String?): RouteNetwork? = when (code) {
@@ -24,15 +51,21 @@ const val MAX_ROUTES_LISTED = 5
 
 /**
  * The routes of the features under the tap (their properties `name`, `ref`, `route`,
- * `network`), each name once, in the order found.
+ * `network`; lines also `g`, `m`, `refs`), each name once, in the order found.
  */
 fun waymarkedRoutes(features: List<Map<String, String?>>): List<WaymarkedRoute> {
     val seen = LinkedHashMap<String, WaymarkedRoute>()
     for (p in features) {
-        val name = p["name"] ?: p["ref"]
-        if (name.isNullOrEmpty() || name in seen) continue
-        val cycling = p["route"] == "bicycle" || p["route"] == "mtb"
-        seen[name] = WaymarkedRoute(name, cycling, routeNetwork(p["network"]))
+        val transit = p["g"]?.let { TRANSIT_KINDS[p["m"] ?: it] }
+        // a line: its ref and name, or the refs of the trains or buses on the stretch; without
+        // any, "" (the list names it by its kind)
+        val name = if (transit != null) p["refs"] ?: lineName(p["ref"], p["name"]) ?: "" else p["name"] ?: p["ref"]
+        if (name == null || (name.isEmpty() && transit == null)) continue
+        // (a tram "1" and the buses "1" there are two entries)
+        val key = if (transit != null) "$transit|$name" else name
+        if (key in seen) continue
+        val kind = transit ?: if (p["route"] == "bicycle" || p["route"] == "mtb") RouteKind.CYCLING else RouteKind.HIKING
+        seen[key] = WaymarkedRoute(name, kind, routeNetwork(p["network"]))
         if (seen.size >= MAX_ROUTES_LISTED) break
     }
     return seen.values.toList()

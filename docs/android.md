@@ -233,7 +233,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
 - **Map layers** (layers menu: a sheet from below on the phone and in tabletop, a menu at the
   button beside a side panel; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
-  `map/layers.ts`): relief (hillshade), hiking and cycle routes, indoor maps with a floor picker
+  `map/layers.ts`): relief (hillshade), public transport lines over a dimmed map (web:
+  `map/transitLayer.ts`; its badge image is drawn by `MapController.transitBadge`, and the POI
+  filter it needs travels in the POI layer's `metadata["owm:transit-filter"]`), hiking and cycle
+  routes, indoor maps with a floor picker
   from zoom 17 (`levelsOf`, web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
   archive), and "3D", which tilts the map so the buildings stand up (a building with
   `building:part`s is drawn by its parts, its outline flat: `core/geo/BuildingParts.kt`, web:
@@ -244,7 +247,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
   each sits where the web app puts it. MapLibre Native has no 3D terrain: tilted, the relief stays
   a shading (the web app raises the ground). Offline only the region's map is drawn. A tap on a
-  hiking or cycle route lists the routes there with their network (`core/model/WaymarkedRoutes.kt`,
+  hiking or cycle route, or a transit line, lists the routes or lines there with their network (`core/model/WaymarkedRoutes.kt`,
   web: `map/RoutePopups.tsx`); on the satellite map a line beside the ⓘ button names the
   publishers of the aerial photos in view, or says to zoom in or that the area has none
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).

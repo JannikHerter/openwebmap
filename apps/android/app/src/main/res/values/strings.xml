@@ -482,6 +482,15 @@
     <string name="transferNone">No new places in this link.</string>
     <string name="exportFailed">The file could not be saved.</string>
     <string name="layerTerrain">Terrain</string>
+    <string name="layerTransit">Public transport</string>
+    <string name="ptRail">Train</string>
+    <string name="ptSuburban">Suburban rail</string>
+    <string name="ptSubway">Metro</string>
+    <string name="ptLightRail">Light rail</string>
+    <string name="ptTram">Tram</string>
+    <string name="ptMonorail">Monorail</string>
+    <string name="ptBus">Bus</string>
+    <string name="ptFerry">Ferry</string>
     <string name="layerHiking">Hiking routes</string>
     <string name="layerCycling">Cycle routes</string>
     <string name="layerIndoor">Indoor maps</string>
