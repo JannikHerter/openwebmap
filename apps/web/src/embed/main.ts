@@ -1,7 +1,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./embed.css";
 import type { ErrorEvent, MapLibreEvent, Map as MapLibreMap } from "maplibre-gl";
-import { CAMERA_BOUNDS, COUNTRIES_BOUNDS } from "../config.ts";
+import { COUNTRIES_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { language, t } from "../lib/i18n.ts";
 import { loadGl } from "../map/gl.ts";
@@ -189,7 +189,9 @@ async function start() {
       style: style(),
       ...startCamera(content),
       ...(ratio !== undefined ? { pixelRatio: ratio } : {}),
-      maxBounds: CAMERA_BOUNDS,
+      // the wide bounds: in a 600×450 frame the desktop ones (CAMERA_BOUNDS) stop zooming out
+      // before a Flensburg → Konstanz route fits
+      maxBounds: PHONE_CAMERA_BOUNDS,
       attributionControl: { compact: true },
       // scrolling the host page goes on over the map: zoom with Ctrl, move with two fingers
       cooperativeGestures: true,

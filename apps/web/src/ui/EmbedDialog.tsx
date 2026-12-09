@@ -119,6 +119,10 @@ export function EmbedDialog({
                 max={1920}
                 defaultValue={custom.width}
                 onChange={(e) => setCustomSide("width", e.target.value)}
+                // what the snippet uses (out of range or empty: limited or the last value)
+                onBlur={(e) => {
+                  e.target.value = String(custom.width);
+                }}
               />
             </label>
             <label>
@@ -129,6 +133,10 @@ export function EmbedDialog({
                 max={1920}
                 defaultValue={custom.height}
                 onChange={(e) => setCustomSide("height", e.target.value)}
+                // what the snippet uses (out of range or empty: limited or the last value)
+                onBlur={(e) => {
+                  e.target.value = String(custom.height);
+                }}
               />
             </label>
           </div>

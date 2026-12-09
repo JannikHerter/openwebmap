@@ -85,6 +85,45 @@ test("embed: a route draws the line from its link without asking the router", as
   // the app fits the whole trip itself
   expect(href.hash).toBe("");
   await expect(page.locator(".embed-map[data-ready]")).toBeAttached({ timeout: 30_000 });
+  expect(routing).toEqual([]);
+});
+
+test("embed: a route across the region fits the default frame", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 450 });
+  // Flensburg → Konstanz, the region's longest drive
+  const shape = encodePolyline(
+    [
+      [9.4369, 54.7937],
+      [9.9937, 53.5511],
+      [8.6821, 50.1109],
+      [9.1829, 47.6779],
+    ],
+    5,
+  );
+  await page.goto(`/embed?dir=9.4369,54.7937;9.1829,47.6779&mode=auto&shape=${shape}`);
+  await expect(page.locator(".embed-map[data-ready]")).toBeAttached({ timeout: 30_000 });
+  for (const marker of [".marker.start", ".marker.pin.end"]) {
+    const box = await page.locator(marker).boundingBox();
+    expect(box, marker).not.toBeNull();
+    expect(box?.y ?? -1, marker).toBeGreaterThanOrEqual(0);
+    expect((box?.y ?? 0) + (box?.height ?? 0), marker).toBeLessThanOrEqual(450);
+  }
+});
+
+test("embed: the route stays below the labels when the colour scheme changes", async ({ page }) => {
+  const shape = encodePolyline(
+    [
+      [6.9603, 50.9375],
+      [6.7735, 51.2277],
+    ],
+    5,
+  );
+  await page.goto(`/embed?dir=6.9603,50.9375;6.7735,51.2277&mode=auto&shape=${shape}`);
+  await expect(page.locator(".embed-map[data-ready]")).toBeAttached({ timeout: 30_000 });
+  test.skip(
+    !(await page.evaluate(() => "__owmMap" in window)),
+    "needs window.__owmMap of the dev build",
+  );
   // the line stays below the labels when the visitor's colour scheme changes
   type Style = { layers: { id: string; paint?: unknown }[] };
   const style = () =>
@@ -105,7 +144,6 @@ test("embed: a route draws the line from its link without asking the router", as
   // once the dark style is in place
   await expect.poll(async () => (await style()).first, { timeout: 10_000 }).not.toBe(light.first);
   expect((await style()).lineBelowLabels).toBe(true);
-  expect(routing).toEqual([]);
 });
 
 test("embed: the colours can be set by the snippet", async ({ page }) => {
@@ -142,6 +180,12 @@ test("place card: Embed gives the HTML for the place, in the chosen size", async
   await dialog.getByRole("button", { name: "Custom" }).click();
   await dialog.getByRole("spinbutton", { name: "Width" }).fill("500");
   await expect(code).toHaveValue(/width="500" height="600"/);
+  // out of range: the field shows what the snippet uses once it's left
+  const width = dialog.getByRole("spinbutton", { name: "Width" });
+  await width.fill("2000");
+  await width.blur();
+  await expect(width).toHaveValue("1920");
+  await expect(code).toHaveValue(/width="1920" height="600"/);
   await dialog.getByRole("combobox", { name: "Colours" }).selectOption("dark");
   await expect(code).toHaveValue(/theme=dark/);
 
