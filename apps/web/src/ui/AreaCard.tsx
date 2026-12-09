@@ -5,6 +5,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { inCountries } from "../lib/region.ts";
+import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { reverseArea } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
@@ -36,6 +37,23 @@ export interface View {
 const SETTLE_MS = 700;
 /** Traffic counts change by the minute (the service polls every 1–5 min). */
 const TRAFFIC_REFRESH_MS = 120_000;
+/** A start screen left open: a new forecast hour, warnings issued or expired meanwhile. */
+const WEATHER_REFRESH_MS = 600_000;
+
+/** Counts up every `ms` while the page is visible, and when it is shown again. */
+function useRefresh(ms: number): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const next = () => !document.hidden && setTick((n) => n + 1);
+    const timer = setInterval(next, ms);
+    document.addEventListener("visibilitychange", next);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", next);
+    };
+  }, [ms]);
+  return tick;
+}
 
 const readView = (map: MapLibreMap): View => {
   const c = map.getCenter();
@@ -107,6 +125,7 @@ function useForecast(view: View | undefined): ForecastResponse | undefined {
   const point = view ? forecastPoint(view.center) : undefined;
   const key = point?.join(",");
   const [forecast, setForecast] = useState<ForecastResponse>();
+  const tick = useRefresh(WEATHER_REFRESH_MS);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
   useEffect(() => {
     if (!point) return;
@@ -118,7 +137,7 @@ function useForecast(view: View | undefined): ForecastResponse | undefined {
       .then(setForecast)
       .catch((err: Error) => err.name !== "AbortError" && setForecast(undefined));
     return () => controller.abort();
-  }, [key]);
+  }, [key, tick]);
   return forecast;
 }
 
@@ -132,6 +151,7 @@ function useWarnings(view: View | undefined): WeatherWarning[] {
   const point = view ? warningsPoint(view.center) : undefined;
   const key = point?.join(",");
   const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
+  const tick = useRefresh(WEATHER_REFRESH_MS);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
   useEffect(() => {
     if (!point) return;
@@ -142,8 +162,9 @@ function useWarnings(view: View | undefined): WeatherWarning[] {
       )
       .catch((err: Error) => err.name !== "AbortError" && setWarnings([]));
     return () => controller.abort();
-  }, [key]);
-  return warnings;
+  }, [key, tick]);
+  // one that ended since it was fetched isn't shown until the next refresh
+  return warnings.filter((w) => !w.expires || Date.parse(w.expires) > Date.now());
 }
 
 /** The traffic counts in view, refreshed every two minutes while the page is visible. */
@@ -190,7 +211,9 @@ function TrafficRow({ summary }: { summary: TrafficSummaryResponse }) {
   // measured speeds say how busy it is; without them only what was reported, and that it is
   // only reports (Germany, Belgium, Luxembourg have no open speed data)
   const headline = level ? t(LEVEL_TEXT[level]) : reports || t("areaNoReports");
-  const detail = level ? reports || t("areaMeasured") : t("areaNoFlow");
+  const detail = level
+    ? reports || t("areaMeasured")
+    : t(summary.flow.segments ? "areaFewFlow" : "areaNoFlow");
   return (
     <button
       type="button"
@@ -247,8 +270,12 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
 export function AreaCard() {
   const map = useMap();
   const settled = useSettledView(map);
+  // watching someone's live location: no request may name the area in view (ADR 0009)
+  const watchingLive = useViewingLive();
   const view =
-    settled && settled.zoom >= AREA_MIN_ZOOM && inCountries(settled.center) ? settled : undefined;
+    settled && !watchingLive && settled.zoom >= AREA_MIN_ZOOM && inCountries(settled.center)
+      ? settled
+      : undefined;
   const name = useAreaName(view);
   const forecast = useForecast(view);
   const now = forecast?.hours[0];

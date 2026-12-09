@@ -942,14 +942,24 @@ test("live location: the link shows the sharer's position, then the end", async 
     expect(viewer.url()).not.toContain("k=");
     await viewer.waitForTimeout(1000);
     expect(viewer.url()).not.toContain("map=");
-    // no traffic requests around the sharer while watching (they'd tell the server where)
+    // no traffic requests around the sharer while watching (they'd tell the server where), nor
+    // the area card's: the town, its weather and the traffic summary
     expect(
       await viewer.evaluate(() =>
         performance
           .getEntriesByType("resource")
-          .some((e) => e.name.includes("/api/traffic/v1/flow")),
+          .map((e) => e.name)
+          .filter((url) =>
+            [
+              "/api/traffic/v1/",
+              "/api/search/reverse",
+              "/api/places/v1/forecast",
+              "/api/places/v1/warnings",
+            ].some((p) => url.includes(p)),
+          ),
       ),
-    ).toBe(false);
+    ).toEqual([]);
+    await expect(viewer.locator(".area-card")).toHaveCount(0);
     // the first stop doesn't reach the relay: it keeps trying until it does
     let deletes = 0;
     await page.route("**/api/places/v1/live/*", (route) => {

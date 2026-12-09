@@ -468,7 +468,8 @@ export class TrafficState {
         if (!e.active) continue;
         if (e.kind === "jam" || e.kind === "slow-traffic") out.jams++;
         else if (e.kind === "accident") out.accidents++;
-        else if (e.blocking) out.closures++;
+        // a closure the router can't use as one (one carriageway, not placed) is still one
+        else if (e.blocking || e.kind === "closure") out.closures++;
         else if (e.kind === "roadworks") out.roadworks++;
         else continue;
         if (e.kind !== "roadworks" || e.blocking) top.push(stored);

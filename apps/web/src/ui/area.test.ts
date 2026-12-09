@@ -46,6 +46,12 @@ describe("area card requests", () => {
     expect(summaryBBox([9.401, 48.101, 9.551, 48.201], 12)).toEqual(bbox);
   });
 
+  it("keeps a bbox at the highest zoom (finer cells would round to nothing)", () => {
+    const [w, s, e, n] = summaryBBox([4.90018, 51.99995, 4.9002, 52.00005], 22);
+    expect(e).toBeGreaterThan(w);
+    expect(n).toBeGreaterThan(s);
+  });
+
   it("counts at most 3° × 3° around the centre (a tilted view reaches the horizon)", () => {
     const [w, s, e, n] = summaryBBox([4, 49, 13, 56], 9, [7, 50.5]);
     expect(w).toBeLessThanOrEqual(5.5);

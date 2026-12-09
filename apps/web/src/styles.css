@@ -2548,9 +2548,6 @@ details[open] > summary:not(.plain)::after {
 
   .area-card .area-traffic .result-name {
     font-size: 0.9em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .area-traffic-icon {

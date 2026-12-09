@@ -2,6 +2,7 @@ import type { SourceId, SourceStatus, SourcesResponse } from "@openwebmap/shared
 import { useEffect, useRef, useState } from "react";
 import { formatAgo, formatCount } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { useSettledView, useTrafficSummary } from "../ui/AreaCard.tsx";
@@ -135,9 +136,11 @@ function AreaReports() {
     if (flying.current) flying.current = false;
     else setListed(settled);
   }, [settled]);
-  const view = listed && listed.zoom >= AREA_MIN_ZOOM ? listed : undefined;
+  // watching someone's live location: no request may name the area in view (ADR 0009)
+  const watchingLive = useViewingLive();
+  const view = listed && !watchingLive && listed.zoom >= AREA_MIN_ZOOM ? listed : undefined;
   const summary = useTrafficSummary(view);
-  if (!listed) return null;
+  if (!listed || watchingLive) return null;
   return (
     <section className="area-reports">
       <h3>{t("areaReports")}</h3>
@@ -163,7 +166,13 @@ function AreaReports() {
                     }}
                   >
                     <Icon
-                      name={e.kind === "accident" ? "warning" : e.blocking ? "close" : "traffic"}
+                      name={
+                        e.kind === "accident"
+                          ? "warning"
+                          : e.blocking || e.kind === "closure"
+                            ? "close"
+                            : "traffic"
+                      }
                     />
                     <span>
                       <span className="result-name">{eventTitle(e)}</span>

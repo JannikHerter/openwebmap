@@ -493,6 +493,8 @@ describe("the summary of a view (area card)", () => {
         event("j1", "jam", { delayMinutes: 5, road: "A1" }),
         event("j2", "jam", { delayMinutes: 25, road: "A3" }),
         event("c1", "closure", { blocking: true }),
+        // one carriageway closed (GIPOD): the router doesn't block it, but it is a closure
+        event("c2", "closure", { measure: "carriagewayClosures" }),
         event("w1", "roadworks"),
         event("w2", "roadworks", { blocking: true }),
         event("old", "accident", { active: false }),
@@ -526,9 +528,9 @@ describe("the summary of a view (area card)", () => {
 
   it("counts the active reports in view and lists jams by delay, then closures", async () => {
     const s = await summary("6.5,50.5,7.5,51.5");
-    expect(s).toMatchObject({ jams: 2, accidents: 0, closures: 2, roadworks: 1 });
+    expect(s).toMatchObject({ jams: 2, accidents: 0, closures: 3, roadworks: 1 });
     expect(s.flow.segments).toBe(0);
-    expect(s.top.map((e) => e.id)).toEqual(["j2", "j1", "c1", "w2"]);
+    expect(s.top.map((e) => e.id)).toEqual(["j2", "j1", "c1", "c2", "w2"]);
     expect(s.top[0]).toMatchObject({ road: "A3", delayMinutes: 25, point: [7, 51] });
     expect(s.top[0]?.description).toEqual(["first line"]);
   });
