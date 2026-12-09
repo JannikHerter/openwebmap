@@ -219,8 +219,8 @@ are Nominatim's:
 - Importance is Nominatim's Wikipedia importance (how many articles link to the place's
   article). Its table only holds Wikidata items of some kinds of place, so landmarks of other
   kinds have none (the Atomium, Berlin's Museumsinsel, the Völkerschlachtdenkmal: 0.0001, below
-  a Stolperstein's). A place with a Wikidata or Wikipedia link, no importance and names in at
-  least 4 languages (`name:xx`) gets 0.3, with 6 or more 0.4: about the lower quartile of
+  a Stolperstein's). A place with a Wikidata or Wikipedia link, no importance and at least 4
+  name translations (`name:xx` keys, regional variants included) gets 0.3, with 6 or more 0.4: about the lower quartile of
   linked places that have an importance and that many translations (medians 0.37 and 0.47).
   A link alone isn't enough: most linked places without importance are memorials whose
   Wikidata item has no article (and no translations). About 230 places in DE/NL/BE/LU.
@@ -272,7 +272,8 @@ like Photon's function score) keeps `limit × 1.5` candidates, which are ranked 
 Photon's reranker (ported), importance and its location-bias formula. A query that is the
 place's own name (the one on the map, "Museumsinsel") is as exact for the reranker as its name
 in the request language ("Museum Island"). Typos: like Photon's lenient retry (fuzzy words, one
-word may be missing), when nothing matched well near the map; a typo result is reranked as if
+word may be missing), when nothing matched every word with a good name match, wherever it is
+(near the map is no criterion: on a wide view it is the whole region); a typo result is reranked as if
 the query had been typed right, corrected by one of its names at a time ("brandenburgr tor" by
 "Brandenburger Tor", not by the closest words of all names: "brandenburg" from "Brandenburg
 Gate").

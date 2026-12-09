@@ -117,6 +117,9 @@ fn builds_and_answers_queries() {
     assert_eq!(ids(&format!("q=brandenburger+tor&lang=en{wide}"))[..2], [4001, 4002]);
     assert_eq!(ids(&format!("q=brandenburgr+tor&lang=en{wide}"))[..2], [4001, 4002]);
     assert_eq!(ids(&format!("q=brandenburgr+tor&lang=de{wide}"))[..2], [4001, 4002]);
+    // a weak match on a wide view ("domm" only in the town of the "Berliner Hütte" in
+    // Dommershausen, 170 km from the centre) doesn't stop the typo search for the Berliner Dom
+    assert_eq!(ids(&format!("q=berliner+domm{wide}"))[0], 4005);
 
     // reverse
     assert_eq!(first(&e, "lat=50.94011&lon=6.94902", true)["osm_id"], 1001);

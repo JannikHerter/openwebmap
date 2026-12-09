@@ -1072,11 +1072,12 @@ pub struct Weights {
     /// matches read per candidate query, globally and per cell level
     pub k_global: usize,
     pub k_local: usize,
-    /// no typo search when a candidate matched every word and the name this well (anywhere /
-    /// near the location bias). Near was 0.3, but "near" is relative to the zoom: on a wide
-    /// view (zoom 8: 265 km) it covers the region, and a weak match there ("Berliner Hütte" in
-    /// Dommershausen for "berliner domm") kept the typo search from finding the Berliner Dom
-    pub strong_far: f64,
+    /// no typo search when a candidate matched every word and the name this well, wherever it
+    /// is: a weaker match near the location bias no longer stops it, since "near" grows with
+    /// the zoom (zoom 8: 265 km), and such a match there ("Berliner Hütte" in Dommershausen for
+    /// "berliner domm") kept the typo search from finding the Berliner Dom
+    pub strong: f64,
+    /// … near the location bias: the written-apart street search abbreviates by what is near
     pub strong_near: f64,
     /// selection bonus when a name starts with the query (Photon's name.prefix match)
     pub sel_start: f64,
@@ -1152,8 +1153,8 @@ impl Default for Weights {
             prefix_len: 8,
             dupes: 1.0,
             dupes_nearest: 0.0,
-            strong_far: 0.5,
-            strong_near: 0.5,
+            strong: 0.5,
+            strong_near: 0.3,
             local_exact: 1.0,
         }
     }
@@ -1200,7 +1201,7 @@ pub fn weights() -> &'static Weights {
                         "prefix_len" => w.prefix_len = v as usize,
                         "dupes" => w.dupes = v,
                         "dupes_nearest" => w.dupes_nearest = v,
-                        "strong_far" => w.strong_far = v,
+                        "strong" => w.strong = v,
                         "strong_near" => w.strong_near = v,
                         "local_exact" => w.local_exact = v,
                         "pre1" => w.pre[1] = v,
@@ -1460,21 +1461,13 @@ fn score(
             c.sel += w.sel_city;
         }
     }
-    // a good name match near the map (or anywhere without location bias): no typo search
-    let strong = cands.iter().any(|c| {
-        matches!(c.target, Target::Hn(_))
-            || (c.all
-                && (c.rr >= w.strong_far
-                    || (c.rr >= w.strong_near && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5))))
+    // an address or a good name match: no typo search
+    let strong = cands.iter().any(|c| matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong));
+    // near the map (anywhere without location bias): an address, or a fair name match
+    let near = cands.iter().any(|c| {
+        (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
+            && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5)
     });
-    // … and near the map (anywhere without location bias): an address, or a good name match
-    let near = match bias {
-        None => strong,
-        Some(b) => cands.iter().any(|c| {
-            (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
-                && decay(b, c.lon, c.lat) >= 0.5
-        }),
-    };
     cands.sort_by(|a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
     // Photon reranks the best `limit * 1.5`; the next ones follow in selection order, as a
     // reserve for when duplicates are removed

@@ -325,9 +325,9 @@ internal object W {
     const val IMP_PREFIX = 0.25
     const val PREFIX_LEN = 8
     const val DUPES = 1.0
-    const val STRONG_FAR = 0.5
-    /** was 0.3; "near" is relative to the zoom and covers the region on a wide view (search.rs) */
-    const val STRONG_NEAR = 0.5
+    /** a match this good anywhere: no typo search (search.rs `strong`) */
+    const val STRONG = 0.5
+    const val STRONG_NEAR = 0.3
 }
 
 /** Cell levels (store.rs CELL_LEVELS). */
@@ -1134,12 +1134,10 @@ class OfflineSearch(val index: RegionIndex) {
             )
         }
         for (c in cands) if (c.city) c.sel += W.SEL_CITY
-        val strong = cands.any { c ->
-            c.target.isHn || (c.all && (c.rr >= W.STRONG_FAR || (c.rr >= W.STRONG_NEAR && (bias == null || bias.decay(c.lon, c.lat) >= 0.5))))
-        }
-        // … and near the map (anywhere without location bias): an address, or a good name match
-        val near = if (bias == null) strong else cands.any { c ->
-            (c.target.isHn || (c.all && c.rr >= W.STRONG_NEAR)) && bias.decay(c.lon, c.lat) >= 0.5
+        val strong = cands.any { c -> c.target.isHn || (c.all && c.rr >= W.STRONG) }
+        // near the map (anywhere without location bias): an address, or a fair name match
+        val near = cands.any { c ->
+            (c.target.isHn || (c.all && c.rr >= W.STRONG_NEAR)) && (bias == null || bias.decay(c.lon, c.lat) >= 0.5)
         }
         cands.sortWith(compareByDescending<Cand> { it.sel }.thenBy { it.target })
         val qlen = q.norm.codePointCount(0, q.norm.length)

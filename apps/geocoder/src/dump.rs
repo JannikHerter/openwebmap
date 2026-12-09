@@ -226,7 +226,8 @@ pub fn parse_line(line: &str, cfg: &Config) -> Result<Vec<Item>, serde_json::Err
 /// importance table.
 const NO_IMPORTANCE: f64 = 0.001;
 
-/// Name translations (`name:xx`) of a place.
+/// Name translations (`name:xx` keys) of a place; a regional variant (`name:de-CH`) counts as one
+/// of its own, as in the medians below.
 fn name_languages(names: &HashMap<String, String>) -> usize {
     names
         .keys()
