@@ -126,6 +126,49 @@ describe("itineraryFare", () => {
     ).toEqual({ kind: "deutschlandticket" });
   });
 
+  it("Berlin, Potsdam, Hamburg, Munich: the single ticket at that day's price", () => {
+    const at = (date: string) => ({ start: Date.parse(`${date}T12:00:00+01:00`) });
+    const zoo = stop("Zoologischer Garten", [13.332, 52.507], "de_de:11000:900023201");
+    const potsdamBus = stop("Potsdam, Platz der Einheit", [13.06, 52.399], "de_de:12054:900230");
+    const hamburg = stop("Hamburg Hbf", [10.006, 53.553], "de_de:02000:10950");
+    const altona = stop("Hamburg-Altona", [9.935, 53.552], "de_de:02000:10901");
+    const marienplatz = stop("Marienplatz", [11.575, 48.137], "de_de:09162:2");
+    const muenchenHbf = stop("München Hbf", [11.56, 48.14], "de_de:09162:100");
+    const fare = (legs: TransitLeg[]) => itineraryFare(trip(legs));
+    const d2026 = at("2026-12-09");
+    expect(fare([ride("SUBURBAN", berlinHbf, zoo, d2026)])).toEqual({
+      kind: "single",
+      cents: 400,
+      ticket: "Berlin AB",
+    });
+    expect(fare([ride("SUBURBAN", berlinHbf, potsdamHbf, d2026)])).toEqual({
+      kind: "single",
+      cents: 500,
+      ticket: "Berlin ABC",
+    });
+    expect(fare([ride("SUBURBAN", berlinHbf, potsdamHbf, at("2027-01-01"))])).toMatchObject({
+      cents: 520,
+    });
+    expect(fare([ride("SUBURBAN", berlinHbf, zoo, at("2027-06-01"))])).toMatchObject({
+      cents: 400,
+    });
+    expect(fare([ride("SUBURBAN", hamburg, altona, d2026)])).toMatchObject({
+      cents: 410,
+      ticket: "Hamburg AB",
+    });
+    expect(fare([ride("SUBWAY", muenchenHbf, marienplatz, d2026)])).toMatchObject({
+      cents: 420,
+      ticket: "München Zone M",
+    });
+    // within Potsdam (its own tickets), beyond the districts, no stop id, past the known prices
+    const dt = { kind: "deutschlandticket" };
+    expect(fare([ride("BUS", potsdamHbf, potsdamBus, d2026)])).toEqual(dt);
+    expect(fare([ride("REGIONAL_RAIL", berlinHbf, koeln, d2026)])).toEqual(dt);
+    expect(fare([ride("BUS", berlinHbf, stop("?", [13.4, 52.5]), d2026)])).toEqual(dt);
+    expect(fare([ride("SUBURBAN", berlinHbf, zoo, at("2028-01-01"))])).toEqual(dt);
+    expect(fare([ride("SUBURBAN", berlinHbf, zoo, at("2025-12-31"))])).toEqual(dt);
+  });
+
   it("Germany with an ICE, a ferry or a coach: nothing", () => {
     expect(itineraryFare(trip([ride("HIGHSPEED_RAIL", koeln, berlinHbf)]))).toBeUndefined();
     expect(itineraryFare(trip([ride("FERRY", koeln, koeln)]))).toBeUndefined();
@@ -175,6 +218,13 @@ describe("itineraryFare", () => {
       kind: "estimate",
       cents: Math.round((2 * NL_BASE_CENTS + 44.5) / 10) * 10,
     });
+  });
+
+  it("Netherlands after 2027: no estimate from 2026's figures", () => {
+    const start = Date.parse("2028-01-01T00:00:00+01:00");
+    expect(
+      itineraryFare(trip([ride("REGIONAL_RAIL", schiphol, amsterdam, { agency: "NS", start })])),
+    ).toBeUndefined();
   });
 
   it("Netherlands with an international or open-access train, or a ferry: nothing", () => {

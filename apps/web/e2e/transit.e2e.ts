@@ -6,6 +6,8 @@ import { expect, type Page, test } from "./fixtures.ts";
  */
 const KOELN_DUESSELDORF =
   "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit";
+const BERLIN_POTSDAM =
+  "/?dir=13.3694,52.5251;13.0669,52.3921&names=Berlin Hbf|Potsdam Hbf&mode=transit";
 const AMSTERDAM_UTRECHT =
   "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam Centraal|Utrecht Centraal&mode=transit";
 
@@ -63,6 +65,16 @@ test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ pag
   await expect(priced).toBeVisible();
   await priced.click();
   await expect(page.locator(".fare-note")).toContainText("Estimated full fare");
+});
+
+test("Berlin Hbf → Potsdam Hbf: the Berlin ABC single ticket", async ({ page }) => {
+  await page.goto(BERLIN_POTSDAM);
+  await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
+  // S7 and RE1 stop only in Berlin and Potsdam (fares.ts, DE_SINGLES)
+  const priced = page.locator(".itinerary-option", { hasText: "(Berlin ABC)" }).first();
+  await expect(priced).toContainText("€");
+  await priced.click();
+  await expect(page.locator(".fare-note")).toContainText("Single ticket Berlin ABC");
 });
 
 test("a shared transit link restores mode and 'arrive by' time", async ({ page }) => {

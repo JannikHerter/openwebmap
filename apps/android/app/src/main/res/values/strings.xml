@@ -266,6 +266,8 @@
     <string name="fareDeutschlandticketNote">Local and regional transport only: covered by the Deutschlandticket. Without one, you need a ticket of the local transport association; its prices aren\'t open data yet. Check the ticket\'s conditions.</string>
     <string name="fareEstimate">≈ %1$s</string>
     <string name="fareEstimateNote">Estimated full fare for one adult: NS\' price table for trains, base fare and kilometre rate for buses, trams and metros. The actual price can differ: check with the operator.</string>
+    <string name="fareSingle">%1$s (%2$s)</string>
+    <string name="fareSingleNote">Single ticket %1$s, full fare for one adult; a short-trip ticket can be cheaper. Included in the Deutschlandticket.</string>
     <string name="everyMin">every %1$s min</string>
     <string name="transfersNone">Direct</string>
     <string name="transfersOne">1 transfer</string>

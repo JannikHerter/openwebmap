@@ -8,7 +8,8 @@ import type { MotisMode, TransitItinerary, TransitLeg, TransitStop } from "./mot
  * from published rules, never a quote:
  * - Luxembourg: public transport is free in 2nd class (since 2020); cross-border trips aren't.
  * - Germany: local and regional transport is covered by the Deutschlandticket. Single fares
- *   of the transport associations aren't open data: no price.
+ *   of the transport associations aren't open data; for trips inside Berlin (and to Potsdam),
+ *   Hamburg and Munich we know the ticket from the stops' district: its published price.
  * - Netherlands: an estimate of the full adult fare: NS' price table per fare unit for trains,
  *   base fare + a per-kilometre rate for buses, trams and metros (OV-chipkaart / OVpay).
  * Anything else (long-distance trains, ferries, trips across a border, shared bikes): nothing.
@@ -18,7 +19,10 @@ export type Fare =
   | { kind: "free" }
   | { kind: "deutschlandticket" }
   /** Euro cents, rounded to 10 cents. */
-  | { kind: "estimate"; cents: number };
+  | { kind: "estimate"; cents: number }
+  /** A transport association's single ticket that covers the trip ("Berlin AB"), at its
+   * published full fare; the Deutschlandticket covers it too. */
+  | { kind: "single"; cents: number; ticket: string };
 
 /** Lines the Deutschlandticket covers, by their class. Ferries, cable cars, on-demand buses and
  * "OTHER" are left out: whether it is valid on them differs from line to line. */
@@ -56,7 +60,14 @@ export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Count
   return country === "de" && stop.stopId ? undefined : country;
 }
 
+/** Midnight starting `date` in Germany and the Netherlands (fares change in winter). */
+const cet = (date: string) => Date.parse(`${date}T00:00:00+01:00`);
+
 // ---- Netherlands ---------------------------------------------------------------------------
+
+/** The Dutch figures are 2026's. They stay an estimate ("≈") in 2027, about 5 % low until
+ * updated (NS' table for 2027 wasn't out yet), and are dropped after that. */
+const NL_FARES_UNTIL = cet("2028-01-01");
 
 /** OV-chipkaart base fare 2026 (landelijk basistarief), charged once per journey on buses,
  * trams and metros when changing within 35 minutes. */
@@ -124,6 +135,50 @@ function dutchFareCents(rides: TransitLeg[]): number | undefined {
   return Math.round(cents / 10) * 10;
 }
 
+// ---- Germany -------------------------------------------------------------------------------
+
+/**
+ * Single tickets, by the district part of DELFI's stop ids ("de:11000:…" is Berlin): the
+ * whole city is in one fare zone (Berlin AB, Hamburg AB, Munich's zone M; Potsdam is in Berlin
+ * C), so a trip that only stops there needs that ticket. Prices: the full adult fare, each from
+ * its date (VBB, hvv and MVV price lists for 2026 and 2027); none after `DE_FARES_UNTIL`.
+ * Trips elsewhere, or reaching beyond these districts: zones we don't have, no price.
+ */
+const DE_SINGLES: readonly {
+  ticket: string;
+  districts: readonly string[];
+  prices: readonly (readonly [from: string, cents: number])[];
+}[] = [
+  { ticket: "Berlin AB", districts: ["11000"], prices: [["2026-01-01", 400]] },
+  {
+    ticket: "Berlin ABC",
+    districts: ["11000", "12054"],
+    prices: [
+      ["2026-01-01", 500],
+      ["2027-01-01", 520],
+    ],
+  },
+  { ticket: "Hamburg AB", districts: ["02000"], prices: [["2026-01-01", 410]] },
+  { ticket: "München Zone M", districts: ["09162"], prices: [["2026-01-01", 420]] },
+];
+const DE_FARES_UNTIL = cet("2028-01-01");
+
+/** "11000" from "de_de:11000:900003201": the district (Kreis) a DELFI stop is in. */
+const district = (stop: TransitStop) => /^[a-z0-9-]+_de:(\d{5}):/i.exec(stop.stopId ?? "")?.[1];
+
+function germanSingle(rides: TransitLeg[], at: number): Fare | undefined {
+  if (at >= DE_FARES_UNTIL) return undefined;
+  const districts = new Set(rides.flatMap((l) => [district(l.from), district(l.to)]));
+  // the first ticket whose districts hold every stop (Berlin AB before ABC)
+  const single = DE_SINGLES.find((s) =>
+    [...districts].every((d) => d !== undefined && s.districts.includes(d)),
+  );
+  // a trip only within Potsdam has a Potsdam ticket of its own
+  if (!single || !districts.has(single.districts[0])) return undefined;
+  const price = single.prices.findLast(([from]) => cet(from) <= at);
+  return price && { kind: "single", cents: price[1], ticket: single.ticket };
+}
+
 // ---- Connections ---------------------------------------------------------------------------
 
 export function itineraryFare(it: TransitItinerary): Fare | undefined {
@@ -138,9 +193,9 @@ export function itineraryFare(it: TransitItinerary): Fare | undefined {
   if (country === "lu") return { kind: "free" };
   if (country === "de")
     return rides.every((l) => l.mode && DEUTSCHLANDTICKET_MODES.has(l.mode))
-      ? { kind: "deutschlandticket" }
+      ? (germanSingle(rides, it.start) ?? { kind: "deutschlandticket" })
       : undefined;
-  if (country === "nl") {
+  if (country === "nl" && it.start < NL_FARES_UNTIL) {
     const cents = dutchFareCents(rides);
     return cents === undefined ? undefined : { kind: "estimate", cents };
   }

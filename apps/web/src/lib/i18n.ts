@@ -616,6 +616,9 @@ const en = {
   fareEstimate: "≈ {price}",
   fareEstimateNote:
     "Estimated full fare for one adult: NS' price table for trains, base fare and kilometre rate for buses, trams and metros. The actual price can differ: check with the operator.",
+  fareSingle: "{price} ({ticket})",
+  fareSingleNote:
+    "Single ticket {ticket}, full fare for one adult; a short-trip ticket can be cheaper. Included in the Deutschlandticket.",
   everyMin: "every {min} min",
   transitFromStop: "{time} from {stop}",
   platform: "Pl. {track}",
@@ -1323,6 +1326,9 @@ const de: Dictionary = {
   fareEstimate: "≈ {price}",
   fareEstimateNote:
     "Geschätzter Normalpreis für einen Erwachsenen: Preistabelle der NS für Züge, Grund- und Kilometerpreis für Bus, Tram und Metro. Der tatsächliche Preis kann abweichen: bitte beim Verkehrsunternehmen nachfragen.",
+  fareSingle: "{price} ({ticket})",
+  fareSingleNote:
+    "Einzelfahrschein {ticket}, Normalpreis für einen Erwachsenen; eine Kurzstrecke kann günstiger sein. Im Deutschlandticket inklusive.",
   everyMin: "alle {min} Min.",
   transitFromStop: "{time} ab {stop}",
   platform: "Gl. {track}",
@@ -2023,6 +2029,9 @@ const nl: Dictionary = {
   fareEstimate: "≈ {price}",
   fareEstimateNote:
     "Geschat vol tarief voor één volwassene: de prijstabel van NS voor treinen, basistarief en kilometertarief voor bus, tram en metro. De werkelijke prijs kan afwijken: vraag het na bij de vervoerder.",
+  fareSingle: "{price} ({ticket})",
+  fareSingleNote:
+    "Enkeltje {ticket}, vol tarief voor één volwassene; een kaartje voor een korte rit kan goedkoper zijn. Inbegrepen in het Deutschlandticket.",
   everyMin: "elke {min} min",
   transitFromStop: "{time} vanaf {stop}",
   platform: "Spoor {track}",
@@ -2733,6 +2742,9 @@ const fr: Dictionary = {
   fareEstimate: "≈ {price}",
   fareEstimateNote:
     "Plein tarif estimé pour un adulte : grille tarifaire de NS pour les trains, prix de base et prix au kilomètre pour les bus, trams et métros. Le prix réel peut différer : renseignez-vous auprès de l'opérateur.",
+  fareSingle: "{price} ({ticket})",
+  fareSingleNote:
+    "Ticket simple {ticket}, plein tarif pour un adulte ; un ticket courte distance peut être moins cher. Inclus dans le Deutschlandticket.",
   everyMin: "toutes les {min} min",
   transitFromStop: "{time} depuis {stop}",
   platform: "Voie {track}",

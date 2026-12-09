@@ -476,7 +476,8 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
 | Where | What the app shows | Rule |
 |---|---|---|
 | Luxembourg | "Free" | Public transport is free in 2nd class since 2020-03-01 (1st class and cross-border tickets aren't). Every ride's ends in LU. |
-| Germany | "Deutschlandticket" | Every ride a bus, tram, U-Bahn, S-Bahn or regional train (MOTIS mode), both ends in Germany. Ferries, cable cars, on-demand buses: no label (it differs per line). No price: single fares of the transport associations aren't open data. |
+| Berlin, Potsdam, Hamburg, Munich | "€4.00 (Berlin AB)" | As for the Deutschlandticket, and every stop in one of these cities (the district in DELFI's stop id): the single ticket that covers the trip, at its published full adult fare (table below). The note says that a short-trip ticket can be cheaper and that the Deutschlandticket covers it. |
+| Germany | "Deutschlandticket" | Every ride a bus, tram, U-Bahn, S-Bahn or regional train (MOTIS mode), both ends in Germany. Ferries, cable cars, on-demand buses: no label (it differs per line). No price elsewhere: the transport associations' fares aren't open data. |
 | Netherlands | "≈ €11.60" (estimate) | Full adult fare: one NS journey per run of trains, from NS' 2026 price table per fare unit (`tariefeenheid`), fare units = km of MOTIS' shape + 1.5; buses, trams, metros: base fare €1.16 (once while changing within 35 min) + €0.20/km. |
 | Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus, NS International, GoVolta …), trips across a border, ferries, shared bikes in the trip. |
 
@@ -490,6 +491,27 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   fare/km rate every January. NS' table is "only valid on NS routes": regional trains by
   Arriva, Keolis or Qbuzz are priced with it too (a guess). The km rate is 17.8 (RET) to
   21.5 ct (EBS/Meerplus) per concession in 2026.
+- **German single tickets:** the transport associations publish no zone data we could use
+  (MVV's stop/zone list on opendata.muenchen.de was last updated in 2022, VBB and hvv have none), but
+  four cities lie whole in one fare zone. DELFI's stop ids carry the district key
+  (`de:11000:…` Berlin, `12054` Potsdam, `02000` Hamburg, `09162` Munich), so a trip whose
+  stops are all in one of them needs that city's ticket:
+
+  | Ticket | Districts | 2026 | 2027 | Source |
+  |---|---|---|---|---|
+  | Berlin AB | Berlin | €4.00 | €4.00 | VBB price lists |
+  | Berlin ABC | Berlin + Potsdam (Potsdam is in Berlin C) | €5.00 | €5.20 | VBB |
+  | Hamburg AB | Hamburg (AB reaches beyond the city) | €4.10 | €4.10 | hvv |
+  | München Zone M | Munich (zone M reaches beyond the city) | €4.20 | €4.20 | MVV |
+
+  A trip only within Potsdam has Potsdam's own tickets: no price. Stops in the surrounding
+  districts are only partly in these zones: no price. Kurzstrecke tickets (2–3 stops) are
+  cheaper; the note says so instead of guessing what counts as one.
+- **Dates:** every price applies from its date (`DE_SINGLES` in `fares.ts`), for trips on or
+  after it. German prices stop on 2028-01-01, the Dutch estimate too (`DE_FARES_UNTIL`,
+  `NL_FARES_UNTIL`): after that the app shows "Deutschlandticket" or nothing rather than a stale
+  price. The Dutch figures are 2026's; NS' 2027 table wasn't out yet (2026-12-09), so 2027
+  estimates are about 5 % low until it is added.
 - **"Every N min"** (`frequency.ts`, `TransitFrequency.kt`): from the connections of one plan.
   The same lines between the same stops, at least three departures with gaps that agree (each
   within a quarter of the middle gap, ±1 min), timetabled times. Nothing from two
@@ -498,9 +520,25 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
 **Getting real prices later:** EU Delegated Regulation 2024/490 (MMTIS) makes fare data
 (NeTEx fare structures, zones, standard fares) part of what transport operators must publish on
 national access points, with deadlines staggered up to 2028: watch Mobilithek (DE) and the
-NDOV/NAP (NL). VBB, HVV & co. publish no machine-readable fares openly today; a hand-made table
-of zones and single fares for a few big networks would be possible (prices are facts) but needs
-yearly upkeep and zone geometries.
+NDOV/NAP (NL). VBB, hvv & co. publish no machine-readable fares openly today; outer zones would
+need zone geometries we don't have.
+
+### Yearly upkeep (December/January)
+
+The fares are hand-made tables with dates. Transport associations publish next year's prices in
+September/October, NS in November/December. Each year, in `fares.ts` **and**
+`TransitFares.kt`:
+
+1. `DE_SINGLES`: add next year's price of each ticket (a row `["2028-01-01", cents]`) from the
+   VBB, hvv and MVV price lists, then move `DE_FARES_UNTIL` to the end of that year.
+2. NS: replace `NS_DIMES` with the new "Tarieven Consumenten" table; update `NL_BASE_CENTS`
+   (the national base fare) and check `NL_KM_CENTS` against the concessions' km rates; move
+   `NL_FARES_UNTIL`. Recheck the fare units against the four Schiphol pairs.
+3. The Deutschlandticket note has no price, Luxembourg is free: nothing to do.
+4. Update the tables and dates in this section and the tests in `fares.test.ts` /
+   `TransitFaresTest.kt`.
+
+Without upkeep the prices stop showing on their own (see "Dates"), they don't turn wrong.
 
 ## Limitations
 
@@ -511,7 +549,8 @@ yearly upkeep and zone geometries.
 - **Via points** are ignored for public transport (start → destination only).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.
-- **Fares:** a label or an estimate only (see "Fares and every N min"); no German single fares.
+- **Fares:** a label or an estimate only (see "Fares and every N min"); German single fares
+  only within Berlin, Potsdam–Berlin, Hamburg and Munich.
 - Timetables are valid until the next import (60 days from it), and Dutch delays need a
   timetable of the same day: refresh daily (`install-transit-timer.sh`, see the note at the
   top).

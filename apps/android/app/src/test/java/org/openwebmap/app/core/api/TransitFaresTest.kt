@@ -92,6 +92,38 @@ class TransitFaresTest {
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, venlo)))))
     }
 
+    private fun at(date: String) = java.time.OffsetDateTime.parse("${date}T12:00:00+01:00").toInstant().toEpochMilli()
+
+    @Test
+    fun `Berlin, Potsdam, Hamburg, Munich - the single ticket at that day's price`() {
+        val zoo = stop("Zoologischer Garten", 13.332, 52.507, "de_de:11000:900023201")
+        val potsdamBus = stop("Potsdam, Platz der Einheit", 13.06, 52.399, "de_de:12054:900230")
+        val hamburg = stop("Hamburg Hbf", 10.006, 53.553, "de_de:02000:10950")
+        val altona = stop("Hamburg-Altona", 9.935, 53.552, "de_de:02000:10901")
+        val marienplatz = stop("Marienplatz", 11.575, 48.137, "de_de:09162:2")
+        val muenchenHbf = stop("München Hbf", 11.56, 48.14, "de_de:09162:100")
+        fun fare(mode: String, from: TransitStop, to: TransitStop, date: String = "2026-12-09") =
+            itineraryFare(trip(listOf(ride(mode, from, to, start = at(date), end = at(date) + 10 * MIN))))
+        assertEquals(Fare.Single(400, "Berlin AB"), fare("SUBURBAN", berlinHbf, zoo))
+        assertEquals(Fare.Single(500, "Berlin ABC"), fare("SUBURBAN", berlinHbf, potsdamHbf))
+        assertEquals(Fare.Single(520, "Berlin ABC"), fare("SUBURBAN", berlinHbf, potsdamHbf, "2027-01-01"))
+        assertEquals(Fare.Single(400, "Berlin AB"), fare("SUBURBAN", berlinHbf, zoo, "2027-06-01"))
+        assertEquals(Fare.Single(410, "Hamburg AB"), fare("SUBURBAN", hamburg, altona))
+        assertEquals(Fare.Single(420, "München Zone M"), fare("SUBWAY", muenchenHbf, marienplatz))
+        // within Potsdam, beyond the districts, no stop id, outside the known prices
+        assertEquals(Fare.Deutschlandticket, fare("BUS", potsdamHbf, potsdamBus))
+        assertEquals(Fare.Deutschlandticket, fare("REGIONAL_RAIL", berlinHbf, koeln))
+        assertEquals(Fare.Deutschlandticket, fare("BUS", berlinHbf, stop("?", 13.4, 52.5)))
+        assertEquals(Fare.Deutschlandticket, fare("SUBURBAN", berlinHbf, zoo, "2028-01-01"))
+        assertEquals(Fare.Deutschlandticket, fare("SUBURBAN", berlinHbf, zoo, "2025-12-31"))
+    }
+
+    @Test
+    fun `Netherlands after 2027 - no estimate from 2026's figures`() {
+        val start = at("2028-01-01")
+        assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, start = start, end = start + 10 * MIN, agency = "NS")))))
+    }
+
     @Test
     fun `Netherlands trains by the NS table, one journey for a run of trains`() {
         assertEquals(Fare.Estimate(440), itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, agency = "NS")))))

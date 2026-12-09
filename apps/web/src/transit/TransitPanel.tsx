@@ -215,16 +215,19 @@ function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
-/** "≈ €11.60", "Free", "Deutschlandticket" (fares.ts says how far each goes). */
+/** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (fares.ts says how far each goes). */
 function fareLabel(fare: Fare): string {
   if (fare.kind === "free") return t("fareFree");
   if (fare.kind === "deutschlandticket") return t("fareDeutschlandticket");
+  if (fare.kind === "single")
+    return t("fareSingle", { price: formatPrice(fare.cents), ticket: fare.ticket });
   return t("fareEstimate", { price: formatPrice(fare.cents) });
 }
 
 function fareNote(fare: Fare): string {
   if (fare.kind === "free") return t("fareFreeNote");
   if (fare.kind === "deutschlandticket") return t("fareDeutschlandticketNote");
+  if (fare.kind === "single") return t("fareSingleNote", { ticket: fare.ticket });
   return t("fareEstimateNote");
 }
 

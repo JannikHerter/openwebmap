@@ -9,7 +9,7 @@
 - [data-sources/traffic.md](data-sources/traffic.md) — traffic feeds and OSM mapping
 - [data-sources/imagery.md](data-sources/imagery.md) — aerial imagery publishers, licences, proxy
 - [data-sources/terrain.md](data-sources/terrain.md) — terrain (Mapterhorn), sizes, licences
-- [data-sources/transit.md](data-sources/transit.md) — timetables, realtime, bike and scooter sharing (GBFS)
+- [data-sources/transit.md](data-sources/transit.md) — timetables, realtime, bike and scooter sharing (GBFS), fares (yearly upkeep)
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality

@@ -102,15 +102,16 @@ private fun transfersText(n: Int): String = when (n) {
     else -> stringResource(R.string.transfersMany, n.toString())
 }
 
-/** "≈ €11.60", "Free", "Deutschlandticket" (TransitFares.kt says how far each goes). */
+private fun euros(cents: Int, locale: Locale): String =
+    NumberFormat.getCurrencyInstance(locale).apply { currency = Currency.getInstance("EUR") }.format(cents / 100.0)
+
+/** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (TransitFares.kt says how far each goes). */
 @Composable
 private fun fareText(fare: Fare, locale: Locale): String = when (fare) {
     Fare.Free -> stringResource(R.string.fareFree)
     Fare.Deutschlandticket -> stringResource(R.string.fareDeutschlandticket)
-    is Fare.Estimate -> stringResource(
-        R.string.fareEstimate,
-        NumberFormat.getCurrencyInstance(locale).apply { currency = Currency.getInstance("EUR") }.format(fare.cents / 100.0),
-    )
+    is Fare.Estimate -> stringResource(R.string.fareEstimate, euros(fare.cents, locale))
+    is Fare.Single -> stringResource(R.string.fareSingle, euros(fare.cents, locale), fare.ticket)
 }
 
 @Composable
@@ -118,6 +119,7 @@ private fun fareNote(fare: Fare): String = when (fare) {
     Fare.Free -> stringResource(R.string.fareFreeNote)
     Fare.Deutschlandticket -> stringResource(R.string.fareDeutschlandticketNote)
     is Fare.Estimate -> stringResource(R.string.fareEstimateNote)
+    is Fare.Single -> stringResource(R.string.fareSingleNote, fare.ticket)
 }
 
 /** The connections found, with earlier and later ones a tap away. */

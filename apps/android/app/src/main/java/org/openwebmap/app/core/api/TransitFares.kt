@@ -10,8 +10,9 @@ import kotlin.math.roundToInt
  * transit/fares.ts (docs/data-sources/transit.md, "Fares"). None of the timetables has fare
  * files, so this is worked out from published rules, never a quote:
  * - Luxembourg: public transport is free in 2nd class; cross-border trips aren't.
- * - Germany: local and regional transport is covered by the Deutschlandticket (no price: the
- *   transport associations' fares aren't open data).
+ * - Germany: local and regional transport is covered by the Deutschlandticket. The transport
+ *   associations' fares aren't open data; for trips inside Berlin (and to Potsdam), Hamburg and
+ *   Munich the stops' district tells the ticket: its published price.
  * - Netherlands: an estimate of the full adult fare (NS' table for trains, base fare + per-km
  *   rate for buses, trams and metros).
  * Anything else (long-distance trains, ferries, trips across a border, shared bikes): null.
@@ -23,7 +24,13 @@ sealed interface Fare {
 
     /** Euro cents, rounded to 10 cents. */
     data class Estimate(val cents: Int) : Fare
+    /** A transport association's single ticket that covers the trip ("Berlin AB"), at its
+     * published full fare; the Deutschlandticket covers it too. */
+    data class Single(val cents: Int, val ticket: String) : Fare
 }
+
+/** Midnight starting `date` (yyyy-mm-dd) in Germany and the Netherlands (fares change in winter). */
+private fun cet(date: String): Long = java.time.OffsetDateTime.parse("${date}T00:00:00+01:00").toInstant().toEpochMilli()
 
 /** Lines the Deutschlandticket covers, by their class (not ferries, cable cars, on-demand buses). */
 private val DEUTSCHLANDTICKET_MODES = setOf("BUS", "TRAM", "SUBWAY", "METRO", "SUBURBAN", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL")
@@ -44,6 +51,9 @@ fun stopCountry(stop: TransitStop): String? {
     val country = countryAt(stop.lngLat)
     return if (country == "de" && stop.stopId != null) null else country
 }
+
+/** The Dutch figures are 2026's: an estimate ("≈") in 2027 too, dropped after that. */
+private val NL_FARES_UNTIL = cet("2028-01-01")
 
 /** OV-chipkaart base fare 2026, once per journey on buses, trams and metros changing within 35 min. */
 const val NL_BASE_CENTS = 116
@@ -103,6 +113,35 @@ private fun dutchFareCents(rides: List<TransitLeg>): Int? {
     return (cents / 10).roundToInt() * 10
 }
 
+private class Single(val ticket: String, val districts: List<String>, val prices: List<Pair<String, Int>>)
+
+/**
+ * Single tickets by the district part of DELFI's stop ids ("de:11000:…" is Berlin): the whole
+ * city is in one fare zone (Berlin AB, Hamburg AB, Munich's zone M; Potsdam is in Berlin C).
+ * Full adult fare, each from its date (VBB, hvv, MVV price lists 2026 and 2027).
+ */
+private val DE_SINGLES = listOf(
+    Single("Berlin AB", listOf("11000"), listOf("2026-01-01" to 400)),
+    Single("Berlin ABC", listOf("11000", "12054"), listOf("2026-01-01" to 500, "2027-01-01" to 520)),
+    Single("Hamburg AB", listOf("02000"), listOf("2026-01-01" to 410)),
+    Single("München Zone M", listOf("09162"), listOf("2026-01-01" to 420)),
+)
+private val DE_FARES_UNTIL = cet("2028-01-01")
+private val DISTRICT = Regex("^[a-z0-9-]+_de:(\\d{5}):", RegexOption.IGNORE_CASE)
+
+private fun district(stop: TransitStop): String? = DISTRICT.find(stop.stopId.orEmpty())?.groupValues?.get(1)
+
+private fun germanSingle(rides: List<TransitLeg>, at: Long): Fare? {
+    if (at >= DE_FARES_UNTIL) return null
+    val districts = rides.flatMap { l -> listOf(district(l.from), district(l.to)) }.toSet()
+    // the first ticket whose districts hold every stop (Berlin AB before ABC)
+    val single = DE_SINGLES.firstOrNull { s -> districts.all { d -> d != null && d in s.districts } }
+    // a trip only within Potsdam has a Potsdam ticket of its own
+    if (single == null || single.districts.first() !in districts) return null
+    val price = single.prices.lastOrNull { (from, _) -> cet(from) <= at } ?: return null
+    return Fare.Single(price.second, single.ticket)
+}
+
 fun itineraryFare(it: TransitItinerary): Fare? {
     // a shared bike or scooter costs money of its own: no "free"
     if (it.legs.any { l -> l.kind == LegKind.RENTAL }) return null
@@ -111,8 +150,8 @@ fun itineraryFare(it: TransitItinerary): Fare? {
     val countries = rides.flatMap { l -> listOf(stopCountry(l.from), stopCountry(l.to)) }.toSet()
     return when (countries.singleOrNull()) {
         "lu" -> Fare.Free
-        "de" -> if (rides.all { l -> l.mode in DEUTSCHLANDTICKET_MODES }) Fare.Deutschlandticket else null
-        "nl" -> dutchFareCents(rides)?.let { cents -> Fare.Estimate(cents) }
+        "de" -> if (rides.all { l -> l.mode in DEUTSCHLANDTICKET_MODES }) germanSingle(rides, it.start) ?: Fare.Deutschlandticket else null
+        "nl" -> if (it.start < NL_FARES_UNTIL) dutchFareCents(rides)?.let { cents -> Fare.Estimate(cents) } else null
         else -> null
     }
 }
