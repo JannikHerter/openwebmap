@@ -88,7 +88,8 @@ function safeAreaTop(): number {
 /**
  * Publishes the height of the mobile bottom sheet as the CSS variable `--sheet-h` and that of
  * the map attribution on top of it as `--attrib-h` (so the map controls can sit above both:
- * the opened attribution is several lines long), and calls `onChange` when they change size.
+ * the opened attribution is several lines long), and calls `onChange` when the sheet changes
+ * size.
  */
 export function useSheetHeight(onChange?: () => void): void {
   useEffect(() => {
