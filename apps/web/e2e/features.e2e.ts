@@ -128,8 +128,8 @@ test("place card opens the reachable view", async ({ page }) => {
   await expect(page.getByRole("article", { name: "Kölner Dom" })).toBeVisible();
 });
 
-test("3D view tilts the map and shows extruded buildings", async ({ page }) => {
-  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+test("3D view tilts the map and shows extruded buildings", async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.goto("/#map=16/50.9413/6.9583");
   await page.waitForFunction(() =>
     (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
@@ -276,8 +276,8 @@ test("typing a category word (in German) offers the nearby category", async ({ p
   );
 });
 
-test("route: send to phone (QR), GPX export and print", async ({ page }) => {
-  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+test("route: send to phone (QR), GPX export and print", async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.addInitScript(() => {
     (window as unknown as { printed: number }).printed = 0;
     window.print = () => {
@@ -321,8 +321,8 @@ test("place card: send to phone shows a QR code", async ({ page }) => {
   await expect(page.getByRole("img", { name: "QR code with the link" })).toBeVisible();
 });
 
-test("measure distance from the map menu", async ({ page, isMobile }) => {
-  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+test("measure distance from the map menu", async ({ page, isMobile, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   test.skip(isMobile, "right-click menu; touch uses long press");
   await page.goto("/#map=14/50.9413/6.9583");
   await page.waitForFunction(() =>

@@ -24,8 +24,24 @@ export { expect, type Locator, type Page, type Request } from "@playwright/test"
  *    ERR_NETWORK_CHANGED (it drops every open connection when it sees the machine's network
  *    change; seen in bursts while other worktrees ran Docker containers), or one of our
  *    services refused a request with 429 (its per-client rate limit: all tests are one client).
+ *
+ * And the `devBuild` fixture: whether the server under test serves the dev build (which has
+ * `window.__owmMap` and `__owmLoadAll`), asked from the server, not from OWM_BASE_URL. That
+ * variable only says that a server runs already: `test:e2e:prod` points it at the production
+ * build, a worktree often at its own Vite dev server.
  */
-export const test = base.extend<{ settled: undefined }>({
+export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
+  devBuild: [
+    async ({ playwright }, use, workerInfo) => {
+      const { baseURL } = workerInfo.project.use;
+      const request = await playwright.request.newContext({ baseURL });
+      // Vite's dev server adds its client to the page; the production build has no such script
+      const html = await (await request.get("/", { timeout: 10_000 })).text();
+      await request.dispose();
+      await use(html.includes("/@vite/client"));
+    },
+    { scope: "worker" },
+  ],
   settled: [
     async ({ page }, use, testInfo) => {
       // on the prototype: also the pages a test opens itself (browser.newPage(), a context)

@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures.ts";
  * expressions, not the collision boxes).
  */
 
-test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
 
 type Layer = { id: string; source?: string; "source-layer"?: string };
 type DevMap = {

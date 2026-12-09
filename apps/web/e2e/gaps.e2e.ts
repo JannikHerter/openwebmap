@@ -61,8 +61,9 @@ test("home with a note: one tap from the home screen to directions", async ({ pa
 
 test("navigation warns of a traffic report ahead and takes a clearly faster route", async ({
   page,
+  devBuild,
 }) => {
-  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   let shape: Array<[number, number]> = [];
   let checks = 0;
   let fasterPoints = 0;
@@ -182,8 +183,8 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
     .toEqual([fasterPoints]);
 });
 
-test("the route line is coloured by live traffic", async ({ page }) => {
-  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+test("the route line is coloured by live traffic", async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.route("**/api/route/trace_attributes", async (route) => {
     const body = JSON.parse(route.request().postData() ?? "{}") as {
       encoded_polyline?: string;
