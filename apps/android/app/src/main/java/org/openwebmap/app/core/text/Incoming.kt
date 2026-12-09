@@ -233,7 +233,7 @@ fun parseShared(title: String, text: String, link: String = ""): Incoming? {
     for (line in words.lines()) {
         val plus = findPlusCode(line) ?: continue
         if (!plus.full) return Incoming.Query(line.trim().take(200))
-        // named by the title, or the line above ("Rijksmuseum\n9F469V5P+X3")
+        // named by the title, or the first line ("Rijksmuseum\n9F469V5P+X3")
         val label = if (line.trim() == firstLine) title.trim() else name
         plusCodeSpot(plus.code)?.let { return Incoming.Spot(it, label.ifEmpty { null }) }
     }

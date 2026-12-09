@@ -118,6 +118,10 @@ describe("findPlusCode", () => {
     expect(findPlusCode("Berlin (F9VQ+93)")).toMatchObject({ near: "Berlin" });
     expect(findPlusCode('"F9VQ+93 Berlin".')).toMatchObject({ near: "Berlin" });
     expect(findPlusCode("F9VQ+93\u00a0Berlin")).toMatchObject({ near: "Berlin" });
+    expect(findPlusCode("„9F4MG98H+G3“")).toMatchObject({ code: "9F4MG98H+G3" });
+    expect(findPlusCode("«F9VQ+93» Neustadt (Weinstraße)")).toMatchObject({
+      near: "Neustadt (Weinstraße)",
+    });
   });
   it("leaves other searches alone", () => {
     for (const text of [

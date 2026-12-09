@@ -212,8 +212,8 @@ object PlusCode {
     }
 }
 
-/** A plus code standing alone in text: between spaces, punctuation, brackets or the ends. `(?U)`: `\s` also a no-break space, as in JS. */
-private val CODE_IN_TEXT = Regex("""(?U)(?:^|[\s,;:("'\[])([23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]*)(?=$|[\s,;:.!?)"'\]])""", RegexOption.IGNORE_CASE)
+/** A plus code standing alone in text: no letter, digit or "+" right before or after it. */
+private val CODE_IN_TEXT = Regex("""(?<![\p{L}\p{N}+])([23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]*)(?![\p{L}\p{N}+])""", RegexOption.IGNORE_CASE)
 
 /** A plus code in text; `near`: the rest of the text, the town a short code is near ("" for a full one). */
 data class FoundPlusCode(val code: String, val full: Boolean, val near: String = "")
@@ -231,8 +231,10 @@ fun findPlusCode(text: String): FoundPlusCode? {
     if (PlusCode.isFull(code)) return FoundPlusCode(code, full = true)
     if (!PlusCode.isShort(code) || code.indexOf(SEPARATOR) < 4) return null
     val rest = text.substring(0, group.range.first) + " " + text.substring(group.range.last + 1)
-    val near = rest.replace(Regex("""(?U)[(\[]\s*[)\]]"""), " ").replace(Regex("""(?U)\s+"""), " ")
-        .replace(Regex("""(?U)^[\s,;:.!?"']+|[\s,;:.!?"']+$"""), "")
+    // what's left around the town: the code's brackets, quotes, commas. `\u00A0`: a no-break
+    // space, which JS's `\s` matches and the JVM's doesn't (Android's ICU has no `(?U)`)
+    val near = rest.replace(Regex("""[(\[][\s\u00A0]*[)\]]"""), " ").replace(Regex("""[\s\u00A0]+"""), " ")
+        .replace(Regex("""^[^\p{L}\p{N}(\[]+|[^\p{L}\p{N})\]]+$"""), "")
     // one letter is no town to look for ("9V5P+X3 A" while typing)
     return FoundPlusCode(code, full = false, near = if (near.length >= 2) near else "")
 }

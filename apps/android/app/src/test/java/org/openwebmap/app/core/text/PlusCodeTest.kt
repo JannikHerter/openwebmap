@@ -88,6 +88,8 @@ class PlusCodeTest {
         assertEquals("Berlin", findPlusCode("Berlin (F9VQ+93)")?.near)
         assertEquals("Berlin", findPlusCode("\"F9VQ+93 Berlin\".")?.near)
         assertEquals("Berlin", findPlusCode("F9VQ+93\u00a0Berlin")?.near)
+        assertEquals("9F4MG98H+G3", findPlusCode("„9F4MG98H+G3“")?.code)
+        assertEquals("Neustadt (Weinstraße)", findPlusCode("«F9VQ+93» Neustadt (Weinstraße)")?.near)
     }
 
     @Test

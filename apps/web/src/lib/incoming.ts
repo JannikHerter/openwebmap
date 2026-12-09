@@ -104,7 +104,7 @@ export function parseShared(title: string, text: string, link: string): Incoming
     const plus = findPlusCode(line);
     if (!plus) continue;
     const at = plus.full ? plusCodeSpot(plus.code) : undefined;
-    // named by the title, or the line above ("Rijksmuseum\n9F469V5P+X3")
+    // named by the title, or the first line ("Rijksmuseum\n9F469V5P+X3")
     const label = line.trim() === firstLine ? title.trim() : name;
     if (at) return label ? { lngLat: at, name: label } : { lngLat: at };
     return { query: line.trim().slice(0, 200) };

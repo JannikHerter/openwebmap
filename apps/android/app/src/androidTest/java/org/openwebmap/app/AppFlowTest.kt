@@ -192,6 +192,15 @@ class AppFlowTest {
     }
 
     @Test
+    fun aPlusCodeInSearchIsASpotWhoseCardShowsTheCode() {
+        launch()
+        // a full code needs no request (and runs the code's regex on the device's ICU, not the JVM's)
+        searchAndChoose("9F4MG98H+G3")
+        waitForTag("placePanel")
+        compose.onNodeWithTag("plusCode").performScrollTo().assertIsDisplayed().assert(hasText("9F4MG98H+G3", substring = true))
+    }
+
+    @Test
     fun aRemovedSavedPlaceComesBackWithUndo() {
         val cafe = Place("node/1", "Café Reichard", LngLat(6.9566, 50.9413), address = "Unter Fettenhennen 11, Köln")
         val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
