@@ -1,7 +1,8 @@
 # 0017: Shared lists in an end-to-end encrypted store
 
-Status: proposed (2026-12-06). The number may change when it is merged (0016 is taken on
-another branch).
+Status: deferred (2026-12-09). Shared lists stay snapshots in the link for now; this is the
+design to pick up if lists that stay up to date or collaborative lists are wanted. Proposed
+2026-12-06. The number may change when it is merged (0016 is taken on another branch).
 
 ## Context
 

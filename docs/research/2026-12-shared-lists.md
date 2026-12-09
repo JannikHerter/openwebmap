@@ -180,6 +180,9 @@ Feasible within "no accounts, no tracking". Build it as a second step when there
 after ADR 0017 is accepted: store, view links that stay up to date (option B), then edit
 links with the merge above. Don't use a CRDT library.
 
+**Decision (2026-12-09):** shared lists stay snapshots for now. ADR 0017 is deferred, not
+accepted; nothing is stored on a server.
+
 ## Android app
 
 The Android app has saved places with lists and notes (`core/model/Saved.kt`) and already
