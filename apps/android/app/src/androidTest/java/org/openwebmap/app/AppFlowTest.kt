@@ -1030,8 +1030,9 @@ class AppFlowTest {
     @Test
     fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
-        // the map at a station in Köln (a tap on its dot below)
-        app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.9473,12").commit()
+        // the map a little south of a station in Köln: its dot in the upper half, clear of the
+        // legend (on a phone it sits over the middle of the map, as the radar's bar does)
+        app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.92,12").commit()
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -1044,7 +1045,10 @@ class AppFlowTest {
         // the Belgian reading is almost three hours old: faded, and the legend says what that means
         waitForText(app.getString(R.string.airOld))
         compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
-        tapScreen(airDotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576)))
+        val dot = airDotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576))
+        val legend = compose.onNodeWithTag("airLegend").fetchSemanticsNode().boundsInWindow
+        assertFalse("the dot is under the legend: move the camera", legend.contains(Offset(dot.x, dot.y)))
+        tapScreen(dot)
         waitForTag("airStation", 5_000)
         waitForText("Köln Turiner Straße")
         waitForText("NO2 32 µg/m³")
