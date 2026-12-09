@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ChargePrice } from "@openwebmap/shared";
 import {
   forgetStates,
+  newer,
   OCPDB_BASE,
   type OcpdbSite,
   type OcpdbSource,
@@ -18,8 +19,8 @@ import type { ChargingStore } from "./store.ts";
 /**
  * Polls MobiData BW's OCPDB (see ocpdb.ts) politely:
  * - a snapshot every 6 hours: the open sources' German locations and their ad-hoc tariffs,
- *   page by page, one request at a time (the API allows about one bulk page a minute and
- *   answers 429 beyond that; we wait and retry)
+ *   page by page, one bulk request a minute (the API's limit; it answers 429 beyond that, and
+ *   we wait and retry), each page parsed as it arrives so only one raw page is in memory
  * - every minute the charge points whose state changed since shortly before the last poll
  *   (a few small gzip requests, ~30 kB each), applied to the snapshot in place.
  * The data is kept on disk (after a snapshot and every 15 minutes), so a restart doesn't
@@ -52,7 +53,7 @@ interface Options {
   lookbackS?: number;
   /** The longest window a status poll asks for (after a restart or a long snapshot). */
   maxWindowS?: number;
-  /** Wait after a 429 (ms). */
+  /** Wait between bulk requests and after a 429 without `Retry-After` (ms). */
   retryMs?: number;
   /** Pages of status changes per poll at most (the first is free, the others are bulk). */
   maxStatusPages?: number;
@@ -64,6 +65,12 @@ const STOPPED_MS = 24 * 3600_000;
 const PAGE = 1000;
 /** A status page below the API's bulk threshold (limit ≥ 500 counts as bulk). */
 const STATUS_PAGE = 499;
+
+/** Requests the API limits to about one a minute per client: `limit` ≥ 500 or any `offset`. */
+const isBulk = (path: string) =>
+  /[?&]offset=/.test(path) || Number(/[?&]limit=(\d+)/.exec(path)?.[1] ?? 0) >= 500;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Page<T> {
   items?: T[];
@@ -88,6 +95,8 @@ export class OcpdbFeed {
   private snapshotting = false;
   private polling = false;
   private savedAt = 0;
+  /** When the next bulk request may go out (ms). */
+  private nextBulkAt = 0;
 
   private readonly store: ChargingStore;
   private readonly userAgent: string;
@@ -127,9 +136,19 @@ export class OcpdbFeed {
     return (await this.request<T>(path, true)) as T;
   }
 
-  /** `wait: false`: a 429 gives `undefined` instead of waiting (status polls can't wait). */
+  /**
+   * `wait: false`: gives `undefined` instead of waiting for the bulk limit (status polls can't
+   * wait).
+   */
   private async request<T>(path: string, wait: boolean): Promise<T | undefined> {
+    const bulk = isBulk(path);
     for (let attempt = 0; ; attempt++) {
+      if (bulk) {
+        const delay = this.nextBulkAt - Date.now();
+        if (delay > 0 && !wait) return undefined;
+        if (delay > 0) await sleep(delay);
+        this.nextBulkAt = Date.now() + this.opts.retryMs;
+      }
       const res = await this.fetchImpl(`${OCPDB_BASE}${path}`, {
         headers: { "user-agent": this.userAgent, accept: "application/json" },
         signal: AbortSignal.timeout(180_000),
@@ -141,7 +160,8 @@ export class OcpdbFeed {
       if (res.status === 429 && attempt < 10) {
         // "Requests with offset or limit >= 500 are limited per client … retry later"
         await res.body?.cancel();
-        await new Promise((r) => setTimeout(r, this.opts.retryMs));
+        const after = Number(res.headers.get("retry-after")) * 1000;
+        await sleep(after > 0 && after <= 600_000 ? after : this.opts.retryMs);
         continue;
       }
       if (!res.ok) throw new Error(`ocpdb ${path.split("?")[0]}: HTTP ${res.status}`);
@@ -149,24 +169,24 @@ export class OcpdbFeed {
     }
   }
 
-  /** All pages of a list, one after the other. */
-  private async all<T>(path: string): Promise<T[]> {
-    const out: T[] = [];
+  /** All pages of a list, one after the other, each handed to `onPage` as it arrives. */
+  private async each<T>(path: string, onPage: (items: T[]) => void): Promise<void> {
     let offset = 0;
+    let seen = 0;
     for (let pages = 0; pages < 500; pages++) {
       const sep = path.includes("?") ? "&" : "?";
       const page = await this.get<Page<T>>(
         `${path}${sep}limit=${PAGE}${offset ? `&offset=${offset}` : ""}`,
       );
       const items = page.items ?? [];
-      out.push(...items);
+      seen += items.length;
+      onPage(items);
       const next =
         page.next_offset ??
-        (items.length === PAGE && (page.total_count ?? 0) > out.length ? offset + PAGE : undefined);
+        (items.length === PAGE && (page.total_count ?? 0) > seen ? offset + PAGE : undefined);
       if (!next || next <= offset) break;
       offset = next;
     }
-    return out;
   }
 
   /** Downloads all open sources' German locations and tariffs, and replaces the data. */
@@ -175,24 +195,32 @@ export class OcpdbFeed {
     this.snapshotting = true;
     try {
       const startedAt = new Date().toISOString();
-      const sources = openSources(await this.get("/v1/sources?limit=1000"));
+      // below the bulk threshold (there are a few dozen sources)
+      const sources = openSources(await this.get("/v1/sources?limit=499"));
       if (!sources.length) throw new Error("ocpdb: no open sources");
       const uids = sources.map((s) => s.uid).join(",");
-      const tariffs: Map<string, ChargePrice> = parseOcpdbTariffs({
-        items: await this.all(`/ocpi/3.0/tariffs?source_uids=${uids}`),
-      });
+      const tariffs = new Map<string, ChargePrice>();
+      await this.each<Parameters<typeof parseOcpdbTariffs>[0]["items"]>(
+        `/ocpi/3.0/tariffs?source_uids=${uids}`,
+        (items) => {
+          for (const [id, price] of parseOcpdbTariffs({ items: items as never }))
+            tariffs.set(id, price);
+        },
+      );
       const sites: OcpdbSite[] = [];
       const stopped: OcpdbSite[] = [];
       for (const source of sources) {
-        const raw = await this.all<RawLocation>(
-          `/v1/locations?source_uid=${source.uid}&country=DEU`,
-        );
         const quiet = Date.now() - Date.parse(source.realtimeAt ?? "") > STOPPED_MS;
-        for (const r of raw) {
-          const site = parseOcpdbLocation(r, source, tariffs);
-          if (site) sites.push(site);
-          if (site && quiet) stopped.push(site);
-        }
+        await this.each<RawLocation>(
+          `/v1/locations?source_uid=${source.uid}&country=DEU`,
+          (items) => {
+            for (const r of items) {
+              const site = parseOcpdbLocation(r, source, tariffs);
+              if (site) sites.push(site);
+              if (site && quiet) stopped.push(site);
+            }
+          },
+        );
       }
       if (!sites.length) throw new Error("ocpdb: no locations");
       this.replace(sources, sites, new Date(), startedAt);
@@ -208,19 +236,24 @@ export class OcpdbFeed {
    * New sites in place of the old ones. The download takes up to an hour: where a status poll
    * meanwhile brought a newer state than the page had, that one is kept.
    */
-  private replace(sources: OcpdbSource[], sites: OcpdbSite[], at: Date, polledAt: string): void {
+  private replace(sources: OcpdbSource[], all: OcpdbSite[], at: Date, polledAt: string): void {
     const old = this.byEvse;
     this.sources = sources;
-    this.sites = sites;
     this.byEvse = new Map();
-    for (const site of sites) {
+    const sites: OcpdbSite[] = [];
+    for (const site of all) {
+      // the same charge points through two hubs (Eco-Movement and e-clearing.net, ~100 sites):
+      // one pin; a charge point id belongs to the first site that has it
+      const ids = site.evses.flatMap((e) => (e.id ? [e.id] : []));
+      if (ids.length && ids.every((id) => this.byEvse.has(id))) continue;
+      sites.push(site);
       let merged = false;
       site.evses.forEach((e, i) => {
-        if (!e.id) return;
+        if (!e.id || this.byEvse.has(e.id)) return;
         this.byEvse.set(e.id, { site, i });
         const before = old.get(e.id);
         const prev = before?.site.evses[before.i];
-        if (prev?.at && (!e.at || prev.at > e.at)) {
+        if (prev?.at && (!e.at || newer(prev.at, e.at))) {
           if (prev.status) e.status = prev.status;
           else delete e.status;
           e.at = prev.at;
@@ -229,6 +262,7 @@ export class OcpdbFeed {
       });
       if (merged) recount(site);
     }
+    this.sites = sites;
     // changes during the download come with the next status poll
     if (!this.polledAt) this.polledAt = polledAt;
     this.store.set(
@@ -253,16 +287,21 @@ export class OcpdbFeed {
         .filter((s) => LOOKBACK_S[s.uid] !== undefined)
         .map((s) => [LOOKBACK_S[s.uid] as number, [s.uid]]);
       if (rest.length) groups.push([this.opts.lookbackS, rest]);
-      for (const [lookback, uids] of groups) {
-        const from = Math.max(
-          Date.parse(this.polledAt) - lookback * 1000,
-          Date.now() - this.opts.maxWindowS * 1000,
-        );
-        const since = new Date(from).toISOString().replace(/\.\d+Z$/, "Z");
-        changed += await this.pollGroup(uids.join(","), since, touched);
+      const polledAt = this.polledAt;
+      try {
+        for (const [lookback, uids] of groups) {
+          const from = Math.max(
+            Date.parse(polledAt) - lookback * 1000,
+            Date.now() - this.opts.maxWindowS * 1000,
+          );
+          const since = new Date(from).toISOString().replace(/\.\d+Z$/, "Z");
+          changed += await this.pollGroup(uids.join(","), since, touched);
+        }
+      } finally {
+        // also when a later request failed: the states applied so far must show (the store's
+        // grid holds the same location objects: they change in place)
+        for (const site of touched) recount(site);
       }
-      // the store's grid holds the same location objects: they change in place
-      for (const site of touched) recount(site);
       this.polledAt = startedAt;
       this.store.touch("ocpdb");
       if (changed && Date.now() - this.savedAt > 15 * 60_000) this.save();
@@ -289,8 +328,8 @@ export class OcpdbFeed {
         const evse = hit?.site.evses[hit.i];
         if (!hit || !evse) continue;
         // an older report than the one we have (the windows overlap) changes nothing
-        if (evse.at && s.at && s.at < evse.at) continue;
-        if (evse.status === s.status && evse.at === s.at) continue;
+        if (evse.at && s.at && newer(evse.at, s.at)) continue;
+        if (evse.status === s.status && (!s.at || (evse.at && !newer(s.at, evse.at)))) continue;
         if (s.status) evse.status = s.status;
         else delete evse.status;
         if (s.at) evse.at = s.at;

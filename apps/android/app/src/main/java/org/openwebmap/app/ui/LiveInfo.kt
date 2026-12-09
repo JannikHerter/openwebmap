@@ -151,7 +151,8 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
     val perSessionText = stringResource(R.string.chargingPerSession, "%s")
     val price = { p: ChargePrice -> formatChargePrice(p, locale) { perSessionText.replace("%s", it) } }
     val prices = loc.connectors.mapNotNull { it.price?.let(price) }.distinct()
-    val perPlug = prices.size > 1
+    // also per plug when some plugs have none: one line would read as the price of all
+    val perPlug = prices.size > 1 || (prices.isNotEmpty() && loc.connectors.any { it.price == null })
     Column(Modifier.fillMaxWidth().testTag("chargingInfo")) {
         LiveHeader(stringResource(if (live) R.string.chargingLive else R.string.chargingPoints))
         for (c in loc.connectors) {

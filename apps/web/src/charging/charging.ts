@@ -175,7 +175,7 @@ export function boxAround([lon, lat]: LngLat, m: number): [number, number, numbe
 }
 
 /**
- * An ad-hoc price as one line: "€0.79/kWh", "€0.47–0.57/kWh + €0.10/min", "€1.00 per
+ * An ad-hoc price as one line: "€0.79/kWh", "€0.47–€0.57/kWh + €0.10/min", "€1.00 per
  * session".
  */
 export function formatChargePrice(price: ChargePrice, lang = locale): string {

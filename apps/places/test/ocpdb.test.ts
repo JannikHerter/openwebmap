@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ChargeLocation } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
 import {
+  newer,
   type OcpdbSource,
   openSources,
   parseOcpdbLocation,
@@ -35,7 +36,9 @@ describe("OCPDB sources", () => {
       "datex2_enbw",
       "datex2_tesla",
     ]);
-    expect(sources.find((s) => s.uid === "datex2_enbw")).toEqual(enbw);
+    // named as the licence asks: the contributor, else the source's name
+    expect(sources.find((s) => s.uid === "datex2_enbw")).toEqual({ ...enbw, publisher: "EnBW AG" });
+    expect(sources.find((s) => s.uid === "datex2_tesla")?.publisher).toBe("Tesla");
     expect(sources.find((s) => s.uid === "datex2_tesla")?.licence).toBe("CC0");
   });
 });
@@ -83,6 +86,48 @@ describe("OCPDB tariffs", () => {
     expect(tariffs.get("a")).toEqual({ currency: "EUR", minute: 0.1, session: 1.19 });
     expect(tariffs.has("b")).toBe(false);
     expect(tariffs.has("c")).toBe(false);
+  });
+
+  it("counts restrictions that always hold, and leaves out net prices without a VAT rate", () => {
+    const vat = [{ name: "VAT", percentage: "19" }];
+    const tariffs = parseOcpdbTariffs({
+      items: [
+        // Eco-Movement: the normal price "from the first second", a fee after 4 hours
+        {
+          original_id: "eco",
+          currency: "EUR",
+          elements: [
+            {
+              price_components: [
+                { type: "ENERGY", price: 0.42, taxes: vat, tax_included: false },
+                { type: "TIME", price: 0, taxes: vat, tax_included: false },
+              ],
+              restrictions: { min_duration: 0 },
+            },
+            {
+              price_components: [{ type: "TIME", price: 6, taxes: vat, tax_included: false }],
+              restrictions: { min_duration: 14400 },
+            },
+          ],
+        },
+        // e-clearing.net: net, no rate: the consumer price is unknown
+        {
+          original_id: "net",
+          currency: "EUR",
+          elements: [{ price_components: [{ type: "ENERGY", price: 0.38, tax_included: false }] }],
+        },
+      ],
+    });
+    expect(tariffs.get("eco")).toEqual({ currency: "EUR", kWh: 0.5 });
+    expect(tariffs.has("net")).toBe(false);
+  });
+});
+
+describe("newer", () => {
+  it("compares the APIs' two ways of writing a time as instants", () => {
+    expect(newer("2026-12-06T08:08:49.854000+00:00", "2026-12-06T08:08:49Z")).toBe(true);
+    expect(newer("2026-12-06T08:08:49Z", "2026-12-06T08:08:49.854000+00:00")).toBe(false);
+    expect(newer("2026-12-06T09:00:00+01:00", "2026-12-06T07:59:59Z")).toBe(true);
   });
 });
 
@@ -212,6 +257,18 @@ describe("register entries next to a live location", () => {
     const ids = store.inBbox(9.59, 48.69, 9.61, 48.71).locations.map((l) => l.id);
     expect(ids.sort()).toEqual(["live", "other-op-40m", "same-op-80m"]);
     expect(store.hiddenRegister).toBe(3);
+  });
+
+  it("keeps a register fast charger next to a live location without DC", () => {
+    const store = new ChargingStore("test");
+    store.set("ocpdb", [at("live-ac", "ocpdb", 0, "Stadtwerke")], new Date(), new Set());
+    const fast = {
+      ...at("gp-joule-hpc", "bnetza", 14, "GP Joule Connect GmbH"),
+      connectors: [{ plug: "ccs" as const, powerKw: 150, dc: true, total: 2 }],
+    };
+    store.set("bnetza", [fast]);
+    const ids = store.inBbox(9.59, 48.69, 9.61, 48.71).locations.map((l) => l.id);
+    expect(ids.sort()).toEqual(["gp-joule-hpc", "live-ac"]);
   });
 });
 
@@ -353,6 +410,78 @@ describe("OcpdbFeed", () => {
     expect(await feed.poll()).toBe(0);
     // nor does the next snapshot, whose page is older than the state the poll brought
     await feed.snapshot();
+    expect(free()).toBe(before - 1);
+  });
+
+  it("shows a site that two hubs repeat once", async () => {
+    // e-clearing.net and Eco-Movement both carry some operators' charge points
+    const twice = locations().filter((l) => l.source === "datex2_enbw");
+    const copy = twice.map((l) => ({ ...l, id: 999_000 + Number(l.id), source: "datex2_tesla" }));
+    const { impl } = api();
+    const both = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (
+        url.pathname.endsWith("/v1/locations") &&
+        url.searchParams.get("source_uid") === "datex2_tesla"
+      )
+        return new Response(JSON.stringify({ items: copy, next_offset: null }));
+      return impl(input, init);
+    }) as typeof fetch;
+    const store = new ChargingStore("test");
+    const feed = new OcpdbFeed(store, "test", both, undefined, { retryMs: 1 });
+    await feed.snapshot();
+    const here = store.inBbox(9.6, 48.7, 9.62, 48.73).locations.map((l) => l.id);
+    expect(here).toEqual(["ocpdb:308744"]);
+  });
+
+  it("shows the states a poll applied even when a later request fails", async () => {
+    // EnBW's group reports a charge point now charging, the last group's request fails
+    const charging = {
+      payload: {
+        aegiEnergyInfrastructureStatusPublication: {
+          energyInfrastructureSiteStatus: [
+            {
+              energyInfrastructureStationStatus: [
+                {
+                  refillPointStatus: [
+                    {
+                      aegiRefillPointStatus: {
+                        reference: { idG: "DE*EBW*E914081*1" },
+                        lastUpdated: "2099-01-01T00:00:00Z",
+                        status: { value: "charging" },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const { impl } = api({ "/datex/v3.5/json/realtime": charging });
+    let failing = false;
+    const flaky = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (
+        failing &&
+        url.pathname.endsWith("/realtime") &&
+        url.searchParams.get("source_uids")?.includes("datex2_tesla")
+      )
+        return new Response("unavailable", { status: 503 });
+      return impl(input, init);
+    }) as typeof fetch;
+    const store = new ChargingStore("test");
+    const feed = new OcpdbFeed(store, "test", flaky, undefined, { retryMs: 1 });
+    await feed.snapshot();
+    const free = () =>
+      store
+        .inBbox(9.6, 48.7, 9.62, 48.73)
+        .locations.find((l) => l.id === "ocpdb:308744")
+        ?.connectors.reduce((n, c) => n + (c.available ?? 0), 0) ?? -1;
+    const before = free();
+    failing = true;
+    await expect(feed.poll()).rejects.toThrow(/503/);
     expect(free()).toBe(before - 1);
   });
 

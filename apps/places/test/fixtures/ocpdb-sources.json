@@ -5,42 +5,48 @@
       "name": "Bundesnetzagentur",
       "attribution_license": "cc-by/4.0",
       "realtime_status": "DISABLED",
-      "static_status": "ACTIVE"
+      "static_status": "ACTIVE",
+      "attribution_contributor": null
     },
     {
       "uid": "datex2_chargecloud",
       "name": "Chargecloud Datex II",
       "attribution_license": "cc-zero",
       "realtime_status": "ACTIVE",
-      "static_status": "ACTIVE"
+      "static_status": "ACTIVE",
+      "attribution_contributor": null
     },
     {
       "uid": "datex2_e_clearing_net",
       "name": "e-clearing.net Datex II",
       "attribution_license": "cc-zero",
       "realtime_status": "ACTIVE",
-      "static_status": "ACTIVE"
+      "static_status": "ACTIVE",
+      "attribution_contributor": null
     },
     {
       "uid": "datex2_enbw",
       "name": "EnBW Datex II",
       "attribution_license": "cc-by/4.0",
       "realtime_status": "ACTIVE",
-      "static_status": "ACTIVE"
+      "static_status": "ACTIVE",
+      "attribution_contributor": "EnBW AG"
     },
     {
       "uid": "datex2_eulektro",
       "name": "Eulektro Datex II",
       "attribution_license": null,
       "realtime_status": "ACTIVE",
-      "static_status": "ACTIVE"
+      "static_status": "ACTIVE",
+      "attribution_contributor": "Eulektro GmbH"
     },
     {
       "uid": "datex2_tesla",
       "name": "Tesla Datex II",
       "attribution_license": "cc-zero",
       "realtime_status": "ACTIVE",
-      "static_status": "ACTIVE"
+      "static_status": "ACTIVE",
+      "attribution_contributor": null
     }
   ]
 }

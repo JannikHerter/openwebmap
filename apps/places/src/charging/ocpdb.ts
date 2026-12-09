@@ -14,7 +14,15 @@ import { evseKey } from "./parse.ts";
 
 export const OCPDB_BASE = "https://api.mobidata-bw.de/ocpdb/api/public";
 
-/** Sources we take from the OCPDB; `publisher` is named where the licence asks for it. */
+/**
+ * Whether time `a` is later than `b`. The APIs write times differently ("…:49Z" in
+ * locations, "…:49.854000+00:00" in the status publication), so they're compared as instants.
+ */
+export function newer(a: string, b: string): boolean {
+  return Date.parse(a) > Date.parse(b);
+}
+
+/** Sources we take from the OCPDB; cards name the `publisher` with its licence. */
 export interface OcpdbSource {
   uid: string;
   publisher: string;
@@ -27,6 +35,7 @@ interface RawSource {
   uid?: string;
   name?: string;
   attribution_license?: string | null;
+  attribution_contributor?: string | null;
   realtime_status?: string;
   realtime_data_updated_at?: string | null;
 }
@@ -46,7 +55,11 @@ export function openSources(body: { items?: RawSource[] }): OcpdbSource[] {
           ? "CC BY 4.0"
           : undefined;
     if (!licence) continue;
-    const publisher = clean(s.name?.replace(/\s*Datex II$/i, "")) ?? s.uid;
+    // the contributor the licence asks to name ("EnBW AG"), else the source's name
+    const publisher =
+      clean(s.attribution_contributor ?? undefined) ??
+      clean(s.name?.replace(/\s*Datex II$/i, "")) ??
+      s.uid;
     const source: OcpdbSource = { uid: s.uid, publisher, licence };
     if (s.realtime_data_updated_at) source.realtimeAt = s.realtime_data_updated_at;
     out.push(source);
@@ -222,7 +235,7 @@ export function recount(site: OcpdbSite): void {
   let updated: string | undefined;
   for (const e of site.evses) {
     if (!e.status) continue;
-    if (e.at && (!updated || e.at > updated)) updated = e.at;
+    if (e.at && (!updated || newer(e.at, updated))) updated = e.at;
     for (const g of e.groups) {
       live[g] = true;
       if (e.status === "AVAILABLE") free[g] = (free[g] ?? 0) + 1;
@@ -264,10 +277,25 @@ interface RawTariff {
 }
 
 /**
+ * Whether a tariff element always applies: no restrictions, or only ones that always hold
+ * (Eco-Movement writes its normal price with `min_duration: 0`).
+ */
+function unrestricted(restrictions: object | undefined): boolean {
+  return Object.entries(restrictions ?? {}).every(
+    ([k, v]) =>
+      v === null ||
+      v === "" ||
+      (Array.isArray(v) && !v.length) ||
+      (k.startsWith("min_") && v === 0),
+  );
+}
+
+/**
  * OCPI tariffs (`/ocpi/3.0/tariffs`: 2.2 has other ids) as ad-hoc prices by the id the
- * connectors use (`tariff_ids`). Only unrestricted elements count (a blocking fee after 30
- * minutes or a night price is left out); net prices get their VAT added. Tariffs for contract
- * customers (`type` other than ad hoc) are skipped.
+ * connectors use (`tariff_ids`). Only elements that always apply count (a blocking fee after 30
+ * minutes or a night price is left out); net prices get their VAT added, and a tariff with a
+ * net price but no VAT rate (e-clearing.net) is left out rather than shown too low. Tariffs for
+ * contract customers (`type` other than ad hoc) are skipped.
  */
 export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, ChargePrice> {
   const out = new Map<string, ChargePrice>();
@@ -277,15 +305,19 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
     if (!currency) continue;
     const price: ChargePrice = { currency };
     const energy: number[] = [];
+    let net = false;
     for (const el of t.elements ?? []) {
-      if (el.restrictions && Object.keys(el.restrictions).length) continue;
+      if (!unrestricted(el.restrictions)) continue;
       for (const pc of el.price_components ?? []) {
         if (typeof pc.price !== "number" || !Number.isFinite(pc.price) || pc.price < 0) continue;
         const vat = pc.tax_included === false ? vatPercent(pc) : 0;
+        if (pc.tax_included === false && !vat) net = true;
         const gross = Math.round(pc.price * (1 + vat / 100) * 100) / 100;
+        // a time or session price of 0 says nothing ("€0.00/min"); 0 per kWh is free charging
         if (pc.type === "ENERGY") energy.push(gross);
-        else if (pc.type === "TIME") price.minute = Math.round((gross / 60) * 100) / 100;
-        else if (pc.type === "FLAT") price.session = gross;
+        else if (pc.type === "TIME" && gross > 0)
+          price.minute = Math.round((gross / 60) * 100) / 100;
+        else if (pc.type === "FLAT" && gross > 0) price.session = gross;
       }
     }
     if (energy.length) {
@@ -293,6 +325,7 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
       const max = Math.max(...energy);
       if (max > price.kWh) price.kWhMax = max;
     }
+    if (net) continue;
     if (price.kWh === undefined && price.minute === undefined && price.session === undefined)
       continue;
     out.set(t.original_id, price);

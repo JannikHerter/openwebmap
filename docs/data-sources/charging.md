@@ -12,7 +12,7 @@ location within 60 m. Browsers never contact the operators.
 |---|---|---|---|---|
 | NL | NDW DOT-NL (national access point under AFIR): `https://opendata.ndw.nu/charging_point_locations.geojson.gz` | CC0 | ✅ per connector type: `total` / `available`, `power_max`, `connector_type` | ~85,000 locations, ~5 MB gz, refreshed every few minutes. A bbox API exists too (`dotnl.ndw.nu/…/charge-point-data/v1/features`, ≤ 1 deg², 10 req/s), still "under development". OCPI 2.2.1 locations/tariffs snapshots on the same host. |
 | LU | Chargy KML (data.public.lu "Bornes de chargement publiques pour voitures électriques") | CC0 | ✅ per connector: `AVAILABLE` / `CHARGING` / `FAULT` … | ~520 stations, 0.7 MB. The URL contains an API key, published on the open data portal. Chargy calls its fast chargers "Type 2" too; ≥ 50 kW is treated as DC (CCS). |
-| DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0 (the CC BY ones are named on the card: EnBW, Eco-Movement) | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
+| DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0 (the card names each source's contributor with its licence, e.g. "EnBW AG (CC BY 4.0)") | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, Latin-1, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
 | BE | — | — | ❌ | No openly licensed live feed yet: see [Belgium](#belgium). |
 
@@ -37,11 +37,13 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   Midorion, PBW, Heilbronn Neckarbogen, Albwerk) and `bnetza_api` (we read the register
   directly).
 - **Snapshot**, every 6 hours: `/v1/locations?source_uid=…&country=DEU` and `/ocpi/3.0/tariffs` (2.2
-  has other tariff ids than the connectors' `tariff_ids`), pages of 1000, one at a time.
-  The API limits bulk requests (`limit` ≥ 500 or any `offset`) to about one a minute per client
-  and answers 429 beyond that ("fetch pages sequentially and retry later"): the feed waits 65 s
-  and retries. A snapshot is ~55 pages (~110 MB JSON, gzip on the wire) and took 7 minutes to
-  an hour on 2026-12-06, depending on how strict the limit was. It is kept on disk
+  has other tariff ids than the connectors' `tariff_ids`), pages of 1000, one at a time, each
+  parsed as it arrives (only one raw page in memory). The API limits bulk requests (`limit` ≥
+  500 or any `offset`) to about one a minute per client and answers 429 beyond that ("fetch
+  pages sequentially and retry later"): the feed sends at most one bulk request every 65 s
+  (and waits as long, or `Retry-After`, after a 429). A snapshot is ~55 pages (~110 MB JSON,
+  gzip on the wire), so about an hour. Charge points that two hubs carry (Eco-Movement and
+  e-clearing.net, ~100 sites on 2026-12-09) are shown once, from the first. It is kept on disk
   (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes; where a status poll
   brought a newer state during the download, that one is kept.
 - **States**, every minute: `/datex/v3.5/json/realtime?source_uids=…&evse_status_last_updated_since=…&limit=499`
@@ -64,14 +66,20 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
 - **Counting**: each connector counts once with its charge point's state (as in DOT-NL);
   `AVAILABLE` is free, `CHARGING`/`BLOCKED`/`RESERVED`/`OUTOFORDER`/`INOPERATIVE` are not,
   `STATIC`/`UNKNOWN` mean no live data. A household socket next to a Type 2 one isn't counted.
-- **Prices**: OCPI tariff elements without restrictions, VAT added where `tax_included` is
-  false, as €/kWh, €/min and per session. Blocking fees (EnBW: €0.24/min after 30 min) and
+- **Prices**: OCPI tariff elements that always apply (no restrictions, or only ones that always
+  hold: Eco-Movement writes its normal price with `min_duration: 0`), VAT added where
+  `tax_included` is false, as €/kWh, €/min and per session. A net price without a VAT rate
+  (e-clearing.net) isn't shown: the consumer price is unknown. Blocking fees (EnBW: €0.24/min after 30 min) and
   time-of-day prices are left out. Tesla sends several energy prices without restrictions
-  (one per time of day): shown as a range ("€0.47–€0.57/kWh"). 85 % of the sites have one.
-- **Register duplicates**: a register entry is left out when the OCPDB has one of its EVSE ids
+  (one per time of day): shown as a range ("€0.47–€0.57/kWh"). 60 % of the sites have one
+  (2026-12-09; e-clearing.net's 14,000 sites have none: all its tariffs are net without a VAT
+  rate).
+- **Register duplicates**: a register entry is left out when the OCPDB has all of its EVSE ids
   (only a third of the register's points carry one, often in another format), a live
   location of the same operator lies within 50 m, or any live location within 15 m (feeds
-  often name a roaming network or brand: "Ladenetz", "Aral pulse" for BP). Measured on
+  often name a roaming network or brand: "Ladenetz", "Aral pulse" for BP). A register entry
+  with DC charging isn't left out for a nearby live location without DC (a fast charger next
+  to another operator's AC one). Measured on
   2026-12-06: 48 % of the register's rows have a live location within 50 m, 31 % of the same
   operator, 12 % of another operator within 15 m.
 

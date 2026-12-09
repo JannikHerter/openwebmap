@@ -34,6 +34,10 @@ services:
   places:
     mem_limit: "${PLACES_MEMORY:-448m}"
     memswap_limit: "${PLACES_MEMORY:-448m}"
+    environment:
+      # German live charging (OCPDB) needs ~300 MB of heap more than fits here: off
+      PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-0}"
+      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-384}"
   gateway:
     mem_limit: "${GATEWAY_MEMORY:-64m}"
     memswap_limit: "${GATEWAY_MEMORY:-64m}"

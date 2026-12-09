@@ -51,11 +51,12 @@ export function ChargingInfo({ place }: { place: Place }) {
   if (!loc) return null;
   // the German register has plugs and power, no live state
   const live = loc.connectors.some((c) => c.available !== undefined);
-  // ad-hoc prices (AFIR): one line when all plugs cost the same, else per plug
+  // ad-hoc prices (AFIR): one line when all plugs cost the same, else per plug (also when
+  // some plugs have none: one line would read as the price of all)
   const prices = [
     ...new Set(loc.connectors.flatMap((c) => (c.price ? [formatChargePrice(c.price)] : []))),
   ];
-  const perPlug = prices.length > 1;
+  const perPlug = prices.length > 1 || (prices.length > 0 && loc.connectors.some((c) => !c.price));
   return (
     <section className="charging-info" aria-label={live ? t("chargingLive") : t("chargingPoints")}>
       <h3>
@@ -63,7 +64,8 @@ export function ChargingInfo({ place }: { place: Place }) {
       </h3>
       <ul>
         {loc.connectors.map((c) => (
-          <li key={`${c.plug}-${c.powerKw}-${c.dc}`}>
+          // two rows can share plug and power, with another tariff
+          <li key={`${c.plug}-${c.powerKw}-${c.dc}-${JSON.stringify(c.price ?? null)}`}>
             <span className="plug">
               {t(PLUGS[c.plug])} · {c.powerKw} kW{c.dc ? " DC" : ""}
               {perPlug && c.price ? ` · ${formatChargePrice(c.price)}` : ""}

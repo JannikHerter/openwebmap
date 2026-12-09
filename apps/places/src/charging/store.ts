@@ -151,10 +151,12 @@ export class ChargingStore {
 
   /**
    * German register entries (bnetza) that the live feed (ocpdb) has too, so a site isn't
-   * listed twice and its card shows the live one: one of its charge point ids is in the feed,
+   * listed twice and its card shows the live one: all of its charge point ids are in the feed,
    * or a live location is within 50 m under the same operator, or within 15 m at all (the
    * feeds often name a roaming network or brand instead: "Ladenetz", "Aral pulse"). Only a
-   * third of the register's points carry an id, so position decides most of them.
+   * third of the register's points carry an id, so position decides most of them; a register
+   * entry with DC charging isn't hidden behind a live location without it (a fast charger
+   * next to another operator's AC one).
    */
   private registerDuplicates(): Set<FeedLocation> {
     const out = new Set<FeedLocation>();
@@ -172,10 +174,11 @@ export class ChargingStore {
       else fine.set(k, [l]);
     }
     for (const r of register) {
-      if (ids && r.evseIds?.split(",").some((id) => ids.has(id))) {
+      if (ids && r.evseIds?.split(",").every((id) => ids.has(id))) {
         out.add(r);
         continue;
       }
+      const dc = r.connectors.some((c) => c.dc);
       const [lon, lat] = r.lngLat;
       const kx = 111_320 * Math.cos((lat * Math.PI) / 180);
       const x0 = Math.floor(lon / FINE);
@@ -183,6 +186,7 @@ export class ChargingStore {
       search: for (let x = x0 - 1; x <= x0 + 1; x++)
         for (let y = y0 - 1; y <= y0 + 1; y++)
           for (const l of fine.get(key(x, y)) ?? []) {
+            if (dc && !l.connectors.some((c) => c.dc)) continue;
             const d = Math.hypot((l.lngLat[0] - lon) * kx, (l.lngLat[1] - lat) * 110_540);
             if (d <= 15 || (d <= 50 && sameOperator(r.operator, l.operator))) {
               out.add(r);
