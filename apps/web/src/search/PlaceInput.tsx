@@ -34,7 +34,8 @@ const CATEGORY_PREFIX = "category:";
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
 
-export function myLocationPlace(): Promise<Place> {
+/** `maximumAgeMs`: how old a position the browser may answer with (one it already has). */
+export function myLocationPlace(maximumAgeMs = 30_000): Promise<Place> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error("no geolocation"));
@@ -49,7 +50,7 @@ export function myLocationPlace(): Promise<Place> {
           isMyLocation: true,
         }),
       (err) => reject(err),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: maximumAgeMs },
     );
   });
 }
