@@ -8,7 +8,8 @@
 #   staged-tiles  the files remote-build.sh's tiles phase downloaded on this host
 #            (data/tiles/.next, listed in its .done once complete) → data/tiles, one
 #            rename each; fails if nothing complete is staged, or (STAGED_TILES_REQUEST)
-#            the stage was made for another request. Running it again is a no-op
+#            the stage was made for another request, and then nothing after it is swapped
+#            (basemap and routing graph go live together). Running it again is a no-op
 #   tiles    nothing to swap (the fetch renamed its files into data/tiles); checks the
 #            map fonts/sprites (data/assets) are there
 #   search   data/$SEARCH_DATA.next → data/$SEARCH_DATA, restart $SEARCH_SERVICE
@@ -367,11 +368,14 @@ swap_routing() {
 # rename: the gateway opens a file per request, running requests finish on the old one)
 swap_staged_tiles() {
   local next="$DATA/tiles/.next" f want=${STAGED_TILES_REQUEST:-}
-  if [[ $DRY_RUN == 1 && ! -f $next/.done ]]; then
-    echo "[dry-run] nothing staged in data/tiles/.next yet (the tiles phase would stage it)"
+  local stage
+  stage="$(cat "$next/.request" 2>/dev/null)" || true
+  # a dry run never ran the tiles job: the stage there may be last month's
+  if [[ $DRY_RUN == 1 && (! -f $next/.done || (-n $want && $stage != "$want")) ]]; then
+    echo "[dry-run] the tiles phase would stage the files in data/tiles/.next; renamed into data/tiles here"
     return 0
   fi
-  if [[ -n $want && "$(cat "$next/.request" 2>/dev/null)" != "$want" ]]; then
+  if [[ -n $want && $stage != "$want" ]]; then
     echo "data/tiles/.next was staged for another request (STEPS, TERRAIN_*, the scripts): run the tiles phase again" >&2
     return 1
   fi
@@ -393,7 +397,8 @@ swap_staged_tiles() {
 status=0
 for part in "$@"; do
   case $part in
-    staged-tiles) swap_staged_tiles || status=1 ;;
+    # nothing else either: the basemap and the routing graph go live together
+    staged-tiles) swap_staged_tiles || exit 1 ;;
     tiles)
       log "tiles: in place (data/tiles)"
       [[ -d "$DATA/assets" ]] ||

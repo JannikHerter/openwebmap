@@ -368,6 +368,9 @@ if [ \$basemap = 1 ]; then
   files+=(basemap.pmtiles world-low.pmtiles)
   if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7; then
     echo '==> basemap + world overview: downloaded in the last 7 days (kept)'; basemap=0
+  else
+    # both from one Protomaps build, and room for them
+    rm -f "\$S/basemap.pmtiles" "\$S/world-low.pmtiles"
   fi
 fi
 if [ \$terrain = 1 ]; then

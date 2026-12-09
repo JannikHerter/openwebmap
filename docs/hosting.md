@@ -591,7 +591,8 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
 - **Not served until the swap:** the files go to `data/tiles/.next` (the gateway answers 404
   for dot paths), and `data/tiles/.next/.done` lists them once all are complete. The swap
   (its `staged-tiles` part, sent only with `TILES_ON=serve`) renames each into `data/tiles`
-  first, before the search index and the routing graph, so `build-offline.sh`
+  first, before the search index and the routing graph (if it can't, nothing else is
+  swapped either), so `build-offline.sh`
   afterwards sees the new basemap and the new graph. A rename is safe under the running
   gateway: Caddy opens the file for each request, so a request in flight finishes on the
   old file (freed once nobody reads it) and the next one gets the new file; a PMTiles client

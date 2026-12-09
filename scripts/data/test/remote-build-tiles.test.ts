@@ -175,13 +175,25 @@ describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
     expect(tile("basemap.pmtiles")).toBe("old basemap");
   });
 
-  it("doesn't swap a download that didn't finish", async () => {
+  it("doesn't swap a download that didn't finish, nor anything after it", async () => {
     mkdirSync(join(serveData(), "tiles/.next"));
     writeFileSync(join(serveData(), "tiles/.next/basemap.pmtiles"), "half\n");
-    const r = await run("swap-staged.sh", [join(root, "serve/openwebmap"), "staged-tiles"]);
+    const r = await run("swap-staged.sh", [
+      join(root, "serve/openwebmap"),
+      "staged-tiles",
+      "search",
+    ]);
     expect(r.code).toBe(1);
     expect(r.out).toContain("didn't finish");
+    expect(r.out).not.toContain("no staged data/");
     expect(tile("basemap.pmtiles")).toBe("old basemap");
+  });
+
+  it("a dry run passes with last month's stage on the box (another request)", async () => {
+    expect((await remoteBuild({ STEPS: "tiles" }, ["tiles", "swap"])).code).toBe(0);
+    const r = await remoteBuild({ DRY_RUN: "1" }, ["swap"]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("the tiles phase would stage");
   });
 
   it("changes nothing in a dry run", async () => {
