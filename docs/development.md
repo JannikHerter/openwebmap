@@ -359,9 +359,10 @@ more than five times an hour: the live-location test starts two shares per run).
   turned out to have other causes); the inotify limits weren't near full with ~25 worktrees
   open (`max_user_watches` 524288, ~7000 in use). What looked like stale code there:
   - the tests ran against another server: `OWM_BASE_URL` skips the check that the server
-    serves this checkout (a port you picked may now belong to another worktree's Vite) and
-    skips the dev-build tests. For a second dev server of your own (e.g. other backends), set
-    the same `OWM_WEB_PORT` for `pnpm dev:web` and `test:e2e` instead.
+    serves this checkout (a port you picked may now belong to another worktree's Vite). The
+    dev-build tests ask the server itself whether it serves the dev build (`devBuild` in
+    `e2e/fixtures.ts`). For a second dev server of your own (e.g. other backends), set the
+    same `OWM_WEB_PORT` for `pnpm dev:web` and `test:e2e` instead.
   - two Playwright runs at once in one checkout: both write `apps/web/test-results/`, which
     each run empties when it starts, so the error context you read may be the other run's.
   - the servers differed in more than age (one sent `/api/search` to a geocoder of its own),

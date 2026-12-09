@@ -2,7 +2,7 @@ import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /** Map layers: aerial imagery (places service proxy), terrain, contours, persistence. */
 
-test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
 
 type DevMap = {
   loaded: () => boolean;

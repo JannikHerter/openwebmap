@@ -1,7 +1,5 @@
 import { expect, type Locator, mapIdle, type Request, test } from "./fixtures.ts";
 
-const devBuild = !process.env.OWM_BASE_URL;
-
 test("map loads and shows the search box", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
@@ -159,7 +157,11 @@ test("mobile: a long route fits above the bottom sheet (Flensburg → Konstanz)"
   await expect.poll(ends, { timeout: 10_000 }).toBe(true);
 });
 
-test("mobile: route and traffic toggle stay above the bottom sheet", async ({ page, isMobile }) => {
+test("mobile: route and traffic toggle stay above the bottom sheet", async ({
+  page,
+  isMobile,
+  devBuild,
+}) => {
   test.skip(!isMobile, "mobile layout only");
   // the map starts in Berlin: the markers are only on the screen once it has fitted the route
   await page.goto(
@@ -324,7 +326,10 @@ test("navigation reroutes after leaving the route (?simulate=offroute)", async (
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
-test("clicking a POI on the map opens its details (opening hours, website)", async ({ page }) => {
+test("clicking a POI on the map opens its details (opening hours, website)", async ({
+  page,
+  devBuild,
+}) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.goto("/#map=18/50.9411/6.9575"); // Köln, next to the cathedral
   // drawn and still: what is rendered now stays where it is for the click
@@ -351,6 +356,7 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
 
 test("a POI saved while search can't answer keeps its star, and becomes the place once it can", async ({
   page,
+  devBuild,
 }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.goto("/#map=18/50.9411/6.9575");
@@ -410,6 +416,7 @@ test("a POI saved while search can't answer keeps its star, and becomes the plac
 
 test("nearby around a selected point: several categories, sorted from that point", async ({
   page,
+  devBuild,
 }) => {
   await page.goto("/#map=16/50.9375/6.9603"); // Köln Altstadt
   // the map takes clicks once it is there (a click before its load goes nowhere); the
