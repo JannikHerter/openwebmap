@@ -239,6 +239,11 @@ class GeocoderTest {
         val station = at("N3862767512", "Brandenburger Tor", 13.381, 52.5166, "railway=station", "Q477185")
         val merged = mergeResults(listOf(gate, station), listOf(gate, station), "Brandenburger Tor", 8, berlin)
         assertEquals(listOf("W518071791", "N3862767512"), ids(merged))
+        // … but the station's railway land is the station
+        val bremen = SearchView(LngLat(8.81, 53.08), 10.0)
+        val hbf = at("N8041901931", "Bremen Hauptbahnhof", 8.8134, 53.0832, "railway=station")
+        val land = at("W371237889", "Bremen Hauptbahnhof", 8.8125, 53.0838, "landuse=railway")
+        assertEquals(listOf("N8041901931"), ids(mergeResults(listOf(land, hbf), emptyList(), "Bremen Hauptbahnhof", 8, bremen)))
     }
 
     @Test

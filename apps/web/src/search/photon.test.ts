@@ -300,6 +300,16 @@ describe("station names", () => {
     });
     const merged = mergeResults([gate, station], [gate, station], "Brandenburger Tor", 8, berlin);
     expect(merged.map((p) => p.id)).toEqual(["W518071791", "N3862767512"]);
+    // … but the station's railway land is the station
+    const bremen = { center: [8.81, 53.08] as [number, number], radiusKm: 10 };
+    const hbf = at("N8041901931", "Bremen Hauptbahnhof", [8.8134, 53.0832], {
+      category: "railway=station",
+    });
+    const land = at("W371237889", "Bremen Hauptbahnhof", [8.8125, 53.0838], {
+      category: "landuse=railway",
+    });
+    const both = mergeResults([land, hbf], [], "Bremen Hauptbahnhof", 8, bremen);
+    expect(both.map((p) => p.id)).toEqual(["N8041901931"]);
   });
 
   it("a house number means that address, not the station of the street's name", () => {

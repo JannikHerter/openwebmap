@@ -148,10 +148,11 @@ private val STATION = setOf("railway=station", "public_transport=station")
 
 /**
  * What has a station's name because it is part of the station: its building, its heritage
- * listing, its stops, platforms and entrances, the bus station and taxi rank in front of it. Not
- * a landmark the station is named after (Brandenburger Tor, Museumsinsel, Alexanderplatz).
+ * listing, its stops, platforms and entrances, its railway land, the bus station and taxi rank
+ * in front of it. Not a landmark the station is named after (Brandenburger Tor, Museumsinsel,
+ * Alexanderplatz).
  */
-private val OF_STATION = Regex("^(building|railway|public_transport)=|^historic=heritage$|^amenity=(bus_station|taxi)$")
+private val OF_STATION = Regex("^(building|railway|public_transport)=|^historic=heritage$|^amenity=(bus_station|taxi)$|^landuse=railway$")
 
 /** Not what someone searching "IKEA" or a café's name means, unless they ask for it. */
 private val BESIDE_PLACES = setOf(
