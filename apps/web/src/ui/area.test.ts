@@ -93,6 +93,9 @@ describe("trafficLevel", () => {
     expect(trafficLevel(flow(8490, 80, 2))).toBe("light");
     expect(trafficLevel(flow(100, 6, 2))).toBe("moderate");
     expect(trafficLevel(flow(100, 10, 5))).toBe("heavy");
+    // one slow road among a few measured ones isn't the whole area
+    expect(trafficLevel(flow(6, 1))).toBe("light");
+    expect(trafficLevel(flow(6, 2))).toBe("heavy");
   });
   it("says nothing without measurements (Germany, Belgium, Luxembourg)", () => {
     expect(trafficLevel(flow(0, 0))).toBeUndefined();

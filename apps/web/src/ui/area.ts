@@ -97,11 +97,15 @@ export type TrafficLevel = "light" | "moderate" | "heavy";
  */
 export function trafficLevel(flow: TrafficSummaryResponse["flow"]): TrafficLevel | undefined {
   if (flow.segments < 5) return undefined;
+  // one slow road near a junction isn't heavy traffic for the whole area
+  if (flow.slow + flow.jam < 2) return "light";
   const share = (flow.slow + flow.jam) / flow.segments;
   return share < 0.04 ? "light" : share < 0.12 ? "moderate" : "heavy";
 }
 
-const count = (n: number, one: MessageKey, many: MessageKey) => (n === 1 ? t(one) : t(many, { n }));
+/** "1 jam" or "3 jams": the singular has its own text (no number). */
+export const count = (n: number, one: MessageKey, many: MessageKey) =>
+  n === 1 ? t(one) : t(many, { n });
 
 /** "2 jams · 1 closure", or "" when nothing is reported. */
 export function reportCounts(s: Pick<TrafficSummaryResponse, "jams" | "accidents" | "closures">) {

@@ -15,6 +15,7 @@ import {
   AREA_MIN_ZOOM,
   type AreaAddress,
   areaName,
+  count,
   forecastPoint,
   nameLevel,
   namePoint,
@@ -77,7 +78,10 @@ const MAX_NAMES = 300;
 function useAreaName(view: View | undefined): string | undefined {
   const at = view ? namePoint(view.center, view.zoom) : undefined;
   const level = view ? nameLevel(view.zoom) : "city";
-  const [address, setAddress] = useState<AreaAddress | null>();
+  // from the cache on the first render: back on the start screen, the card is there at once
+  const [address, setAddress] = useState<AreaAddress | null | undefined>(() =>
+    at ? names.get(at.key) : undefined,
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `at.key` captures the point
   useEffect(() => {
     if (!at) return;
@@ -217,7 +221,10 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
         <Icon name="warning" size={16} />
         <strong>{warningLabel(first)}</strong>
         {warnings.length > 1 ? (
-          <span className="muted"> {t("areaMoreWarnings", { n: warnings.length - 1 })}</span>
+          <span className="muted">
+            {" "}
+            {count(warnings.length - 1, "areaMoreWarning", "areaMoreWarnings")}
+          </span>
         ) : null}
       </summary>
       <WarningText warning={first} />
@@ -247,26 +254,34 @@ export function AreaCard() {
   const now = forecast?.hours[0];
   const warnings = useWarnings(view);
   const summary = useTrafficSummary(view);
+  const [credit, setCredit] = useState(false);
   if (!view || !name) return null;
   return (
     <section className="area-card" aria-label={t("areaCard")}>
       <div className="area-head">
         <h2 className="area-name">{name}</h2>
         {forecast && now ? (
-          <span
+          // a tap shows the station and DWD's attribution, as under every forecast (CC BY 4.0)
+          <button
+            type="button"
             className="area-weather"
-            // the station and DWD's attribution, as under every forecast (CC BY 4.0)
-            title={`${t(SKY[now.sky])} · ${t("forecastSource", {
-              station: stationName(forecast.station.name),
-              distance: forecast.station.distanceKm,
-            })}`}
+            aria-expanded={credit}
+            onClick={() => setCredit(!credit)}
           >
             {temp(now.tempC)}
             <Icon name={`sky-${now.sky}`} size={20} />
             <span className="visually-hidden">{t(SKY[now.sky])}</span>
-          </span>
+          </button>
         ) : null}
       </div>
+      {credit && forecast ? (
+        <p className="area-credit muted small">
+          {t("forecastSource", {
+            station: stationName(forecast.station.name),
+            distance: forecast.station.distanceKm,
+          })}
+        </p>
+      ) : null}
       <WarningRow warnings={warnings} />
       {summary ? <TrafficRow summary={summary} /> : null}
     </section>

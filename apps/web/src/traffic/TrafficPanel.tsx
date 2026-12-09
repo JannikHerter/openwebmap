@@ -184,7 +184,9 @@ function AreaReports() {
           )}
           {summary.roadworks ? (
             <p className="muted small">
-              {t("areaRoadworks", { n: formatCount(summary.roadworks) })}
+              {summary.roadworks === 1
+                ? t("areaRoadwork")
+                : t("areaRoadworks", { n: formatCount(summary.roadworks) })}
             </p>
           ) : null}
         </>

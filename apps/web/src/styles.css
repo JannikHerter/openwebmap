@@ -2521,11 +2521,11 @@ details[open] > summary:not(.plain)::after {
     padding: 2px 4px 2px 6px;
   }
 
-  /* the traffic text next to the name while the name keeps 40 %; a longer one (de, fr,
-     several counts) takes its own line rather than being cut */
+  /* name, weather and traffic text on one line when they fit; otherwise the traffic text
+     takes its own line (flex-wrap goes by their widths): neither is cut */
   .area-head {
-    flex: 1 1 0;
-    min-width: 40%;
+    flex: 1 1 auto;
+    min-width: 0;
     padding: 4px;
   }
 
@@ -2562,6 +2562,18 @@ details[open] > summary:not(.plain)::after {
     order: 3;
     flex: 1 0 100%;
     margin: 0 0 4px;
+  }
+
+  /* a severe warning's text is long: scroll it, keep the traffic row on screen */
+  .area-card .area-warning[open] {
+    max-height: 40vh;
+    overflow: auto;
+  }
+
+  .area-card .area-credit {
+    order: 4;
+    flex: 1 0 100%;
+    margin: 0 4px 6px;
   }
 
   .panel.home-panel .place-list.parked-car,
@@ -4410,8 +4422,22 @@ details[open] > summary:not(.plain)::after {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
   color: var(--fg-muted);
+  font: inherit;
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.area-weather:hover {
+  background: var(--bg-hover);
+}
+
+.area-credit {
+  margin: 0 12px 6px;
 }
 
 .area-warning {
