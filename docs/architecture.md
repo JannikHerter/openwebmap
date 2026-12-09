@@ -359,7 +359,8 @@ Our one addition to Photon's parameters: `osm_extra=cuisine:pizza,italian` keeps
 whose extra tag has one of the values (`|` between alternatives, e.g.
 `diet:vegan:yes,only|cuisine:vegan`; repeated parameters all apply). It reads the stored
 details, so it needs no other index, and it makes "pizza near me" the nearest pizza places
-rather than the 50 nearest restaurants filtered down (`apps/web/src/search/intent.ts`).
+rather than the 50 nearest restaurants filtered down (`apps/web/src/search/intent.ts`). The
+Android app's offline search answers it the same way (`OfflineSearch.kt` `ExtraFilter`).
 
 **Limits**: radius ≤ 50 km (the app asks for at most 25), queries are cut at 200 characters
 and 20 words, list parameters (`layer`, `osm_tag`, `osm_extra`) at 16 values, unknown layers and bad
