@@ -983,3 +983,45 @@ test("street photos: from the map menu, and a hint when the layer is on", async 
   await page.getByRole("button", { name: "Street photos", exact: true }).click();
   await expect(page.locator(".street-hint")).toContainText("Blue lines");
 });
+
+/** A finger drag (real touch input, so `touch-action` and the browser's own panning apply). */
+async function swipe(page: Page, x: number, fromY: number, toY: number) {
+  const cdp = await page.context().newCDPSession(page);
+  const point = (y: number) => [{ x, y, id: 1 }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(fromY) });
+  for (let i = 1; i <= 8; i++) {
+    const y = fromY + ((toY - fromY) * i) / 8;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(y) });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+
+test("mobile: the place card's handle swipes the sheet down and up again", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "bottom sheet on phones only");
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  const card = page.getByRole("article", { name: "Kölner Dom" });
+  await expect(card).toBeVisible();
+  const handle = page.locator(".panel .sheet-handle");
+  // a tap toggles it (first: Chrome drops a tap that comes just after a swipe, it stops the fling)
+  await handle.tap();
+  await expect(handle).toHaveAttribute("aria-expanded", "false");
+  await handle.tap();
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  const box = await handle.boundingBox();
+  if (!box) throw new Error("no sheet handle");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await swipe(page, x, y, y + 200);
+  await expect(handle).toHaveAttribute("aria-expanded", "false");
+  await expect(card).toBeHidden();
+  const down = await handle.boundingBox();
+  if (!down) throw new Error("no sheet handle");
+  const y2 = down.y + down.height / 2;
+  await swipe(page, x, y2, y2 - 200);
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  await expect(card).toBeVisible();
+});

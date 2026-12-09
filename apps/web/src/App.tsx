@@ -36,6 +36,7 @@ import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
+import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { RadarLayer } from "./weather/RadarLayer.tsx";
 
@@ -265,6 +266,7 @@ function Panel() {
   const [expanded, setExpanded] = useState(true);
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
+  const sheetSwipe = useSheetSwipe(expanded, setExpanded);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-expand the sheet when the content changes
   useEffect(() => {
@@ -292,7 +294,7 @@ function Panel() {
             type="button"
             className="sheet-toggle"
             aria-label={t("options")}
-            onClick={() => setExpanded((e) => !e)}
+            {...sheetSwipe}
           />
         </header>
         <div className="panel-body" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
@@ -330,7 +332,7 @@ function Panel() {
         className="sheet-handle"
         aria-label={expanded ? t("collapsePanel") : t("expandPanel")}
         aria-expanded={expanded}
-        onClick={() => setExpanded((e) => !e)}
+        {...sheetSwipe}
       />
       <div className="panel-body">
         {/* a new key per view: after a failed view the next one gets a fresh boundary */}
