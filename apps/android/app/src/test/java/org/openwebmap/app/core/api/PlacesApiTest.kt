@@ -44,17 +44,22 @@ class PlacesApiTest {
     }
 
     @Test
-    fun `sends the picture ids of the panoramax tag and both names`() = runTest {
+    fun `sends the picture ids of the panoramax tags and both names`() = runTest {
         http.on("/api/places/v1/media") { ok("""{"photos":[]}""") }
         api.media(
             dom.copy(
                 name = "Cologne Cathedral",
-                tags = mapOf("name" to "Kölner Dom", "panoramax" to "67ab28c4-7150-4f7b-8a3e-c4020f33aaef"),
+                tags = mapOf(
+                    "name" to "Kölner Dom",
+                    "panoramax:0" to "23fcbc7d-07cf-47c7-9764-96ac6b206d90",
+                    "panoramax" to "67ab28c4-7150-4f7b-8a3e-c4020f33aaef",
+                ),
             ),
         )
         val asked = http.to("/api/places/v1/media").single().query.toMap()
         assertEquals("Cologne Cathedral / Kölner Dom", asked["name"])
-        assertEquals("67ab28c4-7150-4f7b-8a3e-c4020f33aaef", asked["panoramax"])
+        // the numbered keys MapComplete adds too, the plain one first
+        assertEquals("67ab28c4-7150-4f7b-8a3e-c4020f33aaef;23fcbc7d-07cf-47c7-9764-96ac6b206d90", asked["panoramax"])
     }
 
     @Test

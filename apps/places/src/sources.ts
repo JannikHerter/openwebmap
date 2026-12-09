@@ -382,7 +382,10 @@ interface PanoramaxSearchResponse {
   }>;
 }
 
-/** Picture ids of an OSM `panoramax` tag ("<uuid>" or "<uuid>;<uuid>"), at most 3. */
+/**
+ * Picture ids of an OSM `panoramax` tag ("<uuid>" or "<uuid>;<uuid>"; clients join the
+ * numbered keys `panoramax:0` … into it), at most 3.
+ */
 export function panoramaxIdsFromTag(tag: string | undefined): string[] {
   const ids = (tag ?? "")
     .split(";")

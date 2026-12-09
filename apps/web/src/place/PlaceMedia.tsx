@@ -4,6 +4,7 @@ import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { panoramaxTag } from "./panoramax.ts";
 
 /**
  * Photos and a short description for a place, from Wikimedia Commons, Wikipedia/Wikidata and
@@ -21,7 +22,7 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     tags.wikipedia,
     tags.image,
     tags.wikimedia_commons,
-    tags.panoramax,
+    panoramaxTag(tags),
   ].join("|");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the inputs
@@ -37,7 +38,8 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     if (tags.wikipedia) params.set("wikipedia", tags.wikipedia);
     if (tags.image) params.set("image", tags.image);
     if (tags.wikimedia_commons) params.set("commons", tags.wikimedia_commons);
-    if (tags.panoramax) params.set("panoramax", tags.panoramax);
+    const panoramax = panoramaxTag(tags);
+    if (panoramax) params.set("panoramax", panoramax);
     // a Commons photo taken nearby is shown if its title names the place (in the user's
     // language or the local one: "Sint-Romboutskathedraal / Cathédrale Saint-Rombaut")
     const names = [...new Set([place.name, tags.name].filter(Boolean))].join(" / ");

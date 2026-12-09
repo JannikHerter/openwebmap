@@ -93,8 +93,8 @@ shops) 89–97% of the entries would still show none.
   someone still has to link the file to the OSM object.
 - **Panoramax**: uploads need an account on an instance (OAuth; the OSM-France instance takes
   an OSM login). MapComplete does the whole flow: OSM login, upload to
-  panoramax.mapcomplete.org, then it sets `panoramax` (more pictures: `panoramax:1`,
-  `panoramax:2` …) on the object. **These are the pictures this branch now shows**, so a
+  panoramax.mapcomplete.org, then it sets `panoramax` (more pictures: `panoramax:0`,
+  `panoramax:1` …) on the object. **These are the pictures this branch now shows**, so a
   link "Add a photo" that opens the object in MapComplete closes the loop without any
   account or storage on our side. The photo appears on our card after the next geocoder
   import (the tag comes from the index).
@@ -128,6 +128,13 @@ shops) 89–97% of the entries would still show none.
    even the broad `onwheels`), so the link picks the theme by the main tag (shops, food,
    cafes_and_pubs, healthcare, hotels, stations) and is missing for other places. No
    `language=` parameter: it would override the user's own choice in MapComplete.
-3. Reindex with `brand:wikidata` and `panoramax:1`…`panoramax:3` in the geocoder's extra
-   tags, at the next import.
+3. `panoramax:0`…`panoramax:3` in the geocoder's extra tags (**done**; they arrive with the
+   next import). The Photon dumps keep every tag. In the Belgian dump 476 objects have
+   numbered keys (3,500 the plain one; 23 only numbered ones); `panoramax:0` is the most
+   common (474), then `:1` (160), `:2` (64), `:3` (31). Netherlands: 866 plain, 58 `:0`.
+   The clients send all of them joined in the `panoramax` parameter; the service shows at
+   most 3. **`brand:wikidata` not indexed**: its use would be spotting a branch whose
+   `wikidata` is the chain's item (its logo, other branches' photos), but that happens
+   5 times in Belgium and 18 times in the Netherlands among 108,000 objects with a
+   `wikidata` tag, while the tag sits on every chain store.
 4. Not now: Mapillary (registration, terms), the new searches for list thumbnails (cost, coverage).
