@@ -2521,6 +2521,8 @@ details[open] > summary:not(.plain)::after {
     background: none;
     cursor: pointer;
     position: relative;
+    /* swiped up and down (ui/sheetSwipe.ts): the browser must not take it for scrolling */
+    touch-action: none;
   }
 
   .sheet-handle::after {
@@ -2545,6 +2547,7 @@ details[open] > summary:not(.plain)::after {
     border: 0;
     background: none;
     position: relative;
+    touch-action: none;
   }
 
   .sheet-toggle::after {
