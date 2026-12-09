@@ -8,8 +8,10 @@
 # Slots: N lock files (default 2, OWM_HEAVY_SLOTS) in $XDG_RUNTIME_DIR/openwebmap-heavy, shared
 # by every checkout of the user. A slot is a flock: it is free again when the job ends, also
 # when the job is killed, and the folder is emptied on reboot, so nothing goes stale.
-# While waiting it prints which jobs hold the slots, once a minute. A job started inside a
-# job (OWM_HEAVY_LOCKED=1) runs at once.
+# Waiting jobs start in the order they came (a ticket per waiter in queue/, see below): with
+# flock alone a free slot went to whichever waiter polled first, and a job could wait while
+# later ones started. While waiting it prints which jobs hold the slots and how many wait
+# ahead, once a minute. A job started inside a job (OWM_HEAVY_LOCKED=1) runs at once.
 # The command doesn't inherit the lock's file descriptor: a daemon it starts (Gradle, adb,
 # Vite) doesn't keep the slot after the job. The command runs in its own process group with
 # stdin from /dev/null. SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group; after
@@ -47,6 +49,48 @@ done
 dir="${OWM_HEAVY_DIR:-${XDG_RUNTIME_DIR:-/tmp/owm-$UID}/openwebmap-heavy}"
 mkdir -p "$dir" || usage "cannot create $dir"
 
+# The queue: each waiter has a ticket, queue/<arrival in ns>-<pid>, that it holds a flock on
+# while it waits. A waiter takes a slot only when fewer tickets are ahead of it than slots are
+# free. A ticket whose waiter is gone (killed outright) is removed by whoever sees it first:
+# its pid has ended, or nobody holds its lock. (The lock is taken before the ticket gets its
+# name, so a new ticket never looks abandoned.) An older copy of this script in another
+# worktree doesn't queue: it takes a free slot when it sees one, nothing breaks.
+queue="$dir/queue"
+mkdir -p "$queue" || usage "cannot create $queue"
+ticket="$queue/$(date +%s%N)-$$" tfd=""
+exec {tfd}>"$queue/.new-$$" && flock -n "$tfd" && mv -f "$queue/.new-$$" "$ticket" ||
+  usage "cannot queue in $queue"
+leave_queue() { rm -f "$ticket"; }
+trap leave_queue EXIT
+
+# the live tickets ahead of ours
+ahead() {
+  local t n=0 checked=""
+  for t in "$queue"/[0-9]*; do
+    [[ -e $t && $t < $ticket ]] || continue
+    if ! kill -0 "${t##*-}" 2>/dev/null; then
+      rm -f "$t"
+      continue
+    fi
+    # the first one ahead also by its lock (a pid can be reused): the head is the one that
+    # would hold up everyone
+    if [[ -z $checked ]] && flock -n "$t" true 2>/dev/null; then
+      rm -f "$t"
+      continue
+    fi
+    checked=1 n=$((n + 1))
+  done
+  echo "$n"
+}
+
+free_slots() {
+  local i n=0
+  for ((i = 1; i <= slots; i++)); do
+    flock -n "$dir/slot-$i.lock" true 2>/dev/null && n=$((n + 1))
+  done
+  echo "$n"
+}
+
 fd="" slot=""
 take_slot() {
   local i
@@ -70,21 +114,29 @@ holders() {
   done
 }
 
+# Ctrl-Z would stop this script while its ticket holds up the queue, and later while the job in
+# its own group runs on (passing it on doesn't survive the resume): ignore it, stop a job with
+# Ctrl-C. (Not for the job itself: a child would inherit the ignored signal.)
+trap '' TSTP
 start=$SECONDS next_report=$SECONDS
-until take_slot; do
+until (($(ahead) < $(free_slots))) && take_slot; do
   if ((SECONDS - start >= timeout)); then
     echo "heavy-lock: no free slot after ${timeout}s, not started: $*" >&2
     holders >&2
     exit 75
   fi
   if ((SECONDS >= next_report)); then
-    echo "heavy-lock: all $slots slots are busy, waiting ($((SECONDS - start))/${timeout}s):" >&2
+    echo "heavy-lock: waiting for one of $slots slots, $(ahead) jobs ahead in the queue" \
+      "($((SECONDS - start))/${timeout}s):" >&2
     holders >&2
     next_report=$((SECONDS + 60))
   fi
   left=$((timeout - (SECONDS - start)))
-  ((left > 0)) && sleep $((left < 2 ? left : 2))
+  ((left > 0)) && sleep $((left < 1 ? left : 1))
 done
+leave_queue
+exec {tfd}>&-
+trap - EXIT
 
 echo "pid $$ since $(date +%H:%M:%S) in ${PWD/#"$HOME"/\~}: $*" >"$dir/slot-$slot.info"
 ((SECONDS > start)) && echo "heavy-lock: got slot $slot after $((SECONDS - start))s" >&2
@@ -96,19 +148,18 @@ export OWM_HEAVY_LOCKED=1
 # Playwright's children. Without the lock's fd, and without stdin: a background group that
 # reads the terminal would be stopped.
 set -m
+trap - TSTP
 pdeath=()
 command -v setpriv >/dev/null && pdeath=(setpriv --pdeathsig TERM --)
 "${pdeath[@]}" "$@" {fd}>&- </dev/null &
 job=$!
+trap '' TSTP
 # job control only for that fork: with it on, `wait` would return at once for a job that is
 # stopped (SIGSTOP), and the loop below would spin
 set +m
 signalled=""
 trap 'signalled=1; kill -TERM -- "-$job" 2>/dev/null' TERM
 trap 'signalled=1; kill -INT -- "-$job" 2>/dev/null' INT
-# Ctrl-Z would stop this script but not the job in its own group (and passing it on doesn't
-# survive the resume): ignore it rather than seem stopped while the job runs on
-trap '' TSTP
 while :; do
   wait "$job"
   rc=$?

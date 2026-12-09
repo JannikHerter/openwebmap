@@ -1,6 +1,14 @@
 // scripts/dev/heavy-lock.sh: slots in a temporary OWM_HEAVY_DIR.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -69,6 +77,12 @@ async function holdSlot(extra: Record<string, string> = {}) {
   return { child, release };
 }
 
+/** The waiters' tickets in the queue. */
+function tickets() {
+  const queue = join(dir, "queue");
+  return existsSync(queue) ? readdirSync(queue).filter((name) => !name.startsWith(".")) : [];
+}
+
 function alive(pid: number) {
   try {
     process.kill(pid, 0);
@@ -92,6 +106,7 @@ describe("heavy-lock.sh", () => {
       expect(r.code).toBe(75);
       expect(r.out).toContain("no free slot after 2s");
       expect(r.out).toMatch(/slot 1: pid \d+ since .*: bash -c touch/);
+      expect(tickets()).toEqual([]);
     } finally {
       await holder.release();
     }
@@ -109,9 +124,46 @@ describe("heavy-lock.sh", () => {
       await holder.release();
     }
     expect(r.code).toBe(0);
-    expect(r.out).toContain("all 1 slots are busy");
+    expect(r.out).toContain("waiting for one of 1 slots, 0 jobs ahead in the queue");
     expect(r.out).toMatch(/got slot 1 after \d+s/);
     expect(r.out).toContain("second");
+  });
+
+  it("starts waiting jobs in the order they came", { timeout: 20_000 }, async () => {
+    const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
+    const order = join(dir, "order");
+    const waiting: Promise<{ code: number; out: string }>[] = [];
+    try {
+      for (const name of ["first", "second", "third"]) {
+        const before = tickets().length;
+        waiting.push(
+          run(["--slots", "1", "--timeout", "20", "--", "bash", "-c", `echo ${name} >> ${order}`]),
+        );
+        // the next one comes once this one is in the queue
+        const deadline = Date.now() + 5000;
+        while (tickets().length === before && Date.now() < deadline)
+          await new Promise((r) => setTimeout(r, 20));
+      }
+      await holder.release();
+      for (const r of await Promise.all(waiting)) expect(r.code).toBe(0);
+    } finally {
+      await holder.release();
+    }
+    expect(readFileSync(order, "utf8").split("\n")).toEqual(["first", "second", "third", ""]);
+    expect(tickets()).toEqual([]);
+  });
+
+  it("isn't held up by the ticket of a waiter that is gone", async () => {
+    mkdirSync(join(dir, "queue"));
+    // a pid that has ended, and a live one whose process holds no lock on the ticket (reused)
+    const ended = spawn("true");
+    await exitOf(ended);
+    writeFileSync(join(dir, "queue", `1000000000000000000-${ended.pid}`), "");
+    writeFileSync(join(dir, "queue", `1000000000000000001-${process.pid}`), "");
+    const r = await run(["--slots", "1", "--timeout", "3", "--", "echo", "ran"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("ran");
+    expect(tickets()).toEqual([]);
   });
 
   it("doesn't leave the slot to a daemon the job started", async () => {
