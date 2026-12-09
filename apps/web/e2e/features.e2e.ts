@@ -1006,6 +1006,11 @@ test("mobile: the place card's handle swipes the sheet down and up again", async
   const card = page.getByRole("article", { name: "Kölner Dom" });
   await expect(card).toBeVisible();
   const handle = page.locator(".panel .sheet-handle");
+  // a tap toggles it (first: Chrome drops a tap that comes just after a swipe, it stops the fling)
+  await handle.tap();
+  await expect(handle).toHaveAttribute("aria-expanded", "false");
+  await handle.tap();
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
   const box = await handle.boundingBox();
   if (!box) throw new Error("no sheet handle");
   const x = box.x + box.width / 2;
@@ -1019,7 +1024,4 @@ test("mobile: the place card's handle swipes the sheet down and up again", async
   await swipe(page, x, y2, y2 - 200);
   await expect(handle).toHaveAttribute("aria-expanded", "true");
   await expect(card).toBeVisible();
-  // a tap still toggles it
-  await handle.tap();
-  await expect(handle).toHaveAttribute("aria-expanded", "false");
 });
