@@ -99,9 +99,11 @@ computes; it would be the next step if the simple order looks too tangled somewh
 - On the transit map the basemap shows only public transport POIs (stations, stops, ferry
   terminals, airports) until zoom 17, and the badges and station names lie over its labels.
 - A click on a line lists the lines there (`RoutePopups`, like the hiking and cycling routes).
+  A POI under the click wins (the stops sit on their lines), and in directions the click fills
+  the next field as usual: most main roads carry a bus.
 - Size (2026-12): 78 MB, the largest tile 41 kB (zoom 5); 13,400 lines over 2 million ways,
-  11k rail, 7k urban and 350k bus chains, 23k stops. The bundling takes 30 s, the whole build
-  about 20 minutes (osmium filtering the 7 GB extract is most of it).
+  11k rail, 7k urban and 350k bus chains, 23k stops. The bundling takes 30 s and 2.3 GB of
+  RAM, the whole build about 20 minutes (osmium filtering the 7 GB extract is most of it).
 - Try tiles built elsewhere without replacing data/tiles: `OWM_TILES=<folder> pnpm dev:web`
   serves `/tiles/<file>` from that folder when it has the file.
 

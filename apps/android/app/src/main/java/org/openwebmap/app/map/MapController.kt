@@ -873,7 +873,6 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         applyTrafficVisibility()
     }
 
-    /** The navigation arrow: a blue chevron with a white edge, pointing north (rotated by the layer). */
     /**
      * The badge behind a transit line's ref, tinted per line by the style: a rounded box as an
      * SDF (web: transitLayer.ts `transitBadge`, the same numbers).
@@ -898,6 +897,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         return bitmap
     }
 
+    /** The navigation arrow: a blue chevron with a white edge, pointing north (rotated by the layer). */
     private fun arrowBitmap(): Bitmap {
         val size = (44 * context.resources.displayMetrics.density).toInt()
         val bitmap = createBitmap(size, size)

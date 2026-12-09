@@ -93,7 +93,7 @@ has search && run_bg search "$SEARCH_IMPORT"
 # low-emission zones from the fresh extract (~1 min)
 has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
 # hiking/cycling routes and indoor maps from the same extract (~5 min), then the public
-# transport lines (~20 min)
+# transport lines (~20 min, ~2.3 GB RAM at most, less than the routing and search builds)
 # shellcheck disable=SC2329 # called by step
 overlays() { "$ROOT/scripts/data/build-overlays.sh" && "$ROOT/scripts/data/build-transit-lines.sh"; }
 has overlays && run_bg overlays overlays

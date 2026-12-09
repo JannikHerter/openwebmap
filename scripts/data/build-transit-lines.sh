@@ -4,7 +4,7 @@
 # track (scripts/data/transit-lines.ts), and stations and tram stops.
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap).
 #
-#   scripts/data/build-transit-lines.sh                 (~20 min; needs data/valhalla/region.osm.pbf)
+#   scripts/data/build-transit-lines.sh   (~20 min, peak ~2.3 GB RAM; needs data/valhalla/region.osm.pbf)
 #   IN=… WORK=… OUT=… scripts/data/build-transit-lines.sh   (another extract, folder or output)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -41,7 +41,8 @@ run osmium tags-filter -R loc.osm.pbf n/railway=station,halt,tram_stop \
   -f opl,add_metadata=false -o nodes.opl --overwrite
 
 echo "==> lines and stops"
-node --max-old-space-size=8000 "$ROOT/scripts/data/build-transit-lines.ts" \
+# peak 2.3 GB for DE + NL + BE + LU (2026-12)
+node --max-old-space-size=4000 "$ROOT/scripts/data/build-transit-lines.ts" \
   "$WORK/relations.opl" "$WORK/ways.opl" "$WORK/nodes.opl" \
   "$WORK/lines.geojsonl" "$WORK/stops.geojsonl"
 

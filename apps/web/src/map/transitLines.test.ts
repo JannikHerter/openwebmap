@@ -7,6 +7,7 @@ import {
   type Chain,
   darkVariant,
   isLongDistance,
+  isPathRole,
   lineKey,
   lineOf,
   luminance,
@@ -101,6 +102,13 @@ describe("relations → lines", () => {
     });
     expect(stopOf({ railway: "tram_stop", name: "Neumarkt" })).toMatchObject({ kind: "tram" });
     expect(stopOf({ railway: "station" })).toBeUndefined();
+  });
+
+  it("follows the ways a line runs over, request stretches of buses included", () => {
+    for (const role of ["", "forward", "route", "hail_and_ride"])
+      expect(isPathRole(role)).toBe(true);
+    for (const role of ["stop", "platform", "stop_entry_only"])
+      expect(isPathRole(role)).toBe(false);
   });
 });
 

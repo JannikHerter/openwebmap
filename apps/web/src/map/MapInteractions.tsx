@@ -44,8 +44,20 @@ export const OVERLAY_LAYERS = [
   "owm-street-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",
-  ...TRANSIT_CLICK_LAYERS,
 ];
+
+/**
+ * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
+ * stops on the track, and in directions to the click that fills a field: most main roads
+ * carry a bus line.
+ */
+export function transitLineYields(
+  map: maplibregl.Map,
+  point: { x: number; y: number },
+  view: string,
+): boolean {
+  return view === "directions" || poiAt(map, point) !== undefined;
+}
 
 /** A pin at a spot of the map, named by its coordinates until its address is known. */
 function pinAt(lngLat: LngLat): Place {
@@ -239,6 +251,10 @@ export function MapInteractions() {
       const { view: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
       const poi = poiAt(map, e.point);
+      // a public transport line under the click: its popup, unless the line gives way
+      const lines = TRANSIT_CLICK_LAYERS.filter((l) => map.getLayer(l));
+      const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
+      if (onLine && !poi && currentView !== "directions") return;
 
       // Directions: a click fills the next empty field (start, then destination). Filled
       // fields are not overwritten by a stray click — use the pin buttons or drag markers.

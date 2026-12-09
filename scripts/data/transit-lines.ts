@@ -251,7 +251,13 @@ export function compareLines(a: Line, b: Line): number {
 
 /** Member roles that are the vehicle's path (not platforms or stops). */
 export function isPathRole(role: string): boolean {
-  return role === "" || role === "forward" || role === "backward" || role.startsWith("route");
+  return (
+    role === "" ||
+    role === "forward" ||
+    role === "backward" ||
+    role === "hail_and_ride" ||
+    role.startsWith("route")
+  );
 }
 
 /** A way with the lines (indices into the line list) of one group that run over it. */

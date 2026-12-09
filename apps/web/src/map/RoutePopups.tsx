@@ -1,8 +1,9 @@
 import type { MapLayerMouseEvent } from "maplibre-gl";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { useAppState } from "../state.tsx";
 import { gl } from "./gl.ts";
-import { trafficReportAt } from "./MapInteractions.tsx";
+import { trafficReportAt, transitLineYields } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import { lineName, TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
@@ -35,20 +36,27 @@ const NETWORK: Record<string, MessageKey> = {
  */
 export function RoutePopups() {
   const map = useMap();
+  const { view } = useAppState();
+  const viewRef = useRef(view);
+  viewRef.current = view;
   useEffect(() => {
     if (!map) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: "300px" });
     const onClick = (e: MapLayerMouseEvent) => {
       if (trafficReportAt(map, e.point)) return;
+      const linesYield = transitLineYields(map, e.point, viewRef.current);
       const seen = new Set<string>();
       const list = document.createElement("ul");
       list.className = "route-popup";
       for (const f of e.features ?? []) {
         const p = f.properties as Record<string, string | undefined>;
+        if (p.g && linesYield) continue;
         const transit = p.g ? PT_MODE[p.m ?? p.g] : undefined;
         // a line: its ref and name ("S11", "S11: Düsseldorf – Bergisch Gladbach"), or the refs
         // of the trains or buses on the stretch
-        const name = transit ? (p.refs ?? lineName(p.ref, p.name)) : (p.name ?? p.ref);
+        const name = transit
+          ? (p.refs ?? lineName(p.ref, p.name) ?? t(transit))
+          : (p.name ?? p.ref);
         if (!name || seen.has(name)) continue;
         seen.add(name);
         const li = document.createElement("li");
@@ -63,7 +71,10 @@ export function RoutePopups() {
         const network = p.network ? NETWORK[p.network] : undefined;
         const meta = document.createElement("div");
         meta.className = "muted";
-        meta.textContent = [kind, network ? t(network) : undefined].filter(Boolean).join(" · ");
+        // (a line without ref or name is named by its mode already)
+        meta.textContent = [kind === name ? undefined : kind, network ? t(network) : undefined]
+          .filter(Boolean)
+          .join(" · ");
         li.append(meta);
         list.append(li);
         if (seen.size >= 5) break;
