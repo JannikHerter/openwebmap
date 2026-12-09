@@ -208,6 +208,35 @@ describe("detectorSnapshot", () => {
     expect((await run(MAX_SNAP_M - 2)).matchedCount).toBe(2); // a wide lane: still the road
   });
 
+  it("lets a detector allow more room (tunnels), on both ends of the link", async () => {
+    const beside: MatchResult = {
+      ...straightMatch(0, 2000, 500),
+      shape: [0, 500, 1000, 1500, 2000].map((n) => at(n, 15)),
+    };
+    const run = (fromM?: number, toM?: number) => {
+      const a = { ...detector("a", 0, NORTH, 40), ...(fromM ? { maxSnapM: fromM } : {}) };
+      const b = { ...detector("b", 2000, NORTH, 40), ...(toM ? { maxSnapM: toM } : {}) };
+      return detectorSnapshot("cita-flow", [a, b], matcher(new Map([[0, beside]])), NOW);
+    };
+    expect((await run(20, 20)).matchedCount).toBe(2);
+    expect((await run(20)).matchedCount).toBe(0);
+    expect((await run(undefined, 20)).matchedCount).toBe(0);
+    // a stale value doesn't lose the allowance: the neighbour's speed is still drawn
+    const stale = {
+      ...detector("a", 0, NORTH, 40),
+      measuredAt: "2026-12-09T08:00:00.000Z",
+      maxSnapM: 20,
+    };
+    const b = { ...detector("b", 2000, NORTH, 40), maxSnapM: 20 };
+    const snap = await detectorSnapshot(
+      "cita-flow",
+      [stale, b],
+      matcher(new Map([[0, beside]])),
+      NOW,
+    );
+    expect(snap.matchedCount).toBe(1);
+  });
+
   it("skips links without values and links it can't match, keeps the budget", async () => {
     const quiet = [detector("a", 0), detector("b", 1000)]; // no values (night)
     expect((await detectorSnapshot("miv", quiet, matcher(new Map()), NOW)).flow).toEqual([]);

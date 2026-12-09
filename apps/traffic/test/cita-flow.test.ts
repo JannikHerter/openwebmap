@@ -8,6 +8,7 @@ import {
   MIN_FLOW_PER_H,
   parseCitaSite,
   plausibleSpeed,
+  TUNNEL_SNAP_M,
 } from "../src/sources/cita-flow.ts";
 import { linkDetectors } from "../src/sources/detectors.ts";
 import { streamRecords } from "../src/xml.ts";
@@ -77,6 +78,10 @@ describe("CITA detector speeds", () => {
     expect(new Set(detectors.map((d) => d.chain))).toEqual(
       new Set(["A1.GT", "A1.TG", "A7.FN", "A7.NF"]),
     );
+    // tunnel positions are less exact: their links may pass further away
+    expect(detectors.find((d) => d.id === "A7.FTGRN.8169")?.maxSnapM).toBe(TUNNEL_SNAP_M);
+    expect(detectors.find((d) => d.id === "A1.GTHOT.1730")?.maxSnapM).toBe(TUNNEL_SNAP_M);
+    expect(detectors.find((d) => d.id === "A7.FN.9580")?.maxSnapM).toBeUndefined();
     // the Grouft tunnel runs north-west: NF drives that way (north), FN south-east, towards
     // falling kilometres
     const heading = (id: string) => detectors.find((d) => d.id === id)?.heading ?? [0, 0];

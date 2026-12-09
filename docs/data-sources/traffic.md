@@ -377,6 +377,11 @@ Rules (`src/sources/cita-flow.ts`):
   against Valhalla, the links of 41 of them follow the motorway in driving direction, at
   most 6% longer than the straight line (a wrong tube would need a detour); A7.FTGRN.6875
   lies 28 m from the mapped tube, outside the 20 m search radius, and stays unmatched.
+- Tunnel positions are less exact: the 58 links with a tunnel detector pass a median 1.0 m
+  from their detectors, but up to 15.9 m inside the Grouft tunnel, where the opposite tube
+  was at least 24 m away. With the 10 m limit of `miv`, the middle of the Grouft would have
+  no flow at all, so tunnel detectors allow 20 m (`TUNNEL_SNAP_M`, the search radius). The
+  tubes are one-way, and the link is matched in driving direction.
 - **Direction from the opposite carriageway**: with right-hand traffic it lies to the left.
   `directionBoundOnLinearSection` can't be trusted (both directions of the A13 carry the same
   value). Then the same linking and coverage as for `miv`.
