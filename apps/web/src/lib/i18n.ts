@@ -1856,8 +1856,7 @@ const nl: Dictionary = {
   routeHasFerry: "Veerboot",
   reachable: "Bereikbaar binnen",
   reachTitle: "Binnen {min} min bereikbaar",
-  reachHint:
-    "Het gekleurde gebied laat zien hoe ver je vanaf hier komt. Autotijden houden rekening met het actuele verkeer.",
+  reachHint: "Het gekleurde gebied laat zien hoe ver je vanaf hier komt.",
   reachLoading: "Gebied wordt berekend…",
   reachError: "Het gebied kon niet worden berekend.",
   minutesShort: "{n} min",
