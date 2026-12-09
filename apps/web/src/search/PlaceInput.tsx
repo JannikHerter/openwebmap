@@ -159,7 +159,8 @@ export function PlaceInput({
         // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea; a query naming a
         // place ("Café am Markt", "pizza in Köln") as typed: it may be a name
         const parsed = parseQuery(query);
-        const where = !town && wantsIntent ? parsed.intent?.location : undefined;
+        // (the place's own lookup only where a nearby list can be offered)
+        const where = town ? undefined : parsed.intent?.location;
         // a short plus code's town is a place, not a chain; a chain's nearest stores in every
         // field (a route to "IKEA"), its "All locations" row only where it can open (`onBrand`)
         const [{ places: found, brand, stores: chainStores }, place] = await Promise.all([
@@ -168,7 +169,7 @@ export function PlaceInput({
             signal: controller.signal,
             brands: !town,
           }),
-          where
+          where && wantsIntent
             ? searchPlaces(where, { ...bias, limit: 1, signal: controller.signal })
                 .then((found) => found[0])
                 .catch(() => undefined)

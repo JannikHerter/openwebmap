@@ -331,7 +331,7 @@
     <string name="filterWifi">WLAN</string>
     <string name="filterCards">Kartenzahlung</string>
     <string name="notePrice">Preise stehen nicht in OpenStreetMap: alle Preisklassen werden gezeigt.</string>
-    <string name="noteRating">Es gibt noch zu wenige offene Bewertungen: die nächsten zuerst.</string>
+    <string name="noteRating">Es gibt noch zu wenige offene Bewertungen, um danach zu sortieren.</string>
     <string name="noteDuty">Notdienstpläne sind keine offenen Daten: gezeigt wird, was jetzt geöffnet ist.</string>
     <string name="searchNear">In der Nähe von %1$s suchen</string>
     <string name="searchNearPin">In der Nähe suchen</string>
@@ -513,6 +513,7 @@
     <string name="placeNote">Notiz</string>
     <string name="placeNoteHint">Nur auf diesem Gerät</string>
     <string name="transferNone">Dieser Link enthält keine neuen Orte.</string>
+    <string name="placeNotFound">Der Ort wurde nicht gefunden.</string>
     <string name="exportFailed">Die Datei konnte nicht gespeichert werden.</string>
     <string name="layerTerrain">Gelände</string>
     <string name="layerTransit">Öffentlicher Verkehr</string>

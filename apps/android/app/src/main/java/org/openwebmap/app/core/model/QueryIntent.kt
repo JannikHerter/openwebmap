@@ -99,8 +99,6 @@ fun normalizeQuery(text: String): String =
         .replace(SPACES, " ")
         .trim()
 
-private const val MAX_WORDS = 4
-
 /** Normalized phrase → meaning; the first meaning wins (specific lists before generic ones). */
 private val PHRASES: Map<String, Meaning> = LinkedHashMap<String, Meaning>().apply {
     fun add(words: List<String>, m: Meaning) {
@@ -116,10 +114,14 @@ private val PHRASES: Map<String, Meaning> = LinkedHashMap<String, Meaning>().app
     add(STOP_WORDS, Meaning.Stop)
 }
 
+/** Words of the longest phrase ("bij mij in de buurt"). */
+private val MAX_WORDS = PHRASES.keys.maxOf { it.split(' ').size }
+
 private val STEMS: List<Pair<String, Meaning>> =
     FILTER_STEMS.map { (s, id) -> s to Meaning.Filt(id) } + CUISINE_STEMS.map { (s, id) -> s to Meaning.Cuis(id) }
 
-private class Token(val norm: String, val start: Int, val end: Int)
+/** `norm`: normalized, without punctuation around it; `raw`: as typed, in lower case. */
+private class Token(val norm: String, val raw: String, val start: Int, val end: Int)
 
 private class Item(val from: Int, val to: Int, val meaning: Meaning?)
 
@@ -130,7 +132,7 @@ private val EDGES = Regex("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$")
 private fun tokenize(query: String): List<Token> =
     WORD.findAll(query).mapNotNull { m ->
         val norm = normalizeQuery(m.value).replace(EDGES, "")
-        if (norm.isEmpty()) null else Token(norm, m.range.first, m.range.last + 1)
+        if (norm.isEmpty()) null else Token(norm, m.value.lowercase(Locale.ROOT), m.range.first, m.range.last + 1)
     }.toList()
 
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
@@ -140,7 +142,9 @@ private fun scan(tokens: List<Token>): List<Item> {
     outer@ while (i < tokens.size) {
         for (len in minOf(MAX_WORDS, tokens.size - i) downTo 1) {
             val key = tokens.subList(i, i + len).joinToString(" ") { it.norm }
-            val meaning = PHRASES[key]
+            // the French "à" is a place's preposition ("pizza à Lyon"), the English "a" an article
+            // ("café with a view"): the same once normalized
+            val meaning = if (key == "a" && tokens[i].raw != "à") Meaning.Stop else PHRASES[key]
             if (meaning != null) {
                 items += Item(i, i + len, meaning)
                 i += len
@@ -248,6 +252,8 @@ fun parseQuery(query: String): ParsedQuery {
     // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
     if (categories.isEmpty() && (cuisine != null || filters.any { it in DIET })) categories += Category.RESTAURANT
     if (categories.isEmpty() && Note.DUTY in notes) categories += Category.PHARMACY
+    // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
+    if (cuisine != null && categories == listOf(Category.BAR)) categories[0] = Category.RESTAURANT
 
     if (!unknown && categories.isNotEmpty()) {
         val intent = QueryIntent(categories, cuisine, filters, nearMe, location, notes)
@@ -282,7 +288,10 @@ private val FILTER_TAGS: Map<Filter, List<Pair<String, List<String>>>> = mapOf(
     Filter.VEGAN to listOf("diet:vegan" to YES, "cuisine" to listOf("vegan")),
     Filter.VEGETARIAN to listOf("diet:vegetarian" to YES, "diet:vegan" to YES, "cuisine" to listOf("vegetarian", "vegan")),
     Filter.GLUTEN_FREE to listOf("diet:gluten_free" to YES),
-    Filter.OUTDOOR to listOf("outdoor_seating" to listOf("yes")),
+    // where the seats are says yes too ("terrace", "sidewalk" …; NearbyRank.kt takes all but "no")
+    Filter.OUTDOOR to listOf(
+        "outdoor_seating" to listOf("yes", "terrace", "garden", "sidewalk", "pedestrian_zone", "veranda", "patio", "street", "roof"),
+    ),
     Filter.WHEELCHAIR to listOf("wheelchair" to listOf("yes", "designated")),
     Filter.TAKEAWAY to listOf("takeaway" to YES),
     Filter.DELIVERY to listOf("delivery" to YES),

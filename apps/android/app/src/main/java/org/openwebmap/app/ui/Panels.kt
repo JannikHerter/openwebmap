@@ -117,7 +117,6 @@ import org.openwebmap.app.core.model.categoryOf
 import org.openwebmap.app.core.model.filterOptions
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
-import org.openwebmap.app.core.model.matchCategory
 import org.openwebmap.app.core.model.rowMediaWanted
 import org.openwebmap.app.core.text.menuUrl
 import org.openwebmap.app.core.text.servesFood
@@ -376,9 +375,9 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 if (intent != null && category != null) {
                     item(key = "category") {
                         val near = ui.near
-                        // a cuisine as typed ("Pizza", "Döner"), else the categories' names
-                        val title = if (intent.cuisine != null) parsed.searchText.replaceFirstChar { it.titlecase() }
-                        else intent.categories.map { stringResource(it.label) }.joinToString(" · ")
+                        // the cuisine's name ("Pizza"), else the categories' names (web: intentTitle)
+                        val title = intent.cuisine?.let { cuisineLabel(it.id, vm.strings.language) }
+                            ?: intent.categories.map { stringResource(it.label) }.joinToString(" · ")
                         val where = when {
                             intent.location != null -> stringResource(R.string.nearbyPlace, intent.location)
                             near != null && !intent.nearMe -> nearbyTitle(near)
@@ -966,9 +965,9 @@ private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
     val base = ui.categoryFilterBase
     val ask = ui.nearbyAsk
     val options = remember(base, ui.nearbyFilters, language, ask) {
-        // not a second chip for what the search asked ("Vegan" twice)
-        val asked = ask?.activeFilters.orEmpty().map { NearbyFilter(FilterGroup.ATTR, it.name) } +
-            listOfNotNull(ask?.activeCuisine?.let { NearbyFilter(FilterGroup.CUISINE, it.id) })
+        // not a second chip for what the search asked ("Vegan" twice), its own one on or off
+        val asked = ask?.filters.orEmpty().map { NearbyFilter(FilterGroup.ATTR, it.name) } +
+            listOfNotNull(ask?.cuisine?.let { NearbyFilter(FilterGroup.CUISINE, it.id) })
         filterOptions(base, ui.nearbyFilters) { f ->
             f.group != FilterGroup.KIND || kindLabel("x=${f.value}", language) != null
         }.filter { it.filter !in asked || it.filter in ui.nearbyFilters }

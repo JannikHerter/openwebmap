@@ -576,7 +576,7 @@ private const val PROVISIONAL_WAIT_MS = 400L
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -1568,7 +1568,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val (center, zoom) = searchCenter(near)
             val place = runCatching { c.geocoder.find(location, center, zoom, limit = 1).places.firstOrNull() }
                 .getOrElse { if (it is CancellationException) throw it else null }
+            // ("pizza in Kölm": said, not a tap that does nothing)
             if (place != null) openCategory(category, place, ask, intent.categories.drop(1))
+            else _notices.trySend(Notice.PLACE_NOT_FOUND)
         }
     }
 

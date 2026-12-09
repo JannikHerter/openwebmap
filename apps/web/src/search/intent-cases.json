@@ -221,6 +221,17 @@
   { "q": "Bank of Scotland", "intent": null, "search": "Bank of Scotland" },
   { "q": "Bar Centrale", "intent": null, "search": "Bar Centrale" },
   {
+    "q": "pizza bij mij in de buurt",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true },
+    "search": "pizza"
+  },
+  { "q": "cafe with a view", "intent": null, "search": "cafe with a view" },
+  {
+    "q": "pizza à Lyon",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "location": "Lyon" }
+  },
+  { "q": "sushi bar", "intent": { "categories": ["restaurant"], "cuisine": "sushi" } },
+  {
     "q": "bar open now",
     "intent": { "categories": ["bar"], "filters": ["open"] },
     "search": "bar"

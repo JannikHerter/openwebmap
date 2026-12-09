@@ -331,7 +331,7 @@
     <string name="filterWifi">Wifi</string>
     <string name="filterCards">Pinnen mogelijk</string>
     <string name="notePrice">Prijzen staan niet in OpenStreetMap: alle prijsklassen worden getoond.</string>
-    <string name="noteRating">Er zijn nog te weinig open beoordelingen: dichtstbijzijnde eerst.</string>
+    <string name="noteRating">Er zijn nog te weinig open beoordelingen om daarop te sorteren.</string>
     <string name="noteDuty">Dienstroosters zijn geen open data: getoond wordt wat nu open is.</string>
     <string name="searchNear">Zoeken in de buurt van %1$s</string>
     <string name="searchNearPin">Zoeken in de buurt</string>
@@ -513,6 +513,7 @@
     <string name="placeNote">Notitie</string>
     <string name="placeNoteHint">Alleen op dit apparaat</string>
     <string name="transferNone">Geen nieuwe plekken in deze link.</string>
+    <string name="placeNotFound">De plek is niet gevonden.</string>
     <string name="exportFailed">Het bestand kon niet worden opgeslagen.</string>
     <string name="layerTerrain">Reliëf</string>
     <string name="layerTransit">Openbaar vervoer</string>

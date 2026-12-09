@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.model
 
-// Generated from apps/web/src/search/intent.ts's word lists: change them there and here alike.
+// Copied by hand from apps/web/src/search/intent.ts's word lists: change them there and here
+// alike (QueryIntentTest runs the web app's eval set, intent-cases.json, on both).
 
 internal val FILTER_WORDS: Map<Filter, List<String>> = mapOf(
     Filter.OPEN to listOf(

@@ -332,7 +332,7 @@
     <string name="filterWifi">Wi-Fi</string>
     <string name="filterCards">Cards accepted</string>
     <string name="notePrice">Prices aren\'t in OpenStreetMap: showing all price levels.</string>
-    <string name="noteRating">There aren\'t enough open ratings yet: nearest first.</string>
+    <string name="noteRating">There aren\'t enough open ratings yet to sort by them.</string>
     <string name="noteDuty">Emergency duty rosters aren\'t open data: showing places open now.</string>
     <string name="searchNear">Search near %1$s</string>
     <string name="searchNearPin">Search nearby</string>
@@ -514,6 +514,7 @@
     <string name="placeNote">Note</string>
     <string name="placeNoteHint">Only on this device</string>
     <string name="transferNone">No new places in this link.</string>
+    <string name="placeNotFound">The place couldn\'t be found.</string>
     <string name="exportFailed">The file could not be saved.</string>
     <string name="layerTerrain">Terrain</string>
     <string name="layerTransit">Public transport</string>

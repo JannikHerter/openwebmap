@@ -403,11 +403,15 @@ test("natural-language search: pizza near me lists pizza places around the user"
   await expect(items.first()).toBeVisible({ timeout: 20_000 });
   // around Berlin's centre, each one a pizza place (by cuisine or name)
   for (const text of await items.allTextContents()) expect(text).toMatch(/pizz/i);
-  const lat = await page.evaluate(() => {
-    const m = /map=[\d.]+\/([\d.]+)\//.exec(window.location.hash);
-    return m ? Number(m[1]) : 0;
-  });
-  expect(lat).toBeGreaterThan(52);
+  // (once the map has flown there from Köln)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const m = /map=[\d.]+\/([\d.]+)\//.exec(window.location.hash);
+        return m ? Number(m[1]) : 0;
+      }),
+    )
+    .toBeGreaterThan(52);
 });
 
 test("natural-language search: modifiers become filters, words OSM can't answer a note", async ({

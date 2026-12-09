@@ -331,7 +331,7 @@
     <string name="filterWifi">Wi-Fi</string>
     <string name="filterCards">Cartes acceptées</string>
     <string name="notePrice">Les prix ne figurent pas dans OpenStreetMap : toutes les gammes de prix sont affichées.</string>
-    <string name="noteRating">Il n\'y a pas encore assez d\'avis ouverts : les plus proches d\'abord.</string>
+    <string name="noteRating">Il n\'y a pas encore assez d\'avis ouverts pour trier selon eux.</string>
     <string name="noteDuty">Les gardes ne sont pas des données ouvertes : seuls les lieux ouverts maintenant sont affichés.</string>
     <string name="searchNear">Rechercher près de %1$s</string>
     <string name="searchNearPin">Rechercher à proximité</string>
@@ -513,6 +513,7 @@
     <string name="placeNote">Note</string>
     <string name="placeNoteHint">Uniquement sur cet appareil</string>
     <string name="transferNone">Aucun nouveau lieu dans ce lien.</string>
+    <string name="placeNotFound">Le lieu est introuvable.</string>
     <string name="exportFailed">Le fichier n\'a pas pu être enregistré.</string>
     <string name="layerTerrain">Relief</string>
     <string name="layerTransit">Transports en commun</string>

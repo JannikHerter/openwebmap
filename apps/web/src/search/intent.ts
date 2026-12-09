@@ -569,7 +569,6 @@ const STEMS: Array<[string, Meaning]> = [
   ...FILTER_STEMS.map(([s, id]): [string, Meaning] => [s, { kind: "filter", id }]),
   ...CUISINE_STEMS.map(([s, id]): [string, Meaning] => [s, { kind: "cuisine", id }]),
 ];
-const MAX_WORDS = 4;
 
 // the first meaning wins: specific lists before the generic ones
 const add = (words: string[], m: Meaning) => {
@@ -602,10 +601,14 @@ for (const [id, words] of Object.entries(NOTE_WORDS) as Array<[NoteId, string[]]
   add(words, { kind: "note", id });
 for (const w of LOC_WORDS) add([w], { kind: "loc", near: LOC_ALSO_NEAR.has(w) });
 add(STOP_WORDS, { kind: "stop" });
+/** Words of the longest phrase ("bij mij in de buurt"). */
+const MAX_WORDS = Math.max(...[...PHRASES.keys()].map((k) => k.split(" ").length));
 
 interface Token {
   /** Normalized, without punctuation around it. */
   norm: string;
+  /** As typed, in lower case. */
+  raw: string;
   start: number;
   end: number;
 }
@@ -615,7 +618,8 @@ function tokenize(query: string): Token[] {
   const out: Token[] = [];
   for (const m of query.matchAll(/[^\s,;!?()–-]+/g)) {
     const norm = normalize(m[0]).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-    if (norm) out.push({ norm, start: m.index, end: m.index + m[0].length });
+    if (norm)
+      out.push({ norm, raw: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length });
   }
   return out;
 }
@@ -625,6 +629,8 @@ interface Item {
   to: number;
   meaning?: Meaning;
 }
+
+const STOP: Meaning = { kind: "stop" };
 
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
 function scan(tokens: Token[]): Item[] {
@@ -636,7 +642,9 @@ function scan(tokens: Token[]): Item[] {
         .slice(i, i + len)
         .map((t) => t.norm)
         .join(" ");
-      const meaning = PHRASES.get(key);
+      // the French "à" is a place's preposition ("pizza à Lyon"), the English "a" an article
+      // ("café with a view"): the same once normalized
+      const meaning = key === "a" && tokens[i]?.raw !== "à" ? STOP : PHRASES.get(key);
       if (meaning) {
         items.push({ from: i, to: i + len, meaning });
         i += len;
@@ -752,6 +760,8 @@ export function parseQuery(query: string): ParsedQuery {
   if (!categories.length && (cuisine || filters.some((f) => DIET.has(f))))
     categories.push("restaurant");
   if (!categories.length && notes.includes("duty")) categories.push("pharmacy");
+  // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
+  if (cuisine && categories.length === 1 && categories[0] === "bar") categories[0] = "restaurant";
 
   if (!unknown && categories.length) {
     const intent: QueryIntent = { categories, filters, nearMe, notes };
@@ -795,7 +805,23 @@ const FILTER_TAGS: Record<Exclude<FilterId, "open">, Array<[string, string[]]>> 
     ["cuisine", ["vegetarian", "vegan"]],
   ],
   glutenFree: [["diet:gluten_free", YES]],
-  outdoor: [["outdoor_seating", ["yes"]]],
+  // where the seats are says yes too ("terrace", "sidewalk" …; nearbyRank.ts takes all but "no")
+  outdoor: [
+    [
+      "outdoor_seating",
+      [
+        "yes",
+        "terrace",
+        "garden",
+        "sidewalk",
+        "pedestrian_zone",
+        "veranda",
+        "patio",
+        "street",
+        "roof",
+      ],
+    ],
+  ],
   wheelchair: [["wheelchair", ["yes", "designated"]]],
   takeaway: [["takeaway", YES]],
   delivery: [["delivery", YES]],

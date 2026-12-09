@@ -432,7 +432,11 @@ export function CategoryPanel() {
   const [askFilters, setAskFilters] = useState<FilterId[]>(
     nearbyIntent?.filters.filter((f) => f !== "open") ?? [],
   );
+  // another search's list (the panel stays): its chips; not on mounting (a second lookup)
+  const intentShown = useRef(nearbyIntent);
   useEffect(() => {
+    if (intentShown.current === nearbyIntent) return;
+    intentShown.current = nearbyIntent;
     setOpenOnly(!!nearbyIntent?.filters.includes("open"));
     setAskCuisine(nearbyIntent?.cuisine);
     setAskFilters(nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
@@ -777,10 +781,10 @@ export function CategoryPanel() {
   }, [results, openOnly, openStates, chargerFilters, filters, ranked, nearestFirst]);
   // offered for what the open-now and plug filters leave, so a chip never empties the list
   const options: FilterOption[] = useMemo(() => {
-    // not a second chip for what the search asked ("Vegan" twice)
+    // not a second chip for what the search asked ("Vegan" twice), its own one on or off
     const asked = new Set([
-      ...askFilters.map((f) => `attr:${f}`),
-      ...(askCuisine ? [`cuisine:${askCuisine}`] : []),
+      ...(nearbyIntent?.filters ?? []).map((f) => `attr:${f}`),
+      ...(nearbyIntent?.cuisine ? [`cuisine:${nearbyIntent.cuisine}`] : []),
     ]);
     return filterOptions(
       results.filter(
@@ -791,7 +795,7 @@ export function CategoryPanel() {
       filters,
       (group, value) => !!filterLabel(group, value),
     ).filter((o) => !asked.has(o.key) || filters.has(o.key));
-  }, [results, openOnly, openStates, chargerFilters, filters, askFilters, askCuisine]);
+  }, [results, openOnly, openStates, chargerFilters, filters, nearbyIntent]);
   const media = useRowMedia(visible);
   const charging = useChargingAvailability(visible);
   const parking = useParkingAvailability(visible);
