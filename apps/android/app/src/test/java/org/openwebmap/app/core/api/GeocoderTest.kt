@@ -304,7 +304,9 @@ class GeocoderTest {
 
     @Test
     fun `a chain shows its nearest stores, not the tower or car sharing`() {
-        val got = ids(mergeResults(textSearch, listOf(taufkirchen), "ikea", 8, riedlingen, brand = listOf(ulm, sindelfingen, ludwigsburg)))
+        // the land use is a "locality" to Photon
+        val global = listOf(taufkirchen, landuse.copy(kind = "locality"))
+        val got = ids(mergeResults(textSearch, global, "ikea", 8, riedlingen, brand = listOf(ulm, sindelfingen, ludwigsburg)))
         // the brand's other places (a farther store, its restaurant) are the chain list's; things
         // that only carry the name are left out
         assertEquals(listOf("W1", "W2", "W3"), got)

@@ -462,7 +462,8 @@ describe("chains (brand search)", () => {
   it("shows the nearest stores, not the tower or car sharing", () => {
     const ids = mergeResults(
       textSearch,
-      [taufkirchen],
+      // the land use is a "locality" to Photon
+      [taufkirchen, { ...landuse, kind: "locality" }],
       "ikea",
       8,
       riedlingen,

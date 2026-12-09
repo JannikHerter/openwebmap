@@ -384,7 +384,9 @@ export function mergeResults(
   const out: Place[] = [];
   // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
   const airport = airports.filter((p) => hasWord(p)).slice(0, 1);
-  for (const p of [...lead, ...exact, ...airport, ...local, ...others].map(asStation)) {
+  // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
+  const settlements = others.filter((p) => !notAStore(p));
+  for (const p of [...lead, ...exact, ...airport, ...local, ...settlements].map(asStation)) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);

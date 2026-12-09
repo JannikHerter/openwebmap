@@ -302,7 +302,9 @@ fun mergeResults(
     val out = ArrayList<Place>()
     // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
     val airport = airports.filter { hasWord(it) }.take(1)
-    for (p in (lead + exact + airport + local + others).map(::asStation)) {
+    // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
+    val settlements = others.filterNot(::notAStore)
+    for (p in (lead + exact + airport + local + settlements).map(::asStation)) {
         val looks = "${normalize(p.name)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id
