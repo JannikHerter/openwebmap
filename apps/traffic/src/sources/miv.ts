@@ -184,9 +184,11 @@ export function createMivSource(): TrafficSource {
       });
       if (!lanes.length) throw new Error("no usable lanes");
     } catch (err) {
-      // a failed refresh keeps the configuration we have (detectors rarely change)
+      // a failed refresh keeps the configuration we have (detectors rarely change) and is
+      // tried again in an hour, not every poll
       if (!config) throw new Error(`MIV configuration: ${(err as Error).message}`);
       ctx.log(`miv: configuration refresh failed, keeping the old one: ${(err as Error).message}`);
+      config.at = ctx.now() - CONFIG_TTL_MS + 3600_000;
       return config.sections;
     }
     const sections = mivCrossSections(lanes);
