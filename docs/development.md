@@ -145,7 +145,9 @@ I/O wasn't a limit. So:
   (`OWM_HEAVY_LOCKED=1`). Light checks need no slot, run them while you work (measured
   2026-12-09, CPU time): `pnpm lint` 2 s, Biome on a few files, one Vitest file
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
-  (~45 s, about one core: most of `pnpm test` is tests that wait). Compare an e2e run: 7–9.5
+  (~45 s, about one core: most of `pnpm test` is tests that wait), and the Android app's
+  `core/` unit tests through `apps/android/scripts/core-test.sh` (~30 s, 1–2 cores; Gradle
+  stays a heavy job, docs/android.md#core-tests-without-gradle). Compare an e2e run: 7–9.5
   cores for 4–5 min.
 - **Gradle daemons belong to every worktree**: `./gradlew --stop` stops the builds of all of
   them ("Gradle build daemon disappeared unexpectedly" elsewhere), so does `pkill java`. Stop
