@@ -102,9 +102,11 @@ case "$1" in
   image) [ "$2" = inspect ] && resolve "$5" ;;
   run)
     case "$*" in
+      # like the real one: the usage text, exit code 2
+      *--help*) echo "usage:"; [ -n "$STUB_CONFLATE" ] && echo "  geocoder conflate --index DIR"; exit 2 ;;
       *"geocoder build"*)
         geo=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/data .*/\\1/p')
-        format=$(resolve openwebmap/geocoder:local | sed 's/sha256:v//')
+        format=$(resolve "\${STUB_IMAGE:-openwebmap/geocoder:local}" | sed 's/sha256:v//')
         mkdir -p "$geo/new"
         printf '{\\n  "version": %s,\\n  "docs": 100,\\n  "build": "new"\\n}\\n' "$format" >"$geo/new/meta.json" ;;
       *) echo '{"features":[{"type":"Feature"}]}' ;;
@@ -194,5 +196,62 @@ describe("import-geocoder.sh", () => {
       "new",
     ]);
     expect(running()).toBe("sha256:v1");
+  });
+
+  it("stages the checked index as index.next without touching the live one or compose", async () => {
+    const r = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      GEOCODER_NICE: "1",
+      GEOCODER_IMAGE: "ghcr.io/example/openwebmap/geocoder:0123abc",
+      STUB_IMAGE: "openwebmap/geocoder:local",
+    });
+    expect(r.code, r.out).toBe(0);
+    expect([build("index"), build("index.next"), build("index.old"), build("new")]).toEqual([
+      "old",
+      "new",
+      undefined,
+      undefined,
+    ]);
+    const calls = read("state/calls.log") ?? "";
+    expect(calls).not.toContain("compose");
+    expect(running()).toBe("sha256:v1");
+    // low priority: a CPU weight for the container, the idle I/O class inside
+    expect(calls).toMatch(
+      /docker run --rm --name \S+ --memory 6g --cpu-shares 128 .*ionice -c 3 geocoder build/s,
+    );
+  });
+
+  it("replaces an older staged index.next", async () => {
+    mkdirSync(join(G(), "index.next"), { recursive: true });
+    writeFileSync(
+      join(G(), "index.next/meta.json"),
+      '{"version": 1, "docs": 100, "build": "stale"}',
+    );
+    const r = await importGeocoder({ GEOCODER_STAGE: "1", GEOCODER_IMAGE: "x" });
+    expect(r.code, r.out).toBe(0);
+    expect(build("index.next")).toBe("new");
+  });
+
+  it("stops before the build when the image can't compare the address registers", async () => {
+    mkdirSync(join(root, "data/addresses/jsonl"), { recursive: true });
+    writeFileSync(join(root, "data/addresses/jsonl/lu.jsonl"), '{"name":"x"}\n');
+    const r = await importGeocoder({ GEOCODER_STAGE: "1", GEOCODER_IMAGE: "x" });
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("has no `geocoder conflate`");
+    expect(read("state/calls.log")).not.toContain("geocoder build");
+    expect(build("index.next")).toBeUndefined();
+  });
+
+  it("compares the registers when the image can", async () => {
+    mkdirSync(join(root, "data/addresses/jsonl"), { recursive: true });
+    writeFileSync(join(root, "data/addresses/jsonl/lu.jsonl"), '{"name":"x"}\n');
+    const r = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      GEOCODER_IMAGE: "x",
+      STUB_CONFLATE: "1",
+    });
+    expect(r.code, r.out).toBe(0);
+    expect(read("state/calls.log")).toContain("conflate --index /data/index");
+    expect(build("index.next")).toBe("new");
   });
 });
