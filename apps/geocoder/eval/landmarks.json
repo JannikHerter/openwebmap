@@ -937,8 +937,7 @@
       "name": "Amsterdam Centraal",
       "lon": 4.900581,
       "lat": 52.378901
-    },
-    "also": [{ "osm_type": "N", "osm_id": 9167352325 }]
+    }
   },
   {
     "q": "Rotterdam Centraal",

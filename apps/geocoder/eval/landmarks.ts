@@ -17,8 +17,9 @@
  *
  * Each place in landmarks.json was looked up in the index by hand (osm id), so a right answer is
  * that object or one listed in `also`, without the same-name rules of rules.ts (`exact`: a
- * namesake beside a landmark is another thing). Typos that are only the name in other case or
- * spelling are left out. Run the result with run.ts like any other query set.
+ * namesake beside a landmark is another thing). Typos that are only the name in other case,
+ * without its accents or punctuation are left out. Run the result with run.ts like any other
+ * query set.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -64,6 +65,12 @@ export function cityView(p: ExpectedPlace): Record<string, string> {
   return { lat: String(lat), lon: String(lon), zoom: "12" };
 }
 
+/** A name as the geocoder searches it: lower case, no diacritics, punctuation as spaces. */
+const asSearched = (s: string) =>
+  normalizeName(s)
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
 export function landmarkQueries(list: Landmark[], seed: number): Query[] {
   const out: Query[] = [];
   const add = (
@@ -88,9 +95,9 @@ export function landmarkQueries(list: Landmark[], seed: number): Query[] {
     if (l.en) add(l, "english", l.en, "en", WIDE_VIEW);
     const t = typo(l.q, mulberry32(seed * 1000 + i));
     if (t) add(l, "typo", t, "en", WIDE_VIEW);
-    const same = new Set([l.q, l.en].filter((n) => n !== undefined).map(normalizeName));
+    const same = new Set([l.q, l.en].filter((n) => n !== undefined).map(asSearched));
     for (const h of l.typos ?? []) {
-      if (!same.has(normalizeName(h))) add(l, "typo_hand", h, "en", WIDE_VIEW);
+      if (!same.has(asSearched(h))) add(l, "typo_hand", h, "en", WIDE_VIEW);
     }
   });
   return out;
