@@ -587,6 +587,77 @@ describe("getMedia", () => {
     expect(media.travel?.lang).toBe("nl");
   });
 
+  it("asks Commons for both lead photos, the picked article's first", async () => {
+    // the English lead is a JPEG Commons may drop (a map, a panorama): the Dutch one stays
+    const fetched: string[] = [];
+    await getMedia(
+      // (coordinates of its own: not the cached answer of another test)
+      { ...beaulieuQuery, lang: "de", lat: 51.9706, lon: 5.7895 },
+      deps(async (url) => {
+        fetched.push(url);
+        if (url.includes("wikidata.org")) return beaulieu;
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo-geisingen.json");
+        if (url.includes("wikivoyage.org"))
+          return page("nl", "Doorwerth", "Doorwerth is een dorp.");
+        if (url.startsWith("https://en.wikipedia.org/"))
+          return page(
+            "en",
+            "Beaulieu",
+            "Beaulieu was a restaurant.",
+            "https://upload.wikimedia.org/wikipedia/commons/c/cd/Doorwerth_map.jpg",
+          );
+        if (url.startsWith("https://nl.wikipedia.org/"))
+          return {
+            ...page("nl", "Beaulieu", "Beaulieu was een restaurant.", LEAD),
+            wikibase_item: "Q4877504",
+          };
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    const titles = new URL(
+      fetched.find((u) => u.includes("prop=imageinfo")) ?? "",
+    ).searchParams.get("titles");
+    expect(titles).toBe("File:Doorwerth map.jpg|File:Kasteel Doorwerth.jpg");
+  });
+
+  it("gives a list row the tagged article's lead photo, in any language", async () => {
+    const fetched: string[] = [];
+    await getMedia(
+      { ...beaulieuQuery, lang: "fr", brief: true },
+      deps(async (url) => {
+        fetched.push(url);
+        if (url.includes("wikidata.org")) return beaulieu;
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo-geisingen.json");
+        if (url.startsWith("https://nl.wikipedia.org/"))
+          return {
+            ...page("nl", "Beaulieu", "Beaulieu was een restaurant.", LEAD),
+            wikibase_item: "Q4877504",
+          };
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    const titles = new URL(
+      fetched.find((u) => u.includes("prop=imageinfo")) ?? "",
+    ).searchParams.get("titles");
+    expect(titles).toBe("File:Kasteel Doorwerth.jpg");
+  });
+
+  it("doesn't wait for the tagged article when the UI language's one wins", async () => {
+    // Früh has an English article and a photo of its own: the German summary may never answer
+    const media = await getMedia(
+      { wikidata: "Q153852", wikipedia: "de:Cölner Hofbräu Früh", lang: "en" },
+      deps(async (url) => {
+        if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo.json");
+        if (url.startsWith("https://en.wikipedia.org/"))
+          return page("en", "Früh", "Früh is a brewery in Cologne.");
+        if (url.startsWith("https://de.wikipedia.org/")) return new Promise(() => {});
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    expect(media.description?.lang).toBe("en");
+  });
+
   it("shows the tagged article when the picked one doesn't answer", async () => {
     const media = await getMedia(
       { ...beaulieuQuery, lang: "de" },
@@ -621,6 +692,16 @@ describe("getMedia", () => {
     const fr = await getMedia({ ...tags, lang: "fr" }, deps(fetchJson));
     expect(fr.description?.url).toBe("https://de.wikipedia.org/wiki/Curry_36");
     expect(fetched.some((u) => u.startsWith("https://en.wikipedia.org/"))).toBe(false);
+    // in the UI language the item's own article still wins (as before this check)
+    const en = await getMedia(
+      { ...tags, lang: "en" },
+      deps(async (url) =>
+        url.startsWith("https://en.wikipedia.org/")
+          ? page("en", "Früh", "Früh is a brewery in Cologne.")
+          : fetchJson(url),
+      ),
+    );
+    expect(en.description).toMatchObject({ url: "https://en.wikipedia.org/wiki/Früh", lang: "en" });
   });
 
   it("keeps a tagged article in the UI language that the item doesn't link", async () => {

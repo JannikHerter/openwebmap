@@ -195,16 +195,19 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       const i = l ? order.indexOf(l) : -1;
       return i < 0 ? order.length : i;
     };
-    // a wikidata tag of another item (the operator, the brand): only its article in the
-    // user's language beats the tag's article about the place itself
-    const tagItem =
-      wikidataTag && tagSummary ? wikipediaSummaryItem((await tagSummary) ?? {}) : undefined;
-    const otherItem = tagItem !== undefined && tagItem !== wikidataId;
-    if (
+    const better =
       wd.wikipedia &&
-      (otherItem ? wd.wikipedia.lang === q.lang : rank(wd.wikipedia.lang) <= rank(tagArticle?.lang))
-    )
-      wikipedia = wd.wikipedia;
+      // a list row shows no text: the tagged article, for its lead image (as before)
+      !(q.brief && tagArticle) &&
+      rank(wd.wikipedia.lang) <= rank(tagArticle?.lang);
+    // a wikidata tag of another item (the operator, the brand): only its article in the user's
+    // language beats the tag's article about the place itself (asked only when it decides)
+    let otherItem = false;
+    if (better && wd.wikipedia?.lang !== q.lang && wikidataTag && tagSummary) {
+      const tagItem = wikipediaSummaryItem((await tagSummary) ?? {});
+      otherItem = tagItem !== undefined && tagItem !== wikidataId;
+    }
+    if (better && !otherItem) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
   }
 
@@ -225,13 +228,13 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   // the tagged article, when another one was picked: its extract and lead image if that one
   // has none (an English article without a picture, a summary that timed out)
   const tagFallback = !sameArticle && tagArticle && tagSummary ? tagSummary : undefined;
-  // No picture of its own (many villages' items have no P18): the article's lead image
-  if (!ownPicture && summaryPromise) {
-    const image =
-      wikipediaSummaryImage((await summaryPromise) ?? {}) ??
-      (tagFallback ? wikipediaSummaryImage((await tagFallback) ?? {}) : undefined);
-    if (image) files.push(image);
-  }
+  // No picture of its own (many villages' items have no P18): the article's lead image, then
+  // the tagged article's; Commons' answer drops what isn't a photo (a map, a panorama)
+  if (!ownPicture)
+    for (const lead of [summaryPromise, tagFallback]) {
+      const image = lead ? wikipediaSummaryImage((await lead) ?? {}) : undefined;
+      if (image) files.push(image);
+    }
 
   // A Commons category (e.g. "Category:Früh (brewery)") only without any picture of its own:
   // a category's first files are arbitrary (the Rijksmuseum's: its logo, collection prints).
