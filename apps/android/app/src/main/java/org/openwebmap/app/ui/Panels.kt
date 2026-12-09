@@ -152,12 +152,13 @@ fun PanelContent(
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved)
-        Panel.SETTINGS -> SettingsPanel(vm, prefs)
+        Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
         Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
+        Panel.TIMELINE -> ui.timeline?.let { TimelinePanel(vm, it, prefs) }
     }
 }
 

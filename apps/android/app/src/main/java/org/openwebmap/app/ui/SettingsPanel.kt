@@ -40,7 +40,7 @@ import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.data.ThemeChoice
 
 @Composable
-fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
+fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = {}) {
     val context = LocalContext.current
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("settingsPanel")) {
         PanelHeader(stringResource(R.string.settings), onBack = { vm.back() })
@@ -70,6 +70,8 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
 
         Title(stringResource(R.string.liveShare))
         LiveShareSettings(vm)
+        Title(stringResource(R.string.timeline))
+        TimelineSettings(vm, prefs, requestLocation)
         Title(stringResource(R.string.yourData))
         DataSettings(vm)
 

@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
             // (said first, with a button to them: not a jump into the settings unexplained)
             vm.onLocationRefused()
         }
+        vm.onLocationAnswered()
         askedBefore = true
         answered()
     }
@@ -148,7 +149,7 @@ class MainActivity : ComponentActivity() {
 
     private fun askForNotifications() = ask {
         val needed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedForNotifications &&
-            vm.nav.value != null && (application as OwmApp).container.askForNotifications &&
+            (vm.nav.value != null || vm.prefs.value.timeline) && (application as OwmApp).container.askForNotifications &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (needed) {
             askedForNotifications = true
@@ -208,6 +209,10 @@ class MainActivity : ComponentActivity() {
             // the app (dark icons over the light map, light ones over the dark map)
             val dark = isDark(prefs.theme)
             androidx.compose.runtime.LaunchedEffect(dark) { applySystemBars(dark) }
+            // the timeline switched on: its notification says that it records (and pauses)
+            androidx.compose.runtime.LaunchedEffect(prefs.timeline) {
+                if (prefs.timeline) askForNotifications()
+            }
             OwmTheme(prefs.theme) {
                 OwmScreen(
                     vm = vm,
@@ -230,6 +235,8 @@ class MainActivity : ComponentActivity() {
         // from the phone's screen Android allows what it refused in the background: the
         // service that keeps positions coming for a trip or a connected car
         (application as OwmApp).container.navigation.retryService()
+        // the timeline, if it is on and Android ended its recording (only from here may it start)
+        (application as OwmApp).container.timeline.onAppVisible()
         checkLocalNetwork()
     }
 
@@ -240,6 +247,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        // from the timeline's notifications
+        if (intent?.action == org.openwebmap.app.timeline.ACTION_OPEN_TIMELINE) {
+            vm.openTimeline()
+            return
+        }
         incomingFrom(intent, (application as OwmApp).container.settings.serverUrl)?.let(vm::onIncoming)
     }
 }
