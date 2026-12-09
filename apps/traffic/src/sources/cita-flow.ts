@@ -1,0 +1,158 @@
+import type { Position } from "@openwebmap/shared";
+import {
+  descendants,
+  fetchStream,
+  numberOf,
+  path,
+  streamRecords,
+  textOf,
+  type XmlNode,
+} from "../xml.ts";
+import {
+  type ChainPoint,
+  chainDirection,
+  chainHeadings,
+  type Detector,
+  detectorSnapshot,
+} from "./detectors.ts";
+import type { SourceSnapshot, TrafficSource } from "./types.ts";
+
+/**
+ * CITA (Luxembourg motorway traffic centre): speed, occupancy and flow of ~250 motorway
+ * detectors, DATEX II v2 MeasuredDataPublication, one file per road, new every 5 minutes.
+ * CC0 (https://data.public.lu/en/datasets/5c701a900f7fb027d89849db/).
+ *
+ * Quirks:
+ * - Site ids are `<road>.<carriageway>.<metres>`: `A1.GT.35069` and `A1.TG.35069` are the two
+ *   directions at the same point. Main carriageways come in pairs whose codes are reversed
+ *   (GT/TG, GW/WG, …); ramps and tunnel branches have other codes and are left out.
+ * - `directionBoundOnLinearSection` (inbound/outbound) can't be trusted (both directions of the
+ *   A13 carry the same one), so the driving direction comes from the geometry: the opposite
+ *   carriageway lies to the left (`chainDirection`).
+ * - A site without vehicles in the period has no speed and no position: it is left out of that
+ *   poll, and its neighbours link past it.
+ */
+
+const ROADS = ["a1", "a3", "a4", "a6", "a7", "a13", "b40"] as const;
+const BASE = "https://www.cita.lu/info_trafic/datex/trafficstatus_";
+
+export interface CitaSite {
+  id: string;
+  road: string;
+  code: string;
+  /** Metres along the road. */
+  along: number;
+  position: Position;
+  speedKph?: number;
+  measuredAt: string;
+}
+
+/** One `siteMeasurements` element. */
+export function parseCitaSite(node: XmlNode): CitaSite | undefined {
+  const id = path(node, "measurementSiteReference")?.attrs.id;
+  const measuredAt = textOf(path(node, "measurementTimeDefault"));
+  const parts = /^([A-Z]+\d+)\.([A-Z0-9]+)\.(\d+)$/.exec(id ?? "");
+  if (!id || !parts || !measuredAt || Number.isNaN(Date.parse(measuredAt))) return undefined;
+  let position: Position | undefined;
+  let speedKph: number | undefined;
+  for (const data of descendants(node, "basicData")) {
+    const shown = path(data, "pertinentLocation", "locationForDisplay");
+    const lat = numberOf(path(shown, "latitude"));
+    const lon = numberOf(path(shown, "longitude"));
+    if (!position && lat !== undefined && lon !== undefined) position = [lon, lat];
+    if (data.attrs.type === "TrafficSpeed") {
+      const speed = numberOf(path(data, "averageVehicleSpeed", "speed"));
+      if (speed !== undefined && speed > 0 && speed < 250) speedKph = speed;
+    }
+  }
+  if (
+    !position ||
+    !(position[0] > 5.6 && position[0] < 6.6 && position[1] > 49.3 && position[1] < 50.3)
+  )
+    return undefined;
+  const site: CitaSite = {
+    id,
+    road: parts[1] as string,
+    code: parts[2] as string,
+    along: Number(parts[3]),
+    position,
+    measuredAt: new Date(measuredAt).toISOString(),
+  };
+  if (speedKph !== undefined) site.speedKph = speedKph;
+  return site;
+}
+
+const reversed = (s: string) => [...s].reverse().join("");
+
+/**
+ * The detectors of the main carriageways: chains whose reversed code exists on the same road,
+ * each with the direction found against that opposite chain. Chains without a clear direction
+ * are left out.
+ */
+export function citaDetectors(sites: readonly CitaSite[]): Detector[] {
+  const chains = new Map<string, Array<CitaSite & ChainPoint>>();
+  for (const s of sites) {
+    const key = `${s.road}.${s.code}`;
+    const list = chains.get(key);
+    if (list) list.push(s);
+    else chains.set(key, [s]);
+  }
+  const out: Detector[] = [];
+  for (const [key, chain] of chains) {
+    const first = chain[0] as CitaSite;
+    const opposite = chains.get(`${first.road}.${reversed(first.code)}`);
+    if (!opposite || opposite === chain || chain.length < 2) continue;
+    const direction = chainDirection(chain, opposite);
+    if (!direction) continue;
+    for (const [point, heading] of chainHeadings(chain, direction)) {
+      const s = point as CitaSite;
+      const d: Detector = { id: s.id, chain: key, position: s.position, heading };
+      if (s.speedKph !== undefined) {
+        d.speedKph = s.speedKph;
+        d.measuredAt = s.measuredAt;
+      }
+      out.push(d);
+    }
+  }
+  return out;
+}
+
+export function createCitaFlowSource(): TrafficSource {
+  return {
+    info: {
+      id: "cita-flow",
+      name: "CITA – motorway detector speeds (Luxembourg)",
+      country: "LU",
+      publisher: "Administration des ponts et chaussées – CITA",
+      license: "CC0 1.0",
+      attribution: "CITA / Administration des ponts et chaussées",
+      homepage: "https://data.public.lu/en/datasets/5c701a900f7fb027d89849db/",
+      provides: ["flow"],
+      pollIntervalS: 300,
+    },
+    async poll(ctx): Promise<SourceSnapshot> {
+      const sites: CitaSite[] = [];
+      const failed: string[] = [];
+      for (const road of ROADS) {
+        try {
+          const stream = await fetchStream(`${BASE}${road}`, { userAgent: ctx.userAgent });
+          await streamRecords(stream, "siteMeasurements", (node) => {
+            const site = parseCitaSite(node);
+            if (site) sites.push(site);
+          });
+        } catch (err) {
+          failed.push(`${road}: ${(err as Error).message}`);
+        }
+      }
+      if (failed.length === ROADS.length) throw new Error(`CITA: ${failed.join("; ")}`);
+      if (failed.length) ctx.log(`cita-flow: ${failed.join("; ")}`);
+      const snapshot = await detectorSnapshot("cita-flow", citaDetectors(sites), ctx.matcher);
+      if (snapshot.matchErrors)
+        ctx.log(`cita-flow: ${snapshot.matchErrors} map-matching requests failed`);
+      if (snapshot.pending)
+        ctx.log(`cita-flow: match budget used up, ${snapshot.pending} links next poll`);
+      const { matchErrors: _e, pending: _p, ...result } = snapshot;
+      return result;
+    },
+  };
+}

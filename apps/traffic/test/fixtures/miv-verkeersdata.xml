@@ -1,0 +1,668 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<miv xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://miv.opendata.belfla.be/miv-verkeersdata.xsd" schemaVersion="1.0.0">
+    <tijd_publicatie>2026-12-06T09:56:05.684+01:00</tijd_publicatie>
+    <tijd_laatste_config_wijziging>2025-12-05T12:25:29+01:00</tijd_laatste_config_wijziging>
+    <meetpunt beschrijvende_id="H292L10" unieke_id="4984">
+        <lve_nr>651</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>15</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>104</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>104</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>92</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>92</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>4</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>82</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H292L20" unieke_id="4985">
+        <lve_nr>651</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>18</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>116</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>116</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>4</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>14</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H292L30" unieke_id="4986">
+        <lve_nr>651</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>6</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>128</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>127</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>1</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>78</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H292L10" unieke_id="4990">
+        <lve_nr>652</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>14</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>107</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>107</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>2</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>102</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>101</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>87</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>87</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>5</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>85</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H292L20" unieke_id="4991">
+        <lve_nr>652</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>19</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>120</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>120</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>2</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>120</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>120</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>5</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>31</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H292L30" unieke_id="4992">
+        <lve_nr>652</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>4</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>127</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>126</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>1</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>47</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H192L10" unieke_id="4999">
+        <lve_nr>653</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>10</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>96</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>96</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>96</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>96</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>91</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>91</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>89</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>89</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>5</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>31</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H192L20" unieke_id="5008">
+        <lve_nr>653</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>14</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>118</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>118</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>2</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>115</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>115</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>4</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>16</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H192L30" unieke_id="5009">
+        <lve_nr>653</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>115</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>115</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>129</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>129</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>0</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>49</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H291L10" unieke_id="4987">
+        <lve_nr>651</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>13</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>106</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>105</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>88</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>88</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>4</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>125</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H291L20" unieke_id="4988">
+        <lve_nr>651</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>12</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>117</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>117</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>106</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>106</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>3</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>24</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H291L30" unieke_id="4989">
+        <lve_nr>651</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>0</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>0</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H291L10" unieke_id="4993">
+        <lve_nr>652</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>15</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>109</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>108</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>111</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>111</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>4</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>102</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H291L20" unieke_id="4994">
+        <lve_nr>652</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>10</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>117</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>117</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>2</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>14</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H291L30" unieke_id="4995">
+        <lve_nr>652</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>115</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>115</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>0</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>0</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H208L10" unieke_id="2303">
+        <lve_nr>168</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>3</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>65</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>59</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>1</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>36</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>36</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>2</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>392</onrustigheid>
+        </rekendata>
+    </meetpunt>
+    <meetpunt beschrijvende_id="H192L00" unieke_id="2362">
+        <lve_nr>370</lve_nr>
+        <tijd_waarneming>2026-12-06T09:54:00+01:00</tijd_waarneming>
+        <tijd_laatst_gewijzigd>2026-12-06T09:55:22+01:00</tijd_laatst_gewijzigd>
+        <actueel_publicatie>1</actueel_publicatie>
+        <beschikbaar>1</beschikbaar>
+        <defect>0</defect>
+        <geldig>0</geldig>
+        <meetdata klasse_id="1">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="2">
+            <verkeersintensiteit>2</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>89</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>88</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="3">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="4">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <meetdata klasse_id="5">
+            <verkeersintensiteit>0</verkeersintensiteit>
+            <voertuigsnelheid_rekenkundig>0</voertuigsnelheid_rekenkundig>
+            <voertuigsnelheid_harmonisch>252</voertuigsnelheid_harmonisch>
+        </meetdata>
+        <rekendata>
+            <bezettingsgraad>0</bezettingsgraad>
+            <beschikbaarheidsgraad>100</beschikbaarheidsgraad>
+            <onrustigheid>56</onrustigheid>
+        </rekendata>
+    </meetpunt>
+</miv>

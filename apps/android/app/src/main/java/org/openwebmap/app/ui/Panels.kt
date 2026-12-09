@@ -1044,12 +1044,13 @@ private fun eventTime(iso: String, locale: Locale): String = runCatching {
 private fun sourceName(id: String): String = when (id) {
     "autobahn" -> "Autobahn GmbH"
     "ndw-speed", "ndw-traveltime", "ndw-closures", "ndw-bridges" -> "NDW"
-    "cita" -> "CITA"
+    "cita", "cita-flow" -> "CITA"
     "verkeerscentrum" -> "Vlaams Verkeerscentrum"
     "gipod" -> "GIPOD"
     "bw-roadworks", "bw-incidents" -> "MobiData BW"
     "hamburg" -> "Polizei Hamburg"
     "hamburg-flow" -> "Stadt Hamburg"
+    "miv" -> "Meten-in-Vlaanderen"
     else -> id
 }
 

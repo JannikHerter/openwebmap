@@ -15,8 +15,8 @@ publishes flow for the whole road network. What the open feeds can give:
 | Area | Today | Achievable with open data |
 |---|---|---|
 | Hamburg, its surroundings, motorways of the north (to Bremen, Hannover, Lübeck, Flensburg) | events | **city-wide flow, every 5 min** (built: `hamburg-flow`) |
-| Flemish motorways | closures (GIPOD), queues opt-in | measured speeds every minute (MIV, no registration) |
-| Luxembourg motorways | events | measured speeds (CITA, CC0, no registration) |
+| Flemish motorways | closures (GIPOD), queues opt-in | **measured speeds every minute** (built: `miv`), queues on by default (CC BY 4.0) |
+| Luxembourg motorways | events | **measured speeds every 5 min** (built: `cita-flow`) |
 | Cologne main roads, Potsdam | — | traffic levels (Mobilithek, open licences) |
 | Motorways of Autobahn GmbH's Nord branch | events | detector speeds (Mobilithek, GeoNutzV, raw data) |
 | Other German motorways | events, closures | jams with delay times (Mobilithek "Verlustzeiten", already planned), not flow |
@@ -27,15 +27,15 @@ publishes flow for the whole road network. What the open feeds can give:
 | Option | Coverage | Licence | Effort | What you must do |
 |---|---|---|---|---|
 | **Verkehrslage Hamburg** (WFS) | ~20,000 directed segments, ~6,400 km: Hamburg down to residential streets, roads around it, motorways of the north | dl-de/by-2-0 (Freie und Hansestadt Hamburg, BVM), from INRIX floating car data | **Built** on this branch | Nothing. Optionally decide whether INRIX-based data published under the city's licence is fine for you (see open questions) |
-| **Meten-in-Vlaanderen (MIV)** | 5,113 lane detectors on the Flemish motorways and some regional roads, 1-minute speeds | Modellicentie Gratis Hergebruik v1.0 (the catalogue's DCAT record; the same licence as GIPOD). traffic.md said "licence like Verkeerscentrum": that was wrong | M: the sites are points, see [Point detectors](#point-detectors-miv-cita) | Nothing |
-| **CITA trafficstatus** (LU) | 249 motorway detectors (A1, A3, A4, A6, A7, A13, B40), speed, occupancy, flow | CC0 (data.public.lu) | S once MIV's point-detector code exists | Nothing |
+| **Meten-in-Vlaanderen (MIV)** | 5,113 lane detectors on the Flemish motorways and some regional roads, 1-minute speeds | Modellicentie Gratis Hergebruik v1.0 (the catalogue's DCAT record; the same licence as GIPOD). traffic.md said "licence like Verkeerscentrum": that was wrong | **Built** (2026-12-09), see [Point detectors](#point-detectors-miv-cita) | Nothing |
+| **CITA trafficstatus** (LU) | 249 motorway detectors (A1, A3, A4, A6, A7, A13, B40), speed, occupancy, flow | CC0 (data.public.lu) | **Built** (2026-12-09), same code as MIV | Nothing |
 | **Mobilithek: Stadt Köln** Verkehrslage (dynamic + static network) and Detektordaten | Main roads of Cologne, level of service in 3 steps every 5 min; detector speeds | dl-zero-de/2.0 | S–M (format unknown until subscribed) | Subscribe once the organisation is approved (offers `110000000002900001`, `110000000002900003`, the static ones, `110000000002899003`) |
 | **Mobilithek: Potsdam** Verkehrslage + Stammdaten | Potsdam | CC0 / CC BY 4.0 | S (DATEX II v3.6) | Subscribe (`1059538226858844160`, `1059534705187004416`) |
 | **Mobilithek: Autobahn GmbH NL Nord** Fahrstreifendaten (q, v) + Verortung | Motorways of the Nord branch (Lower Saxony, Bremen, Schleswig-Holstein, Hamburg) | GeoNutzV, raw unchecked data | M (detector points, like MIV) | Subscribe (`781571665935880192` + its "Verortung" offer); check whether the provider must approve |
 | **Mobilithek: Autobahn GmbH Verkehrsmeldungen mit Verlustzeiten** | All German motorways: jams and closures with delay, every minute | Restricted, free (terms after login) | M (replaces the unofficial JSON, ADR 0010) | Already on the list in licence-requests.md |
 | Brussels Mobility counts API | 89 detectors, mostly tunnels | CC0 | S | Nothing to build now: the API returns no value newer than 2026-10-19. Optionally ask Brussels Mobility whether it is discontinued |
 | Wallonia (SPW) | — | — | — | Nothing open: the SPW told the CADA in 2026 that no real-time count data set exists |
-| Verkeerscentrum Vlaanderen (already built, opt-in) | Flemish motorway queues | The Belgian access point transportdata.be lists the "full version" feed as **CC BY** | none | Decide whether that listing is enough to switch it on, or wait for AWV's answer (asked 2026-12-05) |
+| Verkeerscentrum Vlaanderen | Flemish motorway queues | AWV lists the "full version" feed as **CC BY 4.0** on the Belgian access point transportdata.be | **Done** (2026-12-09): reads the full version, on by default | Nothing; if AWV's answer to the 2026-12-05 request differs, switch it back to opt-in |
 | Berlin Verkehrsdetektion | 240+ sites | dl-de/by-2-0 | — | Hourly archives only; the live values are only on viz.berlin.de, without a licence. Ask the VIZ for a live feed? |
 | "Usual" speeds from our own archive | Only where we have live data | — | M–L | Nothing (see [Usual speeds](#usual-speeds)) |
 | Opt-in probe data from navigating users | Wherever users drive | our own | L, plus an ADR | Decide whether you want it at all (see [Probe data](#opt-in-probe-data)) |
@@ -60,29 +60,36 @@ From GovData (which harvests Mobilithek's catalogue), 2026-12-06:
 
 ## Point detectors (MIV, CITA)
 
-Both feeds give each detector as a point with road, kilometre point and direction, not as a
-line. The plan for a shared `detector-chain.ts`:
+Both feeds give each detector as a point, without the road it measures. The shared code in
+`apps/traffic/src/sources/detectors.ts` (built 2026-12-09):
 
-1. Group the detectors into chains: one carriageway of one road (MIV: `Ident_8` ending in
-   `0001`/`0002` is the main carriageway in one direction, ramps have other suffixes; CITA:
-   the id's middle part, e.g. `A1.GT`). Cross-sections are the lanes at the same kilometre
-   point (average their positions and speeds, weighted by count).
-2. Order each chain by kilometre point and find its driving direction from the geometry:
-   in right-hand traffic a carriageway lies to the right of the opposite one, so the side of
-   chain A relative to chain B (cross product against the road's direction at the same
-   kilometre) tells whether A drives towards increasing kilometres. CITA's
-   `inboundTowardsTown` / `outboundFromTown` label isn't usable for this: on the A13 both
-   directions carry the same label. Pure function, testable without Valhalla.
-3. Map-match consecutive cross-sections in driving order as two-point traces with a small
-   search radius (≤ 15 m, so the opposite carriageway ~20 m away isn't picked), with the
-   kilometre difference as the expected length (the matcher's plausibility check rejects a
-   match that detours).
-4. Each detector's speed covers the road from halfway to its upstream neighbour to halfway
-   to its downstream one, at most 1 km each way. Only slow-downs are written (as for NDW).
+1. **Driving direction.** MIV: from the lane positions of a cross-section (R10 is the rightmost
+   lane; the vector from the rightmost to the leftmost lane turned 90° clockwise). Its
+   kilometre point `Kmp_Rsys` can't be used to order the detectors (E19 "kmpt 3.3" has 0,335).
+   CITA: one point per direction, so the direction comes from the opposite carriageway, which
+   lies to the left in right-hand traffic (a vote over the chain, against the road's direction
+   towards growing kilometres). CITA's `inboundTowardsTown` / `outboundFromTown` can't be
+   used: on the A13 both directions carry the same label.
+2. **Links.** Each detector is linked to the nearest one downstream on its carriageway (MIV:
+   `Ident_8` ending in `0001`/`0002`; CITA: the paired codes GT/TG etc.), ahead within 60° of
+   its heading, at most 5 km away.
+3. **Matching.** Each link is matched as a two-point trace in driving direction (search
+   radius 20 m). Where both carriageways are within reach, Valhalla takes the one that leads
+   from the first point to the second without a detour, so a correct heading picks the right
+   carriageway. Valhalla can't catch a wrong heading (it would match the opposite carriageway
+   instead), so the headings were checked on real data: where both directions of a link
+   match, the forward match runs closer to the detector points in 353 of 354 links.
+4. **Coverage.** Each detector's speed covers the road from halfway to its neighbour, at most
+   1.5 km each way; an edge across the middle gets the slower of the two. Only slow-downs are
+   written (below 85% of the limit, as for NDW).
 
-MIV values: `voertuigsnelheid_rekenkundig` per vehicle class with `verkeersintensiteit` as
-weight; 252 means "no vehicles", `defect`/`beschikbaar`/`geldig` flag bad data. MIV is served
-over plain http (the https certificate is for another host).
+MIV values: harmonic mean speed (`voertuigsnelheid_harmonisch`) over the vehicles of all lanes
+and classes; 251/252/254 are not speeds; `beschikbaar`, `defect`, `geldig` and
+`actueel_publicatie` flag bad data. MIV is served over plain http (the https certificate chain
+is incomplete).
+
+Real data (2026-12-06 feeds, the local Valhalla): MIV 1,255 cross-sections with a direction,
+1,190 with a value, 1,129 of them drawn; CITA 185 detectors on the main carriageways, all drawn.
 
 ## Usual speeds
 
@@ -130,13 +137,10 @@ keeps ADR 0004 (no accounts, no tracking):
 
 ## Recommendation
 
-1. **Now:** merge `hamburg-flow` (this branch). It covers more German roads with live flow
-   than all other German sources together.
-2. **Next, no registration:** MIV and CITA with the shared point-detector code. That gives
-   measured flow on the motorways of Flanders and Luxembourg.
-3. **Your decision:** switch on `verkeerscentrum` on the strength of the transportdata.be
-   listing (CC BY), or wait for AWV.
-4. **After Mobilithek approval:** Autobahn GmbH Verlustzeiten (all motorways), Cologne,
+1. **Now:** merge `hamburg-flow`, `miv`, `cita-flow` and `verkeerscentrum` on by default (this
+   branch). Hamburg covers more German roads with live flow than all other German sources
+   together; MIV and CITA give measured flow on the motorways of Flanders and Luxembourg.
+2. **After Mobilithek approval:** Autobahn GmbH Verlustzeiten (all motorways), Cologne,
    Potsdam, Autobahn GmbH NL Nord detectors.
-5. **Later:** record typical speeds from step 1–4 sources for planned trips. Probe data only
+3. **Later:** record typical speeds from step 1–2 sources for planned trips. Probe data only
    with an ADR and enough users.
