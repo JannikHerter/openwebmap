@@ -77,7 +77,11 @@ const readView = (map: MapLibreMap): View => {
  * afresh when turned on again, so a view from while it was off is never handed on.
  */
 export function useSettledView(map: MapLibreMap | null, enabled = true): View | undefined {
-  const [view, setView] = useState<View>();
+  // already on the first render: back on the start screen, the card is there at once (with a
+  // name from the cache), not a frame later pushing the content down
+  const [view, setView] = useState<View | undefined>(() =>
+    map && enabled && !map.isMoving() ? readView(map) : undefined,
+  );
   useEffect(() => {
     if (!map || !enabled) {
       setView(undefined);
@@ -109,31 +113,41 @@ export function useSettledView(map: MapLibreMap | null, enabled = true): View | 
 const names = new Map<string, AreaAddress | null>();
 const MAX_NAMES = 300;
 
-function useAreaName(view: View | undefined): string | undefined {
+/** The name shown, and the grid cell (`namePoint` key) it is for. */
+interface ShownName {
+  key: string;
+  name: string;
+}
+
+function useAreaName(view: View | undefined): ShownName | undefined {
   const at = view ? namePoint(view.center, view.zoom) : undefined;
   const level = view ? nameLevel(view.zoom) : "city";
   // from the cache on the first render: back on the start screen, the card is there at once
-  const [address, setAddress] = useState<AreaAddress | null | undefined>(() =>
-    at ? names.get(at.key) : undefined,
+  const [shown, setShown] = useState<{ key: string; address: AreaAddress | null } | undefined>(
+    () => {
+      const known = at && names.get(at.key);
+      return at && known !== undefined ? { key: at.key, address: known } : undefined;
+    },
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `at.key` captures the point
   useEffect(() => {
     if (!at) return;
     const known = names.get(at.key);
-    if (known !== undefined) return setAddress(known);
+    if (known !== undefined) return setShown({ key: at.key, address: known });
     const controller = new AbortController();
     reverseArea(at.point, controller.signal)
       .then((a) => {
         names.set(at.key, a ?? null);
         if (names.size > MAX_NAMES) names.delete(names.keys().next().value as string);
-        setAddress(a ?? null);
+        setShown({ key: at.key, address: a ?? null });
       })
       // failed or timed out: no name rather than the last town's (the card hides); the next
       // move asks again
-      .catch((err: Error) => err.name !== "AbortError" && setAddress(null));
+      .catch((err: Error) => err.name !== "AbortError" && setShown(undefined));
     return () => controller.abort();
   }, [at?.key]);
-  return address ? areaName(address, level) : undefined;
+  const name = shown?.address ? areaName(shown.address, level) : undefined;
+  return shown && name ? { key: shown.key, name } : undefined;
 }
 
 /** The forecast for the view (from the next full hour); the same request for the whole grid cell. */
@@ -163,12 +177,18 @@ const SEVERITY_RANK: Record<WeatherWarning["severity"], number> = {
   moderate: 2,
 };
 
-function useWarnings(view: View | undefined): WeatherWarning[] {
-  const point = view ? warningsPoint(view.center) : undefined;
+/**
+ * The warnings at the centre of the view, for the name shown (`shownKey`): they are kept with
+ * the name's grid cell they were fetched for and shown only under that name, so the last
+ * town's ice warning never stands under the next town's name, nor the next town's under the
+ * last one's while its name loads. None while the card names a state: a warning is for a
+ * district, not for all of Lower Saxony.
+ */
+function useWarnings(view: View | undefined, shownKey: string | undefined): WeatherWarning[] {
+  const local = view && nameLevel(view.zoom) !== "state";
+  const point = view && local ? warningsPoint(view.center) : undefined;
   const key = point?.join(",");
-  // the town the warnings were fetched for: a move to the next town doesn't keep the last
-  // one's ice warning under the new name while its own are loading
-  const area = view ? namePoint(view.center, view.zoom).key : undefined;
+  const area = view && local ? namePoint(view.center, view.zoom).key : undefined;
   const [fetched, setFetched] = useState<{ area: string; warnings: WeatherWarning[] }>();
   const tick = useRefresh(WARNINGS_REFRESH_MS);
   // `area` too: zooming from town to district names another area at the same point
@@ -186,7 +206,7 @@ function useWarnings(view: View | undefined): WeatherWarning[] {
       .catch((err: Error) => err.name !== "AbortError" && setFetched(undefined));
     return () => controller.abort();
   }, [key, area, tick]);
-  if (!fetched || fetched.area !== area) return [];
+  if (!fetched || fetched.area !== area || fetched.area !== shownKey) return [];
   // one that ended since it was fetched isn't shown until the next refresh
   return fetched.warnings.filter((w) => !w.expires || Date.parse(w.expires) > Date.now());
 }
@@ -300,10 +320,11 @@ export function AreaCard() {
   const settled = useSettledView(map, !watchingLive);
   const view =
     settled && settled.zoom >= AREA_MIN_ZOOM && inCountries(settled.center) ? settled : undefined;
-  const name = useAreaName(view);
+  const shown = useAreaName(view);
+  const name = shown?.name;
   const forecast = useForecast(view);
   const now = forecast?.hours[0];
-  const warnings = useWarnings(view);
+  const warnings = useWarnings(view, shown?.key);
   const summary = useTrafficSummary(view);
   const [credit, setCredit] = useState(false);
   if (!view || !name) return null;

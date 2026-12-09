@@ -191,11 +191,23 @@ test("a failed name lookup hides the card instead of showing the last town", asy
   await expect(page.locator(".area-card")).toHaveCount(0);
 });
 
-test("no card for a whole country", async ({ page }) => {
+test("a state's name without a district's warning, no card for a whole country", async ({
+  page,
+}) => {
   await stub(page, summary());
   await page.goto("/#map=13/48.1547/9.4737");
   await mapReady(page);
   await expect(page.locator(".area-name")).toHaveText("Riedlingen", { timeout: 20_000 });
+  await expect(page.locator(".area-warning")).toBeVisible();
+  // zoom 9 names the state: the warning at the centre is for a district, not for all of it
+  await page.evaluate(() =>
+    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
+      center: [9.4737, 48.1547],
+      zoom: 9,
+    }),
+  );
+  await expect(page.locator(".area-name")).toHaveText("Baden-Württemberg", { timeout: 20_000 });
+  await expect(page.locator(".area-warning")).toHaveCount(0);
   await page.evaluate(() =>
     (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: [8.6, 51.3], zoom: 6 }),
   );

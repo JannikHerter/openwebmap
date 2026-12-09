@@ -96,10 +96,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Area card** (`src/ui/AreaCard.tsx`, on the start screen from zoom 9): the town in view,
   the weather now with official warnings, and how the traffic is. It asks only after the map
   has settled, each part on its own grid (`src/ui/area.ts`): the name per ~2 km cell (one
-  reverse geocode, kept in memory), the forecast per 0.1°, warnings per 0.02°, and the
-  traffic counts (`/v1/summary`, a few hundred bytes) per half map tile. Where no speeds
-  are measured (Germany, Belgium, Luxembourg) it says so and shows only the reports; a tap
-  opens the traffic panel with the jams, accidents and closures in view.
+  reverse geocode, kept in memory), the forecast per 0.1°, warnings at the centre (to
+  ~100 m; only under a town's name, not a state's), and the traffic counts (`/v1/summary`,
+  a few hundred bytes) per half map tile. Where no speeds are measured (Germany, Belgium,
+  Luxembourg) it says so and shows only the reports; a tap opens the traffic panel with the
+  jams, accidents and closures in view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
   and keeps the screen awake with the Wake Lock API. By car it uses live traffic while
