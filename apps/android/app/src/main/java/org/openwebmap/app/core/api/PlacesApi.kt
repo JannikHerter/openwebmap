@@ -34,8 +34,9 @@ data class PlacePhoto(
     val source: String = "",
 )
 
+/** [lang]: BCP 47 tag of the text's language; not always the UI language (the card then names it). */
 @Serializable
-data class PlaceDescription(val text: String = "", val source: String = "", val url: String = "", val license: String = "")
+data class PlaceDescription(val text: String = "", val source: String = "", val url: String = "", val license: String = "", val lang: String? = null)
 
 @Serializable
 data class PlaceMedia(

@@ -9,6 +9,8 @@ import {
   parseWikipediaTag,
   type RawPhoto,
   selectPanoramax,
+  textLanguages,
+  wikiLanguageTag,
   wikipediaSummaryImage,
   wikipediaSummaryItem,
 } from "./sources.ts";
@@ -136,8 +138,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   });
   const files = [...tagged.files];
   let wikipedia = parseWikipediaTag(q.wikipedia);
-  let wikidataDescription: string | undefined;
-  let descriptionLang: string | undefined;
+  let wikidataDescription: { text: string; lang: string } | undefined;
   let wikivoyage: { lang: string; title: string } | undefined;
 
   const wikidataTag = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
@@ -150,8 +151,9 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         ) as Promise<Summary>,
     );
   // the article the OSM tags name: asked for right away, not after Wikidata (one round trip
-  // less on a cold cache); used if Wikidata doesn't name one in the user's language
-  // (a list row only needs it to find the Wikidata item: it shows no description)
+  // less on a cold cache). Used when Wikidata names none in a better language, and in place of
+  // the one it names when that has no extract or lead image (or didn't answer); its item tells
+  // whether the wikidata tag is the same place (a list row only needs it to find the item)
   const tagArticle = wikipedia;
   const tagSummary = tagArticle && (!q.brief || !wikidataTag) ? summaryOf(tagArticle) : undefined;
   const [item, panoramax] = await Promise.all([
@@ -178,12 +180,35 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
 
   const wikidataId = item?.id;
   if (item?.json) {
-    const wd = parseWikidata(item.json as Parameters<typeof parseWikidata>[0], q.lang);
+    const wd = parseWikidata(
+      item.json as Parameters<typeof parseWikidata>[0],
+      q.lang,
+      tagArticle?.lang,
+    );
     files.push(...wd.images);
     wikidataDescription = wd.description;
-    descriptionLang = wd.descriptionLang;
-    // the article in the user's language beats the OSM tag's (often the local language)
-    if (wd.wikipedia && (wd.wikipedia.lang === q.lang || !wikipedia)) wikipedia = wd.wikipedia;
+    // the item's article in the first language of textLanguages(): the user's, English, the
+    // OSM tag's (often the local language). The tag's own article if it comes earlier or the
+    // item has none; at a tie Wikidata's title (a tag can name a renamed article)
+    const order = textLanguages(q.lang, tagArticle?.lang);
+    const rank = (l: string | undefined) => {
+      const i = l ? order.indexOf(l) : -1;
+      return i < 0 ? order.length : i;
+    };
+    const better =
+      wd.wikipedia &&
+      (q.brief
+        ? // a list row shows no text: the article only for its lead image, picked as before
+          wd.wikipedia.lang === q.lang || !tagArticle
+        : rank(wd.wikipedia.lang) <= rank(tagArticle?.lang));
+    // a wikidata tag of another item (the operator, the brand): only its article in the user's
+    // language beats the tag's article about the place itself (asked only when it decides)
+    let otherItem = false;
+    if (better && wd.wikipedia?.lang !== q.lang && wikidataTag && tagSummary) {
+      const tagItem = wikipediaSummaryItem((await tagSummary) ?? {});
+      otherItem = tagItem !== undefined && tagItem !== wikidataId;
+    }
+    if (better && !otherItem) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
   }
 
@@ -201,11 +226,16 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         ? tagSummary
         : summaryOf(article)
       : undefined;
-  // No picture of its own (many villages' items have no P18): the article's lead image
-  if (!ownPicture && summaryPromise) {
-    const image = wikipediaSummaryImage((await summaryPromise) ?? {});
-    if (image) files.push(image);
-  }
+  // the tagged article, when another one was picked: its extract and lead image if that one
+  // has none (an English article without a picture, a summary that timed out)
+  const tagFallback = !sameArticle && tagArticle && tagSummary ? tagSummary : undefined;
+  // No picture of its own (many villages' items have no P18): the article's lead image, then
+  // the tagged article's; Commons' answer drops what isn't a photo (a map, a panorama)
+  if (!ownPicture)
+    for (const lead of [summaryPromise, tagFallback]) {
+      const image = lead ? wikipediaSummaryImage((await lead) ?? {}) : undefined;
+      if (image) files.push(image);
+    }
 
   // A Commons category (e.g. "Category:Früh (brewery)") only without any picture of its own:
   // a category's first files are arbitrary (the Rijksmuseum's: its logo, collection prints).
@@ -277,9 +307,14 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
 
   const result: PlaceMediaResponse = { photos };
   // a row's line in the user's language only (an English line under a French list looks broken)
-  if (wikidataDescription && descriptionLang === q.lang)
-    result.summary = wikidataDescription.charAt(0).toUpperCase() + wikidataDescription.slice(1);
-  const parsed = summary ? parseWikipediaSummary(summary) : undefined;
+  if (wikidataDescription?.lang === q.lang)
+    result.summary =
+      wikidataDescription.text.charAt(0).toUpperCase() + wikidataDescription.text.slice(1);
+  let parsed = summary ? parseWikipediaSummary(summary) : undefined;
+  if (!parsed && tagFallback && tagArticle) {
+    parsed = parseWikipediaSummary((await tagFallback) ?? {});
+    if (parsed) wikipedia = tagArticle;
+  }
   if (parsed && wikipedia) {
     const description: PlaceDescription = {
       text: parsed.text,
@@ -288,14 +323,17 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         parsed.url ??
         `https://${wikipedia.lang}.wikipedia.org/wiki/${encodeURIComponent(wikipedia.title)}`,
       license: "CC BY-SA 4.0",
+      lang: wikiLanguageTag(wikipedia.lang),
     };
     result.description = description;
   } else if (wikidataDescription && wikidataId) {
+    const { text, lang } = wikidataDescription;
     result.description = {
-      text: wikidataDescription.charAt(0).toUpperCase() + wikidataDescription.slice(1),
+      text: text.charAt(0).toUpperCase() + text.slice(1),
       source: "Wikidata",
       url: `https://www.wikidata.org/wiki/${wikidataId}`,
       license: "CC0",
+      lang,
     };
   }
 
@@ -310,6 +348,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         travel.url ??
         `https://${wikivoyage.lang}.wikivoyage.org/wiki/${encodeURIComponent(wikivoyage.title)}`,
       license: "CC BY-SA 4.0",
+      lang: wikiLanguageTag(wikivoyage.lang),
     };
   }
 

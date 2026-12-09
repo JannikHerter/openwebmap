@@ -154,14 +154,44 @@ interface WikidataEntityResponse {
   >;
 }
 
+/**
+ * Wikipedia language codes that aren't the BCP 47 tag of their language (`als` is Alemannic,
+ * not Tosk Albanian): the clients name the language of a text from its tag.
+ */
+const WIKI_TO_BCP47: Record<string, string> = {
+  als: "gsw",
+  simple: "en",
+  "be-x-old": "be-tarask",
+  "bat-smg": "sgs",
+  "fiu-vro": "vro",
+  "roa-rup": "rup",
+  "zh-classical": "lzh",
+  "zh-min-nan": "nan",
+  "zh-yue": "yue",
+  nrm: "nrf",
+};
+
+/** A wiki's language code (`de`, `als`) → the BCP 47 tag of the text's language. */
+export function wikiLanguageTag(code: string): string {
+  return WIKI_TO_BCP47[code] ?? code;
+}
+
+/**
+ * The order in which a place's texts are tried: the UI language, then English (read by more
+ * of our users than the local language of a place abroad), then the language of the OSM
+ * `wikipedia` tag (usually the local one), then the region's languages.
+ */
+export function textLanguages(lang: string, tagLang?: string): string[] {
+  return [...new Set([lang, "en", ...(tagLang ? [tagLang] : []), "de", "nl", "fr"])];
+}
+
 export function parseWikidata(
   json: WikidataEntityResponse,
   lang: string,
+  tagLang?: string,
 ): {
   images: string[];
-  description?: string;
-  /** The language of `description` (it falls back to English, then German). */
-  descriptionLang?: string;
+  description?: { text: string; lang: string };
   wikipedia?: { lang: string; title: string };
   wikivoyage?: { lang: string; title: string };
 } {
@@ -172,23 +202,28 @@ export function parseWikidata(
     .filter((v): v is string => typeof v === "string")
     .map((v) => `File:${v}`);
   const result: ReturnType<typeof parseWikidata> = { images };
-  for (const l of [lang, "en", "de"]) {
-    const description = entity.descriptions?.[l]?.value;
-    if (description) {
-      result.description = description;
-      result.descriptionLang = l;
+  // a description says what the place is ("museum in Germany"): only the UI language and
+  // English are worth it (the card already names the kind of place in the UI language)
+  for (const l of [lang, "en"]) {
+    const text = entity.descriptions?.[l]?.value;
+    if (text) {
+      result.description = { text, lang: l };
       break;
     }
   }
-  for (const l of [lang, "en", "de", "nl", "fr"]) {
-    const link = entity.sitelinks?.[`${l}wiki`];
+  const order = textLanguages(lang, tagLang);
+  // sitelink keys spell a wiki's dashes as underscores (be_x_oldwiki)
+  const site = (l: string, project: string) =>
+    entity.sitelinks?.[`${l.replaceAll("-", "_")}${project}`];
+  for (const l of order) {
+    const link = site(l, "wiki");
     if (link) {
       result.wikipedia = { lang: l, title: link.title };
       break;
     }
   }
-  for (const l of [lang, "en", "de", "nl", "fr"]) {
-    const link = entity.sitelinks?.[`${l}wikivoyage`];
+  for (const l of order) {
+    const link = site(l, "wikivoyage");
     if (link) {
       result.wikivoyage = { lang: l, title: link.title };
       break;

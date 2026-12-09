@@ -1,0 +1,60 @@
+{
+  "entities": {
+    "Q1144909": {
+      "id": "Q1144909",
+      "labels": {
+        "de": {
+          "language": "de",
+          "value": "Curry 36"
+        },
+        "en": {
+          "language": "en",
+          "value": "Curry 36"
+        }
+      },
+      "descriptions": {
+        "de": {
+          "language": "de",
+          "value": "Imbiss aus Berlin"
+        },
+        "en": {
+          "language": "en",
+          "value": "takeaway in Berlin"
+        }
+      },
+      "claims": {
+        "P18": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P18",
+              "hash": "e3f1739dfa82ad5614691a41a1c4759895c7e687",
+              "datavalue": {
+                "value": "Berlin-Curry 36.jpg",
+                "type": "string"
+              },
+              "datatype": "commonsMedia"
+            },
+            "type": "statement",
+            "id": "Q1144909$e80e8d79-4e23-97b1-f249-2cb50a6955d4",
+            "rank": "normal"
+          }
+        ]
+      },
+      "sitelinks": {
+        "dewiki": {
+          "site": "dewiki",
+          "title": "Curry 36"
+        },
+        "commonswiki": {
+          "site": "commonswiki",
+          "title": "Category:Curry 36"
+        },
+        "zhwiki": {
+          "site": "zhwiki",
+          "title": "咖喱36"
+        }
+      }
+    }
+  }
+}

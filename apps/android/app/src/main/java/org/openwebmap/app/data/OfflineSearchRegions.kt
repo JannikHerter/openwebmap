@@ -162,7 +162,7 @@ class OfflineSearchRegions(
     /**
      * The short Wikipedia text of a place from the indexes of the regions it is in (the place
      * card without a connection): by its OSM object near its position; in the UI language, else
-     * English, else the country's.
+     * English, else the country's (the card names a language that isn't the UI's).
      */
     fun description(place: Place, language: String): PlaceDescription? {
         // the index names an object as the server does: "W25074919" (Place says "way")
@@ -179,6 +179,8 @@ class OfflineSearchRegions(
                     failed(o.engine, e)
                     return@firstNotNullOfOrNull null
                 }
+                // close to the server's textLanguages() (UI, English, then the tag's): an index
+                // has only the country's languages and English
                 val lang = listOf(language, "en").firstOrNull { it in texts } ?: texts.keys.firstOrNull() ?: return@firstNotNullOfOrNull null
                 val text = texts[lang] ?: return@firstNotNullOfOrNull null
                 PlaceDescription(
@@ -186,6 +188,7 @@ class OfflineSearchRegions(
                     source = "Wikipedia",
                     url = "https://$lang.wikipedia.org/wiki/" + java.net.URLEncoder.encode(text.title.replace(' ', '_'), "UTF-8").replace("+", "%20"),
                     license = "CC BY-SA 4.0",
+                    lang = lang,
                 )
             }
         }

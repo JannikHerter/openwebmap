@@ -642,7 +642,9 @@ test("charging list filters by plug", async ({ page }) => {
   await expect(page.locator(".place-list")).not.toContainText("Slow AC");
 });
 
-test("place card shows open reviews and the travel guide as plain text", async ({ page }) => {
+test("place card shows open reviews, the description and travel guide as plain text", async ({
+  page,
+}) => {
   await page.route("**/api/places/v1/reviews?*", (route) =>
     route.fulfill({
       json: {
@@ -666,11 +668,20 @@ test("place card shows open reviews and the travel guide as plain text", async (
     route.fulfill({
       json: {
         photos: [],
+        // no English article: the German one, named as such
+        description: {
+          text: "Der Kölner Dom ist eine römisch-katholische Kirche.",
+          source: "Wikipedia",
+          url: "https://de.wikipedia.org/wiki/K%C3%B6lner_Dom",
+          license: "CC BY-SA 4.0",
+          lang: "de",
+        },
         travel: {
           text: "Cologne is a city on the Rhine.",
           source: "Wikivoyage",
           url: "https://en.wikivoyage.org/wiki/Cologne",
           license: "CC BY-SA 4.0",
+          lang: "en",
         },
       },
     }),
@@ -682,6 +693,11 @@ test("place card shows open reviews and the travel guide as plain text", async (
   // written in the app (signed on the device), not on Mangrove's site
   await expect(reviews.getByRole("button", { name: "Write a review" })).toBeVisible();
   await expect(page.locator(".place-travel")).toContainText("Cologne is a city on the Rhine.");
+  await expect(page.locator(".place-travel a")).toHaveText("Wikivoyage");
+  const about = page.locator(".place-description").first();
+  await expect(about.getByRole("link", { name: "Wikipedia (in German)" })).toBeVisible();
+  // screen readers read it as German
+  await expect(about.locator('[lang="de"]')).toHaveText(/^Der Kölner Dom/);
 });
 
 test("place card shows air quality from the nearest station", async ({ page }) => {

@@ -25,13 +25,14 @@ class PlacesApiTest {
             ok(
                 """{"photos":[{"kind":"photo","source":"Wikimedia Commons","sourceUrl":"https://commons.wikimedia.org/wiki/File:Dom.jpg",
                 "author":"A. Author","license":"CC BY-SA 3.0","url":"/api/places/v1/image/abc?src=x","smallUrl":"/api/places/v1/image/def?src=y"}],
-                "description":{"text":"Der Kölner Dom ist eine Kirche.","source":"Wikipedia","url":"https://de.wikipedia.org/wiki/K%C3%B6lner_Dom","license":"CC BY-SA 4.0"}}""",
+                "description":{"text":"Der Kölner Dom ist eine Kirche.","source":"Wikipedia","url":"https://de.wikipedia.org/wiki/K%C3%B6lner_Dom","license":"CC BY-SA 4.0","lang":"de"}}""",
             )
         }
         val media = api.media(dom)!!
         assertEquals("/api/places/v1/image/def?src=y", media.photos.single().smallUrl)
         assertEquals("A. Author", media.photos.single().author)
         assertEquals("Wikipedia", media.description!!.source)
+        assertEquals("de", media.description!!.lang)
         val asked = http.to("/api/places/v1/media").single().query.toMap()
         assertEquals("50.941300", asked["lat"])
         assertEquals("6.958300", asked["lon"])

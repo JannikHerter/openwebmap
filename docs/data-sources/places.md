@@ -6,8 +6,8 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 | What | Source | Licence | Notes |
 |---|---|---|---|
 | Photos | Wikimedia Commons (OSM `image`, `wikimedia_commons`, Wikidata P18; without any of these, the Wikipedia article's lead image) | per file, shown with author and licence | Images through the signed proxy. The lead image only if it is a JPEG on Commons (otherwise usually a locator map or a coat of arms). A place with only a `wikipedia` tag gets its Wikidata item from the article |
-| Description | Wikipedia summary, else Wikidata description | CC BY-SA 4.0 / CC0 | Two sentences at most |
-| Travel guide | Wikivoyage summary, via the Wikidata sitelink (`<lang>wikivoyage`) | CC BY-SA 4.0 | Only towns and sights with an article |
+| Description | Wikipedia summary, else Wikidata description | CC BY-SA 4.0 / CC0 | Two sentences at most. The article in the UI language, else English, else the OSM `wikipedia` tag's language (usually the local one), else de/nl/fr; the answer has the text's `lang` and the card names a language that isn't the UI's ("Wikipedia (in German)"). A Wikidata description only in the UI language or English: they are short ("museum in Germany") |
+| Travel guide | Wikivoyage summary, via the Wikidata sitelink (`<lang>wikivoyage`) | CC BY-SA 4.0 | Only towns and sights with an article. Languages in the same order as the description, also named |
 | Reviews | [Mangrove Reviews](https://mangrove.reviews) REST API | CC BY 4.0 | `geo:` subjects are matched by name and a 150 m radius, or by `metadata.osm_id`. Writing: see below |
 | Street photos | Panoramax (`api.panoramax.xyz`) | mostly CC BY-SA 4.0, shown per picture | Nearest picture within 150 m, neighbours in the sequence |
 | Street photo coverage | Panoramax vector tiles (`panoramax.openstreetmap.fr/api/map/{z}/{x}/{y}.mvt`) | as above | The "Street photos" map layer: sequences and pictures, z8–15, only tiles in our region; cached (LRU), 4 requests at a time. `api.panoramax.xyz` timed out for tiles |

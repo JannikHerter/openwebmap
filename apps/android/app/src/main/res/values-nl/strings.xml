@@ -478,6 +478,7 @@
     <string name="indoorLevel">Verdieping</string>
     <string name="indoorLevelN">Verdieping %1$s</string>
     <string name="travelGuide">Reisgids</string>
+    <string name="sourceInLanguage">%1$s (in het %2$s)</string>
     <string name="reviews">Beoordelingen</string>
     <string name="writeReview">Beoordeling schrijven</string>
     <string name="writeFirstReview">Eerste open beoordeling schrijven</string>
