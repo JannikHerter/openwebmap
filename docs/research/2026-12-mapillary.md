@@ -184,10 +184,12 @@ enough to rely on; a forum reply isn't):
    coverage tiles cached server-side, a few thousand image views a day at most).
 6. **Notice**: a contact and, ideally, notice before changes that would break it.
 
-### Email draft (not sent)
+### Email (sent 9 December 2026)
 
-To: Mapillary support (help center request form, https://help.mapillary.com) — or a
-Mapillary staff contact if we get one through the forum or the OSM community.
+Sent by email to support@mapillary.com. We tried the "Developer Questions" form on
+https://help.mapillary.com twice first, but both of its email verification links answered
+"Link expired", so those requests may or may not have arrived. The email says so. Text as
+sent:
 
 > Subject: Permission question: Mapillary images in an open-source map app (OpenWebMap)
 >
@@ -214,17 +216,21 @@ Mapillary staff contact if we get one through the forum or the OSM community.
 >    "© Mapillary" with a link. Does this meet §11(a), and may we use the logo that way?
 > 4. Our code is open source (the token is not published). Anyone hosting their own copy
 >    would register their own app. Is that fine?
-> 5. Expected volume is far below your published limits (coverage tiles are cached on our
->    server; a few thousand image views a day).
+> 5. The volume is tiny: OpenWebMap has about ten users today, and coverage tiles are
+>    cached on our server, so we'd stay far below your published rate limits.
 >
 > If the answer to any of these is no, we'd be glad to hear what would work instead.
 > We'd also appreciate a contact for changes to the API or terms that could affect us.
 >
+> (I tried to send this through the request form on help.mapillary.com twice, but both
+> email verification links said "Link expired". Sorry if it reaches you more than once.)
+>
 > Thank you,
-> [name], OpenWebMap
+> OpenWebMap
+> (our registered app: "OpenWebMap research", Mapillary user "openwebmap")
 
-Check before sending: "non-commercial" must be true (no ads, fees or sponsors), and the
-volume in point 5 should come from the places service's real numbers.
+No answer yet. Build nothing until a written answer covers the six points under "What to ask";
+link it here when it comes.
 
 ## 4. Cost and risk
 
@@ -266,7 +272,7 @@ Risks:
 
 ## Recommendation
 
-**Not now for the product, but send the email.** Mapillary is the only source that comes
+**Not now for the product, but ask (email sent 2026-12-09, no answer yet).** Mapillary is the only source that comes
 close to Google's coverage in our region (measured: 91–100 % of road length in Berlin,
 Brussels, Cologne and Ghent, where Panoramax has 2–74 %), and the quality is fine with a
 `quality_score` filter. But §5(a) forbids using it "in connection with"
