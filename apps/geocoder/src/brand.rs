@@ -64,7 +64,7 @@ const MIN_BRANDED: u32 = 5;
 const MIN_CLASS_SHARE: f64 = 0.1;
 /// Brands counted at most (the planet has a few hundred thousand distinct `brand` values;
 /// past the cap only brands already seen are counted, which are the frequent ones).
-const MAX_BRANDS: usize = 2_000_000;
+const MAX_BRANDS: usize = 500_000;
 
 /// Documents per brand and class, counted while parsing.
 #[derive(Default)]
@@ -158,9 +158,9 @@ const MAX_DOCS: usize = 100_000;
 const MIN_DOCS: u32 = 3;
 /// … spread over more than one site (479 chalets of one holiday park carry its brand).
 const MIN_SPREAD_KM: f64 = 3.0;
-/// Documents of a brand this close to a listed one are the same site (a fuel station, its car
-/// wash and shop; IKEA and its restaurant): one entry, of the brand's most common class.
-const SAME_SITE_KM: f64 = 0.2;
+/// Stores this close to a listed one are the same store mapped twice (a node and its building);
+/// two shops of a chain in one street are both listed.
+const SAME_SITE_KM: f64 = 0.05;
 
 /// Brand terms whose key begins with the query's words, with their document counts (summed
 /// over segments), in key order.

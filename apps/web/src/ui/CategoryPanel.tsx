@@ -510,6 +510,8 @@ export function CategoryPanel() {
     const gesturesBefore = gestures.current;
     const fit = !areaSearch.current;
     areaSearch.current = false;
+    // not the last list's rows under this chain's name while it loads
+    setResults([]);
     setStatus("loading");
     brandStores(brand.query, center, { limit: BRAND_LIMIT, signal: controller.signal })
       .then(async (stores) => {

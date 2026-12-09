@@ -490,13 +490,12 @@ fn brand_stores_nearest_first() {
             .collect()
     };
     let ids = |q: &str| brand(q).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
-    // near Riedlingen: Ulm, Sindelfingen, Ludwigsburg, Köln; Ulm's restaurant is the same site as
-    // its store; the bus stop, tower and car-sharing spot called "IKEA" are no stores, and the
-    // chain's charger in Riedlingen is none of its stores either
+    // near Riedlingen: Ulm, Sindelfingen, Ludwigsburg, Köln; Ulm's restaurant, the bus stop, tower
+    // and car-sharing spot called "IKEA" and the chain's charger in Riedlingen are no stores
     let near = "lat=48.155&lon=9.475";
     assert_eq!(ids(&format!("q=ikea&{near}")), [5001, 5003, 5004, 5005]);
     assert_eq!(ids(&format!("q=IKEA+&{near}&limit=2")), [5001, 5003]);
-    // the stores' class wins a site even when its restaurant is nearer
+    // only stores, even where the restaurant is nearer
     assert_eq!(brand("q=ikea&lat=48.3906&lon=10.0254&limit=1"), [(5001, "shop=furniture".to_string())]);
     // Sparkasse: the bank mapped by name only is one, the bus stop named after it isn't; the
     // regional "Sparkasse Ulm" belongs to it
@@ -506,9 +505,10 @@ fn brand_stores_nearest_first() {
     assert_eq!(spk.len(), 8, "{spk:?}");
     // Aldi: plain Aldi, Aldi Süd and Aldi Nord, nearest first
     let aldi = ids(&format!("q=aldi&{near}&limit=50"));
-    assert_eq!(aldi.len(), 9, "{aldi:?}");
+    assert_eq!(aldi.len(), 10, "{aldi:?}");
     assert_eq!(aldi[0], 5018);
-    assert_eq!(ids(&format!("q=Aldi+S%C3%BCd&{near}&limit=50")), [5018, 5019, 5020]);
+    // two stores 120 m apart are two
+    assert_eq!(ids(&format!("q=Aldi+S%C3%BCd&{near}&limit=50")), [5018, 5040, 5019, 5020]);
     // no chain: a word brands only begin with, an unfinished word, one holiday park's chalets
     assert!(ids(&format!("q=deutsche&{near}")).is_empty());
     assert!(ids(&format!("q=nord&{near}")).is_empty());

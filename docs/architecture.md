@@ -42,7 +42,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   position while it is on the visible map, else towards the map's middle (`search/pivot.ts`,
   CoMaps' rule; the Android app does the same). A chain's name ("IKEA", "Aldi") offers
   "IKEA · All locations" and puts its nearest stores first (the geocoder's `/brand`), and
-  what only carries the name (a bus stop, tower or car-sharing spot called "IKEA") last.
+  leaves out what only carries the name (a bus stop, tower or car-sharing spot called "IKEA").
   "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
   from the search index.
@@ -332,9 +332,9 @@ are counted while parsing. A query names a chain when a brand of exactly its key
 documents; the longer keys it begins come along ("aldi" → Aldi Nord, Aldi Süd; "rewe" →
 REWE To Go), a word that only begins brands names none ("deutsche", "post"). `/brand` reads
 all documents of those terms (Edeka, the biggest chain: ~5,000; 3–20 ms warm, up to
-~0.4 s cold) and answers the nearest, one per site (within 200 m: the fuel station, not its
-car wash; IKEA, not its restaurant), and nothing for one site's brand (holiday park
-chalets: all within 3 km). DE + NL + BE + LU: 2,636 brands with classes of their own.
+~0.4 s cold) and answers the nearest of the brand's main class (its fuel stations, not its
+chargers; IKEA's stores, not its restaurants), a store mapped twice once (within 50 m), and
+nothing for one site's brand (holiday park chalets: all within 3 km). DE + NL + BE + LU: 2,636 brands with classes of their own.
 
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
 z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no
