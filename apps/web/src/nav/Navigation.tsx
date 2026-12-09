@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
+import { showTraveled } from "../directions/RouteLayer.tsx";
 import {
   fetchRouteDetails,
   laneIcon,
@@ -27,7 +28,14 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { remainingTime, snapAhead, stopPositions, stopsReached, tripFrom } from "./progress.ts";
+import {
+  remainingTime,
+  snapAhead,
+  stopPositions,
+  stopsReached,
+  traveledPart,
+  tripFrom,
+} from "./progress.ts";
 import {
   ANNOUNCE_M,
   avoidsClosures,
@@ -462,6 +470,19 @@ export function Navigation() {
       duration: 900,
     });
   }, [map, fix, progress, following]);
+
+  // the way driven in another colour than the way ahead; up to where the marker is (off the
+  // route: the last spot on it)
+  useEffect(() => {
+    if (!map || !route || !progress || progress.snap.distanceM >= OFF_ROUTE_M) return;
+    showTraveled(map, traveledPart(route.shape, progress.snap));
+  }, [map, route, progress]);
+  // (a new route: nothing of the old one's; and none after the trip)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clears when the route changes
+  useEffect(() => {
+    if (!map) return;
+    return () => showTraveled(map, undefined);
+  }, [map, route]);
 
   useEffect(
     () => () => {

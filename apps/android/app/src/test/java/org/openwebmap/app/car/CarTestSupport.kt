@@ -34,7 +34,9 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.CongestionSpan
+import org.openwebmap.app.core.nav.traveledPart
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -169,6 +171,8 @@ class RecordingRenderer : CarMapRenderer {
     var selected = 0
     var routeUpdates = 0
     var congestion: List<CongestionSpan> = emptyList()
+    /** The driven part of the last position on the route (null: none given with the last call). */
+    var traveled: List<LngLat>? = null
         private set
     var markers: List<Pair<Place, String>> = emptyList()
         private set
@@ -199,6 +203,10 @@ class RecordingRenderer : CarMapRenderer {
 
     override fun setCongestion(spans: List<CongestionSpan>) {
         congestion = spans
+    }
+
+    override fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
+        traveled = if (shape != null && snap != null) traveledPart(shape, snap) else null
     }
 
     override fun setMarkers(markers: List<Pair<Place, String>>) {

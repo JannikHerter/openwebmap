@@ -300,6 +300,53 @@ test("the route stays in the URL while navigating", async ({ page }) => {
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
+test("the way driven is drawn in grey up to the car, and goes when navigation ends", async ({
+  page,
+}) => {
+  await page.goto(
+    "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
+  );
+  await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
+  await expect(page.locator(".navigation")).toBeVisible();
+  const lines = () =>
+    page.evaluate(async () => {
+      const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+      const data = async (id: string) =>
+        (await (
+          map?.getSource(id) as import("maplibre-gl").GeoJSONSource | undefined
+        )?.getData()) as
+          | { type: string; features?: unknown[]; geometry?: { coordinates: number[][] } }
+          | undefined;
+      const traveled = await data("owm-route-traveled");
+      const route = (await data("owm-routes"))?.features?.[0] as
+        | { geometry: { coordinates: number[][] } }
+        | undefined;
+      return {
+        traveled: traveled?.geometry?.coordinates,
+        start: route?.geometry.coordinates[0],
+      };
+    });
+  // the simulated car moves on: the grey line starts at the route's start and grows
+  await expect
+    .poll(async () => (await lines()).traveled?.length ?? 0, { timeout: 20_000 })
+    .toBeGreaterThan(3);
+  const { traveled, start } = await lines();
+  expect(traveled?.[0]).toEqual(start);
+  // drawn above the route and its traffic colours
+  const order = await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+    const ids = map?.getStyle().layers.map((l) => l.id) ?? [];
+    return ["owm-route", "owm-route-traffic", "owm-route-traveled"].map((id) => ids.indexOf(id));
+  });
+  expect(order[0]).toBeGreaterThanOrEqual(0);
+  expect(order[0]).toBeLessThan(order[1] ?? -1);
+  expect(order[1]).toBeLessThan(order[2] ?? -1);
+
+  await page.goBack();
+  await expect(page.locator(".navigation")).toBeHidden();
+  await expect.poll(async () => (await lines()).traveled).toBeUndefined();
+});
+
 test("navigation reroutes after leaving the route (?simulate=offroute)", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto(

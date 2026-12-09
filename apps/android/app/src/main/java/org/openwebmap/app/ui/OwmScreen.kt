@@ -570,6 +570,10 @@ private fun MapEffects(
     val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
+    // the way driven in another colour than the way ahead, up to where the position is drawn
+    LaunchedEffect(c, nav?.route, nav?.progress) {
+        c.setTraveled(nav?.route?.shape, nav?.progress?.takeIf { it.onRoute }?.snap)
+    }
     LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
     // the rain radar's frame (web: RadarLayer.tsx: one image over the radar's area)
     val radarFrame = radar.frame

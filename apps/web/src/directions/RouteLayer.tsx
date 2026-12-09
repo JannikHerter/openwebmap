@@ -1,3 +1,4 @@
+import type { FeatureCollection } from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,6 +20,18 @@ const TRAFFIC_SOURCE = "owm-route-traffic";
 const TRAFFIC_REFRESH_MS = 120_000;
 
 const LABELS = "owm-route-labels";
+/** While navigating, the part of the route already driven: over the route and its traffic. */
+const TRAVELED_SOURCE = "owm-route-traveled";
+const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
+
+/** Draws `line` as the part of the route driven already (navigation); undefined = none. */
+export function showTraveled(map: maplibregl.Map, line: LngLat[] | undefined): void {
+  (map.getSource(TRAVELED_SOURCE) as GeoJSONSource | undefined)?.setData(
+    line && line.length >= 2
+      ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } }
+      : EMPTY,
+  );
+}
 
 function ensureLayers(map: maplibregl.Map) {
   addPill(map, "owm-pill-selected", "#1d4ed8");
@@ -120,6 +133,36 @@ function ensureLayers(map: maplibregl.Map) {
           "#f97316",
           "#dc2626",
         ],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 8],
+      },
+    },
+    before,
+  );
+  // the way driven in grey, as wide as the route with its casing: the way ahead stands out
+  map.addSource(TRAVELED_SOURCE, { type: "geojson", data: EMPTY });
+  map.addLayer(
+    {
+      id: "owm-route-traveled-casing",
+      type: "line",
+      source: TRAVELED_SOURCE,
+      metadata: meta,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#6b7280",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 11],
+      },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "owm-route-traveled",
+      type: "line",
+      source: TRAVELED_SOURCE,
+      metadata: meta,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#9ca3af",
         "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 8],
       },
     },

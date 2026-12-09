@@ -17,6 +17,7 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.TrafficEvent
@@ -178,6 +179,10 @@ class SurfaceMapRenderer(
 
     override fun setCongestion(spans: List<CongestionSpan>) {
         controller?.setCongestion(spans)
+    }
+
+    override fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
+        controller?.setTraveled(shape, snap)
     }
 
     override fun setMarkers(markers: List<Pair<Place, String>>) {

@@ -9,6 +9,7 @@ import {
   rerouteWaypoints,
   snapAhead,
   stopsReached,
+  traveledPart,
   tripFrom,
 } from "./progress.ts";
 
@@ -323,5 +324,25 @@ describe("remainingTime", () => {
   });
   it("falls back to the distance share before the first maneuver", () => {
     expect(remainingTime(route, 0, 0, 12_000, 12_000)).toBe(660);
+  });
+});
+
+describe("traveledPart", () => {
+  it("runs from the start of the route to the position on it", () => {
+    const snap = snapAhead(shape, [13.025, 52.001], undefined, 50);
+    expect(snap?.index).toBe(2);
+    expect(traveledPart(shape, snap as NonNullable<typeof snap>)).toEqual([
+      [13, 52],
+      [13.01, 52],
+      [13.02, 52],
+      [13.025, 52],
+    ]);
+  });
+
+  it("is only the start point at the start", () => {
+    expect(traveledPart(shape, { index: 0, point: [13, 52] })).toEqual([
+      [13, 52],
+      [13, 52],
+    ]);
   });
 });

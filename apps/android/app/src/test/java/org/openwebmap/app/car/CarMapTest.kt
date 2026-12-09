@@ -179,6 +179,25 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `the way driven is drawn in its own colour up to the position, and goes with the trip`() {
+        renderer.ready()
+        startTrip()
+        map.onNav(container.navigation.state.value)
+        val route = container.navigation.state.value!!.route
+        driveTo(route.shape[10])
+        map.onNav(container.navigation.state.value)
+        val state = container.navigation.state.value!!
+        val traveled = renderer.traveled!!
+        assertEquals(route.shape.first(), traveled.first())
+        assertEquals(state.position, traveled.last())
+        assertEquals(route.shape.take(state.progress!!.snap.index + 1), traveled.dropLast(1))
+
+        container.navigation.stop()
+        map.onNav(null)
+        assertNull(renderer.traveled)
+    }
+
+    @Test
     fun `a new surface gets everything again`() {
         renderer.ready()
         map.onFix(Fix(COLOGNE))
