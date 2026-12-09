@@ -40,7 +40,7 @@ export function buildingAt(
   return undefined;
 }
 
-/** The building itself in the search index: an address of its own, or a named building. */
+/** The building itself in the search index, not a shop or flat in it. */
 const isBuilding = (p: Place) =>
   p.category === "place=house" || !!p.category?.startsWith("building=");
 
@@ -52,8 +52,7 @@ const isBuilding = (p: Place) =>
  */
 export function houseIn(nearby: Place[], outline: Outline): Place | undefined {
   const inside = nearby.filter(
-    (p) =>
-      (p.kind === "house" || isBuilding(p)) && outline.some((rings) => inPolygon(p.lngLat, rings)),
+    (p) => p.housenumber && outline.some((rings) => inPolygon(p.lngLat, rings)),
   );
   return inside.find(isBuilding) ?? inside[0];
 }

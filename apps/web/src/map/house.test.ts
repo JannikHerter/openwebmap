@@ -23,11 +23,13 @@ const house: Place = {
   address: "72539 Pfronstetten",
   category: "place=house",
   kind: "house",
+  housenumber: "34",
 };
 const neighbour: Place = {
   ...house,
   id: "W366506685",
   name: "Kettenacker Straße 30",
+  housenumber: "30",
   lngLat: [9.4016234, 48.2333807],
 };
 
@@ -39,6 +41,16 @@ describe("houseIn", () => {
   it("is not the neighbour's address for a building without one (a barn)", () => {
     expect(houseIn([neighbour], outline)).toBeUndefined();
     expect(houseIn([], outline)).toBeUndefined();
+    // a named barn: still no address of its own
+    const barn: Place = {
+      id: "W2",
+      name: "Alte Scheune",
+      lngLat: house.lngLat,
+      address: "72539 Pfronstetten",
+      category: "building=barn",
+      kind: "house",
+    };
+    expect(houseIn([barn, neighbour], outline)).toBeUndefined();
   });
 
   it("prefers the building to a shop in it that is nearer the tap", () => {
@@ -48,6 +60,7 @@ describe("houseIn", () => {
       lngLat: [9.40115, 48.23292],
       category: "shop=bakery",
       kind: "house",
+      housenumber: "34",
     };
     expect(houseIn([shop, house], outline)).toBe(house);
     // only the shop has the address: it names the house
@@ -55,7 +68,13 @@ describe("houseIn", () => {
   });
 
   it("is no street or town the tap is in", () => {
-    const street: Place = { ...house, id: "W1", category: "highway=residential", kind: "street" };
+    const street: Place = {
+      id: "W1",
+      name: "Kettenacker Straße",
+      lngLat: house.lngLat,
+      category: "highway=residential",
+      kind: "street",
+    };
     expect(houseIn([street], outline)).toBeUndefined();
   });
 });

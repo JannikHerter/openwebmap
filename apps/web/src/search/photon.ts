@@ -9,6 +9,8 @@ export interface Place {
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
+  /** Its own house number, when the place has an address of its own. */
+  housenumber?: string;
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
@@ -93,6 +95,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   };
   const address = formatAddress(p);
   if (address) place.address = address;
+  if (p.housenumber) place.housenumber = p.housenumber;
   if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
