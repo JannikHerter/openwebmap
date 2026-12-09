@@ -91,6 +91,8 @@ describe("border tiles", () => {
     expect(ids(10.25, 48.47, 12)).toEqual(["de-by", "de-bw"]);
     // Vaals corner (NRW, NL, Wallonia): the opaque Dutch WMTS tile at the bottom
     expect(ids(6.03, 50.76, 13)).toEqual(["de-nw", "be-wal", "nl"]);
+    // Visé (Wallonia, NL, Flanders): only one opaque WMTS tile, it would hide the other
+    expect(ids(5.68, 50.76, 13)).toEqual(["be-wal", "nl"]);
     // Bremen in Niedersachsen: the city state on top
     expect(ids(8.807, 53.075, 11)).toEqual(["de-hb", "de-ni"]);
   });
@@ -325,7 +327,8 @@ describe("imagery HTTP API at borders", () => {
       .png()
       .toBuffer();
   };
-  const app = (neighbour: "ok" | "error") =>
+  const plain = Buffer.from([0xff, 0xd8, 0xff]);
+  const app = (fails?: "de-bw" | "de-by") =>
     createApp({
       userAgent: "test",
       secret: "s",
@@ -335,8 +338,13 @@ describe("imagery HTTP API at borders", () => {
         sources,
         tiles: {
           get: async (source, _z, _x, _y, transparent) => {
-            if (!transparent) throw new Error("border tiles are fetched transparent");
-            if (source.id === "de-by" && neighbour === "error") return { status: "error" };
+            if (!transparent)
+              return {
+                status: "ok",
+                cached: true,
+                tile: { body: plain, contentType: "image/jpeg" },
+              };
+            if (source.id === fails) return { status: "error" };
             const body = await (source.id === "de-bw"
               ? tile(255, 0, 0, true)
               : tile(0, 0, 255, false));
@@ -352,7 +360,7 @@ describe("imagery HTTP API at borders", () => {
   };
 
   it("lays the tile's publisher over its neighbour", async () => {
-    const res = await app("ok").request(`/v1/imagery/${z}/${x}/${y}`);
+    const res = await app().request(`/v1/imagery/${z}/${x}/${y}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/jpeg");
     expect(res.headers.get("x-imagery-source")).toBe("de-bw+de-by");
@@ -367,11 +375,18 @@ describe("imagery HTTP API at borders", () => {
   });
 
   it("serves the tile without the neighbour when it fails, briefly cached", async () => {
-    const res = await app("error").request(`/v1/imagery/${z}/${x}/${y}`);
+    const res = await app("de-by").request(`/v1/imagery/${z}/${x}/${y}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("x-imagery-source")).toBe("de-bw");
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     const [r, g, b] = (await pixel(await res.arrayBuffer(), 250)) as number[];
     expect(Math.min(r ?? 0, g ?? 0, b ?? 0)).toBeGreaterThan(240); // white, as before
+  });
+
+  it("serves the plain (maybe stale) tile when its own publisher fails", async () => {
+    const res = await app("de-bw").request(`/v1/imagery/${z}/${x}/${y}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-imagery-source")).toBe("de-bw");
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(plain);
   });
 });

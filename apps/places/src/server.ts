@@ -582,21 +582,22 @@ export function createApp(
           [source, ...below].map((s) => imagery.tiles.get(s, z, x, y, s.upstream.kind === "wms")),
         );
         const [top, ...rest] = results;
-        if (top?.status !== "ok") {
-          c.header("retry-after", "5");
-          return c.text(top?.status === "busy" ? "busy" : "upstream error", 503);
+        const body =
+          top?.status === "ok"
+            ? await stackTiles(
+                results.flatMap((r) => (r.status === "ok" ? [r.tile.body] : [])),
+              ).catch((err: unknown) => logUpstream("imagery stack", err))
+            : undefined;
+        if (body) {
+          const used = [source, ...below].filter((_, i) => results[i]?.status === "ok");
+          return c.body(new Uint8Array(body), 200, {
+            "content-type": "image/jpeg",
+            // a neighbour that failed leaves a white patch: soon ask again
+            "cache-control": `public, max-age=${rest.every((r) => r.status === "ok") ? 604800 : 60}`,
+            "x-imagery-source": used.map((s) => s.id).join("+"),
+          });
         }
-        const used = [source, ...below].filter((_, i) => results[i]?.status === "ok");
-        const body = await stackTiles(
-          results.flatMap((r) => (r.status === "ok" ? [r.tile.body] : [])),
-        ).catch((err: unknown) => logUpstream("imagery stack", err));
-        if (!body) return c.text("upstream error", 503);
-        return c.body(new Uint8Array(body), 200, {
-          "content-type": "image/jpeg",
-          // a neighbour that failed leaves a white patch: soon ask again
-          "cache-control": `public, max-age=${rest.every((r) => r.status === "ok") ? 604800 : 60}`,
-          "x-imagery-source": used.map((s) => s.id).join("+"),
-        });
+        // otherwise the plain tile as before (maybe a stale copy from the cache)
       }
       const result = await imagery.tiles.get(source, z, x, y);
       if (result.status !== "ok") {

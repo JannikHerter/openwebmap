@@ -479,9 +479,9 @@ export function tileSources(
   const below = sources
     .filter((r) => r.source !== top && (owners.has(r) || vertexIn(r, box)))
     .map((r) => r.source);
-  // WMTS tiles are opaque: at the bottom, so they don't hide a transparent neighbour
-  const opaque = (s: ImagerySource) => Number(s.upstream.kind !== "wms");
-  return [top, ...below.sort((a, b) => opaque(a) - opaque(b))];
+  // WMTS tiles are opaque: one at most, at the bottom, so it doesn't hide another neighbour
+  const opaque = below.find((s) => s.upstream.kind !== "wms");
+  return [top, ...below.filter((s) => s.upstream.kind === "wms"), ...(opaque ? [opaque] : [])];
 }
 
 /** The source for a tile: the first one whose area contains the tile's centre. */
