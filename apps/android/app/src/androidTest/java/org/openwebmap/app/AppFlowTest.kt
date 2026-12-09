@@ -490,7 +490,7 @@ class AppFlowTest {
         // the same two places as above: one fits
         val value = "vVC7CgIxEOzvK5YUViKKD_SwU0SwsbATi6jrGUiyx96KiPhb_oA_Jhf1iFoKpghhZnZnMucEQMkpR5WCmqCWA-OIrMWNGPKqXtK7B1yoFJYJAMA53N-DQR6IDMmh8EmllTiSz8l4qcQAakPEW-O1RCaP02sMuv16BHSbjUGnVQGr5-tSWedMObKYsCoy99oF89ntaj0yjMnFEahwJetbMehJwsyCjsgxYU0hgWCTv-F6jbYk9uRQvbIlUcL_dvfZ3A-9Tckh1CDTvEUPw_bH75Jy5-UO"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#import=$value")).setClass(app, MainActivity::class.java))
-        waitForTag("transferFull")
+        waitForTag("importOffer")
         waitForText(app.getString(R.string.transferFull, "1", MAX_SAVED.toString()))
         compose.onNodeWithTag("transferAdd").performClick()
         compose.waitUntil(5_000) { app.container.places.places.value.saved.size == MAX_SAVED }

@@ -171,7 +171,7 @@ fun ImportOfferDialog(vm: AppViewModel) {
             Column {
                 Text(if (offer.size == 1) stringResource(R.string.transferAskOne) else stringResource(R.string.transferAsk, offer.size.toString()))
                 if (skipped > 0) {
-                    Text(stringResource(R.string.transferFull, skipped.toString(), MAX_SAVED.toString()), Modifier.padding(top = 8.dp).testTag("transferFull"))
+                    Text(stringResource(R.string.transferFull, skipped.toString(), MAX_SAVED.toString()), Modifier.padding(top = 8.dp))
                 }
                 for (p in offer.take(5)) Text("• ${p.place.name}", Modifier.padding(top = 4.dp))
                 if (offer.size > 5) Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
