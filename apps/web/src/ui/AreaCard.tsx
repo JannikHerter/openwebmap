@@ -37,8 +37,11 @@ export interface View {
 const SETTLE_MS = 700;
 /** Traffic counts change by the minute (the service polls every 1–5 min). */
 const TRAFFIC_REFRESH_MS = 120_000;
-/** A start screen left open: a new forecast hour, warnings issued or expired meanwhile. */
-const WEATHER_REFRESH_MS = 600_000;
+/**
+ * A start screen left open: a new forecast hour, warnings issued or expired meanwhile. As long
+ * as the forecast's browser cache (max-age 900): a shorter interval would get the same answer.
+ */
+const WEATHER_REFRESH_MS = 900_000;
 
 /** Counts up every `ms` while the page is visible, and when it is shown again. */
 function useRefresh(ms: number): number {
@@ -77,7 +80,9 @@ export function useSettledView(map: MapLibreMap | null, enabled = true): View | 
       setView(undefined);
       return;
     }
-    setView(readView(map));
+    // mounted during a flight (back to the start screen while the map flies): its moveend
+    // brings the view, not a point halfway
+    if (!map.isMoving()) setView(readView(map));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onMove = () => {
       clearTimeout(timer);
@@ -128,7 +133,7 @@ function useAreaName(view: View | undefined): string | undefined {
   return address ? areaName(address, level) : undefined;
 }
 
-/** The forecast for the view (its current hour first); the same request for the whole grid cell. */
+/** The forecast for the view (from the next full hour); the same request for the whole grid cell. */
 function useForecast(view: View | undefined): ForecastResponse | undefined {
   const point = view ? forecastPoint(view.center) : undefined;
   const key = point?.join(",");

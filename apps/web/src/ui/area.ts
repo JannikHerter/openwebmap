@@ -99,6 +99,7 @@ export type TrafficLevel = "light" | "moderate" | "heavy";
 export function trafficLevel(flow: TrafficSummaryResponse["flow"]): TrafficLevel | undefined {
   if (flow.segments < 5) return undefined;
   // one slow road near a junction isn't heavy traffic for the whole area
+  // "moderate" roads (55–80 % of free flow) still flow: only slower ones make it busy.
   // a measured closed road counts as congested, not as flowing
   const congested = flow.slow + flow.jam + flow.closed;
   if (congested < 2) return "light";

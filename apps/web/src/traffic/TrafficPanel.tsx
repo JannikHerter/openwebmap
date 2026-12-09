@@ -192,6 +192,16 @@ function AreaReports() {
           ) : (
             <p className="muted">{t("areaReportsNone")}</p>
           )}
+          {/* the server lists the 10 most important: rush hour has more jams than that */}
+          {summary.jams + summary.accidents + summary.closures > summary.top.length ? (
+            <p className="muted small">
+              {t("areaReportsMore", {
+                n: formatCount(
+                  summary.jams + summary.accidents + summary.closures - summary.top.length,
+                ),
+              })}
+            </p>
+          ) : null}
           {summary.roadworks ? (
             <p className="muted small">
               {summary.roadworks === 1

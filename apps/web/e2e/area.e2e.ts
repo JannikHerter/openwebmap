@@ -97,6 +97,8 @@ test("names the town in view with its weather, warnings and traffic", async ({
   await expect(reports.getByRole("button")).toHaveCount(2);
   await expect(reports).toContainText("Delay 12 min");
   await expect(reports).toContainText("4 roadworks");
+  // 3 counted, 2 listed: the list says it is cut
+  await expect(reports).toContainText("1 more in view");
   await expect(page.getByRole("checkbox", { name: "Show live traffic" })).toBeChecked();
   await reports.getByRole("button").first().click();
   await expect
