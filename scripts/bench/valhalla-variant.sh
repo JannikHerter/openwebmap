@@ -2,7 +2,7 @@
 # A second Valhalla for the benchmark (scripts/bench/valhalla.ts), next to the stack's: the
 # same image, tiles and config, read-only, with one allocator setting changed.
 #
-#   scripts/bench/valhalla-variant.sh start <variant> [--port 8012] [--memory 9.5g]
+#   scripts/bench/valhalla-variant.sh start <variant> [--port 8012] [--memory 9.5g] [--cpus 4]
 #   scripts/bench/valhalla-variant.sh stop
 #
 # Variants, combined with "+" (e.g. arena8+nothp):
@@ -30,11 +30,12 @@ image=$(sed -n 's/^ *image: *\(ghcr.io\/valhalla\/valhalla-scripted:.*\)$/\1/p' 
 cmd=${1:-}
 variant=${2:-}
 shift $(($# < 2 ? $# : 2))
-port=8012 memory=""
+port=8012 memory="" cpus=""
 while (($#)); do
   case $1 in
     --port) port=$2 && shift ;;
     --memory) memory=$2 && shift ;;
+    --cpus) cpus=$2 && shift ;;
     *) echo "unknown option $1" >&2 && exit 64 ;;
   esac
   shift
@@ -76,7 +77,7 @@ fi
 
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" --user "$(id -u):$(id -g)" \
-  ${memory:+--memory "$memory" --memory-swap "$memory"} \
+  ${memory:+--memory "$memory" --memory-swap "$memory"} ${cpus:+--cpus "$cpus"} \
   -v "$data/valhalla:/custom_files:ro" \
   -v "$data/valhalla-elevation:/custom_files/elevation_data:ro" \
   -p "127.0.0.1:$port:8002" \

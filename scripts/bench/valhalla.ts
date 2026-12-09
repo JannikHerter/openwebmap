@@ -1,11 +1,13 @@
-// Valhalla benchmark: the app's and the traffic service's request mix against one Valhalla,
-// with throughput, latency per request kind and the process's memory (docs/hosting.md#valhalla-memory).
+// Valhalla benchmark: the request mix of the web app, the traffic and the transit service
+// against one Valhalla, with throughput, latency per request kind and the process's memory
+// (docs/hosting.md#valhalla-memory).
 //
 //   node scripts/bench/valhalla.ts requests --url http://localhost:8002 --out data/bench/valhalla-requests.jsonl
 //       builds the request set (seeded): car routes with live speeds and alternates, their
 //       follow-ups (reroute with an excluded spot, trace_attributes, trace_route lanes, the
 //       traffic service's map matching, height), bike and walking routes with elevation,
-//       isochrones. Keeps only requests Valhalla answers with 200.
+//       isochrones, the transit service's trees, matrices and walks. Keeps only requests
+//       Valhalla answers with 200.
 //   node scripts/bench/valhalla.ts run --url http://localhost:8012 --requests <file> \
 //       [--clients 1,4,8] [--seconds 120] [--warmup] [--container <name>] [--label <text>] [--out <file.jsonl>]
 //       closed loop: each client sends the next request when the last one answered. One line
@@ -34,6 +36,9 @@ import {
   type LngLat,
   percentile,
   rng,
+  transitMatrix,
+  transitTree,
+  transitWalk,
   walkRoute,
 } from "./valhalla-requests.ts";
 
@@ -204,8 +209,10 @@ async function buildRequests() {
     pool.push(...buildFollowUps(trip, shape, rand));
     if (tries % 25 === 0) process.stderr.write(`  ${tries} car trips, ${pool.length} requests\n`);
   }
-  for (let i = 0; i < total * 0.3; i++)
-    pool.push(bikeRoute(rand), walkRoute(rand), isochrone(rand));
+  for (let i = 0; i < total * 0.3; i++) {
+    pool.push(bikeRoute(rand), walkRoute(rand), isochrone(rand), transitTree(rand, false));
+    pool.push(transitTree(rand, true), transitMatrix(rand), transitWalk(rand));
+  }
   // keep only what Valhalla answers (a random point in a lake, a walk over 4 km on a ferry)
   const kept: BenchRequest[] = [];
   for (const req of pool) {

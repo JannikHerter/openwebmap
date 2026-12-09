@@ -1,6 +1,7 @@
-// Request set for the Valhalla benchmark (scripts/bench/valhalla.ts): the requests the web app
-// and the traffic service send, built the same way as in apps/web/src/directions/valhalla.ts,
-// routeDetails.ts, reach/isochrone.ts and apps/traffic/src/valhalla.ts. Pure functions; the
+// Request set for the Valhalla benchmark (scripts/bench/valhalla.ts): the requests the web app,
+// the traffic service and the transit service send, built the same way as in
+// apps/web/src/directions/valhalla.ts, routeDetails.ts, reach/isochrone.ts,
+// apps/traffic/src/valhalla.ts and apps/transit/src/valhalla.ts. Pure functions; the
 // trips are drawn from a seeded generator, so every run of a comparison sends the same set.
 
 export type LngLat = [number, number];
@@ -14,7 +15,11 @@ export type Kind =
   | "bike"
   | "walk"
   | "isochrone"
-  | "height";
+  | "height"
+  | "transit-walk-tree"
+  | "transit-bike-tree"
+  | "transit-matrix"
+  | "transit-walk";
 
 export interface BenchRequest {
   kind: Kind;
@@ -25,15 +30,21 @@ export interface BenchRequest {
 
 /** Share of each kind in the set (car trips bring their follow-ups: see buildFollowUps). */
 export const MIX: Record<Kind, number> = {
-  car: 0.26,
-  "car-exclude": 0.12,
-  "trace-attributes": 0.12,
-  "trace-lanes": 0.06,
-  "traffic-match": 0.12,
-  bike: 0.12,
-  walk: 0.08,
-  isochrone: 0.07,
-  height: 0.05,
+  car: 0.2,
+  "car-exclude": 0.1,
+  "trace-attributes": 0.1,
+  "trace-lanes": 0.05,
+  "traffic-match": 0.1,
+  bike: 0.1,
+  walk: 0.06,
+  isochrone: 0.05,
+  height: 0.04,
+  // a public transport plan: a walking tree from the start and one to the destination,
+  // the direct walk; with shared bikes or cars also bike trees and car matrices
+  "transit-walk-tree": 0.1,
+  "transit-bike-tree": 0.03,
+  "transit-matrix": 0.03,
+  "transit-walk": 0.04,
 };
 
 /**
@@ -220,6 +231,65 @@ export function isochrone(rand: () => number): BenchRequest {
       denoise: 0.3,
       generalize: 30,
       ...(costing === "auto" ? { date_time: { type: 0 } } : {}),
+    },
+  };
+}
+
+// the transit service's costing options (apps/transit/src/valhalla.ts, default speeds)
+const TRANSIT_WALK = { pedestrian: { walking_speed: 1.2 * 3.6 } };
+const TRANSIT_BIKE = { bicycle: { cycling_speed: 18, use_hills: 1, use_roads: 1 } };
+
+/**
+ * The transit service's shortest-path trees (`/expansion`, action "isochrone"): everything
+ * within 15 minutes on foot of a plan's start (or, reversed, its destination), or by bike
+ * around a sharing station. The answers are large (a 15 min bike tree in Berlin: ~60k edges).
+ */
+export function transitTree(rand: () => number, bike: boolean): BenchRequest {
+  const at = offset(pickCity(rand)?.at ?? [0, 0], 0, 6_000, rand);
+  return {
+    kind: bike ? "transit-bike-tree" : "transit-walk-tree",
+    action: "expansion",
+    body: {
+      locations: [{ lon: at[0], lat: at[1] }],
+      costing: bike ? "bicycle" : "pedestrian",
+      costing_options: bike ? TRANSIT_BIKE : TRANSIT_WALK,
+      contours: [{ time: bike ? 10 + Math.floor(rand() * 6) : 15 }],
+      action: "isochrone",
+      reverse: rand() < 0.5,
+      skip_opposites: bike,
+      expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
+    },
+  };
+}
+
+/** Car times from a shared car's spot to the stations around it (sources_to_targets). */
+export function transitMatrix(rand: () => number): BenchRequest {
+  const at = offset(pickCity(rand)?.at ?? [0, 0], 0, 6_000, rand);
+  const n = 5 + Math.floor(rand() * 20);
+  const ll = (p: LngLat) => ({ lon: p[0], lat: p[1] });
+  return {
+    kind: "transit-matrix",
+    action: "sources_to_targets",
+    body: {
+      sources: [ll(at)],
+      targets: Array.from({ length: n }, () => ll(offset(at, 300, 8_000, rand))),
+      costing: "auto",
+      costing_options: {},
+    },
+  };
+}
+
+/** The direct walk of a plan, without directions (up to 30 minutes). */
+export function transitWalk(rand: () => number): BenchRequest {
+  const from = offset(pickCity(rand)?.at ?? [0, 0], 0, 6_000, rand);
+  return {
+    kind: "transit-walk",
+    action: "route",
+    body: {
+      locations: [from, offset(from, 300, 2_000, rand)].map((p) => ({ lon: p[0], lat: p[1] })),
+      costing: "pedestrian",
+      costing_options: TRANSIT_WALK,
+      directions_type: "none",
     },
   };
 }
