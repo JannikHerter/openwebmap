@@ -1967,7 +1967,8 @@ details[open] > summary:not(.plain)::after {
   }
 }
 
-/* source note of the aerial photos in view (above the attribution, left of the controls) */
+/* source note of the aerial photos in view (above the attribution, left of the controls).
+   It wraps instead of being cut off: the licences require the whole note. */
 .imagery-credit {
   position: absolute;
   z-index: 1;
@@ -1976,10 +1977,7 @@ details[open] > summary:not(.plain)::after {
   max-width: calc(100vw - var(--panel-width) - 200px);
   padding: 2px 8px;
   border-radius: 6px;
-  overflow: hidden;
   font-size: 11px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   color: #ffffff;
   background: rgb(0 0 0 / 0.55);
   pointer-events: none;
