@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type CitaSite, citaDetectors, parseCitaSite } from "../src/sources/cita-flow.ts";
+import {
+  type CitaSite,
+  citaDetectors,
+  parseCitaSite,
+  plausibleSpeed,
+} from "../src/sources/cita-flow.ts";
 import { linkDetectors } from "../src/sources/detectors.ts";
 import { streamRecords } from "../src/xml.ts";
 
@@ -49,7 +54,15 @@ describe("CITA detector speeds", () => {
     // GT (Gasperich → Trier) drives towards growing kilometres, here east; TG west
     expect(detectors.find((d) => d.id === "A1.GT.10810")?.heading[0]).toBeGreaterThan(0.9);
     expect(detectors.find((d) => d.id === "A1.TG.10810")?.heading[0]).toBeLessThan(-0.9);
-    expect(detectors.find((d) => d.id === "A1.GT.6130")?.speedKph).toBe(4);
+    // 4 km/h at 801 veh/h and 3 % occupancy can't be true together: no value, not a jam
+    expect(detectors.find((d) => d.id === "A1.GT.6130")?.speedKph).toBeUndefined();
+  });
+
+  it("drops speeds that don't fit the flow and occupancy", () => {
+    expect(plausibleSpeed(4, 801, 3)).toBe(false);
+    expect(plausibleSpeed(20, 800, 25)).toBe(true); // a real jam: dense and slow
+    expect(plausibleSpeed(111, 1363, 2)).toBe(true); // the busiest good reading of 2026-12-06
+    expect(plausibleSpeed(4)).toBe(true); // nothing to compare with
   });
 
   it("links the detectors downstream on each carriageway", async () => {

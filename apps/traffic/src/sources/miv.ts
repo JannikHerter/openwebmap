@@ -24,6 +24,11 @@ import type { SourceContext, SourceSnapshot, TrafficSource } from "./types.ts";
 
 const BASE = "http://miv.opendata.belfla.be/miv";
 const CONFIG_TTL_MS = 24 * 3600_000;
+/**
+ * A cross-section's minute needs this many vehicles: one truck at 85 km/h on a quiet night
+ * would otherwise slow the motorway around it.
+ */
+export const MIN_VEHICLES = 3;
 
 export interface MivLane {
   id: string;
@@ -133,7 +138,7 @@ export function parseMivValue(node: XmlNode): { id: string; value: MivValue } | 
 /**
  * The detectors for `detectorSnapshot`: each cross-section with the harmonic mean speed over
  * the vehicles of all its lanes (the space-mean speed, what a driver experiences) and the
- * newest observation time; without a speed when no lane has a valid value.
+ * newest observation time; without a speed when its lanes counted fewer than `MIN_VEHICLES`.
  */
 export function mivDetectors(
   sections: readonly CrossSection[],
@@ -157,7 +162,7 @@ export function mivDetectors(
       if (!measuredAt || Date.parse(v.measuredAt) > Date.parse(measuredAt))
         measuredAt = v.measuredAt;
     }
-    if (count > 0 && inverse > 0 && measuredAt) {
+    if (count >= MIN_VEHICLES && inverse > 0 && measuredAt) {
       d.speedKph = count / inverse;
       d.measuredAt = new Date(measuredAt).toISOString();
     }
@@ -171,17 +176,20 @@ export function createMivSource(): TrafficSource {
   async function loadConfig(ctx: SourceContext): Promise<CrossSection[]> {
     if (config && ctx.now() - config.at < CONFIG_TTL_MS) return config.sections;
     const lanes: MivLane[] = [];
-    const stream = await fetchStream(`${BASE}/configuratie/xml`, { userAgent: ctx.userAgent });
-    await streamRecords(stream, "meetpunt", (node) => {
-      const lane = parseMivLane(node);
-      if (lane) lanes.push(lane);
-    });
-    const sections = mivCrossSections(lanes);
-    // a broken download must not replace a good configuration
-    if (!sections.length) {
-      if (config) return config.sections;
-      throw new Error("MIV configuration: no usable cross-sections");
+    try {
+      const stream = await fetchStream(`${BASE}/configuratie/xml`, { userAgent: ctx.userAgent });
+      await streamRecords(stream, "meetpunt", (node) => {
+        const lane = parseMivLane(node);
+        if (lane) lanes.push(lane);
+      });
+      if (!lanes.length) throw new Error("no usable lanes");
+    } catch (err) {
+      // a failed refresh keeps the configuration we have (detectors rarely change)
+      if (!config) throw new Error(`MIV configuration: ${(err as Error).message}`);
+      ctx.log(`miv: configuration refresh failed, keeping the old one: ${(err as Error).message}`);
+      return config.sections;
     }
+    const sections = mivCrossSections(lanes);
     config = { at: ctx.now(), sections };
     ctx.log(`miv: configuration loaded (${lanes.length} lanes, ${sections.length} cross-sections)`);
     return sections;
@@ -208,7 +216,8 @@ export function createMivSource(): TrafficSource {
         const parsed = parseMivValue(node);
         if (parsed) values.set(parsed.id, parsed.value);
       });
-      const snapshot = await detectorSnapshot("miv", mivDetectors(sections, values), ctx.matcher);
+      const detectors = mivDetectors(sections, values);
+      const snapshot = await detectorSnapshot("miv", detectors, ctx.matcher, ctx.now());
       if (snapshot.matchErrors)
         ctx.log(`miv: ${snapshot.matchErrors} map-matching requests failed`);
       if (snapshot.pending)

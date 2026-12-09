@@ -24,6 +24,11 @@ import { compactFlow, emptySnapshot, mapConcurrent, type SourceSnapshot } from "
 export const MAX_LINK_M = 5000;
 /** A detector's speed covers at most this much of the road after (and before) it. */
 export const REACH_M = 1500;
+/**
+ * Older values are ignored: a feed that keeps answering but stops updating must not keep a
+ * jam in routing (the state only drops a source after failed polls).
+ */
+export const MAX_VALUE_AGE_MS = 15 * 60_000;
 /** Max new (uncached) map-matching requests per poll. */
 const MATCH_BUDGET_PER_POLL = 1000;
 /** Detector points are on a lane or carriageway; the opposite one is 15–40 m away. */
@@ -229,29 +234,35 @@ type MatchLike = Pick<Matcher, "cached" | "match">;
 /**
  * Map-matches the links and turns each detector's speed into flow segments and slow edges.
  * Only slow-downs are written to the router (below 85% of the limit, as for NDW); free flow
- * keeps Valhalla's own speeds. `itemCount` counts detectors with a value, `matchedCount` those
- * drawn on at least one matched link.
+ * keeps Valhalla's own speeds. `itemCount` counts detectors with a current value,
+ * `matchedCount` those drawn on at least one matched link.
  */
 export async function detectorSnapshot(
   source: SourceId,
-  detectors: readonly Detector[],
+  all: readonly Detector[],
   matcher: MatchLike,
+  now: number,
   budget = { remaining: MATCH_BUDGET_PER_POLL },
 ): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
   const snapshot = { ...emptySnapshot(), matchErrors: 0, pending: 0 };
+  const detectors = all.map((d): Detector => {
+    const age = now - Date.parse(d.measuredAt ?? "");
+    if (d.speedKph === undefined || age <= MAX_VALUE_AGE_MS) return d;
+    return { id: d.id, chain: d.chain, position: d.position, heading: d.heading };
+  });
   snapshot.itemCount = detectors.filter((d) => d.speedKph !== undefined).length;
   const drawn = new Set<Detector>();
   const links = linkDetectors(detectors).filter(
     (l) => l.from.speedKph !== undefined || l.to.speedKph !== undefined,
   );
 
-  const add = (d: Detector, part: { edges: MatchedEdge[]; shape: Position[] }, end: string) => {
+  const add = (d: Detector, part: { edges: MatchedEdge[]; shape: Position[] }, id: string) => {
     if (d.speedKph === undefined || !d.measuredAt || part.shape.length < 2) return;
     drawn.add(d);
     const first = part.edges[0];
     const freeFlowKph = first ? (first.speedLimitKph ?? first.speedKph) : undefined;
     const segment: FlowSegment = {
-      id: `${source}:${d.id}:${end}`,
+      id,
       source,
       speedKph: Math.round(d.speedKph),
       level: flowLevel(d.speedKph, freeFlowKph),
@@ -298,8 +309,10 @@ export async function detectorSnapshot(
     // its detectors may still be drawn on their other link.
     if (!match?.edges.length) return;
     const halves = splitLink(match);
-    add(link.from, halves.from, "after");
-    add(link.to, halves.to, "before");
+    // ids per link and end: two links can end at the same detector
+    const id = `${source}:${link.from.id}>${link.to.id}`;
+    add(link.from, halves.from, `${id}:from`);
+    add(link.to, halves.to, `${id}:to`);
   });
   snapshot.matchedCount = drawn.size;
   return snapshot;

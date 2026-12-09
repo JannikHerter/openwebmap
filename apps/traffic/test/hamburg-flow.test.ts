@@ -193,7 +193,8 @@ describe("Verkehrslage Hamburg", () => {
         };
       },
     };
-    const snapshot = await hamburgSnapshot(segments, matcher, { remaining: 6 });
+    const now = Date.parse("2026-12-06T09:00:00Z");
+    const snapshot = await hamburgSnapshot(segments, matcher, now, { remaining: 6 });
     expect(snapshot.itemCount).toBe(9);
     // 1 cached as no match (free-flowing: not "unmatched"), 6 matched, 2 left for next poll
     expect(asked).toHaveLength(6);
@@ -208,5 +209,35 @@ describe("Verkehrslage Hamburg", () => {
     expect(slow?.speedKph).toBe(15);
     expect(slow?.freeFlowKph).toBe(50);
     expect(slow?.source).toBe("hamburg-flow");
+  });
+
+  it("ignores slow segments the feed stopped updating, keeps the slowest of overlapping ones", async () => {
+    const line: Position[] = [
+      [10, 53.5],
+      [10.001, 53.5],
+    ];
+    const matcher = {
+      cached: () => null,
+      match: async (req: MatchRequest): Promise<MatchResult> => ({
+        edges: [edge(1, 50, 50)],
+        shape: req.coords,
+        lengthM: 70,
+      }),
+    };
+    const now = Date.parse("2026-12-06T09:00:00Z");
+    const old = await hamburgSnapshot(
+      [segment(line, "gestaut", "2026-12-06T08:30:00.000Z")],
+      matcher,
+      now,
+    );
+    expect(old.itemCount).toBe(0);
+    expect(old.edgeSpeeds.size).toBe(0);
+    // two segments over the same edge: "gestaut" (5 km/h) wins over "zäh" (15) in any order
+    const both = await hamburgSnapshot(
+      [segment(line, "gestaut"), { ...segment(line, "zäh"), id: "hamburg-flow:other" }],
+      matcher,
+      now,
+    );
+    expect(both.edgeSpeeds.get(1)?.speedKph).toBe(5);
   });
 });

@@ -47,6 +47,18 @@ export interface CitaSite {
   measuredAt: string;
 }
 
+/**
+ * Whether speed, flow and occupancy can be true together. Density = flow / speed, and the
+ * occupancy follows from the density (≈ 0.6 % per vehicle/km with ~6 m per vehicle). The feed's
+ * flow is over all lanes and its occupancy per lane, so good readings imply up to ~4× the
+ * measured occupancy (2026-12-06: at most 3.6×); a broken speed implied 30× (4 km/h at 801
+ * veh/h and 3 % occupancy, A1.GT.6130), which would have been a jam in routing.
+ */
+export function plausibleSpeed(speedKph: number, flowPerH?: number, occupancyPct?: number) {
+  if (flowPerH === undefined || occupancyPct === undefined) return true;
+  return ((flowPerH / speedKph) * 0.6) / (occupancyPct + 1) <= 10;
+}
+
 /** One `siteMeasurements` element. */
 export function parseCitaSite(node: XmlNode): CitaSite | undefined {
   const id = path(node, "measurementSiteReference")?.attrs.id;
@@ -55,6 +67,8 @@ export function parseCitaSite(node: XmlNode): CitaSite | undefined {
   if (!id || !parts || !measuredAt || Number.isNaN(Date.parse(measuredAt))) return undefined;
   let position: Position | undefined;
   let speedKph: number | undefined;
+  let flowPerH: number | undefined;
+  let occupancyPct: number | undefined;
   for (const data of descendants(node, "basicData")) {
     const shown = path(data, "pertinentLocation", "locationForDisplay");
     const lat = numberOf(path(shown, "latitude"));
@@ -64,7 +78,13 @@ export function parseCitaSite(node: XmlNode): CitaSite | undefined {
       const speed = numberOf(path(data, "averageVehicleSpeed", "speed"));
       if (speed !== undefined && speed > 0 && speed < 250) speedKph = speed;
     }
+    if (data.attrs.type === "TrafficFlow")
+      flowPerH = numberOf(path(data, "vehicleFlow", "vehicleFlowRate"));
+    if (data.attrs.type === "TrafficConcentration")
+      occupancyPct = numberOf(path(data, "occupancy", "percentage"));
   }
+  if (speedKph !== undefined && !plausibleSpeed(speedKph, flowPerH, occupancyPct))
+    speedKph = undefined;
   if (
     !position ||
     !(position[0] > 5.6 && position[0] < 6.6 && position[1] > 49.3 && position[1] < 50.3)
@@ -146,7 +166,8 @@ export function createCitaFlowSource(): TrafficSource {
       }
       if (failed.length === ROADS.length) throw new Error(`CITA: ${failed.join("; ")}`);
       if (failed.length) ctx.log(`cita-flow: ${failed.join("; ")}`);
-      const snapshot = await detectorSnapshot("cita-flow", citaDetectors(sites), ctx.matcher);
+      const detectors = citaDetectors(sites);
+      const snapshot = await detectorSnapshot("cita-flow", detectors, ctx.matcher, ctx.now());
       if (snapshot.matchErrors)
         ctx.log(`cita-flow: ${snapshot.matchErrors} map-matching requests failed`);
       if (snapshot.pending)
