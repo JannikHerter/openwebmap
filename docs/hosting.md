@@ -335,7 +335,7 @@ on the box (which would compile Rust and bundle the app next to the running serv
   dev machine's `data/` with rsync (~33 GB at ~5 MB/s: 1 h 50 min): `valhalla` without
   `region.osm.pbf`, `valhalla-elevation`, `geocoder/index`, `transit`, `tiles` without
   `offline`, `assets`. Leave out `valhalla/valhalla_tiles/` too: that rsync brought the
-  loose tiles along, a second copy of the tar (6.5 GB). A serving box
+  loose tiles along, a second copy of the tar (6.5 GB, deleted on 2026-12-09). A serving box
   needs only `valhalla_tiles.tar`: Valhalla reads the tiles from it
   (`mjolnir.tile_extract`) and never looks at `tile_dir`, which the image writes back into
   `valhalla.json` on every start; the traffic service and `build-offline.sh` read the tar
