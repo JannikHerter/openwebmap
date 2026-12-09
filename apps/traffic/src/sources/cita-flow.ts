@@ -38,6 +38,13 @@ import type { SourceSnapshot, TrafficSource } from "./types.ts";
  */
 
 const ROADS = ["a1", "a3", "a4", "a6", "a7", "a13", "b40"] as const;
+/**
+ * How far a tunnel detector may lie from its matched tube (`maxSnapM`). Inside tunnels the
+ * feed's positions and OSM's tubes (mapped without GPS) differ more than outside: up to 15.9 m
+ * in the Grouft tunnel (2026-12-09), where the opposite tube was at least 24 m away. A
+ * wrong-way match is kept out by the one-way tubes: the link is matched in driving direction.
+ */
+export const TUNNEL_SNAP_M = 20;
 const BASE = "https://www.cita.lu/info_trafic/datex/trafficstatus_";
 
 export interface CitaSite {
@@ -146,6 +153,7 @@ export function citaDetectors(sites: readonly CitaSite[]): Detector[] {
     for (const [point, heading] of chainHeadings(chain, direction)) {
       const s = point as CitaSite;
       const d: Detector = { id: s.id, chain: key, position: s.position, heading };
+      if (citaCarriageway(s.code) !== s.code) d.maxSnapM = TUNNEL_SNAP_M;
       if (s.speedKph !== undefined) {
         d.speedKph = s.speedKph;
         d.measuredAt = s.measuredAt;

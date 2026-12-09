@@ -261,17 +261,24 @@ describe("Verkehrslage Hamburg: polling", () => {
   }).segments.length;
 
   /**
-   * The WFS: the full set answers with `full.answer` (the fixture, an error or an empty
-   * collection), the jam list with the fixture's slow segments; all timed at the poll.
+   * The WFS: the full set answers with `full.answer` (`all`, an error or an empty collection),
+   * the jam list with `jams.answer` (the slow segments of `all`, or none); timed at the poll.
    */
-  function wfs(now: () => number) {
+  function wfs(now: () => number, all = features) {
     const full = { answer: "ok" as "ok" | "error" | "empty" };
+    const jams = { answer: "ok" as "ok" | "empty" };
     const urls = stubFetch((url) => {
-      const jams = isJamList(url);
-      if (!jams && full.answer === "error") return new Response("busy", { status: 503 });
+      const jamList = isJamList(url);
+      if (!jamList && full.answer === "error") return new Response("busy", { status: 503 });
       const at = new Date(now()).toISOString().slice(0, 19); // UTC without a zone, as the feed
-      const list = jams ? features.filter((f) => f.properties.zustandsklasse !== "fliessend") : [];
-      const picked = jams ? list : full.answer === "empty" ? [] : features;
+      const slow = all.filter((f) => f.properties.zustandsklasse !== "fliessend");
+      const picked = jamList
+        ? jams.answer === "empty"
+          ? []
+          : slow
+        : full.answer === "empty"
+          ? []
+          : all;
       return Response.json({
         type: "FeatureCollection",
         features: picked.map((f) => ({
@@ -282,7 +289,7 @@ describe("Verkehrslage Hamburg: polling", () => {
     });
     /** The requests since the last call: "full" or "jams" each. */
     const requests = () => urls.splice(0).map((u) => (isJamList(u) ? "jams" : "full"));
-    return { full, requests };
+    return { full, jams, requests };
   }
 
   it("keeps the last full set when a full download fails and tries again after 30 minutes", async () => {
@@ -336,5 +343,43 @@ describe("Verkehrslage Hamburg: polling", () => {
     full.answer = "ok";
     expect((await source.poll(clock.ctx)).itemCount).toBe(fullSize);
     expect(requests()).toEqual(["full", "full"]);
+  });
+  it("fails on an empty jam list after a full set with 100+ jams, not after a quiet one", async () => {
+    // 120 jams: the fixture's first slow segment, shifted east 120 times
+    const slow = features.find((f) => f.properties.zustandsklasse !== "fliessend") as Feature & {
+      geometry: { coordinates: Position[] };
+    };
+    const busy = Array.from({ length: 120 }, (_, i) => ({
+      ...slow,
+      geometry: {
+        ...slow.geometry,
+        coordinates: slow.geometry.coordinates.map(([lon, lat]) => [lon + i * 0.01, lat]),
+      },
+    }));
+    const clock = pollContext("2026-12-06T09:00:00Z");
+    const { jams, requests } = wfs(clock.now, busy);
+    const source = createHamburgFlowSource();
+    expect((await source.poll(clock.ctx)).itemCount).toBe(120);
+    clock.advance(5 * 60_000);
+    jams.answer = "empty";
+    await expect(source.poll(clock.ctx)).rejects.toThrow(
+      /empty jam list, the last full set had 120/,
+    );
+    // the full set isn't lost: the next jam list works again, without a full download
+    clock.advance(5 * 60_000);
+    jams.answer = "ok";
+    expect((await source.poll(clock.ctx)).itemCount).toBe(120);
+    expect(requests()).toEqual(["full", "jams", "jams"]);
+
+    // the fixture has only a few jams: an empty list is plausible (night), all free-flowing
+    const quiet = pollContext("2026-12-06T09:00:00Z");
+    const feed = wfs(quiet.now);
+    const other = createHamburgFlowSource();
+    await other.poll(quiet.ctx);
+    quiet.advance(5 * 60_000);
+    feed.jams.answer = "empty";
+    const night = await other.poll(quiet.ctx);
+    expect(night.itemCount).toBe(fullSize);
+    expect(night.unmatched).toEqual([]); // the jams are gone: nothing slow left to match
   });
 });

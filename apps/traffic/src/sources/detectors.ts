@@ -57,6 +57,8 @@ export interface Detector {
   /** Missing when the detector has no valid value now (no vehicles, defect). */
   speedKph?: number;
   measuredAt?: string;
+  /** How far a link's match may pass from this detector, when not `MAX_SNAP_M`. */
+  maxSnapM?: number;
 }
 
 /** `b` relative to `a` in metres `[east, north]` (equirectangular, fine for a few km). */
@@ -258,7 +260,8 @@ export async function detectorSnapshot(
   const detectors = all.map((d): Detector => {
     const age = now - Date.parse(d.measuredAt ?? "");
     if (d.speedKph === undefined || age <= MAX_VALUE_AGE_MS) return d;
-    return { id: d.id, chain: d.chain, position: d.position, heading: d.heading };
+    const { speedKph: _speed, measuredAt: _at, ...rest } = d;
+    return rest;
   });
   snapshot.itemCount = detectors.filter((d) => d.speedKph !== undefined).length;
   const drawn = new Set<Detector>();
@@ -320,8 +323,8 @@ export async function detectorSnapshot(
     if (!match?.edges.length) return;
     // a match beside the detectors is on another road or the opposite carriageway
     if (
-      distanceToLineM(link.from.position, match.shape) > MAX_SNAP_M ||
-      distanceToLineM(link.to.position, match.shape) > MAX_SNAP_M
+      distanceToLineM(link.from.position, match.shape) > (link.from.maxSnapM ?? MAX_SNAP_M) ||
+      distanceToLineM(link.to.position, match.shape) > (link.to.maxSnapM ?? MAX_SNAP_M)
     )
       return;
     const halves = splitLink(match);
