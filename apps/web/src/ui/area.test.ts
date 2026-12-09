@@ -28,9 +28,12 @@ describe("area card requests", () => {
     expect(namePoint([9.4737, 48.1547], 14).key).not.toBe(a.key);
   });
 
-  it("shares one forecast request over ~10 km, warnings only within ~100 m", () => {
-    expect(forecastPoint([9.4737, 48.1547])).toEqual(forecastPoint([9.52, 48.18]));
-    expect(forecastPoint([9.4737, 48.1547])).toEqual([9.5, 48.2]);
+  it("shares one forecast request over ~1 km in a town (~10 km for a state), warnings ~100 m", () => {
+    expect(forecastPoint([9.4737, 48.1547], 12)).toEqual(forecastPoint([9.471, 48.152], 12));
+    expect(forecastPoint([9.4737, 48.1547], 12)).toEqual([9.47, 48.15]);
+    // a slope 5 km off the town is another request (its height picks the station)
+    expect(forecastPoint([9.4737, 48.1547], 12)).not.toEqual(forecastPoint([9.52, 48.18], 12));
+    expect(forecastPoint([9.4737, 48.1547], 9)).toEqual(forecastPoint([9.52, 48.18], 9));
     expect(warningsPoint([9.47372, 48.15468])).toEqual([9.474, 48.155]);
     // a warning's edge 1 km off the centre: the old 0.02° grid looked on its other side
     expect(warningsPoint([9.4737, 48.1547])).not.toEqual(warningsPoint([9.4737, 48.1647]));
@@ -99,6 +102,9 @@ describe("flowAt", () => {
     // Aachen and Kleve with Dutch motorways in view: their own roads aren't measured
     expect(flowAt(flow, [6.0839, 50.7753]).segments).toBe(0);
     expect(flowAt(flow, [6.138, 51.788]).segments).toBe(0);
+    // the named place's country wins over the rough outline: Selfkant (DE) at the border
+    expect(flowAt(flow, [5.12, 52.09], "DE").segments).toBe(0);
+    expect(flowAt(flow, [6.0839, 50.7753], "NL")).toBe(flow);
   });
 });
 

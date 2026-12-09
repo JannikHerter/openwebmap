@@ -530,6 +530,8 @@ describe("the summary of a view (area card)", () => {
         // closure on the map but not routed as one
         event("lay", "closure", { source: "cita" }),
         event("cf", "closure", { source: "cita", blocking: true, routable: true }),
+        // the same report twice in the feed: one closure
+        event("cf", "closure", { source: "cita", blocking: true, routable: true }),
       ],
     },
     Date.now(),

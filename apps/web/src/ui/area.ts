@@ -38,13 +38,17 @@ export function namePoint(center: LngLat, zoom: number): { point: LngLat; key: s
 }
 
 /**
- * MOSMIX stations are 20–40 km apart: a 0.1° grid (~7 × 11 km) keeps the forecast of a view
- * for the length of a town. Warnings are for areas whose edges run anywhere, also through a
- * town: at the centre itself, to ~100 m (a coarser grid can step over the edge and miss one).
- * So nearly every settled move asks again, as often as the traffic summary: a lookup in the
- * places service's memory.
+ * MOSMIX stations are 20–40 km apart, but the service picks the one at about the point's own
+ * height: in the mountains a point 5 km off the town lies on a slope, 300 m higher, and gets
+ * a summit station (Mittenwald → Kranzberg). So ~1 km cells under a town's name, 0.1° (~7 ×
+ * 11 km) for a state. The service keeps each station's forecast for an hour: more cells,
+ * not more DWD downloads.
+ * Warnings are for areas whose edges run anywhere, also through a town: at the centre itself,
+ * to ~100 m (a coarser grid can step over the edge and miss one). So nearly every settled move
+ * asks again, as often as the traffic summary: a lookup in the places service's memory.
  */
-export const forecastPoint = (center: LngLat) => snapPoint(center, 0.1);
+export const forecastPoint = (center: LngLat, zoom: number) =>
+  snapPoint(center, nameLevel(zoom) === "state" ? 0.1 : 0.01);
 export const warningsPoint = (center: LngLat) => snapPoint(center, 0.001);
 
 /** Widest and tallest view the traffic is counted in, in degrees (the server allows 16 sq°). */
@@ -82,6 +86,8 @@ export interface AreaAddress {
   locality?: string;
   county?: string;
   state?: string;
+  /** ISO code ("DE", "NL") of the place named. */
+  countrycode?: string;
 }
 
 /** The name the card shows for a view at this level. */
@@ -104,9 +110,11 @@ const UNMEASURED: Flow = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 
  * The measured flow that speaks for the place at the centre: only the Netherlands publishes
  * live speeds (NDW). Aachen or Kleve with Dutch motorways in view would otherwise read
  * "Traffic flowing · From live speed measurements" though none of their own roads is measured.
+ * The country of the name shown (`countrycode` of the reverse geocode) where known: right at
+ * the border the rough outline of `countryAt` puts Selfkant in the Netherlands.
  */
-export const flowAt = (flow: Flow, center: LngLat): Flow =>
-  countryAt(center) === "nl" ? flow : UNMEASURED;
+export const flowAt = (flow: Flow, center: LngLat, countrycode?: string): Flow =>
+  (countrycode ? countrycode.toLowerCase() : countryAt(center)) === "nl" ? flow : UNMEASURED;
 
 /**
  * How the traffic is, going by the measured road segments in view: the share of them slow or

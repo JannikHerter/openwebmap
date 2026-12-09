@@ -474,12 +474,15 @@ export class TrafficState {
       top: [],
     };
     const top: StoredEvent[] = [];
+    // a feed that lists one report twice (GIPOD: the same id and shape in two records)
+    const seen = new Set<string>();
     for (const s of this.sources.values())
       for (let k = 0; k < s.events.length; k++) {
         if (!boxIntersects(bbox, s.eventBoxes, k)) continue;
         const stored = s.events[k] as StoredEvent;
         const e = stored.props;
-        if (!e.active) continue;
+        if (!e.active || seen.has(e.id)) continue;
+        seen.add(e.id);
         if (e.kind === "jam" || e.kind === "slow-traffic") out.jams++;
         else if (e.kind === "accident") out.accidents++;
         // a closure the router can't use as one (one carriageway, not placed) is still one,

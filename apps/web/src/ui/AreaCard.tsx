@@ -123,10 +123,11 @@ export function useSettledView(map: MapLibreMap | null, enabled = true): View | 
 const names = new Map<string, AreaAddress | null>();
 const MAX_NAMES = 300;
 
-/** The name shown, and the grid cell (`namePoint` key) it is for. */
+/** The name shown, the grid cell (`namePoint` key) it is for and its country. */
 interface ShownName {
   key: string;
   name: string;
+  countrycode?: string;
 }
 
 function useAreaName(view: View | undefined): ShownName | undefined {
@@ -139,6 +140,9 @@ function useAreaName(view: View | undefined): ShownName | undefined {
       return at && known !== undefined ? { key: at.key, address: known } : undefined;
     },
   );
+  // after a failed lookup (the card hides) ask again now and then, not only after a move to
+  // another cell; a known name is answered from the cache
+  const tick = useRefresh(WARNINGS_REFRESH_MS);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `at.key` captures the point
   useEffect(() => {
     if (!at) return;
@@ -152,17 +156,19 @@ function useAreaName(view: View | undefined): ShownName | undefined {
         setShown({ key: at.key, address: a ?? null });
       })
       // failed or timed out: no name rather than the last town's (the card hides); a move to
-      // another cell asks again
+      // another cell, the next refresh or coming back to the tab asks again
       .catch((err: Error) => err.name !== "AbortError" && setShown(undefined));
     return () => controller.abort();
-  }, [at?.key]);
+  }, [at?.key, tick]);
   const name = shown?.address ? areaName(shown.address, level) : undefined;
-  return shown && name ? { key: shown.key, name } : undefined;
+  return shown && name
+    ? { key: shown.key, name, countrycode: shown.address?.countrycode }
+    : undefined;
 }
 
 /** The forecast for the view (from the next full hour); the same request for the whole grid cell. */
 function useForecast(view: View | undefined): ForecastResponse | undefined {
-  const point = view ? forecastPoint(view.center) : undefined;
+  const point = view ? forecastPoint(view.center, view.zoom) : undefined;
   const key = point?.join(",");
   const [forecast, setForecast] = useState<ForecastResponse>();
   const tick = useRefresh(FORECAST_REFRESH_MS);
@@ -258,9 +264,17 @@ const LEVEL_TEXT = {
   heavy: "areaTrafficHeavy",
 } as const;
 
-function TrafficRow({ summary, center }: { summary: TrafficSummaryResponse; center: LngLat }) {
+function TrafficRow({
+  summary,
+  center,
+  countrycode,
+}: {
+  summary: TrafficSummaryResponse;
+  center: LngLat;
+  countrycode?: string;
+}) {
   const dispatch = useDispatch();
-  const flow = flowAt(summary.flow, center);
+  const flow = flowAt(summary.flow, center, countrycode);
   const level = trafficLevel(flow);
   const reports = reportCounts(summary);
   // measured speeds say how busy it is; without them only what was reported, and that it is
@@ -379,7 +393,9 @@ export function AreaCard() {
         </p>
       ) : null}
       <WarningRow warnings={warnings} />
-      {summary ? <TrafficRow summary={summary} center={view.center} /> : null}
+      {summary ? (
+        <TrafficRow summary={summary} center={view.center} countrycode={shown?.countrycode} />
+      ) : null}
     </section>
   );
 }

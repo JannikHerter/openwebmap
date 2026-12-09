@@ -95,6 +95,9 @@ export function insideRing([x, y]: LngLat, ring: LngLat[]): boolean {
 /**
  * Roughly within Germany, the Netherlands, Belgium or Luxembourg: the region we have data for
  * (not COUNTRIES_BOUNDS, the first view, which ends at Luxembourg's southern border).
+ * A box: Strasbourg, Basel, Zürich, Salzburg and Prague are inside too. There a failed route
+ * says "No route" rather than "outside the region", and the area card names the nearest
+ * German place within 3 km (Basel's old town → Weil am Rhein), whose reports are all we have.
  */
 export function inCountries([lon, lat]: LngLat): boolean {
   const [[w, s], [e, n]] = REGION_BOUNDS;
