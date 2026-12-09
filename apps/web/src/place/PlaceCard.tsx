@@ -18,6 +18,7 @@ import { QrDialog } from "../ui/QrDialog.tsx";
 import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
 import { Forecast } from "../weather/Forecast.tsx";
 import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
+import { addPhotoUrl } from "./addPhoto.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
@@ -172,6 +173,7 @@ export function PlaceCard({ place }: { place: Place }) {
   }
 
   const media = usePlaceMedia(place);
+  const addPhoto = addPhotoUrl(place);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
   const menu = menuUrl(tags);
@@ -470,6 +472,11 @@ export function PlaceCard({ place }: { place: Place }) {
         {place.osm ? (
           <a href={editUrl(place)} target="_blank" rel="noopener noreferrer">
             <Icon name="edit" size={16} /> {t("editOsm")}
+          </a>
+        ) : null}
+        {addPhoto ? (
+          <a href={addPhoto} target="_blank" rel="noopener noreferrer">
+            <Icon name="camera" size={16} /> {t("addPhoto")}
           </a>
         ) : null}
         <a href={osmUrl(place)} target="_blank" rel="noopener noreferrer" className="muted">

@@ -510,6 +510,9 @@ const val MAX_STOPS = 8
 /** From this zoom on the map is at a place, not a country: a region there is offered. */
 private const val OFFER_MIN_ZOOM = 9.0
 
+/** How long a card without tags waits for them before it asks for photos (web: PlaceMedia.tsx). */
+private const val PROVISIONAL_WAIT_MS = 400L
+
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
 
@@ -1197,6 +1200,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
             if (!place.isPin) {
                 launch {
+                    // a tapped label: its tags follow in a moment, and with them another request.
+                    // The first one would cost the service a search that is thrown away (web:
+                    // PlaceMedia.tsx); this job is cancelled when they come
+                    if (place.tags.isEmpty()) delay(PROVISIONAL_WAIT_MS)
                     // without the places service (offline, or search answered by the phone: no
                     // waiting for a server that isn't there): Wikipedia's text from the region's index
                     val media = if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place) else c.placeInfo.media(place) ?: offlineMedia(place)

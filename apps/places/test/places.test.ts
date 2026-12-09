@@ -1,18 +1,24 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { getMedia } from "../src/media.ts";
+import { commonsSearch, getMedia, withoutTagged } from "../src/media.ts";
 import { allowedSource, proxyUrl, sign, verify } from "../src/proxy.ts";
 import {
   commonsTitlesFromTags,
   formatLicense,
+  nameCanMatch,
+  panoramaxIdsFromTag,
   parseCommonsCategory,
+  parseCommonsGeosearch,
   parseCommonsImageInfo,
+  parseCommonsSearch,
+  parsePanoramaxTagged,
   parseWikidata,
   parseWikipediaSummary,
   parseWikipediaTag,
   selectPanoramax,
   textLanguages,
+  titleNamesPlace,
   wikiLanguageTag,
   wikipediaSummaryImage,
   wikipediaSummaryItem,
@@ -162,6 +168,164 @@ describe("source parsers (real API responses)", () => {
   });
 });
 
+describe("photos found by name, structured data and OSM's panoramax tag", () => {
+  it("knows when a Commons file's title names the place", () => {
+    expect(titleNamesPlace("Heinemann", "File:Düsseldorf, Konditorei Heinemann (2019).jpg")).toBe(
+      true,
+    );
+    expect(titleNamesPlace("Café Schmidt", "File:Café_Schmidt_in_der_Bertoldstraße.jpg")).toBe(
+      true,
+    );
+    // the type word has to be there too: shops are named after their street or square
+    expect(titleNamesPlace("Apotheke am Neumarkt", "File:Neumarkt, Köln, Blick-49070.jpg")).toBe(
+      false,
+    );
+    expect(titleNamesPlace("Paul-Lincke-Apotheke", "File:Kreuzberg Paul-Lincke-Ufer 02.jpg")).toBe(
+      false,
+    );
+    expect(titleNamesPlace("Gürzenich-Apotheke", "File:Gürzenich-Apotheke Köln-5588.jpg")).toBe(
+      true,
+    );
+    // articles don't count
+    expect(titleNamesPlace("La Brouette", "File:Bruxelles - Maison de la Brouette - 05c.jpg")).toBe(
+      true,
+    );
+    // one of two names is enough
+    expect(titleNamesPlace("Le Paon - De Pauw", "File:Brussel De Pauw 2014.jpg")).toBe(true);
+    // a name with nothing of its own, or too short, finds nothing
+    expect(titleNamesPlace("Bakery Cafe", "File:Bakery Cafe Amsterdam.jpg")).toBe(false);
+    expect(titleNamesPlace("On and On", "File:Session Focused on Ukraine.jpg")).toBe(false);
+    expect(titleNamesPlace("Jumbo", "File:Supermarché Jumbo Jodenbreestraat.jpg")).toBe(true);
+    expect(titleNamesPlace("Bar 12", "File:Bar 12 Köln.jpg")).toBe(false);
+    expect(titleNamesPlace("Curry 36", "File:Berlin - U-Bahnhof Mehringdamm.jpg")).toBe(false);
+    expect(titleNamesPlace("Curry 36", "File:Curry 36 Berlin-Kreuzberg 2008.jpg")).toBe(true);
+    // nothing to look for: a dropped pin's coordinates, a type word alone
+    expect(nameCanMatch("50.93700, 6.94870")).toBe(false);
+    expect(nameCanMatch("Restaurant")).toBe(false);
+    expect(nameCanMatch("Bar 12")).toBe(false);
+    expect(nameCanMatch("Le Paon - De Pauw")).toBe(true);
+    expect(nameCanMatch("Heinemann")).toBe(true);
+    // a word inside another word doesn't count
+    expect(titleNamesPlace("Dom Apotheke", "File:Domplatte Köln Apotheke.jpg")).toBe(false);
+  });
+
+  it("takes the first line of a Commons author field", () => {
+    const [photo] = parseCommonsImageInfo({
+      query: {
+        pages: [
+          {
+            title: "File:Chipsy King, Amsterdam (2021) 01.jpg",
+            imageinfo: [
+              {
+                thumburl: "https://upload.wikimedia.org/a/960px-x.jpg",
+                extmetadata: {
+                  Artist: {
+                    value:
+                      '<a href="//commons.wikimedia.org/wiki/User:A">A. Author</a>.<br>(<a href="x">Want to use this image?</a>)<br>Original publication',
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(photo?.author).toBe("A. Author.");
+  });
+
+  it("reads Commons search and geosearch answers", () => {
+    expect(parseCommonsSearch(fixture("commons-search-depicts.json"))).toEqual([
+      "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+    ]);
+    const near = parseCommonsGeosearch(fixture("commons-geosearch.json"));
+    expect(near.length).toBeGreaterThan(3);
+    expect(near.every((f) => /\.jpe?g$/i.test(f.title))).toBe(true);
+    expect(near[0]?.dist).toBeLessThanOrEqual(near[1]?.dist ?? 0);
+  });
+
+  it("takes the pictures an OSM panoramax tag links to as photos of the place", () => {
+    expect(
+      panoramaxIdsFromTag(
+        "67AB28C4-7150-4f7b-8a3e-c4020f33aaef; not-an-id;67ab28c4-7150-4f7b-8a3e-c4020f33aaef",
+      ),
+    ).toEqual(["67ab28c4-7150-4f7b-8a3e-c4020f33aaef"]);
+    const [photo, ...rest] = parsePanoramaxTagged(fixture("panoramax-tagged.json"), [
+      "67ab28c4-7150-4f7b-8a3e-c4020f33aaef",
+    ]);
+    expect(rest).toEqual([]);
+    expect(photo).toMatchObject({
+      kind: "photo",
+      via: "osm",
+      source: "Panoramax",
+      license: "CC BY-SA 4.0",
+      // the person, not MapComplete's account it was uploaded through
+      author: "Robot8A",
+    });
+    expect(photo?.smallSrc).toMatch(/\/thumb\.jpg$/);
+  });
+
+  it("retries a Commons search that is too busy once", async () => {
+    let calls = 0;
+    const busy = { error: { code: "cirrussearch-too-busy-error" } };
+    const ok = { query: { search: [] } };
+    expect(await commonsSearch("u", async () => (++calls === 1 ? busy : ok), 1)).toEqual(ok);
+    expect(calls).toBe(2);
+    await expect(commonsSearch("u", async () => busy, 1)).rejects.toThrow(/busy/);
+    // another error (also with a 200): not an empty answer
+    const backend = { error: { code: "cirrussearch-backend-error" } };
+    await expect(commonsSearch("u", async () => backend, 1)).rejects.toThrow(/backend-error/);
+  });
+
+  it("lets only a few Commons searches wait", async () => {
+    let release = () => {};
+    const slow = () =>
+      new Promise<unknown>((resolve) => {
+        release = () => resolve({});
+      });
+    const waiting = [1, 2, 3, 4].map(() => commonsSearch("u", slow, 1));
+    await expect(commonsSearch("u", slow, 1)).rejects.toThrow(/queue full/);
+    for (const w of waiting) {
+      await new Promise((r) => setTimeout(r, 0));
+      release();
+      await w;
+    }
+  });
+
+  it("gives up on a Commons search that waited past its deadline, without asking", async () => {
+    let release = () => {};
+    const first = commonsSearch(
+      "a",
+      () =>
+        new Promise<unknown>((resolve) => {
+          release = () => resolve({});
+        }),
+      1,
+      1000,
+    );
+    let asked = false;
+    const late = commonsSearch(
+      "b",
+      async () => {
+        asked = true;
+        return {};
+      },
+      1,
+      20,
+    );
+    await expect(late).rejects.toThrow(/too late/);
+    release();
+    await first;
+    await new Promise((r) => setTimeout(r, 5));
+    expect(asked).toBe(false);
+  });
+
+  it("doesn't show a tagged Panoramax picture again as a street view", () => {
+    const search = { features: [{ id: "a" }, { id: "b" }] };
+    expect(withoutTagged(search, ["a"]).features?.map((f) => f.id)).toEqual(["b"]);
+    expect(withoutTagged(search, [])).toBe(search);
+  });
+});
+
 describe("image proxy", () => {
   it("only accepts its own signatures and allowed hosts", () => {
     const src = "https://upload.wikimedia.org/x.jpg";
@@ -227,8 +391,15 @@ describe("getMedia", () => {
   it("answers a list row briefly: a thumbnail and one line, no street photos", async () => {
     const fetched: string[] = [];
     const media = await getMedia(
-      // a position too (it must not lead to a Panoramax search)
-      { lat: FRUEH[1] + 0.001, lon: FRUEH[0], wikidata: "Q153852", lang: "de", brief: true },
+      // a position and a name too (they must not lead to a Panoramax or a Commons search)
+      {
+        lat: FRUEH[1] + 0.001,
+        lon: FRUEH[0],
+        wikidata: "Q153852",
+        name: "Früh am Dom",
+        lang: "de",
+        brief: true,
+      },
       {
         userAgent: "test",
         secret: "s",
@@ -244,6 +415,9 @@ describe("getMedia", () => {
     );
     // the item has a picture of its own: no article needed for a lead image
     expect(fetched.some((u) => /panoramax|wikivoyage|wikipedia/.test(u))).toBe(false);
+    // Commons searches go one at a time: 8 rows would hold up a place card
+    expect(fetched.some((u) => /list=(search|geosearch)/.test(u))).toBe(false);
+    expect(media.incomplete).toBeUndefined();
     const photo = media.photos[0];
     expect(photo?.source).toBe("Wikimedia Commons");
     const thumb = new URL(photo?.thumbUrl ?? "", "http://x").searchParams.get("src") ?? "";
@@ -766,6 +940,139 @@ describe("getMedia", () => {
       license: "CC0",
       lang: "en",
     });
+  });
+
+  it("keeps an answer whose searches for extra photos failed, for an hour", async () => {
+    let searches = 0;
+    // (coordinates of its own: not the cached answer of another test)
+    const q = {
+      lat: FRUEH[1] + 0.003,
+      lon: FRUEH[0],
+      wikidata: "Q153852",
+      name: "Früh",
+      lang: "en",
+    };
+    const ask = () =>
+      getMedia(q, {
+        userAgent: "t",
+        secret: "s",
+        publicPrefix: "/p",
+        fetchJson: async (url) => {
+          if (/list=(search|geosearch)/.test(url)) {
+            searches += 1;
+            throw new Error("too busy");
+          }
+          return answer({
+            "wikidata.org": "wikidata-entity.json",
+            "prop=imageinfo": "commons-imageinfo.json",
+            "panoramax.xyz": "panoramax-search.json",
+            "wikipedia.org": "wikipedia-summary.json",
+          })(url);
+        },
+      });
+    const media = await ask();
+    // the item's own photo; the extras are left out, but not asked again in 5 minutes
+    expect(media.photos.length).toBeGreaterThan(0);
+    expect(media.incomplete).toBeUndefined();
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 30 * 60_000);
+    await ask();
+    expect(searches).toBe(1);
+    // an hour later: asked again (not after the day of a complete answer)
+    vi.spyOn(Date, "now").mockReturnValue(now + 61 * 60_000);
+    await ask();
+    vi.restoreAllMocks();
+    expect(searches).toBe(2);
+  });
+
+  it("adds files that depict the item after its own picture", async () => {
+    const fetched: string[] = [];
+    await getMedia(
+      { lat: FRUEH[1], lon: FRUEH[0], wikidata: "Q153852", lang: "en" },
+      {
+        userAgent: "t",
+        secret: "s",
+        publicPrefix: "/p",
+        fetchJson: answer(
+          {
+            haswbstatement: "commons-search-depicts.json",
+            "wikidata.org": "wikidata-entity.json",
+            "prop=imageinfo": "commons-imageinfo.json",
+            "panoramax.xyz": "panoramax-search.json",
+            "wikipedia.org": "wikipedia-summary.json",
+          },
+          fetched,
+        ),
+      },
+    );
+    const search = new URL(fetched.find((u) => u.includes("list=search")) ?? "");
+    // around the place's own position, not the one rounded for the cache key
+    expect(search.searchParams.get("srsearch")).toBe(
+      "haswbstatement:P180=Q153852 filemime:image/jpeg nearcoord:1km,50.94055,6.95665",
+    );
+    const titles = new URL(fetched.find((u) => u.includes("prop=imageinfo")) ?? "").searchParams
+      .get("titles")
+      ?.split("|");
+    // the item's own picture (P18) first, then the file that depicts it
+    expect(titles).toEqual([
+      "File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg",
+      "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+    ]);
+  });
+
+  it("uses a nearby Commons file only if its title names the place", async () => {
+    const run = async (name: string) => {
+      const fetched: string[] = [];
+      await getMedia(
+        { lat: FRUEH[1], lon: FRUEH[0], name, lang: "en" },
+        {
+          userAgent: "t",
+          secret: "s",
+          publicPrefix: "/p",
+          fetchJson: answer(
+            {
+              "list=geosearch": "commons-geosearch.json",
+              "prop=imageinfo": "commons-imageinfo.json",
+              "panoramax.xyz": "panoramax-search.json",
+            },
+            fetched,
+          ),
+        },
+      );
+      const info = fetched.find((u) => u.includes("prop=imageinfo"));
+      return {
+        titles: info ? new URL(info).searchParams.get("titles") : undefined,
+        searched: fetched.some((u) => u.includes("list=geosearch")),
+      };
+    };
+    // the files around Früh show the square, a queue, a demonstration: none of Früh
+    expect((await run("Früh am Dom")).titles).toBeUndefined();
+    expect((await run("Wallrafplatz")).titles).toBe(
+      "File:Wallrafplatz Köln, Blickrichtung Norden-1270.jpg",
+    );
+    // a name no title can name (a dropped pin's coordinates): not searched at all
+    expect((await run("50.93700, 6.94870")).searched).toBe(false);
+  });
+
+  it("shows the pictures of an OSM panoramax tag first", async () => {
+    const media = await getMedia(
+      {
+        lat: 52.372655,
+        lon: 4.877322,
+        name: "Bakkerij Wolf",
+        panoramax: "67ab28c4-7150-4f7b-8a3e-c4020f33aaef",
+        lang: "en",
+      },
+      {
+        userAgent: "t",
+        secret: "s",
+        publicPrefix: "/p",
+        fetchJson: answer({ "search?ids=": "panoramax-tagged.json" }),
+      },
+    );
+    expect(media.photos).toHaveLength(1);
+    expect(media.photos[0]).toMatchObject({ kind: "photo", via: "osm", author: "Robot8A" });
+    expect(media.photos[0]?.smallUrl).toMatch(/thumb\.jpg$/);
   });
 
   it("survives failing sources", async () => {

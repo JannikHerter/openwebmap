@@ -245,7 +245,26 @@ export interface PlacePhoto {
   sourceUrl: string;
   source: "Wikimedia Commons" | "Panoramax";
   takenAt?: string;
+  /** How it was found (for checks; the card doesn't show it, a "nearby" one included). */
+  via?: PhotoVia;
 }
+
+/**
+ * How a photo was linked to the place: "osm" = the OSM object's own `image`,
+ * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's image (P18); "article" =
+ * the Wikipedia article's lead image; "category" = a file of the tagged Commons category;
+ * "depicts" = a Commons file that depicts the item (P180), taken nearby; "nearby" = a
+ * Commons file taken within 100 m whose title names the place; "street" = a street-level
+ * picture that looks at it.
+ */
+export type PhotoVia =
+  | "osm"
+  | "wikidata"
+  | "article"
+  | "category"
+  | "depicts"
+  | "nearby"
+  | "street";
 
 export interface PlaceDescription {
   text: string;

@@ -558,6 +558,7 @@
     <string name="reportFailed">La note n\'a pas pu être envoyée. Réessayez plus tard.</string>
     <string name="reportTooMany">Trop de notes envoyées d\'ici en peu de temps. Réessayez plus tard.</string>
     <string name="editOsm">Améliorer ce lieu sur OpenStreetMap</string>
+    <string name="addPhoto">Ajouter une photo sur MapComplete</string>
     <string name="features">Caractéristiques</string>
     <string name="reportPlaceholder">p. ex. « Le café a fermé en 2026 » ou « Le chemin continue jusqu\'à la rivière »</string>
     <string name="surfacePaved">Revêtu</string>

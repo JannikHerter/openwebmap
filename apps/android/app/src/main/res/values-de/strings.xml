@@ -557,6 +557,7 @@
     <string name="reportFailed">Der Hinweis konnte nicht gesendet werden. Bitte später erneut versuchen.</string>
     <string name="reportTooMany">Zu viele Hinweise in kurzer Zeit. Bitte später erneut versuchen.</string>
     <string name="editOsm">Diesen Ort auf OpenStreetMap verbessern</string>
+    <string name="addPhoto">Foto auf MapComplete hinzufügen</string>
     <string name="features">Merkmale</string>
     <string name="reportPlaceholder">z. B. „Das Café hat 2026 geschlossen“ oder „Der Weg führt weiter bis zum Fluss“</string>
     <string name="surfacePaved">Asphalt / gepflastert</string>

@@ -90,6 +90,13 @@ fun creditable(photo: PlacePhoto): Boolean {
     return FREE_LICENSE.containsMatchIn(license) || !photo.author.isNullOrBlank()
 }
 
+/** OSM keys of an object's Panoramax pictures: MapComplete adds more as `panoramax:0`, `:1` … */
+private val PANORAMAX_KEYS = listOf("panoramax", "panoramax:0", "panoramax:1", "panoramax:2", "panoramax:3")
+
+/** Web: place/panoramax.ts. The picture ids of all of them, as one `panoramax` value. */
+fun panoramaxTag(tags: Map<String, String>): String? =
+    PANORAMAX_KEYS.mapNotNull { tags[it]?.trim()?.takeIf(String::isNotEmpty) }.joinToString(";").takeIf { it.isNotEmpty() }
+
 /** What a row shows of a brief media answer. */
 fun rowMediaOf(media: PlaceMedia): RowMedia {
     val photo = media.photos.firstOrNull { it.kind == "photo" && it.thumbUrl != null && isProxiedImage(it.thumbUrl) && creditable(it) }
@@ -306,6 +313,11 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             place.tags["wikipedia"]?.let { add("wikipedia" to it) }
             place.tags["image"]?.let { add("image" to it) }
             place.tags["wikimedia_commons"]?.let { add("commons" to it) }
+            panoramaxTag(place.tags)?.let { add("panoramax" to it) }
+            // a Commons photo taken nearby is shown if its title names the place (in the
+            // user's language or the local one)
+            listOfNotNull(place.name, place.tags["name"]).filter { it.isNotBlank() }.distinct()
+                .joinToString(" / ").takeIf { it.isNotEmpty() }?.let { add("name" to it) }
         }
         val media = get<PlaceMedia>("/api/places/v1/media", query) ?: return null
         // only images of our own proxy, and pages to open only over https
