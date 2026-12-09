@@ -97,6 +97,9 @@ describe("border tiles", () => {
 
   it("uses one publisher away from borders, and for WMTS ones", () => {
     expect(ids(9.182, 48.776, 14)).toEqual(["de-bw"]); // Stuttgart
+    // inside a city state (Brandenburg's and Niedersachsen's outlines include them)
+    expect(ids(13.405, 52.52, 17)).toEqual(["de-be"]); // Berlin
+    expect(ids(8.807, 53.075, 17)).toEqual(["de-hb"]); // Bremen
     expect(ids(11.575, 48.137, 14)).toEqual(["de-by"]); // München
     expect(ids(6.06, 50.87, 12)).toEqual(["nl"]); // Kerkrade, next to NRW (WMTS: no transparency)
     expect(ids(2.35, 48.86, 14)).toEqual([]); // Paris

@@ -436,22 +436,15 @@ function tileBounds(z: number, x: number, y: number): [number, number, number, n
 /** The coverage outlines are simplified by ~300 m; 0.005° is ~350 m east–west, ~550 m north–south. */
 const BORDER_MARGIN_DEG = 0.005;
 
-/** Whether a source's area may reach into the box (vertices inside it, or its corners inside). */
-function reaches(s: ResolvedSource, [w, south, e, n]: [number, number, number, number]): boolean {
-  const corners: Array<[number, number]> = [
-    [w, south],
-    [w, n],
-    [e, south],
-    [e, n],
-  ];
+/** Whether one of the source's outline vertices lies in the box. */
+function vertexIn(s: ResolvedSource, [w, south, e, n]: [number, number, number, number]): boolean {
   return s.rings.some(
     ({ ring, bbox }) =>
       bbox[0] <= e &&
       bbox[2] >= w &&
       bbox[1] <= n &&
       bbox[3] >= south &&
-      (ring.some(([x, y]) => x >= w && x <= e && y >= south && y <= n) ||
-        corners.some((c) => inRing(c, ring))),
+      ring.some(([x, y]) => x >= w && x <= e && y >= south && y <= n),
   );
 }
 
@@ -473,7 +466,19 @@ export function tileSources(
   const [w, s, e, n] = tileBounds(z, x, y);
   const m = BORDER_MARGIN_DEG;
   const box: [number, number, number, number] = [w - m, s - m, e + m, n + m];
-  const below = sources.filter((r) => r.source !== top && reaches(r, box)).map((r) => r.source);
+  // A neighbour's area reaches into the box if it owns a corner or has an outline vertex
+  // inside. Owner = first source, as in selectSource: the outlines have no holes, so
+  // Brandenburg's covers all of Berlin.
+  const corners: Array<[number, number]> = [
+    [box[0], box[1]],
+    [box[0], box[3]],
+    [box[2], box[1]],
+    [box[2], box[3]],
+  ];
+  const owners = new Set(corners.map((c) => sources.find((r) => covers(r, c))));
+  const below = sources
+    .filter((r) => r.source !== top && (owners.has(r) || vertexIn(r, box)))
+    .map((r) => r.source);
   // WMTS tiles are opaque: at the bottom, so they don't hide a transparent neighbour
   const opaque = (s: ImagerySource) => Number(s.upstream.kind !== "wms");
   return [top, ...below.sort((a, b) => opaque(a) - opaque(b))];
