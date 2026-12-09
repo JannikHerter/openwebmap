@@ -418,6 +418,24 @@ details[open] > summary:not(.plain)::after {
   display: none;
 }
 
+/* the refresh button turns while the position is read and routes load */
+.refresh-route.busy .icon {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refresh-route.busy .icon {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
 /* --- search ----------------------------------------------------------------- */
 
 .search-bar {

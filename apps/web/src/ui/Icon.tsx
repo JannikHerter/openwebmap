@@ -73,6 +73,7 @@ import {
   Plus,
   Printer,
   Radio,
+  RotateCw,
   Route,
   Satellite,
   ScrollText,
@@ -212,6 +213,7 @@ const icons: Record<string, LucideIcon> = {
   "arrow-down": ArrowDown,
   grip: GripVertical,
   live: Radio,
+  refresh: RotateCw,
 };
 
 function CustomIcon({

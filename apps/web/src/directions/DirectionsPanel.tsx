@@ -35,6 +35,7 @@ import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { maneuverIcon } from "./maneuvers.ts";
+import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import {
@@ -664,6 +665,7 @@ export function DirectionsPanel() {
   const { waypoints, mode, options, routes, selectedRoute, routeStatus, transitTime } = state;
   const following = mode !== "transit" && activeTrack(state) !== undefined;
   const dispatch = useDispatch();
+  const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
   const { itineraries } = state;
@@ -769,11 +771,7 @@ export function DirectionsPanel() {
             : mode === "transit"
               ? t("transitError")
               : t("routeError")}{" "}
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => dispatch({ type: "retryRoutes" })}
-          >
+          <button type="button" className="link-button" onClick={refresh}>
             {t("tryAgain")}
           </button>
         </p>
