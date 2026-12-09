@@ -20,6 +20,8 @@ import okhttp3.OkHttpClient
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.ImageContent
+import org.maplibre.android.maps.ImageStretches
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
@@ -115,6 +117,11 @@ import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.tan
 import kotlin.math.pow
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
 private const val STYLE_ORIGIN = "https://owm.invalid"
@@ -167,6 +174,13 @@ private const val LAYER_RADAR = "owm-radar"
 data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
 private const val IMG_ARROW = "owm-nav-arrow"
 private const val IMG_CONE = "owm-me-cone"
+/** The transit layer's badge (the style's `owm-pt-badge`) and its size: pixel ratio 2, 8 px SDF buffer. */
+private const val IMG_TRANSIT_BADGE = "owm-pt-badge"
+private const val TB_RATIO = 2f
+private const val TB_BUFFER = 8 * TB_RATIO
+private const val TB_W = 24 * TB_RATIO + 2 * TB_BUFFER
+private const val TB_H = 18 * TB_RATIO + 2 * TB_BUFFER
+private const val TB_LEFT = TB_BUFFER + 5 * TB_RATIO
 
 /** Layers a tap is checked against, most specific first. */
 const val LAYER_EVENT_POINTS = "owm-event-points"
@@ -815,6 +829,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             ).withFilter(Expression.has("n")),
         )
 
+        style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true, listOf(ImageStretches(TB_LEFT, TB_W - TB_LEFT)), listOf(ImageStretches(TB_H / 2f - 1, TB_H / 2f + 1)), ImageContent(TB_LEFT, TB_BUFFER + TB_RATIO, TB_W - TB_LEFT, TB_H - TB_BUFFER - TB_RATIO))
         style.addImage(IMG_ARROW, arrowBitmap())
         style.addImage(IMG_CONE, coneBitmap())
         style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
@@ -859,6 +874,30 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     }
 
     /** The navigation arrow: a blue chevron with a white edge, pointing north (rotated by the layer). */
+    /**
+     * The badge behind a transit line's ref, tinted per line by the style: a rounded box as an
+     * SDF (web: transitLayer.ts `transitBadge`, the same numbers).
+     */
+    private fun transitBadge(): Bitmap {
+        val w = TB_W.toInt()
+        val h = TB_H.toInt()
+        val r = 5f * TB_RATIO
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            // signed distance to the rounded box (negative inside)
+            val qx = abs(x + 0.5f - w / 2f) - (w / 2f - TB_BUFFER - r)
+            val qy = abs(y + 0.5f - h / 2f) - (h / 2f - TB_BUFFER - r)
+            val d = hypot(max(qx, 0f), max(qy, 0f)) + min(max(qx, qy), 0f) - r
+            // MapLibre's SDF icons: 191 (0.75) is the edge, falling by 255 over 8 px per pixel ratio
+            val a = (191 - d / TB_BUFFER * 191).roundToInt().coerceIn(0, 255)
+            pixels[y * w + x] = a shl 24
+        }
+        val bitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        // MapLibre takes the image's pixel ratio from its density
+        bitmap.density = (TB_RATIO * android.util.DisplayMetrics.DENSITY_DEFAULT).toInt()
+        return bitmap
+    }
+
     private fun arrowBitmap(): Bitmap {
         val size = (44 * context.resources.displayMetrics.density).toInt()
         val bitmap = createBitmap(size, size)
@@ -1279,9 +1318,10 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             val name = poiLabel(f.properties(), labelLanguage) ?: continue
             return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"))
         }
-        // the waymarked routes there (their layers are only in the style while switched on)
+        // the waymarked routes and transit lines there (their layers are only in the style
+        // while switched on)
         val routes = waymarkedRoutes(
-            map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling").map { f ->
+            map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling", "owm-pt-urban", "owm-pt-rail", "owm-pt-bus").map { f ->
                 ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) }
             },
         )
@@ -1297,7 +1337,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     }
 }
 
-private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network")
+private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network", "g", "m", "refs")
 
 private fun poiText(properties: JsonObject?, key: String): String? =
     properties?.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }

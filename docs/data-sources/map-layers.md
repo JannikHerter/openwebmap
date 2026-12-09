@@ -63,7 +63,8 @@ with complete copies of the country relations; `download.sh osm` fetches it for 
 served at `/tiles/transit.pmtiles`) from the same extract: route relations
 `route=train/light_rail/subway/tram/monorail/bus/trolleybus/ferry`, their `route_master`s
 (colour, ref and name are often only there), and stations (`railway=station/halt`) and tram
-stops. The web app shows it as the "Public transport" layer (`apps/web/src/map/transitLayer.ts`).
+stops. The web app shows it as the "Public transport" layer (`apps/web/src/map/transitLayer.ts`),
+the Android app the same layers from its exported style (docs/android.md, map layers).
 Licence: © OpenStreetMap contributors, ODbL.
 
 **Why OSM and not the GTFS feeds MOTIS has:** in the German DELFI feed 802 of 30,329 routes

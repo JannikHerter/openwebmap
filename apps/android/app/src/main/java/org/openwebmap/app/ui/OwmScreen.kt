@@ -76,6 +76,7 @@ import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.RouteKind
 import org.openwebmap.app.core.model.RouteNetwork
 import org.openwebmap.app.core.model.WaymarkedRoute
 import org.openwebmap.app.core.model.shownLevel
@@ -527,7 +528,7 @@ private fun MapEffects(
             else -> MapStyleKind.LIGHT
         }
         // (offline: only what the region's file has; relief and routes come from the server)
-        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap, if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false) else prefs.layers)
+        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap, if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false) else prefs.layers)
     }
     // where street photos are (from the server: not offline)
     LaunchedEffect(c, prefs.layers.streetPhotos, prefs.serverUrl, ui.offline) {
@@ -676,7 +677,21 @@ private fun NoServerCard(modifier: Modifier, onOpenSettings: () -> Unit) {
     }
 }
 
-/** Which waymarked routes run where the map was tapped: name, hiking or cycling, network. */
+/** Which routes or lines run where the map was tapped: name, kind, network. */
+private val RouteKind.label: Int
+    get() = when (this) {
+        RouteKind.HIKING -> R.string.layerHiking
+        RouteKind.CYCLING -> R.string.layerCycling
+        RouteKind.RAIL -> R.string.ptRail
+        RouteKind.SUBURBAN -> R.string.ptSuburban
+        RouteKind.SUBWAY -> R.string.ptSubway
+        RouteKind.LIGHT_RAIL -> R.string.ptLightRail
+        RouteKind.TRAM -> R.string.ptTram
+        RouteKind.MONORAIL -> R.string.ptMonorail
+        RouteKind.BUS -> R.string.ptBus
+        RouteKind.FERRY -> R.string.ptFerry
+    }
+
 @Composable
 private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
     AlertDialog(
@@ -695,7 +710,7 @@ private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
                         null -> null
                     }
                     Text(
-                        listOfNotNull(stringResource(if (r.cycling) R.string.layerCycling else R.string.layerHiking), network?.let { stringResource(it) }).joinToString(" · "),
+                        listOfNotNull(stringResource(r.kind.label), network?.let { stringResource(it) }).joinToString(" · "),
                         Modifier.padding(bottom = 8.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

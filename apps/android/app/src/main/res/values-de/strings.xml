@@ -481,6 +481,15 @@
     <string name="transferNone">Dieser Link enthält keine neuen Orte.</string>
     <string name="exportFailed">Die Datei konnte nicht gespeichert werden.</string>
     <string name="layerTerrain">Gelände</string>
+    <string name="layerTransit">Öffentlicher Verkehr</string>
+    <string name="ptRail">Zug</string>
+    <string name="ptSuburban">S-Bahn</string>
+    <string name="ptSubway">U-Bahn</string>
+    <string name="ptLightRail">Stadtbahn</string>
+    <string name="ptTram">Straßenbahn</string>
+    <string name="ptMonorail">Einschienenbahn</string>
+    <string name="ptBus">Bus</string>
+    <string name="ptFerry">Fähre</string>
     <string name="layerHiking">Wanderwege</string>
     <string name="layerCycling">Radrouten</string>
     <string name="layerIndoor">Innenräume</string>

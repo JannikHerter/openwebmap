@@ -10,19 +10,25 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.openwebmap.app.core.model.MapLayers
 
 /** Sources only the optional layers use: left out with them (nothing is fetched for them). */
-private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-overlays")
+private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-overlays", "owm-pt")
 
 /**
  * The exported style (all optional layers in, each tagged with its group, see the web app's
- * scripts/export-native-style.ts) with the groups that are off taken out, and the aerial photos
- * of the chosen year.
+ * scripts/export-native-style.ts) with the groups that are off taken out, the POI filter of the
+ * public transport map when that is on, and the aerial photos of the chosen year.
  */
 fun styleWithLayers(json: String, layers: MapLayers): String {
     val groups = layers.styleGroups
     val style = Json.parseToJsonElement(json).jsonObject
-    val kept = style.getValue("layers").jsonArray.filter { layer ->
-        val group = (layer.jsonObject["metadata"] as? JsonObject)?.get("owm:layer")?.jsonPrimitive?.contentOrNull
-        group == null || group in groups
+    val kept = style.getValue("layers").jsonArray.mapNotNull { layer ->
+        val metadata = layer.jsonObject["metadata"] as? JsonObject
+        val group = metadata?.get("owm:layer")?.jsonPrimitive?.contentOrNull
+        val transitFilter = metadata?.get("owm:transit-filter")
+        when {
+            group != null && group !in groups -> null
+            transitFilter != null && layers.transit -> JsonObject(layer.jsonObject + ("filter" to transitFilter))
+            else -> layer
+        }
     }
     val used = kept.mapNotNull { it.jsonObject["source"]?.jsonPrimitive?.contentOrNull }.toSet()
     val sources = style.getValue("sources").jsonObject.filterKeys { it !in OPTIONAL_SOURCES || it in used }

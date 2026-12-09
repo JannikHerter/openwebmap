@@ -11,10 +11,11 @@
  * What MapLibre Native can't do is taken out here: feature-state (no API for it on Android),
  * and the HTML of the attributions (the app shows credits in its own "About").
  *
- * The layers the user switches on and off (relief, hiking and cycle routes, indoor maps) are in
- * every file, each tagged with its group in `metadata["owm:layer"]`: the app drops the groups
- * that are off before it loads the style (MapController), so they sit where the web app puts
- * them without one file per combination.
+ * The layers the user switches on and off (relief, hiking and cycle routes, indoor maps, public
+ * transport) are in every file, each tagged with its group in `metadata["owm:layer"]`: the app
+ * drops the groups that are off before it loads the style (StyleLayers.kt), so they sit where
+ * the web app puts them without one file per combination. The one basemap layer public
+ * transport changes, the POIs, carries its filter for that in `metadata["owm:transit-filter"]`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
@@ -28,7 +29,7 @@ export const LANG = "xx";
 const outDir = new URL("../../android/app/src/main/assets/style/", import.meta.url);
 
 /** The layer groups the app switches itself (the web app's map layers of the same names). */
-export const OPTIONAL_LAYERS = ["terrain", "hiking", "cycling", "indoor"] as const;
+export const OPTIONAL_LAYERS = ["terrain", "hiking", "cycling", "indoor", "transit"] as const;
 export type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function groupOf(id: string): OptionalLayer {
@@ -36,6 +37,7 @@ function groupOf(id: string): OptionalLayer {
   if (id.startsWith("owm-indoor-")) return "indoor";
   if (/^owm-(routes|junctions)-hiking\b/.test(id)) return "hiking";
   if (/^owm-(routes|junctions)-cycling\b/.test(id)) return "cycling";
+  if (id.startsWith("owm-pt-")) return "transit";
   throw new Error(
     `layer ${id} comes with a map layer, but which one? (export-native-style.ts groupOf)`,
   );
@@ -43,13 +45,31 @@ function groupOf(id: string): OptionalLayer {
 
 /** The style with all optional layers, each tagged with its group. */
 function withOptionalLayers(options: StyleOptions): StyleSpecification {
-  const plain = new Set(buildStyle(options).layers.map((l) => l.id));
-  const all = buildStyle({ ...options, terrain: true, hiking: true, cycling: true, indoor: true });
+  const plain = new Map(buildStyle(options).layers.map((l) => [l.id, l]));
+  const all = buildStyle({
+    ...options,
+    terrain: true,
+    hiking: true,
+    cycling: true,
+    indoor: true,
+    transit: true,
+  });
   return {
     ...all,
-    layers: all.layers.map((layer) =>
-      plain.has(layer.id) ? layer : { ...layer, metadata: { "owm:layer": groupOf(layer.id) } },
-    ),
+    layers: all.layers.map((layer) => {
+      const before = plain.get(layer.id);
+      if (!before) return { ...layer, metadata: { "owm:layer": groupOf(layer.id) } };
+      if (JSON.stringify(before) === JSON.stringify(layer)) return layer;
+      // public transport shows only the transit POIs below zoom 17 (transitPois): the plain
+      // layer, with that filter for the app to swap in
+      const { filter, ...rest } = layer as LayerSpecification & { filter?: unknown };
+      const { filter: _plainFilter, ...plainRest } = before as LayerSpecification & {
+        filter?: unknown;
+      };
+      if (layer.id !== "pois" || JSON.stringify(rest) !== JSON.stringify(plainRest))
+        throw new Error(`a map layer changes the basemap's layer ${layer.id}: not in the app`);
+      return { ...before, metadata: { "owm:transit-filter": filter } } as LayerSpecification;
+    }),
   };
 }
 

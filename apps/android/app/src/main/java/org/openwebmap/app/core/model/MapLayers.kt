@@ -19,6 +19,8 @@ data class MapLayers(
     /** Waymarked hiking and cycling routes (OSM route relations). */
     val hiking: Boolean = false,
     val cycling: Boolean = false,
+    /** Public transport lines and stations over a dimmed map (web: map/transitLayer.ts). */
+    val transit: Boolean = false,
     /** Indoor maps (rooms and corridors by level) at high zoom. */
     val indoor: Boolean = false,
     /** Aerial photos of an earlier year (Netherlands only), 0 = the current ones. */
@@ -35,6 +37,7 @@ data class MapLayers(
             if (terrain) add("terrain")
             if (hiking) add("hiking")
             if (cycling) add("cycling")
+            if (transit) add("transit")
             if (indoor) add("indoor")
         }
 }
