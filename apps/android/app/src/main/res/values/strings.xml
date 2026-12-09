@@ -72,7 +72,7 @@
     <string name="fastest">Fastest</string>
     <string name="followingLocation">Following your location</string>
     <string name="forecast">Weather</string>
-    <string name="forecastSource">Forecast: Deutscher Wetterdienst, station %1$s</string>
+    <string name="forecastSource">Forecast: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="fromPoint">Starting point</string>
     <string name="fuel">Gas stations</string>
     <string name="gpsDenied">Precise location access is off: allow it for OpenWebMap in the system settings.</string>

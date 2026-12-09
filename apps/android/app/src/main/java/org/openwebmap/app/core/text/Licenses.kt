@@ -1,0 +1,65 @@
+package org.openwebmap.app.core.text
+
+/**
+ * Licence names in attribution lines, and the licence texts they stand for (a port of
+ * packages/shared/src/licenses.ts). CC BY asks whoever shares the material to name the licence
+ * and give its URI or a link to it (CC BY 4.0 §3(a)(1)(C)), and Datenlizenz Deutschland asks for
+ * a reference to its text. The URLs come only from this table, never from the text.
+ */
+sealed interface LicensePart {
+    data class Plain(val text: String) : LicensePart
+
+    /** A licence name as it is written in the text, and its licence's URL. */
+    data class Licence(val text: String, val url: String) : LicensePart
+}
+
+private const val CC = "https://creativecommons.org"
+
+/** Countries of the ported CC licences (versions before 4.0) our photos carry. */
+private val PORTS = setOf("at", "be", "ch", "de", "es", "fr", "it", "lu", "nl", "pl")
+
+private val I = setOf(RegexOption.IGNORE_CASE)
+
+private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = listOf(
+    // CC BY 4.0, CC BY-SA 3.0 de, CC-BY 4.0 (the free ones: we don't show NC or ND material)
+    Regex("""\bCC[ -]BY(-SA)?[ -](1\.0|2\.0|2\.5|3\.0|4\.0)(?: ([a-z]{2})(?![\w-]))?(?![\w.])""", I) to { m ->
+        val (sa, version, port) = m.destructured
+        // ported licences exist before 4.0; anything else after the version isn't part of it
+        val ported = port.lowercase().takeIf { it in PORTS && version != "4.0" }
+        val text = if (ported != null || port.isEmpty()) m.value else m.value.dropLast(port.length + 1)
+        LicensePart.Licence(text, "$CC/licenses/by${if (sa.isNotEmpty()) "-sa" else ""}/$version/${ported?.let { "$it/" } ?: ""}")
+    },
+    // CC0, CC0 1.0, CC 0 1.0
+    Regex("""\bCC ?0(?: ?1\.0)?(?![\w.])""", I) to { m -> LicensePart.Licence(m.value, "$CC/publicdomain/zero/1.0/") },
+    // dl-de/by-2-0, DL-DE-BY-2.0, Datenlizenz Deutschland – Namensnennung – 2.0
+    Regex("""\bdl-de[/-]by-2[-.]0\b|\bDatenlizenz Deutschland[ –-]+Namensnennung[ –-]+(?:Version )?2\.0\b""", I) to { m ->
+        LicensePart.Licence(m.value, "https://www.govdata.de/dl-de/by-2-0")
+    },
+    Regex("""\bdl-de[/-]zero-2[-.]0\b|\bDatenlizenz Deutschland[ –-]+Zero[ –-]+(?:Version )?2\.0\b""", I) to { m ->
+        LicensePart.Licence(m.value, "https://www.govdata.de/dl-de/zero-2-0")
+    },
+    Regex("""\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])""", I) to { m ->
+        LicensePart.Licence(m.value, "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0")
+    },
+)
+
+/**
+ * The text split into plain text and the licence names in it, each with its licence's URL:
+ * "Bundesnetzagentur (CC BY 4.0)" → Plain("Bundesnetzagentur ("), Licence("CC BY 4.0", …), Plain(")").
+ * A text without a known licence comes back as one Plain part.
+ */
+fun licenseParts(text: String): List<LicensePart> {
+    val found = PATTERNS
+        .flatMap { (re, part) -> re.findAll(text).map { m -> m.range.first to part(m) }.toList() }
+        .sortedBy { it.first }
+    val parts = mutableListOf<LicensePart>()
+    var at = 0
+    for ((start, licence) in found) {
+        if (start < at) continue
+        if (start > at) parts += LicensePart.Plain(text.substring(at, start))
+        parts += licence
+        at = start + licence.text.length
+    }
+    if (at < text.length || parts.isEmpty()) parts += LicensePart.Plain(text.substring(at))
+    return parts
+}

@@ -1,0 +1,93 @@
+/**
+ * Licence names in attribution lines, and the licence texts they stand for.
+ *
+ * CC BY asks whoever shares the material to name the licence *and* give its URI or a link to
+ * it (CC BY 4.0 §3(a)(1)(C)), and Datenlizenz Deutschland asks for a reference to its text. The cards show attributions as text ("Bundesnetzagentur
+ * (CC BY 4.0)", a photo's "CC BY-SA 3.0 de", a publisher's "dl-de/by-2-0"), from our own
+ * strings and from the feeds: `licenseParts` finds the licence names in such a line, so each
+ * one can become a link. The URLs come only from this table, never from the text.
+ *
+ * Ported to the Android app as `core/text/Licenses.kt`.
+ */
+
+export interface LicensePart {
+  /** The licence name as it is written in the text. */
+  text: string;
+  url: string;
+}
+
+const CC = "https://creativecommons.org";
+/** Countries of the ported CC licences (versions before 4.0) our photos carry. */
+const PORTS = new Set(["at", "be", "ch", "de", "es", "fr", "it", "lu", "nl", "pl"]);
+
+const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> = [
+  {
+    // CC BY 4.0, CC BY-SA 3.0 de, CC-BY 4.0 (the free ones: we don't show NC or ND material)
+    re: /\bCC[ -]BY(-SA)?[ -](1\.0|2\.0|2\.5|3\.0|4\.0)(?: ([a-z]{2})(?![\w-]))?(?![\w.])/gi,
+    url: (m) => {
+      const port = m[3]?.toLowerCase();
+      // ported licences exist before 4.0; anything else after the version isn't part of it
+      const ported = port && m[2] !== "4.0" && PORTS.has(port) ? port : undefined;
+      const text = ported || !m[3] ? m[0] : m[0].slice(0, -m[3].length - 1);
+      return {
+        text,
+        url: `${CC}/licenses/by${m[1] ? "-sa" : ""}/${m[2]}/${ported ? `${ported}/` : ""}`,
+      };
+    },
+  },
+  {
+    // CC0, CC0 1.0, CC 0 1.0
+    re: /\bCC ?0(?: ?1\.0)?(?![\w.])/gi,
+    url: (m) => ({ text: m[0], url: `${CC}/publicdomain/zero/1.0/` }),
+  },
+  {
+    // dl-de/by-2-0, DL-DE-BY-2.0, Datenlizenz Deutschland – Namensnennung – 2.0
+    re: /\bdl-de[/-]by-2[-.]0\b|\bDatenlizenz Deutschland[ –-]+Namensnennung[ –-]+(?:Version )?2\.0\b/gi,
+    url: (m) => ({ text: m[0], url: "https://www.govdata.de/dl-de/by-2-0" }),
+  },
+  {
+    re: /\bdl-de[/-]zero-2[-.]0\b|\bDatenlizenz Deutschland[ –-]+Zero[ –-]+(?:Version )?2\.0\b/gi,
+    url: (m) => ({ text: m[0], url: "https://www.govdata.de/dl-de/zero-2-0" }),
+  },
+  {
+    re: /\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
+    }),
+  },
+];
+
+/**
+ * The text split into plain text and the licence names in it, each with its licence's URL:
+ * "Bundesnetzagentur (CC BY 4.0)" → ["Bundesnetzagentur (", { text: "CC BY 4.0", url }, ")"].
+ * A text without a known licence comes back as one string.
+ */
+export function licenseParts(text: string): Array<string | LicensePart> {
+  const found: Array<{ start: number; end: number; url: string }> = [];
+  for (const { re, url } of PATTERNS) {
+    re.lastIndex = 0;
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      const part = url(m);
+      found.push({ start: m.index, end: m.index + part.text.length, url: part.url });
+    }
+  }
+  found.sort((a, b) => a.start - b.start);
+  const parts: Array<string | LicensePart> = [];
+  let at = 0;
+  for (const f of found) {
+    if (f.start < at) continue;
+    if (f.start > at) parts.push(text.slice(at, f.start));
+    parts.push({ text: text.slice(f.start, f.end), url: f.url });
+    at = f.end;
+  }
+  if (at < text.length || !parts.length) parts.push(text.slice(at));
+  return parts;
+}
+
+/** The URL of the licence `name` stands for, if the whole of it is one we know. */
+export function licenseUrl(name: string): string | undefined {
+  const parts = licenseParts(name.trim());
+  const only = parts.length === 1 ? parts[0] : undefined;
+  return typeof only === "object" ? only.url : undefined;
+}

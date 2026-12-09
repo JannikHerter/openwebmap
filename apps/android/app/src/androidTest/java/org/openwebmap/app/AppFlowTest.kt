@@ -726,7 +726,19 @@ class AppFlowTest {
         waitForTag("placeDescription")
         waitForTag("placePhotos")
         waitForTag("placeForecast")
+        // the credits link their licences' texts (CC BY and CC BY-SA ask for it)
+        assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
     }
+
+    /** The URLs the texts containing `text` link to. */
+    private fun licenceLinks(text: String): List<String> =
+        compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
+            node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.flatMap { s ->
+                s.getLinkAnnotations(0, s.length).mapNotNull { (it.item as? androidx.compose.ui.text.LinkAnnotation.Url)?.url }
+            }
+        }
 
     @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {

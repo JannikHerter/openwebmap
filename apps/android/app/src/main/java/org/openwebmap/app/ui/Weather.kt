@@ -154,8 +154,10 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale) {
                 color = muted,
             )
             Text(
-                stringResource(R.string.airStation, air.station, formatDistance(air.distanceM, locale)) + " · " +
-                    stringResource(if (air.source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " (${air.license})",
+                licensed(
+                    stringResource(R.string.airStation, air.station, formatDistance(air.distanceM, locale)) + " · " +
+                        stringResource(if (air.source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " (${air.license})",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,
             )

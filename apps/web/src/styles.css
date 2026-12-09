@@ -871,10 +871,15 @@ details[open] > summary:not(.plain)::after {
 .photo-attribution {
   font-size: 0.75em;
   color: var(--fg-muted);
+}
+
+/* the photo's page and its licence: two links that read as one line */
+.photo-attribution a {
+  color: inherit;
   text-decoration: none;
 }
 
-.photo-attribution:hover {
+.photo-attribution a:hover {
   text-decoration: underline;
 }
 

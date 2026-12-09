@@ -506,7 +506,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, onClose: () -> 
                     Text(stringResource(R.string.attrImagerySources))
                 }
                 Text(stringResource(R.string.aboutTraffic))
-                if (radar) Text("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst")
+                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0)"))
             }
         },
     )

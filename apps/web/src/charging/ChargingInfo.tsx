@@ -4,6 +4,7 @@ import { formatAgo } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { boxAround, fetchCharging, formatChargePrice, locationFor } from "./charging.ts";
 
 const PLUGS: Record<PlugType, MessageKey> = {
@@ -93,14 +94,16 @@ export function ChargingInfo({ place }: { place: Place }) {
         </p>
       ) : null}
       <p className="muted small">
-        {[
-          loc.operator,
-          loc.updated ? t("chargingReported", { ago: formatAgo(loc.updated) }) : undefined,
-          `${t("chargingSource")}: ${loc.publisher ? `${loc.publisher}, ` : ""}${SOURCES[loc.source]}`,
-          fetched ? t("chargingChecked", { ago: formatAgo(fetched) }) : undefined,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
+        <LicensedText
+          text={[
+            loc.operator,
+            loc.updated ? t("chargingReported", { ago: formatAgo(loc.updated) }) : undefined,
+            `${t("chargingSource")}: ${loc.publisher ? `${loc.publisher}, ` : ""}${SOURCES[loc.source]}`,
+            fetched ? t("chargingChecked", { ago: formatAgo(fetched) }) : undefined,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
       </p>
     </section>
   );
