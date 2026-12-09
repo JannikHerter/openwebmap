@@ -283,6 +283,8 @@ describe("itineraryFare", () => {
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", garmisch, eibsee, rb64)]))).toBeUndefined();
     const sdg = { agency: "SDG Sächsische Dampfeisenbahngesellschaft mbH" };
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", koeln, berlinHbf, sdg)]))).toBeUndefined();
+    const lgb = { agency: "DB-Nahverkehr", line: "Lößnitzgrundbahn" };
+    expect(itineraryFare(trip([ride("REGIONAL_RAIL", koeln, berlinHbf, lgb)]))).toBeUndefined();
     const airport = { agency: "DSW21", line: "AirportExpress" };
     expect(itineraryFare(trip([ride("BUS", koeln, koeln, airport)]))).toBeUndefined();
     // Eurobahn and Vias are excluded in the Netherlands only

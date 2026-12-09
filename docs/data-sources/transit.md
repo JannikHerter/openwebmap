@@ -482,16 +482,19 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
 | Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus …), the lines in `OWN_FARES` (below), trips across a border, ferries, shared bikes in the trip. |
 
 - **Lines with fares of their own** (`OWN_FARES`): MOTIS' mode can't tell them apart, so they
-  are listed by agency or line name, per country, and a trip with one gets no label at all. In
-  the Netherlands: international and open-access trains (NS International, GoVolta, Eurobahn,
-  Vias, Bentheimer, Flix), the Intercity direct (a supplement between Schiphol and Rotterdam),
-  night buses (`N…`: flat fares, GVB €5.70), buses replacing trains (`… ipv trein`: NS charges
-  the train fare), heritage railways and museum trams (Miljoenenlijn, Electrische
-  Museumtramlijn). In Germany: what the Deutschlandticket doesn't cover although
-  MOTIS calls it a regional train, tram or bus (Bayerische Zugspitzbahn, Harzer
-  Schmalspurbahnen, Chiemseebahn, Molli, Autozug Sylt, steam and museum railways and trams,
-  the airport buses of "Private nicht im VRN" and Dortmund's AirportExpress/AirportShuttle). Add a line there when a rule turns out wrong for
-  it.
+  are listed by agency or line name, per country, and a trip with one gets no label at all.
+  - Netherlands: international and open-access trains (NS International, GoVolta, Eurobahn,
+    Vias, Bentheimer, Flix), the Intercity direct (a supplement between Schiphol and
+    Rotterdam), night buses (`N…`: flat fares, GVB €5.70), buses replacing trains
+    (`… ipv trein`: NS charges the train fare), heritage railways and museum trams
+    (Miljoenenlijn, Electrische Museumtramlijn).
+  - Germany: what the Deutschlandticket doesn't cover although MOTIS calls it a regional
+    train, tram or bus: Bayerische Zugspitzbahn, Wendelsteinbahn, Harzer Schmalspurbahnen,
+    Molli, Brohltalbahn, Chiemseebahn, Autozug Sylt, steam and museum railways and trams (SDG's
+    Weißeritztal- and Lößnitzgrundbahn by line name: DELFI lists them under "DB-Nahverkehr"),
+    the airport buses of "Private nicht im VRN" and Dortmund's AirportExpress/AirportShuttle.
+
+  Add a line there when a rule turns out wrong for it.
 
 - **Country of a stop:** DELFI's stop ids are IFOPT ids with the country first (`de:05315:…`,
   `pl:…`). ATP's ids start with a country number (`0001`, `0002`, `0009` Luxembourg, `0003`

@@ -169,10 +169,12 @@ private val OWN_FARES = listOf(
     OwnFare(
         "de",
         agency = Regex(
-            "^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn|molli",
+            "^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn|molli|wendelstein|brohltal",
             RegexOption.IGNORE_CASE,
         ),
     ),
+    // SDG's steam railways that DELFI lists under "DB-Nahverkehr"
+    OwnFare("de", line = Regex("^(weißeritztalbahn|lößnitzgrundbahn)$", RegexOption.IGNORE_CASE)),
     // airport buses with fares of their own (Dortmund)
     OwnFare("de", line = Regex("^airport(express|shuttle)$", RegexOption.IGNORE_CASE)),
 )

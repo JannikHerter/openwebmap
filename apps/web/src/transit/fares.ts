@@ -209,8 +209,10 @@ const OWN_FARES: readonly { country: Country; agency?: RegExp; line?: RegExp }[]
   {
     country: "de",
     agency:
-      /^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn|molli/i,
+      /^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt|bahntouristikexpress|traditionsverein|private nicht im vrn)|museum|dampfeisenbahn|molli|wendelstein|brohltal/i,
   },
+  // SDG's steam railways that DELFI lists under "DB-Nahverkehr"
+  { country: "de", line: /^(weißeritztalbahn|lößnitzgrundbahn)$/i },
   // airport buses with fares of their own (Dortmund)
   { country: "de", line: /^airport(express|shuttle)$/i },
 ];

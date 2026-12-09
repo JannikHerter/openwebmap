@@ -102,6 +102,7 @@ class TransitFaresTest {
         val eibsee = stop("Eibsee", 10.99, 47.457, "de_de:09180:2")
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", garmisch, eibsee, agency = "Bayerische Zugspitzbahn", line = "RB64")))))
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, berlinHbf, agency = "SDG Sächsische Dampfeisenbahngesellschaft mbH")))))
+        assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, berlinHbf, agency = "DB-Nahverkehr", line = "Lößnitzgrundbahn")))))
         assertNull(itineraryFare(trip(listOf(ride("BUS", koeln, koeln, agency = "DSW21", line = "AirportExpress")))))
         assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, berlinHbf, agency = "eurobahn", line = "RE 13")))))
         assertNull(itineraryFare(trip(listOf(ride("HIGHSPEED_RAIL", koeln, berlinHbf)))))
