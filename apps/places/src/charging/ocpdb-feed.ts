@@ -321,11 +321,12 @@ export class OcpdbFeed {
     let changed = 0;
     for (let page = 0; page < this.opts.maxStatusPages; page++) {
       // the first page is below the bulk threshold; a further one counts as bulk: if the API
-      // refuses it now, the rest comes with the next snapshot
+      // refuses it now, the rest comes with the next snapshot. Polls never wait: a refused
+      // first page fails the poll, which keeps its window for the next one
       const offset = page * STATUS_PAGE;
       const body = await this.request<Parameters<typeof parseOcpdbRealtime>[0]>(
         `/datex/v3.5/json/realtime?source_uids=${uids}&evse_status_last_updated_since=${since}&limit=${STATUS_PAGE}${offset ? `&offset=${offset}` : ""}`,
-        page === 0,
+        false,
       );
       if (!body && page === 0) throw new Error("ocpdb: status poll refused");
       if (!body) break;

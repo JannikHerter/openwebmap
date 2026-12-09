@@ -155,6 +155,8 @@ services:
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
       # the ground height of a place, for its forecast station (apps/places/src/weather/mosmix.ts)
       PLACES_VALHALLA_URL: "http://valhalla:8002"
+      # German live charging (docs/data-sources/charging.md#germany-live); 0 turns it off
+      PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
       # V8 heap cap (MB). Live heap ~210 MB, mostly the charging feeds, ~300 MB while the
       # German live charging snapshot downloads (every 6 h; docs/hosting.md)
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"

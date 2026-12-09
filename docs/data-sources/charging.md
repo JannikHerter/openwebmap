@@ -106,7 +106,8 @@ Quirks: Tesla's states stopped on 2026-12-05 and EnBW's on 2026-12-06 (`/v1/sour
 `realtime_data_updated_at`, still so on 2026-12-09). A source that sent no states for a day
 shows its sites with plugs and prices but no live count (`forgetStates` at each snapshot) until
 the first snapshot after it sends states again (single reports in between would read as "0 of
-4 free"). A state older than a day isn't shown as "free" in lists (`freshStatus`). `last_updated`/`status_last_updated` are
+4 free"). `realtime_data_updated_at` is the last state *change* received, so a small source whose
+few chargers don't change for a day loses its counts too (no count, never a wrong one). A state older than a day isn't shown as "free" in lists (`freshStatus`). `last_updated`/`status_last_updated` are
 the time of the last *change*, so a quiet AC charger's state can be days old and still right.
 
 ## Belgium
