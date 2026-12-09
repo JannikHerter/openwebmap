@@ -1,6 +1,6 @@
 import type { PlaceContact } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
-import { placeFromPhoton } from "../search/photon.ts";
+import { type Place, placeFromPhoton } from "../search/photon.ts";
 import { cardAddress, cardPhones, telUrl } from "./address.ts";
 
 // the geocoder's answers (Photon API) for two places, trimmed
@@ -95,6 +95,27 @@ describe("cardAddress", () => {
     ).toBe("Jaarbeursplein, Centrum, Amsterdam, Netherlands");
   });
 
+  it("doesn't mistake a house number for a postcode", () => {
+    expect(
+      cardAddress(rijksmuseum, contact({ address: "Chaussée de Waterloo 1151", postcode: "1180" }))
+        ?.text,
+    ).toBe("Chaussée de Waterloo 1151, 1180 Amsterdam, Netherlands");
+  });
+
+  it("keeps Wikidata away from towns, pins and places saved without the address's parts", () => {
+    const wd = contact({ address: "Marktplatz 1", phone: "+49 1" });
+    const town = placeFromPhoton({
+      geometry: { coordinates: [8.4, 49.0] },
+      properties: { type: "city", name: "Karlsruhe", state: "BW", countrycode: "DE" },
+    });
+    expect(cardAddress(town, wd)?.text).toBe(town.address);
+    expect(cardPhones(town, wd)).toEqual({ numbers: [] });
+    const pin: Place = { id: "p", name: "p", lngLat: [0, 0], isPin: true, address: "Hof 2" };
+    expect(cardAddress(pin, wd)?.text).toBe("Hof 2");
+    const { addr: _, ...saved } = curry36;
+    expect(cardAddress(saved, wd)?.text).toBe(curry36.address);
+  });
+
   it("falls back to the geocoder's 'near' address, or nothing", () => {
     expect(cardAddress(rijksmuseum, contact({ phone: "+31 20 1" }))?.text).toBe(
       rijksmuseum.address,
@@ -104,20 +125,24 @@ describe("cardAddress", () => {
 });
 
 describe("cardPhones", () => {
+  const withTags = (tags: Record<string, string>) => ({ ...rijksmuseum, tags });
+
   it("splits OSM's lists and drops repeats", () => {
     expect(
-      cardPhones({ phone: "+49 30 1234; +49 30 5678", "contact:phone": "+49 30 1234" }),
+      cardPhones(withTags({ phone: "+49 30 1234; +49 30 5678", "contact:phone": "+49 30 1234" })),
     ).toEqual({ numbers: ["+49 30 1234", "+49 30 5678"] });
   });
 
   it("uses Wikidata's number only when OSM has none", () => {
     const wd = contact({ phone: "+31-20-674-7352" });
-    expect(cardPhones({ phone: "+31 20 674 7000" }, wd).numbers).toEqual(["+31 20 674 7000"]);
-    expect(cardPhones({}, wd)).toEqual({
+    expect(cardPhones(withTags({ phone: "+31 20 674 7000" }), wd).numbers).toEqual([
+      "+31 20 674 7000",
+    ]);
+    expect(cardPhones(withTags({}), wd)).toEqual({
       numbers: ["+31-20-674-7352"],
       source: { name: "Wikidata", url: "https://www.wikidata.org/wiki/Q1" },
     });
-    expect(cardPhones({})).toEqual({ numbers: [] });
+    expect(cardPhones(withTags({}))).toEqual({ numbers: [] });
   });
 
   it("dials the digits", () => {

@@ -16,7 +16,16 @@ data class CardSource(val name: String, val url: String)
 
 data class CardPhones(val numbers: List<String>, val source: CardSource? = null)
 
-private val POSTCODE = Regex("\\b(\\d{4}\\s?[A-Z]{2}|[A-Z]?-?\\d{4,5})\\b")
+// at the start of a part: "…, 1071 XX Amsterdam", "…, L-1724 Luxembourg", not a house number
+// ("Chaussée de Waterloo 1151")
+private val POSTCODE = Regex("(^|,\\s*)([A-Z]{1,2}-)?\\d{4,5}(\\s?[A-Z]{2})?(?=[\\s,]|$)")
+
+/**
+ * A place (a museum, a station; not a town, whose item can carry its town hall's address and
+ * phone) that the geocoder gave an address without a house number. A place saved before the
+ * card kept the address's parts has none: its stored address stands.
+ */
+private fun addressIsGuess(place: Place) = place.kind == "house" && place.addr != null && place.addr.housenumber == null
 
 /**
  * The address the place card shows. In this order:
@@ -26,8 +35,7 @@ private val POSTCODE = Regex("\\b(\\d{4}\\s?[A-Z]{2}|[A-Z]?-?\\d{4,5})\\b")
  * 3. the geocoder's address as it is ("near Paulus Potterstraat, 1071 CZ Amsterdam").
  */
 fun cardAddress(place: Place, contact: PlaceContact?, language: String): CardAddress? {
-    if (place.addr?.housenumber != null && place.address != null) return CardAddress(place.address)
-    val wikidata = contact?.address?.takeIf { it.isNotBlank() }
+    val wikidata = contact?.address?.takeIf { it.isNotBlank() && addressIsGuess(place) }
     if (wikidata != null) {
         val parts = mutableListOf(wikidata)
         val city = place.addr?.city
@@ -35,11 +43,7 @@ fun cardAddress(place: Place, contact: PlaceContact?, language: String): CardAdd
         // "Museumstraat 1" + "1071XX Amsterdam"; "Hachmannplatz 16, 20099 Hamburg" as it is. Not
         // the geocoder's postcode: it is the nearest street's (1071 CZ for the Rijksmuseum)
         val hasPostcode = POSTCODE.containsMatchIn(wikidata)
-        if (!hasPostcode && !(city != null && has(city))) {
-            parts += listOfNotNull(contact.postcode, city).joinToString(" ")
-        } else if (!hasPostcode && contact.postcode != null) {
-            parts += contact.postcode
-        }
+        if (!hasPostcode && !(city != null && has(city))) parts += listOfNotNull(contact.postcode, city).joinToString(" ")
         val code = place.country?.takeIf { it.length == 2 }?.uppercase(Locale.ROOT)
         val country = code
             ?.let { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.forLanguageTag(language)) }
@@ -52,16 +56,18 @@ fun cardAddress(place: Place, contact: PlaceContact?, language: String): CardAdd
 
 /**
  * The phone numbers of the place: OSM's (`phone`, `contact:phone`, `contact:mobile`; a tag can
- * hold several, "+49 30 1234; +49 30 5678"), else its Wikidata item's.
+ * hold several, "+49 30 1234; +49 30 5678"), else its Wikidata item's (not a town's: that is
+ * its town hall's).
  */
-fun cardPhones(tags: Map<String, String>, contact: PlaceContact?): CardPhones {
+fun cardPhones(place: Place, contact: PlaceContact?): CardPhones {
+    val tags = place.tags
     val osm = listOfNotNull(tags["phone"], tags["contact:phone"], tags["contact:mobile"], tags["mobile"])
         .flatMap { it.split(';') }
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .distinct()
     if (osm.isNotEmpty()) return CardPhones(osm.take(3))
-    val wd = contact?.phone?.takeIf { it.isNotBlank() } ?: return CardPhones(emptyList())
+    val wd = contact?.phone?.takeIf { it.isNotBlank() && place.kind == "house" } ?: return CardPhones(emptyList())
     return CardPhones(listOf(wd), CardSource("Wikidata", contact.url))
 }
 

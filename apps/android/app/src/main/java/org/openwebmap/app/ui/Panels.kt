@@ -445,7 +445,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             // the place's own address, else its Wikidata item's, else "near" the nearest street
             // (web: place/address.ts); long-pressed, it can be selected and copied
             val contact = ui.placeExtras.takeIf { it.id == place.id }?.media?.contact
-            val address = if (place.isPin) null else cardAddress(place, contact, vm.strings.language)
+            val address = cardAddress(place, contact, vm.strings.language)
             address?.let {
                 SelectionContainer {
                     Text(
@@ -575,7 +575,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         // what OpenStreetMap knows about it; texts from the map are shown as plain text
         val hours = place.tags["opening_hours"]
         // OSM's numbers, else the Wikidata item's (web: cardPhones)
-        val phones = cardPhones(place.tags, ui.placeExtras.takeIf { it.id == place.id }?.media?.contact)
+        val phones = cardPhones(place, ui.placeExtras.takeIf { it.id == place.id }?.media?.contact)
         val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         val menu = menuUrl(place.tags)
         // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (web: the
@@ -743,7 +743,7 @@ private fun DetailRow(
                     onClick != null && onLongClick != null -> Modifier.combinedClickable(
                         role = Role.Button,
                         onClickLabel = actionLabel,
-                        onLongClickLabel = stringResource(R.string.copied),
+                        onLongClickLabel = stringResource(R.string.copyPhone),
                         onLongClick = onLongClick,
                         onClick = onClick,
                     )

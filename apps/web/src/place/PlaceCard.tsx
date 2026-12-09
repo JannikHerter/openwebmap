@@ -116,7 +116,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 /** "· Wikidata" after a value the card took from there (OSM had none). */
-function SourceLink({ source }: { source: CardAddress["source"] }) {
+function ContactSource({ source }: { source: CardAddress["source"] }) {
   if (!source) return null;
   return (
     <>
@@ -232,8 +232,8 @@ export function PlaceCard({ place }: { place: Place }) {
 
   const media = usePlaceMedia(place);
   const addPhoto = addPhotoUrl(place);
-  const address = place.isPin ? undefined : cardAddress(place, media?.contact);
-  const phones = cardPhones(tags, media?.contact);
+  const address = cardAddress(place, media?.contact);
+  const phones = cardPhones(place, media?.contact);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
   const menu = menuUrl(tags);
@@ -398,7 +398,7 @@ export function PlaceCard({ place }: { place: Place }) {
             <Icon name="pin" />
             <span className="detail-text">
               {address.text}
-              <SourceLink source={address.source} />
+              <ContactSource source={address.source} />
             </span>
             <CopyButton text={address.text} label={t("copyAddress")} />
           </li>
@@ -503,7 +503,7 @@ export function PlaceCard({ place }: { place: Place }) {
             <Icon name="phone" />
             <span className="detail-text">
               <a href={telUrl(phone)}>{phone}</a>
-              <SourceLink source={phones.source} />
+              <ContactSource source={phones.source} />
             </span>
             <CopyButton text={phone} label={t("copyPhone")} />
           </li>

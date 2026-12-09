@@ -76,6 +76,28 @@ class CardAddressTest {
     }
 
     @Test
+    fun `doesn't mistake a house number for a postcode`() {
+        assertEquals(
+            "Chaussée de Waterloo 1151, 1180 Amsterdam, Netherlands",
+            cardAddress(rijksmuseum, contact("Chaussée de Waterloo 1151", "1180"), "en")?.text,
+        )
+    }
+
+    @Test
+    fun `keeps Wikidata away from towns, pins and places saved without the address's parts`() {
+        val wd = contact("Marktplatz 1", phone = "+49 1")
+        val town = placeFromPhoton(
+            PhotonFeature(PhotonGeometry(listOf(8.4, 49.0)), PhotonProperties(type = "city", name = "Karlsruhe", state = "BW", countrycode = "DE")),
+            "en",
+        )!!
+        assertEquals(town.address, cardAddress(town, wd, "en")?.text)
+        assertEquals(CardPhones(emptyList()), cardPhones(town, wd))
+        val pin = Place("p", "p", LngLat(0.0, 0.0), address = "Hof 2", isPin = true)
+        assertEquals("Hof 2", cardAddress(pin, wd, "en")?.text)
+        assertEquals(curry36.address, cardAddress(curry36.copy(addr = null), wd, "en")?.text)
+    }
+
+    @Test
     fun `falls back to the geocoder's near address, or nothing`() {
         assertEquals(rijksmuseum.address, cardAddress(rijksmuseum, contact(phone = "+31 20 1"), "en")?.text)
         assertNull(cardAddress(Place("x", "x", LngLat(0.0, 0.0)), null, "en"))
@@ -83,14 +105,15 @@ class CardAddressTest {
 
     @Test
     fun `phones - splits OSM's lists, Wikidata's only when OSM has none`() {
+        fun withTags(vararg tags: Pair<String, String>) = rijksmuseum.copy(tags = mapOf(*tags))
         assertEquals(
             CardPhones(listOf("+49 30 1234", "+49 30 5678")),
-            cardPhones(mapOf("phone" to "+49 30 1234; +49 30 5678", "contact:phone" to "+49 30 1234"), null),
+            cardPhones(withTags("phone" to "+49 30 1234; +49 30 5678", "contact:phone" to "+49 30 1234"), null),
         )
         val wd = contact(phone = "+31-20-674-7352")
-        assertEquals(listOf("+31 20 674 7000"), cardPhones(mapOf("phone" to "+31 20 674 7000"), wd).numbers)
-        assertEquals(CardPhones(listOf("+31-20-674-7352"), wikidata), cardPhones(emptyMap(), wd))
-        assertEquals(CardPhones(emptyList()), cardPhones(emptyMap(), null))
+        assertEquals(listOf("+31 20 674 7000"), cardPhones(withTags("phone" to "+31 20 674 7000"), wd).numbers)
+        assertEquals(CardPhones(listOf("+31-20-674-7352"), wikidata), cardPhones(withTags(), wd))
+        assertEquals(CardPhones(emptyList()), cardPhones(withTags(), null))
         assertEquals("+31206747352", dialDigits("+31-20-674 7352"))
         assertEquals("+49302580088336", dialDigits("+49 (0)30 2580088336"))
     }

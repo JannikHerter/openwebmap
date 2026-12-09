@@ -667,6 +667,7 @@
     <string name="landmarkSpoken">Near %1$s.</string>
     <string name="nearStreet">near %1$s</string>
     <string name="copied">Copied</string>
+    <string name="copyPhone">Copy phone number</string>
     <string name="trafficSources">Traffic data sources</string>
     <string name="trafficSourcesIntro">Traffic information comes from public open-data feeds. Coverage depends on what road authorities publish.</string>
     <string name="trafficUnavailable">Live traffic can\'t be loaded right now.</string>

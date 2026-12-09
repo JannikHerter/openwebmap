@@ -8,22 +8,30 @@ export interface CardAddress {
   source?: { name: "Wikidata"; url: string };
 }
 
-const POSTCODE = /\b(\d{4}\s?[A-Z]{2}|[A-Z]?-?\d{4,5})\b/;
+// at the start of a part: "…, 1071 XX Amsterdam", "…, L-1724 Luxembourg", not a house number
+// ("Chaussée de Waterloo 1151")
+const POSTCODE = /(^|,\s*)([A-Z]{1,2}-)?\d{4,5}(\s?[A-Z]{2})?(?=[\s,]|$)/;
+
+/**
+ * A place (a museum, a station; not a town, whose item can carry its town hall's address and
+ * phone) that the geocoder gave an address without a house number. A place saved before the
+ * card kept the address's parts has none: its stored address stands.
+ */
+const addressIsGuess = (place: Place) =>
+  place.kind === "house" && place.addr !== undefined && !place.addr.housenumber;
 
 /**
  * The address the place card shows. In this order:
  * 1. the geocoder's address with a house number: the object's own `addr:*` (OSM);
  * 2. the address of the place's Wikidata item (P6375): for a museum or station mapped without
  *    `addr:*` the geocoder only knows the nearest named way, which is often the wrong street
- *    (21 of 32 checked well-known places, data/address-phone in the research notes);
+ *    (21 of 32 checked well-known places, docs/data-sources/places.md);
  * 3. the geocoder's address as it is ("near Paulus Potterstraat, 1071 CZ Amsterdam").
  * Pure, unit-tested; mirrored by the Android app (core/place/CardAddress.kt).
  */
 export function cardAddress(place: Place, contact?: PlaceContact): CardAddress | undefined {
-  const own = place.addr?.housenumber ? place.address : undefined;
-  if (own) return { text: own };
-  const wikidata = contact?.address;
-  if (wikidata) {
+  const wikidata = addressIsGuess(place) ? contact?.address : undefined;
+  if (contact && wikidata) {
     const parts = [wikidata];
     const city = place.addr?.city;
     const has = (s: string) => wikidata.toLocaleLowerCase().includes(s.toLocaleLowerCase());
@@ -31,7 +39,6 @@ export function cardAddress(place: Place, contact?: PlaceContact): CardAddress |
     // the geocoder's postcode: it is the nearest street's (1071 CZ for the Rijksmuseum)
     if (!POSTCODE.test(wikidata) && !(city && has(city)))
       parts.push([contact.postcode, city].filter(Boolean).join(" "));
-    else if (!POSTCODE.test(wikidata) && contact.postcode) parts.push(contact.postcode);
     const country = countryName(place.country);
     if (country && !has(country)) parts.push(country);
     return {
@@ -44,18 +51,20 @@ export function cardAddress(place: Place, contact?: PlaceContact): CardAddress |
 
 /**
  * The phone numbers of the place: OSM's (`phone`, `contact:phone`, `contact:mobile`; a tag can
- * hold several, "+49 30 1234; +49 30 5678"), else its Wikidata item's.
+ * hold several, "+49 30 1234; +49 30 5678"), else its Wikidata item's (not a town's: that is
+ * its town hall's).
  */
 export function cardPhones(
-  tags: Record<string, string>,
+  place: Place,
   contact?: PlaceContact,
 ): { numbers: string[]; source?: CardAddress["source"] } {
+  const tags = place.tags ?? {};
   const osm = [tags.phone, tags["contact:phone"], tags["contact:mobile"], tags.mobile]
     .flatMap((v) => (v ?? "").split(";"))
     .map((v) => v.trim())
     .filter(Boolean);
   if (osm.length) return { numbers: [...new Set(osm)].slice(0, 3) };
-  if (contact?.phone)
+  if (contact?.phone && place.kind === "house")
     return { numbers: [contact.phone], source: { name: "Wikidata", url: contact.url } };
   return { numbers: [] };
 }
