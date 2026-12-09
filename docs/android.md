@@ -518,8 +518,8 @@ apps/android/scripts/core-test.sh                                # every core te
 ```
 
 The compile takes 20–30 s (all of core/ each time: it has no incremental build), the tests a
-second or two; run again with no source changed, it only runs them. It compiles the test
-packages the chosen tests are in, the ones whose helpers they import, and `testing/`. Files
+second or two; run again for the same tests with no source changed, it only runs them. It
+compiles the test packages the chosen tests are in and `testing/`. Files
 that import Android (Robolectric tests such as `OfflineSearchTest`) or the app's other
 packages (`ui`, `data`, …) are left out, and the script names them: those run only with
 Gradle. Versions come from `gradle/libs.versions.toml` and the jars from `~/.gradle/caches`;

@@ -10,20 +10,20 @@
 # a test file, or a folder of tests (app/src/test/java/org/openwebmap/app/core/nav). Without
 # one: every core test that can run here.
 #
-# - Compiles all of core/ in app/src/main, the test packages the chosen tests are in and the
-#   ones they import, and testing/ (FakeHttp, fixtures …), with the serialization plugin.
+# - Compiles all of core/ in app/src/main, the test packages the chosen tests are in, and
+#   testing/ (FakeHttp, fixtures …), with the serialization plugin.
 # - Leaves out files that import Android (android.*, androidx.*, Robolectric) or the app's
 #   other packages (ui, data, …): those tests run only with Gradle, the script lists them.
 # - Versions: Kotlin, kotlinx and JUnit from gradle/libs.versions.toml, the compiler's own
 #   libraries from its POM files, all from ~/.gradle/caches. A version Gradle hasn't
 #   downloaded yet (after a dependency update): run a Gradle build once.
 # - Runs in app/ with app/src/test/resources on the classpath, as Gradle does. Skips the
-#   compile when no source changed since the last run. Output: build/core-test (apps/android).
+#   compile when the last run compiled the same files and none changed. Output: build/core-test (apps/android).
 set -euo pipefail
 
 usage() {
-  sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2
-  exit 64
+  sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'
+  exit 0
 }
 die() {
   echo "core-test: $*" >&2
@@ -31,7 +31,7 @@ die() {
 }
 [[ ${1:-} == -h || ${1:-} == --help ]] && usage
 
-android="$(cd "$(dirname "$0")/.." && pwd)"
+android="$(cd "$(dirname "$0")/.." && pwd -P)"
 here="$PWD"
 cd "$android"
 cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
@@ -41,7 +41,7 @@ out=build/core-test
 mkdir -p "$out"
 # one run at a time per checkout (they share build/core-test)
 exec 9>"$out/.lock"
-flock 9
+flock -n 9 || { echo "core-test: waiting for the other run in this checkout" >&2 && flock 9; }
 
 # --- jars --------------------------------------------------------------------------------
 version() { # <key> from [versions] in the catalog
@@ -124,7 +124,7 @@ plain_files() { # <dir> [maxdepth]: its .kt files that compile without Android
 }
 mapfile -t main_files < <(plain_files "$main_src/core")
 
-# the chosen test files, then the test packages they are in or import
+# the chosen test files and the test packages they are in
 chosen=() classes=()
 class_of() { # <test file>: its class name
   local pkg
@@ -148,30 +148,13 @@ for arg in "$@"; do
     chosen+=("${found[0]}")
   fi
 done
-declare -A pkgs=()
-add_pkg() { # <test dir>: true when it is new
-  [[ -d $1 && -z ${pkgs[$1]:-} ]] || return 1
-  pkgs[$1]=1
-}
-queue=("$test_src/testing")
-for f in "${chosen[@]}"; do queue+=("$(dirname "$f")"); done
 test_files=()
-while ((${#queue[@]})); do
-  dir="${queue[0]}"
-  queue=("${queue[@]:1}")
-  add_pkg "$dir" || continue
-  mapfile -t files < <(plain_files "$dir" 1)
-  test_files+=("${files[@]}")
-  # test packages whose helpers these files import (an import of core/ names a package of
-  # app/src/main too: only one whose name a test file of that folder declares counts)
-  while read -r imp; do
-    sym="${imp##*.}" d="app/src/test/java/${imp%.*}" d="${d//.//}"
-    [[ -d $d ]] || continue
-    grep -qE "^[a-z ]*(fun|class|object|val|var|interface|typealias) +(<[^>]*> *)?([A-Za-z0-9_.]+\.)?$sym\b" \
-      "$d"/*.kt 2>/dev/null && queue+=("$d")
-  done < <(grep -hoE '^import org\.openwebmap\.app\.(core|testing)\.[A-Za-z0-9_.]+' "${files[@]}" /dev/null |
-    sed 's/^import //' | sort -u)
-done
+while IFS= read -r dir; do
+  mapfile -t -O "${#test_files[@]}" test_files < <(plain_files "$dir" 1)
+done < <({
+  echo "$test_src/testing"
+  for f in "${chosen[@]}"; do dirname "$f"; done
+} | sort -u)
 declare -A compiled=()
 for f in "${test_files[@]}"; do compiled[$f]=1; done
 for f in "${chosen[@]}"; do
