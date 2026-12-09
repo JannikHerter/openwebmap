@@ -97,8 +97,6 @@ export class OcpdbFeed {
   private savedAt = 0;
   /** When the next bulk request may go out (ms). */
   private nextBulkAt = 0;
-  /** Sites of sources that stopped sending states: status polls leave them alone. */
-  private forgotten = new Set<OcpdbSite>();
 
   private readonly store: ChargingStore;
   private readonly userAgent: string;
@@ -225,14 +223,15 @@ export class OcpdbFeed {
         );
       }
       if (!sites.length) throw new Error("ocpdb: no locations");
-      // of a site two hubs carry, the one with prices (e-clearing.net's are left out) wins
-      const priced = (s: OcpdbSite) => s.loc.connectors.some((c) => c.price);
-      sites.sort((a, b) => Number(priced(b)) - Number(priced(a)));
+      // of a site two hubs carry, a live one with prices (e-clearing.net's are left out) wins
+      const quietSites = new Set(stopped);
+      const rank = (s: OcpdbSite) =>
+        (quietSites.has(s) ? 0 : 2) + (s.loc.connectors.some((c) => c.price) ? 1 : 0);
+      sites.sort((a, b) => rank(b) - rank(a));
       this.replace(sources, sites, new Date(), startedAt);
       // after the merge with the old states. They stay forgotten until the next snapshot:
       // single reports after a source restarts would read as "0 of 4 free"
       for (const site of stopped) forgetStates(site);
-      this.forgotten = new Set(stopped);
       this.save();
     } finally {
       this.snapshotting = false;
@@ -334,7 +333,7 @@ export class OcpdbFeed {
       for (const s of states) {
         const hit = this.byEvse.get(s.id);
         const evse = hit?.site.evses[hit.i];
-        if (!hit || !evse || this.forgotten.has(hit.site)) continue;
+        if (!hit || !evse || hit.site.stopped) continue;
         // an older report than the one we have (the windows overlap) changes nothing
         if (evse.at && s.at && newer(evse.at, s.at)) continue;
         if (evse.status === s.status && (!s.at || (evse.at && !newer(s.at, evse.at)))) continue;

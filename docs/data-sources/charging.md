@@ -43,7 +43,7 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   pages sequentially and retry later"): the feed sends at most one bulk request every 65 s
   (and waits as long, or `Retry-After`, after a 429). A snapshot is ~55 pages (~110 MB JSON,
   gzip on the wire), so about an hour. Charge points that two hubs carry (Eco-Movement and
-  e-clearing.net, ~100 sites on 2026-12-09) are shown once, from the first. It is kept on disk
+  e-clearing.net, ~100 sites on 2026-12-09) are shown once: a live one with prices first. It is kept on disk
   (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes; where a status poll
   brought a newer state during the download, that one is kept.
 - **States**, every minute: `/datex/v3.5/json/realtime?source_uids=…&evse_status_last_updated_since=…&limit=499`
@@ -67,14 +67,18 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   `AVAILABLE` is free, `CHARGING`/`BLOCKED`/`RESERVED`/`OUTOFORDER`/`INOPERATIVE` are not,
   `STATIC`/`UNKNOWN` mean no live data. A household socket next to a Type 2 one isn't counted.
 - **Prices**: OCPI tariff elements that always apply (no restrictions, or only ones that always
-  hold: Eco-Movement writes its normal price with `min_duration: 0`), VAT added where
-  `tax_included` is false, as €/kWh, €/min and per session (the OCPDB gives `TIME` prices per minute, not per hour as in
-  OCPI 2.2; 0 €/min and 0 per session aren't shown). A net price without a VAT rate
-  (e-clearing.net) isn't shown: the consumer price is unknown. Blocking fees (EnBW: €0.24/min after 30 min) and
-  time-of-day prices are left out. Tesla sends several energy prices without restrictions
-  (one per time of day): shown as a range ("€0.47–€0.57/kWh"). 60 % of the sites have one
-  (2026-12-09; e-clearing.net's 14,000 sites have none: all its tariffs are net without a VAT
-  rate).
+  hold: Eco-Movement writes its normal price with `min_duration: 0`), as €/kWh, €/min and per
+  session.
+  - VAT is added where `tax_included` is false (some Eco-Movement tariffs write 19 % as
+    "0.19"). A net price without a VAT rate (e-clearing.net) isn't shown: the consumer price
+    is unknown.
+  - The OCPDB gives `TIME` prices per minute, not per hour as in OCPI 2.2 (Eco-Movement's
+    0.08333333 and 0.03333333 are €5 and €2 an hour). 0 €/min and 0 per session aren't shown.
+  - Blocking fees (EnBW: €0.24/min after 30 min) and time-of-day prices are left out. Tesla
+    sends several energy prices without restrictions (one per time of day): shown as a range
+    ("€0.47–€0.57/kWh").
+  - 60 % of the sites have a price (2026-12-09; e-clearing.net's 14,000 sites have none: all
+    its tariffs are net without a VAT rate).
 - **Register duplicates**: a register entry is left out when the OCPDB has all of its EVSE ids
   (only a third of the register's points carry one, often in another format), a live
   location of the same operator lies within 50 m, or any live location within 15 m (feeds

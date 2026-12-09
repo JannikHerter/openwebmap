@@ -199,6 +199,31 @@
         }
       ],
       "original_id": "0ad0b220fc2976a639ccf77304bcd939"
+    },
+    {
+      "source": "datex2_ecomovement",
+      "currency": "EUR",
+      "last_updated": "2026-07-28T13:22:16Z",
+      "id": "132622",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.6639,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "0.190000000000000002220446049250313080847263336181640625"
+                }
+              ],
+              "tax_included": false
+            }
+          ]
+        }
+      ],
+      "original_id": "d040a55f968f55110122dc1c64a6ea92",
+      "tax_included": "NO"
     }
   ],
   "total_count": 3

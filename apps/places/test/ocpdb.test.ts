@@ -58,6 +58,8 @@ describe("OCPDB tariffs", () => {
       minute: 0.05,
       session: 1,
     });
+    // Eco-Movement (TotalEnergies) writes 19 % VAT as "0.19…": 0.6639 net is 0.79
+    expect(tariffs.get("d040a55f968f55110122dc1c64a6ea92")).toEqual({ currency: "EUR", kWh: 0.79 });
     // Tesla: several energy prices without saying when (times of day): a range
     expect(tariffs.get("db9da0ce7120475d93d2c64d70c77316")).toEqual({
       currency: "EUR",
@@ -362,8 +364,9 @@ describe("OcpdbFeed", () => {
     for (const s of sources.items)
       s.realtime_data_updated_at = s.uid === "datex2_enbw" ? daysAgo(3) : daysAgo(0);
     const { impl } = api({ "/v1/sources": sources });
-    const store = new ChargingStore("test");
-    const feed = new OcpdbFeed(store, "test", impl, undefined, { retryMs: 1 });
+    const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-"));
+    let store = new ChargingStore("test");
+    let feed = new OcpdbFeed(store, "test", impl, dir, { retryMs: 1 });
     await feed.snapshot();
     const enbwSite = () =>
       store.inBbox(9.6, 48.7, 9.62, 48.73).locations.find((l) => l.id === "ocpdb:308744");
@@ -372,7 +375,13 @@ describe("OcpdbFeed", () => {
     // the others stay live (a chargecloud site)
     const other = store.inBbox(14.06, 52.33, 14.08, 52.34).locations;
     expect(other.some((l) => l.connectors.some((c) => c.available !== undefined))).toBe(true);
-    // single reports after a restart would read as "0 of 4 free": polls leave the site alone
+    // single reports after a restart would read as "0 of 4 free": polls leave the site alone,
+    // also after a restart from the cache
+    await feed.poll();
+    expect(enbwSite()?.connectors.every((c) => c.available === undefined)).toBe(true);
+    store = new ChargingStore("test");
+    feed = new OcpdbFeed(store, "test", impl, dir, { retryMs: 1 });
+    expect(feed.loadCached()).toBe(true);
     await feed.poll();
     expect(enbwSite()?.connectors.every((c) => c.available === undefined)).toBe(true);
     // the next snapshot after EnBW sends states again brings them back

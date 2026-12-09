@@ -124,6 +124,11 @@ export interface OcpdbEvse {
 export interface OcpdbSite {
   loc: ChargeLocation;
   evses: OcpdbEvse[];
+  /**
+   * Its source stopped sending states: no live count until the next snapshot (kept in the
+   * cache, so a restart doesn't apply single reports either).
+   */
+  stopped?: true;
 }
 
 interface RawConnector {
@@ -254,6 +259,7 @@ export function recount(site: OcpdbSite): void {
  * 2026 for days), its last counts would look live. The site keeps its plugs and prices.
  */
 export function forgetStates(site: OcpdbSite): void {
+  site.stopped = true;
   for (const e of site.evses) {
     delete e.status;
     delete e.at;
@@ -336,8 +342,9 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
 
 function vatPercent(pc: RawPriceComponent): number {
   const vat = pc.taxes?.find((x) => /vat|mwst|ust/i.test(x.name ?? ""))?.percentage ?? pc.vat;
-  const n = Number(vat);
-  return Number.isFinite(n) && n > 0 && n < 50 ? n : 0;
+  // some Eco-Movement tariffs write 19 % as "0.19"
+  const n = Number(vat) < 1 ? Number(vat) * 100 : Number(vat);
+  return Number.isFinite(n) && n >= 1 && n < 50 ? n : 0;
 }
 
 /** One charge point's new state from the DATEX II status publication. */
