@@ -129,7 +129,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Embeddable map** (`/embed`: `embed.html`, `src/embed/`, [ADR 0016](decisions/0016-embeddable-map.md)):
   a page of its own for other websites' `<iframe>`s, with the app's link parameters (a place,
   or a trip with its line in `shape`) and a "View larger map" link. MapLibre and the style
-  only, no React, no storage, no service worker; the only page the gateway lets be framed.
+  only, no React, nothing stored, no service worker; the only page the gateway lets be framed.
   The place card and the route actions have an "Embed" button with the snippet.
 - **Rendering on the CPU** (`src/map/renderer.ts`): when WebGL runs in software, or with
   "Map detail: light", the style skips polygon antialiasing, small land use below zoom 11,

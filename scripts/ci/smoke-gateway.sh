@@ -62,14 +62,18 @@ if grep -qi "^content-security-policy:.*frame-ancestors \*" <<<"$embed_headers" 
 else
   echo "FAIL /embed can't be framed: $(grep -i 'frame' <<<"$embed_headers" | tr '\n' ' ')"; fail=1
 fi
-app_headers="$(curl -s -o /dev/null -D - "http://$HTTP/" | tr -d '\r')"
-if grep -qi "^content-security-policy:.*frame-ancestors 'none'" <<<"$app_headers" &&
-  grep -qi "^x-frame-options: DENY" <<<"$app_headers" &&
-  [[ "$(grep -ci '^content-security-policy:' <<<"$app_headers")" == 1 ]]; then
-  echo "ok   / can't be framed"
-else
-  echo "FAIL / can be framed: $(grep -i 'frame' <<<"$app_headers" | tr '\n' ' ')"; fail=1
-fi
+# the app can't be framed, also not under another spelling of /embed (the file lookup
+# falls back to the app there)
+for p in / /EMBED /Embed.html /embed/; do
+  app_headers="$(curl -s -o /dev/null -D - "http://$HTTP$p" | tr -d '\r')"
+  if grep -qi "^content-security-policy:.*frame-ancestors 'none'" <<<"$app_headers" &&
+    grep -qi "^x-frame-options: DENY" <<<"$app_headers" &&
+    [[ "$(grep -ci '^content-security-policy:' <<<"$app_headers")" == 1 ]]; then
+    echo "ok   $p can't be framed"
+  else
+    echo "FAIL $p can be framed: $(grep -i 'frame' <<<"$app_headers" | tr '\n' ' ')"; fail=1
+  fi
+done
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page

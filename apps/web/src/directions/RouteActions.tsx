@@ -146,7 +146,11 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
       <div className="route-actions">
         {tile("share", copied ? t("linkCopied") : t("share"), () => void share())}
         {tile("phone", t("sendToPhone"), () => setQr(true))}
-        {tile("embed", t("embed"), () => setEmbed(true))}
+        {/* not from "My location": the line would publish where the user stands (the app's
+            own link leaves that point out), and the embed has no start without it */}
+        {waypoints.some((w) => w.isMyLocation)
+          ? null
+          : tile("embed", t("embed"), () => setEmbed(true))}
         {tile("download", t("exportRouteGpx"), gpx)}
         {tile("print", t("print"), () => void print())}
         {/* on the way somewhere is when people share where they are */}

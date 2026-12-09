@@ -26,8 +26,9 @@ import {
  * The map other websites put in an <iframe> (src/embed/params.ts). A page of its own, not a
  * mode of the app: the gateway lets only this page be framed (infra/caddy/Caddyfile), and it
  * loads MapLibre and the style but none of the app (no React, no state, no service worker).
- * It reads and writes no storage: in a third-party frame the browser keeps a separate,
- * per-site storage anyway, so nothing of a visitor's saved places could be seen here.
+ * It writes no storage (lib/i18n.ts only reads a language picked in the app): in a third-party
+ * frame the browser keeps a separate, per-site storage anyway, so nothing of a visitor's saved
+ * places could be seen here.
  */
 
 const embed = parseEmbed(window.location.search);
@@ -161,8 +162,8 @@ function startCamera(c: EmbedContent) {
         [w, s],
         [e, n],
       ] as [LngLat, LngLat],
-      // the card sits top left
-      fitBoundsOptions: { padding: { top: 70, bottom: 30, left: 30, right: 30 }, maxZoom: 16 },
+      // the card sits top left, the attribution bottom right (the end markers stay clear of it)
+      fitBoundsOptions: { padding: { top: 70, bottom: 48, left: 30, right: 30 }, maxZoom: 16 },
     };
   }
   return { bounds: COUNTRIES_BOUNDS, fitBoundsOptions: { padding: 10 } };

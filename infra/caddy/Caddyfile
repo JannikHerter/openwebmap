@@ -50,7 +50,9 @@ http://:8080 {$OWM_SITE} {
 	}
 	# The browser enforces what the app promises: no third-party requests at all, and no
 	# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
-	@framingDenied not path /embed /embed.html
+	# (path_regexp, not path: `path` ignores case, but the files on disk don't, so /EMBED
+	# would get the embed's header on the app that try_files falls back to)
+	@framingDenied not path_regexp ^/embed(\.html)?$
 	header @framingDenied {
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		X-Frame-Options DENY
@@ -58,7 +60,7 @@ http://:8080 {$OWM_SITE} {
 	# The map other websites embed (apps/web/embed.html, src/embed/params.ts): any site may
 	# frame it. It can only pan, zoom and open the app in a new tab (where the app is again
 	# unframeable), so there is nothing to trick a visitor into. Same rules otherwise.
-	@framingAllowed path /embed /embed.html
+	@framingAllowed path_regexp ^/embed(\.html)?$
 	header @framingAllowed Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors *; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 	# Routing (Valhalla). Only the endpoints the app needs are exposed — not e.g. /centroid

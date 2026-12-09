@@ -149,3 +149,15 @@ test("directions: Embed puts the route's line in the snippet", async ({ page }) 
   expect(shape.length).toBeLessThanOrEqual(2000);
   await expect(code).toHaveValue(/title="Map: Cologne → Düsseldorf"/);
 });
+
+test("directions: no Embed for a route from My location (the line would show where you are)", async ({
+  page,
+}) => {
+  // playwright.config.ts puts the browser in Berlin
+  await page.goto("/?dir=;13.377700,52.516300&names=|Brandenburger%20Tor&mode=auto");
+  await page.getByRole("combobox", { name: "Start" }).click();
+  await page.getByRole("option", { name: /Your location/ }).click();
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Send to phone" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Embed", exact: true })).toHaveCount(0);
+});
