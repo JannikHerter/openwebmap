@@ -232,10 +232,13 @@ export function PlaceCard({ place }: { place: Place }) {
           <Icon name="phone" />
           <span>{t("sendToPhone")}</span>
         </button>
-        <button type="button" className="action" onClick={() => setEmbed(true)}>
-          <Icon name="embed" />
-          <span>{t("embed")}</span>
-        </button>
+        {/* where the user stands, titled "Your location" for every visitor: nothing to embed */}
+        {place.isMyLocation ? null : (
+          <button type="button" className="action" onClick={() => setEmbed(true)}>
+            <Icon name="embed" />
+            <span>{t("embed")}</span>
+          </button>
+        )}
         <button
           type="button"
           className="action"

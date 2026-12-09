@@ -85,6 +85,26 @@ test("embed: a route draws the line from its link without asking the router", as
   // the app fits the whole trip itself
   expect(href.hash).toBe("");
   await expect(page.locator(".embed-map[data-ready]")).toBeAttached({ timeout: 30_000 });
+  // the line stays below the labels when the visitor's colour scheme changes
+  type Style = { layers: { id: string; paint?: unknown }[] };
+  const style = () =>
+    page.evaluate(() => {
+      const { layers } = (
+        window as unknown as { __owmMap: { getStyle(): Style } }
+      ).__owmMap.getStyle();
+      const ids = layers.map((l) => l.id);
+      const line = ids.indexOf("embed-route-line");
+      return {
+        first: JSON.stringify(layers[0]?.paint),
+        lineBelowLabels: line >= 0 && line < ids.indexOf("water_waterway_label"),
+      };
+    });
+  const light = await style();
+  expect(light.lineBelowLabels).toBe(true);
+  await page.emulateMedia({ colorScheme: "dark" });
+  // once the dark style is in place
+  await expect.poll(async () => (await style()).first, { timeout: 10_000 }).not.toBe(light.first);
+  expect((await style()).lineBelowLabels).toBe(true);
   expect(routing).toEqual([]);
 });
 

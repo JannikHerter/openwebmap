@@ -130,6 +130,8 @@ function addRoute(map: MapLibreMap, shape: LngLat[]) {
     {
       id: "embed-route-casing",
       type: "line",
+      // stays below the labels when the colour scheme changes (carryOverOverlays)
+      metadata: { "owm:below-labels": true },
       source: ROUTE_SOURCE,
       layout: { "line-join": "round", "line-cap": "round" },
       paint: { "line-color": "#1e40af", "line-width": width(6, 11) },
@@ -140,6 +142,8 @@ function addRoute(map: MapLibreMap, shape: LngLat[]) {
     {
       id: "embed-route-line",
       type: "line",
+      // stays below the labels when the colour scheme changes (carryOverOverlays)
+      metadata: { "owm:below-labels": true },
       source: ROUTE_SOURCE,
       layout: { "line-join": "round", "line-cap": "round" },
       paint: { "line-color": "#3b82f6", "line-width": width(4, 8) },
