@@ -131,6 +131,8 @@ class AppFlowTest {
         waitForText("Apache License 2.0")
         // MapLibre's licence (BSD-2-Clause) wants its text shipped with the app
         compose.onNodeWithTag("licencesList").performScrollToNode(hasText("MapLibre Android 13", substring = true))
+        // code of another project ported into ours (aboutlibraries/libraries), not a Maven library
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasText("Open Location Code", substring = true))
         compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceToggle:BSD-2-Clause"))
         compose.onNodeWithTag("licenceToggle:BSD-2-Clause").performClick()
         waitForTag("licenceText:BSD-2-Clause")
@@ -194,6 +196,8 @@ class AppFlowTest {
     @Test
     fun aPlusCodeInSearchIsASpotWhoseCardShowsTheCode() {
         launch()
+        // a short code alone needs a spot to be near: the map's, once it has drawn
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
         // a short code alone is found near the user, with no request; it runs every regex of
         // PlusCode.kt on the device's ICU engine, which differs from the JVM's (a crash once)
         searchAndChoose("F9VQ+93")
