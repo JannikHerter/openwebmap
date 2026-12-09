@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -671,6 +672,31 @@ class AppFlowTest {
         compose.onNodeWithTag("transferAdd").performClick()
         compose.waitUntil(5_000) { app.container.places.places.value.saved.size == MAX_SAVED }
         assertEquals("Kölner Dom", app.container.places.places.value.saved.last().place.name)
+    }
+
+    @Test
+    fun aSharedListLinkShowsTheListAndSavesACopy() {
+        // made by the web app's encodeList + linkOfJson: "Köln" with the Dom (a note) and a pin
+        val value = "Nc5BCoJAFIDhqzze-iHj6JhKrXIXncBENF455MzIOCQRXasLdLHAaPmv_u-JdyxjQoslHj7v0SLhhGVd_4o9VM4gZVGh8liSElGRxjInXFKVSCElEnaGrQ6P3TR2Z27dpV2cnwc9IWHlzG10c2APKYESWbaB_2Y_atNDGBiCW9ifbM8X5xligQ3VeGQO2l5hctoG2CYrYgU0zesL"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#list=$value")).setClass(app, MainActivity::class.java))
+        waitForTag("sharedListPanel")
+        waitForText("Kölner Dom")
+        waitForText("Climb the tower")
+        compose.onNodeWithTag("sharedListSave").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.size == 2 }
+        val saved = app.container.places.places.value.saved
+        assertEquals(listOf("Köln", "Köln"), saved.map { it.list })
+        assertEquals("Climb the tower\nbefore 10", saved.first { it.place.name == "Kölner Dom" }.note)
+        waitForTag("sharedListMessage")
+        // all saved now: nothing more to copy
+        compose.onNodeWithTag("sharedListSave").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aDamagedSharedListLinkSaysSo() {
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#list=Nc5BCoJAFIDhqzze-iHj6JhKrXIXnc")).setClass(app, MainActivity::class.java))
+        waitForTag("sharedListPanel")
+        waitForText("the link is incomplete or damaged")
     }
 
     @Test

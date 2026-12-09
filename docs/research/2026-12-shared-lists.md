@@ -185,16 +185,13 @@ accepted; nothing is stored on a server.
 
 ## Android app
 
-The Android app has saved places with lists and notes (`core/model/Saved.kt`) and already
-reads `#import=…` links (`core/text/Transfer.kt`, a port of `lib/transfer.ts`). For shared
-lists it would need:
+Built (2026-12-09), see docs/android.md "Shared lists": `core/text/SharedList.kt` is a port
+of `place/sharedList.ts` with its tests and a link the web app made; `MainActivity` opens
+`#list=` links and shared texts (`Incoming.PlaceList`); the list has its own panel with its
+places as dots, "Save a copy", and "Share list" on the saved lists with the notes switch.
+Differences: no QR code (the phone shares the link), and an opened list isn't kept when
+Android ends the app (the web keeps it for the tab).
 
-- `core/text/SharedList.kt`: a port of `place/sharedList.ts` (encode, decode with the same
-  limits, `shareablePlaces`, `withSavedCopy`) with its tests, and the cut-off-link case.
-- `MainActivity`: recognise `#list=` in links and shared texts (beside `transferIn`), as a new
-  `Incoming` kind. Today such a link opens the app without the list.
-- UI: the list as markers on the map and a sheet with its places, "Save a copy", "Close";
-  "Share list" on a saved list with the notes switch and the QR code. Strings in four languages.
 - Collaborative lists later: AES-GCM is in `javax.crypto`, the merge and its test vectors
   ported to `core/`, polling while the list is shown.
 
