@@ -47,14 +47,19 @@ const LONG_DISTANCE_MODES: ReadonlySet<MotisMode> = new Set([
 
 /**
  * The country a stop is in. DELFI's stop ids are IFOPT ids and start with the country
- * ("de:05315:11201", "pl:…"; MOTIS puts the feed's tag in front: "de_de:…"). Otherwise the
- * rough outlines of region.ts, which call everything outside NL, BE and LU Germany: a stop of
- * the Dutch or Luxembourg feed there (Emmerich, Trier, Thionville in France) is left unknown.
+ * ("de:05315:11201", "pl:…"; MOTIS puts the feed's tag in front: "de_de:…"). ATP's ids start
+ * with a country number: 0001, 0002 and 0009 Luxembourg, 0003 Belgium, 0004 France, 0005 Germany
+ * (only Luxembourg's are of use: its outline is too rough for the Moselle villages). Otherwise
+ * the rough outlines of region.ts, which call everything outside NL, BE and LU Germany: a stop
+ * of the Dutch feed there (Emmerich) is left unknown.
  */
 export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Country | undefined {
-  const ifopt = /^[a-z0-9-]+_([a-z]{2}):/i.exec(stop.stopId ?? "")?.[1]?.toLowerCase();
+  const id = stop.stopId ?? "";
+  const ifopt = /^[a-z0-9-]+_([a-z]{2}):/i.exec(id)?.[1]?.toLowerCase();
   if (ifopt)
     return ifopt === "de" || ifopt === "nl" || ifopt === "be" || ifopt === "lu" ? ifopt : undefined;
+  const atp = /^lu_000(\d)/.exec(id)?.[1];
+  if (atp) return atp === "1" || atp === "2" || atp === "9" ? "lu" : undefined;
   if (!inCountries(stop.lngLat)) return undefined;
   const country = countryAt(stop.lngLat);
   return country === "de" && stop.stopId ? undefined : country;
@@ -106,6 +111,8 @@ export function nsFareCents(km: number): number {
 
 /** Trains with their own fares (international, open access): no NS or OV-chipkaart price. */
 const NL_OWN_FARES = /^(ns international|govolta|eurobahn|vias|bentheimer|flix)/i;
+/** Trains with a supplement (Intercity direct between Schiphol and Rotterdam): no estimate. */
+const NL_SUPPLEMENT = /^(intercity direct|icd)\b/i;
 
 const lengthKm = (leg: TransitLeg) => lineLength(leg.shape) / 1000;
 
@@ -120,7 +127,8 @@ function dutchFareCents(rides: TransitLeg[]): number | undefined {
   let localEnd: number | undefined;
   for (const leg of rides) {
     if (leg.vehicle === "train") {
-      if (NL_OWN_FARES.test(leg.agency ?? "")) return undefined;
+      if (NL_OWN_FARES.test(leg.agency ?? "") || NL_SUPPLEMENT.test(leg.line ?? ""))
+        return undefined;
       railKm += lengthKm(leg);
       localEnd = undefined;
     } else if (leg.vehicle === "bus" || leg.vehicle === "tram" || leg.vehicle === "subway") {
@@ -190,12 +198,14 @@ export function itineraryFare(it: TransitItinerary): Fare | undefined {
   const countries = new Set(rides.flatMap((l) => [stopCountry(l.from), stopCountry(l.to)]));
   if (countries.size !== 1) return undefined;
   const [country] = countries;
+  // the price of the day the first ride leaves (not of a walk before midnight)
+  const at = rides[0]?.start ?? it.start;
   if (country === "lu") return { kind: "free" };
   if (country === "de")
     return rides.every((l) => l.mode && DEUTSCHLANDTICKET_MODES.has(l.mode))
-      ? (germanSingle(rides, it.start) ?? { kind: "deutschlandticket" })
+      ? (germanSingle(rides, at) ?? { kind: "deutschlandticket" })
       : undefined;
-  if (country === "nl" && it.start < NL_FARES_UNTIL) {
+  if (country === "nl" && at < NL_FARES_UNTIL) {
     const cents = dutchFareCents(rides);
     return cents === undefined ? undefined : { kind: "estimate", cents };
   }

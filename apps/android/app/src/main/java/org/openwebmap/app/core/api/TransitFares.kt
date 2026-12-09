@@ -40,13 +40,18 @@ private val LONG_DISTANCE_MODES = setOf("HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGH
 
 private val IFOPT = Regex("^[a-z0-9-]+_([a-z]{2}):", RegexOption.IGNORE_CASE)
 
+/** ATP's ids start with a country number: 0001, 0002, 0009 Luxembourg (0003 BE, 0004 FR, 0005 DE). */
+private val ATP = Regex("^lu_000(\\d)")
+
 /**
- * The country a stop is in: from DELFI's IFOPT ids ("de_de:05315:11201", "de_pl:…"), else the
- * rough outlines, which call everything outside NL, BE and LU Germany: a stop of the Dutch or
- * Luxembourg feed there (Emmerich, Trier, Thionville) is left unknown.
+ * The country a stop is in: from DELFI's IFOPT ids ("de_de:05315:11201", "de_pl:…"), ATP's ids
+ * (Luxembourg's outline is too rough for the Moselle villages), else the rough outlines, which
+ * call everything outside NL, BE and LU Germany: a stop of the Dutch feed there (Emmerich) is
+ * left unknown.
  */
 fun stopCountry(stop: TransitStop): String? {
     IFOPT.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.lowercase()?.let { return it.takeIf { c -> c in setOf("de", "nl", "be", "lu") } }
+    ATP.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.let { return if (it in setOf("1", "2", "9")) "lu" else null }
     if (!COUNTRIES_BOUNDS.contains(stop.lngLat)) return null
     val country = countryAt(stop.lngLat)
     return if (country == "de" && stop.stopId != null) null else country
@@ -85,6 +90,8 @@ fun nsFareCents(km: Double): Int {
 
 /** Trains with their own fares (international, open access). */
 private val NL_OWN_FARES = Regex("^(ns international|govolta|eurobahn|vias|bentheimer|flix)", RegexOption.IGNORE_CASE)
+/** Trains with a supplement (Intercity direct between Schiphol and Rotterdam): no estimate. */
+private val NL_SUPPLEMENT = Regex("^(intercity direct|icd)\\b", RegexOption.IGNORE_CASE)
 
 private fun lengthKm(leg: TransitLeg) = lineLength(leg.shape) / 1000
 
@@ -95,7 +102,7 @@ private fun dutchFareCents(rides: List<TransitLeg>): Int? {
     for (leg in rides) {
         when (leg.vehicle) {
             VehicleKind.TRAIN -> {
-                if (NL_OWN_FARES.containsMatchIn(leg.agency.orEmpty())) return null
+                if (NL_OWN_FARES.containsMatchIn(leg.agency.orEmpty()) || NL_SUPPLEMENT.containsMatchIn(leg.line.orEmpty())) return null
                 railKm += lengthKm(leg)
                 localEnd = null
             }
@@ -148,10 +155,12 @@ fun itineraryFare(it: TransitItinerary): Fare? {
     val rides = it.legs.filter { l -> l.kind == LegKind.TRANSIT }
     if (rides.isEmpty() || rides.any { l -> l.mode == null || l.mode in LONG_DISTANCE_MODES }) return null
     val countries = rides.flatMap { l -> listOf(stopCountry(l.from), stopCountry(l.to)) }.toSet()
+    // the price of the day the first ride leaves (not of a walk before midnight)
+    val at = rides.first().start
     return when (countries.singleOrNull()) {
         "lu" -> Fare.Free
-        "de" -> if (rides.all { l -> l.mode in DEUTSCHLANDTICKET_MODES }) germanSingle(rides, it.start) ?: Fare.Deutschlandticket else null
-        "nl" -> if (it.start < NL_FARES_UNTIL) dutchFareCents(rides)?.let { cents -> Fare.Estimate(cents) } else null
+        "de" -> if (rides.all { l -> l.mode in DEUTSCHLANDTICKET_MODES }) germanSingle(rides, at) ?: Fare.Deutschlandticket else null
+        "nl" -> if (at < NL_FARES_UNTIL) dutchFareCents(rides)?.let { cents -> Fare.Estimate(cents) } else null
         else -> null
     }
 }

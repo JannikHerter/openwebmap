@@ -49,9 +49,11 @@ class TransitFaresTest {
     private val amsterdam = stop("Amsterdam Centraal", 4.9, 52.379, "nl_2992190")
     private val utrecht = stop("Utrecht Centraal", 5.11, 52.089, "nl_2994000")
     private val emmerich = stop("Emmerich", 6.242, 51.83, "nl_9999")
-    private val luxGare = stop("Luxembourg, Gare Centrale", 6.134, 49.6, "lu_200405035")
-    private val kirchberg = stop("Luxexpo", 6.177, 49.632, "lu_200403003")
-    private val trier = stop("Trier Hbf", 6.652, 49.757, "lu_300000001")
+    private val luxGare = stop("Luxembourg, Gare Centrale", 6.134, 49.6, "lu_000200405060")
+    private val kirchberg = stop("Luxexpo", 6.177, 49.632, "lu_000200403003")
+    private val trier = stop("Trier Hbf", 6.652, 49.757, "lu_000500000001")
+    // across the Moselle from Grevenmacher, inside Luxembourg's rough outline
+    private val oberbillig = stop("Oberbillig, Kirche", 6.505, 49.71, "lu_000500000053")
 
     @Test
     fun `stopCountry from IFOPT ids, outlines, and no guess of Germany`() {
@@ -63,6 +65,9 @@ class TransitFaresTest {
         assertNull(stopCountry(emmerich))
         assertNull(stopCountry(trier))
         assertNull(stopCountry(stop("Thionville", 6.17, 49.36, "lu_1")))
+        assertNull(stopCountry(oberbillig))
+        assertNull(stopCountry(stop("Thionville, Gare", 6.17, 49.354, "lu_000400000098")))
+        assertEquals("lu", stopCountry(stop("Colmar-Berg", 6.09, 49.8, "lu_000100000001")))
     }
 
     @Test
@@ -80,6 +85,8 @@ class TransitFaresTest {
     fun `Luxembourg free, not across the border`() {
         assertEquals(Fare.Free, itineraryFare(trip(listOf(ride("TRAM", luxGare, kirchberg)))))
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", luxGare, trier)))))
+        val grevenmacher = stop("Grevenmacher, Bus Terminus", 6.44, 49.68, "lu_000100000060")
+        assertNull(itineraryFare(trip(listOf(ride("BUS", grevenmacher, oberbillig)))))
     }
 
     @Test
@@ -116,6 +123,11 @@ class TransitFaresTest {
         assertEquals(Fare.Deutschlandticket, fare("BUS", berlinHbf, stop("?", 13.4, 52.5)))
         assertEquals(Fare.Deutschlandticket, fare("SUBURBAN", berlinHbf, zoo, "2028-01-01"))
         assertEquals(Fare.Deutschlandticket, fare("SUBURBAN", berlinHbf, zoo, "2025-12-31"))
+        // a walk before midnight: the price of the day the train leaves
+        val newYear = java.time.OffsetDateTime.parse("2027-01-01T00:07:00+01:00").toInstant().toEpochMilli()
+        val beforeMidnight = walk(berlinHbf, berlinHbf).copy(start = newYear - 9 * MIN, end = newYear)
+        val s7 = ride("SUBURBAN", berlinHbf, potsdamHbf, start = newYear, end = newYear + 35 * MIN)
+        assertEquals(Fare.Single(520, "Berlin ABC"), itineraryFare(trip(listOf(beforeMidnight, s7))))
     }
 
     @Test
@@ -152,6 +164,8 @@ class TransitFaresTest {
     fun `Netherlands open-access trains, ferries, shared bikes, no ride - nothing`() {
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, agency = "GoVolta")))))
         assertNull(itineraryFare(trip(listOf(ride("FERRY", schiphol, amsterdam)))))
+        // the Intercity direct costs a supplement between Schiphol and Rotterdam
+        assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, agency = "NS", line = "Intercity direct")))))
         val rental = walk(luxGare, kirchberg).copy(kind = LegKind.RENTAL)
         assertNull(itineraryFare(trip(listOf(rental, ride("TRAM", luxGare, kirchberg)))))
         assertNull(itineraryFare(trip(listOf(walk(luxGare, kirchberg)))))

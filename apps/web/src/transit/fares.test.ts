@@ -74,9 +74,11 @@ const amsterdam = stop("Amsterdam Centraal", [4.9, 52.379], "nl_2992190");
 const utrecht = stop("Utrecht Centraal", [5.11, 52.089], "nl_2994000");
 const emmerich = stop("Emmerich", [6.242, 51.83], "nl_9999");
 // ATP stops
-const luxGare = stop("Luxembourg, Gare Centrale", [6.134, 49.6], "lu_200405035");
-const kirchberg = stop("Luxexpo", [6.177, 49.632], "lu_200403003");
-const trier = stop("Trier Hbf", [6.652, 49.757], "lu_300000001");
+const luxGare = stop("Luxembourg, Gare Centrale", [6.134, 49.6], "lu_000200405060");
+const kirchberg = stop("Luxexpo", [6.177, 49.632], "lu_000200403003");
+const trier = stop("Trier Hbf", [6.652, 49.757], "lu_000500000001");
+// across the Moselle from Grevenmacher, inside Luxembourg's rough outline
+const oberbillig = stop("Oberbillig, Kirche", [6.505, 49.71], "lu_000500000053");
 
 describe("stopCountry", () => {
   it("takes the country from DELFI's IFOPT ids", () => {
@@ -91,6 +93,11 @@ describe("stopCountry", () => {
     expect(stopCountry(emmerich)).toBeUndefined();
     expect(stopCountry(trier)).toBeUndefined();
     expect(stopCountry({ stopId: "lu_1", lngLat: [6.17, 49.36] })).toBeUndefined(); // Thionville (FR)
+  });
+  it("takes Luxembourg from ATP's ids, not the outline", () => {
+    expect(stopCountry(oberbillig)).toBeUndefined();
+    expect(stopCountry({ stopId: "lu_000400000098", lngLat: [6.17, 49.354] })).toBeUndefined();
+    expect(stopCountry({ stopId: "lu_000100000001", lngLat: [6.09, 49.8] })).toBe("lu");
   });
 });
 
@@ -113,6 +120,8 @@ describe("itineraryFare", () => {
 
   it("Luxembourg across the border: nothing", () => {
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", luxGare, trier)]))).toBeUndefined();
+    const grevenmacher = stop("Grevenmacher, Bus Terminus", [6.44, 49.68], "lu_000100000060");
+    expect(itineraryFare(trip([ride("BUS", grevenmacher, oberbillig)]))).toBeUndefined();
   });
 
   it("Germany, local and regional only: Deutschlandticket", () => {
@@ -167,6 +176,14 @@ describe("itineraryFare", () => {
     expect(fare([ride("BUS", berlinHbf, stop("?", [13.4, 52.5]), d2026)])).toEqual(dt);
     expect(fare([ride("SUBURBAN", berlinHbf, zoo, at("2028-01-01"))])).toEqual(dt);
     expect(fare([ride("SUBURBAN", berlinHbf, zoo, at("2025-12-31"))])).toEqual(dt);
+    // a walk before midnight: the price of the day the train leaves
+    const newYear = Date.parse("2027-01-01T00:07:00+01:00");
+    expect(
+      fare([
+        { ...walk(berlinHbf, berlinHbf), start: newYear - 9 * 60_000, end: newYear },
+        ride("SUBURBAN", berlinHbf, potsdamHbf, { start: newYear }),
+      ]),
+    ).toMatchObject({ cents: 520 });
   });
 
   it("Germany with an ICE, a ferry or a coach: nothing", () => {
@@ -232,6 +249,9 @@ describe("itineraryFare", () => {
       itineraryFare(trip([ride("REGIONAL_RAIL", schiphol, amsterdam, { agency: "GoVolta" })])),
     ).toBeUndefined();
     expect(itineraryFare(trip([ride("FERRY", schiphol, amsterdam)]))).toBeUndefined();
+    // the Intercity direct costs a supplement between Schiphol and Rotterdam
+    const icd = { agency: "NS", line: "Intercity direct" };
+    expect(itineraryFare(trip([ride("REGIONAL_RAIL", schiphol, amsterdam, icd)]))).toBeUndefined();
   });
 
   it("a shared bike in it, or no ride at all: nothing", () => {

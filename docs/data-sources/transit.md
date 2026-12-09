@@ -479,12 +479,14 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
 | Berlin, Potsdam, Hamburg, Munich | "€4.00 (Berlin AB)" | As for the Deutschlandticket, and every stop in one of these cities (the district in DELFI's stop id): the single ticket that covers the trip, at its published full adult fare (table below). The note says that a short-trip ticket can be cheaper and that the Deutschlandticket covers it. |
 | Germany | "Deutschlandticket" | Every ride a bus, tram, U-Bahn, S-Bahn or regional train (MOTIS mode), both ends in Germany. Ferries, cable cars, on-demand buses: no label (it differs per line). No price elsewhere: the transport associations' fares aren't open data. |
 | Netherlands | "≈ €11.60" (estimate) | Full adult fare: one NS journey per run of trains, from NS' 2026 price table per fare unit (`tariefeenheid`), fare units = km of MOTIS' shape + 1.5; buses, trams, metros: base fare €1.16 (once while changing within 35 min) + €0.20/km. |
-| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus, NS International, GoVolta …), trips across a border, ferries, shared bikes in the trip. |
+| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus, NS International, GoVolta …), the Intercity direct (a supplement between Schiphol and Rotterdam), trips across a border, ferries, shared bikes in the trip. |
 
 - **Country of a stop:** DELFI's stop ids are IFOPT ids with the country first (`de:05315:…`,
-  `pl:…`); other stops by the outlines in `lib/region.ts`. Those call everything outside NL,
-  BE and LU Germany, so a Dutch or Luxembourg feed stop there (Emmerich, Trier, Thionville)
-  stays unknown: no label rather than a wrong one.
+  `pl:…`). ATP's ids start with a country number (`0001`, `0002`, `0009` Luxembourg, `0003`
+  Belgium, `0004` France, `0005` Germany): only Luxembourg's count, the outline is too rough
+  along the Moselle (Oberbillig, across from Grevenmacher, lies inside it). Other stops by the
+  outlines in `lib/region.ts`. Those call everything outside NL, BE and LU Germany, so a Dutch
+  feed stop there (Emmerich) stays unknown: no label rather than a wrong one.
 - **NS fare units vs km:** on MOTIS' shapes units = km + 1.5 matched all four published 2026
   pairs from Schiphol (Amsterdam C 19, Leiden C 29, Den Haag C 44, Utrecht C 46). The table
   is NS' "Tarieven Consumenten 2026" (valid until 2027-06-01): update `NS_DIMES` and the base
@@ -507,8 +509,8 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   A trip only within Potsdam has Potsdam's own tickets: no price. Stops in the surrounding
   districts are only partly in these zones: no price. Kurzstrecke tickets (2–3 stops) are
   cheaper; the note says so instead of guessing what counts as one.
-- **Dates:** every price applies from its date (`DE_SINGLES` in `fares.ts`), for trips on or
-  after it. German prices stop on 2028-01-01, the Dutch estimate too (`DE_FARES_UNTIL`,
+- **Dates:** every price applies from its date (`DE_SINGLES` in `fares.ts`), for trips whose
+  first ride leaves on or after it. German prices stop on 2028-01-01, the Dutch estimate too (`DE_FARES_UNTIL`,
   `NL_FARES_UNTIL`): after that the app shows "Deutschlandticket" or nothing rather than a stale
   price. The Dutch figures are 2026's; NS' 2027 table wasn't out yet (2026-12-09), so 2027
   estimates are about 5 % low until it is added.
