@@ -171,6 +171,7 @@ class RecordingRenderer : CarMapRenderer {
     var selected = 0
     var routeUpdates = 0
     var congestion: List<CongestionSpan> = emptyList()
+        private set
     /** The driven part of the last position on the route (null: none given with the last call). */
     var traveled: List<LngLat>? = null
         private set
