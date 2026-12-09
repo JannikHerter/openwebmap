@@ -1,8 +1,12 @@
 import type { PaddingOptions } from "maplibre-gl";
 import { useEffect } from "react";
 
-/** The map buttons on phones: gap below them (styles.css) and the height of all / all but zoom. */
-const CONTROLS_BOTTOM_GAP = 46;
+/** The map buttons on phones: gap above the attribution (styles.css) and the height of all / all
+ * but zoom. */
+const CONTROLS_BOTTOM_GAP = 12;
+/** The collapsed attribution on phones: its (i) button with its margin (styles.css uses it as
+ * the fallback of `--attrib-h`). */
+const ATTRIBUTION_COLLAPSED_PX = 34;
 const CONTROLS_FULL_PX = 6 * 54;
 const CONTROLS_TIGHT_PX = 4 * 54;
 /** n map buttons on phones: 42 px each, 6 px apart (styles.css .map-button, .map-controls). */
@@ -13,6 +17,20 @@ const SHEET_USUAL = 0.55;
 
 /** Same breakpoint as the CSS (sidebar ≥ 768 px, bottom sheet below). */
 export const isMobile = () => window.innerWidth < 768;
+
+/** MapLibre's attribution control (bottom right, its other controls there are hidden). */
+const attributionControl = () => document.querySelector<HTMLElement>(".maplibregl-ctrl-attrib");
+
+/** Room the attribution takes above the bottom edge of its corner (its margin included). */
+function attributionHeight(): number {
+  const el = attributionControl();
+  const corner = el?.parentElement?.getBoundingClientRect();
+  if (!el || !corner || corner.height === 0) return ATTRIBUTION_COLLAPSED_PX;
+  return Math.max(
+    ATTRIBUTION_COLLAPSED_PX,
+    Math.round(corner.bottom - el.getBoundingClientRect().top),
+  );
+}
 
 function panelRect(): DOMRect | undefined {
   const el = document.querySelector<HTMLElement>(".panel");
@@ -68,14 +86,17 @@ function safeAreaTop(): number {
 }
 
 /**
- * Publishes the height of the mobile bottom sheet as the CSS variable `--sheet-h` (so the map
- * controls can sit above it) and calls `onChange` when the sheet changes size.
+ * Publishes the height of the mobile bottom sheet as the CSS variable `--sheet-h` and that of
+ * the map attribution on top of it as `--attrib-h` (so the map controls can sit above both:
+ * the opened attribution is several lines long), and calls `onChange` when they change size.
  */
 export function useSheetHeight(onChange?: () => void): void {
   useEffect(() => {
     const root = document.documentElement;
     let observed: HTMLElement | null = null;
-    const update = () => {
+    let observedAttribution: HTMLElement | null = null;
+    // the attribution doesn't change the map padding: no onChange (it refits routes) for it
+    const update = (notify = true) => {
       const rect = panelRect();
       const vh = window.innerHeight;
       // a bottom sheet: low on the screen, or any height while it ends at the bottom (an
@@ -84,6 +105,8 @@ export function useSheetHeight(onChange?: () => void): void {
       const bottomSheet = rect && (rect.top > vh / 3 || (!home && rect.bottom >= vh - 1));
       const sheet = isMobile() && rect && bottomSheet ? vh - rect.top : 0;
       root.style.setProperty("--sheet-h", `${Math.round(sheet)}px`);
+      const attribution = attributionHeight();
+      root.style.setProperty("--attrib-h", `${attribution}px`);
       // Room for the map buttons between the search bar (and chips) and the sheet. On a short
       // phone they'd run off the top or under the search bar: fewer buttons then (pinch zooms,
       // two fingers tilt).
@@ -94,7 +117,7 @@ export function useSheetHeight(onChange?: () => void): void {
         document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
         document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
       );
-      const room = vh - sheet - CONTROLS_BOTTOM_GAP - top - 8;
+      const room = vh - sheet - attribution - CONTROLS_BOTTOM_GAP - top - 8;
       const mobile = isMobile();
       root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
       root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
@@ -114,12 +137,20 @@ export function useSheetHeight(onChange?: () => void): void {
                 ? 4
                 : 6;
       root.classList.toggle("controls-crowded", mobile && shown > 2 && room < buttonsPx(shown + 1));
-      onChange?.();
+      if (notify) onChange?.();
     };
-    const resize = new ResizeObserver(update);
-    // the panel element is replaced when the view changes, so re-attach on DOM changes
+    const resize = new ResizeObserver(() => update());
+    const resizeAttribution = new ResizeObserver(() => update(false));
+    // the panel element is replaced when the view changes (and the attribution appears once
+    // the map is created), so re-attach on DOM changes
     const attach = () => {
       const el = document.querySelector<HTMLElement>(".panel");
+      const attribution = attributionControl();
+      if (attribution !== observedAttribution) {
+        if (observedAttribution) resizeAttribution.unobserve(observedAttribution);
+        observedAttribution = attribution;
+        if (attribution) resizeAttribution.observe(attribution);
+      }
       if (el === observed) return;
       if (observed) resize.unobserve(observed);
       observed = el;
@@ -128,12 +159,14 @@ export function useSheetHeight(onChange?: () => void): void {
     };
     const mutations = new MutationObserver(attach);
     mutations.observe(document.body, { childList: true, subtree: true });
-    window.addEventListener("resize", update);
+    const onResize = () => update();
+    window.addEventListener("resize", onResize);
     attach();
     return () => {
       mutations.disconnect();
       resize.disconnect();
-      window.removeEventListener("resize", update);
+      resizeAttribution.disconnect();
+      window.removeEventListener("resize", onResize);
     };
   }, [onChange]);
 }

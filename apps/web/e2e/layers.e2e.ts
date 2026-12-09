@@ -116,13 +116,26 @@ test("phones start with the attribution collapsed, the (i) button opens it", asy
   isMobile,
 }) => {
   test.skip(!isMobile, "mobile layout only");
+  // the relief credits too: the opened attribution runs over several lines
+  await page.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ terrain: true })),
+  );
   await page.goto("/#map=12/47.47/11.06");
   await mapReady(page);
   const attribution = page.locator(".maplibregl-ctrl-attrib");
+  await expect(attribution).toContainText("Mapterhorn");
   await expect(attribution).toHaveClass(/maplibregl-compact/);
   await expect(attribution).not.toHaveClass(/maplibregl-compact-show/);
   await attribution.locator("summary").click();
   await expect(attribution).toHaveClass(/maplibregl-compact-show/);
+  // the opened attribution is several lines long: the map buttons move up above it
+  const top = async () => (await attribution.boundingBox())?.y ?? 0;
+  const buttonsBottom = async () => {
+    const box = await page.locator(".map-controls").boundingBox();
+    return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+  };
+  await expect.poll(async () => (await top()) - (await buttonsBottom())).toBeGreaterThan(0);
+  await expect(page.locator(".maplibregl-ctrl-scale")).toBeHidden();
 });
 
 test("the light map detail applies at once and is remembered", async ({ page }) => {
