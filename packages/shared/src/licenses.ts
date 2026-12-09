@@ -17,13 +17,16 @@ export interface LicensePart {
 }
 
 const CC = "https://creativecommons.org";
-/** Countries of the ported CC licences (versions before 4.0) our photos carry. */
-const PORTS = new Set(["at", "be", "ch", "de", "es", "fr", "it", "lu", "nl", "pl"]);
+/**
+ * Countries of the ported CC licences (versions before 4.0) our photos carry, and the one for
+ * intergovernmental organisations (Commons: "CC BY-SA 3.0 igo").
+ */
+const PORTS = new Set(["at", "be", "ch", "de", "es", "fr", "it", "lu", "nl", "pl", "igo"]);
 
 const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> = [
   {
     // CC BY 4.0, CC BY-SA 3.0 de, CC-BY 4.0 (the free ones: we don't show NC or ND material)
-    re: /\bCC[ -]BY(-SA)?[ -](1\.0|2\.0|2\.5|3\.0|4\.0)(?: ([a-z]{2})(?![\w-]))?(?![\w.])/gi,
+    re: /\bCC[ -]BY(-SA)?[ -](1\.0|2\.0|2\.5|3\.0|4\.0)(?: ([a-z]{2}|igo)(?![\w-]))?(?![\w.])/gi,
     url: (m) => {
       const port = m[3]?.toLowerCase();
       // ported licences exist before 4.0; anything else after the version isn't part of it

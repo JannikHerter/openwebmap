@@ -15,14 +15,14 @@ sealed interface LicensePart {
 
 private const val CC = "https://creativecommons.org"
 
-/** Countries of the ported CC licences (versions before 4.0) our photos carry. */
-private val PORTS = setOf("at", "be", "ch", "de", "es", "fr", "it", "lu", "nl", "pl")
+/** Countries of the ported CC licences (versions before 4.0) our photos carry, and "igo" (intergovernmental organisations). */
+private val PORTS = setOf("at", "be", "ch", "de", "es", "fr", "it", "lu", "nl", "pl", "igo")
 
 private val I = setOf(RegexOption.IGNORE_CASE)
 
 private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = listOf(
     // CC BY 4.0, CC BY-SA 3.0 de, CC-BY 4.0 (the free ones: we don't show NC or ND material)
-    Regex("""\bCC[ -]BY(-SA)?[ -](1\.0|2\.0|2\.5|3\.0|4\.0)(?: ([a-z]{2})(?![\w-]))?(?![\w.])""", I) to { m ->
+    Regex("""\bCC[ -]BY(-SA)?[ -](1\.0|2\.0|2\.5|3\.0|4\.0)(?: ([a-z]{2}|igo)(?![\w-]))?(?![\w.])""", I) to { m ->
         val (sa, version, port) = m.destructured
         // ported licences exist before 4.0; anything else after the version isn't part of it
         val ported = port.lowercase().takeIf { it in PORTS && version != "4.0" }

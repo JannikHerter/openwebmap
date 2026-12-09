@@ -37,6 +37,7 @@ class LicensesTest {
     @Test
     fun `knows the spellings the feeds and Commons use`() {
         assertEquals(listOf("CC BY-SA 3.0 de" to "https://creativecommons.org/licenses/by-sa/3.0/de/"), urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons"))
+        assertEquals(listOf("CC BY-SA 3.0 igo" to "https://creativecommons.org/licenses/by-sa/3.0/igo/"), urls("CC BY-SA 3.0 igo"))
         assertEquals(listOf("CC BY-SA 2.5 nl" to "https://creativecommons.org/licenses/by-sa/2.5/nl/"), urls("CC BY-SA 2.5 nl"))
         assertEquals(listOf("CC-BY 4.0" to by4), urls("Creative Commons Namensnennung - 4.0 International (CC-BY 4.0)"))
         assertEquals(listOf("CC 0 1.0" to "https://creativecommons.org/publicdomain/zero/1.0/"), urls("CC 0 1.0"))

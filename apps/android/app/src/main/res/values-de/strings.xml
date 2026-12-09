@@ -395,7 +395,7 @@
     <string name="wxSevere">Unwetterwarnung</string>
     <string name="wxExtreme">Extreme Unwetterwarnung</string>
     <string name="wxUntil">bis %1$s</string>
-    <string name="wxSource">Quelle: Deutscher Wetterdienst</string>
+    <string name="wxSource">Quelle: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Quelle: KNMI (CC BY 4.0)</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>

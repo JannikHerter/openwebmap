@@ -708,7 +708,7 @@
   "wxOther": "weer",
   "wxUntil": "tot {time}",
   "wxFrom": "vanaf {time}",
-  "wxSource": "Bron: Deutscher Wetterdienst",
+  "wxSource": "Bron: Deutscher Wetterdienst (CC BY 4.0)",
   "wxSourceKnmi": "Bron: KNMI (CC BY 4.0)",
   "transit": "OV",
   "transitWhen": "Wanneer",

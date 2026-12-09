@@ -708,7 +708,7 @@
   "wxOther": "Wetter",
   "wxUntil": "bis {time}",
   "wxFrom": "ab {time}",
-  "wxSource": "Quelle: Deutscher Wetterdienst",
+  "wxSource": "Quelle: Deutscher Wetterdienst (CC BY 4.0)",
   "wxSourceKnmi": "Quelle: KNMI (CC BY 4.0)",
   "transit": "ÖPNV",
   "transitWhen": "Wann",

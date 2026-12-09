@@ -111,7 +111,7 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                         }
                     }
                     Text(
-                        stringResource(if (w.source == "knmi") R.string.wxSourceKnmi else R.string.wxSource),
+                        licensed(stringResource(if (w.source == "knmi") R.string.wxSourceKnmi else R.string.wxSource)),
                         Modifier.padding(top = 2.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

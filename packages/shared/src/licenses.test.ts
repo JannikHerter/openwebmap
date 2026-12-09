@@ -30,6 +30,9 @@ describe("licenseParts", () => {
     expect(urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons")).toEqual([
       ["CC BY-SA 3.0 de", "https://creativecommons.org/licenses/by-sa/3.0/de/"],
     ]);
+    expect(urls("CC BY-SA 3.0 igo")).toEqual([
+      ["CC BY-SA 3.0 igo", "https://creativecommons.org/licenses/by-sa/3.0/igo/"],
+    ]);
     expect(urls("CC BY-SA 2.5 nl")).toEqual([
       ["CC BY-SA 2.5 nl", "https://creativecommons.org/licenses/by-sa/2.5/nl/"],
     ]);
