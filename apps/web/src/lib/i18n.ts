@@ -543,7 +543,7 @@ const en = {
   importPlaces: "Import places (GeoJSON, GPX, KML)",
   importedN: "{n} places imported.",
   importNone: "No new places found in this file.",
-  importFull: "{n} imported, no room for {skipped} more: you can save {max} places at most.",
+  importFull: "{n} imported, no room for {skipped}: you can save {max} places at most.",
   noSavedPlaces: "No saved places yet.",
   parkedCar: "Parked car",
   parkedSince: "Parked at {time}",
@@ -1317,7 +1317,7 @@ const de: Dictionary = {
   importedN: "{n} Orte importiert.",
   importNone: "In dieser Datei wurden keine neuen Orte gefunden.",
   importFull:
-    "{n} importiert, für {skipped} weitere ist kein Platz mehr: Sie können höchstens {max} Orte speichern.",
+    "{n} importiert, für {skipped} ist kein Platz mehr: Sie können höchstens {max} Orte speichern.",
   noSavedPlaces: "Noch keine gespeicherten Orte.",
   parkedCar: "Geparktes Auto",
   parkedSince: "Geparkt um {time}",
@@ -2089,7 +2089,7 @@ const nl: Dictionary = {
   importedN: "{n} plaatsen geïmporteerd.",
   importNone: "Geen nieuwe plaatsen gevonden in dit bestand.",
   importFull:
-    "{n} geïmporteerd, voor {skipped} andere is geen ruimte meer: je kunt maximaal {max} plaatsen bewaren.",
+    "{n} geïmporteerd, voor {skipped} is geen ruimte meer: je kunt maximaal {max} plaatsen bewaren.",
   noSavedPlaces: "Nog geen bewaarde plaatsen.",
   parkedCar: "Geparkeerde auto",
   parkedSince: "Geparkeerd om {time}",

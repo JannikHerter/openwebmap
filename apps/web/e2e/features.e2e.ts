@@ -225,7 +225,7 @@ test("a full list imports only the places that fit", async ({ page }) => {
     ),
   });
   await expect(page.getByRole("status")).toHaveText(
-    "1 imported, no room for 2 more: you can save 100 places at most.",
+    "1 imported, no room for 2: you can save 100 places at most.",
   );
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("owm:saved") ?? "[]"));
   expect(saved).toHaveLength(100);
