@@ -59,6 +59,9 @@ export async function jamEdges(
   for (const line of item.lines) {
     const coords = thinLine(line, 15);
     const match = await matcher.match({ coords, expectedLengthM: lineLengthM(coords) });
+    // A queue never runs over driveways or alleys: the trace zig-zagged between a road and
+    // one beside it (an N road next to a motorway) and would slow the wrong road down.
+    if (match?.edges.some((e) => e.use === "driveway" || e.use === "alley")) continue;
     for (const edge of match?.edges ?? []) {
       out.set(edge.id, {
         speedKph: Math.min(jamKph, edge.speedKph),

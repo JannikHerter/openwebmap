@@ -182,9 +182,15 @@ Quirks and rules:
 - No road names or comments; titles are generic (File, Wegenwerken, …).
 - Every record is `complianceOption=advisory`, even `roadClosed`. So closures are only
   **soft** (5 km/h penalty), and only when they last ≤ 60 days. The long `roadClosed`
-  records (months to years) belong to big works with changed layouts and are display-only.
+  records (months to years) are display-only: on motorways they belong to big works with
+  changed layouts; on regional roads some are real closures (e.g. both directions of a
+  secondary road until 2030), which routes then still cross.
+- Lines run in driving direction; a closure of both directions comes as two records, so
+  each closes only its own direction (`oneWay`).
 - Queues (`AbnormalTraffic`) are written as slow edges: stationary 10, queuing 20, slow
-  40 km/h (capped at the edge's own speed). The feed has queue lengths but no speeds.
+  40 km/h (capped at the edge's own speed). The feed has queue lengths but no speeds. A queue
+  whose match runs over a driveway or alley is dropped (in every DATEX II v3 source): the trace
+  jumped between an N road and the motorway beside it.
 - Some records are `validityStatus=active` with an `overallEndTime` in the past — treated as
   inactive. Empty `ReroutingManagement` stubs (no location) are skipped.
 

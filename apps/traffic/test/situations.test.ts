@@ -135,6 +135,8 @@ describe("Verkeerscentrum classification", () => {
     expect(long?.closure).toBeUndefined();
     const short = classifyVerkeerscentrum({ ...record, endsAt: "2026-12-18T23:55:00+01:00" }, NOW);
     expect(short?.closure).toBe("soft");
+    // per direction: a two-way N road keeps its other direction open
+    expect(short?.oneWay).toBe(true);
     expect(short?.event.blocking).toBe(false);
     expect(short?.event.penalized).toBe(true);
   });
@@ -153,7 +155,7 @@ describe("Verkeerscentrum classification", () => {
     expect(items.filter((i) => i === undefined)).toHaveLength(3);
   });
 
-  it("names temporary traffic lights (regional roads in the full feed)", async () => {
+  it("names temporary traffic lights", async () => {
     const records = await parsed("verkeerscentrum-situations.xml", "EPSG:31370");
     const record = records.find((r) => r?.subtype === "roadClosed");
     if (!record) throw new Error("fixture record missing");
@@ -201,5 +203,15 @@ describe("Verkeerscentrum classification", () => {
     const edges = await jamEdges(item, matcher);
     expect(edges.get(1)?.speedKph).toBe(20);
     expect(edges.get(2)?.speedKph).toBe(12);
+
+    // a trace that jumps over a driveway to the road beside it is dropped
+    const zigzag = {
+      match: async () => ({
+        edges: [edge(1, 100), { ...edge(3, 20), use: "driveway" }, edge(2, 50)],
+        shape: [],
+        lengthM: 300,
+      }),
+    };
+    expect((await jamEdges(item, zigzag)).size).toBe(0);
   });
 });

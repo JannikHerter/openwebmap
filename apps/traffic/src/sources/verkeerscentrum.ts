@@ -86,6 +86,8 @@ export function classifyVerkeerscentrum(record: Datex3Record, now: number): Clas
     event,
     lines: record.lines,
     rampOnly: rampOnly(record),
+    // lines run in driving direction; both closed directions come as two records
+    oneWay: true,
     ...(closes ? { closure: "soft" as const } : {}),
     ...(jamKph !== undefined ? { jamKph } : {}),
   };
