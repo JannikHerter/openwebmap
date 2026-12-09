@@ -13,13 +13,22 @@ export const AIR_LEVELS: MessageKey[] = [
 /** UBA's index colours (the same as the place card's dot, styles.css .air-0 … .air-4). */
 export const AIR_COLORS = ["#50ccaa", "#50f0e6", "#f0e641", "#ff5050", "#960032"];
 
+/** A reading older than this is drawn faded (Belgium's come about two hours late). */
+export const AIR_OLD_MS = 2 * 3_600_000;
+
+/** The reading is older than AIR_OLD_MS at `now`. */
+export function isOldReading(s: AirStation, now: number): boolean {
+  return now - Date.parse(s.measuredAt) > AIR_OLD_MS;
+}
+
 /**
  * Stations as GeoJSON points for the map layer. MapLibre flattens nested properties, so the
  * station goes in as one JSON string for the popup. Unknown levels are dropped; the worst
- * level comes last, so it is drawn on top where dots overlap.
+ * level comes last, so it is drawn on top where dots overlap. `old`: an old reading at `now`.
  */
 export function stationsToGeoJson(
   stations: AirStation[],
+  now = Date.now(),
 ): GeoJSON.FeatureCollection<GeoJSON.Point> {
   return {
     type: "FeatureCollection",
@@ -37,7 +46,7 @@ export function stationsToGeoJson(
         type: "Feature",
         id: s.id,
         geometry: { type: "Point", coordinates: [s.lon, s.lat] },
-        properties: { index: s.index, station: JSON.stringify(s) },
+        properties: { index: s.index, old: isOldReading(s, now), station: JSON.stringify(s) },
       })),
   };
 }

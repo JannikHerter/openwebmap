@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
@@ -987,6 +988,41 @@ class AppFlowTest {
         compose.onNodeWithTag("measureDone").performClick()
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)
+    }
+
+    @Test
+    fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        // the map at a station in Köln: a tap at its centre is on that station's dot
+        app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.9473,12").commit()
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("layerAir").performScrollTo().performClick()
+        // (the sheet is a window of its own: the key goes to it)
+        Espresso.pressBack()
+        waitForTag("airLegend")
+        waitForText(app.getString(R.string.airLayerNote))
+        // the Belgian reading is almost three hours old: faded, and the legend says what that means
+        waitForText(app.getString(R.string.airOld))
+        compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
+        // (the dots are drawn once the map has the data)
+        Thread.sleep(1_500)
+        compose.onNodeWithTag("root").performTouchInput { click(center) }
+        waitForTag("airStation", 5_000)
+        waitForText("Köln Turiner Straße")
+        waitForText("NO2 32 µg/m³")
+        waitForText("(dl-de/by-2-0)")
+        // not a pin dropped as well
+        assertNull(vm.ui.value.place)
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+        // off: no legend
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("layerAir").performScrollTo().performClick()
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { shown("airLegend") == 0 }
+        assertNull(vm.air.value.stations)
     }
 
     @Test

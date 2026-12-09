@@ -35,6 +35,21 @@ describe("air quality layer", () => {
     expect(JSON.parse(String(f?.properties?.station))).toMatchObject({ id: "uba:1", index: 2 });
   });
 
+  it("marks readings older than two hours", () => {
+    const now = Date.parse("2026-12-06T11:30:00.000Z");
+    const fc = stationsToGeoJson(
+      [
+        station("fresh", 0, "2026-12-06T10:00:00.000Z"),
+        station("old", 1, "2026-12-06T09:00:00.000Z"),
+      ],
+      now,
+    );
+    expect(fc.features.map((f) => [f.id, f.properties?.old])).toEqual([
+      ["fresh", false],
+      ["old", true],
+    ]);
+  });
+
   it("finds the newest reading", () => {
     expect(newestReading([station("a", 0, "2026-12-06T08:00:00.000Z"), station("b", 0)])).toBe(
       "2026-12-06T09:00:00.000Z",

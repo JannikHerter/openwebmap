@@ -121,7 +121,9 @@ what was measured there (time, components, publisher, licence). `GET
 /api/places/v1/air/stations` lists every station with a reading of at most 4 h (DE + BE,
 ~540 stations, 180 kB or 20 kB gzipped, `max-age=600`). It comes from the hourly polls above, so
 the layer adds **no requests to the publishers**; the browser refreshes it every 15 minutes
-while the layer is on and the tab is visible.
+while the layer is on and the tab is visible (the Android app: every 15 minutes while it is
+on, not offline). A reading older than 2 hours is drawn faded, and the legend then says
+so: IRCEL-CELINE's readings come about two hours after UBA's.
 
 **Measured, not modelled.** Nothing is drawn between stations, and the legend says so
 ("Nothing is estimated between them"). Google's layer is a coloured surface everywhere; a
@@ -133,7 +135,7 @@ to be a separate, labelled mode. Options checked on 2026-12-06:
 |---|---|---|---|
 | **CAMS European air quality** (Copernicus, ECMWF) | Ensemble median, 0.1° (~10 km), hourly, analysis (assimilates the station data) + 4-day forecast; NO2, O3, PM10, PM2.5, … | The ADS dataset page says CC BY; numerical data from the **Atmosphere Data Store needs a free account** and API key. ECMWF's WMS (`eccharts.ecmwf.int/wms/?token=public`) has `composition_europe_{no2,o3,pm10,pm2p5}_{analysis,forecast}_surface`, but its capabilities say "Registered users only": don't build on the public token | The only surface covering all four countries. Needs a daily ADS download (region subset, a few MB) rendered to images by the places service like the radar. Phase 2, after registration |
 | **IRCEL-CELINE RIO** | Interpolated 4 × 4 km, hourly (`https://geo.irceline.be/rio/wms`, layers `no2_hmean`, `o3_hmean`, `pm10_hmean`, `pm25_hmean`, `*_belaqi_rio_value`) | CC BY 4.0 (WMS AccessConstraints) | Belgium only: a surface that stops at the border |
-| **Luxembourg** (Administration de l'environnement, data.public.lu) | "Air Quality – Telemetric network": 8 stations, hourly values, its own index; "Geostatistical interpolation": 1 km grid | CC0 | Uploaded **once a day** (~22:00 UTC; monthly JSON whose URL changes with each upload, coordinates in LUREF/EPSG:2169), so up to a day old: not "now". Could be shown as older readings |
+| **Luxembourg** (Administration de l'environnement, data.public.lu) | "Air Quality – Telemetric network": 8 stations, hourly values, its own index; "Geostatistical interpolation": 1 km grid | CC0 | Uploaded **once a day** (~22:00 UTC; monthly JSON whose URL changes with each upload, coordinates in LUREF/EPSG:2169), so up to a day old: not "now". Left out (decided 2026-12-09) until there is a live feed |
 | **UBA maps** | Assessment maps (optimal interpolation of RCG model + stations) on umweltbundesamt.de | No live open service found | — |
 | **Luchtmeetnet** (NL) | Stations, hourly; also Luchtmeetnet's own model maps | No stated licence; asked 2026-12-05 | Add as stations once the licence is clear |
 | **EEA up-to-date data / European AQ Index** | All EU stations incl. NL and LU, hourly (E2a, unvalidated) | Parquet download API; no licence statement found for E2a; EEA's map services were down on 2026-12-06 | A possible route to NL/LU stations: check the terms |

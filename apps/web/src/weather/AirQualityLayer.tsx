@@ -10,7 +10,7 @@ import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { AIR_COLORS, AIR_LEVELS, newestReading, stationsToGeoJson } from "./air.ts";
+import { AIR_COLORS, AIR_LEVELS, isOldReading, newestReading, stationsToGeoJson } from "./air.ts";
 
 const SOURCE = "owm-air";
 const AIR_LAYER = "owm-air-stations";
@@ -75,6 +75,9 @@ function addLayer(map: maplibregl.Map) {
         // the light colours (very good, good) need an edge on a light map, very poor on a dark one
         "circle-stroke-color": dark ? "rgba(255, 255, 255, 0.75)" : "rgba(17, 24, 39, 0.55)",
         "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 12, 1.5],
+        // an old reading (over two hours) faded: still there, but not as sure as the rest
+        "circle-opacity": ["case", ["get", "old"], 0.4, 1],
+        "circle-stroke-opacity": ["case", ["get", "old"], 0.4, 1],
       },
     },
     before,
@@ -192,6 +195,8 @@ export function AirQualityLayer() {
       </div>
     );
   const newest = newestReading(stations ?? []);
+  const now = Date.now();
+  const someOld = (stations ?? []).some((s) => isOldReading(s, now));
   return (
     <section className={className} aria-label={t("airQuality")}>
       <ol className="air-scale" aria-label={t("airLegend")}>
@@ -206,6 +211,12 @@ export function AirQualityLayer() {
         {t("airLayerNote")}
         {newest ? ` · ${t("airLatest", { time: formatTime(new Date(newest)) })}` : ""}
       </p>
+      {someOld && (
+        <p className="air-note air-old-note">
+          <span className="air-swatch air-2 air-old" aria-hidden />
+          {t("airOld")}
+        </p>
+      )}
     </section>
   );
 }

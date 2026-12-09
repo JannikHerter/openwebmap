@@ -126,6 +126,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
     var tappedRoutes by remember { mutableStateOf<List<WaymarkedRoute>?>(null) }
     tappedRoutes?.let { RoutesDialog(it) { tappedRoutes = null } }
+    val air by vm.air.collectAsStateWithLifecycle()
+    var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
+    tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
     var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
     var chosenLevel by rememberSaveable { mutableStateOf("0") }
@@ -215,8 +218,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                             ?: shared.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(vm.ownOr(it), moveMap = false) }
                     }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
-                    // not while navigating (web: RoutePopups)
+                    // not while navigating (web: RoutePopups, AirQualityLayer)
                     is MapTap.Routes -> if (nav == null) tappedRoutes = tap.routes
+                    is MapTap.Air -> if (nav == null) tappedAir = vm.air.value.stations?.firstOrNull { it.id == tap.stationId }
                     MapTap.StreetPhoto -> {
                         streetHintDone = true
                         vm.openStreetPhotos(at)
@@ -266,7 +270,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, sketch, sharedList?.list, vm::contourTiles)
+        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, vm::contourTiles)
         // the levels come with the tiles, which go on loading after the map stopped moving
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
             val c = controller ?: return@LaunchedEffect
@@ -408,6 +412,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
+                    airLegend = { AirLegend(air, vm::retryAir) },
                     imageryNote = when (val note = imagery) {
                         null -> null
                         ImageryNote.ZoomIn -> stringResource(R.string.imageryZoomIn)
@@ -544,6 +549,7 @@ private fun MapEffects(
     dark: Boolean,
     language: String,
     radar: RadarUi,
+    air: AirUi,
     sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
     // the shared list that was opened (web: SharedList.tsx's store)
     sharedList: org.openwebmap.app.core.text.SharedList?,
@@ -587,6 +593,10 @@ private fun MapEffects(
         c.setTraveled(nav?.route?.shape, nav?.progress?.takeIf { it.onRoute }?.snap)
     }
     LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
+    // the air quality layer's stations (from the server: not offline)
+    LaunchedEffect(c, air, prefs.layers.air, ui.offline) {
+        c.setAirStations(if (prefs.layers.air && !ui.offline) air.stations.orEmpty() else null, air.atMs)
+    }
     // the rain radar's frame (web: RadarLayer.tsx: one image over the radar's area)
     val radarFrame = radar.frame
     LaunchedEffect(c, radarFrame, radar.frames, prefs.serverUrl, prefs.radar) {

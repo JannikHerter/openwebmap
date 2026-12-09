@@ -259,6 +259,7 @@
   "airLayerNote": "Measured at stations in Germany and Belgium, hourly. Nothing is estimated between them.",
   "airMeasuredAt": "Measured {time}",
   "airLatest": "Latest reading {time}",
+  "airOld": "Faded dots: reading older than 2 hours",
   "airUnavailable": "Air quality is unavailable right now.",
   "transferTooLong": "Too many places for a QR code. Use the file export instead.",
   "stopReached": "Stop reached: {name}",

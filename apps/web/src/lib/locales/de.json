@@ -259,6 +259,7 @@
   "airLayerNote": "Stündliche Messwerte der Stationen in Deutschland und Belgien. Dazwischen wird nichts geschätzt.",
   "airMeasuredAt": "Gemessen {time}",
   "airLatest": "Neuester Messwert {time}",
+  "airOld": "Blasse Punkte: Messwert älter als 2 Stunden",
   "airUnavailable": "Luftqualität ist gerade nicht verfügbar.",
   "transferTooLong": "Zu viele Orte für einen QR-Code. Nutzen Sie stattdessen den Datei-Export.",
   "stopReached": "Zwischenziel erreicht: {name}",

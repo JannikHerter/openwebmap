@@ -259,6 +259,7 @@
   "airLayerNote": "Elk uur gemeten bij meetstations in Duitsland en België. Daartussen wordt niets geschat.",
   "airMeasuredAt": "Gemeten {time}",
   "airLatest": "Laatste meting {time}",
+  "airOld": "Vage stippen: meting ouder dan 2 uur",
   "airUnavailable": "Luchtkwaliteit is nu niet beschikbaar.",
   "transferTooLong": "Te veel plekken voor een QR-code. Gebruik de bestandsexport.",
   "stopReached": "Tussenstop bereikt: {name}",

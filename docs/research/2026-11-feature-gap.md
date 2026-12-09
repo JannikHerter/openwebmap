@@ -93,7 +93,7 @@ openly · **N** = native app only.
 | Satellite / aerial | G, A, H, Mapy, OM (bring your own URL) | B | PDOK Luchtfoto (NL, CC BY 4.0, 8 cm), Flanders OMWRGBMRVL, Wallonia ORTHO, LU ACT (CC0), German DOP20 per Land. Sentinel-2 cloudless after 2016 is NC → not usable |
 | Transit / cycling / hiking route overlays | G, A, Mapy, K, OM, OsmAnd | B | ✅ hiking and cycling. OSM route relations → our own PMTiles layer (Planetiler) |
 | Rain radar, weather warnings | Mapy, OsmAnd | B | ✅ DWD radar with forecast slider and DWD warnings. ✅ KNMI warnings. NINA left out (no stated licence). DWD Open Data (radar, CAP), NINA warnings (DE), KNMI (NL, key), MeteoLux. BE radar is not open |
-| Air quality | G | B | ✅ Germany (UBA, dl-de/by-2-0) and Belgium (IRCEL-CELINE, CC BY 4.0). NL left out: Luchtmeetnet states no licence. Map layer (2026-12-06): station dots with the index colour, measured only (weather.md#map-layer). UBA, Luchtmeetnet, IRCEL-CELINE (CC BY 4.0) |
+| Air quality | G | B | ✅ Germany (UBA, dl-de/by-2-0) and Belgium (IRCEL-CELINE, CC BY 4.0). NL left out: Luchtmeetnet states no licence. Map layer (2026-12-06): station dots with the index colour, measured only, old readings faded, web and Android (weather.md#map-layer). UBA, Luchtmeetnet, IRCEL-CELINE (CC BY 4.0) |
 | Historic maps / photos | – | B | ✅ PDOK yearly orthophotos (NL, 2016–2024). Open: German and Flemish historic imagery. PDOK yearly orthophotos, NRW historical DOP, Flanders historical WMTS |
 | Measure distance, print, embed, send to phone (QR) | G web | A | terra-draw / Turf; `uqr` for QR (few KB) |
 

@@ -3746,6 +3746,23 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.air-old-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.air-old-note .air-swatch {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+}
+
+/* as the map's dots of an old reading (AirQualityLayer: circle-opacity) */
+.air-swatch.air-old {
+  opacity: 0.4;
+}
+
 .air-popup {
   display: flex;
   flex-direction: column;

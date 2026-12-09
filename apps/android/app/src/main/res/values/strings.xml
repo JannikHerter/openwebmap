@@ -417,6 +417,13 @@
     <string name="airStation">Station %1$s, %2$s away</string>
     <string name="airAttribution">Umweltbundesamt with data from the state and federal measuring networks</string>
     <string name="airAttributionBe">IRCEL-CELINE (Belgian Interregional Environment Agency)</string>
+    <string name="attrAir">Air quality:</string>
+    <string name="airLegend">Air quality index, from very good to very poor</string>
+    <string name="airLayerNote">Measured at stations in Germany and Belgium, hourly. Nothing is estimated between them.</string>
+    <string name="airMeasuredAt">Measured %1$s</string>
+    <string name="airLatest">Latest reading %1$s</string>
+    <string name="airOld">Faded dots: reading older than 2 hours</string>
+    <string name="airUnavailable">Air quality is unavailable right now.</string>
     <string name="layerRadar">Rain radar</string>
     <string name="radarUnavailable">The rain radar can\'t be loaded right now.</string>
     <string name="radarFramesLoading">Loading the rain radar…</string>

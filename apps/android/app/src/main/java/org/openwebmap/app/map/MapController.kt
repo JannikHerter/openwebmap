@@ -49,6 +49,10 @@ import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.api.AirStation
+import org.openwebmap.app.core.model.AIR_COLORS
+import org.openwebmap.app.core.model.isOldReading
+import org.openwebmap.app.core.model.mapAirStations
 import org.openwebmap.app.core.model.levelsOf
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.PropertyFactory.rasterFadeDuration
@@ -62,6 +66,7 @@ import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circlePitchAlignment
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
@@ -170,6 +175,8 @@ private const val SRC_MARKERS = "owm-markers"
 private const val SRC_SKETCH = "owm-sketch"
 private const val SRC_ME = "owm-me"
 private const val SRC_RADAR = "owm-radar"
+private const val SRC_AIR = "owm-air"
+private const val LAYER_AIR = "owm-air-stations"
 private const val LAYER_RADAR = "owm-radar"
 
 /** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
@@ -227,6 +234,8 @@ sealed interface MapTap {
     data class Label(val name: String, val at: LngLat) : MapTap
     /** A line or point of the street photos' layer. */
     data object StreetPhoto : MapTap
+    /** A station of the air quality layer, by its `AirStation.id`. */
+    data class Air(val stationId: String) : MapTap
     /** Hiking or cycling routes (web: RoutePopups.tsx). */
     data class Routes(val routes: List<WaymarkedRoute>) : MapTap
     data object Nothing : MapTap
@@ -374,8 +383,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
      * shown already.
      */
     fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null, layers: MapLayers = MapLayers()) {
-        // (the street photos and contours are our own layers, not the style's: no reload for them)
-        val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false, contours = false)}"
+        // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
+        val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false, contours = false, air = false)}"
         if (key == styleKey) return
         styleKey = key
         styleLoading = true
@@ -413,6 +422,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             addOverlays(loaded)
             syncIndoor(loaded)
             syncRadar(loaded)
+            syncAir(loaded)
             syncStreetPhotos(loaded)
             syncContours(loaded)
             syncBackdrop()
@@ -495,6 +505,59 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         if (image == radar) return
         radar = image
         style?.let(::syncRadar)
+    }
+
+    private var airStations: List<AirStation>? = null
+    private var airNowMs = 0L
+
+    /**
+     * The air quality layer (web: weather/AirQualityLayer.tsx): a dot per station in the index's
+     * colour, faded where the reading is old at `nowMs`. Null: off.
+     */
+    fun setAirStations(stations: List<AirStation>?, nowMs: Long) {
+        if (stations == airStations && nowMs == airNowMs) return
+        airStations = stations
+        airNowMs = nowMs
+        style?.let(::syncAir)
+    }
+
+    private fun airFeatures(stations: List<AirStation>) = FeatureCollection.fromFeatures(
+        mapAirStations(stations).map { s ->
+            Feature.fromGeometry(
+                Point.fromLngLat(s.lon, s.lat),
+                JsonObject().apply {
+                    addProperty("id", s.id)
+                    addProperty("index", s.index)
+                    addProperty("old", isOldReading(s, airNowMs))
+                },
+            )
+        },
+    )
+
+    private fun syncAir(style: Style) {
+        val stations = airStations
+        if (stations == null) {
+            style.removeLayer(LAYER_AIR)
+            style.removeSource(SRC_AIR)
+            return
+        }
+        val existing = style.getSourceAs<GeoJsonSource>(SRC_AIR)
+        if (existing != null) return existing.setGeoJson(airFeatures(stations))
+        style.addSource(GeoJsonSource(SRC_AIR, airFeatures(stations)))
+        val dark = styleKind == MapStyleKind.DARK || styleKind == MapStyleKind.SATELLITE_DARK
+        // an old reading (over two hours) faded: still there, but not as sure as the rest
+        val opacity = Expression.switchCase(get("old"), literal(0.4f), literal(1f))
+        val layer = CircleLayer(LAYER_AIR, SRC_AIR).withProperties(
+            circleColor(match(get("index"), literal("#888888"), *AIR_COLORS.mapIndexed { i, c -> stop(i, c) }.toTypedArray())),
+            circleRadius(interpolate(linear(), zoom(), stop(5, 3.5f), stop(9, 6f), stop(14, 9f))),
+            // the light colours (very good, good) need an edge on a light map, very poor on a dark one
+            circleStrokeColor(if (dark) "rgba(255, 255, 255, 0.75)" else "rgba(17, 24, 39, 0.55)"),
+            circleStrokeWidth(interpolate(linear(), zoom(), stop(5, 0.75f), stop(12, 1.5f))),
+            circleOpacity(opacity),
+            circleStrokeOpacity(opacity),
+        )
+        // under the labels, as the web app's
+        if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(layer, LABELS_START_LAYER) else style.addLayer(layer)
     }
 
     private var styleKind = MapStyleKind.LIGHT
@@ -1376,6 +1439,9 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         }
         map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()
             ?.getNumberProperty("index")?.let { return MapTap.AlternativeRoute(it.toInt()) }
+        if (airStations != null) {
+            map.queryRenderedFeatures(box, LAYER_AIR).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Air(it) }
+        }
         if (streetTiles != null && map.queryRenderedFeatures(box, LAYER_STREET_HIT, LAYER_STREET_PICTURES).isNotEmpty()) return MapTap.StreetPhoto
         for (f in map.queryRenderedFeatures(box, "pois")) {
             val at = f.geometry() as? Point ?: continue

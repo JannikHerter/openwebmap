@@ -1,0 +1,95 @@
+{
+ "stations": [
+  {
+   "id": "uba:1255",
+   "name": "Köln Turiner Straße",
+   "lon": 6.9576,
+   "lat": 50.9473,
+   "index": 2,
+   "measuredAt": "2026-11-20T17:00:00.000Z",
+   "components": [
+    {
+     "code": "PM2.5",
+     "unit": "µg/m³",
+     "value": 21
+    },
+    {
+     "code": "PM10",
+     "unit": "µg/m³",
+     "value": 23
+    },
+    {
+     "code": "NO2",
+     "unit": "µg/m³",
+     "value": 32
+    }
+   ],
+   "source": "Umweltbundesamt",
+   "license": "dl-de/by-2-0"
+  },
+  {
+   "id": "uba:1114",
+   "name": "Köln-Rodenkirchen",
+   "lon": 6.9851,
+   "lat": 50.8899,
+   "index": 1,
+   "measuredAt": "2026-11-20T17:00:00.000Z",
+   "components": [
+    {
+     "code": "PM2.5",
+     "unit": "µg/m³",
+     "value": 15
+    },
+    {
+     "code": "PM10",
+     "unit": "µg/m³",
+     "value": 15
+    },
+    {
+     "code": "O3",
+     "unit": "µg/m³",
+     "value": 1
+    },
+    {
+     "code": "NO2",
+     "unit": "µg/m³",
+     "value": 30
+    }
+   ],
+   "source": "Umweltbundesamt",
+   "license": "dl-de/by-2-0"
+  },
+  {
+   "id": "ircel:1744",
+   "name": "Mechelen (Hendrik Speecqvest)",
+   "lon": 4.4832553341975006,
+   "lat": 51.02037444432797,
+   "index": 1,
+   "measuredAt": "2026-11-20T15:00:00.000Z",
+   "components": [
+    {
+     "code": "PM10",
+     "value": 24.8,
+     "unit": "µg/m³"
+    },
+    {
+     "code": "O3",
+     "value": 26.5,
+     "unit": "µg/m³"
+    },
+    {
+     "code": "NO2",
+     "value": 12,
+     "unit": "µg/m³"
+    },
+    {
+     "code": "PM2.5",
+     "value": 19.9,
+     "unit": "µg/m³"
+    }
+   ],
+   "source": "IRCEL-CELINE",
+   "license": "CC BY 4.0"
+  }
+ ]
+}
