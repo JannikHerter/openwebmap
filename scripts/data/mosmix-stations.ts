@@ -18,7 +18,10 @@ const dm = (text: string) => {
 const res = await fetch(CATALOGUE);
 if (!res.ok) throw new Error(`catalogue: HTTP ${res.status}`);
 const out: Array<[id: string, name: string, lon: number, lat: number]> = [];
-for (const line of (await res.text()).split("\n")) {
+// The catalogue is Latin-1 (Ü is one byte 0xDC), although the server says charset=UTF-8:
+// res.text() would turn every umlaut into U+FFFD.
+const text = new TextDecoder("latin1").decode(await res.arrayBuffer());
+for (const line of text.split("\n")) {
   // ID (5) ICAO (4) NAME (20) LAT LON ELEV, fixed columns
   const m = /^(.{5}) (.{4}) (.{20}) +(-?\d+\.\d+) +(-?\d+\.\d+) +(-?\d+)/.exec(line);
   if (!m?.[1] || !m[3] || !m[4] || !m[5]) continue;

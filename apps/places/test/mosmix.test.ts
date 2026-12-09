@@ -53,6 +53,17 @@ describe("MOSMIX", () => {
     expect(nearestStations(-30, 40)).toEqual([]);
   });
 
+  it("keeps the umlauts in the station names (DWD's catalogue is Latin-1)", () => {
+    const rows: Array<[string, string, ...number[]]> = JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, "..", "src", "weather", "mosmix-stations.json"),
+        "utf8",
+      ),
+    );
+    expect(rows.filter((r) => r[1].includes("�")).map((r) => r[1])).toEqual([]);
+    expect(rows.find((r) => r[0] === "E355")?.[1]).toBe("ROTENBURG (WÜMME)");
+  });
+
   it("answers from the nearest station that has a forecast, from now on", async () => {
     const calls: string[] = [];
     const fake = (async (url: string) => {
