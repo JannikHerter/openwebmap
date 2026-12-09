@@ -30,7 +30,8 @@ export type CategoryId =
   | "hairdresser"
   | "doctors"
   | "bank"
-  | "museum";
+  | "museum"
+  | "bar";
 
 /** What a search like "vegan pizza open now" asked of the nearby list (search/intent.ts). */
 export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {

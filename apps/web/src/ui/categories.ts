@@ -171,6 +171,15 @@ export const CATEGORIES: CategoryDef[] = [
     searchOnly: true,
     ranked: true,
   },
+  {
+    id: "bar",
+    label: "bar",
+    icon: "food",
+    kinds: ["bar", "pub", "biergarten"],
+    osmTags: ["amenity:bar", "amenity:pub", "amenity:biergarten"],
+    searchOnly: true,
+    ranked: true,
+  },
 ];
 
 const ICON_BY_VALUE: Record<string, string> = {
@@ -476,4 +485,30 @@ export const CATEGORY_TERMS: Record<CategoryId, string[]> = {
     "lieux a visiter",
   ],
   museum: ["museum", "museums", "museen", "musea", "musee", "musees", "galerie", "gallery"],
+  // (not the Dutch "café": a pub there, a café elsewhere; it stays a café)
+  bar: [
+    "bar",
+    "bars",
+    "pub",
+    "pubs",
+    "beer garden",
+    "beer gardens",
+    "cocktail bar",
+    "cocktail bars",
+    "wine bar",
+    "wine bars",
+    "kneipe",
+    "kneipen",
+    "biergarten",
+    "cocktailbar",
+    "cocktailbars",
+    "weinbar",
+    "weinbars",
+    "kroeg",
+    "kroegen",
+    "bruin cafe",
+    "bar a vin",
+    "bars a vin",
+    "bar a cocktails",
+  ],
 };

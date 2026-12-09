@@ -37,6 +37,7 @@ enum class Category(
     DOCTORS(listOf("amenity:doctors", "amenity:clinic"), searchOnly = true),
     BANK(listOf("amenity:bank"), searchOnly = true),
     MUSEUM(listOf("tourism:museum", "tourism:gallery"), searchOnly = true, ranked = true),
+    BAR(listOf("amenity:bar", "amenity:pub", "amenity:biergarten"), searchOnly = true, ranked = true),
 }
 
 /**
@@ -128,5 +129,11 @@ internal val CATEGORY_TERMS: Map<Category, List<String>> = mapOf(
     ),
     Category.MUSEUM to listOf(
         "museum", "museums", "museen", "musea", "musee", "musees", "galerie", "gallery",
+    ),
+    // (not the Dutch "café": a pub there, a café elsewhere; it stays a café)
+    Category.BAR to listOf(
+        "bar", "bars", "pub", "pubs", "beer garden", "beer gardens", "cocktail bar", "cocktail bars", "wine bar",
+        "wine bars", "kneipe", "kneipen", "biergarten", "cocktailbar", "cocktailbars", "weinbar", "weinbars", "kroeg",
+        "kroegen", "bruin cafe", "bar a vin", "bars a vin", "bar a cocktails",
     ),
 )

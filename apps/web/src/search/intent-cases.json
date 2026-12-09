@@ -219,13 +219,25 @@
   { "q": "Lidl jetzt geöffnet", "intent": null, "search": "Lidl" },
   { "q": "Open Air Kino", "intent": null, "search": "Open Air Kino" },
   { "q": "Bank of Scotland", "intent": null, "search": "Bank of Scotland" },
-
+  { "q": "Bar Centrale", "intent": null, "search": "Bar Centrale" },
   {
     "q": "bar open now",
-    "intent": null,
-    "search": "bar",
-    "gap": "no bar/pub category yet (amenity=bar, pub, biergarten)"
+    "intent": { "categories": ["bar"], "filters": ["open"] },
+    "search": "bar"
   },
+  {
+    "q": "Kneipe in der Nähe",
+    "intent": { "categories": ["bar"], "nearMe": true },
+    "search": "Kneipe"
+  },
+  {
+    "q": "Biergarten in Köln",
+    "intent": { "categories": ["bar"], "location": "Köln" },
+    "search": "Biergarten"
+  },
+  { "q": "kroeg met terras", "intent": { "categories": ["bar"], "filters": ["outdoor"] } },
+  { "q": "bar à vin ouvert", "intent": { "categories": ["bar"], "filters": ["open"] } },
+
   {
     "q": "pizza Köln",
     "intent": null,

@@ -75,8 +75,9 @@ How much data is there? The 50 nearest restaurants and fast-food places around K
   (docs/architecture.md). It checks the stored extra tags, so no index rebuild. Without it the
   50 nearest restaurants were filtered down: **3 pizza places** around Köln Dom; with it the
   50 nearest pizza places, **27 within 1 km**. 2–23 ms per lookup, 130 ms for 20 km around
-  Berlin (cold). The client filters what comes back the same way, so a server without the
-  parameter (or the Android app's offline index) still gives correct, if fewer, results.
+  Berlin (cold). The Android app's offline index (`OfflineGeocoder`) knows the parameter too.
+  The client filters what comes back the same way, so a server without the parameter still
+  gives correct, if fewer, results.
 - A cuisine also asks the name search for its word near the centre (`q=pizza` with the
   category's `osm_tag`s): places named for it but without a `cuisine` tag ("Pizzeria Roma"),
   and the only way to find pizza places in dense areas while a server lacks `osm_extra` (in
@@ -84,19 +85,16 @@ How much data is there? The 50 nearest restaurants and fast-food places around K
 - Android: `core/model/QueryIntent.kt` (word lists generated from the web file into
   `QueryIntentWords.kt`), the search row, `AppViewModel.openIntent`, the chips and notes in
   the nearby panel, strings in four languages.
-- Eval set: `apps/web/src/search/intent-cases.json`, 88 queries in four languages with the
+- Eval set: `apps/web/src/search/intent-cases.json`, 92 queries in four languages with the
   expected intent, incl. names that must stay names and known gaps (marked `gap`). Both the
   web test and the Android `QueryIntentTest` run it.
 
 ## Gaps and next steps
 
-- **No bar/pub, ice cream, playground … categories**: only the app's nearby categories can
-  be asked for ("bar open now" stays a name search). Adding categories is the cheapest way to
-  cover more (each needs chips/labels in both apps).
+- **No ice cream, playground … categories**: only the app's nearby categories can be asked
+  for. Bars and pubs (`amenity=bar|pub|biergarten`, by words only, no chip) were added after
+  the first version; each further category needs labels in both apps.
 - **"pizza Köln"** without a preposition is left to the name search (could be "Pizza Hut").
 - **Opening hours at other times** ("open late", "open Sunday") need an opening-hours
   question at a time other than now.
-- **Android offline** search (`OfflineGeocoder`) ignores `osm_extra`; the client-side check
-  keeps results right but fewer in dense areas. Port the filter if offline category search
-  matters.
 - Free phrasing → the LLM fallback (option 3), measured against this eval set first.

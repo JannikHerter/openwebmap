@@ -71,6 +71,7 @@ val Category.icon: Int
         Category.BANK -> R.drawable.ic_atm
         Category.SIGHTS -> R.drawable.ic_camera
         Category.MUSEUM -> R.drawable.ic_camera
+        Category.BAR -> R.drawable.ic_food
     }
 
 @get:StringRes
@@ -94,6 +95,7 @@ val Category.label: Int
         Category.BANK -> R.string.bank
         Category.SIGHTS -> R.string.sights
         Category.MUSEUM -> R.string.museum
+        Category.BAR -> R.string.bar
     }
 
 @get:StringRes
