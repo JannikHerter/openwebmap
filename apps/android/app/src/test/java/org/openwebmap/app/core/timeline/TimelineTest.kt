@@ -190,6 +190,17 @@ class TimelineTest {
     }
 
     @Test
+    fun `the day before ends the same trip at midnight`() {
+        val midnight = Day.T0 + 24 * 3_600_000L
+        val day = Day(HOME, midnight - 20 * 60_000L).stay(10).move(0.0, 15.0, 20).stay(10)
+        val trip = clip(segment(day.points), Day.T0, midnight).filterIsInstance<Trip>().single()
+        assertEquals(midnight, trip.endMs)
+        assertEquals(midnight, trip.points.last().timeMs)
+        // the other half
+        assertEquals(9_000.0, trip.distanceM, 500.0)
+    }
+
+    @Test
     fun `the day adds up`() {
         val day = Day(HOME).stay(30).move(0.0, 1.4, 10).stay(30).move(180.0, 14.0, 10).stay(30)
         val summary = summarize(segment(day.points))

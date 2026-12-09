@@ -116,6 +116,13 @@ private fun isLocalHost(host: String): Boolean {
 
 /** The user's choices, on this device only (ADR 0004: no accounts). */
 class Settings(context: Context) {
+    companion object {
+        private fun local(context: Context) = context.getSharedPreferences("device", Context.MODE_PRIVATE)
+
+        /** The timeline is switched on, read without the rest of the app (the boot receiver). */
+        fun timelineOn(context: Context): Boolean = local(context).getBoolean("timeline", false)
+    }
+
     private val store: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     /**
@@ -123,7 +130,7 @@ class Settings(context: Context) {
      * `settings.xml` along (data_extraction_rules.xml). The timeline is switched on per phone,
      * after its dialog there.
      */
-    private val local: SharedPreferences = context.getSharedPreferences("device", Context.MODE_PRIVATE)
+    private val local: SharedPreferences = local(context)
     private val _prefs = MutableStateFlow(read())
     val prefs: StateFlow<Prefs> = _prefs.asStateFlow()
 

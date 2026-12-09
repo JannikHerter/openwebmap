@@ -209,7 +209,7 @@ class AppContainer(
             offlineFirst = { true },
         )
         val phoneGeocoder = Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly) { strings.language }
-        org.openwebmap.app.core.timeline.VisitNames({ places.places.value.saved }, { timeline.positions.names() }, phoneGeocoder::reverse)
+        org.openwebmap.app.core.timeline.VisitNames({ places.places.value.saved }, { timeline.positions.names() }, { strings.language }, phoneGeocoder::reverse)
     }
 
     init {

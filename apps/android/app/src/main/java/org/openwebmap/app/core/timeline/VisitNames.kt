@@ -29,16 +29,18 @@ class VisitNames(
     private val saved: () -> List<SavedPlace>,
     /** The names asked for so far (`TimelineStore.names`). */
     private val looked: () -> List<LookedUpName>,
+    /** The app's language: the index's names are in it. */
+    private val language: () -> String,
     /** The phone's own reverse search (a `Geocoder` over [PhoneOnly]); null where it knows nothing. */
     private val reverse: suspend (LngLat) -> Place?,
 ) {
-    /** Names already looked up, by rounded position (about 10 m): a day is shown again and again. */
-    private val known = HashMap<Pair<Long, Long>, VisitName?>()
+    /** Names already looked up, by rounded position (about 10 m) and language: a day is shown again and again. */
+    private val known = HashMap<Triple<Long, Long, String>, VisitName?>()
 
     suspend fun of(visit: Visit): VisitName? {
         savedAt(visit)?.let { return it }
         lookedUpAt(visit)?.let { return it }
-        val key = Math.round(visit.center.lon * 10_000) to Math.round(visit.center.lat * 10_000)
+        val key = Triple(Math.round(visit.center.lon * 10_000), Math.round(visit.center.lat * 10_000), language())
         synchronized(known) { if (key in known) return known[key] }
         val found = try {
             reverse(visit.center)?.let { VisitName(it.name) }

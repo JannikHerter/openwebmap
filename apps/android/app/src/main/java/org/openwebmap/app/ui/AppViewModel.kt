@@ -715,10 +715,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             setSketch("reach", emptyList())
         }
         if (left == Panel.MEASURE) setSketch("measure", emptyList())
-        if (left == Panel.TIMELINE) {
-            timelineJob?.cancel()
-            setSketch("timeline", emptyList())
-        }
+        if (left == Panel.TIMELINE) leaveTimeline()
         // back from what was looked for around a place (whose card a result of it replaced):
         // that place again, not the bare map (as the web app)
         val near = s.near
@@ -743,10 +740,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         incidentsJob?.cancel()
         extrasJob?.cancel()
         reachJob?.cancel()
-        timelineJob?.cancel()
+        if (Panel.TIMELINE in _ui.value.stack) leaveTimeline()
         setSketch("reach", emptyList())
         setSketch("measure", emptyList())
-        setSketch("timeline", emptyList())
         // everything of the panels goes; what the map is drawn from does not change with them
         _ui.update {
             UiState(
@@ -2196,10 +2192,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The recording resumes by itself after a restart (location "all the time"). */
     val timelineResumes: Boolean get() = c.timeline.hasBackgroundAccess()
 
+    /** The view before the timeline showed a day: back there when it closes (not saved meanwhile). */
+    private var beforeTimeline: Pair<LngLat, Double>? = null
+
     fun openTimeline(day: java.time.LocalDate = java.time.LocalDate.now()) {
+        if (_ui.value.panel != Panel.TIMELINE) beforeTimeline = viewCenter?.let { it to viewZoom }
         _ui.update { it.copy(timeline = TimelineDay(day)) }
         push(Panel.TIMELINE)
         loadTimeline(fit = true)
+    }
+
+    /** The past day's view goes with it: the map where it was before, saved as where the app opens. */
+    private fun leaveTimeline() {
+        timelineJob?.cancel()
+        setSketch("timeline", emptyList())
+        beforeTimeline?.let { (at, zoom) -> _camera.trySend(CameraCommand.FlyTo(at, zoom)) }
+        beforeTimeline = null
     }
 
     /** The day before (-1) or after (+1); not past today. */

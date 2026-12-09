@@ -21,6 +21,9 @@ private const val NOTIFICATION_ID = 11
 private const val PAUSED_ID = 12
 const val ACTION_TIMELINE_OFF = "org.openwebmap.app.TIMELINE_OFF"
 
+/** The recorder's alarm: no usable position for a while (`TimelineRecorder.onNoFixAlarm`). */
+const val ACTION_NO_FIX = "org.openwebmap.app.TIMELINE_NO_FIX"
+
 /**
  * Records the timeline while it is switched on (Settings → Timeline): a foreground service of
  * type `location` with its notification, started from the app's screen (Android then lets it
@@ -44,6 +47,16 @@ class TimelineService : LifecycleService() {
         if (intent?.action == ACTION_TIMELINE_OFF) {
             timeline.setEnabled(false)
             stop(startId)
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_NO_FIX) {
+            val running = recorder
+            if (running != null) {
+                running.onNoFixAlarm()
+                return START_STICKY
+            }
+            // an alarm left over from a process Android ended: nothing records
+            stopSelfResult(startId)
             return START_NOT_STICKY
         }
         // first, always: started with startForegroundService, a service that doesn't call

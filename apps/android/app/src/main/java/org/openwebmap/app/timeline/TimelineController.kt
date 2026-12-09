@@ -125,6 +125,8 @@ class TimelineController(private val context: Context, private val settings: Set
 class TimelineBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        // most never switch it on: then the app isn't built at every restart and update
+        if (!Settings.timelineOn(context)) return
         (context.applicationContext as OwmApp).container.timeline.onRestarted()
     }
 }

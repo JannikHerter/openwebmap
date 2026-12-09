@@ -67,9 +67,11 @@ Without activity recognition, the phone's own positions tell whether it moves:
   positions are GPS ones.
 - **Moving again:** when the motion sensor fires, or a position is more than 120 m away (and
   more than twice its error) from where the phone stayed.
-- **No position at all for 5 min while moving** (indoors on a phone without network location,
-  where GPS finds nothing): still where the last position was, so GPS rests until a position
-  from elsewhere or the motion sensor.
+- **No usable position for 5 min while moving** (indoors on a phone without network location,
+  where GPS finds nothing; a cell's 2-km guesses don't count): still where the last position
+  was, so GPS rests until a position from elsewhere or the motion sensor. The 5 min are an
+  alarm (`AlarmManager`, inexact, allowed in doze), not a timer: a timer doesn't count the time
+  the phone sleeps, and with the screen off and no fix coming it sleeps nearly all the time.
 - **Kept:** positions better than 500 m, at most one a minute while standing, nothing out of
   order.
 
@@ -285,7 +287,8 @@ Protection:
   answers after its day was deleted.
 - **The map of a past day.** Opening a day moves the map there, and its tiles (and live traffic)
   come from the server as for any place looked at, unless a downloaded region covers it. The
-  server keeps no access logs. The app doesn't save that view as where to open next time.
+  server keeps no access logs. The app doesn't save that view as where to open next time: when
+  the timeline closes the map flies back to where it was before.
 
 What file-based encryption doesn't cover: an unlocked phone that is compromised (root, a
 forensic tool after first unlock). Options for an extra layer, not built:

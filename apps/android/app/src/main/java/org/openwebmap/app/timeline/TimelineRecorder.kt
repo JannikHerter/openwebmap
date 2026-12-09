@@ -1,7 +1,10 @@
 package org.openwebmap.app.timeline
 
 import android.annotation.SuppressLint
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.TriggerEvent
@@ -9,9 +12,10 @@ import android.hardware.TriggerEventListener
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
-import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import androidx.core.app.AlarmManagerCompat
 import androidx.core.location.LocationListenerCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
@@ -19,6 +23,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.timeline.LocationAsk
 import org.openwebmap.app.core.timeline.Pace
 import org.openwebmap.app.core.timeline.RecordingPolicy
+import org.openwebmap.app.core.timeline.RecordingRules
 import org.openwebmap.app.core.timeline.TimelinePoint
 import java.util.concurrent.Executors
 
@@ -28,7 +33,7 @@ import java.util.concurrent.Executors
  * from Android 12, the significant-motion sensor). Runs in the timeline's foreground service.
  */
 class TimelineRecorder(
-    context: Context,
+    private val context: Context,
     /** Positions to store; called on a background thread of its own, in order. */
     private val keep: (List<TimelinePoint>) -> Unit,
 ) {
@@ -43,14 +48,20 @@ class TimelineRecorder(
     private var running = false
     private var asked: LocationAsk? = null
 
-    /** No position for a while while moving: GPS rests ([RecordingPolicy.onNoFix]). */
-    private val handler = Handler(Looper.getMainLooper())
-    private val noFix = Runnable {
-        if (running) {
-            policy.onNoFix()
-            apply()
-        }
-    }
+    /**
+     * No usable position for a while while moving: GPS rests ([RecordingPolicy.onNoFix]). An
+     * alarm, not a timer: a timer doesn't count the time the phone sleeps, and with the screen
+     * off and no fix coming (indoors, no network location) it sleeps nearly all the time.
+     */
+    private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val noFixAlarm = PendingIntent.getService(
+        context, 13,
+        Intent(context, TimelineService::class.java).setAction(ACTION_NO_FIX),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** `elapsedRealtime` of the last usable position, or of when the moving began. */
+    private var fixAt = 0L
 
     val pace: Pace get() = policy.pace
 
@@ -76,9 +87,25 @@ class TimelineRecorder(
     private fun onLocations(locations: List<Location>) {
         if (!running) return
         val before = policy.pace
-        val kept = locations.sortedBy { it.time }.map { it.toPoint() }.filter(policy::onPosition)
+        val points = locations.sortedBy { it.time }.map { it.toPoint() }
+        // (a position too rough to keep, a cell's 2 km, doesn't count as one)
+        if (points.any { (it.accuracyM ?: 0.0) <= policy.rules.maxAccuracyM }) fixAt = SystemClock.elapsedRealtime()
+        val kept = points.filter(policy::onPosition)
         if (kept.isNotEmpty()) writer.execute { runCatching { keep(kept) }.onFailure { Log.w("OpenWebMap", "timeline: not stored", it) } }
-        if (policy.pace != before) apply() else waitForFix()
+        if (policy.pace != before) apply() else restIfNoFix()
+    }
+
+    /** The no-fix alarm went off (`TimelineService`): GPS rests, or the alarm waits on from the newest position. */
+    fun onNoFixAlarm() {
+        if (running && policy.pace == Pace.MOVING && !restIfNoFix()) armNoFix()
+    }
+
+    /** Lets GPS rest if no usable position came for [RecordingRules.noFixMs] while moving. */
+    private fun restIfNoFix(): Boolean {
+        if (!running || policy.pace != Pace.MOVING || SystemClock.elapsedRealtime() < fixAt + policy.rules.noFixMs) return false
+        policy.onNoFix()
+        apply()
+        return true
     }
 
     @SuppressLint("MissingPermission") // the service only starts with location access
@@ -101,7 +128,7 @@ class TimelineRecorder(
         if (!running) return
         running = false
         asked = null
-        handler.removeCallbacks(noFix)
+        alarms.cancel(noFixAlarm)
         manager.removeUpdates(listener)
         manager.removeUpdates(passive)
         motionSensor?.let { sensors.cancelTriggerSensor(motion, it) }
@@ -133,13 +160,23 @@ class TimelineRecorder(
         motionSensor?.let { sensor ->
             if (policy.pace == Pace.STILL) sensors.requestTriggerSensor(motion, sensor) else sensors.cancelTriggerSensor(motion, sensor)
         }
-        waitForFix()
+        // the pace changed (or the recording began): while moving, the time without a position
+        // starts now; the alarm then checks, and asks again after the newest position
+        if (policy.pace == Pace.MOVING) {
+            fixAt = SystemClock.elapsedRealtime()
+            armNoFix()
+        } else {
+            alarms.cancel(noFixAlarm)
+        }
     }
 
-    /** While moving: the time without a position starts (again) now. */
-    private fun waitForFix() {
-        handler.removeCallbacks(noFix)
-        if (policy.pace == Pace.MOVING) handler.postDelayed(noFix, policy.rules.noFixMs)
+    /**
+     * Inexact and allowed in doze (no permission needed; in doze at most every ~9 min, enough
+     * for a 5-min limit). Set once per moving stretch and again when it went off too early,
+     * not after every position.
+     */
+    private fun armNoFix() {
+        AlarmManagerCompat.setAndAllowWhileIdle(alarms, AlarmManager.ELAPSED_REALTIME_WAKEUP, fixAt + policy.rules.noFixMs, noFixAlarm)
     }
 
     /**
