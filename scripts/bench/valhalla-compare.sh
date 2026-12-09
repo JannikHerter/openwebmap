@@ -6,6 +6,7 @@
 #
 #   scripts/bench/valhalla-compare.sh <out-dir> [--variants "default jemalloc …"] [--rounds 2]
 #       [--seconds 120] [--soak-hours 3] [--memory 5g] [--cpus 4] [--port 8012]
+#       [--traffic-cache <copy of data/traffic/match-cache.sqlite>]
 #
 # <out-dir> gets requests.jsonl (built on the first variant if missing), throughput.jsonl,
 # soak-<variant>.jsonl, arenas-<variant>.txt and log.txt. Takes a day with the defaults: start
@@ -16,7 +17,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: valhalla-compare.sh <out-dir> [options]}
 shift
 variants="default jemalloc mmap1024k nothp arena8 arena4" rounds=2 seconds=120 soak=3
-memory=5g cpus=4 port=8012
+memory=5g cpus=4 port=8012 cache=""
 while (($#)); do
   case $1 in
     --variants) variants=$2 ;;
@@ -26,6 +27,7 @@ while (($#)); do
     --memory) memory=$2 ;;
     --cpus) cpus=$2 ;;
     --port) port=$2 ;;
+    --traffic-cache) cache=$2 ;;
     *) echo "unknown option $1" >&2 && exit 64 ;;
   esac
   shift 2
@@ -42,7 +44,8 @@ if [[ ! -s $out/requests.jsonl ]]; then
   first=${variants%% *}
   log "building the request set on $first"
   start "$first"
-  "$node" "$here/valhalla.ts" requests --url "$url" --out "$out/requests.jsonl" 2>&1 | tee -a "$out/log.txt"
+  "$node" "$here/valhalla.ts" requests --url "$url" --out "$out/requests.jsonl" \
+    ${cache:+--traffic-cache "$cache"} 2>&1 | tee -a "$out/log.txt"
 fi
 
 for ((r = 1; r <= rounds; r++)); do
