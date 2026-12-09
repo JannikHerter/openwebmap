@@ -11,7 +11,10 @@ enum class RouteNetwork { INTERNATIONAL, NATIONAL, REGIONAL, LOCAL }
 /** What runs there: a waymarked route or a public transport line of a mode. */
 enum class RouteKind { HIKING, CYCLING, RAIL, SUBURBAN, SUBWAY, LIGHT_RAIL, TRAM, MONORAIL, BUS, FERRY }
 
-/** A route's name (or ref), its kind, and how far it reaches (waymarked routes only). */
+/**
+ * A route's name (or ref; "" for a transit line without either), its kind, and how far it
+ * reaches (waymarked routes only).
+ */
 data class WaymarkedRoute(val name: String, val kind: RouteKind, val network: RouteNetwork?)
 
 /**
@@ -54,11 +57,14 @@ fun waymarkedRoutes(features: List<Map<String, String?>>): List<WaymarkedRoute> 
     val seen = LinkedHashMap<String, WaymarkedRoute>()
     for (p in features) {
         val transit = p["g"]?.let { TRANSIT_KINDS[p["m"] ?: it] }
-        // a line: its ref and name, or the refs of the trains or buses on the stretch
-        val name = if (transit != null) p["refs"] ?: lineName(p["ref"], p["name"]) else p["name"] ?: p["ref"]
-        if (name.isNullOrEmpty() || name in seen) continue
+        // a line: its ref and name, or the refs of the trains or buses on the stretch; without
+        // any, "" (the list names it by its kind)
+        val name = if (transit != null) p["refs"] ?: lineName(p["ref"], p["name"]) ?: "" else p["name"] ?: p["ref"]
+        if (name == null || (name.isEmpty() && transit == null)) continue
+        val key = name.ifEmpty { "$transit" }
+        if (key in seen) continue
         val kind = transit ?: if (p["route"] == "bicycle" || p["route"] == "mtb") RouteKind.CYCLING else RouteKind.HIKING
-        seen[name] = WaymarkedRoute(name, kind, routeNetwork(p["network"]))
+        seen[key] = WaymarkedRoute(name, kind, routeNetwork(p["network"]))
         if (seen.size >= MAX_ROUTES_LISTED) break
     }
     return seen.values.toList()

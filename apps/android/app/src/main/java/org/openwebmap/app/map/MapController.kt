@@ -1324,12 +1324,13 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"))
         }
         // the waymarked routes and transit lines there (their layers are only in the style
-        // while switched on)
-        val routes = waymarkedRoutes(
-            map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling", "owm-pt-urban", "owm-pt-rail", "owm-pt-bus").map { f ->
-                ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) }
-            },
-        )
+        // while switched on); transit lines only right under the finger: buses run along most
+        // streets, a tap next to one means the spot
+        val near = 4 * context.resources.displayMetrics.density
+        val lineBox = RectF(point.x - near, point.y - near, point.x + near, point.y + near)
+        val features = map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling") +
+            map.queryRenderedFeatures(lineBox, "owm-pt-urban", "owm-pt-rail", "owm-pt-bus")
+        val routes = waymarkedRoutes(features.map { f -> ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) } })
         if (routes.isNotEmpty()) return MapTap.Routes(routes)
         // a town's name: only where it is drawn (with room around it, a tap next to a big label
         // meant the spot)

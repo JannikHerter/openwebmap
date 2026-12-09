@@ -205,7 +205,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.Marker -> vm.ui.value.let { u -> u.categoryPlaces + u.along?.places.orEmpty().map { it.place } }
                         .firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
-                    is MapTap.Routes -> tappedRoutes = tap.routes
+                    // not while navigating (web: RoutePopups)
+                    is MapTap.Routes -> if (nav == null) tappedRoutes = tap.routes
                     MapTap.StreetPhoto -> {
                         streetHintDone = true
                         vm.openStreetPhotos(at)
@@ -701,7 +702,8 @@ private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
             Column(Modifier.testTag("routesHere")) {
                 for (r in routes) {
                     // (OSM text: plain text)
-                    Text(r.name, fontWeight = FontWeight.SemiBold)
+                    val kind = stringResource(r.kind.label)
+                    Text(r.name.ifEmpty { kind }, fontWeight = FontWeight.SemiBold)
                     val network = when (r.network) {
                         RouteNetwork.INTERNATIONAL -> R.string.networkInternational
                         RouteNetwork.NATIONAL -> R.string.networkNational
@@ -710,7 +712,7 @@ private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
                         null -> null
                     }
                     Text(
-                        listOfNotNull(stringResource(r.kind.label), network?.let { stringResource(it) }).joinToString(" · "),
+                        listOfNotNull(kind.takeIf { r.name.isNotEmpty() }, network?.let { stringResource(it) }).joinToString(" · "),
                         Modifier.padding(bottom = 8.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

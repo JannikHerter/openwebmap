@@ -36,9 +36,9 @@ const NETWORK: Record<string, MessageKey> = {
  */
 export function RoutePopups() {
   const map = useMap();
-  const { view, measure } = useAppState();
-  const stateRef = useRef({ view, measure });
-  stateRef.current = { view, measure };
+  const { view, measure, picking } = useAppState();
+  const stateRef = useRef({ view, measure, picking });
+  stateRef.current = { view, measure, picking };
   useEffect(() => {
     if (!map) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: "300px" });
@@ -85,11 +85,14 @@ export function RoutePopups() {
       if (!seen.size) return;
       popup.setLngLat(e.lngLat).setDOMContent(list).addTo(map);
     };
+    // measuring or picking a point: the crosshair stays (MapInteractions)
+    const crosshair = () =>
+      Boolean(stateRef.current.measure) || stateRef.current.picking !== undefined;
     const pointer = () => {
-      map.getCanvas().style.cursor = "pointer";
+      if (!crosshair()) map.getCanvas().style.cursor = "pointer";
     };
     const unpointer = () => {
-      map.getCanvas().style.cursor = "";
+      if (!crosshair()) map.getCanvas().style.cursor = "";
     };
     // one listener for all layers: a click on overlapping lines lists them in one popup
     map.on("click", LAYERS, onClick);

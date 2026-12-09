@@ -43,6 +43,9 @@ class WaymarkedRoutesTest {
                 mapOf("g" to "urban", "m" to "tram", "ref" to "4", "name" to "Lijn 4"),
                 mapOf("g" to "rail", "refs" to "RE1, RE5, ICE"),
                 mapOf("g" to "bus", "refs" to "130, 132"),
+                // without refs: by kind, once
+                mapOf("g" to "rail"),
+                mapOf("g" to "rail"),
             ),
         )
         assertEquals(
@@ -51,6 +54,7 @@ class WaymarkedRoutesTest {
                 WaymarkedRoute("4 Lijn 4", RouteKind.TRAM, null),
                 WaymarkedRoute("RE1, RE5, ICE", RouteKind.RAIL, null),
                 WaymarkedRoute("130, 132", RouteKind.BUS, null),
+                WaymarkedRoute("", RouteKind.RAIL, null),
             ),
             routes,
         )

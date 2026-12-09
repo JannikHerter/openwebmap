@@ -90,6 +90,11 @@ for (const { tags, members } of routes) {
     index = allLines.length;
     allLines.push(line);
     indexOf.set(key, index);
+  } else {
+    // the same ref and colour in another town (tram 1 in Erfurt and Jena), or a direction
+    // named on its own: the name of only one of them would be wrong for the others
+    const merged = allLines[index];
+    if (merged && merged.name !== line.name) merged.name = "";
   }
   for (const m of list.split(",")) {
     if (!m.startsWith("w")) continue;
