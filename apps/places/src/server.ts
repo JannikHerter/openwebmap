@@ -15,8 +15,10 @@ import {
   type ResolvedSource,
   selectSource,
   sourcesInView,
+  tileSources,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
+import { stackTiles } from "./imagery-stack.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
 
 export { clientKey, isPrivateAddress };
@@ -557,12 +559,15 @@ export function createApp(
       });
     });
 
-    /** Aerial imagery tile from the publisher covering it (cached on disk). */
+    /**
+     * Aerial imagery tile from the publisher covering it (cached on disk). At a border, put
+     * together from the publishers on both sides.
+     */
     app.get("/v1/imagery/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
       const z = Number(c.req.param("z"));
       const x = Number(c.req.param("x"));
       const y = Number(c.req.param("y"));
-      const source = selectSource(imagery.sources, z, x, y);
+      const [source, ...below] = tileSources(imagery.sources, z, x, y);
       if (!source) {
         // No open imagery here (or zoomed out): an empty tile, and the map shows what's below.
         // Not a 404: MapLibre logs every failed tile as an error.
@@ -570,6 +575,27 @@ export function createApp(
           "content-type": "image/png",
           "cache-control": "public, max-age=86400",
           "x-imagery-source": "none",
+        });
+      }
+      if (below.length > 0) {
+        const results = await Promise.all(
+          [source, ...below].map((s) => imagery.tiles.get(s, z, x, y, s.upstream.kind === "wms")),
+        );
+        const [top, ...rest] = results;
+        if (top?.status !== "ok") {
+          c.header("retry-after", "5");
+          return c.text(top?.status === "busy" ? "busy" : "upstream error", 503);
+        }
+        const used = [source, ...below].filter((_, i) => results[i]?.status === "ok");
+        const body = await stackTiles(
+          results.flatMap((r) => (r.status === "ok" ? [r.tile.body] : [])),
+        ).catch((err: unknown) => logUpstream("imagery stack", err));
+        if (!body) return c.text("upstream error", 503);
+        return c.body(new Uint8Array(body), 200, {
+          "content-type": "image/jpeg",
+          // a neighbour that failed leaves a white patch: soon ask again
+          "cache-control": `public, max-age=${rest.every((r) => r.status === "ok") ? 604800 : 60}`,
+          "x-imagery-source": used.map((s) => s.id).join("+"),
         });
       }
       const result = await imagery.tiles.get(source, z, x, y);
