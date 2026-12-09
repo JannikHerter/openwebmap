@@ -138,8 +138,11 @@ describe("Verkeerscentrum classification", () => {
     // per direction: a two-way N road keeps its other direction open
     expect(short?.oneWay).toBe(true);
     // the feed draws lines against traffic; matched in driving direction
-    expect(short?.lines[0]).toEqual([...(record.lines[0] ?? [])].reverse());
+    const reversed = [...(record.lines[0] ?? [])].reverse();
+    expect(short?.lines[0]).toEqual(reversed);
     expect(short?.lines[0]?.[0]).not.toEqual(record.lines[0]?.[0]);
+    // the clients' on-route check needs the driving direction too
+    expect(short?.event.geometry).toEqual({ type: "LineString", coordinates: reversed });
     expect(short?.event.blocking).toBe(false);
     expect(short?.event.penalized).toBe(true);
   });

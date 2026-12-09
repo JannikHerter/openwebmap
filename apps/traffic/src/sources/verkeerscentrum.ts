@@ -56,7 +56,11 @@ const TYPE_TITLES: Record<string, string> = {
 const SOFT_MAX_MS = days(60);
 
 export function classifyVerkeerscentrum(record: Datex3Record, now: number): Classified | undefined {
-  const geometry = geometryOf(record);
+  // The feed draws each line from the head of the event back upstream: reversed, it runs in
+  // driving direction, as the matcher and the clients' on-route check expect (as given, it
+  // matches the opposite carriageway or fails). Both closed directions come as two records.
+  const lines = record.lines.map((line) => [...line].reverse());
+  const geometry = geometryOf({ ...record, lines });
   if (!geometry) return undefined; // e.g. empty ReroutingManagement stubs
   const kind = kindOf(record);
   const closes = record.active && kind === "closure" && durationMs(record, now) <= SOFT_MAX_MS;
@@ -85,10 +89,7 @@ export function classifyVerkeerscentrum(record: Datex3Record, now: number): Clas
   const jamKph = record.active ? jamSpeedKph(record) : undefined;
   return {
     event,
-    // The feed draws each line from the head of the event back upstream: reversed, it runs in
-    // driving direction (matched forward it lands on the opposite carriageway or fails). Both
-    // closed directions come as two records.
-    lines: record.lines.map((line) => [...line].reverse()),
+    lines,
     rampOnly: rampOnly(record),
     oneWay: true,
     ...(closes ? { closure: "soft" as const } : {}),

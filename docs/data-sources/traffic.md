@@ -188,8 +188,9 @@ Quirks and rules:
 - Lines are drawn **against the direction of traffic**, from the head of the queue or works
   back upstream (2026-12-09: of 35 queue and closure lines ≥ 150 m, 29 matched only reversed,
   0.2–1.7 m from the line; forward they landed 10–24 m away on the opposite carriageway or
-  failed; the other 6 are on two-way roads). They are reversed before matching. A closure of
-  both directions comes as two records, so each closes only its own direction (`oneWay`).
+  failed; the other 6 are on two-way roads). They are reversed for matching and in the events
+  sent to the apps, whose on-route check compares directions. A closure of both directions
+  comes as two records, so each closes only its own direction (`oneWay`).
 - Queues (`AbnormalTraffic`) are written as slow edges: stationary 10, queuing 20, slow
   40 km/h (capped at the edge's own speed). The feed has queue lengths but no speeds.
 - Some records are `validityStatus=active` with an `overallEndTime` in the past — treated as
