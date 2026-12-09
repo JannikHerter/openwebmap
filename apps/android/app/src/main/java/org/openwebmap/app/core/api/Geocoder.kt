@@ -243,12 +243,13 @@ fun mergeResults(
     fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     // parts of a station (platforms, entrances, the railway "site") come after the station
     val aboutParking = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE).containsMatchIn(q)
-    // a chain's name on what isn't one of its stores (the IKEA tower, the bus stop): last
+    // a chain's name on what isn't one of its stores (the IKEA tower, the bus stop): left out
+    // ("ikea parkplatz" is no chain and still finds the car park)
     val storeClasses = brand.map { it.category }.toSet()
     fun notAStore(p: Place) =
         brand.isNotEmpty() && hasWord(p) && p.tags["brand"] == null && p.category !in storeClasses
     fun part(p: Place) =
-        if (p.category in PART_OF_STATION || (!aboutParking && p.category in BESIDE_PLACES) || notAStore(p)) 1 else 0
+        if (p.category in PART_OF_STATION || (!aboutParking && p.category in BESIDE_PLACES)) 1 else 0
     fun score(p: Place) = (if (hasWord(p)) 2 else 0) + (if (hasWord(p) && wellKnown(p)) 1 else 0)
     val ranked = biased
         .mapIndexed { i, p -> Triple(p, i, score(p) - part(p) * 2) }
@@ -280,7 +281,7 @@ fun mergeResults(
     // Wikidata entry is no landmark here)
     val isOfBrand = brandMatcher(q)
     fun ofBrand(p: Place?) = p != null && brand.isNotEmpty() && isOfBrand(p)
-    val chain = if (brand.isNotEmpty()) brand.take(BRAND_STORES) + ranked.filterNot(::ofBrand) else ranked
+    val chain = if (brand.isNotEmpty()) brand.take(BRAND_STORES) + ranked.filterNot { ofBrand(it) || notAStore(it) } else ranked
     val first = landmark?.takeUnless(::ofBrand)
     val after = fallback?.takeUnless(::ofBrand)
     val local = when {

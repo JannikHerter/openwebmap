@@ -459,7 +459,7 @@ describe("chains (brand search)", () => {
   };
   const textSearch = [taufkirchen, tower, ulm, landuse, carSharing, restaurant];
 
-  it("shows the nearest stores first, then the rest; not the tower or car sharing", () => {
+  it("shows the nearest stores, not the tower or car sharing", () => {
     const ids = mergeResults(
       textSearch,
       [taufkirchen],
@@ -470,13 +470,9 @@ describe("chains (brand search)", () => {
       [],
       [ulm, sindelfingen, ludwigsburg],
     ).map((p) => p.id);
-    expect(ids.slice(0, 3)).toEqual(["W1", "W2", "W3"]);
-    // a store the text search found farther away than the nearest ones: left out
-    expect(ids).not.toContain("W4");
-    // things that only carry the name: at the end
-    expect(ids.slice(-3).sort()).toEqual(["N5", "N6", "W7"]);
-    // something else of the brand (its restaurant) stays, before them
-    expect(ids.indexOf("N8")).toBeLessThan(ids.indexOf("N5"));
+    // the brand's other places the text search found (a farther store, its restaurant) are the
+    // chain's list's; things that only carry the name are left out
+    expect(ids).toEqual(["W1", "W2", "W3"]);
   });
 
   it("without a chain, the text search's order is kept", () => {
@@ -505,7 +501,7 @@ describe("chains (brand search)", () => {
       [],
       [bank("N1", "Sparkasse")],
     ).map((p) => p.id);
-    expect(ids).toEqual(["N1", "N2", "N3"]);
+    expect(ids).toEqual(["N1", "N2"]);
   });
 
   it("names the chain as most of its stores spell it", () => {

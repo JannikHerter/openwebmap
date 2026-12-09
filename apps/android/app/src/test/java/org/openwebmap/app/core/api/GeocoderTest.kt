@@ -303,12 +303,11 @@ class GeocoderTest {
     private val textSearch = listOf(taufkirchen, tower, ulm, landuse, carSharing, restaurant)
 
     @Test
-    fun `a chain shows its nearest stores first, then the rest, not the tower or car sharing`() {
+    fun `a chain shows its nearest stores, not the tower or car sharing`() {
         val got = ids(mergeResults(textSearch, listOf(taufkirchen), "ikea", 8, riedlingen, brand = listOf(ulm, sindelfingen, ludwigsburg)))
-        assertEquals(listOf("W1", "W2", "W3"), got.take(3))
-        assertFalse(got.contains("W4"))
-        assertEquals(listOf("N5", "N6", "W7"), got.takeLast(3).sorted())
-        assertTrue(got.indexOf("N8") < got.indexOf("N5"))
+        // the brand's other places (a farther store, its restaurant) are the chain list's; things
+        // that only carry the name are left out
+        assertEquals(listOf("W1", "W2", "W3"), got)
         // without a chain the text search's order is kept
         val plain = ids(mergeResults(textSearch, emptyList(), "ikea", 8, riedlingen))
         assertTrue(plain.contains("W4"))
@@ -323,7 +322,7 @@ class GeocoderTest {
         )
         val stop = bank("N3").copy(category = "highway=bus_stop")
         assertEquals(
-            listOf("N1", "N2", "N3"),
+            listOf("N1", "N2"),
             ids(mergeResults(listOf(stop, bank("N2")), emptyList(), "sparkasse", 8, riedlingen, brand = listOf(bank("N1", "Sparkasse")))),
         )
     }

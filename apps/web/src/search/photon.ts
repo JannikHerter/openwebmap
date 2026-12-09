@@ -322,14 +322,13 @@ export function mergeResults(
   // the station itself and everything else with that name
   const aboutParking = /park|halte|stop|bus/i.test(q);
   // a chain's name on what isn't one of its stores (the IKEA tower, the bus stop, its land
-  // use): after everything else
+  // use): left out ("ikea parkplatz" is no chain and still finds the car park)
   const storeClasses = new Set(brand.map((p) => p.category));
   const notAStore = (p: Place) =>
     brand.length > 0 && hasWord(p) && !p.tags?.brand && !storeClasses.has(p.category);
   const part = (p: Place) =>
     PART_OF_STATION.has(p.category ?? "") ||
-    (!aboutParking && BESIDE_PLACES.has(p.category ?? "")) ||
-    notAStore(p)
+    (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
       ? 1
       : 0;
   // within a group, places near the view before far ones (Photon's bias can still put Halle's
@@ -364,7 +363,7 @@ export function mergeResults(
   // Wikidata entry is no landmark here)
   const ofBrand = (p: Place | undefined) => !!p && brand.length > 0 && brandMatcher(q)(p);
   const chain = brand.length
-    ? [...brand.slice(0, BRAND_STORES), ...ranked.filter((p) => !ofBrand(p))]
+    ? [...brand.slice(0, BRAND_STORES), ...ranked.filter((p) => !ofBrand(p) && !notAStore(p))]
     : ranked;
   const first = ofBrand(landmark) ? undefined : landmark;
   const after = ofBrand(fallback) ? undefined : fallback;
