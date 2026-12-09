@@ -78,7 +78,10 @@ export function AtThisPlace({ place }: { place: Place }) {
   if (!inside) return null;
 
   /** The indoor map at this floor: around the venue, close enough for the floor picker. */
-  /** The floor's places in view (a venue's box can span several terminals or campuses). */
+  /**
+   * The floor's places in view (a venue's box can span several terminals or campuses); when
+   * they are too far apart for the floor picker's zoom, its most important place.
+   */
   function showFloor(level: string, places: Place[]) {
     if (!map) return;
     setLayers({ indoor: true });
@@ -92,9 +95,10 @@ export function AtThisPlace({ place }: { place: Place }) {
       ],
       { padding: mapPadding(40) },
     );
+    const zoom = camera?.zoom ?? INDOOR_ZOOM;
     map.flyTo({
-      center: [(w + e) / 2, (s + n) / 2],
-      zoom: Math.max(INDOOR_ZOOM, Math.min(19, camera?.zoom ?? INDOOR_ZOOM)),
+      center: zoom < INDOOR_ZOOM && places[0] ? places[0].lngLat : [(w + e) / 2, (s + n) / 2],
+      zoom: Math.max(INDOOR_ZOOM, Math.min(19, zoom)),
       padding: mapPadding(40),
       duration: 800,
     });

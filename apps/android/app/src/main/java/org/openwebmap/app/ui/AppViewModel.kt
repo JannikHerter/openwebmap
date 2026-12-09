@@ -1271,16 +1271,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val indoorLevelRequests: Flow<String> = _indoorLevel.receiveAsFlow()
 
     /**
-     * The indoor map of a venue at one floor, `box` around that floor's places ("At this place"
-     * → floor plan; web: AtThisPlace `showFloor`, which fits the zoom to the box within 17..19;
-     * here a fixed 17.5).
+     * The indoor map of a venue at one floor ("At this place" → floor plan): the middle of the
+     * floor's places, or its most important place when they are too far apart for the zoom
+     * (terminals, campuses). Web: AtThisPlace `showFloor`, which fits the zoom to the places
+     * within 17..19; here a fixed 17.5, which shows about 500 m.
      */
-    fun showIndoorFloor(level: String, box: BBox) {
+    fun showIndoorFloor(level: String, places: List<Place>) {
+        val first = places.firstOrNull() ?: return
         val layers = prefs.value.layers
         if (!layers.indoor) setMapLayers(layers.copy(indoor = true))
         _indoorLevel.trySend(level)
-        // close enough for the level picker, whatever the venue's size
-        _camera.trySend(CameraCommand.FlyTo(LngLat((box.west + box.east) / 2, (box.south + box.north) / 2), INDOOR_FLOOR_ZOOM))
+        val box = bboxOf(places.map { it.lngLat })
+        val centre = if (distanceM(LngLat(box.west, box.south), LngLat(box.east, box.north)) > 500) first.lngLat
+            else LngLat((box.west + box.east) / 2, (box.south + box.north) / 2)
+        _camera.trySend(CameraCommand.FlyTo(centre, INDOOR_FLOOR_ZOOM))
     }
 
     // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
