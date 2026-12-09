@@ -37,7 +37,7 @@
   (Deutschlandticket) on the web and Android (2026-12-04)
 - Measured traffic flow beyond the Netherlands: Verkehrslage Hamburg (city-wide, and the
   motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
-  Luxembourg (CITA); Verkeerscentrum Vlaanderen on by default (CC BY 4.0) (2026-12-09)
+  Luxembourg (CITA) (2026-12-09)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 

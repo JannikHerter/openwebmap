@@ -15,7 +15,7 @@ publishes flow for the whole road network. What the open feeds can give:
 | Area | Today | Achievable with open data |
 |---|---|---|
 | Hamburg, its surroundings, motorways of the north (to Bremen, Hannover, Lübeck, Flensburg) | events | **city-wide flow, every 5 min** (built: `hamburg-flow`) |
-| Flemish motorways | closures (GIPOD), queues opt-in | **measured speeds every minute** (built: `miv`), queues on by default (CC BY 4.0) |
+| Flemish motorways | closures (GIPOD), queues and closures (Verkeerscentrum) | **measured speeds every minute** (built: `miv`) |
 | Luxembourg motorways | events | **measured speeds every 5 min** (built: `cita-flow`) |
 | Cologne main roads, Potsdam | — | traffic levels (Mobilithek, open licences) |
 | Motorways of Autobahn GmbH's Nord branch | events | detector speeds (Mobilithek, GeoNutzV, raw data) |
@@ -27,7 +27,7 @@ publishes flow for the whole road network. What the open feeds can give:
 | Option | Coverage | Licence | Effort | What you must do |
 |---|---|---|---|---|
 | **Verkehrslage Hamburg** (WFS) | ~20,000 directed segments, ~6,400 km: Hamburg down to residential streets, roads around it, motorways of the north | dl-de/by-2-0 (Freie und Hansestadt Hamburg, BVM), from INRIX floating car data | **Built** on this branch | Nothing. Optionally decide whether INRIX-based data published under the city's licence is fine for you (see open questions) |
-| **Meten-in-Vlaanderen (MIV)** | 5,113 lane detectors on the Flemish motorways and some regional roads, 1-minute speeds | Modellicentie Gratis Hergebruik v1.0 (the catalogue's DCAT record; the same licence as GIPOD). traffic.md said "licence like Verkeerscentrum": that was wrong | **Built** (2026-12-09), see [Point detectors](#point-detectors-miv-cita) | Nothing |
+| **Meten-in-Vlaanderen (MIV)** | 5,113 lane detectors on the Flemish motorways and some regional roads, 1-minute speeds | Modellicentie Gratis Hergebruik v1.0 (the catalogue's DCAT record; the same licence as GIPOD and, as AWV confirmed on 2026-12-09, Verkeerscentrum) | **Built** (2026-12-09), see [Point detectors](#point-detectors-miv-cita) | Nothing |
 | **CITA trafficstatus** (LU) | 249 motorway detectors (A1, A3, A4, A6, A7, A13, B40), speed, occupancy, flow | CC0 (data.public.lu) | **Built** (2026-12-09), same code as MIV | Nothing |
 | **Mobilithek: Stadt Köln** Verkehrslage (dynamic + static network) and Detektordaten | Main roads of Cologne, level of service in 3 steps every 5 min; detector speeds | dl-zero-de/2.0 | S–M (format unknown until subscribed) | Subscribe once the organisation is approved (offers `110000000002900001`, `110000000002900003`, the static ones, `110000000002899003`) |
 | **Mobilithek: Potsdam** Verkehrslage + Stammdaten | Potsdam | CC0 / CC BY 4.0 | S (DATEX II v3.6) | Subscribe (`1059538226858844160`, `1059534705187004416`) |
@@ -35,7 +35,7 @@ publishes flow for the whole road network. What the open feeds can give:
 | **Mobilithek: Autobahn GmbH Verkehrsmeldungen mit Verlustzeiten** | All German motorways: jams and closures with delay, every minute | Restricted, free (terms after login) | M (replaces the unofficial JSON, ADR 0010) | Already on the list in licence-requests.md |
 | Brussels Mobility counts API | 89 detectors, mostly tunnels | CC0 | S | Nothing to build now: the API returns no value newer than 2026-10-19. Optionally ask Brussels Mobility whether it is discontinued |
 | Wallonia (SPW) | — | — | — | Nothing open: the SPW told the CADA in 2026 that no real-time count data set exists |
-| Verkeerscentrum Vlaanderen | Flemish motorway queues | AWV lists the "full version" feed as **CC BY 4.0** on the Belgian access point transportdata.be | **Done** (2026-12-09): reads the full version, on by default | Nothing; if AWV's answer to the 2026-12-05 request differs, switch it back to opt-in |
+| Verkeerscentrum Vlaanderen | Flemish queues, closures and roadworks, motorways and regional roads | Modellicentie Gratis Hergebruik v1.0 (confirmed by AWV 2026-12-09) | **Done** (2026-12-09): reads the full version, on by default | Nothing |
 | Berlin Verkehrsdetektion | 240+ sites | dl-de/by-2-0 | — | Hourly archives only; the live values are only on viz.berlin.de, without a licence. Ask the VIZ for a live feed? |
 | "Usual" speeds from our own archive | Only where we have live data | — | M–L | Nothing (see [Usual speeds](#usual-speeds)) |
 | Opt-in probe data from navigating users | Wherever users drive | our own | L, plus an ADR | Decide whether you want it at all (see [Probe data](#opt-in-probe-data)) |

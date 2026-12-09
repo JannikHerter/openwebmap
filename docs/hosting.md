@@ -61,6 +61,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
     segments: raise the cap when adding countries or another NDW-sized source. For places
     it grows with the charging feeds (~75 MB for NL, LU and the German register).
   - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~640 MB.
+    Before the flow sources openwebmap.org's traffic container already reached its old 832 MB
+    limit (3,491 reclaims at the limit in four days, no OOM; research/2026-12-server-limits.md).
 
 ## Recommended setup (start)
 
