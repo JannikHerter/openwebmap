@@ -1,0 +1,177 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_98",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [9.925471, 54.081555],
+          [9.92498, 54.080205],
+          [9.92498, 54.080204],
+          [9.9244, 54.078403],
+          [9.924399, 54.078402],
+          [9.924069, 54.077272],
+          [9.924069, 54.077271],
+          [9.923469, 54.074921],
+          [9.923469, 54.074919],
+          [9.923069, 54.073022],
+          [9.922793, 54.072272],
+          [9.922631, 54.072054],
+          [9.922482, 54.071913],
+          [9.922327, 54.071813],
+          [9.921727, 54.071547],
+          [9.921713, 54.07154],
+          [9.921513, 54.071421],
+          [9.921501, 54.071412],
+          [9.92133, 54.071272],
+          [9.921319, 54.07126],
+          [9.9212, 54.071111],
+          [9.921194, 54.071103],
+          [9.92119, 54.071094],
+          [9.921022, 54.070599],
+          [9.920865, 54.070344]
+        ]
+      },
+      "properties": {
+        "zustandsklasse": "fliessend",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "Autobahn"
+      },
+      "srsName": "EPSG:4326"
+    },
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_147",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [9.689764, 52.683256],
+          [9.690594, 52.680617],
+          [9.690594, 52.680615],
+          [9.691084, 52.679205]
+        ]
+      },
+      "properties": {
+        "zustandsklasse": "fliessend",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "Autobahn"
+      },
+      "srsName": "EPSG:4326"
+    },
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_56",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[10.013815, 53.582812], [10.013079, 53.582581]]
+      },
+      "properties": {
+        "zustandsklasse": "dicht",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "Anliegerstraße"
+      },
+      "srsName": "EPSG:4326"
+    },
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_57",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[10.082801, 53.554822], [10.081741, 53.554828]]
+      },
+      "properties": {
+        "zustandsklasse": "dicht",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "Anliegerstraße"
+      },
+      "srsName": "EPSG:4326"
+    },
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_2502",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [9.787066, 53.658871],
+          [9.787123, 53.658891],
+          [9.78714, 53.658897],
+          [9.787154, 53.658906],
+          [9.787273, 53.658987]
+        ]
+      },
+      "properties": {
+        "zustandsklasse": "zäh",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "Verbindungsstraße"
+      },
+      "srsName": "EPSG:4326"
+    },
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_2715",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[10.055355, 53.672446], [10.053306, 53.675499]]
+      },
+      "properties": {
+        "zustandsklasse": "zäh",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "Anliegerstraße"
+      },
+      "srsName": "EPSG:4326"
+    },
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_328",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[11.190504, 53.487345], [11.175389, 53.489453]]
+      },
+      "properties": {
+        "zustandsklasse": "fliessend",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "Hauptverkehrsstraße"
+      },
+      "srsName": "EPSG:4326"
+    },
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_1",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[10.019323, 53.566115], [10.019216, 53.56609], [10.016758, 53.566001]]
+      },
+      "properties": {
+        "zustandsklasse": "fliessend",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "Anliegerstraße"
+      },
+      "srsName": "EPSG:4326"
+    },
+    {
+      "type": "Feature",
+      "id": "DE.HH.UP_VERKEHRSLAGE_1",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[10.007072, 53.627793], [10.006779, 53.627865]]
+      },
+      "properties": {
+        "zustandsklasse": "fliessend",
+        "zeitstempel": "2026-12-06T09:55:00",
+        "zeitstempel_utc": "2026-12-06T08:55:00",
+        "strassenklasse": "unbekannt"
+      },
+      "srsName": "EPSG:4326"
+    }
+  ]
+}

@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<mivconfig xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://miv.opendata.belfla.be/miv-config.xsd" schemaVersion="1.0.0">
+    <tijd_laatste_config_wijziging>2025-12-05T12:25:29+01:00</tijd_laatste_config_wijziging>
+    <meetpunt unieke_id="4984">
+        <beschrijvende_id>H292L10</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 14.3</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>651</lve_nr>
+        <Kmp_Rsys>14,283</Kmp_Rsys>
+        <Rijstrook>R10</Rijstrook>
+        <X_coord_EPSG_31370>155932,7</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189063,2</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4532919</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0117453</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4985">
+        <beschrijvende_id>H292L20</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 14.3</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>651</lve_nr>
+        <Kmp_Rsys>14,283</Kmp_Rsys>
+        <Rijstrook>R11</Rijstrook>
+        <X_coord_EPSG_31370>155929,5</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189062</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4532463</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0117346</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4986">
+        <beschrijvende_id>H292L30</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 14.3</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>651</lve_nr>
+        <Kmp_Rsys>14,283</Kmp_Rsys>
+        <Rijstrook>R12</Rijstrook>
+        <X_coord_EPSG_31370>155926</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189060,6</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4531964</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,011722</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4990">
+        <beschrijvende_id>H292L10</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.0</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>652</lve_nr>
+        <Kmp_Rsys>15,026</Kmp_Rsys>
+        <Rijstrook>R10</Rijstrook>
+        <X_coord_EPSG_31370>155679,7</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189724,5</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4496972</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0176923</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4991">
+        <beschrijvende_id>H292L20</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.0</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>652</lve_nr>
+        <Kmp_Rsys>15,026</Kmp_Rsys>
+        <Rijstrook>R11</Rijstrook>
+        <X_coord_EPSG_31370>155675,9</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189723,1</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,449643</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0176798</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4992">
+        <beschrijvende_id>H292L30</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.0</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>652</lve_nr>
+        <Kmp_Rsys>15,026</Kmp_Rsys>
+        <Rijstrook>R12</Rijstrook>
+        <X_coord_EPSG_31370>155671,7</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189722,3</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4495831</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0176726</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4999">
+        <beschrijvende_id>H192L10</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.9</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>653</lve_nr>
+        <Kmp_Rsys>15,951</Kmp_Rsys>
+        <Rijstrook>R10</Rijstrook>
+        <X_coord_EPSG_31370>155522,5</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>190642,3</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4474709</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,025944</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="5008">
+        <beschrijvende_id>H192L20</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.9</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>653</lve_nr>
+        <Kmp_Rsys>15,951</Kmp_Rsys>
+        <Rijstrook>R11</Rijstrook>
+        <X_coord_EPSG_31370>155518,9</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>190642,1</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4474196</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0259422</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="5009">
+        <beschrijvende_id>H192L30</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.9</volledige_naam>
+        <Ident_8>A0010001</Ident_8>
+        <lve_nr>653</lve_nr>
+        <Kmp_Rsys>15,951</Kmp_Rsys>
+        <Rijstrook>R12</Rijstrook>
+        <X_coord_EPSG_31370>155515</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>190642</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,447364</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0259414</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4987">
+        <beschrijvende_id>H291L10</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 14.3</volledige_naam>
+        <Ident_8>A0010002</Ident_8>
+        <lve_nr>651</lve_nr>
+        <Kmp_Rsys>14,289</Kmp_Rsys>
+        <Rijstrook>R10</Rijstrook>
+        <X_coord_EPSG_31370>155875,2</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189039</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4524722</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0115284</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4988">
+        <beschrijvende_id>H291L20</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 14.3</volledige_naam>
+        <Ident_8>A0010002</Ident_8>
+        <lve_nr>651</lve_nr>
+        <Kmp_Rsys>14,289</Kmp_Rsys>
+        <Rijstrook>R11</Rijstrook>
+        <X_coord_EPSG_31370>155878,3</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189040,1</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4525164</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0115382</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4989">
+        <beschrijvende_id>H291L30</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 14.3</volledige_naam>
+        <Ident_8>A0010002</Ident_8>
+        <lve_nr>651</lve_nr>
+        <Kmp_Rsys>14,289</Kmp_Rsys>
+        <Rijstrook>R12</Rijstrook>
+        <X_coord_EPSG_31370>155881,7</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189041,6</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4525648</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0115517</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4993">
+        <beschrijvende_id>H291L10</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.0</volledige_naam>
+        <Ident_8>A0010002</Ident_8>
+        <lve_nr>652</lve_nr>
+        <Kmp_Rsys>15,025</Kmp_Rsys>
+        <Rijstrook>R10</Rijstrook>
+        <X_coord_EPSG_31370>155619,7</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189703,7</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4488418</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,017506</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4994">
+        <beschrijvende_id>H291L20</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.0</volledige_naam>
+        <Ident_8>A0010002</Ident_8>
+        <lve_nr>652</lve_nr>
+        <Kmp_Rsys>15,025</Kmp_Rsys>
+        <Rijstrook>R11</Rijstrook>
+        <X_coord_EPSG_31370>155623,2</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189704,8</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4488917</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0175158</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="4995">
+        <beschrijvende_id>H291L30</beschrijvende_id>
+        <volledige_naam>E19Z Snede kmpt 15.0</volledige_naam>
+        <Ident_8>A0010002</Ident_8>
+        <lve_nr>652</lve_nr>
+        <Kmp_Rsys>15,025</Kmp_Rsys>
+        <Rijstrook>R12</Rijstrook>
+        <X_coord_EPSG_31370>155626,6</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>189706</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4489401</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,0175266</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="2303">
+        <beschrijvende_id>H208L10</beschrijvende_id>
+        <volledige_naam>Snede noordzijde sleuf Boom</volledige_naam>
+        <Ident_8>A0121311</Ident_8>
+        <lve_nr>168</lve_nr>
+        <Kmp_Rsys>0,012</Kmp_Rsys>
+        <Rijstrook>R10</Rijstrook>
+        <X_coord_EPSG_31370>150227,2</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>200545,2</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,3720008</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,1149867</breedtegraad_EPSG_4326>
+    </meetpunt>
+    <meetpunt unieke_id="2362">
+        <beschrijvende_id>H192L00</beschrijvende_id>
+        <volledige_naam>E313 Spitsstrook kmpt. 2,730</volledige_naam>
+        <Ident_8>A0130001</Ident_8>
+        <lve_nr>370</lve_nr>
+        <Kmp_Rsys>2,687</Kmp_Rsys>
+        <Rijstrook>S09</Rijstrook>
+        <X_coord_EPSG_31370>157812</X_coord_EPSG_31370>
+        <Y_coord_EPSG_31370>211192,3</Y_coord_EPSG_31370>
+        <lengtegraad_EPSG_4326>4,4805484</lengtegraad_EPSG_4326>
+        <breedtegraad_EPSG_4326>51,2106356</breedtegraad_EPSG_4326>
+    </meetpunt>
+</mivconfig>

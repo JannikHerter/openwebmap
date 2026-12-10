@@ -31,6 +31,10 @@ services:
   traffic:
     mem_limit: "${TRAFFIC_MEMORY:-768m}"
     memswap_limit: "${TRAFFIC_MEMORY:-768m}"
+    environment:
+      # the default cap (768 MB) doesn't fit this limit; with all flow sources the polls cost
+      # more CPU at 512 MB (docs/hosting.md#smaller-boxes)
+      NODE_OPTIONS: "--max-old-space-size=${TRAFFIC_HEAP_MB:-512}"
   places:
     mem_limit: "${PLACES_MEMORY:-448m}"
     memswap_limit: "${PLACES_MEMORY:-448m}"

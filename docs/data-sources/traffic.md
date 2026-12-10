@@ -267,6 +267,136 @@ Rules (`src/sources/bw-roadworks.ts`):
 - The same data as GeoJSON (`roadworks_geojson.json`, 0.8 MB) has no `validPeriod`s: a night
   closure would be closed all day. Hence DATEX II.
 
+### Verkehrslage Hamburg (DE) — `hamburg-flow`
+
+| | |
+|---|---|
+| Publisher | Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende (BVM); from INRIX floating car data, provided via TraffGo Road GmbH ([metadata](https://metaver.de/trefferanzeige?docuuid=22E00411-7932-47A6-B2DA-26F6E3E22B5E)) |
+| Endpoint | WFS `https://geodienste.hamburg.de/wfs_hh_verkehrslage`, layer `de.hh.up:verkehrslage`, `outputFormat=application/geo+json`, `srsName=EPSG:4326`. No registration |
+| Content | The traffic state of ~20,000 directed road segments (~6,400 km, 2026-12-06): Hamburg's streets down to residential ones, the main roads around it, and the motorways south to Lüneburg, Hannover and Bremen and north to Itzehoe, Flensburg and Lübeck (bbox 8.4–12.1° E, 52.5–54.5° N) |
+| Values | Four classes of the speed index GI = current / free-flow speed: `fliessend` (GI > 0.7), `dicht` (0.4–0.7), `zäh` (0.2–0.4), `gestaut` (< 0.2). **No speeds** |
+| Locations | GeoJSON LineString per segment, **in driving direction** (checked: motorway segments only map-match forwards) |
+| Refresh | Every 5 minutes. We download the full set every 30 min and, in between, only the segments that aren't free-flowing (WFS filter `zustandsklasse <> 'fliessend'`) |
+| Licence | **Datenlizenz Deutschland – Namensnennung 2.0** (dl-de/by-2-0), attribution "© Freie und Hansestadt Hamburg, BVM (dl-de/by-2-0) [Daten bearbeitet]": the licence asks for a note on changes, and the km/h are estimated from the levels |
+
+Rules (`src/sources/hamburg-flow.ts`):
+- Each segment is map-matched as a directed line (like NDW travel times) and drawn with the
+  class as its level (`free`, `moderate`, `slow`, `jam`). The popup's km/h value is an
+  **estimate**: the middle of the class's GI range (1, 0.55, 0.3, 0.1) times the speed limit.
+- Routing: the GI refers to the free-flow speed, which is close to the speed limit, while
+  Valhalla's own speed for town streets already includes junction delays. So an edge gets
+  `ratio × speed limit` (Valhalla's speed where there is no limit), and only when that is
+  below 85% of Valhalla's speed. `dicht` counts only on roads of 70 km/h or more: it slows a
+  motorway (55% of 120 = 66 km/h), but in towns it is ordinary daytime traffic that
+  Valhalla's speeds already include (and most town streets have no limit in OSM, so the
+  reference would be Valhalla's own speed). `zäh` makes a 50 km/h street 15 km/h.
+- Between two full downloads, a segment of the last full set that isn't on the jam list
+  counts as free-flowing (keeping the full set's time); jam-list segments the full set
+  lacks are added. When a full download fails, the last full set stays in use with the jam
+  list. Slow segments older than 20 minutes are ignored; where segments overlap, the slowest
+  wins.
+
+Quirks (2026-12-06):
+- The WFS doesn't compress: ~22 MB per full download, 1.3 MB (Sunday morning) to 5.4 MB
+  (weekday afternoon) for the jam list. Hence the two kinds of polls (~1.4–2.4 GB a day
+  instead of ~6 GB). An empty jam list while the last full set had 100 or more jams is taken
+  for a hiccup: that poll fails and the last snapshot stays.
+- Feature ids are **neither unique nor stable**: the `strassenklasse: "unbekannt"` segments
+  reuse the other segments' ids (20,430 features, 11,021 ids), and the set of segments
+  changes with every refresh (segments without data drop out). Segments are known by their
+  geometry (the match cache keys on it anyway).
+- The same data on `api.hamburg.de/datasets/v1/verkehrslage` (OGC API, gzipped) has only the
+  11,021 features with distinct ids, its lines run **backwards**, and its `zeitstempel` is
+  local time marked as UTC. Not used. (The police reports of `hamburg` come from the same
+  API and are also drawn against the driving direction, which `hamburg.ts` corrects.)
+- `strassenklasse` is unreliable (motorways appear as "Hauptverkehrsstraße"): not used.
+- The CSV download (`geodienste.hamburg.de/download?url=…wfs_hh_verkehrslage&f=csv`) is a
+  3.5 MB zip with the same 20,430 segments in WGS84 and UTM. It would need a zip reader;
+  the WFS needs none.
+
+### Meten-in-Vlaanderen loop detectors (BE, Flanders) — `miv`
+
+| | |
+|---|---|
+| Publisher | Agentschap Wegen en Verkeer – Vlaams Verkeerscentrum ([catalogue](https://www.vlaanderen.be/datavindplaats/catalogus/meten-in-vlaanderen-minuutwaarden-verkeersmetingen)) |
+| Endpoints | `http://miv.opendata.belfla.be/miv/verkeersdata` (values, ~10 MB, 360 KB gzipped) and `/miv/configuratie/xml` (detectors, loaded once a day). Plain http: the https certificate chain lacks its intermediate certificate. No registration |
+| Content | 1-minute count and mean speed per lane and vehicle class of 5,113 lane detectors on the Flemish motorways and some regional roads. We use the main carriageways: 1,255 cross-sections with a direction on 73 carriageways |
+| Locations | Each lane detector as a point (WGS84 and Lambert 72), with its carriageway (`Ident_8`), lane (`Rijstrook`) and a kilometre point |
+| Refresh | Every minute; we poll every 2 min |
+| Licence | **Modellicentie Gratis Hergebruik v1.0** (the catalogue's DCAT record; the same licence as GIPOD), attribution "Agentschap Wegen en Verkeer" |
+
+Rules (`src/sources/miv.ts`, the shared point-detector code in `src/sources/detectors.ts`):
+- Only main carriageways (`Ident_8` ending in `0001`/`0002`) and normal lanes (`R…`); ramps,
+  junction branches, hard shoulders (`S…`), bus and rush-hour lanes are left out. The lanes at
+  the same carriageway and kilometre point form a cross-section.
+- A lane counts only when `beschikbaar` = 1, `defect` = 0, `geldig` = 0 and
+  `actueel_publicatie` ≠ 0. Speeds 251 (initial value), 252 (no vehicles) and 254 (not
+  computable) are not speeds. A cross-section's speed is the harmonic mean over the vehicles
+  of all its lanes and classes (the space-mean speed); with fewer than 3 vehicles in the
+  minute it has no value (one truck at night would otherwise slow the motorway).
+- **Direction from the lanes**: R10 is the rightmost lane and higher numbers lie further left,
+  so the driving direction is the vector from the rightmost to the leftmost lane turned 90°
+  clockwise. `Kmp_Rsys` can't order the detectors: E19 "kmpt 3.3" has 0,335 and "kmpt 13.3"
+  1,354.
+- Each cross-section is linked to the nearest one downstream on its carriageway (≤ 5 km). The
+  link is map-matched as a two-point trace in driving direction, and each cross-section's
+  speed covers the road halfway to its neighbours, at most 1.5 km each way. Only slow-downs
+  (below 85% of the limit) are written to the router, as for NDW. Values older than 15
+  minutes are ignored (a feed that answers but stops updating must not keep a jam), and so
+  is a lane more than 5 minutes older than the rest of its cross-section.
+- A link's match must pass within 10 m of both of its detectors (`MAX_SNAP_M`). Where the
+  lane numbering is reversed in the configuration (11 of 1,255 cross-sections), the heading
+  is wrong and a link can snap to the opposite carriageway, 11–20 m away. The limit drops 7
+  of 1,082 links; good matches lie at a median of 1.2 m.
+- Known limits: a standstill gives no value (fewer than 3 vehicles pass), so the core of a
+  stopped queue isn't seen, only its moving tail. Inferring a jam from zero flow at high
+  occupancy (`bezettingsgraad`) is possible but untested. 36 cross-sections are on N roads
+  with traffic lights, where a red phase may read as a slow-down.
+
+### CITA detector speeds (LU) — `cita-flow`
+
+| | |
+|---|---|
+| Publisher | Administration des ponts et chaussées – CITA ([data.public.lu](https://data.public.lu/en/datasets/5c701a900f7fb027d89849db/)) |
+| Endpoints | `https://www.cita.lu/info_trafic/datex/trafficstatus_{a1,a3,a4,a6,a7,a13,b40}`, one file per road. No registration |
+| Format | DATEX II v2 `MeasuredDataPublication`: speed, occupancy and flow of ~250 detectors |
+| Locations | A point per detector and direction, with road and metres along it (`distanceAlong`) |
+| Refresh | Every 5 minutes; we poll every 5 min |
+| Licence | **CC0 1.0** |
+
+Rules (`src/sources/cita-flow.ts`):
+- Site ids are `<road>.<carriageway>.<metres>` (`A1.GT.35069`). Main carriageways come in
+  pairs with reversed codes (GT/TG, GW/WG, MV/VM, HR/RH, FN/NF, PS/SP); ramps have other
+  codes and are left out.
+- **Tunnels**: detectors in a tunnel have its name in the code, `<from>T<tunnel><to>`: the
+  A7's FTGRN/NTGRF (Grouft), FTGON/NTGOF (Gousselerbierg), FTMEN/NTMEF (Mersch),
+  FTSTN/NTSTF (Stafelter), the A1's GTHOT/TTHOG (Howald) and GTCET/TTCEG (Cents), the A13's
+  PTxxS/STxxP and the B40's HTMIR/RTMIH (Micheville). They lie on the main carriageway
+  `<from><to>` (FTGRN on FN) and join it: their metres continue its kilometre points and
+  their ALERT-C direction is its one, on every road (2026-12-09, 42 sites). Map-matched
+  against Valhalla, the links of 41 of them follow the motorway in driving direction, at
+  most 6% longer than the straight line (a wrong tube would need a detour); A7.FTGRN.6875
+  lies 28 m from the mapped tube, outside the 20 m search radius, and stays unmatched.
+- Tunnel positions are less exact: the 58 links with a tunnel detector pass a median 1.0 m
+  from their detectors, but up to 15.9 m inside the Grouft tunnel, where the opposite tube
+  was at least 24 m away. With the 10 m limit of `miv`, the middle of the Grouft would have
+  no flow at all, so tunnel detectors allow 20 m (`TUNNEL_SNAP_M`, the search radius); the
+  opposite tube stays outside it there. Matching in driving direction makes the one-way
+  opposite tube unlikely too, as long as the chain's direction is right.
+- **Direction from the opposite carriageway**: with right-hand traffic it lies to the left.
+  `directionBoundOnLinearSection` can't be trusted (both directions of the A13 carry the same
+  value). Then the same linking and coverage as for `miv`.
+- A site without vehicles in the period has no speed and no position: it is left out of that
+  poll, and its neighbours link past it.
+- Speed, flow and occupancy must fit together: a speed whose implied density (flow / speed)
+  is more than 10× what the occupancy allows is dropped. On 2026-12-06 one detector reported
+  4 km/h at 801 veh/h and 3 % occupancy, which would have been a 3 km jam in routing; good
+  readings stay below 4×.
+- Below 36 veh/h (3 vehicles in 5 minutes, as for `miv`) the speed is dropped: one truck at
+  night would otherwise slow the motorway. 4 of 236 sites with a speed on a Sunday morning.
+  The feed gives `measurementOrCalculationPeriod` 3600 for the flow, so the threshold still
+  needs a look at night-time data. A standstill (no vehicles) gives no value, as for `miv`.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -380,10 +510,18 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 
 | Country | Source | Content | Access |
 |---|---|---|---|
-| BE (Wallonia, Brussels) | — | No open feed with coordinates found yet | — |
+| BE (Wallonia) | SPW Mobilité et Infrastructures | Events as DATEX II on transportdata.be; **no open real-time counts or speeds** (the SPW told the CADA in 2026 that no such data set exists) | — |
+| BE (Brussels) | Brussels Mobility counts API `data.mobility.brussels/traffic/api/counts/` | 1-minute counts and speeds of 89 detectors, mostly in the tunnels | CC0, no registration; **stale**: no value newer than 2026-10-19 (checked 2026-12-06) |
 | BE (Flanders) | GIPOD | Planned closures (municipal roads) | ✅ in use (`gipod`) |
-| BE (Flanders) | Meten-in-Vlaanderen | 1-minute loop detector values | Open, licence like Verkeerscentrum |
-| DE | Mobilithek (Autobahn GmbH, Länder) | DATEX II incidents, roadworks, flow | Registration, partly mTLS |
+| BE (Flanders) | Meten-in-Vlaanderen | Loop detector speeds on the motorways | ✅ in use (`miv`) |
+| LU | CITA trafficstatus | Motorway detector speeds | ✅ in use (`cita-flow`) |
+| DE | Mobilithek (Autobahn GmbH, Länder) | DATEX II incidents, roadworks; flow: see the next rows | Registration, partly mTLS |
+| DE (HH) | Verkehrslage Hamburg | Traffic state of ~20,000 segments, Hamburg and the motorways of the north | ✅ in use (`hamburg-flow`) |
+| DE (NI, HB, SH, HH) | Mobilithek: Autobahn GmbH "Fahrstreifendaten (q und v) von Messstellen auf BAB im Bereich der NL Nord" (`781571665935880192`) + its "Verortung" offer | Raw lane counts and speeds of the motorway detectors of the Nord branch | Mobilithek, GeoNutzV; the only Autobahn GmbH detector offer found (GovData, 2026-12-06) |
+| DE (Köln) | Mobilithek: Stadt Köln "Verkehrslage Strecke / Streckenabschnitte dynamisch" (`110000000002900001`, `…2900003`) + static network; "Detektordaten dynamisch" (`110000000002899003`) | Level of service (3 levels) on the city's main roads every 5 min; detector speeds and counts | Mobilithek, **dl-zero-de/2.0** |
+| DE (Potsdam) | Mobilithek: "Verkehrslage Potsdam" (`1059538226858844160`) + Stammdaten (`1059534705187004416`) | DATEX II v3.6 traffic state | Mobilithek, CC0 (Stammdaten CC BY 4.0) |
+| DE (BE) | Berlin "Verkehrsdetektion" (`api.viz.berlin.de/daten/verkehrsdetektion`) | Counts and speeds of 240+ detector sites, **hourly archives** only; live values only on viz.berlin.de | dl-de/by-2-0; not live, so useful for typical speeds at most |
+| DE (HH) | Hamburg "Verkehrsdaten Kfz (Infrarotdetektoren)" (iot.hamburg.de SensorThings) | Vehicle counts every 5–15 min | dl-de/by-2-0; counts only, Verkehrslage covers the same streets |
 | DE (BW) | MobiData BW "Verkehrsmeldungen" (Landesmeldestelle BW) | Closures, jams, accidents | ✅ in use (`bw-incidents`) |
 | DE (BW) | MobiData BW roadworks | Roadworks and closures on B/L/K roads | ✅ in use (`bw-roadworks`) |
 | DE (HH) | Polizei Hamburg, api.hamburg.de `verkehrsinformation` | Closures, jams, accidents | ✅ in use (`hamburg`) |
@@ -391,7 +529,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BW) | MobiData BW `rerouting_management_svzbw.datex2.xml` | The signposted detours of the roadworks (34 MB) | Open; detours are routes, nothing to close |
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
 | DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
-| DE | Cologne, Düsseldorf, NRW | City traffic (flow, closures) | Open (not checked in detail) |
+| DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | FI | Digitraffic | TMS speeds, traffic messages | Open, CC BY 4.0 |
 | FR | transport.data.gouv.fr | Speeds on national roads (6 min), events | Open |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
@@ -408,9 +546,13 @@ Waze for Cities (partner-only, no public redistribution).
 Public data covers motorways well and cities poorly. The only way to get city-wide live
 traffic is anonymous speed data from our own users (opt-in, during navigation): send
 `(edge id, speed, 5-minute bucket)` without any identifier, aggregate with k-anonymity
-thresholds, never store traces. This is on the roadmap, not built.
+thresholds, never store traces. This is on the roadmap, not built. A fuller design (and why it
+needs many navigating users first): [research/2026-12-traffic-flow-gap.md](../research/2026-12-traffic-flow-gap.md#opt-in-probe-data).
 
 ## Open questions
 
 - Licence/redistribution of the INRIX-sourced warnings in the Autobahn feed.
+- Verkehrslage Hamburg is INRIX floating car data, published by the city under dl-de/by-2-0.
+  The licence is explicit (unlike the Autobahn feed's INRIX warnings, ADR 0010), so the source
+  is on by default.
 - Terms of the unofficial Autobahn JSON endpoints — migrating to Mobilithek resolves this.
