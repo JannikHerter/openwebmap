@@ -125,7 +125,8 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     // SWISSIMAGE covers Liechtenstein too (basemap.at's tiles there are empty)
     regions: ["CH", "LI"],
     name: "swisstopo",
-    attribution: "© Data: swisstopo (SWISSIMAGE)",
+    // the centres of the 20 largest lakes are satellite images (swisstopo's technical details)
+    attribution: "© Data: swisstopo (SWISSIMAGE), includes material © (2016-2018) Planet",
     license: "swisstopo OGD",
     licenseUrl: "https://www.geo.admin.ch/en/general-terms-of-use-fsdi",
     url: "https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10",

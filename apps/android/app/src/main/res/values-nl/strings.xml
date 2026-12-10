@@ -716,7 +716,7 @@
     <string name="transitNotInBelgium">Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
     <string name="transitNotInAustriaSwitzerland">Openbaar vervoer in Oostenrijk, Zwitserland en Liechtenstein is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyAustriaSwitzerland">Bussen, trams en treinen in Oostenrijk, Zwitserland en Liechtenstein zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
+    <string name="transitPartlyAustriaSwitzerland">Bussen, trams en treinen in Oostenrijk, Zwitserland en Liechtenstein zijn nog niet opgenomen: hier staan alleen grensoverschrijdende verbindingen.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>
