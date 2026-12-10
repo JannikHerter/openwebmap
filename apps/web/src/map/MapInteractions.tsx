@@ -333,7 +333,7 @@ export function MapInteractions() {
           return;
         }
         const card = known ?? tapped;
-        dispatch({ type: "showPlace", place: card });
+        dispatch({ type: "showPlace", place: card, ...(poi.named ? { lookingUp: true } : {}) });
         // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
         // address of the spot is what there is to add
         // (asked for where the label was tapped, not where a bookmark of it lies: a stop

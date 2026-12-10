@@ -404,7 +404,7 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
   await expect(card.getByRole("link").first()).toBeVisible();
 });
 
-test("a map label the index doesn't know asks for its photos as soon as the search has answered", async ({
+test("a map label the index doesn't know asks for its photos as soon as the search has answered, and at once when saved", async ({
   page,
   devBuild,
 }) => {
@@ -434,13 +434,23 @@ test("a map label the index doesn't know asks for its photos as soon as the sear
     return route.fulfill({ json: { photos: [] } });
   });
   await page.mouse.click(target.x, target.y);
-  await expect(page.getByRole("article", { name: target.name })).toBeVisible();
+  const card = page.getByRole("article", { name: target.name });
+  await expect(card).toBeVisible();
   await expect.poll(() => asked).toBeGreaterThan(0);
   // after the search (a request before it would be the throwaway one)…
   expect(answered).toBeGreaterThan(0);
   expect(asked).toBeGreaterThanOrEqual(answered);
   // …and not after the fallback wait for tags that don't come (PROVISIONAL_WAIT_MS, 0.8 s)
   expect(asked - answered).toBeLessThan(600);
+  // saved, and opened again from the list: nothing looks its tags up, nothing to wait for
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await page.keyboard.press("Escape");
+  asked = 0;
+  const opened = Date.now();
+  await page.locator(".place-list").getByRole("button", { name: target.name }).click();
+  await expect(card).toBeVisible();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  expect(asked - opened).toBeLessThan(600);
 });
 
 test("a POI saved while search can't answer keeps its star, and becomes the place once it can", async ({

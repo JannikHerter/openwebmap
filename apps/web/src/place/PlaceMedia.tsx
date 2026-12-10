@@ -33,7 +33,7 @@ function smallPhotos(): boolean {
  * browsers don't contact third parties.
  */
 export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
-  const { lookedUp } = useAppState();
+  const { lookingUp, lookedUp } = useAppState();
   const [media, setMedia] = useState<PlaceMediaResponse | undefined>();
   /** The request of a card still waiting for its tags (PROVISIONAL_WAIT_MS). */
   const waiting = useRef<(() => void) | undefined>(undefined);
@@ -79,7 +79,7 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     // its tags follow in a moment, and with them another request. A request with the name
     // before that would cost the service a search that is thrown away (one at a time)
     const tagsFollow =
-      !place.tags && !!names && (place.id.startsWith("poi:") || (!!place.osm && !place.isPin));
+      !place.tags && !!names && (lookingUp === place.id || (!!place.osm && !place.isPin));
     const timer = tagsFollow ? setTimeout(load, PROVISIONAL_WAIT_MS) : undefined;
     if (!timer) load();
     waiting.current = timer ? load : undefined;

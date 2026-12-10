@@ -65,6 +65,8 @@ export interface Report {
 export interface AppState {
   view: View;
   place?: Place;
+  /** The place card whose tags MapInteractions is looking up (a tapped map label). */
+  lookingUp?: string;
   /**
    * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceCard's lookupPlace)
    * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
@@ -136,7 +138,8 @@ export const REACH_MINUTES = [10, 15, 30, 60] as const;
 
 export type Action =
   | { type: "home" }
-  | { type: "showPlace"; place: Place }
+  /** `lookingUp`: its tags are being looked up (a tapped map label: its photos wait for them). */
+  | { type: "showPlace"; place: Place; lookingUp?: true }
   /** Open the nearby view with one category, optionally around a place. */
   | {
       type: "showCategory";
@@ -350,8 +353,13 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
     }
     case "showPlace": {
-      const { lookedUp: _lookedUp, ...rest } = state;
-      return { ...rest, view: "place", place: action.place };
+      const { lookedUp: _lookedUp, lookingUp: _lookingUp, ...rest } = state;
+      return {
+        ...rest,
+        view: "place",
+        place: action.place,
+        ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
+      };
     }
     case "lookedUp":
       return state.place?.id === action.id ? { ...state, lookedUp: action.id } : state;
