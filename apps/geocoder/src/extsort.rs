@@ -47,7 +47,7 @@ impl Sorter {
         if self.buf.is_empty() {
             return Ok(());
         }
-        self.buf.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        self.buf.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         let path = self.dir.join(format!("{}-{:04}.run", self.name, self.runs.len()));
         let mut w = BufWriter::with_capacity(1 << 20, File::create(&path)?);
         for (k, p) in self.buf.drain(..) {
@@ -63,7 +63,9 @@ impl Sorter {
         Ok(())
     }
 
-    /// Sorted (key, payload) pairs; equal keys come out in no particular order.
+    /// Sorted (key, payload) pairs; equal keys come out in the order of their payloads: a run
+    /// is sorted that way and the merge compares whole lines, so their order doesn't depend on
+    /// where the memory budget cut the runs (`rev.bin` keeps it: the same for any `--mem-mb`).
     pub fn finish(mut self) -> io::Result<Merged> {
         self.flush()?;
         let mut readers = Vec::new();
@@ -143,6 +145,36 @@ mod tests {
         }
         assert_eq!(n, 1000);
         drop(m);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Records with the same key (the points of one reverse cell) come out in the same order
+    /// whatever the memory budget cuts the runs at: the index must not depend on `--mem-mb`.
+    #[test]
+    fn equal_keys_come_out_in_one_order_for_any_run_size() {
+        let dir = std::env::temp_dir().join(format!("owm-extsort-ties-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 20 keys with 10 payloads each, pushed in an order that is sorted by neither
+        let records: Vec<(String, String)> =
+            (0..200u32).map(|i| (format!("{:02}", i * 7 % 20), format!("p{:03}", i * 61 % 200))).collect();
+        let sorted = |limit: usize| {
+            let mut s = Sorter::new(&dir, &format!("t{limit}"), limit);
+            for (k, p) in &records {
+                s.push(k.clone(), p.clone()).unwrap();
+            }
+            let mut m = s.finish().unwrap();
+            let mut out = Vec::new();
+            while let Some(pair) = m.next_pair().unwrap() {
+                out.push(pair);
+            }
+            out
+        };
+        let mut expected = records.clone();
+        expected.sort();
+        // one run; runs of 25 records: a key comes twice in a run and in several runs
+        for limit in [usize::MAX, 2500] {
+            assert_eq!(sorted(limit), expected, "limit {limit}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
