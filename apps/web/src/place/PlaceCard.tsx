@@ -173,9 +173,13 @@ export function PlaceCard({ place }: { place: Place }) {
             type: "enrichPlace",
             place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
           });
+        // not found: no tags to wait for (PlaceMedia)
+        else dispatch({ type: "lookedUp", id: place.id });
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setLookupFailed(true);
+        if ((err as Error).name === "AbortError") return;
+        setLookupFailed(true);
+        dispatch({ type: "lookedUp", id: place.id });
       });
     return () => controller.abort();
   }, [place, dispatch]);

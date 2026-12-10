@@ -211,7 +211,8 @@ export function createApp(
 
   /**
    * Photos + description for a place. Inputs are the place's OSM tags and position. `brief=1`:
-   * for a list row (a thumbnail and one line; no street photos, no travel guide).
+   * for a list row (a thumbnail and one line; no street photos, no travel guide). `hero=small`
+   * or `full`: the size of the first photo the card shows (fetched ahead).
    */
   app.get("/v1/media", async (c) => {
     const q = c.req.query();
@@ -238,6 +239,17 @@ export function createApp(
       logUpstream("media", err);
       return c.json({ photos: [] }, 503);
     }
+    // the card's first photo, in the size it shows (`hero`): fetched from Wikimedia/Panoramax
+    // now, while the answer travels to the browser, not after the browser asks for it
+    const first = media.photos[0];
+    const hero =
+      q.hero === "small"
+        ? (first?.smallUrl ?? first?.url)
+        : q.hero === "full"
+          ? first?.url
+          : undefined;
+    const heroSrc = hero && new URL(hero, "http://x").searchParams.get("src");
+    if (heroSrc && allowedSource(heroSrc)) deps.images.warm(heroSrc);
     // (one that lacks a source that didn't answer: not kept anywhere, asked again)
     // (one whose search was skipped: the browser keeps it a few minutes, not the hour the
     // service keeps it on top)

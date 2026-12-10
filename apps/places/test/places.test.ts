@@ -1098,6 +1098,34 @@ describe("getMedia", () => {
     expect(res.headers.get("cache-control")).toBe("public, max-age=300");
   });
 
+  it("fetches the card's first photo ahead, in the size the card shows", async () => {
+    const warmed: string[] = [];
+    const app = createApp({
+      userAgent: "t",
+      secret: "s",
+      publicPrefix: "/p",
+      images: { warm: (src: string) => warmed.push(src) } as never,
+      fetchJson: answer({
+        "wikidata.org": "wikidata-entity.json",
+        "prop=imageinfo": "commons-imageinfo.json",
+        "panoramax.xyz": "panoramax-search.json",
+        "wikipedia.org": "wikipedia-summary.json",
+      }),
+    });
+    const at = `lat=${FRUEH[1] + 0.006}&lon=${FRUEH[0]}&wikidata=Q153852&lang=en`;
+    const media = (await (await app.request(`/v1/media?${at}&hero=small`)).json()) as {
+      photos: Array<{ url: string; smallUrl?: string }>;
+    };
+    const srcOf = (url: string | undefined) =>
+      new URL(url ?? "", "http://x").searchParams.get("src");
+    expect(warmed).toEqual([srcOf(media.photos[0]?.smallUrl)]);
+    await app.request(`/v1/media?${at}&hero=full`);
+    expect(warmed[1]).toBe(srcOf(media.photos[0]?.url));
+    // a list row, or a client that doesn't say: nothing fetched ahead
+    await app.request(`/v1/media?${at}`);
+    expect(warmed).toHaveLength(2);
+  });
+
   it("keeps an answer whose searches for extra photos failed, for an hour", async () => {
     let searches = 0;
     // (coordinates of its own: not the cached answer of another test)
@@ -1358,6 +1386,30 @@ describe("image cache downloads", () => {
       expect(await cache.get("https://upload.wikimedia.org/moved.png")).toBeUndefined();
       expect((await cache.get("https://upload.wikimedia.org/hop.png"))?.body.length).toBe(10);
       expect(await cache.get("https://upload.wikimedia.org/huge.png")).toBeUndefined();
+    } finally {
+      globalThis.fetch = real;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("serves a photo fetched ahead without fetching it again", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { ImageCache } = await import("../src/proxy.ts");
+    const dir = mkdtempSync(join(tmpdir(), "owm-img-"));
+    const real = globalThis.fetch;
+    let fetches = 0;
+    globalThis.fetch = (async () => {
+      fetches += 1;
+      return png(10);
+    }) as unknown as typeof fetch;
+    try {
+      const cache = new ImageCache(dir, 1e9, "test");
+      cache.warm("https://upload.wikimedia.org/a.png");
+      // the browser asks while the download is under way
+      expect((await cache.get("https://upload.wikimedia.org/a.png"))?.body.length).toBe(10);
+      expect(fetches).toBe(1);
     } finally {
       globalThis.fetch = real;
       rmSync(dir, { recursive: true, force: true });
