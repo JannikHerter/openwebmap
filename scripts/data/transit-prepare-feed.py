@@ -83,21 +83,26 @@ def active_services(z, names, lo, hi):
     return {k for k, v in days.items() if v}
 
 
+def fields(line, encoding="utf-8"):
+    """The fields of one line of a CSV. A row is a line: MOTIS reads trips.txt, stop_times.txt
+    and frequencies.txt line by line (utl::line_range splits at every line break, and a quote
+    only groups text within its line), so a quote never joins lines here either."""
+    return next(csv.reader([line.decode(encoding)]), [])
+
+
 def filter_rows(src, dst, keep_trip):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
-    accepts. Returns (rows, kept). A row is a line, copied byte for byte: MOTIS reads these
-    files line by line too (utl::line_range splits at every line break, and a quote only
-    groups text within its line), so a quote never joins lines here either."""
+    accepts, byte for byte. Returns (rows, kept)."""
     header = src.readline()
     dst.write(header)
-    col = next(csv.reader([header.decode("utf-8-sig")])).index("trip_id")
+    col = fields(header, "utf-8-sig").index("trip_id")
     rows = kept = 0
     for line in src:
         rows += 1
         if col == 0 and not line.startswith(b'"'):  # the usual layout: no CSV parsing
             tid = line.split(b",", 1)[0].decode("utf-8")
         else:
-            r = next(csv.reader([line.decode("utf-8")]), [])
+            r = fields(line)
             tid = r[col] if len(r) > col else None
         if tid is None or keep_trip(tid):
             dst.write(line)
@@ -135,9 +140,14 @@ def prepare(feed, out, first_day=None, days=None):
             hi = first_day + dt.timedelta(days=days + MARGIN_DAYS)
             services = active_services(z, names, lo, hi)
             keep = set()
-            for r in csv.DictReader(text(z, "trips.txt")):
-                if r["service_id"] in services:
-                    keep.add(r["trip_id"])
+            with z.open("trips.txt") as raw:
+                src = io.BufferedReader(raw, 1 << 20)
+                head = fields(src.readline(), "utf-8-sig")
+                sid, tid = head.index("service_id"), head.index("trip_id")
+                for line in src:  # (the same rows as filter_rows sees, see fields)
+                    r = fields(line)
+                    if len(r) > max(sid, tid) and r[sid] in services:
+                        keep.add(r[tid])
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):

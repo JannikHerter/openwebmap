@@ -139,12 +139,21 @@ describe("transit-prepare-feed.py", () => {
       "t1,23:00:00,23:00:00,s1,20003,\n" +
       't3,08:40:00,08:40:00,s2,4,"Nord\n' +
       "t4,25:00:00,25:00:00,s1,1,\n";
+    // the same in trips.txt, which also decides which trips are kept at all: t1 and t4 stand
+    // between two such headsigns and stay
+    const trips =
+      "route_id,service_id,trip_id,trip_headsign\n" +
+      'r2,later,t3,"Nord\nr1,now,t1,Süd\nr2,margin,t4,x\nr3,later,t7,"Nord\nr1,past,t2,x\n';
     const log = run(
-      feed({ ...FILES, "stop_times.txt": stopTimes }),
+      feed({ ...FILES, "trips.txt": trips, "stop_times.txt": stopTimes }),
       "--first-day",
       "2026-12-10",
       "--days",
       "10",
+    );
+    expect(log).toContain("trips.txt: 3 of 5 rows run in the imported days");
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_headsign\nr1,now,t1,Süd\nr2,margin,t4,x\nr1,past,t2,x\n",
     );
     expect(log).toContain("stop_times.txt: 20004 of 20007 rows run in the imported days");
     expect(out("stop_times.txt")).toBe(
