@@ -147,7 +147,14 @@ that gateway through `adb reverse`.
   `Range: bytes=<n>-` (1,920,314 and 33,098,295 of the map, 35,932,250 of the packed tiles: a
   member's end, 2,456,882 of the index) and got a 206 from there to the end. The files have
   the same three SHA-256.
-- The gateway's memory peaked at 75 MB of 128, no OOM kill.
+- Again with main's caps on the gateway's send buffers beside the receive buffer's
+  (`tcp_wmem`, `tcp_notsent_lowat`, `tcp_rmem`): a plain download, and a slow one cut in the
+  packed routing tiles and in the search index (continued from 32,143,619 and 9,944,370):
+  the same SHA-256.
+- Memory: no OOM kill. The gateway's own memory was 23 MB; the rest up to its 128 MB is page
+  cache of the files it serves itself, as on the box. The places service reads the archives,
+  so their page cache is charged to it: 98 MB of its own, cache up to its 768 MB limit,
+  reclaimed there (the kernel counted 5,514 times at the limit during these tests).
 
 Two defects showed, both fixed here with a test each: a HEAD of a recipe was answered
 correctly but its headers were written a second time (the server library logged
