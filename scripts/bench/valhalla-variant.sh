@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # A second Valhalla for the benchmark (scripts/bench/valhalla.ts), next to the stack's: the
-# same image, tiles and config, read-only, with one allocator setting changed.
+# same tiles and config, read-only, with one allocator setting changed.
 #
 #   scripts/bench/valhalla-variant.sh start <variant> [--port 8012] [--memory 9.5g] [--cpus 4]
 #   scripts/bench/valhalla-variant.sh stop
 #
 # Variants, combined with "+" (e.g. arena8+nothp):
-#   default        as in infra/docker-compose.yml
+#   default        the upstream image (BASE in infra/valhalla/Dockerfile): glibc's malloc
 #   arena<N>       GLIBC_TUNABLES=glibc.malloc.arena_max=N (at most N malloc arenas)
 #   mmap<N>k       GLIBC_TUNABLES=glibc.malloc.mmap_threshold=N KiB: blocks from that size get
 #                  their own mapping, returned at free (fixed: no dynamic threshold)
 #   nothp          no transparent huge pages for Valhalla only: prctl(PR_SET_THP_DISABLE)
 #                  before exec (kept across exec and by the threads; no host change)
-#   jemalloc       jemalloc via LD_PRELOAD (image built from valhalla-jemalloc.Dockerfile)
+#   jemalloc       jemalloc via LD_PRELOAD (infra/valhalla/Dockerfile) with its defaults
 #   bgthread       with jemalloc: MALLOC_CONF=background_thread:true (unused pages are returned
-#                  by jemalloc's own thread instead of the request threads)
+#                  by jemalloc's own thread instead of the request threads). jemalloc+bgthread
+#                  is the image infra/docker-compose.yml runs
 # The host-wide THP settings (enabled=madvise, khugepaged/max_ptes_none=0) need root on the
 # host: set them there before `start default` (docs/hosting.md#valhalla-memory).
 #
@@ -26,8 +27,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 data=${OWM_DATA:-$repo/data}
 name=${BENCH_NAME:-owm-vbench}
-image=$(sed -n 's/^ *image: *\(ghcr.io\/valhalla\/valhalla-scripted:.*\)$/\1/p' "$repo/infra/docker-compose.yml" | head -1)
-[[ -n $image ]] || { echo "no Valhalla image in infra/docker-compose.yml" >&2; exit 1; }
+image=$(sed -n 's/^ARG BASE=//p' "$repo/infra/valhalla/Dockerfile")
+[[ -n $image ]] || { echo "no ARG BASE in infra/valhalla/Dockerfile" >&2; exit 1; }
 
 cmd=${1:-}
 variant=${2:-}
@@ -54,7 +55,7 @@ IFS=+ read -ra parts <<<"$variant"
 for part in "${parts[@]}"; do
   case $part in
     default | nothp | jemalloc) ;;
-    bgthread) env+=(-e "MALLOC_CONF=background_thread:true") ;;
+    bgthread) ;;
     arena[0-9]*) tunables+=("glibc.malloc.arena_max=${part#arena}") ;;
     mmap[0-9]*k) tunables+=("glibc.malloc.mmap_threshold=$((${part//[!0-9]/} * 1024))") ;;
     *) echo "unknown variant $part" >&2 && exit 64 ;;
@@ -78,7 +79,10 @@ if [[ +$variant+ == *+bgthread+* && +$variant+ != *+jemalloc+* ]]; then
 fi
 if [[ +$variant+ == *+jemalloc+* ]]; then
   img=openwebmap/valhalla-jemalloc:bench
-  docker build -q -t "$img" --build-arg "BASE=$image" -f "$here/valhalla-jemalloc.Dockerfile" "$here" >/dev/null
+  docker build -q -t "$img" "$repo/infra/valhalla" >/dev/null
+  conf=""
+  [[ +$variant+ != *+bgthread+* ]] || conf=background_thread:true
+  env+=(-e "MALLOC_CONF=$conf")
 fi
 
 docker rm -f "$name" >/dev/null 2>&1 || true

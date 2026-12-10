@@ -327,8 +327,9 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
 - **What CI does** (`.github/workflows/ci.yml`, job `images`): for every commit on main that
   passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
-  `transit` and `gateway` (Caddy with the Caddyfile and the built web app in it), the gateway
-  image is checked with `scripts/ci/smoke-gateway.sh`, and all five are pushed as
+  `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla's
+  memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app in
+  it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are pushed as
   `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like `latest`: what
   runs is one known commit.
 - **On the box** (`infra/compose.images.yml` on top of the other files). The settings live
