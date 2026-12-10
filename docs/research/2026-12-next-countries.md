@@ -45,7 +45,7 @@ actually limits growth. Its open points, checked against `main` and the box:
 The timetable import is now the closest limit. The Swiss GTFS
 (`GTFS_FP2026_20261209.zip`) is **276 MB**, as big as the Dutch feed; today's feeds total
 ~850 MB and peak at 8.2 GB. Scaled by feed size, adding CH gives ~10.9 GB, and with Austria
-(size unknown, the portal needs a browser) about **12–13 GB** _(estimate)_: close to the
+(size unknown: downloads need an account) about **12–13 GB** _(estimate)_: close to the
 13 GB cap on a 16 GB runner. Run the import once with the new feeds before relying on it.
 If it doesn't fit, the hourly build server or a larger runner takes over.
 
@@ -77,10 +77,25 @@ Geofabrik extract sizes (2026-12-09) and the growth they mean:
   Salzburg/Innsbruck, Lindau → Bregenz, and anything over the Alps.
 - **Public transport:** Switzerland publishes a national GTFS on opentransportdata.swiss
   (direct download, no account; terms "Commercial Allowed / Reference Not Required",
-  checked 2026-12-10), GTFS-RT with a free API key. Austria's national
-  timetables (all transport associations + ÖBB) come from Mobilitätsverbünde Österreich as
-  GTFS, redistribution allowed with attribution, but under their own licence agreement
-  and probably an account _(verify)_.
+  checked 2026-12-10), GTFS-RT with a free API key. Austria: see below.
+- **Austrian timetables** (data.mobilitaetsverbuende.at, checked in a browser 2026-12-10):
+  - Not one national file but **one rail feed** ("Railway Timetable Data (GTFS) – Current
+    Reference Data": ÖBB incl. Intercity bus, GYSEV, Montafonerbahn, WESTbahn, ÖGEG) plus
+    **one GTFS per transport authority**: Eastern Region (VOR: Vienna, Lower Austria,
+    Burgenland), Upper Austria, Linz AG, Salzburg, Styria, Carinthia, Tyrol, Vorarlberg.
+    "Flex" feeds (on-demand services) exist separately. Most update daily. That's about ten
+    `TRANSIT_FEEDS` entries.
+  - Licence "Data License Mobilitätsverbünde Österreich": reproduce, distribute, use
+    commercially and modify, with the attribution "Data source: Mobilitätsverbünde
+    Österreich OG - data.mobilitaetsverbuende.at" (the clause numbering is CC BY 4.0's).
+    They ask users to tell `services@mobilitaetsverbuende.at` where the app is, and may
+    list it on their site.
+  - **Downloading needs an account and accepting the licence once** ("To download data
+    sets, it is mandatory to register and accept the license terms"). The pages don't say
+    whether a script can download with that account (API token or a session only). That
+    matters: the daily import runs unattended on GitHub Actions. Ask them when signing up.
+  - Cross-border rail: "not all stopovers abroad may be included" (legal reasons). DELFI
+    and the Swiss feed cover the other side.
 - **Imagery:** basemap.at orthophoto (WMTS, EPSG:3857, CC BY 4.0, "Datenquelle: basemap.at",
   15–29 cm) covers all of Austria in one source. swisstopo SWISSIMAGE has been free OGD
   since 2021 (attribution, FSDI fair-use terms) _(verify the exact WMTS terms)_.
