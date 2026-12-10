@@ -18,7 +18,7 @@ export const popupMaxWidth = (px: number) => `min(${px}px, calc(100% - ${2 * MAR
  * point. And the anchor is picked with the room the search bar and the bottom sheet leave
  * (`mapPadding`), so a popup near the top opens below the point instead of under the search bar
  * when there's room for it there. A popup taller than that room gets the room of the roomier
- * side as `--popup-room` (px) for its scrolling part (styles.css, .traffic-popup).
+ * side as `--popup-room` (px) for its scrolling part (styles.css, .traffic-popup, .route-popup).
  */
 export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
   let observer: MutationObserver | undefined;
@@ -65,9 +65,8 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
     // sideways is fit()'s job. A padding that keeps the point from any side does that.
     const mobile = isMobile();
     const away = -map.getContainer().clientWidth;
+    // (places it again)
     popup.setPadding(mobile ? { ...padding, left: away, right: away } : padding);
-    // placed again with that padding
-    popup.setLngLat(popup.getLngLat());
     // MapLibre moves the popup by its transform (on every map move, on setLngLat), and a
     // report that loads makes it wider
     observer = new MutationObserver(fit);

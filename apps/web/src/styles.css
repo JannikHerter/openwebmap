@@ -5143,6 +5143,9 @@ details[open] > summary:not(.plain)::after {
   padding: 0;
   display: grid;
   gap: 6px;
+  /* the room on its side of the point (popupFit.ts), less the popup's padding */
+  max-height: calc(var(--popup-room, 100vh) - 24px);
+  overflow-y: auto;
 }
 
 .rental-chip {

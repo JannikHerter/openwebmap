@@ -551,13 +551,13 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
   await eventDrawn(page);
   // the icon at these points of the map: the popup ran off the right edge, off the left edge,
   // and under the map buttons
-  for (const [fx, fy] of [
-    [0.3, 0.45],
-    [0.7, 0.45],
-    [0.6, 0.6],
+  for (const [fx, fy, overButtons] of [
+    [0.3, 0.45, false],
+    [0.7, 0.45, false],
+    [0.6, 0.6, true],
   ] as const) {
     const icon = await page.evaluate(
-      async ([fx, fy]) => {
+      async ([fx, fy]: [number, number]) => {
         const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
         const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
         if (f?.geometry.type !== "Point") return null;
@@ -566,7 +566,7 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
         map.panBy([at.x - width * fx, at.y - height * fy], { animate: false });
         return map.project(f.geometry.coordinates as [number, number]);
       },
-      [fx, fy],
+      [fx, fy] as [number, number],
     );
     expect(icon).not.toBeNull();
     await mapIdle(page);
@@ -584,8 +584,9 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
         .map((b) => b.getBoundingClientRect())
         .filter((r) => r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top)
         .map((r) => {
-          const px = Math.max(r.left, c.left) + 4;
-          const py = Math.max(r.top, c.top) + 4;
+          // the middle of where they overlap
+          const px = (Math.max(r.left, c.left) + Math.min(r.right, c.right)) / 2;
+          const py = (Math.max(r.top, c.top) + Math.min(r.bottom, c.bottom)) / 2;
           return Boolean(document.elementFromPoint(px, py)?.closest(".maplibregl-popup"));
         });
       return {
@@ -603,6 +604,7 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
     expect(popup.bottom, `bottom at ${fx}`).toBeLessThanOrEqual(740);
     expect(popup.closeOnTop, `× at ${fx}`).toBe(true);
     expect(popup.under, `over the map buttons at ${fx}`).not.toContain(false);
+    if (overButtons) expect(popup.under.length, "reaches over a map button").toBeGreaterThan(0);
     await page.locator(".maplibregl-popup-close-button").click();
     await expect(page.locator(".maplibregl-popup")).toHaveCount(0);
   }
