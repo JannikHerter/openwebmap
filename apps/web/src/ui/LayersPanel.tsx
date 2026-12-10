@@ -207,6 +207,9 @@ export function LayersPanel({
   );
 }
 
+/** How often the credit line asks again after a failed request, before the next move. */
+const CREDIT_RETRIES = 5;
+
 /**
  * "Imagery: …" credit line for the aerial photos in view (several publishers ask for a
  * visible source note). The list comes from the places service, which knows the coverage.
@@ -223,7 +226,9 @@ export function ImageryCredit() {
     if (!map || !satellite || watchingLive) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
-    const update = () => {
+    // failed requests in a row for this view (a dropped connection, a busy service)
+    let failures = 0;
+    const update = (delay = 300) => {
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const zoom = map.getZoom();
@@ -245,17 +250,26 @@ export function ImageryCredit() {
           else if (!body.sources.length) setText(t("imageryNoneHere"));
           else
             setText(`${t("imageryCredit")}: ${body.sources.map((s) => s.attribution).join(" · ")}`);
+          failures = 0;
         } catch (err) {
-          if ((err as Error).name !== "AbortError") setText(undefined);
+          if ((err as Error).name === "AbortError") return;
+          setText(undefined);
+          // the publishers' licences ask for the credit: don't wait for the next move to try
+          // again (2, 4, … 32 s)
+          if (failures < CREDIT_RETRIES) update(2_000 * 2 ** failures++);
         }
-      }, 300);
+      }, delay);
     };
-    update();
-    map.on("moveend", update);
+    const moved = () => {
+      failures = 0;
+      update();
+    };
+    moved();
+    map.on("moveend", moved);
     return () => {
       clearTimeout(timer);
       controller?.abort();
-      map.off("moveend", update);
+      map.off("moveend", moved);
     };
   }, [map, satellite, watchingLive]);
 

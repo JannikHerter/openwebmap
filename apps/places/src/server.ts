@@ -169,7 +169,10 @@ export function createApp(
   ])
     app.use(path, limited(limits.lookups));
   for (const path of [
-    "/v1/imagery/:z/*",
+    // (not `/v1/imagery/:z/*`: it matches /v1/imagery/sources too, and a client out of tiles
+    // then loses the credit line the publishers' licences ask for)
+    "/v1/imagery/:z{[0-9]+}/*",
+    "/v1/imagery/history/*",
     "/v1/radar/:frame/*",
     "/v1/image/*",
     "/v1/street/tiles/*",

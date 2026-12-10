@@ -63,6 +63,21 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
   await expect(page.locator(".imagery-credit")).toContainText("Land NRW");
 });
 
+test("the imagery credit comes back after a failed request", async ({ page }) => {
+  // seen while other worktrees ran Docker containers: the request for the view's publishers
+  // failed, and the credit stayed away until the map moved
+  let requests = 0;
+  await page.route(/\/api\/places\/v1\/imagery\/sources\?/, (route) =>
+    requests++ === 0 ? route.abort("aborted") : route.continue(),
+  );
+  await page.goto("/#map=15/52.373/4.893");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await expect(page.locator(".imagery-credit")).toContainText("PDOK", { timeout: 10_000 });
+  expect(requests).toBeGreaterThanOrEqual(2);
+});
+
 test("an aerial tile the publisher was too busy for is loaded again", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
