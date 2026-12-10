@@ -786,10 +786,10 @@ export function CategoryPanel() {
         shown.sort((a, b) => a.distance - b.distance);
         // with "open now" the rows come with their open states (without, new rows would read as
         // "none open" for a moment); else at once, the states (perhaps a parser to load) after
-        const known = openOnly ? await openStatesOf(shown) : undefined;
+        const statesFirst = openOnly ? await openStatesOf(shown) : undefined;
         if (controller.signal.aborted) return;
         setResults(shown);
-        if (known) setOpenStates(known);
+        if (statesFirst) setOpenStates(statesFirst);
         setStatus("ready");
         // (not after the user moved the map meanwhile, or chose it to search: their view stays;
         // with "open now" the open ones, perhaps a few km further than the closed ones)
@@ -797,9 +797,9 @@ export function CategoryPanel() {
           showNearest(
             map,
             center,
-            known ? shown.filter((p) => known.get(p.id)?.state === "open") : shown,
+            statesFirst ? shown.filter((p) => statesFirst.get(p.id)?.state === "open") : shown,
           );
-        if (known) return;
+        if (statesFirst) return;
         const states = await openStatesOf(shown);
         if (!controller.signal.aborted) setOpenStates(states);
       })
