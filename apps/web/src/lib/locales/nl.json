@@ -75,6 +75,8 @@
   "simulation": "Gesimuleerde rit",
   "thenLabel": "Daarna",
   "rerouting": "Route wordt opnieuw berekend…",
+  "routeFromHere": "Route vanaf je locatie…",
+  "startsFromHere": "De navigatie begint bij je locatie, niet bij {from}.",
   "gpsDenied": "Locatietoegang staat uit: sta het voor deze site toe in de browser om te navigeren.",
   "gpsUnavailable": "Je locatie kan nu niet worden bepaald.",
   "gpsWaiting": "Wachten op GPS-signaal…",

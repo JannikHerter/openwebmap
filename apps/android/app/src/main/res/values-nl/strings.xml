@@ -190,6 +190,8 @@
     <string name="reportedBy">Bron: %1$s</string>
     <string name="rerouteFailed">Nog geen nieuwe route: opnieuw proberen…</string>
     <string name="rerouting">Route wordt opnieuw berekend…</string>
+    <string name="routeFromHere">Route vanaf je locatie…</string>
+    <string name="startsFromHere">De navigatie begint bij je locatie, niet bij %1$s.</string>
     <string name="resetNorth">Kaart met het noorden boven</string>
     <string name="restaurant">Restaurants</string>
     <string name="rideLeg">%1$s rijden</string>

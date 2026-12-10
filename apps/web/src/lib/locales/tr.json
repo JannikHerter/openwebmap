@@ -75,6 +75,8 @@
   "simulation": "Simüle edilmiş sürüş",
   "thenLabel": "Sonra",
   "rerouting": "Yeniden hesaplanıyor…",
+  "routeFromHere": "Konumunuzdan rota hesaplanıyor…",
+  "startsFromHere": "Navigasyon {from} yerine konumunuzdan başlar.",
   "gpsDenied": "Konum erişimi kapalı: navigasyon için tarayıcıda bu siteye izin verin.",
   "gpsUnavailable": "Konumunuz şu anda bulunamıyor.",
   "gpsWaiting": "GPS sinyali bekleniyor…",

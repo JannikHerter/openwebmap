@@ -667,6 +667,7 @@ export function DirectionsPanel() {
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
+  const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
   const durations = useModeDurations(
     waypoints,
@@ -846,6 +847,13 @@ export function DirectionsPanel() {
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
                   {t("viaRoads", { roads: route.via.join(", ") })}
+                </span>
+              ) : null}
+              {/* a trip planned from elsewhere: Start guides from where the device is, not from
+                  there (a simulated drive does start there). Beside Start, also while it sticks */}
+              {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
+                <span className="muted start-from-here">
+                  {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
               ) : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (

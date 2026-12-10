@@ -191,6 +191,8 @@
     <string name="reportedBy">Source: %1$s</string>
     <string name="rerouteFailed">No new route yet: trying again…</string>
     <string name="rerouting">Recalculating…</string>
+    <string name="routeFromHere">Route from your location…</string>
+    <string name="startsFromHere">Navigation starts from your location, not from %1$s.</string>
     <string name="resetNorth">Turn the map north up</string>
     <string name="restaurant">Restaurants</string>
     <string name="rideLeg">Ride %1$s</string>

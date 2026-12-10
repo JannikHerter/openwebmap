@@ -75,6 +75,8 @@
   "simulation": "Simulierte Fahrt",
   "thenLabel": "Dann",
   "rerouting": "Route wird neu berechnet…",
+  "routeFromHere": "Route ab Ihrem Standort…",
+  "startsFromHere": "Die Navigation beginnt an Ihrem Standort, nicht bei {from}.",
   "gpsDenied": "Standortzugriff ist aus: Erlauben Sie ihn für diese Seite im Browser, um zu navigieren.",
   "gpsUnavailable": "Ihr Standort kann gerade nicht bestimmt werden.",
   "gpsWaiting": "Warte auf GPS-Signal…",
