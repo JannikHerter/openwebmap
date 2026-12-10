@@ -1763,6 +1763,12 @@ details[open] > summary:not(.plain)::after {
   margin-top: 1px;
 }
 
+/* a long sign ("Magdeburg/Leipzig/Wilmersdorf/Flughafen") wraps instead of sticking out */
+.maneuvers li > div {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 /* --- settings panel --------------------------------------------------------- */
 
 /* every panel's title: Settings, Traffic, Nearby, Reachable in … */
@@ -1955,20 +1961,21 @@ details[open] > summary:not(.plain)::after {
   gap: 8px;
 }
 
+/* columns at least as wide as the long German words ("Straßenfotos", bold when on): three
+   in the desktop panel, four on most phones */
 .layers-overlays {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-/* narrow phones: three columns, so the labels fit (Dutch is long) */
-@media (max-width: 359px) {
-  .layers-overlays {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
 }
 
 .layer-toggle {
   min-width: 0;
-  /* whole words; only a word longer than the column breaks (no "Regenra-dar") */
+}
+
+/* whole words; only a word longer than the column breaks, hyphenated where the browser
+   knows the language ("Binnen-kaarten"), else anywhere: never past the tile */
+.layer-label {
+  max-width: 100%;
+  hyphens: auto;
   overflow-wrap: break-word;
 }
 
@@ -2333,6 +2340,12 @@ details[open] > summary:not(.plain)::after {
   font-weight: 700;
 }
 
+/* a long sign wraps instead of pushing the banner past the screen */
+.nav-instruction > div {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 .nav-main {
   font-size: 1.15em;
   font-weight: 500;
@@ -2513,6 +2526,19 @@ details[open] > summary:not(.plain)::after {
 .nav-eta strong {
   font-size: 1.3em;
   color: var(--ok);
+}
+
+/* narrow phones: "Re-centre" as an icon only, so arrival time, mute and end keep their room
+   (the label stays for screen readers) */
+@media (max-width: 419px) {
+  .nav-recenter span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .view-navigating .map-controls {
@@ -3210,6 +3236,8 @@ details[open] > summary:not(.plain)::after {
   z-index: 30;
   top: 72px;
   left: 50%;
+  /* centred with left: 50%, an auto width would end at the screen's middle */
+  width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   transform: translateX(-50%);
   padding: 8px 14px;
@@ -3287,6 +3315,8 @@ details[open] > summary:not(.plain)::after {
 }
 
 .radar-time {
+  /* the slider shrinks, never the time: it would run into the legend */
+  flex: none;
   min-width: 7.5em;
   font-size: 0.85em;
   font-variant-numeric: tabular-nums;
@@ -3297,11 +3327,20 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 1220px) {
   /* centred between the side panel and the layer picker on the right */
   .radar-bar {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - 360px) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - 400px));
+  }
+}
+
+/* narrower: no room beside the layer picker (the bar would shrink until its legend runs into
+   the time), so centred between the panel and the map buttons */
+@media (min-width: 768px) and (max-width: 1219px) {
+  .radar-bar {
+    left: calc(var(--panel-width) + (100vw - var(--panel-width) - 64px) / 2);
+    width: min(420px, calc(100vw - var(--panel-width) - 144px));
   }
 }
 
@@ -3561,9 +3600,12 @@ details[open] > summary:not(.plain)::after {
 
 .forecast-hours li {
   display: grid;
+  flex: none;
   justify-items: center;
   gap: 2px;
   min-width: 44px;
+  /* "11:00 م" on one line; the row scrolls */
+  white-space: nowrap;
 }
 
 .forecast-days {
@@ -3658,6 +3700,8 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* centred with left: 50%, an auto width would end at the screen's middle */
+  width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   padding-block: 6px;
   padding-inline: 14px 6px;
@@ -4119,6 +4163,8 @@ details[open] > summary:not(.plain)::after {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 10px 14px;
+  /* centred with left: 50%, an auto width would end at the screen's middle */
+  width: max-content;
   max-width: calc(100vw - 32px);
 }
 
@@ -4131,9 +4177,28 @@ details[open] > summary:not(.plain)::after {
   font-size: 1.2em;
 }
 
+/* beside the side panel, above the scale and the imagery credit */
+@media (min-width: 768px) {
+  .measure-bar {
+    left: calc(50% + var(--panel-width) / 2);
+    bottom: 64px;
+    max-width: calc(100vw - var(--panel-width) - 160px);
+  }
+
+  /* the traffic alert above it, as it is above the radar bar */
+  body:has(.measure-bar) .radar-bar.traffic-alert {
+    bottom: 136px;
+  }
+}
+
 @media (max-width: 767px) {
   .measure-bar {
-    /* above the bottom sheet */
+    /* above the bottom sheet, clear of the map buttons (like the radar bar) */
+    inset-inline-start: 8px;
+    inset-inline-end: 64px;
+    width: auto;
+    max-width: none;
+    transform: none;
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 16px);
   }
 }
@@ -4422,6 +4487,8 @@ details[open] > summary:not(.plain)::after {
 
 .report-actions {
   display: flex;
+  /* "Abbrechen" and the send button side by side don't fit a narrow phone */
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: 12px;
@@ -5327,14 +5394,23 @@ fieldset.indoor-levels {
   text-align: start;
 }
 
+/* on a phone both columns wrap ("Menütaste / Umschalt + F10", "Verkehrsmeldung"), a key
+   never: the table stays inside the dialog */
 .shortcuts th {
   padding-inline-end: 16px;
   font-weight: normal;
-  white-space: nowrap;
+}
+
+.shortcuts td {
+  hyphens: auto;
+  /* only long words ("Verkehrsmel-dung"), not "sa-gen" */
+  hyphenate-limit-chars: 12 5 5;
+  overflow-wrap: anywhere;
 }
 
 .shortcuts kbd {
   display: inline-block;
+  white-space: nowrap;
   padding: 1px 6px;
   border: 1px solid var(--fg-muted);
   border-bottom-width: 2px;
@@ -5364,13 +5440,22 @@ fieldset.indoor-levels {
    left. What still assumes left-to-right is corrected here: elements centred over the map
    beside the panel, and MapLibre's corner containers (its own CSS is physical). Turn arrows,
    the compass and the map itself never mirror: a right turn is a right turn. */
-@media (min-width: 768px) {
+@media (min-width: 1220px) {
   [dir="rtl"] .radar-bar {
     left: calc(50vw - var(--panel-width) / 2 + 180px);
   }
+}
 
+@media (min-width: 768px) and (max-width: 1219px) {
+  [dir="rtl"] .radar-bar {
+    left: calc(50vw - var(--panel-width) / 2 + 32px);
+  }
+}
+
+@media (min-width: 768px) {
   [dir="rtl"] .offline-notice,
-  [dir="rtl"] .live-banner {
+  [dir="rtl"] .live-banner,
+  [dir="rtl"] .measure-bar {
     left: calc(50% - var(--panel-width) / 2);
   }
 }
