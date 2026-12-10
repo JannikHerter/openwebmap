@@ -43,5 +43,6 @@ the most sensitive data the app handles.
   any map view shows what is looked at. Requests to our APIs that name the area in view (live
   traffic, the aerial-photo credit, the search bias) are not made while a share is being
   watched: a nearby list (restaurants, …) opened without a place looks around the viewer's own
-  position instead, and without one it isn't loaded. Pages send no referrer, so no API request
-  carries the share id either.
+  position instead, and without one it isn't loaded. Only "Search this area", which the viewer
+  asks for after moving the map, names the area in view. Pages send no referrer, so no API
+  request carries the share id either.
