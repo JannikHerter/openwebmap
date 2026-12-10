@@ -1243,7 +1243,9 @@ test("place card asks for photos by the place's name and shows where they come f
   // desktop panel, the full one across a phone's screen (2.6 device pixels per pixel)
   const hero = asked?.searchParams.get("hero");
   expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
-  await expect(page.locator(".photo-hero img")).toHaveAttribute("src", `${PIXEL}#${hero}`);
+  await expect
+    .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
+    .toBe(`${PIXEL}#${hero}`);
 });
 
 test("place card asks for the pictures of all of an object's panoramax keys", async ({ page }) => {

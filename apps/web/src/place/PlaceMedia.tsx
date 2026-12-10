@@ -16,15 +16,14 @@ import { panoramaxTag } from "./panoramax.ts";
 const PROVISIONAL_WAIT_MS = 800;
 
 /**
- * Whether the card shows a photo's small version (500 px wide, else 960 px) on this screen: its
- * width is the sheet's on a phone, the panel's (400 px) elsewhere. The places service fetches the
- * first photo in this size ahead, so the card asks for exactly that one (no srcset left to the
- * browser). Chosen as Chrome chose from the srcset: the small one up to the geometric mean of
- * the two widths (a 1.5× laptop still gets the small one).
+ * Whether the card shows a photo's small version (500 px wide, else 960 px) on this screen, as
+ * the browser picks it from the srcset below: the smallest one at least as wide as the slot in
+ * device pixels (the sheet's width on a phone, the panel's 400 px elsewhere). The places service
+ * fetches the first photo in this size ahead.
  */
 function smallPhotos(): boolean {
   const width = window.matchMedia("(max-width: 767px)").matches ? window.innerWidth : 400;
-  return width * window.devicePixelRatio <= Math.sqrt(500 * 960);
+  return width * window.devicePixelRatio <= 500;
 }
 
 /**
@@ -129,13 +128,12 @@ export function PhotoGallery({ photos: all, name }: { photos: PlacePhoto[]; name
     setBroken(new Set());
     setFullOnly(new Set());
   }, [all]);
-  const small = smallPhotos();
   const photos = all.filter((p) => !broken.has(p.url));
   const current = photos[index] ?? photos[0];
   if (!current) return null;
   const failed = (photo: PlacePhoto) => {
     // the small size first: the full one may still be there
-    if (photo.smallUrl && small && !fullOnly.has(photo.url)) {
+    if (photo.smallUrl && !fullOnly.has(photo.url)) {
       setFullOnly((f) => new Set(f).add(photo.url));
       return;
     }
@@ -146,10 +144,15 @@ export function PhotoGallery({ photos: all, name }: { photos: PlacePhoto[]; name
     <figure className="place-photos">
       <div className="photo-hero">
         <img
-          key={current.url}
-          src={
-            current.smallUrl && small && !fullOnly.has(current.url) ? current.smallUrl : current.url
-          }
+          // a new element when falling back, so the browser drops the srcset choice
+          key={`${current.url}${fullOnly.has(current.url) ? "#full" : ""}`}
+          src={current.url}
+          {...(current.smallUrl && !fullOnly.has(current.url)
+            ? {
+                srcSet: `${current.smallUrl} 500w, ${current.url} 960w`,
+                sizes: "(max-width: 767px) 100vw, 400px",
+              }
+            : {})}
           alt={current.kind === "street" ? `${t("streetView")}: ${name}` : name}
           loading="lazy"
           decoding="async"
