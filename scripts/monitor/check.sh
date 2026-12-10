@@ -40,7 +40,11 @@ check_route() {
 }
 check_transit() { get --max-time 30 "$BASE/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep -q '"itineraries":\[{' && echo "ok"; }
 check_places() { get "$BASE/api/places/health" | grep -q '"ok":true' && echo "ok"; }
-check_tiles() { [[ "$(get -r 0-6 "$BASE/tiles/basemap.pmtiles")" == PMTiles ]] && echo "ok"; }
+# the basemap, and the road shields' tiles built from it (without them the web map has none)
+check_tiles() {
+  [[ "$(get -r 0-6 "$BASE/tiles/basemap.pmtiles")" == PMTiles ]] &&
+    [[ "$(get -r 0-6 "$BASE/tiles/shields.pmtiles")" == PMTiles ]] && echo "ok"
+}
 check_traffic() {
   # fails only when no feed got through for 15 min (the service is stuck); single feeds
   # that are down are listed, but they're the publishers' business

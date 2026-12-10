@@ -29,7 +29,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 ### Web app (`apps/web`)
 
 - **MapLibre GL JS** renders the vector basemap. Tiles come from a single
-  [PMTiles](https://docs.protomaps.com/pmtiles/) file via HTTP range requests; the style is
+  [PMTiles](https://docs.protomaps.com/pmtiles/) file via HTTP range requests (and the road
+  shields from `shields.pmtiles`, worked out from it ahead of time); the style is
   our own (`src/map/basemap/`, [map-style.md](map-style.md), ADR 0015), with its own sprite of
   POI icons and road shields (light/dark follow the OS setting, or the choice in the
   settings, `src/lib/theme.ts`). MapLibre (~300 kB

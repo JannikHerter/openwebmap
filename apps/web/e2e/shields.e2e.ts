@@ -1,9 +1,11 @@
+import { shieldProps } from "../src/map/basemap/shield-values.ts";
 import { expect, test } from "./fixtures.ts";
 
 /**
  * Road shields as MapLibre places them: the shields of one road sit side by side and must not
  * hide each other in collision detection (the unit tests in basemap.test.ts only evaluate the
- * expressions, not the collision boxes).
+ * expressions, not the collision boxes). The roads get the properties the shields' own tiles
+ * would give them (scripts/build-shield-tiles.ts).
  */
 
 test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
@@ -31,23 +33,26 @@ test("every shield of a road with two or three numbers is drawn", async ({ page 
     undefined,
     { timeout: 30_000 },
   );
-  const placed = await page.evaluate(async () => {
+  const roads = [
+    // (an E number would be hidden at this zoom: E numbers give way from zoom 11)
+    ["motorway", "A 8;B 312"],
+    ["primary", "B 1;B 312"],
+    ["primary", "B 1;B 27;B 312"],
+    ["primary", "B 312;B 1;B 27"],
+  ].map(([detail, ref]) => {
+    const road = { kind: "major_road", kind_detail: detail as string, ref: ref as string };
+    return { ...road, ...shieldProps("DE", road, 15) };
+  });
+  const placed = await page.evaluate(async (roads) => {
     const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
     map.jumpTo({ center: [9.37, 48.3], zoom: 16 });
-    const roads: [string, string][] = [
-      // (an E number would be hidden at this zoom: E numbers give way from zoom 11)
-      ["motorway", "A 8;B 312"],
-      ["primary", "B 1;B 312"],
-      ["primary", "B 1;B 27;B 312"],
-      ["primary", "B 312;B 1;B 27"],
-    ];
     map.addSource("shield-fixture", {
       type: "geojson",
       data: {
         type: "FeatureCollection",
-        features: roads.map(([detail, ref], i) => ({
+        features: roads.map((properties, i) => ({
           type: "Feature",
-          properties: { kind: "major_road", kind_detail: detail, ref },
+          properties,
           geometry: {
             type: "LineString",
             coordinates: [
@@ -58,9 +63,9 @@ test("every shield of a road with two or three numbers is drawn", async ({ page 
         })),
       },
     });
-    // the real German shield layers, on top of everything (placed first)
+    // the real shield layers of the slots, on top of everything (placed first)
     const ids: string[] = [];
-    for (const layer of map.getStyle().layers.filter((l) => l.id.startsWith("roads_shields_de"))) {
+    for (const layer of map.getStyle().layers.filter((l) => /^roads_shields_\d$/.test(l.id))) {
       const { "source-layer": _, ...copy } = layer;
       const id = `fixture_${layer.id}`;
       map.addLayer({ ...copy, id, source: "shield-fixture" });
@@ -77,7 +82,7 @@ test("every shield of a road with two or three numbers is drawn", async ({ page 
       slots[f.properties.ref] = set.add(f.layer.id);
     }
     return Object.fromEntries(Object.entries(slots).map(([ref, s]) => [ref, s.size]));
-  });
+  }, roads);
   expect(placed).toEqual({
     "A 8;B 312": 2,
     "B 1;B 312": 2,

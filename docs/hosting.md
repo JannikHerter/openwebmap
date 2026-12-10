@@ -358,6 +358,25 @@ on the box (which would compile Rust and bundle the app next to the running serv
   (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
   hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
   instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust.
+- **The data a release needs first**: since 2026-12-10 the web app draws the road shields
+  from `data/tiles/shields.pmtiles` (built from the basemap, [map-style.md](map-style.md#road-shields));
+  without it the map has none. The tiles phase of every data update builds it; a box whose
+  basemap predates that builds it once before the deploy, from a checkout with
+  `pnpm install` (the box has no Node: the bundled builder runs in a container there: ~14 CPU minutes, a memory cap of ~3 GB with 6 threads):
+
+  ```bash
+  (cd apps/web && node scripts/bundle-shield-builder.ts)
+  tar -cf - scripts/data/build-shields.sh apps/web/scripts/build-shield-tiles.bundle.mjs |
+    ssh owm@<box> 'mkdir -p openwebmap/data/jobs/shields && tar -xf - -C openwebmap/data/jobs/shields'
+  ssh owm@<box> 'cd openwebmap && OWM_DATA=$PWD/data nice -n 19 \
+    data/jobs/shields/scripts/data/build-shields.sh data/tiles/basemap.pmtiles'
+  ```
+
+  It needs `data/bin/pmtiles` on the box: `download.sh tiles` installs it, but a box whose
+  tiles always came from the build host (`TILES_ON=build`) may have none. Then copy this
+  machine's first (Linux x86_64): `ssh owm@<box> mkdir -p openwebmap/data/bin && scp
+  data/bin/pmtiles owm@<box>:openwebmap/data/bin/`. The monitoring's tile check fails while
+  shields.pmtiles is missing.
 - **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
 - **Access**: the packages follow the repository's visibility. Since the repository is public
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
@@ -766,14 +785,19 @@ the address registers (~2.5 GB): **~90–120 GB peak**.
 #### The tiles phase
 
 The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.5 GB) are not built,
-only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`). With
+only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`); only the road
+shields' tiles (~190 MB) are built from the new basemap there (`build-shields.sh`,
+[map-style.md](map-style.md#road-shields)), as they sit on its road pieces. With
 `TILES_ON=serve` (the default) the serve host does that itself instead of receiving them
 from the build host: on its 1 Gbit/s line that is faster than any upload, and the upload
 from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
 
-- **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh` and
-  `regions.sh` are sent to `data/jobs/tile-scripts` on the serve host, so the region and the
-  tile schema check are this checkout's, whatever the serve host's own checkout is.
+- **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh`,
+  `regions.sh` and `build-shields.sh` are sent to `data/jobs/tile-scripts` on the serve host, so
+  the region and the tile schema check are this checkout's, whatever the serve host's own
+  checkout is. The shield builder goes along bundled with its dependencies into one file
+  (`apps/web/scripts/bundle-shield-builder.ts`, so this checkout needs `pnpm install`) and runs
+  in a `node:24-bookworm-slim` container with a low CPU weight: the box has no Node.
   `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.
 - **The live services first:** it runs detached (log in `data/jobs/tiles.log`) with
   `nice -n 19` (and `ionice -c 2 -n 7`, which only works with the bfq/cfq I/O schedulers:

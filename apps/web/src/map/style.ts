@@ -10,6 +10,7 @@ import { CAMERA_BOUNDS, REGION_BOUNDS } from "../config.ts";
 import { language, t } from "../lib/i18n.ts";
 import { basemapLayers } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
+import { shieldLayers, shieldTileLayerId, shieldTileLayers } from "./basemap/shields.ts";
 import { SPRITE_VERSION } from "./basemap/sprite-version.ts";
 import { TRANSIT_SOURCE, transitLayers, transitPois } from "./transitLayer.ts";
 
@@ -17,14 +18,8 @@ import { TRANSIT_SOURCE, transitLayers, transitPois } from "./transitLayer.ts";
 export const LABELS_START_LAYER = "water_waterway_label";
 
 export const BASEMAP_SOURCE = "protomaps";
-/**
- * The basemap's archive once more, for the road number shields alone (`shields: "separate"`):
- * their layers hold most of the style (expressions of ~11 KB each, three per layer), and the
- * workers lay out a tile's layers source by source. On their own, the map's tiles are drawn
- * without waiting for them, and another worker lays out the shields at the same time. The
- * tiles are downloaded once (pmtiles.ts shares them).
- */
-export const SHIELD_SOURCE = "protomaps-shields";
+/** The road number shields' own tiles (`StyleOptions.shields`). */
+export const SHIELD_TILES_SOURCE = "owm-shields";
 /**
  * The whole world at zoom 0–8 (~560 MB): the globe view, and what is drawn beyond the region
  * (our basemap covers only the region).
@@ -55,7 +50,7 @@ export const INDOOR_LAYERS = ["owm-indoor-fill", "owm-indoor-line", "owm-indoor-
 /** Sources that belong to the style itself (rebuilt by buildStyle, not carried over). */
 const STYLE_SOURCES = new Set([
   BASEMAP_SOURCE,
-  SHIELD_SOURCE,
+  SHIELD_TILES_SOURCE,
   WORLD_SOURCE,
   IMAGERY_SOURCE,
   DEM_SOURCE,
@@ -97,30 +92,54 @@ export interface StyleOptions {
   origin?: string;
   lang?: string;
   /**
-   * The road number shields: in the basemap's source (the default; the Android app's export),
-   * from a source of their own (`SHIELD_SOURCE`), or "later": none yet. The web map starts
-   * without them, so the first tiles aren't held up by the shields' expressions (parsed by the
-   * page and each worker before any tile is laid out), and adds them once it has drawn.
+   * The road number shields: from their own tiles (the default: `shieldTileLayers`, built
+   * from the basemap by scripts/data/build-shields.sh) or worked out from the basemap's roads
+   * by expressions (`shieldLayers`, the Android app's export, which has no such tiles for its
+   * offline regions). Both show the same shields (basemap.test.ts); the expressions are three
+   * quarters of the style's size, and every MapLibre worker parses them before it lays out the
+   * first tile (docs/map-style.md#road-shields).
    */
-  shields?: "basemap" | "separate" | "later";
+  shields?: "tiles" | "expressions";
 }
 
-const isShieldLayer = (layer: LayerSpecification) => layer.id.includes("roads_shields");
-
-/** The shield layers as `StyleOptions.shields` asks (their backdrop copies stay put). */
-function placeShields(style: StyleSpecification, shields: StyleOptions["shields"]) {
-  if (!shields || shields === "basemap") return;
-  if (shields === "later") {
-    style.layers = style.layers.filter((l) => !isShieldLayer(l));
-    return;
-  }
-  const basemap = style.sources[BASEMAP_SOURCE] as { type: "vector"; url: string };
-  style.sources[SHIELD_SOURCE] = { type: "vector", url: basemap.url };
-  style.layers = style.layers.map((l) =>
-    isShieldLayer(l) && "source" in l && l.source === BASEMAP_SOURCE
-      ? { ...l, source: SHIELD_SOURCE }
-      : l,
-  );
+/**
+ * The shields from their own tiles (`shieldTileLayers`) in place of the basemap's shield
+ * layers; outside the region, where there are none, the neutral ones from the world overview
+ * as before (`withBackdrop`), without the country outlines: every road there is outside our
+ * countries.
+ */
+function shieldsFromTiles(style: StyleSpecification, origin: string) {
+  const regional = (l: LayerSpecification) =>
+    l.id.startsWith("roads_shields") && "source" in l && l.source === BASEMAP_SOURCE;
+  const at = style.layers.findIndex(regional);
+  if (at < 0) return;
+  style.sources[SHIELD_TILES_SOURCE] = {
+    type: "vector",
+    url: `pmtiles://${origin}/tiles/shields.pmtiles`,
+  };
+  // the same layer, its filter without the outlines (`withBackdrop` adds "outside the region")
+  const world = shieldLayers(WORLD_SOURCE, { only: "other", countries: false })[0] as {
+    filter: unknown[];
+  };
+  const backdrop = `backdrop-${shieldTileLayerId("alone")}`;
+  style.layers = style.layers
+    .filter((l) => !regional(l))
+    .map((l) =>
+      l.id === backdrop && l.type === "symbol"
+        ? ({
+            ...l,
+            filter: [...world.filter, (l.filter as unknown[]).at(-1)],
+          } as LayerSpecification)
+        : l,
+    );
+  // where the expression layers were: the slots where the countries' layers were, the neutral
+  // shields above the world overview's, as before (the order of placement)
+  const layers = shieldTileLayers(SHIELD_TILES_SOURCE).map((l) => ({ ...l, maxzoom: 24 }));
+  const neutral = layers.filter((l) => l.id === shieldTileLayerId("alone"));
+  const slots = layers.filter((l) => l.id !== shieldTileLayerId("alone"));
+  const above = style.layers.findIndex((l) => l.id === backdrop);
+  if (above >= 0) style.layers.splice(above + 1, 0, ...neutral);
+  style.layers.splice(at, 0, ...slots, ...(above >= 0 ? [] : neutral));
 }
 
 /**
@@ -669,7 +688,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     ).concat(aboveLabels),
   };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
-  placeShields(style, options.shields);
+  if (options.shields !== "expressions") shieldsFromTiles(style, origin);
   return style;
 }
 

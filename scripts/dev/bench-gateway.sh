@@ -13,6 +13,9 @@
 # default apps/web/dist (`pnpm --filter @openwebmap/web build` first). The port is this
 # checkout's dev server port + 2000 (apps/web/dev-server.ts), so worktrees don't collide;
 # --port: another one, for a second build next to the first (bench them in turns).
+# OWM_TILES=<folder>: its .pmtiles files are served at /tiles/<file> in place of data/tiles'
+# (tiles built in a worktree, as the dev server's OWM_TILES): both through hard links in
+# .bench/tiles-<port>, data/tiles itself stays as it is.
 # The certificate is Caddy's own (`tls internal`): the bench script accepts it, a browser asks.
 # Needs the stack (`pnpm infra:up`). Nothing survives a reboot: run `start` again.
 set -euo pipefail
@@ -44,6 +47,15 @@ case $cmd in
     # the same upstreams as the stack's gateway
     mapfile -t envs < <(docker inspect openwebmap-gateway-1 --format '{{range .Config.Env}}{{println .}}{{end}}' |
       grep -E '^(PLACES|TRAFFIC|TRANSIT|TRANSIT_PLAN)_UPSTREAM=')
+    tiles=$(realpath data/tiles)
+    if [[ -n ${OWM_TILES:-} ]]; then
+      farm="$root/.bench/tiles-$port"
+      rm -rf "$farm" && mkdir -p "$farm"
+      for f in "$tiles"/* "$OWM_TILES"/*.pmtiles; do
+        [[ -f $f ]] && ln -f "$(realpath "$f")" "$farm/"
+      done
+      tiles=$farm
+    fi
     docker rm -f "$name" >/dev/null 2>&1 || true
     docker run -d --rm --name "$name" --network "$network" \
       -p "127.0.0.1:$port:$port" \
@@ -51,7 +63,7 @@ case $cmd in
       "${envs[@]/#/-e}" \
       -v "$root/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
       -v "$dist:/srv/web:ro" \
-      -v "$(realpath data/tiles):/srv/tiles:ro" \
+      -v "$tiles:/srv/tiles:ro" \
       -v "$(realpath data/assets):/srv/map-assets:ro" \
       caddy:2.11 >/dev/null
     scripts/dev/wait-http.sh "https://localhost:$port/" --insecure --timeout 30 >/dev/null

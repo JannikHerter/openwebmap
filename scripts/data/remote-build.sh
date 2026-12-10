@@ -181,11 +181,12 @@ fi
 # the tile files fetch copies (from the build host's data/tiles): with TILES_ON=serve never
 # the basemap, world overview and terrain, which the build host then has only from earlier
 TILE_FILES=(overlays.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json)
-[[ $TILES_ON == build ]] && TILE_FILES+=(basemap.pmtiles world-low.pmtiles terrain.pmtiles)
-# what the tiles phase downloads on the serve host
+[[ $TILES_ON == build ]] && TILE_FILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles terrain.pmtiles)
+# what the tiles phase downloads on the serve host (and the road shields' tiles it builds from
+# the basemap, build-shields.sh)
 SERVE_TILES=()
 if [[ $TILES_ON == serve ]]; then
-  [[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles world-low.pmtiles)
+  [[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
   [[ $STEPS == *" terrain "* ]] && SERVE_TILES+=(terrain.pmtiles)
 fi
 PULL_TAG="owm-serve-pull"
@@ -273,6 +274,12 @@ push() {
   if [[ $DRY_RUN == 1 ]]; then
     echo "[dry-run] rsync $(wc -l <<<"$list") files to $BUILD:$BUILD_DIR/, e.g. $(head -3 <<<"$list" | tr '\n' ' ')"
     return 0
+  fi
+  # TILES_ON=build: download.sh tiles builds the road shields there, a host without this
+  # checkout's node_modules with the bundled builder (build-shields.sh)
+  if [[ $TILES_ON == build ]]; then
+    (cd "$ROOT/apps/web" && node scripts/bundle-shield-builder.ts) >&2
+    list+=$'\n'apps/web/scripts/build-shield-tiles.bundle.mjs
   fi
   on build "mkdir -p $(q "$BUILD_DIR")"
   # files that are gone here stay there; a build host is usually fresh
@@ -370,6 +377,12 @@ echo seeded"
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
 TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
+# the road shields are built there from the new basemap, by the builder bundled here: the serve
+# host has no Node (build-shields.sh runs it in a container)
+if [[ " ${SERVE_TILES[*]} " == *" shields.pmtiles "* ]]; then
+  TILE_SCRIPTS+=(scripts/data/build-shields.sh apps/web/scripts/build-shield-tiles.bundle.mjs)
+  (cd "$ROOT/apps/web" && node scripts/bundle-shield-builder.ts) >&2
+fi
 # what the stage is for: the scripts (region, tile schema), the files and the terrain settings.
 # A stage of another request is never reused or swapped in (data/tiles/.next/.request)
 tiles_request() {
@@ -397,12 +410,12 @@ fi
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
 basemap=$basemap terrain=$terrain files=()
 if [ \$basemap = 1 ]; then
-  files+=(basemap.pmtiles world-low.pmtiles)
-  if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7; then
-    echo '==> basemap + world overview: downloaded in the last 7 days (kept)'; basemap=0
+  files+=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
+  if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/shields.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7; then
+    echo '==> basemap + road shields + world overview: downloaded in the last 7 days (kept)'; basemap=0
   else
-    # both from one Protomaps build, and room for them
-    rm -f "\$S/basemap.pmtiles" "\$S/world-low.pmtiles"
+    # all from one Protomaps build, and room for them
+    rm -f "\$S/basemap.pmtiles" "\$S/shields.pmtiles" "\$S/world-low.pmtiles"
   fi
 fi
 if [ \$terrain = 1 ]; then
@@ -415,7 +428,10 @@ if [ \$terrain = 1 ]; then
 fi
 # the live services first (ionice only works with the bfq/cfq I/O schedulers)
 low=(nice -n 19 ionice -c 2 -n 7)
-[ \$basemap = 0 ] || "\${low[@]}" bash "\$X/download.sh" tiles
+# the road shields' build (~2.5 GB) not next to the memory-heavy imports (search phase, the
+# daily timetable refresh): their lock
+mkdir -p "\$D/transit"
+[ \$basemap = 0 ] || SHIELDS_LOCK="\$D/transit/.lock" "\${low[@]}" bash "\$X/download.sh" tiles
 [ \$terrain = 0 ] || FORCE=1 "\${low[@]}" bash "\$X/download-terrain.sh"
 printf '%s\n' "\${files[@]}" > "\$S/.done.tmp"; mv "\$S/.done.tmp" "\$S/.done"
 echo "==> staged in data/$TILES_STAGE: \${files[*]}"

@@ -100,6 +100,9 @@ const base: StyleOptions = {
   terrain3d: false,
   origin: ORIGIN,
   lang: LANG,
+  // the offline regions are basemap extracts without the shields' own tiles: the expressions
+  // work them out from the basemap's roads (docs/map-style.md#road-shields)
+  shields: "expressions",
 };
 
 export const STYLES: Record<string, StyleOptions> = {

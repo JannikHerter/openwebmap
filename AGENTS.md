@@ -69,6 +69,7 @@ pnpm --filter @openwebmap/web bench <urlA> <urlB>   # load, zoom, search, click 
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
+scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
 scripts/data/refresh-transit.sh # public transport timetables: download + import (daily: install-transit-timer.sh)
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)

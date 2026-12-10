@@ -165,6 +165,8 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
   fi
   area="$(tiles_area)"
   mkdir -p "$TILES_OUT"
+  # the road shields are built from the extract below: fail now rather than after it
+  "$ROOT/scripts/data/build-shields.sh" --check
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" "$area"
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" \
@@ -176,6 +178,9 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
     echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
     exit 1
   fi
+  # the road shields' own tiles, from this extract: they sit on its road pieces
+  echo "==> Road shields (build-shields.sh)"
+  "$ROOT/scripts/data/build-shields.sh" "$TILES_OUT/basemap.pmtiles.tmp" "$TILES_OUT/shields.pmtiles"
   mv "$TILES_OUT/basemap.pmtiles.tmp" "$TILES_OUT/basemap.pmtiles"
   # the whole world at zoom 0–8 (~560 MB: towns, main roads, rivers): drawn beyond the region
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.

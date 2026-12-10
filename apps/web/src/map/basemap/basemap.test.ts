@@ -1,20 +1,23 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import {
+  Color,
   createExpression,
   createPropertyExpression,
   latest,
   type StylePropertySpecification,
   validateStyleMin,
 } from "@maplibre/maplibre-gl-style-spec";
-import type { LayerSpecification } from "maplibre-gl";
+import type { StyleSpecification } from "maplibre-gl";
 import { describe, expect, it } from "vitest";
 import { boxesOf } from "../../../scripts/build-country-boxes.ts";
 import { crossings } from "../../../scripts/build-country-outlines.ts";
-import { BASEMAP_SOURCE, buildStyle, SHIELD_SOURCE, type StyleOptions } from "../style.ts";
+import { buildStyle, SHIELD_TILES_SOURCE, type StyleOptions } from "../style.ts";
 import { COUNTRY_OUTLINES } from "./countries.ts";
 import { COUNTRY_BOXES } from "./country-boxes.ts";
+import { SHIELD_COLORS } from "./palette.ts";
 import { DETAIL_ICONS, POI_KINDS, poiFilter, poiIcon, poiSprites } from "./pois.ts";
+import { shieldCountry, shieldProps } from "./shield-values.ts";
 import {
   SHIELD_CHAR_EM,
   SHIELD_COUNTRIES,
@@ -24,13 +27,14 @@ import {
   shieldLayers,
   shieldSlots,
   shieldSprites,
+  shieldTileLayers,
 } from "./shields.ts";
 import { SPRITE_VERSION } from "./sprite-version.ts";
 
 type Props = Record<string, string | number | boolean>;
 
-/** A filter (MapLibre's own `within` among others) for a road line, in the zoom 12 tile of its first point. */
-function lineMatches(filter: unknown, line: [number, number][]): boolean {
+/** A road line in the zoom 12 tile of its first point, as MapLibre loads it (extent 8192). */
+function tileLine(line: [number, number][]) {
   const n = 2 ** 12;
   const world = ([lon, lat]: [number, number]) => {
     const r = (lat * Math.PI) / 180;
@@ -46,20 +50,41 @@ function lineMatches(filter: unknown, line: [number, number][]): boolean {
       return { x: (x - x0) * 8192, y: (y - y0) * 8192 };
     }),
   ];
+  return { geometry, tile: { z: 12, x: x0, y: y0 } };
+}
+
+/** A filter (MapLibre's own `within` among others) for a road line, in the zoom 12 tile of its first point. */
+function lineMatches(filter: unknown, line: [number, number][]): boolean {
+  const { geometry, tile } = tileLine(line);
   const parsed = createExpression(filter, "filter");
   if (parsed.result !== "success") throw new Error("filter");
   const feature = { type: "LineString", geometry, properties: {} } as never;
-  return Boolean(
-    parsed.value.evaluate({ zoom: 12 } as never, feature, {}, { z: 12, x: x0, y: y0 } as never),
-  );
+  return Boolean(parsed.value.evaluate({ zoom: 12 } as never, feature, {}, tile as never));
 }
 
 /** Evaluates a style expression for one feature at one zoom. */
 function evaluate(expression: unknown, properties: Props, zoom = 18): unknown {
-  const parsed = createExpression(expression, "test");
+  return parse(expression, () => createExpression(expression, "test")).evaluate({ zoom }, {
+    type: "Point",
+    properties,
+    geometry: [],
+  } as never);
+}
+
+/** Parsed expressions, by the expression: the shields' are large and asked often. */
+const parsedExpressions = new WeakMap<object, { evaluate(...args: unknown[]): unknown }>();
+function parse(
+  expression: unknown,
+  create: () => ReturnType<typeof createExpression>,
+): { evaluate(...args: unknown[]): unknown } {
+  const cached = typeof expression === "object" && expression && parsedExpressions.get(expression);
+  if (cached) return cached;
+  const parsed = create();
   if (parsed.result !== "success")
     throw new Error(parsed.value.map((e) => `${e.key}: ${e.message}`).join("\n"));
-  return parsed.value.evaluate({ zoom }, { type: "Point", properties, geometry: [] } as never);
+  const value = parsed.value as unknown as { evaluate(...args: unknown[]): unknown };
+  if (typeof expression === "object" && expression) parsedExpressions.set(expression, value);
+  return value;
 }
 
 const ICONS = new URL("../../../map-icons/", import.meta.url);
@@ -88,43 +113,44 @@ describe("the map style", () => {
     });
   }
 
-  // the web map: first without the shields, then with them from a source of their own
-  it("has the same shields, in the same place, from a source of their own", () => {
+  it("the web map's shields come from their own tiles, the Android app's from the basemap", () => {
     const options = variants[0] as StyleOptions;
-    const inline = buildStyle(options);
-    const later = buildStyle({ ...options, shields: "later" });
-    const separate = buildStyle({ ...options, shields: "separate" });
-    for (const style of [later, separate])
-      expect(validateStyleMin(style).map((e) => e.message)).toEqual([]);
-    const shields = inline.layers.filter((l) => l.id.includes("roads_shields"));
-    expect(shields.length).toBeGreaterThan(10);
-    expect(later.layers.map((l) => l.id)).toEqual(
-      inline.layers.filter((l) => !l.id.includes("roads_shields")).map((l) => l.id),
+    const tiles = buildStyle(options);
+    const expressions = buildStyle({ ...options, shields: "expressions" });
+    expect(validateStyleMin(expressions).map((e) => e.message)).toEqual([]);
+    const ids = (style: StyleSpecification) => style.layers.map((l) => l.id);
+    const isShield = (l: { id: string }) => l.id.includes("roads_shields");
+    // everything else the same
+    expect(tiles.layers.filter((l) => !isShield(l))).toEqual(
+      expressions.layers.filter((l) => !isShield(l)),
     );
-    expect(separate.layers.map((l) => l.id)).toEqual(inline.layers.map((l) => l.id));
-    expect(separate.sources[SHIELD_SOURCE]).toEqual({
+    expect(ids(tiles).filter((id) => isShield({ id }))).toEqual([
+      "roads_shields_3",
+      "roads_shields_2",
+      "roads_shields_1",
+      "backdrop-roads_shields",
+      "roads_shields",
+    ]);
+    // in the same place
+    const first = ids(expressions).indexOf("roads_shields_de_3");
+    expect(ids(tiles).indexOf("roads_shields_3")).toBe(first);
+    expect(ids(tiles).at(first - 1)).toBe(ids(expressions).at(first - 1));
+    const after = (style: StyleSpecification) =>
+      ids(style).find((id, i) => i > first && !isShield({ id }));
+    expect(after(tiles)).toBe(after(expressions));
+    expect(tiles.sources[SHIELD_TILES_SOURCE]).toEqual({
       type: "vector",
-      url: "pmtiles://https://owm.test/tiles/basemap.pmtiles",
+      url: "pmtiles://https://owm.test/tiles/shields.pmtiles",
     });
-    for (const [i, layer] of separate.layers.entries()) {
-      const before = inline.layers[i] as LayerSpecification;
-      const regional = "source" in before && before.source === BASEMAP_SOURCE;
-      // only the source differs
-      expect(layer).toEqual(
-        regional && layer.id.includes("roads_shields")
-          ? { ...before, source: SHIELD_SOURCE }
-          : before,
-      );
-    }
+    // outside the region the world overview's roads, by expressions: there every road is outside
+    // our countries, so without the outlines
+    const backdrop = (style: StyleSpecification) =>
+      style.layers.find((l) => l.id === "backdrop-roads_shields") as { filter: unknown[] };
+    const [, all, outside] = backdrop(expressions).filter as [string, unknown[], unknown];
+    expect(backdrop(tiles).filter).toEqual([...all.slice(0, -1), outside]);
+    expect(JSON.stringify(backdrop(tiles).filter).length).toBeLessThan(2000);
   });
 
-  // built in the browser, not downloaded: the size is what MapLibre parses and compiles, once
-  // per worker, and what the Android app ships per look (docs/map-style.md#changing-the-style).
-  // Most of it is the shield layers (outlines, and expressions written for evaluation cost
-  // rather than size, see shields.ts): 670 kB compile in ~60 ms, 50 kB gzipped. The quick
-  // country checks (country-boxes.ts) took it from 650 to 661 kB, for about half the time the
-  // shields add to loading a view, and E numbers giving way from zoom 11 to 670 kB; a new
-  // layer needs room made in the shields first.
   /** The layers of the light map whose filter a feature of `sourceLayer` passes. */
   const drawnBy = (sourceLayer: string, properties: Props) =>
     buildStyle(variants[0] as StyleOptions)
@@ -181,9 +207,17 @@ describe("the map style", () => {
     );
   });
 
-  it("stays small enough to load fast (every shield layer carries the country outlines)", () => {
-    const size = JSON.stringify(buildStyle(variants[0] as StyleOptions)).length;
-    expect(size).toBeLessThan(672_000);
+  // built in the browser, not downloaded: the size is what MapLibre parses and compiles, once
+  // per worker before it lays out the first tile, and what the Android app ships per look
+  // (docs/map-style.md#changing-the-style). The Android app's shield layers are most of it
+  // (outlines, and expressions written for evaluation cost rather than size, see shields.ts):
+  // 670 kB compile in ~60 ms, 50 kB gzipped; a new layer needs room made in them first. The
+  // web map reads the shields from their own tiles: 131 kB.
+  it("stays small enough to load fast", () => {
+    const size = (options: Partial<StyleOptions>) =>
+      JSON.stringify(buildStyle({ ...(variants[0] as StyleOptions), ...options })).length;
+    expect(size({})).toBeLessThan(135_000);
+    expect(size({ shields: "expressions" })).toBeLessThan(672_000);
   });
 });
 
@@ -450,6 +484,12 @@ describe("country outlines (for the shields)", () => {
         expect(lineMatches(quick(country), line), `${name} in ${country}`).toBe(
           lineMatches(outline(country), line),
         );
+    // the build of the shields' own tiles takes the same country (shield-values.ts)
+    for (const [name, line] of roads) {
+      const { geometry, tile } = tileLine(line);
+      const country = SHIELD_COUNTRIES.find((c) => lineMatches(quick(c), line));
+      expect(shieldCountry(2, geometry, 8192, tile), name).toBe(country);
+    }
     // and the roads above are the cases they're meant to be
     expect(roads.filter(([, l]) => lineMatches(outline("other"), l)).map(([n]) => n)).toEqual([
       "Aachen–Vaals",
@@ -556,18 +596,27 @@ describe("road shields", () => {
   /** A layout property of a shield layer, for one road at one zoom. */
   function layout(l: ShieldLayer, name: string, properties: Props, zoom: number): unknown {
     const specs = latest.layout_symbol as unknown as Record<string, StylePropertySpecification>;
-    const parsed = createPropertyExpression(l.layout[name], name, specs[name] as never);
-    if (parsed.result !== "success") throw new Error(parsed.value.map((e) => e.message).join());
+    const value = l.layout[name];
+    const parsed = parse(
+      value,
+      () =>
+        createPropertyExpression(value, name, specs[name] as never) as ReturnType<
+          typeof createExpression
+        >,
+    );
     const feature = { type: "LineString", properties, geometry: [] } as never;
-    return parsed.value.evaluate({ zoom }, feature);
+    return parsed.evaluate({ zoom }, feature);
   }
 
   /**
    * The shields a road shows at a zoom, slot by slot: [text, colour, x offset (ems)]. The
    * country outline isn't checked (`within` needs a tile), the rest of the filter is.
    */
+  /** Every road the tests below look at, and in which country, for the last one. */
+  const roads = new Map<string, [ShieldCountry, Props]>();
   function shields(country: ShieldCountry, road: Props, zoom = 16): [string, string, number][] {
     const properties = { kind: "major_road", ...road };
+    roads.set(JSON.stringify([country, properties]), [country, properties]);
     const out: [string, string, number][] = [];
     for (const slot of shieldSlots(country)) {
       const l = layer(country, slot);
@@ -939,4 +988,49 @@ describe("road shields", () => {
     expect(texts("DE", { ref: "Am Bach" }, 16)).toEqual([]);
     expect(texts("DE", { ref: "Ortsumgehung Nord" }, 16)).toEqual([]);
   });
+
+  // last: it checks the roads of all the tests above
+  it("the shields' own tiles show the same shields (web map, shieldTileLayers)", () => {
+    const tileLayers = shieldTileLayers("test") as unknown as (ShieldLayer & { id: string })[];
+    /** The shields of the tile layers for the properties the build gives a road. */
+    const fromTiles = (country: ShieldCountry, road: Props, zoom: number) => {
+      const properties = shieldProps(country, road, zoom);
+      if (!properties) return [];
+      const out: [string, string, number][] = [];
+      // slot 1, 2, 3, then the neutral one (one slot)
+      for (const l of tileLayers.toReversed()) {
+        if (!evaluate(l.filter, properties, zoom)) continue;
+        const text = String(layout(l, "text-field", properties, zoom));
+        const icon = layout(l, "icon-image", properties, zoom) as { name: string };
+        const offset = l.layout["text-offset"]
+          ? (layout(l, "text-offset", properties, zoom) as number[])
+          : [0, 0];
+        // the text's colour goes by the shield's colour, as in shieldLayers
+        const formatted = layout(l, "text-field", properties, zoom) as {
+          sections: { textColor: { toString(): string } }[];
+        };
+        const color = icon.name.replace("shield-", "") as keyof typeof SHIELD_COLORS;
+        expect(formatted.sections[0]?.textColor.toString()).toBe(
+          Color.parse(SHIELD_COLORS[color].text)?.toString(),
+        );
+        out.push([text, color, offset[0] as number]);
+      }
+      return out;
+    };
+    expect(roads.size).toBeGreaterThan(40);
+    // a zoom of each tier (ZOOM_CODES), and one beyond the basemap's last
+    for (const [country, road] of roads.values())
+      for (const zoom of [6, 9, 11, 13, 16])
+        expect(
+          fromTiles(country, road, zoom),
+          `${country} z${zoom} ${JSON.stringify(road)}`,
+        ).toEqual(shields(country, road, zoom));
+    // one layer per slot, and the neutral shields on top (placed first, as before)
+    expect(tileLayers.map((l) => l.id)).toEqual([
+      "roads_shields_3",
+      "roads_shields_2",
+      "roads_shields_1",
+      "roads_shields",
+    ]);
+  }, 20_000);
 });

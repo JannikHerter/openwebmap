@@ -84,13 +84,8 @@ function initialStyleOptions(): StyleOptions {
     imageryYear: layers.imageryYear,
     globe: layers.globe,
     // contours load lazily once the map is up (MapStyle)
-    // the shields once the map has drawn (MapStyle)
-    shields: "later",
   };
 }
-
-/** How long the shields wait at most for the basemap to have drawn. */
-const SHIELDS_AFTER_MS = 4000;
 
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
 function MapStyle({ map }: { map: MapLibreMap }) {
@@ -109,23 +104,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
   const dark = useDark();
   const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
-  const [shieldsDue, setShieldsDue] = useState(false);
   const applied = useRef<string>(JSON.stringify(initialStyleOptions()));
-
-  // the road number shields once the basemap has drawn (see `StyleOptions.shields`)
-  useEffect(() => {
-    if (shieldsDue) return;
-    const due = () => setShieldsDue(true);
-    const onData = (e: maplibregl.MapSourceDataEvent) => {
-      if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) due();
-    };
-    map.on("sourcedata", onData);
-    const timer = setTimeout(due, SHIELDS_AFTER_MS);
-    return () => {
-      map.off("sourcedata", onData);
-      clearTimeout(timer);
-    };
-  }, [map, shieldsDue]);
 
   useEffect(() => {
     // Only after the camera has settled: changing the style (terrain) mid-animation would
@@ -163,7 +142,6 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       transit: layers.transit,
       imageryYear: layers.imageryYear,
       globe: layers.globe,
-      shields: shieldsDue ? "separate" : "later",
     };
     const key = JSON.stringify(options);
     if (key === applied.current) return;
@@ -188,7 +166,6 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     tilted,
     contoursUrl,
     lite,
-    shieldsDue,
   ]);
 
   // the globe when zoomed out (MapLibre switches to flat by itself as you zoom in)
