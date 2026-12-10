@@ -13,7 +13,7 @@ import org.openwebmap.app.core.geo.LngLat
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -72,6 +72,7 @@ import kotlin.math.abs
  */
 @RunWith(AndroidJUnit4::class)
 class AppFlowTest {
+    // the v2 rule: the screens' coroutines run on the main thread, as in the app (docs/android.md)
     @get:Rule
     val compose = createEmptyComposeRule()
 

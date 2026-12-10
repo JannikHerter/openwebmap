@@ -581,6 +581,11 @@ Things that cost runs before:
   helper both use UiAutomation. After a `snapshot` on that device, run
   `adb shell am force-stop com.callstack.agentdevice.snapshothelper` first. For the same reason,
   tests don't use UiAutomator or `GrantPermissionRule`.
+- **"Detected multithreaded access to SnapshotStateObserver"** now and then: the test uses
+  the old Compose rules (`androidx.compose.ui.test.junit4.createComposeRule`, deprecated). They
+  continue a screen's coroutine on the thread that resumed it, e.g. after
+  `withContext(Dispatchers.IO)`, so the screen gets laid out from two threads. Use the `v2` rules
+  (`androidx.compose.ui.test.junit4.v2.*`): they run it on the main thread, as the app does.
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
