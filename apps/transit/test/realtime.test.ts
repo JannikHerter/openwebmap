@@ -125,15 +125,25 @@ describe("feedMessageProblem", () => {
     );
   });
 
-  it("checks a huge feed in one pass, without memory per entity", () => {
-    // 2.5 million entities (12 MiB), the last one broken
+  // ~0.2 s alone, but several seconds on a busy machine (pnpm check runs all test files in
+  // parallel): the test checks memory, not speed. Quadratic work would still time out.
+  it("checks a huge feed in one pass, without memory per entity", { timeout: 60_000 }, () => {
+    // 2.5 million entities (12 MiB), the last one broken. Fewer don't prove the point:
+    // collecting them first takes ~70 bytes each, only ~2× the limit below at 1 million.
     const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
     const n = 2_500_000;
-    const buf = new Uint8Array(header.length + n * 5 + 2);
+    const entities = n * 5;
+    const buf = new Uint8Array(header.length + entities + 2);
     buf.set(header);
-    for (let i = 0, p = header.length; i < n; i++, p += 5)
-      buf.set([0x12, 0x03, 0x0a, 0x01, 0x78], p);
-    buf.set([0x12, 0x05], header.length + n * 5);
+    // one entity, then doubled in place (no array per entity)
+    buf.set([0x12, 0x03, 0x0a, 0x01, 0x78], header.length);
+    for (let done = 5; done < entities; done *= 2)
+      buf.copyWithin(
+        header.length + done,
+        header.length,
+        header.length + Math.min(done, entities - done),
+      );
+    buf.set([0x12, 0x05], header.length + entities);
     const before = process.memoryUsage().heapUsed;
     expect(feedMessageProblem(buf).problem).toBe("not a protobuf message");
     // (collecting the entities first took hundreds of MB)
