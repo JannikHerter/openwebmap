@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LngLat } from "../lib/geo.ts";
 import {
   brandMatch,
   brandWords,
+  chainLeads,
   firstSettlement,
   MAX_OSM_TAGS,
   mergeResults,
   nearbyPlaces,
+  nearStores,
   type Place,
   search,
 } from "./photon.ts";
@@ -471,9 +474,9 @@ describe("chains (brand search)", () => {
       [],
       [ulm, sindelfingen, ludwigsburg],
     ).map((p) => p.id);
-    // the brand's other places the text search found (a farther store, its restaurant) are the
-    // chain's list's; things that only carry the name are left out
-    expect(ids).toEqual(["W1", "W2", "W3"]);
+    // a farther store the text search found is the chain's list's; its restaurant (another
+    // class) stays after the stores; things beside them that only carry the name are left out
+    expect(ids).toEqual(["W1", "W2", "W3", "N8"]);
   });
 
   it("without a chain, the text search's order is kept", () => {
@@ -659,5 +662,90 @@ describe("search", () => {
     expect(brand).toBeUndefined();
     expect(stores).toBeUndefined();
     expect(places.map((p) => p.id)).toEqual(["N3"]);
+  });
+});
+
+describe("chains near the user", () => {
+  const at = (
+    id: string,
+    name: string,
+    lngLat: LngLat,
+    category: string,
+    brand?: string,
+  ): Place => ({
+    id,
+    name,
+    lngLat,
+    category,
+    ...(brand ? { tags: { brand } } : {}),
+  });
+  const cologne: LngLat = [6.96, 50.94];
+  const view = { center: cologne, radiusKm: 10 };
+  // the Dutch DIY chain's nearest stores, 70–90 km away
+  const praxis = [
+    at("P1", "Praxis", [5.98, 51.0], "shop=doityourself", "Praxis"),
+    at("P2", "Praxis", [5.8, 51.2], "shop=doityourself", "Praxis"),
+  ];
+
+  it("leads only when its nearest store is in view, or nothing in view carries the word", () => {
+    const doctor = at("D1", "Praxis Dr. Weber", [6.95, 50.94], "amenity=doctors");
+    expect(chainLeads(praxis, [doctor], "praxis", view)).toBe(false);
+    // nothing called "Praxis" here but a car park: the stores
+    const parking = at("C1", "Praxis", [6.95, 50.94], "amenity=parking");
+    expect(chainLeads(praxis, [parking], "praxis", view)).toBe(true);
+    // "ikea" in Riedlingen: the chain's own restaurant in view doesn't count against it
+    const ulm = at("W1", "IKEA", [10.02, 48.39], "shop=furniture", "IKEA");
+    const restaurant = at("N8", "IKEA Restaurant", [9.48, 48.16], "amenity=fast_food", "IKEA");
+    const riedlingen = { center: [9.475, 48.155] as LngLat, radiusKm: 10 };
+    expect(chainLeads([ulm], [restaurant], "ikea", riedlingen)).toBe(true);
+    // a store in view leads whatever else is called so ("müller" in Munich: its drugstores)
+    const store = at("M1", "Müller", [6.96, 50.95], "shop=chemist", "Müller");
+    const bakery = at("M2", "Bäckerei Müller", [6.95, 50.94], "shop=bakery");
+    expect(chainLeads([store], [bakery], "müller", view)).toBe(true);
+    expect(chainLeads([], [], "praxis", view)).toBe(false);
+  });
+
+  it("suggests only the stores near the nearest one", () => {
+    const hamburg: LngLat = [9.99, 53.55];
+    // "quick": 9 km, then 114 and 419 km
+    const quick = [
+      at("Q1", "Quick", [10.1, 53.5], "amenity=fast_food", "Quick"),
+      at("Q2", "Quick", [8.3, 53.5], "amenity=fast_food", "Quick"),
+      at("Q3", "Quick", [4.4, 51.2], "amenity=fast_food", "Quick"),
+    ];
+    expect(nearStores(quick, hamburg).map((p) => p.id)).toEqual(["Q1"]);
+    // IKEA near Riedlingen: 46, 70, 88 and 107 km, all of them
+    const riedlingen: LngLat = [9.475, 48.155];
+    const ikea = [
+      at("I1", "IKEA", [10.02, 48.39], "shop=furniture", "IKEA"),
+      at("I2", "IKEA", [9.0, 48.69], "shop=furniture", "IKEA"),
+      at("I3", "IKEA", [9.17, 48.92], "shop=furniture", "IKEA"),
+      at("I4", "IKEA", [10.83, 48.43], "shop=furniture", "IKEA"),
+    ];
+    expect(nearStores(ikea, riedlingen)).toHaveLength(4);
+  });
+
+  it("keeps the chain's other places and its buildings with names of their own", () => {
+    const munich = { center: [11.575, 48.137] as LngLat, radiusKm: 10 };
+    // ING: its stores are offices, its cash machines near by stay
+    const office = {
+      ...at("O1", "ING", [11.08, 49.45], "office=company", "ING"),
+      address: "Nürnberg",
+    };
+    const atm = { ...at("A1", "ING", [11.57, 48.14], "amenity=atm", "ING"), address: "München" };
+    expect(mergeResults([atm], [], "ing", 8, munich, [], [], [office]).map((p) => p.id)).toEqual([
+      "O1",
+      "A1",
+    ]);
+    // BMW: the headquarters is a building to go to, not one beside a dealer; a building named
+    // just "BMW" is the dealer's
+    const dealer = at("B1", "BMW", [11.6, 48.15], "shop=car", "BMW");
+    const textSearch = [
+      at("H1", "BMW Headquarters", [11.556, 48.177], "building=office"),
+      { ...at("H2", "BMW", [11.601, 48.151], "building=retail"), address: "Frankfurter Ring" },
+    ];
+    expect(
+      mergeResults(textSearch, [], "bmw", 8, munich, [], [], [dealer]).map((p) => p.id),
+    ).toEqual(["B1", "H1"]);
   });
 });

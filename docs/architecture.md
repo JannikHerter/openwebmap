@@ -43,7 +43,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   CoMaps' rule; the Android app does the same). A chain's name ("IKEA", "Aldi") offers
   "IKEA · All locations" and puts its nearest stores first (the geocoder's `/brand`), and
   leaves out what stands beside its stores and carries the name (a bus stop, car park, tower
-  or land use called "IKEA"); everything else with the word stays, after the stores.
+  or land use called "IKEA"); everything else with the word stays, after the stores. The
+  stores lead only when the nearest is in view or nothing in view but the chain's own places
+  carries the word ("praxis" in Cologne: the doctors, not Dutch DIY stores 70 km away), and
+  only those not far beyond the nearest (`chainLeads`, `nearStores` in `search/photon.ts`).
   "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
   from the search index.

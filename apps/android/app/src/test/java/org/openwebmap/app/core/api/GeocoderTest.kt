@@ -358,6 +358,74 @@ class GeocoderTest {
         assertEquals(listOf("M1", "M2"), ids(mergeResults(others, emptyList(), "müller", 10, near, brand = listOf(muller))))
     }
 
+    // ---- chains near the user (web: "chains near the user") ----
+
+    private fun chainPlace(id: String, name: String, lon: Double, lat: Double, category: String, brand: String? = null, address: String? = null) =
+        Place(
+            id = id, name = name, lngLat = LngLat(lon, lat), category = category, address = address,
+            tags = brand?.let { mapOf("brand" to it) } ?: emptyMap(),
+        )
+
+    @Test
+    fun `a chain leads only when its nearest store is in view, or nothing in view carries the word`() {
+        val view = SearchView(LngLat(6.96, 50.94), 10.0)
+        // the Dutch DIY chain's nearest stores, 70–90 km from Cologne
+        val praxis = listOf(
+            chainPlace("P1", "Praxis", 5.98, 51.0, "shop=doityourself", "Praxis"),
+            chainPlace("P2", "Praxis", 5.8, 51.2, "shop=doityourself", "Praxis"),
+        )
+        val doctor = chainPlace("D1", "Praxis Dr. Weber", 6.95, 50.94, "amenity=doctors")
+        assertFalse(chainLeads(praxis, listOf(doctor), "praxis", view))
+        // nothing called "Praxis" here but a car park: the stores
+        val parking = chainPlace("C1", "Praxis", 6.95, 50.94, "amenity=parking")
+        assertTrue(chainLeads(praxis, listOf(parking), "praxis", view))
+        // "ikea" in Riedlingen: the chain's own restaurant in view doesn't count against it
+        val ulm = chainPlace("W1", "IKEA", 10.02, 48.39, "shop=furniture", "IKEA")
+        val restaurant = chainPlace("N8", "IKEA Restaurant", 9.48, 48.16, "amenity=fast_food", "IKEA")
+        assertTrue(chainLeads(listOf(ulm), listOf(restaurant), "ikea", SearchView(LngLat(9.475, 48.155), 10.0)))
+        // a store in view leads whatever else is called so
+        val store = chainPlace("M1", "Müller", 6.96, 50.95, "shop=chemist", "Müller")
+        val bakery = chainPlace("M2", "Bäckerei Müller", 6.95, 50.94, "shop=bakery")
+        assertTrue(chainLeads(listOf(store), listOf(bakery), "müller", view))
+        assertFalse(chainLeads(emptyList(), emptyList(), "praxis", view))
+    }
+
+    @Test
+    fun `only the stores near the nearest one are suggested`() {
+        // "quick" in Hamburg: 9 km, then 114 and 419 km
+        val quick = listOf(
+            chainPlace("Q1", "Quick", 10.1, 53.5, "amenity=fast_food", "Quick"),
+            chainPlace("Q2", "Quick", 8.3, 53.5, "amenity=fast_food", "Quick"),
+            chainPlace("Q3", "Quick", 4.4, 51.2, "amenity=fast_food", "Quick"),
+        )
+        assertEquals(listOf("Q1"), ids(nearStores(quick, LngLat(9.99, 53.55))))
+        // IKEA near Riedlingen: 46, 70, 88 and 107 km, all of them
+        val ikea = listOf(
+            chainPlace("I1", "IKEA", 10.02, 48.39, "shop=furniture", "IKEA"),
+            chainPlace("I2", "IKEA", 9.0, 48.69, "shop=furniture", "IKEA"),
+            chainPlace("I3", "IKEA", 9.17, 48.92, "shop=furniture", "IKEA"),
+            chainPlace("I4", "IKEA", 10.83, 48.43, "shop=furniture", "IKEA"),
+        )
+        assertEquals(4, nearStores(ikea, LngLat(9.475, 48.155)).size)
+    }
+
+    @Test
+    fun `keeps the chain's other places and its buildings with names of their own`() {
+        val munich = SearchView(LngLat(11.575, 48.137), 10.0)
+        // ING: its stores are offices, its cash machines near by stay
+        val office = chainPlace("O1", "ING", 11.08, 49.45, "office=company", "ING", "Nürnberg")
+        val atm = chainPlace("A1", "ING", 11.57, 48.14, "amenity=atm", "ING", "München")
+        assertEquals(listOf("O1", "A1"), ids(mergeResults(listOf(atm), emptyList(), "ing", 8, munich, brand = listOf(office))))
+        // BMW: the headquarters is a building to go to, not one beside a dealer; a building named
+        // just "BMW" is the dealer's
+        val dealer = chainPlace("B1", "BMW", 11.6, 48.15, "shop=car", "BMW")
+        val textSearch = listOf(
+            chainPlace("H1", "BMW Headquarters", 11.556, 48.177, "building=office"),
+            chainPlace("H2", "BMW", 11.601, 48.151, "building=retail", address = "Frankfurter Ring"),
+        )
+        assertEquals(listOf("B1", "H1"), ids(mergeResults(textSearch, emptyList(), "bmw", 8, munich, brand = listOf(dealer))))
+    }
+
     @Test
     fun `names the chain the query names, not a longer one nearer by`() {
         fun station(id: String, brand: String) = store(id, "X", 10.0, 56.0, brand = brand, category = "amenity=fuel", name = brand)

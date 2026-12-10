@@ -406,7 +406,8 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
  * "Restaurants and cafés nearby": places of the selected categories around the selected
  * place (or the map centre), with opening status and cuisine, nearest first. Several
  * categories can be active at once; "open now" filters the list. Or a chain's stores
- * ("IKEA · All locations" in the search), nearest first, however far.
+ * ("IKEA · All locations" in the search), nearest first (none when even the nearest is over
+ * 150 km away: the geocoder's `NEAR_KM`).
  */
 export function CategoryPanel() {
   const map = useMap();

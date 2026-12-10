@@ -210,16 +210,53 @@ fun brandMatch(query: String, stores: List<Place>): BrandMatch? {
     return BrandMatch(name, query.trim(), first.category)
 }
 
+/** Car parks and stops called after the store they serve ("IKEA Parkplatz", "Lidl"). */
+private val BESIDE_VALUES = setOf("parking", "parking_entrance", "bicycle_parking", "car_sharing", "bus_station", "bus_stop")
+/** Buildings, land use, towers, platforms: beside a store when named just like the chain. */
+private val BESIDE_KEYS = setOf("building", "landuse", "man_made", "public_transport")
+
 /**
- * What stands beside a chain's store and carries its name: its car park, bus stop, building,
- * land use or the tower with its sign (the geocoder's `is_beside`, without settlements: a
- * hamlet called "Wolf" is a place of its own). Web: `besideStore`.
+ * What stands beside a chain's store and carries its name: its car park or bus stop, and the
+ * building, land use or tower named just like the chain (the geocoder's `is_beside`, without
+ * settlements: a hamlet called "Wolf" is a place of its own; and "BMW Headquarters" is a
+ * building to go to, not one beside a BMW dealer). Web: `besideStore`.
  */
-private fun besideStore(category: String?): Boolean {
-    val key = category?.substringBefore('=') ?: ""
-    val value = category?.substringAfter('=', "") ?: ""
-    return key in setOf("building", "landuse", "man_made", "public_transport") ||
-        value in setOf("parking", "parking_entrance", "bicycle_parking", "car_sharing", "bus_station", "bus_stop")
+private fun besideStore(p: Place, chain: List<String>): Boolean {
+    val key = p.category?.substringBefore('=') ?: ""
+    val value = p.category?.substringAfter('=', "") ?: ""
+    return value in BESIDE_VALUES || (key in BESIDE_KEYS && brandWords(p.name) == chain)
+}
+
+/** Stores beyond this many times the nearest one's distance (+ 30 km) aren't suggested. */
+private const val STORE_SPREAD = 3.0
+
+/**
+ * Whether a chain's nearest stores lead the suggestions (else they aren't shown, as without a
+ * chain): when the nearest is in the view, or nothing in the view carries the word but the
+ * chain's own places. "praxis" in Cologne: the doctors' practices, not Dutch DIY stores 70 km
+ * away; "ikea" in Riedlingen: the stores (nothing there is called "IKEA"). Web: `chainLeads`.
+ */
+fun chainLeads(stores: List<Place>, local: List<Place>, query: String, view: SearchView): Boolean {
+    val nearest = stores.firstOrNull() ?: return false
+    fun inView(p: Place) = distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
+    if (inView(nearest)) return true
+    val words = brandWords(query)
+    val keys = stores.map { brandWords(it.tags["brand"] ?: it.name) }.toSet()
+    fun theirs(p: Place) = (p.tags["brand"] ?: "").split(";").any { brandWords(it) in keys }
+    return local.none { p ->
+        inView(p) && words.all { wholeWord(normalize(p.name), it) } && !theirs(p) && !besideStore(p, words)
+    }
+}
+
+/**
+ * The stores worth suggesting: not far beyond the nearest one ("quick" in Hamburg: the one 9 km
+ * away, not the next at 114 and 419 km; IKEA's 46–107 km near Riedlingen all). Web: `nearStores`.
+ */
+fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
+    val first = stores.firstOrNull() ?: return emptyList()
+    val d0 = distanceM(first.lngLat, center)
+    val max = maxOf(STORE_SPREAD * d0, d0 + 30_000)
+    return stores.filter { distanceM(it.lngLat, center) <= max }
 }
 
 /**
@@ -262,9 +299,10 @@ fun mergeResults(
     // park and land use): left out ("ikea parkplatz" is no chain and still finds the car park).
     // Everything else with the word stays, after the stores: "Wolf Apotheke", "Bäckerei Müller".
     val storeClasses = brand.map { it.category }.toSet()
+    val chainWords = brandWords(q)
     fun notAStore(p: Place) =
         brand.isNotEmpty() && hasWord(p) && p.tags["brand"] == null && p.category !in storeClasses &&
-            besideStore(p.category)
+            besideStore(p, chainWords)
     fun part(p: Place) =
         if (p.category in PART_OF_STATION || (!aboutParking && p.category in BESIDE_PLACES)) 1 else 0
     fun score(p: Place) = (if (hasWord(p)) 2 else 0) + (if (hasWord(p) && wellKnown(p)) 1 else 0)
@@ -296,8 +334,9 @@ fun mergeResults(
     val fallback = if (landmark != null) null else nativeLandmark ?: exactFar
     // a chain: its nearest stores instead of the stores the text search found (a store with a
     // Wikidata entry is no landmark here)
+    // the chain's other places stay: ING's cash machines near by, when its stores are its offices
     val isOfBrand = brandMatcher(q)
-    fun ofBrand(p: Place?) = p != null && brand.isNotEmpty() && isOfBrand(p)
+    fun ofBrand(p: Place?) = p != null && brand.isNotEmpty() && p.category in storeClasses && isOfBrand(p)
     val chain = if (brand.isNotEmpty()) brand.take(BRAND_STORES) + ranked.filterNot { ofBrand(it) || notAStore(it) } else ranked
     val first = landmark?.takeUnless(::ofBrand)
     val after = fallback?.takeUnless(::ofBrand)
@@ -487,9 +526,11 @@ class Geocoder(
             // whatever a chain is called): its stores would push the city's other places out
             val city = all.firstOrNull()
             val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
-            val chain = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await()
+            val view = SearchView(near, radiusKm)
+            val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await()
+            val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
             val places = mergeResults(
-                mine.places, all, q, limit, SearchView(near, radiusKm),
+                mine.places, all, q, limit, view,
                 native.await(), airports.await(), chain,
             )
             Found(places, brand = brandMatch(q, chain))

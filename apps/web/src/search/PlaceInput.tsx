@@ -9,6 +9,7 @@ import type { CategoryId } from "../state.tsx";
 import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { parseCoordinates } from "./coords.ts";
+import { withOwnMatches } from "./order.ts";
 import { type BrandMatch, firstSettlement, type Place, search } from "./photon.ts";
 import { lastPosition, searchPivot } from "./pivot.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
@@ -262,12 +263,10 @@ export function PlaceInput({
           ...(plusOption ? [plusOption] : []),
           ...(categoryOption ? [categoryOption] : []),
           ...(brandOption ? [brandOption] : []),
-          // a chain's nearest stores before a store the user went to elsewhere
-          ...(brandOption ? stores : []),
-          ...ownMatches,
-          // only the results of what is typed now: a click on the previous query's would
-          // open a place the user is no longer asking for
-          ...(resultsFor.current === text.trim() ? results : []),
+          // only the results of what is typed now (a click on the previous query's would open
+          // a place the user is no longer asking for); a chain's nearest stores before a store
+          // the user went to elsewhere
+          ...withOwnMatches(resultsFor.current === text.trim() ? results : [], stores, ownMatches),
         ],
   );
   const open =
@@ -286,10 +285,12 @@ export function PlaceInput({
       onCategory(place.id.slice(CATEGORY_PREFIX.length) as CategoryId);
       return;
     }
-    const chain = brandRef.current;
-    if (place.id.startsWith(BRAND_PREFIX) && onBrand && chain) {
-      setText("");
-      onBrand(chain);
+    if (place.id.startsWith(BRAND_PREFIX)) {
+      const chain = brandRef.current;
+      if (onBrand && chain) {
+        setText("");
+        onBrand(chain);
+      }
       return;
     }
     if (place.isMyLocation && place.lngLat[0] === 0) {
