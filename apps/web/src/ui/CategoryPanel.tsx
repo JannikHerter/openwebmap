@@ -40,6 +40,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
+import { LicensedText } from "./LicensedText.tsx";
 import { mapPadding } from "./layout.ts";
 import {
   type Attr,
@@ -255,14 +256,7 @@ function PhotoCredits({ places, media }: { places: Place[]; media: Map<string, R
       <ul>
         {credited.map((c) => (
           <li key={c.id}>
-            {c.name}:{" "}
-            {c.url ? (
-              <a href={c.url} target="_blank" rel="noopener noreferrer">
-                {c.credit}
-              </a>
-            ) : (
-              c.credit
-            )}
+            {c.name}: <LicensedText text={c.credit} {...(c.url ? { href: c.url } : {})} />
           </li>
         ))}
       </ul>
@@ -1077,7 +1071,9 @@ export function CategoryPanel() {
       {fuelSources.length ? (
         // every price in the list names its source; the card adds the station's master data
         <p className="muted small fuel-source">
-          {t("fuelPrices")} · {t("chargingSource")}: {fuelSources.join(", ")}
+          <LicensedText
+            text={`${t("fuelPrices")} · ${t("chargingSource")}: ${fuelSources.join(", ")}`}
+          />
         </p>
       ) : null}
       <PhotoCredits places={visible} media={media} />

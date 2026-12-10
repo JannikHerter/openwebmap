@@ -29,6 +29,7 @@ import {
   warningsPoint,
 } from "./area.ts";
 import { Icon } from "./Icon.tsx";
+import { LicensedText } from "./LicensedText.tsx";
 
 export interface View {
   center: LngLat;
@@ -351,7 +352,9 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
           {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
         </p>
       ))}
-      <p className="muted small">{t(first.source === "knmi" ? "wxSourceKnmi" : "wxSource")}</p>
+      <p className="muted small">
+        <LicensedText text={t(first.source === "knmi" ? "wxSourceKnmi" : "wxSource")} />
+      </p>
     </details>
   );
 }
@@ -405,10 +408,12 @@ export function AreaCard() {
         <p className="area-credit muted small">
           {/* the next full hour's forecast (MOSMIX is hourly): at 10:01, the one for 11:00 */}
           {formatTime(new Date(now?.time ?? forecast.issued))} ·{" "}
-          {t("forecastSource", {
-            station: stationName(forecast.station.name),
-            distance: forecast.station.distanceKm,
-          })}
+          <LicensedText
+            text={t("forecastSource", {
+              station: stationName(forecast.station.name),
+              distance: forecast.station.distanceKm,
+            })}
+          />
         </p>
       ) : null}
       <WarningRow warnings={warnings} />

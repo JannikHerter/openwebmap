@@ -785,7 +785,7 @@
   "wxOther": "الطقس",
   "wxUntil": "حتى {time}",
   "wxFrom": "اعتبارًا من {time}",
-  "wxSource": "المصدر: Deutscher Wetterdienst",
+  "wxSource": "المصدر: Deutscher Wetterdienst ‏(CC BY 4.0)",
   "wxSourceKnmi": "المصدر: KNMI ‏(CC BY 4.0)",
   "transit": "النقل العام",
   "transitWhen": "متى",

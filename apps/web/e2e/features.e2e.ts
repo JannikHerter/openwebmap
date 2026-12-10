@@ -858,6 +858,15 @@ test("street photos: opens the nearest picture and steps through the sequence", 
   const dialog = page.getByRole("dialog", { name: "Street photos" });
   await expect(dialog.getByRole("img", { name: "Street view: Kölner Dom" })).toBeVisible();
   await expect(dialog).toContainText("© Test Author · CC BY-SA 4.0 · Panoramax");
+  // the licence links to its text (CC BY-SA asks for it), the rest to the picture's page
+  await expect(dialog.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
+  await expect(dialog.getByRole("link", { name: "Panoramax" })).toHaveAttribute(
+    "href",
+    "https://example.org/pic",
+  );
   await expect(dialog.getByRole("button", { name: "Previous photo" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Next photo" }).click();
   await expect(dialog).toContainText("Second Author");
@@ -1113,9 +1122,20 @@ test("place card shows open reviews, the description and travel guide as plain t
   // written in the app (signed on the device), not on Mangrove's site
   await expect(reviews.getByRole("button", { name: "Write a review" })).toBeVisible();
   await expect(page.locator(".place-travel")).toContainText("Cologne is a city on the Rhine.");
-  await expect(page.locator(".place-travel a")).toHaveText("Wikivoyage");
+  await expect(
+    page.locator(".place-travel").getByRole("link", { name: "Wikivoyage" }),
+  ).toBeVisible();
   const about = page.locator(".place-description").first();
   await expect(about.getByRole("link", { name: "Wikipedia (in German)" })).toBeVisible();
+  // each source with its licence, linked to the licence's text (CC BY and CC BY-SA ask for it)
+  await expect(about.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
+  await expect(reviews.getByRole("link", { name: "CC BY 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by/4.0/",
+  );
   // screen readers read it as German
   await expect(about.locator('[lang="de"]')).toHaveText(/^Der Kölner Dom/);
 });
@@ -1150,7 +1170,15 @@ test("place card asks for photos by the place's name and shows where they come f
   await expect(credit).toContainText("A. Author · CC BY-SA 4.0 · Wikimedia Commons");
   // found by its title near the place, not linked to it: the card says so
   await expect(credit).toContainText("Taken nearby · ");
-  await expect(credit).toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:Dom.jpg");
+  // the photo's page and its licence, each a link
+  await expect(credit.getByRole("link", { name: "Wikimedia Commons" })).toHaveAttribute(
+    "href",
+    "https://commons.wikimedia.org/wiki/File:Dom.jpg",
+  );
+  await expect(credit.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
   expect(asked?.searchParams.get("name")).toBe("Kölner Dom");
 });
 
@@ -1213,6 +1241,10 @@ test("place card shows air quality from the nearest station", async ({ page }) =
   await air.locator("summary").click();
   await expect(air).toContainText("NO2 21 µg/m³");
   await expect(air).toContainText("Köln Turiner Straße");
+  await expect(air.getByRole("link", { name: "dl-de/by-2-0" })).toHaveAttribute(
+    "href",
+    "https://www.govdata.de/dl-de/by-2-0",
+  );
 });
 
 test("live location: the link shows the sharer's position, then the end", async ({
@@ -1566,10 +1598,10 @@ test("nearby list: chips from the results' tags, notable sights first", async ({
   if (await page.locator(".category .result-thumb").count()) {
     const credits = page.locator(".nearby-photo-credit");
     await credits.locator("summary").click();
-    await expect(credits.getByRole("link").first()).toHaveAttribute(
-      "href",
-      /^https:\/\/commons\.wikimedia\.org\//,
-    );
+    // each photo's page (its licence, where it is a Creative Commons one, links to its text)
+    await expect(
+      credits.locator('a[href^="https://commons.wikimedia.org/"]').first(),
+    ).toBeVisible();
   }
 });
 

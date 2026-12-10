@@ -713,7 +713,7 @@
   "wxOther": "hava durumu",
   "wxUntil": "{time} saatine kadar",
   "wxFrom": "{time} saatinden itibaren",
-  "wxSource": "Kaynak: Deutscher Wetterdienst",
+  "wxSource": "Kaynak: Deutscher Wetterdienst (CC BY 4.0)",
   "wxSourceKnmi": "Kaynak: KNMI (CC BY 4.0)",
   "transit": "Toplu taşıma",
   "transitWhen": "Ne zaman",

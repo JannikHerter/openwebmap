@@ -4,6 +4,7 @@ import { formatDistance, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { LicensedText } from "../ui/LicensedText.tsx";
 
 const LEVELS: MessageKey[] = ["airVeryGood", "airGood", "airModerate", "airPoor", "airVeryPoor"];
 
@@ -38,7 +39,8 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
       </p>
       <p className="muted">
         {t("airStation", { station: air.station, distance: formatDistance(air.distanceM) })} ·{" "}
-        {t(air.source === "IRCEL-CELINE" ? "airAttributionBe" : "airAttribution")} ({air.license})
+        {t(air.source === "IRCEL-CELINE" ? "airAttributionBe" : "airAttribution")} (
+        <LicensedText text={air.license} />)
       </p>
     </details>
   );

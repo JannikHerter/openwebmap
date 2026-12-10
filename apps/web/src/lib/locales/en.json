@@ -713,7 +713,7 @@
   "wxOther": "weather",
   "wxUntil": "until {time}",
   "wxFrom": "from {time}",
-  "wxSource": "Source: Deutscher Wetterdienst",
+  "wxSource": "Source: Deutscher Wetterdienst (CC BY 4.0)",
   "wxSourceKnmi": "Source: KNMI (CC BY 4.0)",
   "transit": "Transit",
   "transitWhen": "When",

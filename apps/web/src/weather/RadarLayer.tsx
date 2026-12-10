@@ -1,4 +1,5 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
+import { licenseUrl } from "@openwebmap/shared/licenses";
 import type { ImageSource, ErrorEvent as MapErrorEvent } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
@@ -15,7 +16,9 @@ const REFRESH_MS = 5 * 60_000;
 const PLAY_STEP_MS = 1000;
 /** A frame DWD hasn't rendered for us yet takes seconds; playing waits, but not forever. */
 const MAX_FRAME_WAIT_MS = 8000;
-const attribution = (): string => `${t("attrRadar")} Deutscher Wetterdienst`;
+/** DWD's open data is CC BY 4.0, which asks for a link to the licence (`licenses.ts`). */
+const attribution = (): string =>
+  `${t("attrRadar")} Deutscher Wetterdienst (<a href="${licenseUrl("CC BY 4.0")}" target="_blank" rel="license noopener">CC BY 4.0</a>)`;
 
 /** One image per frame, covering the whole radar area (apps/places/src/radar.ts). */
 const imageOf = (frame: string) => `${window.location.origin}/api/places/v1/radar/${frame}/image`;

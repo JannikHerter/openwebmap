@@ -16,6 +16,7 @@ import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { EmbedDialog } from "../ui/EmbedDialog.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
 import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
 import { Forecast } from "../weather/Forecast.tsx";
@@ -39,6 +40,21 @@ function SourceLink({ text }: { text: PlaceDescription }) {
     <a href={text.url} target="_blank" rel="noopener noreferrer" className="muted">
       {foreign ? t("sourceInLanguage", { source: text.source, language: foreign }) : text.source}
     </a>
+  );
+}
+
+/** The source's link, then its licence (Wikipedia and Wikivoyage: CC BY-SA, which asks for both). */
+function SourceCredit({ text }: { text: PlaceDescription }) {
+  return (
+    <span className="muted">
+      <SourceLink text={text} />
+      {text.license ? (
+        <>
+          {" · "}
+          <LicensedText text={text.license} />
+        </>
+      ) : null}
+    </span>
   );
 }
 
@@ -301,7 +317,7 @@ export function PlaceCard({ place }: { place: Place }) {
           <span lang={media.description.lang} dir="auto">
             {media.description.text}
           </span>{" "}
-          <SourceLink text={media.description} />
+          <SourceCredit text={media.description} />
         </p>
       ) : null}
 
@@ -311,7 +327,7 @@ export function PlaceCard({ place }: { place: Place }) {
           <span lang={media.travel.lang} dir="auto">
             {media.travel.text}
           </span>{" "}
-          <SourceLink text={media.travel} />
+          <SourceCredit text={media.travel} />
         </p>
       ) : null}
 
