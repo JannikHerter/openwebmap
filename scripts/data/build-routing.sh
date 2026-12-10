@@ -14,9 +14,11 @@
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
 # graph swaps and is downloaded only once: 94 tiles for DE + NL + BE + LU, 2.3 GB on disk
-# (uncompressed .hgt, 25.9 MB each), ≈1 GB download, 9 min. Valhalla mounts it at
-# /custom_files/elevation_data (infra/docker-compose.yml); it gives edges grades (bicycle
-# and pedestrian use_hills), /height and route elevation_interval.
+# (uncompressed .hgt, 25.9 MB each), ≈1 GB download, 9 min. The build mounts it at
+# /custom_files/elevation_data and stores the heights in the graph: edge grades (bicycle and
+# pedestrian use_hills) and the heights along each edge that route elevation_interval
+# answers from. The running Valhalla needs no elevation tiles, so the serve host keeps none
+# (ADR 0017).
 #
 # Reused instead of rebuilt (each saves minutes):
 #   - timezones.sqlite — global, independent of the region

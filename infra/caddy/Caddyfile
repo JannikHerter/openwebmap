@@ -71,8 +71,9 @@ http://:8080 {$OWM_SITE} {
 	#   optimized_route          "optimise stop order"
 	#   isochrone                "reachable within …"
 	#   sources_to_targets       travel-time matrix
-	#   height                   elevation profiles
-	@route path /api/route/route /api/route/status /api/route/trace_attributes /api/route/trace_route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets /api/route/height
+	# Not /height: route elevation profiles come with the route (elevation_interval, from the
+	# graph), and the serve host's Valhalla has no elevation tiles (ADR 0017).
+	@route path /api/route/route /api/route/status /api/route/trace_attributes /api/route/trace_route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets
 	handle @route {
 		uri strip_prefix /api/route
 		reverse_proxy valhalla:8002 {
