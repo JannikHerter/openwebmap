@@ -74,7 +74,7 @@ if (live.status.shortcutIndex) {
 if (live.status.lastReset) {
   const r = live.status.lastReset;
   log(
-    `live traffic: reset archive (${r.slotsCleared} stale slots, ${r.bytesWritten} bytes written)`,
+    `live traffic: reset archive in ${r.ms} ms (${r.tilesScanned} tiles read, ${r.tilesSkipped} clean; ${r.slotsCleared} stale slots, ${r.bytesWritten} bytes written)`,
   );
 }
 

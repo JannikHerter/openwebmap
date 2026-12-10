@@ -21,7 +21,15 @@ export interface LiveTrafficStatus {
   shortcutIndexError?: string;
   lastWriteAt?: string;
   /** Result of the reset when the archive was opened (leftovers of a previous writer). */
-  lastReset?: { at: string; slotsCleared: number; bytesWritten: number };
+  lastReset?: {
+    at: string;
+    slotsCleared: number;
+    bytesWritten: number;
+    /** Tiles read (they may have held speeds) and skipped (clean), and how long it took. */
+    tilesScanned: number;
+    tilesSkipped: number;
+    ms: number;
+  };
   error?: string;
 }
 
@@ -45,6 +53,11 @@ export class LiveTrafficWriter {
   private shortcuts: ShortcutIndex | undefined;
   /** The tile extract as it was when the index was last built or tried (see `extractId`). */
   private shortcutsFrom: string | undefined;
+  /**
+   * `written` holds every speed this process has in the archive (false while a write is under
+   * way, and for good if one failed): then clearAll() may mark the archive clean.
+   */
+  private exact = true;
   private readonly lock: WriterLock | undefined;
   readonly status: LiveTrafficStatus;
 
@@ -95,18 +108,24 @@ export class LiveTrafficWriter {
       // archive appeared after startup: take the single-writer lock now
       if (this.lock && !this.lock.isHeld) this.lock.acquire();
       const st = statSync(this.tarPath);
+      const t0 = performance.now();
       this.archive = TrafficArchive.open(this.tarPath, "write");
       this.file = { ino: st.ino, size: st.size };
       // We don't know what a previous (possibly crashed) process left in the archive, so
-      // start from a clean slate. Safe because of the single-writer lock.
+      // start from a clean slate (reading only the tiles that may hold speeds). Safe because
+      // of the single-writer lock.
       const reset = this.archive.clearAllTiles();
       this.status.lastReset = {
         at: new Date().toISOString(),
         slotsCleared: reset.slotsCleared,
         bytesWritten: reset.bytesWritten,
+        tilesScanned: reset.tilesScanned,
+        tilesSkipped: reset.tilesSkipped,
+        ms: Math.round(performance.now() - t0),
       };
       delete this.status.error;
       this.written = EdgeValues.empty;
+      this.exact = true;
       this.loadShortcuts(this.archive);
       return this.archive;
     } catch (err) {
@@ -233,6 +252,14 @@ export class LiveTrafficWriter {
       });
     }
 
+    // the tiles that get a speed for the first time are marked before it is written (see
+    // TrafficArchive.markDirty)
+    const fresh: number[] = [];
+    for (let k = 0; k < n; k++)
+      if (this.written.get(ids[k] as number) !== raws[k]) fresh.push(ids[k] as number);
+    this.exact = false;
+    archive.markDirty(fresh);
+
     let changed = 0;
     const touched: number[] = [];
     let kept = 0;
@@ -270,6 +297,7 @@ export class LiveTrafficWriter {
     if (touched.length) archive.touch(touched);
 
     this.written = next;
+    this.exact = true;
     this.status.edgesWithTraffic = count.edges;
     this.status.closedEdges = count.closedEdges;
     this.status.shortcutsWithTraffic = count.shortcuts;
@@ -278,11 +306,15 @@ export class LiveTrafficWriter {
     return changed;
   }
 
-  /** Resets every edge this process ever wrote (e.g. on shutdown). */
+  /**
+   * Resets every edge this process ever wrote (e.g. on shutdown). The archive is clean then,
+   * and marked so: the next start has nothing to read.
+   */
   clearAll(): void {
     if (!this.archive) return;
     for (let k = 0; k < this.written.size; k++) this.archive.clear(this.written.idAt(k));
     this.written = EdgeValues.empty;
+    if (this.exact) this.archive.markAllClean();
   }
 
   close(): void {

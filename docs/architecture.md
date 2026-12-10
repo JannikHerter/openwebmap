@@ -182,6 +182,11 @@ A small Node process, designed to run as a **single instance per routing graph**
    rebuilt with the graph). Building it takes ~6 s and blocks the event loop, at startup and
    after a graph rebuild; as a sanity check it is skipped when the tile extract and
    `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
+   On startup the writer resets what a crashed predecessor left in the archive. It reads only
+   the tiles that may hold speeds: a tile's `last_update` is set before its first speed and
+   cleared (with a mark in the header's unused `spare2`) once all its slots are 0 again, at
+   the reset and at a clean shutdown. Valhalla reads neither field. A fresh archive is read
+   whole once.
 5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
    `/v1/events/:id`, `/v1/summary` (counts in a view, for the area card), `/v1/flow/shapes`,
    `/v1/flow/speeds`, `/v1/sources`, `/health`. The two

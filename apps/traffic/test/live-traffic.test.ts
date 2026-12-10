@@ -44,6 +44,27 @@ describe("LiveTrafficWriter", () => {
     writer.close();
   });
 
+  it("reads only the tiles that may hold speeds when it starts again", () => {
+    const writer = new LiveTrafficWriter(tarPath);
+    writer.init();
+    expect(writer.status.lastReset).toMatchObject({ tilesScanned: 1 }); // a fresh archive
+    writer.apply(new Map([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
+    writer.close(); // a crash: what it wrote stays
+
+    const next = new LiveTrafficWriter(tarPath);
+    next.init();
+    expect(next.status.lastReset).toMatchObject({ tilesScanned: 1, slotsCleared: 1 });
+    expect(readEdge()?.valid).toBe(false);
+    next.apply(new Map([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
+    next.clearAll(); // a clean shutdown marks the archive clean
+    next.close();
+
+    const third = new LiveTrafficWriter(tarPath);
+    third.init();
+    expect(third.status.lastReset).toMatchObject({ tilesScanned: 0, tilesSkipped: 1 });
+    third.close();
+  });
+
   it("removes closures of expired sources from the router (outage: every poll fails)", () => {
     const source: TrafficSource = {
       info: {
