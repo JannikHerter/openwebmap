@@ -160,6 +160,10 @@ prepare_feed() { # feed id
     echo "/transit/build/feeds/$id"
   else
     echo "    could not unpack $id: imported from the zip as it is" >&2
+    # (on the import workflow's page too: from the zip the import needs more memory)
+    if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+      echo "::warning::timetable feed $id could not be unpacked: imported from the zip" >&2
+    fi
     echo "/transit/feeds/$id.gtfs.zip"
   fi
 }
@@ -204,6 +208,8 @@ timetable:
   # TODAY an import of unchanged feeds would keep the old 60 days (starting days ago)
   first_day: $FIRST_DAY
   num_days: $DAYS
+  # (no extend_calendar here without TRANSIT_FEED_WINDOW=0: it brings back the services that
+  # end before these days, and prepare_feed has left their trips out)
   railviz: false
   with_shapes: true
   adjust_footpaths: true
