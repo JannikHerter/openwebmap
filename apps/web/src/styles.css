@@ -3775,7 +3775,7 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
   gap: 6px;
   /* clear of the popup's close button */
-  padding-right: 18px;
+  padding-inline-end: 18px;
 }
 
 .air-popup .source {
