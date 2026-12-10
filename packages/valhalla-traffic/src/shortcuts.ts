@@ -250,7 +250,8 @@ export class ShortcutIndex {
 
   /**
    * Opens Valhalla's tile extract (`valhalla_tiles.tar`): lists its level 0 and 1 tiles and
-   * checks their headers. Edges are read later, through 8 MB of pages, as lookups need them.
+   * checks their headers (the constructor, one page of the file per tile: 97 tiles and 25 MB
+   * for the four countries). Edges are read later, through 8 MB of pages, as lookups need them.
    */
   static fromTar(path: string): ShortcutIndex {
     const t0 = performance.now();
@@ -259,9 +260,6 @@ export class ShortcutIndex {
       const entries = new Map<number, TarTile>();
       for (const t of listTarTiles(fd, fstatSync(fd).size))
         if (decodeGraphId(t.tileKey).level <= 1) entries.set(t.tileKey, t);
-      // the headers through small pages (a big page per tile would read ~250 kB each)
-      const headers = new PagedFile(fd, 4096, 4);
-      for (const entry of entries.values()) new GraphTile(headers, entry.offset, entry.size);
       const file = new PagedFile(fd);
       const tiles = new Map<number, GraphTile>();
       const tileOf: TileLookup = (key) => {
