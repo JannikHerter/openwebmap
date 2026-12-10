@@ -351,8 +351,12 @@ export function MapInteractions() {
         // only replace the place this lookup was started for.
         const now = stateRef.current;
         if (now.view === "place" && now.place?.id === card.id) {
-          // not surely any place of the index: the card (and a bookmark) stay as they are
-          if (poi.named && enriched === tapped) return;
+          // not surely any place of the index: the card (and a bookmark) stay as they are, and
+          // its photos are asked for now: no tags will follow (PlaceMedia waits for them)
+          if (poi.named && enriched === tapped) {
+            dispatch({ type: "enrichPlace", place: { ...card, tags: {} } });
+            return;
+          }
           // saved while the lookup ran (or before, offline): the bookmark goes where the card goes
           setSaved((prev) => withResolved(prev, card.id, enriched));
           dispatch({ type: "showPlace", place: enriched });
