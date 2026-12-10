@@ -2,7 +2,7 @@ import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { formatDistance } from "../lib/format.ts";
 import { cumulative, pointAlong } from "../lib/geo.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { type Breakdown, fetchRoadBreakdown, type RoadBreakdown } from "./routeDetails.ts";
@@ -88,11 +88,7 @@ export function RoadBreakdownChart({ route }: { route: Route }) {
       {data.signals.length && route.costing !== "pedestrian" ? (
         <p className="fact route-signals">
           <Icon name="traffic-light" size={16} />
-          <span>
-            {data.signals.length === 1
-              ? t("trafficLightOne")
-              : t("trafficLights", { n: data.signals.length })}
-          </span>
+          <span>{tn("trafficLights", data.signals.length)}</span>
         </p>
       ) : null}
       <SegmentedBar

@@ -43,13 +43,13 @@
     <string name="closedAheadSpoken">La route devant est fermée. Nouvel itinéraire.</string>
     <string name="closedNow">Fermé</string>
     <string name="legalNotice">Mentions légales</string>
-    <string name="legalNoticePath">/legal-notice</string>
+    <string name="legalNoticePath">/fr/legal-notice</string>
     <string name="licenceHideText">Masquer le texte de la licence</string>
     <string name="licenceShowText">Afficher le texte de la licence</string>
     <string name="licencesIntro">OpenWebMap contient ces bibliothèques, chacune sous sa propre licence. Le texte de la licence suit chaque liste.</string>
     <string name="openSourceLicences">Licences open source</string>
     <string name="privacyPolicy">Politique de confidentialité</string>
-    <string name="privacyPolicyPath">/privacy</string>
+    <string name="privacyPolicyPath">/fr/privacy</string>
     <string name="publicHolidays">Jours fériés</string>
     <string name="closesAt">ferme à %1$s</string>
     <string name="collapsePanel">Afficher plus de carte</string>

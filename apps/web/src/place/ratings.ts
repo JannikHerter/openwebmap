@@ -2,7 +2,7 @@ import type { ReviewSummariesResponse, ReviewSummary } from "@openwebmap/shared"
 import { useEffect, useState } from "react";
 import { formatDecimal } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
-import { t } from "../lib/i18n.ts";
+import { tn } from "../lib/i18n.ts";
 import { readStored, writeStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
 import { ratingToStars } from "./mangrove.ts";
@@ -34,7 +34,8 @@ export function ratingBadge(s: ReviewSummary): { text: string; label: string } |
   const n = formatDecimal(starsOf(s.average));
   return {
     text: `★ ${n} (${s.count})`,
-    label: s.count === 1 ? t("ratingInList1", { n }) : t("ratingInList", { n, count: s.count }),
+    // the count picks the plural form, `n` is the stars
+    label: tn("ratingInList", s.count, { n, count: s.count }),
   };
 }
 
@@ -49,8 +50,8 @@ export function hotelStarsLabel(category: string | undefined, stars: string | un
   if (!stars || !HOTEL_KINDS.test(category ?? "")) return undefined;
   const m = /^\s*([1-5](?:[.,]5)?)\s*(s|sup|superior)?\s*$/i.exec(stars);
   if (!m?.[1]) return undefined;
-  const n = formatDecimal(Number(m[1].replace(",", ".")));
-  return m[2] ? t("hotelStarsSuperior", { n }) : t("hotelStars", { n });
+  const count = Number(m[1].replace(",", "."));
+  return tn(m[2] ? "hotelStarsSuperior" : "hotelStars", count, { n: formatDecimal(count) });
 }
 
 // --- This device's ratings -------------------------------------------------------------------

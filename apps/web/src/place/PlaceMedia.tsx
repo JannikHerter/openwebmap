@@ -148,7 +148,9 @@ export function PhotoGallery({ photos: all, name }: { photos: PlacePhoto[]; name
               <Icon name="chevron-right" />
             </button>
             <span className="photo-count">
-              {index + 1} / {photos.length}
+              <bdi dir="ltr">
+                {index + 1} / {photos.length}
+              </bdi>
             </span>
           </>
         ) : null}

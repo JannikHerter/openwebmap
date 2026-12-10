@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { formatDistance, formatDuration, formatPrice, formatTime } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { t, tn } from "../lib/i18n.ts";
 import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
@@ -266,11 +266,7 @@ function ItineraryOption({
           {t("transitFromStop", { time: formatTime(new Date(first.start)), stop: first.from.name })}
           {first.from.track ? ` · ${trackLabel(first.from.track, first.vehicle)}` : ""}
           {" · "}
-          {itinerary.transfers === 0
-            ? t("noTransfers")
-            : itinerary.transfers === 1
-              ? t("oneTransfer")
-              : t("transfers", { n: itinerary.transfers })}
+          {itinerary.transfers === 0 ? t("noTransfers") : tn("transfers", itinerary.transfers)}
           {first.departureDelayMin !== undefined && first.departureDelayMin >= 2 ? (
             <span className="delay"> · {t("delayMin", { min: first.departureDelayMin })}</span>
           ) : null}
@@ -283,7 +279,7 @@ function ItineraryOption({
                   <span title={fareNote(fare)}>{fareLabel(fare)}</span>
                 </>
               ) : null}
-              {everyMin ? ` · ${t("everyMin", { min: everyMin })}` : null}
+              {everyMin ? ` · ${tn("everyMin", everyMin)}` : null}
             </span>
           ) : null}
         </span>
@@ -354,7 +350,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
         ))}
         <details className="leg-stops">
           <summary>
-            {n === 0 ? t("noIntermediateStops") : n === 1 ? t("oneStop") : t("stops", { n })}
+            {n === 0 ? t("noIntermediateStops") : tn("stops", n)}
             {" · "}
             {formatDuration(leg.durationS)}
           </summary>

@@ -1,7 +1,7 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, densify, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { locale } from "../lib/i18n.ts";
+import { speechLocale } from "../lib/i18n.ts";
 import type { Route } from "./valhalla.ts";
 
 /**
@@ -174,7 +174,7 @@ async function lanesOf(route: Route, signal?: AbortSignal): Promise<Map<number, 
           shape_match: "walk_or_snap",
           costing: route.costing,
           format: "osrm",
-          directions_options: { language: locale },
+          directions_options: { language: speechLocale },
         },
         signal,
       ).catch(() => undefined),

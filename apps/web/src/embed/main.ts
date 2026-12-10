@@ -3,7 +3,7 @@ import "./embed.css";
 import type { ErrorEvent, MapLibreEvent, Map as MapLibreMap } from "maplibre-gl";
 import { COUNTRIES_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
-import { language, t } from "../lib/i18n.ts";
+import { direction, language, loadLanguage, t } from "../lib/i18n.ts";
 import { loadGl } from "../map/gl.ts";
 import { pmtilesProtocol } from "../map/pmtiles.ts";
 import { litePixelRatio, usesSoftwareRendering } from "../map/software.ts";
@@ -35,6 +35,10 @@ const embed = parseEmbed(window.location.search);
 const { content } = embed;
 const root = document.getElementById("embed") as HTMLElement;
 document.documentElement.lang = language;
+document.documentElement.dir = direction;
+// the UI language's dictionary (its own small file) before the first text: `t` answers in
+// English until then
+await loadLanguage();
 
 const media = window.matchMedia?.("(prefers-color-scheme: dark)");
 const isDark = () => (embed.theme ? embed.theme === "dark" : (media?.matches ?? false));
@@ -166,7 +170,7 @@ function startCamera(c: EmbedContent) {
         [w, s],
         [e, n],
       ] as [LngLat, LngLat],
-      // the card sits top left, the attribution bottom right (the end markers stay clear of it)
+      // the card sits top left (right in Arabic), the attribution bottom right (the end markers stay clear of it)
       fitBoundsOptions: { padding: { top: 70, bottom: 48, left: 30, right: 30 }, maxZoom: 16 },
     };
   }
@@ -213,7 +217,11 @@ async function start() {
     showProblem(t("mapUnavailable"));
     return;
   }
-  map.addControl(new gl.NavigationControl({ showCompass: false }), "top-right");
+  // on the inline end, opposite the card (the top left in Arabic)
+  map.addControl(
+    new gl.NavigationControl({ showCompass: false }),
+    direction === "rtl" ? "top-left" : "top-right",
+  );
   map.on("error", (e: ErrorEvent & { sourceId?: string }) => {
     if (e.sourceId === BASEMAP_SOURCE && !root.querySelector(".embed-problem"))
       showProblem(t("tilesUnavailable"));

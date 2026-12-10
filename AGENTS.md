@@ -120,8 +120,12 @@ build, update-region) only there: through the links they change what the Docker 
 - The web app stores user data (saved places, history) only in `localStorage`. No accounts,
   no tracking, no third-party requests at runtime — external media goes through
   `apps/places` (ADR 0005), never straight from the browser.
-- UI strings go through `t()` in `apps/web/src/lib/i18n.ts` (English, German, Dutch, French — the
-  `Dictionary` type makes a missing translation a type error).
+- UI strings go through `t()` (`tn()` for counts) in `apps/web/src/lib/i18n.ts`, with the texts
+  in `apps/web/src/lib/locales/<lang>.json` (English, German, Dutch, French, Turkish,
+  Arabic) — the `Dictionary` type makes a missing translation a type error, so a new text
+  needs all six (machine translation is fine, docs/i18n.md). The legal pages exist in all six
+  languages too (`apps/web/public`, German is binding): change them together. New CSS uses
+  logical properties (`inset-inline-start`, not `left`): Arabic is right-to-left.
 
 ## Verifying changes
 

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { formatDateTime, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { t } from "../lib/i18n.ts";
+import { t, tn } from "../lib/i18n.ts";
 import { inCountries } from "../lib/region.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
@@ -17,7 +17,6 @@ import {
   AREA_MIN_ZOOM,
   type AreaAddress,
   areaName,
-  count,
   flowAt,
   forecastPoint,
   nameLevel,
@@ -318,10 +317,7 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
           <span className="muted"> · {t("wxFrom", { time: formatDateTime(first.onset) })}</span>
         ) : null}
         {warnings.length > 1 ? (
-          <span className="muted">
-            {" "}
-            {count(warnings.length - 1, "areaMoreWarning", "areaMoreWarnings")}
-          </span>
+          <span className="muted"> {tn("areaMoreWarning", warnings.length - 1)}</span>
         ) : null}
       </summary>
       {warningTime(first) ? <p className="muted small">{warningTime(first)}</p> : null}

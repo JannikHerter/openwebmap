@@ -1,6 +1,6 @@
 import type { TrafficSummaryResponse } from "@openwebmap/shared";
 import type { LngLat } from "../lib/geo.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { tn } from "../lib/i18n.ts";
 import { countryAt } from "../lib/region.ts";
 import { snapToGrid } from "../traffic/grid.ts";
 
@@ -131,16 +131,12 @@ export function trafficLevel(flow: TrafficSummaryResponse["flow"]): TrafficLevel
   return share < 0.04 ? "light" : share < 0.12 ? "moderate" : "heavy";
 }
 
-/** "1 jam" or "3 jams": the singular has its own text (no number). */
-export const count = (n: number, one: MessageKey, many: MessageKey) =>
-  n === 1 ? t(one) : t(many, { n });
-
 /** "2 jams · 1 closure", or "" when nothing is reported. */
 export function reportCounts(s: Pick<TrafficSummaryResponse, "jams" | "accidents" | "closures">) {
   return [
-    s.jams ? count(s.jams, "areaJam", "areaJams") : "",
-    s.accidents ? count(s.accidents, "areaAccident", "areaAccidents") : "",
-    s.closures ? count(s.closures, "areaClosure", "areaClosures") : "",
+    s.jams ? tn("areaJam", s.jams) : "",
+    s.accidents ? tn("areaAccident", s.accidents) : "",
+    s.closures ? tn("areaClosure", s.closures) : "",
   ]
     .filter(Boolean)
     .join(" · ");

@@ -14,9 +14,9 @@ import {
   type ManeuverSign,
   type Route,
 } from "../directions/valhalla.ts";
-import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import { formatDistance, formatDuration, formatSpokenDistance, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { language, locale, t } from "../lib/i18n.ts";
+import { speechLanguage, speechLocale, t, tSpeech } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -84,7 +84,7 @@ function speak(
 ) {
   if (!text || muted || voice === null || typeof speechSynthesis === "undefined") return;
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = locale;
+  utterance.lang = speechLocale;
   if (voice) utterance.voice = voice;
   if (interrupt) speechSynthesis.cancel();
   speechSynthesis.speak(utterance);
@@ -321,7 +321,7 @@ export function Navigation() {
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
-  const voice = useVoice(locale);
+  const voice = useVoice(speechLocale);
   // read when speaking: voices arriving late must not repeat the last announcement
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
@@ -504,7 +504,11 @@ export function Navigation() {
     if (distanceToNext < Math.max(60, speed * 7) && !spoken.current.has(`${key}:pre`)) {
       spoken.current.add(`${key}:pre`);
       spoken.current.add(`${key}:alert`);
-      const text = withOneLanguage(next.verbalPre ?? next.instruction, next.streetNames, language);
+      const text = withOneLanguage(
+        next.verbalPre ?? next.instruction,
+        next.streetNames,
+        speechLanguage,
+      );
       speak(withLandmark(text, landmarkRef.current), muted, voiceRef.current, interrupt);
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
@@ -513,7 +517,7 @@ export function Navigation() {
     ) {
       spoken.current.add(`${key}:alert`);
       const alert =
-        next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, language);
+        next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, speechLanguage);
       // the early prompt says how far: the same words as at the turn could make drivers turn
       // into an earlier street
       speak(alert && withDistance(alert, distanceToNext), muted, voiceRef.current, interrupt);
@@ -545,7 +549,12 @@ export function Navigation() {
         if (spoken.current.has(key)) continue;
         spoken.current.add(key);
         // queued behind a turn prompt of this same position, not cutting it off
-        speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current, false);
+        speak(
+          tSpeech("stopReached", { name: waypoints[i]?.name ?? "" }),
+          muted,
+          voiceRef.current,
+          false,
+        );
       }
     }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
@@ -562,7 +571,7 @@ export function Navigation() {
         offRouteCount.current = 0;
         reroutedFrom.current = fix.lngLat;
         // after a "stop reached" of this same position, not cutting it off
-        speak(t("rerouting"), muted, voiceRef.current, before === reached.current.n);
+        speak(tSpeech("rerouting"), muted, voiceRef.current, before === reached.current.n);
         const here: Place = {
           id: "my-location",
           name: t("myLocation"),
@@ -611,7 +620,10 @@ export function Navigation() {
     if (progress.distanceToNext < 400 || (speaking() && !muted)) return;
     announced.current.add(next.event.id);
     speak(
-      t("trafficAhead", { what: eventTitle(next.event), distance: formatDistance(next.aheadM) }),
+      tSpeech("trafficAhead", {
+        what: eventTitle(next.event, tSpeech),
+        distance: formatSpokenDistance(next.aheadM),
+      }),
       muted,
       voiceRef.current,
     );
@@ -735,8 +747,8 @@ export function Navigation() {
           queueTurnsUntil.current = Date.now() + NOTICE_SPEECH_MS;
           speak(
             Number.isFinite(saving)
-              ? t("fasterRouteSpoken", { min: Math.round(saving / 60) })
-              : t("closedAheadSpoken"),
+              ? tSpeech("fasterRouteSpoken", { min: Math.round(saving / 60) })
+              : tSpeech("closedAheadSpoken"),
             mutedRef.current,
             voiceRef.current,
             false,
@@ -800,7 +812,7 @@ export function Navigation() {
   useEffect(() => {
     // after what is being said, not cutting it off (a "stop reached" of the last stop just
     // before the end may still be spoken)
-    if (arrived) speak(t("arrived"), muted, voiceRef.current, false);
+    if (arrived) speak(tSpeech("arrived"), muted, voiceRef.current, false);
   }, [arrived, muted]);
 
   // arrived by car/motorbike: remember where it is parked (on this device only)
@@ -882,9 +894,11 @@ export function Navigation() {
           // not known, so it is told as the turn of the last position, without a distance
           <div className="nav-instruction">
             <div className="nav-main">
-              {t("lastKnownTurn", {
-                turn: withOneLanguage(next.instruction, next.streetNames, language),
-              })}
+              <bdi lang={speechLanguage}>
+                {tSpeech("lastKnownTurn", {
+                  turn: withOneLanguage(next.instruction, next.streetNames, speechLanguage),
+                })}
+              </bdi>
             </div>
           </div>
         ) : !live ? null : next ? (
@@ -892,8 +906,11 @@ export function Navigation() {
             <Icon name={maneuverIcon(next.type)} size={40} />
             <div>
               <div className="nav-distance">{formatDistance(progress?.distanceToNext ?? 0)}</div>
+              {/* Valhalla's language, English in an Arabic UI: its own direction */}
               <div className="nav-main">
-                {withOneLanguage(next.instruction, next.streetNames, language)}
+                <bdi lang={speechLanguage}>
+                  {withOneLanguage(next.instruction, next.streetNames, speechLanguage)}
+                </bdi>
               </div>
               {landmark ? (
                 <div className="nav-sub">{t("landmarkAt", { name: landmark })}</div>
@@ -906,7 +923,8 @@ export function Navigation() {
           <div className="nav-instruction">{t("routing")}</div>
         )}
         {lanes && !arrived && live ? (
-          <div className="nav-lanes" role="img" aria-label={t("lanes")}>
+          // lanes in their order on the road, left to right, in every language
+          <div className="nav-lanes" role="img" aria-label={t("lanes")} dir="ltr">
             {lanes.map((lane, i) => (
               <span
                 // biome-ignore lint/suspicious/noArrayIndexKey: lanes are positional

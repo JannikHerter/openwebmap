@@ -24,7 +24,7 @@ import {
 import { formatDistance, formatTime } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { language, type MessageKey, t } from "../lib/i18n.ts";
+import { language, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
@@ -953,9 +953,7 @@ export function CategoryPanel() {
                       className={`charging-badge ${(parking.get(p.id)?.free ?? 0) > 0 ? "free" : "busy"}`}
                     >
                       {(parking.get(p.id)?.free ?? 0) > 0
-                        ? parking.get(p.id)?.free === 1
-                          ? t("parkingFreeOne")
-                          : t("parkingFree", { n: parking.get(p.id)?.free ?? 0 })
+                        ? tn("parkingFree", parking.get(p.id)?.free ?? 0)
                         : t("parkingFull")}
                     </span>
                   ) : null}

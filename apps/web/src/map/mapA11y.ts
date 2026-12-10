@@ -3,7 +3,7 @@
  * canvas, as a short numbered list. Pure functions; MapKeyboard.tsx reads the features from the
  * map and shows/announces the result.
  */
-import { t } from "../lib/i18n.ts";
+import { t, tn } from "../lib/i18n.ts";
 
 /** Number keys 1–9 open them: no more than that at a time (Google Maps and MapML do the same). */
 export const MAX_ITEMS = 9;
@@ -125,7 +125,7 @@ export function describeView(view: {
     t("a11yZoom", { zoom: Math.round(view.zoom) }),
     view.items.length === 0
       ? t("a11yNothingShown")
-      : `${view.items.length === 1 ? t("a11yOneShown") : t("a11yShown", { n: view.items.length })} ${view.items
+      : `${tn("a11yShown", view.items.length)} ${view.items
           .map((item, i) => `${i + 1}: ${itemLabel(item)}`)
           .join("; ")}.`,
   ];

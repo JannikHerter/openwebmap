@@ -1,4 +1,4 @@
-import { language, t } from "../lib/i18n.ts";
+import { speechLanguage, tSpeech } from "../lib/i18n.ts";
 
 /**
  * Small improvements to what navigation says and shows: street names in one language in
@@ -64,22 +64,26 @@ export const LANDMARK_KINDS = new Set([
 export function withDistance(text: string, metres: number): string {
   const n = metres >= 500 ? Math.round(metres / 100) * 100 : Math.round(metres / 50) * 50;
   // English joins with a comma and goes on in lower case; German and Dutch use a colon
-  const rest = language === "en" ? text.charAt(0).toLowerCase() + text.slice(1) : text;
-  return t("inDistance", { distance: t("spokenMetres", { n }), text: rest });
+  const rest = speechLanguage === "en" ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+  return tSpeech("inDistance", { distance: tSpeech("spokenMetres", { n }), text: rest });
 }
 
 /**
  * The landmark after the sentence it belongs to: Valhalla joins close turns ("Bear right.
  * Then Turn right."), and "near Aral" at the end would read as the second one.
  */
-export function withLandmark(text: string, landmark: string | undefined, lang = language): string {
+export function withLandmark(
+  text: string,
+  landmark: string | undefined,
+  lang: string = speechLanguage,
+): string {
   // Valhalla's English capitalises the verb after "Then"
   const tidy =
     lang === "en"
       ? text.replace(/\bThen ([A-Z])(?=[a-z])/g, (_, c: string) => `Then ${c.toLowerCase()}`)
       : text;
   if (!landmark) return tidy;
-  const near = t("landmarkSpoken", { name: landmark });
+  const near = tSpeech("landmarkSpoken", { name: landmark });
   const end = tidy.search(/[.!?]\s/);
   if (end < 0) return `${tidy} ${near}`;
   return `${tidy.slice(0, end + 1)} ${near} ${tidy.slice(end + 2)}`;

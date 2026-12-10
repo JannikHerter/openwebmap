@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import { language } from "./lib/i18n.ts";
+import { direction, language, loadLanguage } from "./lib/i18n.ts";
 import { loadAllViews } from "./lib/lazy.ts";
 import { isDark } from "./lib/theme.ts";
 import { stateFromUrl } from "./lib/url.ts";
@@ -17,6 +17,7 @@ function withTrack(state: AppState): AppState {
 import "./styles.css";
 
 document.documentElement.lang = language;
+document.documentElement.dir = direction;
 document.documentElement.dataset.theme = isDark() ? "dark" : "light";
 
 const root = document.getElementById("root");
@@ -35,10 +36,14 @@ if (import.meta.env.DEV) {
     Promise.all([loadAllViews(), loadGl()]);
 }
 
-createRoot(root).render(
-  <StrictMode>
-    <AppStateProvider initial={withTrack(stateFromUrl(window.location.search))}>
-      <App />
-    </AppStateProvider>
-  </StrictMode>,
+// the UI language's dictionary (its own small file, English is in the bundle) before the first
+// render: `t` answers in English until then
+void loadLanguage().then(() =>
+  createRoot(root).render(
+    <StrictMode>
+      <AppStateProvider initial={withTrack(stateFromUrl(window.location.search))}>
+        <App />
+      </AppStateProvider>
+    </StrictMode>,
+  ),
 );

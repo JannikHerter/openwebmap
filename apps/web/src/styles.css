@@ -270,7 +270,7 @@ summary {
 
 :where(select) {
   appearance: none;
-  padding-right: 32px;
+  padding-inline-end: 32px;
   background-image: var(--chevron);
   background-repeat: no-repeat;
   background-position: right 10px center;
@@ -347,7 +347,7 @@ summary:not(.plain)::after {
   display: inline-block;
   width: 16px;
   height: 16px;
-  margin-left: 4px;
+  margin-inline-start: 4px;
   vertical-align: -3px;
   background: var(--chevron) center / 16px no-repeat;
   transition: transform 0.15s;
@@ -363,7 +363,7 @@ details[open] > summary:not(.plain)::after {
   position: absolute;
   z-index: 2;
   top: 12px;
-  left: 12px;
+  inset-inline-start: 12px;
   width: var(--panel-width);
   max-height: calc(100% - 24px);
   display: flex;
@@ -500,8 +500,8 @@ details[open] > summary:not(.plain)::after {
 .place-results {
   position: absolute;
   z-index: 10;
-  left: 0;
-  right: 0;
+  inset-inline-start: 0;
+  inset-inline-end: 0;
   top: calc(100% + 6px);
   margin: 0;
   padding: 6px 0;
@@ -567,7 +567,7 @@ details[open] > summary:not(.plain)::after {
 .search-chips {
   position: absolute;
   top: 8px;
-  left: calc(100% + 12px);
+  inset-inline-start: calc(100% + 12px);
   width: calc(100vw - var(--panel-width) - 48px);
   pointer-events: none;
 }
@@ -596,7 +596,7 @@ details[open] > summary:not(.plain)::after {
     display: grid;
     place-items: center;
     position: absolute;
-    right: 0;
+    inset-inline-end: 0;
     top: 2px;
     width: 32px;
     height: 32px;
@@ -761,7 +761,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  text-align: left;
+  text-align: start;
   border: 0;
   background: none;
   padding: 8px;
@@ -846,16 +846,16 @@ details[open] > summary:not(.plain)::after {
 }
 
 .photo-nav.prev {
-  left: 10px;
+  inset-inline-start: 10px;
 }
 
 .photo-nav.next {
-  right: 10px;
+  inset-inline-end: 10px;
 }
 
 .photo-count {
   position: absolute;
-  right: 10px;
+  inset-inline-end: 10px;
   bottom: 8px;
   font-size: 0.78em;
   color: #fff;
@@ -1005,9 +1005,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 .oh-week th {
-  text-align: left;
+  text-align: start;
   font-weight: 500;
-  padding: 2px 16px 2px 0;
+  padding-block: 2px;
+  padding-inline: 0 16px;
 }
 
 .oh-week tr.today {
@@ -1079,12 +1080,12 @@ details[open] > summary:not(.plain)::after {
 
 /* start and destination only: swap sits right of the fields, between them */
 .waypoints.pair .waypoint {
-  margin-right: 36px;
+  margin-inline-end: 36px;
 }
 
 .waypoints.pair > .swap {
   position: absolute;
-  right: 0;
+  inset-inline-end: 0;
   /* centred on the gap between the two rows (each 40 px, 6 px apart) */
   top: 28px;
 }
@@ -1119,7 +1120,7 @@ details[open] > summary:not(.plain)::after {
   flex: none;
   width: 20px;
   height: 40px;
-  margin-right: -2px;
+  margin-inline-end: -2px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -1146,7 +1147,7 @@ details[open] > summary:not(.plain)::after {
   position: absolute;
   z-index: 5;
   top: calc(100% + 4px);
-  left: 0;
+  inset-inline-start: 0;
   display: grid;
   min-width: 160px;
   padding: 4px;
@@ -1167,7 +1168,7 @@ details[open] > summary:not(.plain)::after {
   background: none;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -1202,7 +1203,7 @@ details[open] > summary:not(.plain)::after {
   transform: translateX(-50%);
   top: calc(100% + 4px);
   height: 17px;
-  border-left: 2px dotted var(--fg-muted);
+  border-inline-start: 2px dotted var(--fg-muted);
   opacity: 0.7;
 }
 
@@ -1235,16 +1236,17 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
   gap: 4px;
   /* the + under the dots */
-  padding-left: 25px;
+  padding-inline-start: 25px;
   min-height: 34px;
 }
 
 .waypoint-tools .swap {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .waypoints .hint {
-  margin: 0 0 0 54px;
+  margin-block: 0;
+  margin-inline: 54px 0;
 }
 
 /* time, Options, Trip tools: one row of buttons; the opened one's fields below it */
@@ -1268,12 +1270,12 @@ details[open] > summary:not(.plain)::after {
   border: 1px solid var(--border);
   border-radius: 999px;
   background-color: var(--bg-elevated);
-  padding-left: 12px;
+  padding-inline-start: 12px;
 }
 
 .route-toolbar select,
 .trip-row select {
-  padding-right: 28px;
+  padding-inline-end: 28px;
   background-position: right 9px center;
   background-size: 14px;
 }
@@ -1290,7 +1292,7 @@ details[open] > summary:not(.plain)::after {
   min-height: 34px;
   height: 34px;
   padding-block: 4px;
-  padding-left: 10px;
+  padding-inline-start: 10px;
   font-size: 0.92em;
 }
 
@@ -1298,7 +1300,7 @@ details[open] > summary:not(.plain)::after {
    they are when "Depart at" is chosen */
 .route-toolbar input {
   flex: 1 1 100%;
-  padding-right: 10px;
+  padding-inline-end: 10px;
 }
 
 .panel-body .chip-button {
@@ -1307,7 +1309,8 @@ details[open] > summary:not(.plain)::after {
 
 .toolbar-chip {
   height: 34px;
-  padding: 0 8px 0 10px;
+  padding-block: 0;
+  padding-inline: 10px 8px;
   gap: 4px;
 }
 
@@ -1315,7 +1318,7 @@ details[open] > summary:not(.plain)::after {
   content: "";
   width: 14px;
   height: 14px;
-  margin-right: -4px;
+  margin-inline-end: -4px;
   background: var(--chevron) center / 14px no-repeat;
   transition: transform 0.15s;
 }
@@ -1392,7 +1395,7 @@ details[open] > summary:not(.plain)::after {
   grid-template-columns: auto 1fr auto;
   gap: 2px 12px;
   align-items: baseline;
-  text-align: left;
+  text-align: start;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: none;
@@ -1659,7 +1662,7 @@ details[open] > summary:not(.plain)::after {
 
 .route-incidents ul {
   margin: 6px 0 0;
-  padding-left: 24px;
+  padding-inline-start: 24px;
 }
 
 .route-incidents li + li {
@@ -1781,7 +1784,8 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 2px 0 0 28px;
+  margin-block: 2px 0;
+  margin-inline: 28px 0;
   font-size: 0.8em;
   color: var(--fg-muted);
 }
@@ -1820,7 +1824,7 @@ details[open] > summary:not(.plain)::after {
 .map-controls {
   position: absolute;
   z-index: 1;
-  right: 12px;
+  inset-inline-end: 12px;
   bottom: 40px;
   display: flex;
   flex-direction: column;
@@ -1862,7 +1866,7 @@ details[open] > summary:not(.plain)::after {
 
 .layers-panel {
   position: absolute;
-  right: calc(100% + 10px);
+  inset-inline-end: calc(100% + 10px);
   bottom: 0;
   z-index: 3;
   width: 316px;
@@ -2004,7 +2008,7 @@ details[open] > summary:not(.plain)::after {
 .imagery-credit {
   position: absolute;
   z-index: 1;
-  right: 64px;
+  inset-inline-end: 64px;
   bottom: 36px;
   max-width: calc(100vw - var(--panel-width) - 200px);
   padding: 2px 8px;
@@ -2107,7 +2111,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .traffic-popup strong {
-  padding-right: 18px;
+  padding-inline-end: 18px;
 }
 
 .traffic-popup .facts {
@@ -2159,7 +2163,7 @@ details[open] > summary:not(.plain)::after {
 .context-menu button {
   border: 0;
   background: none;
-  text-align: left;
+  text-align: start;
   padding: 8px 12px;
   border-radius: 8px;
   cursor: pointer;
@@ -2216,16 +2220,16 @@ details[open] > summary:not(.plain)::after {
      finger */
   .waypoint-grip {
     width: 30px;
-    margin-right: -6px;
+    margin-inline-end: -6px;
     opacity: 1;
   }
 
   .waypoint-tools {
-    padding-left: 31px;
+    padding-inline-start: 31px;
   }
 
   .waypoints .hint {
-    margin-left: 60px;
+    margin-inline-start: 60px;
   }
 }
 
@@ -2377,7 +2381,7 @@ details[open] > summary:not(.plain)::after {
 
 .nav-speed {
   position: absolute;
-  left: 12px;
+  inset-inline-start: 12px;
   bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
   display: flex;
   align-items: center;
@@ -2468,8 +2472,8 @@ details[open] > summary:not(.plain)::after {
 @media (max-width: 767px) {
   .panel {
     top: auto;
-    left: 0;
-    right: 0;
+    inset-inline-start: 0;
+    inset-inline-end: 0;
     bottom: 0;
     width: auto;
     max-height: 50%;
@@ -2499,8 +2503,8 @@ details[open] > summary:not(.plain)::after {
   .panel:not(.home-panel) .search-chips {
     position: fixed;
     top: 72px;
-    left: 10px;
-    right: 10px;
+    inset-inline-start: 10px;
+    inset-inline-end: 10px;
     margin: 0;
   }
 
@@ -2536,8 +2540,8 @@ details[open] > summary:not(.plain)::after {
   .panel:not(.home-panel) .search-bar {
     position: fixed;
     top: 10px;
-    left: 10px;
-    right: 10px;
+    inset-inline-start: 10px;
+    inset-inline-end: 10px;
     background: var(--bg-elevated);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
@@ -2560,8 +2564,8 @@ details[open] > summary:not(.plain)::after {
   .sheet-handle::after {
     content: "";
     position: absolute;
-    left: 16px;
-    right: 16px;
+    inset-inline-start: 16px;
+    inset-inline-end: 16px;
     top: 10px;
     height: 4px;
     border-radius: 999px;
@@ -2585,8 +2589,8 @@ details[open] > summary:not(.plain)::after {
   .sheet-toggle::after {
     content: "";
     position: absolute;
-    left: 10px;
-    right: 10px;
+    inset-inline-start: 10px;
+    inset-inline-end: 10px;
     top: 10px;
     height: 4px;
     border-radius: 999px;
@@ -2653,8 +2657,8 @@ details[open] > summary:not(.plain)::after {
   .layers-panel {
     position: fixed;
     top: auto;
-    left: 0;
-    right: 0;
+    inset-inline-start: 0;
+    inset-inline-end: 0;
     bottom: 0;
     width: auto;
     z-index: 20;
@@ -2681,8 +2685,8 @@ details[open] > summary:not(.plain)::after {
   }
 
   .imagery-credit {
-    left: 8px;
-    right: 64px;
+    inset-inline-start: 8px;
+    inset-inline-end: 64px;
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 4px);
     max-width: none;
     white-space: normal;
@@ -2766,7 +2770,7 @@ details[open] > summary:not(.plain)::after {
   justify-content: space-between;
   font-size: 0.72em;
   color: var(--fg-muted);
-  text-align: right;
+  text-align: end;
 }
 
 .elevation-svg {
@@ -2831,7 +2835,7 @@ details[open] > summary:not(.plain)::after {
   justify-content: space-between;
   font-size: 0.72em;
   /* aligned with the plot, right of the y labels */
-  padding-left: 46px;
+  padding-inline-start: 46px;
 }
 
 .elevation-marker {
@@ -3097,7 +3101,7 @@ details[open] > summary:not(.plain)::after {
 
 .nearby-photo-credit ul {
   margin: 4px 0 0;
-  padding-left: 16px;
+  padding-inline-start: 16px;
 }
 
 .nearby-photo-credit a {
@@ -3160,7 +3164,8 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
   gap: 8px;
   width: min(420px, calc(100vw - var(--panel-width) - 120px));
-  padding: 6px 12px 6px 6px;
+  padding-block: 6px;
+  padding-inline: 6px 12px;
   transform: translateX(-50%);
   border-radius: 18px;
   background: var(--bg-elevated);
@@ -3237,8 +3242,8 @@ details[open] > summary:not(.plain)::after {
 
 @media (max-width: 767px) {
   .radar-bar {
-    left: 8px;
-    right: 64px;
+    inset-inline-start: 8px;
+    inset-inline-end: 64px;
     width: auto;
     transform: none;
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
@@ -3263,7 +3268,7 @@ details[open] > summary:not(.plain)::after {
 
 .place-reviews ul {
   margin: 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
 }
 
 .place-reviews li {
@@ -3528,7 +3533,8 @@ details[open] > summary:not(.plain)::after {
 }
 
 .air-quality p {
-  margin: 4px 0 0 18px;
+  margin-block: 4px 0;
+  margin-inline: 18px 0;
 }
 
 .air-dot {
@@ -3588,7 +3594,8 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
   gap: 8px;
   max-width: min(520px, calc(100vw - 32px));
-  padding: 6px 6px 6px 14px;
+  padding-block: 6px;
+  padding-inline: 14px 6px;
   transform: translateX(-50%);
   border-radius: 999px;
   background: var(--bg-elevated);
@@ -3635,8 +3642,8 @@ details[open] > summary:not(.plain)::after {
 
 .transfer-list {
   margin: 0 0 12px;
-  padding-left: 18px;
-  text-align: left;
+  padding-inline-start: 18px;
+  text-align: start;
 }
 
 .street-dialog {
@@ -3664,7 +3671,8 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 8px 6px 16px;
+  padding-block: 6px;
+  padding-inline: 16px 8px;
 }
 
 .street-header h2 {
@@ -4293,13 +4301,13 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 10px;
   font-size: 0.9em;
   background: color-mix(in srgb, var(--warn) 12%, transparent);
-  border-left: 4px solid var(--warn);
+  border-inline-start: 4px solid var(--warn);
 }
 
 .weather-warning.severe,
 .weather-warning.extreme {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
-  border-left-color: var(--danger);
+  border-inline-start-color: var(--danger);
 }
 
 .weather-warning summary {
@@ -4382,13 +4390,13 @@ details[open] > summary:not(.plain)::after {
   padding: 6px 10px;
   font-size: 0.9em;
   background: color-mix(in srgb, var(--warn) 12%, transparent);
-  border-left: 4px solid var(--warn);
+  border-inline-start: 4px solid var(--warn);
 }
 
 .area-warning.severe,
 .area-warning.extreme {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
-  border-left-color: var(--danger);
+  border-inline-start-color: var(--danger);
 }
 
 .area-warning summary {
@@ -4583,7 +4591,7 @@ details[open] > summary:not(.plain)::after {
   color: var(--danger);
 }
 .track {
-  margin-left: 6px;
+  margin-inline-start: 6px;
   padding: 0 5px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -4631,12 +4639,13 @@ details[open] > summary:not(.plain)::after {
   min-width: 0;
 }
 .leg-body {
-  margin-left: 65px;
-  padding: 6px 0 6px 14px;
-  border-left: 4px solid var(--line);
+  margin-inline-start: 65px;
+  padding-block: 6px;
+  padding-inline: 14px 0;
+  border-inline-start: 4px solid var(--line);
   /* centre the bar under the dots */
   position: relative;
-  left: -5px;
+  inset-inline-start: -5px;
 }
 .leg-line {
   display: flex;
@@ -4680,7 +4689,8 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 0 8px 62px;
+  padding-block: 8px;
+  padding-inline: 62px 0;
   color: var(--fg-muted);
   font-size: 0.92em;
 }
@@ -4749,7 +4759,7 @@ details[open] > summary:not(.plain)::after {
   white-space: nowrap;
 }
 .departure-list .track {
-  margin-left: 0;
+  margin-inline-start: 0;
 }
 
 .visually-hidden {
@@ -4765,7 +4775,7 @@ details[open] > summary:not(.plain)::after {
   position: absolute;
   z-index: 100;
   top: 8px;
-  left: 8px;
+  inset-inline-start: 8px;
   padding: 8px 14px;
   border: 0;
   border-radius: var(--radius);
@@ -4848,7 +4858,7 @@ details[open] > summary:not(.plain)::after {
 .indoor-levels {
   position: absolute;
   z-index: 2;
-  left: 12px;
+  inset-inline-start: 12px;
   bottom: 70px;
   display: flex;
   flex-direction: column;
@@ -4859,7 +4869,7 @@ details[open] > summary:not(.plain)::after {
 }
 @media (min-width: 768px) {
   .indoor-levels {
-    left: calc(var(--panel-width) + 24px);
+    inset-inline-start: calc(var(--panel-width) + 24px);
   }
 }
 @media (max-width: 767px) {
@@ -4909,7 +4919,7 @@ fieldset.indoor-levels {
 }
 .ev-stops ol {
   margin: 4px 0 8px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 .breakdowns > .fact {
   font-size: 0.92em;
@@ -5075,11 +5085,11 @@ fieldset.indoor-levels {
   padding: 6px 0;
   border-top: 1px solid var(--border);
   vertical-align: top;
-  text-align: left;
+  text-align: start;
 }
 
 .shortcuts th {
-  padding-right: 16px;
+  padding-inline-end: 16px;
   font-weight: normal;
   white-space: nowrap;
 }
@@ -5107,4 +5117,67 @@ fieldset.indoor-levels {
 .charging-badge.fuel-max {
   font-weight: 500;
   color: var(--fg-muted);
+}
+
+/* --- right-to-left (Arabic) ----------------------------------------------------------
+   The layout uses logical properties (inset-inline-start, padding-inline-end, …), so it
+   mirrors by itself under <html dir="rtl">: side panel on the right, map controls on the
+   left. What still assumes left-to-right is corrected here: elements centred over the map
+   beside the panel, and MapLibre's corner containers (its own CSS is physical). Turn arrows,
+   the compass and the map itself never mirror: a right turn is a right turn. */
+@media (min-width: 768px) {
+  [dir="rtl"] .radar-bar {
+    left: calc(50vw - var(--panel-width) / 2 + 180px);
+  }
+
+  [dir="rtl"] .offline-notice,
+  [dir="rtl"] .live-banner {
+    left: calc(50% - var(--panel-width) / 2);
+  }
+}
+
+[dir="rtl"] .maplibregl-ctrl-bottom-left {
+  left: auto;
+  right: 0;
+}
+
+[dir="rtl"] .maplibregl-ctrl-bottom-right {
+  right: auto;
+  left: 0;
+}
+
+@media (min-width: 768px) {
+  [dir="rtl"] .maplibregl-ctrl-bottom-left {
+    right: calc(var(--panel-width) + 12px);
+  }
+}
+
+[dir="rtl"] .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
+  float: right;
+  margin: 0 10px 10px 0;
+}
+
+[dir="rtl"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl {
+  float: left;
+  margin: 0 0 10px 10px;
+}
+
+/* "500 m", not "m 500" (MapLibre writes the unit in Latin letters) */
+[dir="rtl"] .maplibregl-ctrl-scale {
+  direction: ltr;
+}
+
+/* arrows that mean "back" or "forward" in reading order */
+[dir="rtl"] .icon-flip-rtl {
+  transform: scaleX(-1);
+}
+
+/* the chevron of a select at its end, where the padding is */
+[dir="rtl"] :where(select) {
+  background-position: left 10px center;
+}
+
+[dir="rtl"] .route-toolbar select,
+[dir="rtl"] .trip-row select {
+  background-position: left 9px center;
 }

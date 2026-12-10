@@ -93,6 +93,8 @@ export function ReportDialog() {
               <input
                 type="text"
                 inputMode="url"
+                // a web address reads left to right, also in an Arabic UI
+                dir="ltr"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}

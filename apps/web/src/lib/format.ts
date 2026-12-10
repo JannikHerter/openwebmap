@@ -1,4 +1,4 @@
-import { locale, t } from "./i18n.ts";
+import { locale, speechLocale, t, tn } from "./i18n.ts";
 
 const numberFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 const integerFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
@@ -30,15 +30,30 @@ const dateTimeFmt = new Intl.DateTimeFormat(locale, {
   minute: "2-digit",
 });
 
-export function formatDistance(meters: number): string {
+/** "km" and "m" as the language writes them: the same in Latin-script languages, "كم" in Arabic. */
+function unitsOf(tag: string): { km: string; m: string } {
+  const unit = (name: string, fallback: string) =>
+    new Intl.NumberFormat(tag, { style: "unit", unit: name, unitDisplay: "short" })
+      .formatToParts(1)
+      .find((p) => p.type === "unit")?.value ?? fallback;
+  return { km: unit("kilometer", "km"), m: unit("meter", "m") };
+}
+const UNITS = unitsOf(locale);
+const SPEECH_UNITS = unitsOf(speechLocale);
+
+export function formatDistance(meters: number, units = UNITS): string {
   // from 975 m on, "1 km" (not "1000 m")
   if (meters < 975) {
     const rounded = meters < 100 ? Math.round(meters / 10) * 10 : Math.round(meters / 50) * 50;
-    return `${rounded} m`;
+    return `${rounded} ${units.m}`;
   }
   const km = meters / 1000;
-  return `${km < 10 ? numberFmt.format(km) : Math.round(km)} km`;
+  return `${km < 10 ? numberFmt.format(km) : Math.round(km)} ${units.km}`;
 }
+
+/** `formatDistance` for what the voice says (in `speechLanguage`, English for Arabic). */
+export const formatSpokenDistance = (meters: number): string =>
+  formatDistance(meters, SPEECH_UNITS);
 
 export function formatDuration(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
@@ -78,5 +93,5 @@ export function formatAgo(iso: string, now = Date.now()): string {
   const hours = Math.round(minutes / 60);
   if (hours < 36) return t("hoursAgo", { n: hours });
   const days = Math.round(hours / 24);
-  return days < 2 ? t("dayAgo") : t("daysAgo", { n: days });
+  return days < 2 ? t("dayAgo") : tn("daysAgo", days);
 }

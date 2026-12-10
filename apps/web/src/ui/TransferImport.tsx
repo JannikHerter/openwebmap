@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { mergePlaces } from "../lib/exchange.ts";
-import { t } from "../lib/i18n.ts";
+import { t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { readTransfer, TRANSFER_PARAM } from "../lib/transfer.ts";
 import { MAX_SAVED } from "../place/saved.ts";
@@ -50,7 +50,7 @@ export function TransferImport() {
       onClose={() => setPlaces([])}
     >
       <h2>{t("transferTitle")}</h2>
-      <p>{places.length === 1 ? t("transferAskOne") : t("transferAsk", { n: places.length })}</p>
+      <p>{tn("transferAsk", places.length)}</p>
       {skipped > 0 ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
       <ul className="transfer-list">
         {places.slice(0, 5).map((p) => (
