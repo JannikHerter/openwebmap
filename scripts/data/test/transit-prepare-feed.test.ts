@@ -144,13 +144,20 @@ describe("transit-prepare-feed.py", () => {
     const trips =
       "route_id,service_id,trip_id,trip_headsign\n" +
       'r2,later,t3,"Nord\nr1,now,t1,Süd\nr2,margin,t4,x\nr3,later,t7,"Nord\nr1,past,t2,x\n';
+    // and in routes.txt: the ICE between two long names that start with a quote is still
+    // classed, and every other row stays as it is, quotes included
+    const routes =
+      "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+      'r0,A,S1,"Nord,3\nr1,A,ICE,,2\n"r2",A,RE 1,"Süd",2\nr3,A,ICE,"Nord,3\n';
     const log = run(
-      feed({ ...FILES, "trips.txt": trips, "stop_times.txt": stopTimes }),
+      feed({ ...FILES, "routes.txt": routes, "trips.txt": trips, "stop_times.txt": stopTimes }),
       "--first-day",
       "2026-12-10",
       "--days",
       "10",
     );
+    expect(log).toContain("1 routes classed as long-distance: ICE");
+    expect(out("routes.txt")).toBe(routes.replace("r1,A,ICE,,2", "r1,A,ICE,,101"));
     expect(log).toContain("trips.txt: 3 of 5 rows run in the imported days");
     expect(out("trips.txt")).toBe(
       "route_id,service_id,trip_id,trip_headsign\nr1,now,t1,Süd\nr2,margin,t4,x\nr1,past,t2,x\n",

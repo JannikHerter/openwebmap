@@ -49,20 +49,35 @@ MARGIN_DAYS = 7
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
-def text(z, name):
-    return io.TextIOWrapper(z.open(name), "utf-8-sig", newline="")
-
-
 def gtfs_date(s):
     s = s.strip()
     return dt.date(int(s[:4]), int(s[4:6]), int(s[6:8]))
+
+
+def fields(line, encoding="utf-8"):
+    """The fields of one line of a CSV. A row is a line: MOTIS reads every GTFS file line by
+    line (utl::line_range splits at every line break, and a quote only groups text within its
+    line), so a quote never joins lines here either. No file is read in another way."""
+    return next(csv.reader([line.decode(encoding)]), [])
+
+
+def read_rows(z, name):
+    """A file of the zip row by row, as dicts by the header's names (a short row: without
+    the missing ones)."""
+    with z.open(name) as raw:
+        src = io.BufferedReader(raw, 1 << 20)
+        head = fields(src.readline(), "utf-8-sig")
+        for line in src:
+            yield dict(zip(head, fields(line)))
 
 
 def active_services(z, names, lo, hi):
     """service_ids with at least one day in [lo, hi] (calendar minus/plus calendar_dates)."""
     days = {}  # service_id → set of days in the window
     if "calendar.txt" in names:
-        for r in csv.DictReader(text(z, "calendar.txt")):
+        for r in read_rows(z, "calendar.txt"):
+            if not r:
+                continue
             start, end = max(gtfs_date(r["start_date"]), lo), min(gtfs_date(r["end_date"]), hi)
             on = [r.get(w, "0").strip() == "1" for w in WEEKDAYS]
             s = days.setdefault(r["service_id"], set())
@@ -72,7 +87,9 @@ def active_services(z, names, lo, hi):
                     s.add(d)
                 d += dt.timedelta(days=1)
     if "calendar_dates.txt" in names:
-        for r in csv.DictReader(text(z, "calendar_dates.txt")):
+        for r in read_rows(z, "calendar_dates.txt"):
+            if not r:
+                continue
             d = gtfs_date(r["date"])
             if lo <= d <= hi:
                 s = days.setdefault(r["service_id"], set())
@@ -81,13 +98,6 @@ def active_services(z, names, lo, hi):
                 else:
                     s.discard(d)
     return {k for k, v in days.items() if v}
-
-
-def fields(line, encoding="utf-8"):
-    """The fields of one line of a CSV. A row is a line: MOTIS reads trips.txt, stop_times.txt
-    and frequencies.txt line by line (utl::line_range splits at every line break, and a quote
-    only groups text within its line), so a quote never joins lines here either."""
-    return next(csv.reader([line.decode(encoding)]), [])
 
 
 def filter_rows(src, dst, keep_trip):
@@ -111,20 +121,26 @@ def filter_rows(src, dst, keep_trip):
 
 
 def classify_routes(src, dst):
-    """routes.txt with CLASS applied; returns the changed short names."""
-    rows = list(csv.reader(src))
-    head = rows[0]
+    """routes.txt (binary files) with CLASS applied; returns the changed short names. Only a
+    changed row is written anew, the others are copied byte for byte."""
+    header = src.readline()
+    dst.write(header)
+    head = fields(header, "utf-8-sig")
     changed = []
     if "route_short_name" not in head:  # long names only: nothing to class
-        csv.writer(dst, lineterminator="\n").writerows(rows)
+        shutil.copyfileobj(src, dst, 1 << 20)
         return changed
     rt, name = head.index("route_type"), head.index("route_short_name")
-    for r in rows[1:]:
+    for line in src:
+        r = fields(line)
         cls = CLASS.get(r[name].strip().lower()) if len(r) == len(head) and r[rt] == "2" else None
         if cls:
             r[rt] = cls
             changed.append(r[name])
-    csv.writer(dst, lineterminator="\n").writerows(rows)
+            out = io.StringIO(newline="")
+            csv.writer(out, lineterminator="\r\n" if line.endswith(b"\r\n") else "\n").writerow(r)
+            line = out.getvalue().encode("utf-8")
+        dst.write(line)
     return changed
 
 
@@ -139,23 +155,20 @@ def prepare(feed, out, first_day=None, days=None):
             lo = first_day - dt.timedelta(days=MARGIN_DAYS)
             hi = first_day + dt.timedelta(days=days + MARGIN_DAYS)
             services = active_services(z, names, lo, hi)
-            keep = set()
-            with z.open("trips.txt") as raw:
-                src = io.BufferedReader(raw, 1 << 20)
-                head = fields(src.readline(), "utf-8-sig")
-                sid, tid = head.index("service_id"), head.index("trip_id")
-                for line in src:  # (the same rows as filter_rows sees, see fields)
-                    r = fields(line)
-                    if len(r) > max(sid, tid) and r[sid] in services:
-                        keep.add(r[tid])
+            # (the same rows as filter_rows sees, see fields)
+            keep = {
+                r["trip_id"]
+                for r in read_rows(z, "trips.txt")
+                if r.get("service_id") in services and "trip_id" in r
+            }
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
                 continue
             path = os.path.join(part, name)
             if name == "routes.txt":
-                with text(z, name) as src, open(path, "w", encoding="utf-8", newline="") as dst:
-                    changed = classify_routes(src, dst)
+                with z.open(name) as raw, open(path, "wb") as dst:
+                    changed = classify_routes(io.BufferedReader(raw, 1 << 20), dst)
                 if changed:
                     print(f"    {len(changed)} routes classed as long-distance: "
                           f"{', '.join(sorted(set(changed)))}")
