@@ -436,3 +436,30 @@ fn house_numbers_in_street_names() {
     let p = first(&e, "q=Rue+du+9+mai+1944+50%2F1&lang=fr", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3003), Some("50/1")), "{p}");
 }
+
+#[test]
+fn lists_the_places_inside_a_venue() {
+    let dir = TempDir::new("inside");
+    let opts = options(&dir);
+    build::build(FIXTURE.as_bytes(), &opts).unwrap();
+    let mut e = Engine::open(&opts.out).unwrap();
+    let inside = |e: &Engine, q: &str| -> Value { serde_json::from_str(&server::handle_inside(e, q).unwrap()).unwrap() };
+    // no venues loaded: nothing, no error
+    assert_eq!(inside(&e, "lat=50.9401&lon=6.951&osm=W9")["features"].as_array().unwrap().len(), 0);
+
+    // a station building around Café Krone (6.951, 50.9401) and the unnamed bakery (6.952), whose
+    // station is a node next to it
+    let venue = crate::venues::parse_venue(r#"{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[6.9505,50.9399],[6.9525,50.9399],[6.9525,50.9403],[6.9505,50.9403],[6.9505,50.9399]]]},"properties":{"@type":"way","@id":9,"building":"train_station"}}"#).unwrap();
+    e.venues.push(venue);
+    let v = inside(&e, "lat=50.9402&lon=6.9506&osm=N77&osm_key=railway&osm_value=station");
+    let names: Vec<&str> = v["features"].as_array().unwrap().iter().filter_map(|f| f["properties"]["name"].as_str()).collect();
+    assert_eq!(names, vec!["Café Krone"]);
+    assert_eq!((v["venue"]["osm"].as_str(), v["venue"]["parts"].as_u64()), (Some("W9"), Some(1)));
+    // by its own id
+    assert_eq!(inside(&e, "lat=0&lon=0&osm=W9")["features"].as_array().unwrap().len(), 1);
+    // a café somewhere else isn't a venue; a station elsewhere has no building
+    assert!(inside(&e, "lat=50.9401&lon=6.951&osm=N42&osm_key=amenity&osm_value=cafe")["venue"].is_null());
+    assert!(inside(&e, "lat=52.5&lon=13.4&osm=N78&osm_key=railway&osm_value=station")["venue"].is_null());
+    assert!(server::handle_inside(&e, "lat=50&lon=6&osm=X1").is_err());
+    assert!(server::handle_inside(&e, "lat=50&lon=6&osm=%C3%A91").is_err());
+}

@@ -112,7 +112,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
 }
 
 // languages the search index was built with (scripts/data/import-photon.sh)
-const photonLang = ["de", "nl", "en", "fr"].includes(language) ? language : "default";
+export const photonLang = ["de", "nl", "en", "fr"].includes(language) ? language : "default";
 
 /** Photon types of places people search for by name from far away. */
 const MAJOR_KINDS = new Set(["city", "state", "country"]);

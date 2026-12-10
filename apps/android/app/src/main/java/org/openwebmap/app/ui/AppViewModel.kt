@@ -36,8 +36,10 @@ import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
+import org.openwebmap.app.core.api.Inside
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RowMedia
+import org.openwebmap.app.core.api.isVenue
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.REACH_DEFAULT_MINUTES
 import org.openwebmap.app.core.api.Rings
@@ -529,7 +531,12 @@ data class PlaceExtras(
     val departures: DepartureBoard? = null,
     /** The board could not be asked for again: its times are of a while ago. */
     val departuresStale: Boolean = false,
+    /** The shops and services inside a venue ("At this place"); null: none, or not a venue. */
+    val inside: Inside? = null,
 )
+
+/** Where "floor plan" shows a venue: past the indoor maps' first zoom (MapController's INDOOR_MIN_ZOOM). */
+private const val INDOOR_FLOOR_ZOOM = 17.5
 
 /** More stops than this make no trip anyone plans on a phone (and the router's answer slow). */
 const val MAX_STOPS = 8
@@ -1251,7 +1258,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             launch { c.placeInfo.warnings(listOf(place.lngLat)).takeIf { it.isNotEmpty() }?.let { w -> put { it.copy(warnings = w) } } }
             launch { c.placeInfo.air(place.lngLat)?.let { a -> put { it.copy(air = a) } } }
             if (reviewable(place) && !c.offlineActive) launch { c.placeInfo.reviews(place)?.let { r -> put { it.copy(reviews = r) } } }
+            // (the phone's offline index has no venue outlines)
+            if (isVenue(place) && !c.offlineActive) {
+                launch { runCatching { c.geocoder.inside(place) }.getOrNull()?.let { i -> put { it.copy(inside = i) } } }
+            }
         }
+    }
+
+    private val _indoorLevel = Channel<String>(capacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** A floor to show in the indoor maps' level picker, asked for from a card. */
+    val indoorLevelRequests: Flow<String> = _indoorLevel.receiveAsFlow()
+
+    /**
+     * The indoor map of a venue at one floor ("At this place" → floor plan): the middle of the
+     * floor's places, or its most important place when they are too far apart for the zoom
+     * (terminals, campuses). Web: AtThisPlace `showFloor`, which fits the zoom to the places
+     * within 17..19; here a fixed 17.5, which shows about 500 m.
+     */
+    fun showIndoorFloor(level: String, places: List<Place>) {
+        val first = places.firstOrNull() ?: return
+        val layers = prefs.value.layers
+        if (!layers.indoor) setMapLayers(layers.copy(indoor = true))
+        _indoorLevel.trySend(level)
+        val box = bboxOf(places.map { it.lngLat })
+        val centre = if (distanceM(LngLat(box.west, box.south), LngLat(box.east, box.north)) > 500) first.lngLat
+            else LngLat((box.west + box.east) / 2, (box.south + box.north) / 2)
+        _camera.trySend(CameraCommand.FlyTo(centre, INDOOR_FLOOR_ZOOM))
     }
 
     // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
