@@ -121,6 +121,12 @@ into a tile, and cleared, with a mark in the unused `spare2`, once all its slots
 at the reset and at a clean shutdown. A tile without the mark (a fresh archive, or one an
 older writer touched) is read, as before.
 
+One gap, only after going back to a traffic service from before this change: that writer
+stamps a tile after its batch, not before. If it is killed between the two, on an archive
+this writer had marked clean, the speeds of that batch sit in tiles the next reset skips,
+and stay until the next graph build's new `traffic.tar`. After such a kill, don't start the
+new service on that archive: swap in a graph build first.
+
 | Start | Read | Time |
 |---|---|---|
 | old, any start | all 1,424 tiles, 0.63 GB | part of the 10–22 s startup |
