@@ -13,6 +13,8 @@
 #   nothp          no transparent huge pages for Valhalla only: prctl(PR_SET_THP_DISABLE)
 #                  before exec (kept across exec and by the threads; no host change)
 #   jemalloc       jemalloc via LD_PRELOAD (image built from valhalla-jemalloc.Dockerfile)
+#   bgthread       with jemalloc: MALLOC_CONF=background_thread:true (unused pages are returned
+#                  by jemalloc's own thread instead of the request threads)
 # The host-wide THP settings (enabled=madvise, khugepaged/max_ptes_none=0) need root on the
 # host: set them there before `start default` (docs/hosting.md#valhalla-memory).
 #
@@ -52,13 +54,14 @@ IFS=+ read -ra parts <<<"$variant"
 for part in "${parts[@]}"; do
   case $part in
     default | nothp | jemalloc) ;;
+    bgthread) env+=(-e "MALLOC_CONF=background_thread:true") ;;
     arena[0-9]*) tunables+=("glibc.malloc.arena_max=${part#arena}") ;;
     mmap[0-9]*k) tunables+=("glibc.malloc.mmap_threshold=$((${part//[!0-9]/} * 1024))") ;;
     *) echo "unknown variant $part" >&2 && exit 64 ;;
   esac
 done
 if ((${#tunables[@]})); then
-  env=(-e "GLIBC_TUNABLES=$(IFS=: && echo "${tunables[*]}")")
+  env+=(-e "GLIBC_TUNABLES=$(IFS=: && echo "${tunables[*]}")")
 fi
 if [[ +$variant+ == *+nothp+* ]]; then
   wrap=(python3 -c "$(cat <<'PY'
@@ -69,6 +72,9 @@ if ctypes.CDLL(None, use_errno=True).prctl(41, 1, 0, 0, 0) != 0:
 os.execvp(sys.argv[1], sys.argv[1:])
 PY
 )")
+fi
+if [[ +$variant+ == *+bgthread+* && +$variant+ != *+jemalloc+* ]]; then
+  echo "bgthread needs jemalloc (jemalloc+bgthread)" >&2 && exit 64
 fi
 if [[ +$variant+ == *+jemalloc+* ]]; then
   img=openwebmap/valhalla-jemalloc:bench

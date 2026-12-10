@@ -5,8 +5,11 @@
 # then hours of load per variant, each in a fresh process, for its memory over time.
 #
 #   scripts/bench/valhalla-compare.sh <out-dir> [--variants "default jemalloc …"] [--rounds 2]
-#       [--seconds 120] [--soak-hours 3] [--memory 5g] [--cpus 4] [--port 8012]
-#       [--traffic-cache <copy of data/traffic/match-cache.sqlite>]
+#       [--seconds 120] [--soak-hours 3] [--soak-variants "…"] [--memory 5g] [--cpus 4]
+#       [--port 8012] [--traffic-cache <copy of data/traffic/match-cache.sqlite>]
+#
+# --soak-variants: the variants that get the hours of load (default: all of --variants;
+# "" for none).
 #
 # <out-dir> gets requests.jsonl (built on the first variant if missing), throughput.jsonl,
 # soak-<variant>.jsonl, arenas-<variant>.txt and log.txt. Takes a day with the defaults: start
@@ -17,13 +20,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: valhalla-compare.sh <out-dir> [options]}
 shift
 variants="default jemalloc mmap1024k nothp arena8 arena4" rounds=2 seconds=120 soak=3
-memory=5g cpus=4 port=8012 cache=""
+memory=5g cpus=4 port=8012 cache="" soaked=unset
 while (($#)); do
   case $1 in
     --variants) variants=$2 ;;
     --rounds) rounds=$2 ;;
     --seconds) seconds=$2 ;;
     --soak-hours) soak=$2 ;;
+    --soak-variants) soaked=$2 ;;
     --memory) memory=$2 ;;
     --cpus) cpus=$2 ;;
     --port) port=$2 ;;
@@ -32,6 +36,7 @@ while (($#)); do
   esac
   shift 2
 done
+[[ $soaked != unset ]] || soaked=$variants
 node=${NODE:-node}
 url=http://127.0.0.1:$port
 name=${BENCH_NAME:-owm-vbench}
@@ -58,7 +63,7 @@ for ((r = 1; r <= rounds; r++)); do
   done
 done
 
-for v in $variants; do
+for v in $soaked; do
   log "soak: $v, $soak h"
   start "$v"
   "$node" "$here/valhalla.ts" soak --url "$url" --requests "$out/requests.jsonl" --hours "$soak" \
