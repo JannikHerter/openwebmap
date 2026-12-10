@@ -255,6 +255,7 @@ def report(now, before=None):
 
 
 def main():
+    global BASE
     here = os.path.dirname(os.path.abspath(sys.argv[0])) if sys.argv[0] not in ("", "-") else os.getcwd()
     default = os.path.join(here, "..", "..", "data") if sys.argv[0] not in ("", "-") else "data"
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -263,7 +264,15 @@ def main():
     ap.add_argument("--compare", help="numbers of an earlier run (--json)")
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--stack", action="store_true")
+    ap.add_argument(
+        "--base",
+        choices=list(SCENARIOS),
+        default=BASE,
+        help="the scenario the data here holds: the projection scales from it (after an "
+        "expansion the data is no longer the first one)",
+    )
     a = ap.parse_args()
+    BASE = a.base
     now = measure(a.data)
     if a.sample:
         now["sample"] = {os.path.relpath(f, a.data): sample(f) for f in big_files(a.data)}

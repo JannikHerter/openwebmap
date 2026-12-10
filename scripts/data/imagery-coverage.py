@@ -71,9 +71,11 @@ def main(src, dst):
         rings = []
         for polygon in polygons:
             outer = [tuple(p) for p in polygon[0]]
-            if not all(CLIP[0] <= x <= CLIP[2] and CLIP[1] <= y <= CLIP[3] for x, y in outer):
-                continue
             if area(outer) < MIN_AREA:
+                continue
+            if not all(CLIP[0] <= x <= CLIP[2] and CLIP[1] <= y <= CLIP[3] for x, y in outer):
+                x, y = outer[0]
+                print(f"  {by_id[rel]}: an area at {x:.1f}, {y:.1f} is outside Europe's box, dropped", file=sys.stderr)
                 continue
             ring = simplify(outer, TOLERANCE)
             if len(ring) >= 4:
