@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import {
+  areaName,
+  flowAt,
+  forecastPoint,
+  nameLevel,
+  namePoint,
+  reportCounts,
+  summaryBBox,
+  trafficLevel,
+  warningsPoint,
+} from "./area.ts";
+
+describe("area card requests", () => {
+  it("names the state zoomed out, the town from zoom 10, its district from 13", () => {
+    expect(nameLevel(9.5)).toBe("state");
+    expect(nameLevel(10)).toBe("city");
+    expect(nameLevel(12.9)).toBe("city");
+    expect(nameLevel(15)).toBe("district");
+  });
+
+  it("asks for a town's name once while panning within a 2 km cell", () => {
+    const a = namePoint([9.4737, 48.1547], 12);
+    const b = namePoint([9.478, 48.151], 12.5);
+    expect(a).toEqual(b);
+    expect(a.point).toEqual([9.48, 48.16]);
+    // a district cell is finer, and keyed apart from the town's
+    expect(namePoint([9.4737, 48.1547], 14).key).not.toBe(a.key);
+  });
+
+  it("shares one forecast request over ~1 km in a town (~10 km for a state), warnings ~100 m", () => {
+    expect(forecastPoint([9.4737, 48.1547], 12)).toEqual(forecastPoint([9.471, 48.152], 12));
+    expect(forecastPoint([9.4737, 48.1547], 12)).toEqual([9.47, 48.15]);
+    // a slope 5 km off the town is another request (its height picks the station)
+    expect(forecastPoint([9.4737, 48.1547], 12)).not.toEqual(forecastPoint([9.52, 48.18], 12));
+    expect(forecastPoint([9.4737, 48.1547], 9)).toEqual(forecastPoint([9.52, 48.18], 9));
+    expect(warningsPoint([9.47372, 48.15468])).toEqual([9.474, 48.155]);
+    // a warning's edge 1 km off the centre: the old 0.02° grid looked on its other side
+    expect(warningsPoint([9.4737, 48.1547])).not.toEqual(warningsPoint([9.4737, 48.1647]));
+  });
+
+  it("counts traffic in the view on a grid finer than the traffic layer's", () => {
+    const view: [number, number, number, number] = [9.4, 48.1, 9.55, 48.2];
+    const bbox = summaryBBox(view, 12);
+    expect(bbox[0]).toBeLessThanOrEqual(view[0]);
+    expect(bbox[2]).toBeGreaterThanOrEqual(view[2]);
+    // at most a grid cell (720 / 2^14 ≈ 0.044°) more on each side
+    expect(view[0] - bbox[0]).toBeLessThan(0.045);
+    expect(bbox[3] - view[3]).toBeLessThan(0.045);
+    // a small pan stays on the same request
+    expect(summaryBBox([9.401, 48.101, 9.551, 48.201], 12)).toEqual(bbox);
+  });
+
+  it("keeps a bbox at the highest zoom (finer cells would round to nothing)", () => {
+    const [w, s, e, n] = summaryBBox([4.90018, 51.99995, 4.9002, 52.00005], 22);
+    expect(e).toBeGreaterThan(w);
+    expect(n).toBeGreaterThan(s);
+    // and close to the view: a street at zoom 18 doesn't count reports a kilometre away
+    const [w2, , e2] = summaryBBox([4.9, 52.37, 4.901, 52.3705], 18);
+    expect((e2 - w2) * 68_000).toBeLessThan(250);
+  });
+
+  it("counts at most 3° × 3° around the centre (a tilted view reaches the horizon)", () => {
+    const [w, s, e, n] = summaryBBox([4, 49, 13, 56], 9, [7, 50.5]);
+    expect(w).toBeLessThanOrEqual(5.5);
+    expect(e).toBeGreaterThanOrEqual(8.5);
+    expect(s).toBeLessThanOrEqual(49.5);
+    expect(n).toBeGreaterThanOrEqual(52);
+    // what the server takes (MAX_SUMMARY_AREA)
+    expect((e - w) * (n - s)).toBeLessThanOrEqual(16);
+  });
+});
+
+describe("areaName", () => {
+  const riedlingen = {
+    name: "Am Friedhof",
+    type: "street",
+    city: "Riedlingen",
+    district: "Riedlingen",
+    county: "Landkreis Biberach",
+    state: "Baden-Württemberg",
+  };
+  it("shows the town, the district only when it differs, and the state zoomed out", () => {
+    expect(areaName(riedlingen, "city")).toBe("Riedlingen");
+    expect(areaName(riedlingen, "district")).toBe("Riedlingen");
+    expect(areaName(riedlingen, "state")).toBe("Baden-Württemberg");
+    const berlin = { type: "house", city: "Berlin", district: "Kreuzberg" };
+    expect(areaName(berlin, "district")).toBe("Kreuzberg, Berlin");
+    expect(areaName(berlin, "city")).toBe("Berlin");
+  });
+  it("names a village by its own place node, never by a street or shop", () => {
+    expect(areaName({ name: "Hausen", type: "city", county: "Kreis X" }, "city")).toBe("Hausen");
+    expect(areaName({ name: "Bakery", type: "house", county: "Kreis X" }, "city")).toBe("Kreis X");
+    expect(areaName({ name: "Bakery", type: "house" }, "city")).toBeUndefined();
+  });
+});
+
+describe("flowAt", () => {
+  const flow = { segments: 40, moderate: 2, slow: 1, jam: 0, closed: 0 };
+  it("keeps the measured flow in the Netherlands, not across the border", () => {
+    expect(flowAt(flow, [5.12, 52.09])).toBe(flow); // Utrecht
+    // Aachen and Kleve with Dutch motorways in view: their own roads aren't measured
+    expect(flowAt(flow, [6.0839, 50.7753]).segments).toBe(0);
+    expect(flowAt(flow, [6.138, 51.788]).segments).toBe(0);
+    // the named place's country wins over the rough outline: Selfkant (DE) at the border
+    expect(flowAt(flow, [5.12, 52.09], "DE").segments).toBe(0);
+    expect(flowAt(flow, [6.0839, 50.7753], "NL")).toBe(flow);
+  });
+});
+
+describe("trafficLevel", () => {
+  const flow = (segments: number, slow: number, jam = 0, closed = 0) => ({
+    segments,
+    moderate: 0,
+    slow,
+    jam,
+    closed,
+  });
+  it("goes by the share of slow and jammed measured roads", () => {
+    expect(trafficLevel(flow(8490, 80, 2))).toBe("light");
+    expect(trafficLevel(flow(100, 6, 2))).toBe("moderate");
+    expect(trafficLevel(flow(100, 10, 5))).toBe("heavy");
+    // one slow road among a few measured ones isn't the whole area
+    expect(trafficLevel(flow(6, 1))).toBe("light");
+    expect(trafficLevel(flow(6, 2))).toBe("heavy");
+    // measured closed roads are congestion, not free flow
+    expect(trafficLevel(flow(100, 0, 0, 15))).toBe("heavy");
+  });
+  it("says nothing without measurements (Germany, Belgium, Luxembourg)", () => {
+    expect(trafficLevel(flow(0, 0))).toBeUndefined();
+    expect(trafficLevel(flow(3, 3))).toBeUndefined();
+  });
+});
+
+describe("reportCounts", () => {
+  it("lists what is reported, singular and plural", () => {
+    expect(reportCounts({ jams: 2, accidents: 0, closures: 1 })).toBe("2 jams · 1 closure");
+    expect(reportCounts({ jams: 0, accidents: 1, closures: 0 })).toBe("1 accident");
+    expect(reportCounts({ jams: 0, accidents: 0, closures: 0 })).toBe("");
+  });
+});

@@ -93,6 +93,14 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   the traffic service answers from memory until a poll changes them. "Traffic on this route" and the schedule of a
   trip planned ahead ask `/v1/events/along?line=<polyline>` for the events near the route
   only, not its bounding box.
+- **Area card** (`src/ui/AreaCard.tsx`, on the start screen from zoom 9): the town in view,
+  the weather now with official warnings, and how the traffic is. It asks only after the map
+  has settled, each part on its own grid (`src/ui/area.ts`): the name per ~2 km cell (one
+  reverse geocode, kept in memory), the forecast per ~1 km (0.1° for a state), warnings at
+  the centre (to ~100 m; only under a town's name, not a state's), and the traffic counts
+  (`/v1/summary`, a few hundred bytes) per half map tile. Where no speeds are measured (Germany, Belgium,
+  Luxembourg) it says so and shows only the reports; a tap opens the traffic panel with the
+  jams, accidents and closures in view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
   and keeps the screen awake with the Wake Lock API. By car it uses live traffic while
@@ -173,7 +181,8 @@ A small Node process, designed to run as a **single instance per routing graph**
    after a graph rebuild; as a sanity check it is skipped when the tile extract and
    `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
 5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
-   `/v1/events/:id`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`, `/health`. The two
+   `/v1/events/:id`, `/v1/summary` (counts in a view, for the area card), `/v1/flow/shapes`,
+   `/v1/flow/speeds`, `/v1/sources`, `/health`. The two
    flow answers are kept per view, compressed, until a poll changes the data
    (`src/response-cache.ts`, about 24 MB of finished answers): a view over the Randstad
    costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304

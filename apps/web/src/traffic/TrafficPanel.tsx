@@ -1,9 +1,16 @@
 import type { SourceId, SourceStatus, SourcesResponse } from "@openwebmap/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatAgo, formatCount } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { useViewingLive } from "../live/LiveShare.tsx";
+import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
+import { useSettledView, useTrafficSummary } from "../ui/AreaCard.tsx";
+import { AREA_MIN_ZOOM } from "../ui/area.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { mapPadding } from "../ui/layout.ts";
 import { fetchSources } from "./api.ts";
+import { eventTitle } from "./labels.ts";
 import { FLOW_COLORS } from "./TrafficLayer.tsx";
 
 /** Source names in the UI language (the service names them in the publisher's). */
@@ -30,6 +37,11 @@ export function TrafficPanel() {
   const dispatch = useDispatch();
   const [data, setData] = useState<SourcesResponse | undefined>();
   const [error, setError] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // opened from the area card's traffic row, which is gone now: continue here, not at the top
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,7 +64,9 @@ export function TrafficPanel() {
 
   return (
     <section className="traffic-panel">
-      <h2>{t("traffic")}</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        {t("traffic")}
+      </h2>
       <label className="check-row toggle">
         <input
           type="checkbox"
@@ -70,6 +84,8 @@ export function TrafficPanel() {
         </div>
         <span>{t("legendClosed")}</span>
       </div>
+
+      <AreaReports />
 
       <h3>{t("trafficSources")}</h3>
       <p className="muted">{t("trafficSourcesIntro")}</p>
@@ -109,6 +125,102 @@ export function TrafficPanel() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * The jams, accidents and closures in view (what the start screen's area card counts), most
+ * delay first; a tap shows the report on the map.
+ */
+function AreaReports() {
+  const map = useMap();
+  const dispatch = useDispatch();
+  // watching someone's live location: no request may name the area in view (ADR 0009), also
+  // not the sharer's area just after closing it
+  const watchingLive = useViewingLive();
+  const settled = useSettledView(map, !watchingLive);
+  // flying to a report keeps the list of the view it was picked from: the others stay a tap away
+  const flying = useRef(false);
+  const [listed, setListed] = useState(settled);
+  useEffect(() => {
+    if (flying.current) flying.current = false;
+    else setListed(settled);
+  }, [settled]);
+  const view = listed && !watchingLive && listed.zoom >= AREA_MIN_ZOOM ? listed : undefined;
+  const summary = useTrafficSummary(view);
+  if (!listed || watchingLive) return null;
+  return (
+    <section className="area-reports">
+      <h3>{t("areaReports")}</h3>
+      {!view ? (
+        <p className="muted">{t("areaReportsZoom")}</p>
+      ) : !summary ? null : (
+        <>
+          {summary.top.length ? (
+            <ul>
+              {summary.top.map((e) => (
+                <li key={e.id}>
+                  <button
+                    type="button"
+                    className="list-item"
+                    onClick={() => {
+                      if (!map) return;
+                      // the layer turned off meanwhile: there would be nothing to see there
+                      dispatch({ type: "setTrafficVisible", visible: true });
+                      flying.current = true;
+                      map.flyTo({
+                        center: e.point,
+                        zoom: Math.max(14, map.getZoom()),
+                        padding: mapPadding(),
+                      });
+                    }}
+                  >
+                    <Icon
+                      name={
+                        e.kind === "accident"
+                          ? "warning"
+                          : e.blocking || e.kind === "closure"
+                            ? "close"
+                            : "traffic"
+                      }
+                    />
+                    <span>
+                      <span className="result-name">{eventTitle(e)}</span>
+                      {e.direction || e.delayMinutes ? (
+                        <span className="result-address">
+                          {[e.direction, e.delayMinutes ? t("delay", { min: e.delayMinutes }) : ""]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t("areaReportsNone")}</p>
+          )}
+          {/* the server lists the 10 most important: rush hour has more jams than that (the
+              rest are on the map; zooming in may not bring them here, they can be anywhere) */}
+          {summary.jams + summary.accidents + summary.closures > summary.top.length ? (
+            <p className="muted small">
+              {t("areaReportsShown", {
+                shown: formatCount(summary.top.length),
+                total: formatCount(summary.jams + summary.accidents + summary.closures),
+              })}
+            </p>
+          ) : null}
+          {summary.roadworks ? (
+            <p className="muted small">
+              {summary.roadworks === 1
+                ? t("areaRoadwork")
+                : t("areaRoadworks", { n: formatCount(summary.roadworks) })}
+            </p>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import type { FlowSegment } from "@openwebmap/shared";
+import type { FlowSegment, TrafficSummaryResponse } from "@openwebmap/shared";
 import {
   encodePolyline,
   type PackedFlowShapes,
@@ -444,5 +444,124 @@ describe("brief events for the map", () => {
     expect(f.properties.title).toBe("Afsluiting");
     expect(f.properties.description[0]).toBe("Gemeente Utrecht");
     expect((await app.request("/v1/events/nope")).status).toBe(404);
+  });
+});
+
+describe("the summary of a view (area card)", () => {
+  const state = new TrafficState();
+  for (const id of ["autobahn", "ndw-speed", "cita"])
+    state.register({
+      info: { id, pollIntervalS: 60 },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+  const at = (x: number, y: number) => ({ type: "Point" as const, coordinates: [x, y] as const });
+  const event = (
+    id: string,
+    kind: "jam" | "closure" | "roadworks" | "accident",
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id,
+    source: "autobahn" as const,
+    kind,
+    title: `${kind} ${id}`,
+    description: ["first line", "second line"],
+    active: true,
+    blocking: false,
+    geometry: at(7, 51) as unknown as { type: "Point"; coordinates: [number, number] },
+    updatedAt: "2026-12-06T08:00:00.000Z",
+    ...extra,
+  });
+  const segment = (id: string, level: FlowSegment["level"]): FlowSegment => ({
+    id,
+    source: "ndw-speed",
+    speedKph: 50,
+    level,
+    measuredAt: "2026-12-06T08:00:00Z",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [5.0, 52.0],
+        [5.01, 52.0],
+      ],
+    },
+  });
+  state.update(
+    "autobahn",
+    {
+      ...emptySnapshot(),
+      events: [
+        event("j1", "jam", { delayMinutes: 5, road: "A1" }),
+        event("j2", "jam", { delayMinutes: 25, road: "A3" }),
+        event("c1", "closure", { blocking: true }),
+        // one carriageway closed (GIPOD): the router doesn't block it, but it is a closure
+        event("c2", "closure", { measure: "carriagewayClosures" }),
+        event("w1", "roadworks"),
+        event("w2", "roadworks", { blocking: true }),
+        event("old", "accident", { active: false }),
+        event("far", "jam", { geometry: at(9, 53) }),
+      ],
+      // a jam report drawn as a slow road: not a measurement
+      flow: [{ ...segment("aj", "jam"), source: "autobahn" as const }].map(compactFlow),
+    },
+    Date.now(),
+  );
+  state.update(
+    "ndw-speed",
+    {
+      ...emptySnapshot(),
+      flow: [
+        segment("a", "free"),
+        segment("b", "free"),
+        segment("c", "slow"),
+        segment("d", "unknown"),
+        // one measurement whose road splits: drawn as two pieces, counted once
+        segment("e~1", "slow"),
+        segment("e~2", "slow"),
+      ].map(compactFlow),
+    },
+    Date.now(),
+  );
+  state.update(
+    "cita",
+    {
+      ...emptySnapshot(),
+      events: [
+        // "0 operational lanes" since 2023: a works layout (traffic on a crossover), shown as a
+        // closure on the map but not routed as one
+        event("lay", "closure", { source: "cita" }),
+        event("cf", "closure", { source: "cita", blocking: true, routable: true }),
+        // the same report twice in the feed: one closure
+        event("cf", "closure", { source: "cita", blocking: true, routable: true }),
+      ],
+    },
+    Date.now(),
+  );
+  const app = createApp({
+    state,
+    live: { status: { enabled: false, edgesWithTraffic: 0, closedEdges: 0 } } as never,
+    matcher: { stats: {} } as never,
+  });
+  const summary = async (bbox: string) =>
+    (await (await app.request(`/v1/summary?bbox=${bbox}`)).json()) as TrafficSummaryResponse;
+
+  it("counts the active reports in view and lists jams by delay, then closures", async () => {
+    const s = await summary("6.5,50.5,7.5,51.5");
+    // CITA's layout counts as works, its fresh closure as a closure
+    expect(s).toMatchObject({ jams: 2, accidents: 0, closures: 4, roadworks: 2 });
+    expect(s.flow.segments).toBe(0);
+    expect(s.top.map((e) => e.id)).toEqual(["j2", "j1", "c1", "c2", "w2", "cf"]);
+    expect(s.top[0]).toMatchObject({ road: "A3", delayMinutes: 25, point: [7, 51] });
+    expect(s.top[0]?.description).toEqual(["first line"]);
+  });
+
+  it("counts measured road segments by level, without unknown or reported ones", async () => {
+    const s = await summary("4.9,51.9,5.1,52.1");
+    expect(s.flow).toEqual({ segments: 4, moderate: 0, slow: 2, jam: 0, closed: 0 });
+    expect(s.jams + s.closures + s.top.length).toBe(0);
+  });
+
+  it("needs a bbox, and not a whole country", async () => {
+    expect((await app.request("/v1/summary")).status).toBe(400);
+    expect((await app.request("/v1/summary?bbox=3,49,9,54")).status).toBe(400);
   });
 });

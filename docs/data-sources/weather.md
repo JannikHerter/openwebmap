@@ -42,8 +42,8 @@ translated warning type and time only.
   (a ZIP with one KML, ~17 kB; 340 kB unpacked).
 - **Licence:** DWD Open Data, GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst"
   (shown under the forecast with the station's name and distance).
-- **Stations:** `apps/places/src/weather/mosmix-stations.json`, the ~2,300 stations in and
-  around the region (48.6–55.6° N, 1.8–15.8° E), built from DWD's station catalogue by
+- **Stations:** `apps/places/src/weather/mosmix-stations.json`, the ~3,000 stations in and
+  around the region (46.7–55.6° N, 1.8–15.8° E), built from DWD's station catalogue by
   `node scripts/data/mosmix-stations.ts` (`[id, name, lon, lat, height m]`; positions there are
   degrees and minutes). Committed:
   it changes rarely, and the service needs no second site at runtime. In the Netherlands,

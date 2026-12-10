@@ -6,7 +6,7 @@ import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
 
-const SKY: Record<ForecastSky, MessageKey> = {
+export const SKY: Record<ForecastSky, MessageKey> = {
   clear: "skyClear",
   partly: "skyPartly",
   cloudy: "skyCloudy",
@@ -27,10 +27,10 @@ const hourFmt = new Intl.DateTimeFormat(locale, {
 });
 const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
 
-const temp = (c: number) => `${Math.round(c)}°`;
+export const temp = (c: number) => `${Math.round(c)}°`;
 
 /** DWD writes station names in capitals: "KOELN/BONN" → "Koeln/Bonn". */
-const stationName = (name: string) =>
+export const stationName = (name: string) =>
   name
     .toLowerCase()
     .replace(/(^|[\s/(.-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());

@@ -177,6 +177,45 @@ export interface SourcesResponse {
   };
 }
 
+/** One report of `TrafficSummaryResponse.top`: enough for a line in a list. */
+export type SummaryEvent = Pick<
+  TrafficEvent,
+  | "id"
+  | "source"
+  | "kind"
+  | "title"
+  | "road"
+  | "direction"
+  | "measure"
+  | "rampOnly"
+  | "blocking"
+  | "delayMinutes"
+> & {
+  /** Only the feed's first line (NDW and GIPOD name the road authority there). */
+  description: string[];
+  /** A point on the report, for flying the map there. */
+  point: Position;
+};
+
+/**
+ * What is going on in a view (`/v1/summary?bbox=`), for the start screen's area card: a few
+ * hundred bytes instead of the view's events and speeds.
+ */
+export interface TrafficSummaryResponse {
+  /**
+   * Measured road segments in view by level. `segments: 0` means no live speeds here (all of
+   * Germany, Belgium and Luxembourg today): only reports.
+   */
+  flow: { segments: number; moderate: number; slow: number; jam: number; closed: number };
+  /** Active reports in view: jams and slow traffic, accidents, closed roads, roadworks. */
+  jams: number;
+  accidents: number;
+  closures: number;
+  roadworks: number;
+  /** Up to 10 active jams (longest delay first), then accidents, then closures. */
+  top: SummaryEvent[];
+}
+
 /** Classifies a measured speed relative to free flow. */
 export function flowLevel(speedKph: number, freeFlowKph?: number): FlowLevel {
   if (!Number.isFinite(speedKph)) return "unknown";

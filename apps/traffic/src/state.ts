@@ -8,7 +8,9 @@ import {
   type PointGeometry,
   type Position,
   type SourceStatus,
+  type SummaryEvent,
   type TrafficEvent,
+  type TrafficSummaryResponse,
 } from "@openwebmap/shared";
 import type { LineIndex } from "./along.ts";
 import { mergeEdgeSpeeds } from "./live-traffic.ts";
@@ -195,6 +197,21 @@ function nearLine(index: LineIndex, coords: Coords): boolean {
     if (index.nearLonLat(coords[i] as number, coords[i + 1] as number)) return true;
   return false;
 }
+
+/**
+ * Sources whose flow is drawn from their reports, not measured: Autobahn GmbH's jam warnings
+ * with an average speed become slow road segments. A view of them says nothing about how the
+ * rest of the roads flow, so the area card's traffic level leaves them out.
+ */
+const REPORTED_FLOW: ReadonlySet<string> = new Set(["autobahn"]);
+
+/**
+ * Sources whose closures the router doesn't use are display-only layouts, not closures: CITA
+ * keeps "0 operational lanes" records for years while traffic runs on a crossover (cita.ts,
+ * older than 30 days). The area card counts them as works. Elsewhere a closure the router
+ * can't use (one carriageway, not placed on the network) is still a closure.
+ */
+const LAYOUT_CLOSURES: ReadonlySet<string> = new Set(["cita"]);
 
 /** In-memory view of everything the sources currently report. */
 export class TrafficState {
@@ -427,6 +444,83 @@ export class TrafficState {
       });
     }
     return { type: "FeatureCollection", epoch: this.epoch, features };
+  }
+
+  /**
+   * Counts of what is going on in a view and its most important reports (see
+   * `TrafficSummaryResponse`): only active reports; a roadworks site that closes the road
+   * counts as a closure.
+   */
+  summary(bbox: BBox, topN = 10): TrafficSummaryResponse {
+    const layout = (e: StoredEvent["props"]) => LAYOUT_CLOSURES.has(e.source) && !e.routable;
+    const flow = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 };
+    // a measurement drawn as several pieces ("id~1", "id~2": its road splits) counts once
+    const measured = new Set<string>();
+    for (const item of this.flowInView(bbox, {})) {
+      if (REPORTED_FLOW.has(item.source)) continue;
+      if (!(FLOW_LEVELS as readonly string[]).includes(item.level)) continue;
+      const id = item.id.replace(/~\d+$/, "");
+      if (measured.has(id)) continue;
+      measured.add(id);
+      flow.segments++;
+      if (item.level !== "free") flow[item.level as "moderate" | "slow" | "jam" | "closed"]++;
+    }
+    const out: TrafficSummaryResponse = {
+      flow,
+      jams: 0,
+      accidents: 0,
+      closures: 0,
+      roadworks: 0,
+      top: [],
+    };
+    const top: StoredEvent[] = [];
+    // a feed that lists one report twice (GIPOD: the same id and shape in two records)
+    const seen = new Set<string>();
+    for (const s of this.sources.values())
+      for (let k = 0; k < s.events.length; k++) {
+        if (!boxIntersects(bbox, s.eventBoxes, k)) continue;
+        const stored = s.events[k] as StoredEvent;
+        const e = stored.props;
+        if (!e.active || seen.has(e.id)) continue;
+        seen.add(e.id);
+        if (e.kind === "jam" || e.kind === "slow-traffic") out.jams++;
+        else if (e.kind === "accident") out.accidents++;
+        // a closure the router can't use as one (one carriageway, not placed) is still one,
+        // except a feed's long-standing layout (LAYOUT_CLOSURES)
+        else if (e.blocking || (e.kind === "closure" && !layout(e))) out.closures++;
+        else {
+          // works (and layouts) are counted, not listed
+          if (e.kind === "roadworks" || e.kind === "closure") out.roadworks++;
+          continue;
+        }
+        top.push(stored);
+      }
+    // jams by delay, then accidents, then closures
+    const rank = (e: StoredEvent["props"]) =>
+      e.kind === "jam" || e.kind === "slow-traffic" ? 0 : e.kind === "accident" ? 1 : 2;
+    top.sort(
+      (a, b) =>
+        rank(a.props) - rank(b.props) || (b.props.delayMinutes ?? 0) - (a.props.delayMinutes ?? 0),
+    );
+    out.top = top.slice(0, topN).map((stored) => {
+      const e = stored.props;
+      const item: SummaryEvent = {
+        id: e.id,
+        source: e.source,
+        kind: e.kind,
+        title: e.title,
+        blocking: e.blocking,
+        description: e.description.slice(0, 1),
+        point: midpoint(stored).coordinates,
+      };
+      if (e.road) item.road = e.road;
+      if (e.direction) item.direction = e.direction;
+      if (e.measure) item.measure = e.measure;
+      if (e.rampOnly) item.rampOnly = e.rampOnly;
+      if (e.delayMinutes) item.delayMinutes = e.delayMinutes;
+      return item;
+    });
+    return out;
   }
 
   /** Current speeds of the same segments as `flowShapes` (see `FlowSpeedsResponse`). */

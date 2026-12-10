@@ -449,6 +449,26 @@ export async function reverseGeocode(
 export const MAX_OSM_TAGS = 16;
 
 /**
+ * The address parts (town, district, state) at a point, for naming an area: the nearest
+ * feature within a few kilometres carries the municipality it lies in.
+ */
+export async function reverseArea(
+  lngLat: LngLat,
+  signal?: AbortSignal,
+): Promise<PhotonProperties | undefined> {
+  const params = new URLSearchParams({
+    lon: lngLat[0].toFixed(4),
+    lat: lngLat[1].toFixed(4),
+    limit: "1",
+    lang: photonLang,
+    radius: "3",
+  });
+  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(signal) });
+  if (!res.ok) throw new Error(`reverse geocoding: HTTP ${res.status}`);
+  return ((await res.json()) as PhotonResponse).features[0]?.properties;
+}
+
+/**
  * Places of given OSM tags (e.g. "amenity:restaurant") around a point, nearest first,
  * including their OSM details (opening hours, cuisine, …). Uses Photon's reverse search with
  * tag filters.

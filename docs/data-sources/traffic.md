@@ -157,6 +157,8 @@ Rules: a record closes the road (hard) only when it is active, fully blocked
 (start → end, or start → now when open-ended). Older ones are shown as closures but don't
 affect routing: the live feed has e.g. *A3 Leudelange, 0 operational lanes since 2023*, a
 temporary layout of the motorway works (traffic on a crossover), not a 3-year closure.
+The area card's summary (`/v1/summary`) counts such display-only records as works, not
+closures (`LAYOUT_CLOSURES` in `state.ts`).
 Trips planned ahead follow the same rule: only reports marked `routable` (the router would
 close the road while they are in force) are avoided, in every source.
 Comments are road-crew notes in Luxembourgish/French; phone numbers in them are removed.
