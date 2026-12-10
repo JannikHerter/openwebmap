@@ -297,6 +297,10 @@ test("air quality layer: a dot per station, a legend, and what was measured on c
   await expect(legend).toContainText("Very poor");
   await expect(legend).toContainText("Nothing is estimated between them");
   await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("IRCEL-CELINE");
+  // on phones the credits are folded away: the link, not its role
+  await expect(
+    page.locator(".maplibregl-ctrl-attrib a", { hasText: "dl-de/by-2-0" }),
+  ).toHaveAttribute("href", "https://www.govdata.de/dl-de/by-2-0");
   await page.keyboard.press("Escape"); // close the layer picker
   // the station in the middle of the map
   await expect
@@ -319,6 +323,11 @@ test("air quality layer: a dot per station, a legend, and what was measured on c
   await expect(popup).toContainText("Köln Turiner Straße");
   await expect(popup).toContainText("NO2 61 µg/m³");
   await expect(popup).toContainText("Umweltbundesamt");
+  // the licence's name links to its text, as CC BY and Datenlizenz Deutschland ask
+  await expect(popup.getByRole("link", { name: "dl-de/by-2-0" })).toHaveAttribute(
+    "href",
+    "https://www.govdata.de/dl-de/by-2-0",
+  );
   // the click is the station's, not a dropped pin
   await expect(page).not.toHaveURL(/[?&]place=/);
   await openLayers(page);

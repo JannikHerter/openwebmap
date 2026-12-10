@@ -1,4 +1,5 @@
 import type { AirStation, AirStationsResponse } from "@openwebmap/shared";
+import { licenseParts, licenseUrl } from "@openwebmap/shared/licenses";
 import type * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -48,9 +49,25 @@ function stationPopup(s: AirStation): HTMLElement {
       el("div", "muted", s.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")),
     );
   const source = SOURCE_NAMES[s.source];
-  root.append(el("div", "source", `${source ? t(source) : s.source} (${s.license})`));
+  // the licence's name links to its text (LicensedText.tsx); the feed's texts stay text
+  const credit = el("div", "source");
+  for (const part of licenseParts(`${source ? t(source) : s.source} (${s.license})`)) {
+    if (typeof part === "string") credit.append(part);
+    else {
+      const a = el("a", undefined, part.text) as HTMLAnchorElement;
+      a.href = part.url;
+      a.target = "_blank";
+      a.rel = "license noopener noreferrer";
+      credit.append(a);
+    }
+  }
+  root.append(credit);
   return root;
 }
+
+/** A licence's name linked to its text, for the map's attribution (HTML), as RadarLayer's. */
+const licenseLink = (name: string): string =>
+  `<a href="${licenseUrl(name)}" target="_blank" rel="license noopener">${name}</a>`;
 
 /** The light colours (very good, good) need an edge on a light map, very poor on a dark one. */
 function strokeColor(): string {
@@ -62,7 +79,7 @@ function addLayer(map: maplibregl.Map) {
   map.addSource(SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
-    attribution: `${t("attrAir")} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)`,
+    attribution: `${t("attrAir")} Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")})`,
   });
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addLayer(
