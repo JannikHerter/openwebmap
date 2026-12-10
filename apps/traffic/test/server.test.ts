@@ -449,9 +449,14 @@ describe("brief events for the map", () => {
 
 describe("the summary of a view (area card)", () => {
   const state = new TrafficState();
-  for (const id of ["autobahn", "ndw-speed", "cita"])
+  for (const [id, country] of [
+    ["autobahn", "DE"],
+    ["ndw-speed", "NL"],
+    ["cita", "LU"],
+    ["hamburg-flow", "DE"],
+  ])
     state.register({
-      info: { id, pollIntervalS: 60 },
+      info: { id, country, pollIntervalS: 60 },
       poll: async () => emptySnapshot(),
     } as unknown as TrafficSource);
   const at = (x: number, y: number) => ({ type: "Point" as const, coordinates: [x, y] as const });
@@ -471,17 +476,22 @@ describe("the summary of a view (area card)", () => {
     updatedAt: "2026-12-06T08:00:00.000Z",
     ...extra,
   });
-  const segment = (id: string, level: FlowSegment["level"]): FlowSegment => ({
+  const segment = (
+    id: string,
+    level: FlowSegment["level"],
+    source: FlowSegment["source"] = "ndw-speed",
+    [lon, lat]: [number, number] = [5.0, 52.0],
+  ): FlowSegment => ({
     id,
-    source: "ndw-speed",
+    source,
     speedKph: 50,
     level,
     measuredAt: "2026-12-06T08:00:00Z",
     geometry: {
       type: "LineString",
       coordinates: [
-        [5.0, 52.0],
-        [5.01, 52.0],
+        [lon, lat],
+        [lon + 0.01, lat],
       ],
     },
   });
@@ -517,6 +527,17 @@ describe("the summary of a view (area card)", () => {
         // one measurement whose road splits: drawn as two pieces, counted once
         segment("e~1", "slow"),
         segment("e~2", "slow"),
+      ].map(compactFlow),
+    },
+    Date.now(),
+  );
+  state.update(
+    "hamburg-flow",
+    {
+      ...emptySnapshot(),
+      flow: [
+        segment("h1", "moderate", "hamburg-flow", [10.0, 53.5]),
+        segment("h2", "free", "hamburg-flow", [10.0, 53.5]),
       ].map(compactFlow),
     },
     Date.now(),
@@ -560,8 +581,33 @@ describe("the summary of a view (area card)", () => {
     expect(s.jams + s.closures + s.top.length).toBe(0);
   });
 
+  it("counts the measured segments at the centre of the view, per country of their feed", async () => {
+    // the Dutch segments at 5.0,52.0 and Hamburg's at 10.0,53.5; "autobahn" (DE) only reports
+    const nl = { segments: 4, moderate: 0, slow: 2, jam: 0, closed: 0 };
+    const at = async (query: string) => (await summary(query)).flowAtCenter;
+    // a town view: all of it is the centre
+    expect(await at("4.9,51.9,5.1,52.1")).toEqual({ nl });
+    // a wide view with them at its western edge: the centre is its middle half, 5.2 to 6.6
+    const wide = await summary("4.5,51.5,7.3,52.5");
+    expect(wide.flowAtCenter).toEqual({});
+    expect(wide.flow).toEqual(nl);
+    // … unless the view is about that end of it (a panel over the map's right half)
+    expect(await at("4.5,51.5,7.3,52.5&center=5.3,52.0")).toEqual({ nl });
+    // 10 km around the centre always count: 5.1 is 6 km east of the segments at 52°N
+    expect(await at("4.99,51.99,5.21,52.01&center=5.1,52.0")).toEqual({ nl });
+    expect(await at("4.99,51.99,5.41,52.01&center=5.3,52.0")).toEqual({});
+    // Hamburg with the Dutch roads at the edge: its own counts, both in `flow`
+    const both = await summary("4.9,51.9,10.1,53.6&center=9.9,53.5");
+    expect(both.flowAtCenter).toEqual({
+      de: { segments: 2, moderate: 1, slow: 0, jam: 0, closed: 0 },
+    });
+    expect(both.flow).toEqual({ segments: 6, moderate: 1, slow: 2, jam: 0, closed: 0 });
+  });
+
   it("needs a bbox, and not a whole country", async () => {
     expect((await app.request("/v1/summary")).status).toBe(400);
     expect((await app.request("/v1/summary?bbox=3,49,9,54")).status).toBe(400);
+    expect((await app.request("/v1/summary?bbox=4.9,51.9,5.1,52.1&center=5")).status).toBe(400);
+    expect((await app.request("/v1/summary?bbox=4.9,51.9,5.1,52.1&center=a,b")).status).toBe(400);
   });
 });

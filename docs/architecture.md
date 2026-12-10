@@ -105,9 +105,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   has settled, each part on its own grid (`src/ui/area.ts`): the name per ~2 km cell (one
   reverse geocode, kept in memory), the forecast per ~1 km (0.1° for a state), warnings at
   the centre (to ~100 m; only under a town's name, not a state's), and the traffic counts
-  (`/v1/summary`, a few hundred bytes) per half map tile. Where no speeds are measured (Germany, Belgium,
-  Luxembourg) it says so and shows only the reports; a tap opens the traffic panel with the
-  jams, accidents and closures in view.
+  (`/v1/summary`, a few hundred bytes) per half map tile. How busy it is comes from the
+  measured speeds that speak for the place in the middle: those of a feed of its own country,
+  within 10 km of the centre or in the middle half of a wider view (`flowAtCenter`,
+  `flowAt`). Aachen with Dutch motorways in view isn't measured, nor is Liège with Antwerp
+  at the edge. Where no speeds are measured (most of Germany, Wallonia) it says so and shows
+  only the reports; a tap opens the traffic panel with the jams, accidents and closures in
+  view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
   and keeps the screen awake with the Wake Lock API. By car it uses live traffic while

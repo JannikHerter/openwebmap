@@ -142,14 +142,20 @@ export function createApp(deps: {
   /**
    * What is going on in a view, counted (the start screen's area card): `?bbox=`, at most
    * a few hundred kilometres across (a counted country says nothing about "this area").
+   * `&center=lon,lat` is the point the view is about, where it isn't the bbox's middle (a
+   * tilted map, a panel over part of it): see `TrafficSummaryResponse.flowAtCenter`.
    */
   app.get("/v1/summary", (c) => {
     const bbox = parseBBox(c.req.query("bbox"));
     if (!bbox) return c.json({ error: "bbox required" }, 400);
     if ((bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) > MAX_SUMMARY_AREA)
       return c.json({ error: "bbox too large" }, 400);
+    const at = c.req.query("center");
+    const center = at?.split(",").map(Number);
+    if (at !== undefined && (center?.length !== 2 || !center.every(Number.isFinite)))
+      return c.json({ error: "bad center" }, 400);
     c.header("cache-control", "public, max-age=60");
-    return c.json(state.summary(bbox));
+    return c.json(state.summary(bbox, center as [number, number] | undefined));
   });
 
   /**

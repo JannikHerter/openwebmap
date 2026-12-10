@@ -206,6 +206,24 @@ function nearLine(index: LineIndex, coords: Coords): boolean {
 const REPORTED_FLOW: ReadonlySet<string> = new Set(["autobahn"]);
 
 /**
+ * What counts as the centre of a view for the summary's `flowAtCenter`: this far around its
+ * centre (a town and its ring road), or the middle half of a view wider than that.
+ */
+const CENTRAL_KM = 10;
+
+const NO_FLOW = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 };
+
+/** The box around `center` that is the centre of the view `bbox` (see `CENTRAL_KM`). */
+function centralBox(bbox: BBox, [lon, lat]: readonly [number, number]): BBox {
+  const dLon = Math.max(
+    CENTRAL_KM / (111.32 * Math.cos((lat * Math.PI) / 180)),
+    (bbox[2] - bbox[0]) / 4,
+  );
+  const dLat = Math.max(CENTRAL_KM / 110.57, (bbox[3] - bbox[1]) / 4);
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+}
+
+/**
  * Sources whose closures the router doesn't use are display-only layouts, not closures: CITA
  * keeps "0 operational lanes" records for years while traffic runs on a crossover (cita.ts,
  * older than 30 days). The area card counts them as works. Elsewhere a closure the router
@@ -449,24 +467,42 @@ export class TrafficState {
   /**
    * Counts of what is going on in a view and its most important reports (see
    * `TrafficSummaryResponse`): only active reports; a roadworks site that closes the road
-   * counts as a closure.
+   * counts as a closure. `center` is the point the view is about (default: its middle).
    */
-  summary(bbox: BBox, topN = 10): TrafficSummaryResponse {
+  summary(
+    bbox: BBox,
+    center: readonly [number, number] = [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2],
+    topN = 10,
+  ): TrafficSummaryResponse {
     const layout = (e: StoredEvent["props"]) => LAYOUT_CLOSURES.has(e.source) && !e.routable;
-    const flow = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 };
+    const flow = { ...NO_FLOW };
+    const flowAtCenter: TrafficSummaryResponse["flowAtCenter"] = {};
+    const count = (counts: typeof flow, level: string) => {
+      counts.segments++;
+      if (level !== "free") counts[level as "moderate" | "slow" | "jam" | "closed"]++;
+    };
+    const central = centralBox(bbox, center);
     // a measurement drawn as several pieces ("id~1", "id~2": its road splits) counts once
     const measured = new Set<string>();
-    for (const item of this.flowInView(bbox, {})) {
-      if (REPORTED_FLOW.has(item.source)) continue;
-      if (!(FLOW_LEVELS as readonly string[]).includes(item.level)) continue;
-      const id = item.id.replace(/~\d+$/, "");
-      if (measured.has(id)) continue;
-      measured.add(id);
-      flow.segments++;
-      if (item.level !== "free") flow[item.level as "moderate" | "slow" | "jam" | "closed"]++;
+    for (const s of this.sources.values()) {
+      const country = s.status.country.toLowerCase();
+      for (let k = 0; k < s.flow.length; k++) {
+        if (!boxIntersects(bbox, s.flowBoxes, k)) continue;
+        const item = s.flow[k] as SnapshotFlow;
+        if (REPORTED_FLOW.has(item.source)) continue;
+        if (!(FLOW_LEVELS as readonly string[]).includes(item.level)) continue;
+        const id = item.id.replace(/~\d+$/, "");
+        if (measured.has(id)) continue;
+        measured.add(id);
+        count(flow, item.level);
+        if (!boxIntersects(central, s.flowBoxes, k)) continue;
+        flowAtCenter[country] ??= { ...NO_FLOW };
+        count(flowAtCenter[country], item.level);
+      }
     }
     const out: TrafficSummaryResponse = {
       flow,
+      flowAtCenter,
       jams: 0,
       accidents: 0,
       closures: 0,
