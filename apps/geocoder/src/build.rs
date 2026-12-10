@@ -112,7 +112,7 @@ enum Parsed {
         hn_key: Option<String>,
         /// "H…" records
         hns: Vec<String>,
-        /// "A…" record: the address (sent once per street key)
+        /// "A…" record: the address (the first in the dump per street key is kept, `AddrRank`)
         addr: String,
         /// sort key (None: a serial) and "P…" record of a named place
         place: Option<(Option<String>, String)>,
@@ -181,7 +181,8 @@ fn parse_for_sort(line: &str, cfg: &Config, line_no: u64) -> Vec<Parsed> {
                         a.names.clear();
                         a.extra.clear();
                         a.housenumber = None;
-                        addr = format!("A{}", serde_json::to_string(&a).unwrap_or_default());
+                        let json = serde_json::to_string(&a).unwrap_or_default();
+                        addr = format!("A{}{json}", AddrRank::new(line_no, k).sort_prefix());
                     } else if !named {
                         dropped = true;
                     }
@@ -198,6 +199,32 @@ fn parse_for_sort(line: &str, cfg: &Config, line_no: u64) -> Vec<Parsed> {
             }
         })
         .collect()
+}
+
+/// Which address record of a street becomes the template of its hidden streets (their names,
+/// address parts and terms): the first in the dump, by line and item. The smallest wins. It
+/// must not depend on the order the records arrive in: the parser threads finish in any, and
+/// two builds of the same dump have to give the same index. (Not the address with the most
+/// `street:xx` names: those are often another street's, the one Nominatim put a house under
+/// whose own street has no way.)
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct AddrRank {
+    line: u64,
+    item: u32,
+}
+
+impl AddrRank {
+    /// Length of `sort_prefix`
+    const PREFIX: usize = 24;
+
+    fn new(line: u64, item: usize) -> AddrRank {
+        AddrRank { line, item: item as u32 }
+    }
+
+    /// In front of an "A…" record's JSON: the records of a group sort by rank.
+    fn sort_prefix(&self) -> String {
+        format!("{:016x}{:08x}", self.line, self.item)
+    }
 }
 
 /// A document on its way to the index
@@ -325,8 +352,9 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             scope.spawn(move || -> io::Result<ParseOut> {
                 let mut sa = sa;
                 let mut brand_stats = BrandStats::default();
-                // streets whose address was already sent (bounded)
-                let mut addr_sent: HashMap<String, ()> = HashMap::new();
+                // the earliest address sent per street (bounded): an earlier one is sent too, so
+                // the first in the dump is always among them, whatever order they arrive in
+                let mut addr_sent: HashMap<String, AddrRank> = HashMap::new();
                 let addr_cap = (mem / 16 / 128).max(10_000);
                 let mut st = [0u64; 5]; // places, house numbers, dropped, bad, items
                 let mut countries = BTreeMap::new();
@@ -365,11 +393,12 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                                     st[2] += 1;
                                 }
                                 if let Some(key) = hn_key {
-                                    if !addr_sent.contains_key(&key) {
+                                    let addr_rank = AddrRank::new(line, item);
+                                    if addr_sent.get(&key).is_none_or(|sent| addr_rank < *sent) {
                                         if addr_sent.len() > addr_cap {
                                             addr_sent.clear();
                                         }
-                                        addr_sent.insert(key.clone(), ());
+                                        addr_sent.insert(key.clone(), addr_rank);
                                         sa.push(key.clone(), addr)?;
                                     }
                                     st[1] += hns.len() as u64;
@@ -729,14 +758,17 @@ fn finish_group(
     let mut places: Vec<Place> = Vec::new();
     let mut hns: Vec<HnTmp> = Vec::new();
     let mut template: Option<Place> = None;
-    // a deterministic order (the parser threads deliver in any order)
+    // a deterministic order (the parser threads deliver in any order); the address records
+    // come in the order of the dump, the first is the template
     let mut recs = recs;
     recs.sort_unstable();
     for r in recs {
         match r.as_bytes().first() {
             Some(b'P') => places.push(serde_json::from_str(&r[1..])?),
             Some(b'H') => hns.push(serde_json::from_str(&r[1..])?),
-            Some(b'A') if template.is_none() => template = Some(serde_json::from_str(&r[1..])?),
+            Some(b'A') if template.is_none() => {
+                template = Some(serde_json::from_str(&r[1 + AddrRank::PREFIX..])?)
+            }
             _ => {}
         }
     }
