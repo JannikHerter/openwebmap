@@ -7,10 +7,11 @@ import {
   type StylePropertySpecification,
   validateStyleMin,
 } from "@maplibre/maplibre-gl-style-spec";
+import type { LayerSpecification } from "maplibre-gl";
 import { describe, expect, it } from "vitest";
 import { boxesOf } from "../../../scripts/build-country-boxes.ts";
 import { crossings } from "../../../scripts/build-country-outlines.ts";
-import { buildStyle, type StyleOptions } from "../style.ts";
+import { BASEMAP_SOURCE, buildStyle, SHIELD_SOURCE, type StyleOptions } from "../style.ts";
 import { COUNTRY_OUTLINES } from "./countries.ts";
 import { COUNTRY_BOXES } from "./country-boxes.ts";
 import { DETAIL_ICONS, POI_KINDS, poiFilter, poiIcon, poiSprites } from "./pois.ts";
@@ -86,6 +87,36 @@ describe("the map style", () => {
       expect(validateStyleMin(buildStyle(options)).map((e) => e.message)).toEqual([]);
     });
   }
+
+  // the web map: first without the shields, then with them from a source of their own
+  it("has the same shields, in the same place, from a source of their own", () => {
+    const options = variants[0] as StyleOptions;
+    const inline = buildStyle(options);
+    const later = buildStyle({ ...options, shields: "later" });
+    const separate = buildStyle({ ...options, shields: "separate" });
+    for (const style of [later, separate])
+      expect(validateStyleMin(style).map((e) => e.message)).toEqual([]);
+    const shields = inline.layers.filter((l) => l.id.includes("roads_shields"));
+    expect(shields.length).toBeGreaterThan(10);
+    expect(later.layers.map((l) => l.id)).toEqual(
+      inline.layers.filter((l) => !l.id.includes("roads_shields")).map((l) => l.id),
+    );
+    expect(separate.layers.map((l) => l.id)).toEqual(inline.layers.map((l) => l.id));
+    expect(separate.sources[SHIELD_SOURCE]).toEqual({
+      type: "vector",
+      url: "pmtiles://https://owm.test/tiles/basemap.pmtiles",
+    });
+    for (const [i, layer] of separate.layers.entries()) {
+      const before = inline.layers[i] as LayerSpecification;
+      const regional = "source" in before && before.source === BASEMAP_SOURCE;
+      // only the source differs
+      expect(layer).toEqual(
+        regional && layer.id.includes("roads_shields")
+          ? { ...before, source: SHIELD_SOURCE }
+          : before,
+      );
+    }
+  });
 
   // built in the browser, not downloaded: the size is what MapLibre parses and compiles, once
   // per worker, and what the Android app ships per look (docs/map-style.md#changing-the-style).

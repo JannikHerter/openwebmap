@@ -18,6 +18,14 @@ export const LABELS_START_LAYER = "water_waterway_label";
 
 export const BASEMAP_SOURCE = "protomaps";
 /**
+ * The basemap's archive once more, for the road number shields alone (`shields: "separate"`):
+ * their layers hold most of the style (expressions of ~11 KB each, three per layer), and the
+ * workers lay out a tile's layers source by source. On their own, the map's tiles are drawn
+ * without waiting for them, and another worker lays out the shields at the same time. The
+ * tiles are downloaded once (pmtiles.ts shares them).
+ */
+export const SHIELD_SOURCE = "protomaps-shields";
+/**
  * The whole world at zoom 0–8 (~560 MB): the globe view, and what is drawn beyond the region
  * (our basemap covers only the region).
  */
@@ -47,6 +55,7 @@ export const INDOOR_LAYERS = ["owm-indoor-fill", "owm-indoor-line", "owm-indoor-
 /** Sources that belong to the style itself (rebuilt by buildStyle, not carried over). */
 const STYLE_SOURCES = new Set([
   BASEMAP_SOURCE,
+  SHIELD_SOURCE,
   WORLD_SOURCE,
   IMAGERY_SOURCE,
   DEM_SOURCE,
@@ -87,6 +96,31 @@ export interface StyleOptions {
    */
   origin?: string;
   lang?: string;
+  /**
+   * The road number shields: in the basemap's source (the default; the Android app's export),
+   * from a source of their own (`SHIELD_SOURCE`), or "later": none yet. The web map starts
+   * without them, so the first tiles aren't held up by the shields' expressions (parsed by the
+   * page and each worker before any tile is laid out), and adds them once it has drawn.
+   */
+  shields?: "basemap" | "separate" | "later";
+}
+
+const isShieldLayer = (layer: LayerSpecification) => layer.id.includes("roads_shields");
+
+/** The shield layers as `StyleOptions.shields` asks (their backdrop copies stay put). */
+function placeShields(style: StyleSpecification, shields: StyleOptions["shields"]) {
+  if (!shields || shields === "basemap") return;
+  if (shields === "later") {
+    style.layers = style.layers.filter((l) => !isShieldLayer(l));
+    return;
+  }
+  const basemap = style.sources[BASEMAP_SOURCE] as { type: "vector"; url: string };
+  style.sources[SHIELD_SOURCE] = { type: "vector", url: basemap.url };
+  style.layers = style.layers.map((l) =>
+    isShieldLayer(l) && "source" in l && l.source === BASEMAP_SOURCE
+      ? { ...l, source: SHIELD_SOURCE }
+      : l,
+  );
 }
 
 /**
@@ -635,6 +669,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     ).concat(aboveLabels),
   };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
+  placeShields(style, options.shields);
   return style;
 }
 

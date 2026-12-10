@@ -365,6 +365,39 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   `OWM_TRAFFIC=http://127.0.0.1:18090 pnpm dev:web` — try a traffic service change in the web
   app next to the stack's own service (in a worktree: no lock, nothing written to the router).
 
+## Measuring speed
+
+`pnpm --filter @openwebmap/web bench <url> [<url> …]` measures what a user waits for, in
+Chromium on the GPU: the first load (cold and warm: map drawn, long tasks, bytes), panning
+and wheel zooming (frame times, time until the view is sharp), a jump to another city,
+typing a search (first suggestion, wait after the last key, card, map there) and a click on
+a POI (card, photo). It answers in medians per URL and writes the runs to `--out=<file>.json`.
+
+Compare builds, not dev servers (a dev build is several times slower), and give two or more
+URLs: the runs alternate between them, so a busy machine slows each one alike. Load times
+vary by a second from run to run here; trust only a difference that shows in the medians of
+6 or more runs.
+
+```bash
+# the old build: a second worktree at the commit to compare with, `pnpm build` there
+scripts/dev/bench-gateway.sh start --dist ../old/apps/web/dist --port 17790
+# this checkout's build, on its own port (its dev port + 2000)
+pnpm --filter @openwebmap/web build && scripts/dev/bench-gateway.sh start
+pnpm --filter @openwebmap/web bench https://localhost:17790 https://localhost:<port> \
+  --runs=6 --rtt=30 --only=load,zoom,jump,search,click --out=.bench/results/mine.json
+# a mid-range phone on a mobile network:  --mobile --cpu=4 --rtt=150
+scripts/dev/bench-gateway.sh stop --port 17790; scripts/dev/bench-gateway.sh stop
+```
+
+`bench-gateway.sh` runs the production Caddyfile (HTTP/2, compression, cache headers) in a
+container next to the stack's gateway, with the services of the running stack behind it and
+a build of your choice in front: the stack's gateway on :8080 serves the main checkout's
+build. The bench trusts its local certificate (Chrome caches nothing and runs no service
+worker for an untrusted one). `--rtt` adds latency to every request; the service worker is
+off then, as Chrome can't slow down its requests. The URL can be the live site
+(`https://openwebmap.org`), its numbers are the ones users see. Results go to
+`apps/web/.bench/` (git-ignored).
+
 ## Tests
 
 ```bash

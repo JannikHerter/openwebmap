@@ -346,11 +346,11 @@ export async function brandStores(
     params.set("lon", near[0].toFixed(5));
     params.set("lat", near[1].toFixed(5));
   }
-  const res = await fetch(`/api/search/brand?${params}`, { signal: withTimeout(opts.signal) });
-  if (res.status === 404) return [];
-  if (!res.ok) throw new Error(`brand search failed: ${res.status}`);
-  const data = (await res.json()) as PhotonResponse;
-  return data.features.map(placeFromPhoton);
+  return recentPlaces(`/api/search/brand?${params}`, opts.signal, async (res) => {
+    if (res.status === 404) return [];
+    if (!res.ok) throw new Error(`brand search failed: ${res.status}`);
+    return ((await res.json()) as PhotonResponse).features.map(placeFromPhoton);
+  });
 }
 
 export function mergeResults(
@@ -531,11 +531,38 @@ function addressFirst(places: Place[], query: string, near: (p: Place) => boolea
   return hits.length ? [...hits, ...places.filter((p) => !at(p))] : places;
 }
 
-async function photonSearch(params: URLSearchParams, signal?: AbortSignal): Promise<Place[]> {
-  const res = await fetch(`/api/search/api?${params}`, { signal: withTimeout(signal) });
-  if (!res.ok) throw new Error(`search failed: ${res.status}`);
-  const data = (await res.json()) as PhotonResponse;
-  return data.features.map(placeFromPhoton);
+/**
+ * Answers of the last searches: typing back and forth ("Kölner Do" → "Kölner D") shows its
+ * suggestions again at once, and the same query from the same spot isn't sent twice.
+ */
+const recentSearches = new Map<string, { at: number; places: Place[] }>();
+const RECENT_SEARCHES = 100;
+const RECENT_SEARCH_MS = 5 * 60_000;
+
+/** The places a search endpoint answers, from `recentSearches` while recent. */
+async function recentPlaces(
+  url: string,
+  signal: AbortSignal | undefined,
+  read: (res: Response) => Promise<Place[]>,
+): Promise<Place[]> {
+  const hit = recentSearches.get(url);
+  if (hit && Date.now() - hit.at < RECENT_SEARCH_MS) return hit.places;
+  const places = await read(await fetch(url, { signal: withTimeout(signal) }));
+  recentSearches.delete(url);
+  recentSearches.set(url, { at: Date.now(), places });
+  // the oldest first (a Map keeps insertion order)
+  for (const old of recentSearches.keys()) {
+    if (recentSearches.size <= RECENT_SEARCHES) break;
+    recentSearches.delete(old);
+  }
+  return places;
+}
+
+function photonSearch(params: URLSearchParams, signal?: AbortSignal): Promise<Place[]> {
+  return recentPlaces(`/api/search/api?${params}`, signal, async (res) => {
+    if (!res.ok) throw new Error(`search failed: ${res.status}`);
+    return ((await res.json()) as PhotonResponse).features.map(placeFromPhoton);
+  });
 }
 
 /**

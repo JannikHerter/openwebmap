@@ -7,6 +7,7 @@ import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { searchDelay, stillMatching } from "./asYouType.ts";
 import { parseCoordinates } from "./coords.ts";
 import { parseQuery, type QueryIntent } from "./intent.ts";
 import { intentDetails, intentTitle } from "./intentLabels.ts";
@@ -77,6 +78,11 @@ function plusCodePlace(code: string, at: LngLat, town?: Place): Place {
   };
 }
 
+function cancelAll(searches: Set<AbortController>) {
+  for (const controller of searches) controller.abort();
+  searches.clear();
+}
+
 function dedupe(places: Place[]): Place[] {
   const seen = new Set<string>();
   return places.filter((p) => !seen.has(p.id) && seen.add(p.id));
@@ -115,6 +121,8 @@ export function PlaceInput({
   /** The query the shown results are for; Enter on older ones would pick the wrong place. */
   const resultsFor = useRef("");
   const enterPending = useRef(false);
+  /** The highlighted row was chosen with the arrow keys since the last key typed. */
+  const picked = useRef(false);
   // read when the field loses focus: by then a chosen result is the value, not the old one
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -130,7 +138,21 @@ export function PlaceInput({
 
   const wantsIntent = !!onCategory;
 
-  // Debounced autocomplete, biased to the visible map area (or the user on it)
+  /** When the last search went out (performance.now()), for `searchDelay`. */
+  const lastSent = useRef<number | undefined>(undefined);
+  /** Searches sent and the latest one shown: answers that come in late don't replace newer. */
+  const sent = useRef(0);
+  const shown = useRef(0);
+  const pending = useRef(new Set<AbortController>());
+  const textRef = useRef(text);
+  textRef.current = text;
+  useEffect(() => {
+    const searches = pending.current;
+    return () => cancelAll(searches);
+  }, []);
+
+  // Search as you type (asYouType.ts), biased to the visible map area (or the user on it).
+  // A search is not cancelled by the next key: its results show what fits until newer come.
   // biome-ignore lint/correctness/useExhaustiveDependencies: onBrand only says whether to ask for chains
   useEffect(() => {
     const query = text.trim();
@@ -139,75 +161,88 @@ export function PlaceInput({
     // found near it; other plus codes need no search (see `plusOption`)
     const town = plus && !plus.full && plus.near ? plus.near : undefined;
     if (!focused || query.length < 2 || query === value?.name || (plus && !town)) {
+      cancelAll(pending.current);
+      lastSent.current = undefined;
+      shown.current = sent.current;
       setResults([]);
       setBrand(undefined);
       brandRef.current = undefined;
       setStores([]);
+      resultsFor.current = "";
       setStatus("idle");
       return;
     }
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setStatus("loading");
-      try {
-        // works even before the map style has loaded
-        const view = currentView();
-        // the view follows a watched live share: don't tell the search server where that is
-        // around the user while they are on the map, else around the map's middle
-        const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
-        const bias = isViewingLive() ? {} : { near, zoom: view.zoom };
-        // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea; a query naming a
-        // place ("Café am Markt", "pizza in Köln") as typed: it may be a name
-        const parsed = parseQuery(query);
-        // (the place's own lookup only where a nearby list can be offered)
-        const where = town ? undefined : parsed.intent?.location;
-        // a short plus code's town is a place, not a chain; a chain's nearest stores in every
-        // field (a route to "IKEA"), its "All locations" row only where it can open (`onBrand`)
-        const [{ places: found, brand, stores: chainStores }, place] = await Promise.all([
-          search(town ?? (where ? query : parsed.searchText), {
-            ...bias,
-            signal: controller.signal,
-            brands: !town,
-          }),
-          where && wantsIntent
-            ? searchPlaces(where, { ...bias, limit: 1, signal: controller.signal })
-                .then((found) => found[0])
-                .catch(() => undefined)
-            : undefined,
-        ]);
-        setLocated(place ? { query, place } : undefined);
-        const first = town ? firstSettlement(found) : undefined;
-        const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
-        const places = town
-          ? plus && first && spot
-            ? [plusCodePlace(plus.code, spot, first)]
-            : []
-          : found;
-        setResults(places);
-        setBrand(brand);
-        brandRef.current = brand;
-        setStores(town ? [] : (chainStores ?? []));
-        resultsFor.current = query;
-        setActive(places.length ? 0 : -1);
-        setStatus("idle");
-        // Enter was pressed while these were on their way: it meant the first option, the
-        // nearby list around the place it names when that was found ("pizza in Köln"), else
-        // the chain's "All locations" row when there is one, else the first place
-        if (enterPending.current) {
-          enterPending.current = false;
-          const row = brand && !town ? brandRow(brand, query) : undefined;
-          const first = row ?? places[0];
-          if (place) void chooseRef.current({ id: INTENT_ID, name: "", lngLat: [0, 0] }, place);
-          else if (first) void chooseRef.current(first);
+    const timer = setTimeout(
+      async () => {
+        lastSent.current = performance.now();
+        const id = ++sent.current;
+        const controller = new AbortController();
+        pending.current.add(controller);
+        setStatus("loading");
+        try {
+          // works even before the map style has loaded
+          const view = currentView();
+          // the view follows a watched live share: don't tell the search server where that is
+          // around the user while they are on the map, else around the map's middle
+          const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
+          const bias = isViewingLive() ? {} : { near, zoom: view.zoom };
+          // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea; a query naming a
+          // place ("Café am Markt", "pizza in Köln") as typed: it may be a name
+          const parsed = parseQuery(query);
+          // (the place's own lookup only where a nearby list can be offered)
+          const where = town ? undefined : parsed.intent?.location;
+          // a short plus code's town is a place, not a chain; a chain's nearest stores in every
+          // field (a route to "IKEA"), its "All locations" row only where it can open (`onBrand`)
+          const [{ places: found, brand, stores: chainStores }, place] = await Promise.all([
+            search(town ?? (where ? query : parsed.searchText), {
+              ...bias,
+              signal: controller.signal,
+              brands: !town,
+            }),
+            where && wantsIntent
+              ? searchPlaces(where, { ...bias, limit: 1, signal: controller.signal })
+                  .then((found) => found[0])
+                  .catch(() => undefined)
+              : undefined,
+          ]);
+          // a later search's results are on screen already
+          if (id < shown.current) return;
+          shown.current = id;
+          setLocated(place ? { query, place } : undefined);
+          const first = town ? firstSettlement(found) : undefined;
+          const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
+          const places = town
+            ? plus && first && spot
+              ? [plusCodePlace(plus.code, spot, first)]
+              : []
+            : found;
+          setResults(places);
+          setBrand(brand);
+          brandRef.current = brand;
+          setStores(town ? [] : (chainStores ?? []));
+          resultsFor.current = query;
+          setActive(places.length ? 0 : -1);
+          picked.current = false;
+          if (id === sent.current) setStatus("idle");
+          // Enter was pressed while these were on their way: it meant the first option, the
+          // nearby list around the place it names when that was found ("pizza in Köln"), else
+          // the chain's "All locations" row when there is one, else the first place
+          if (enterPending.current && query === textRef.current.trim()) {
+            enterPending.current = false;
+            const row = brand && !town ? brandRow(brand, query) : undefined;
+            const first = row ?? places[0];
+            if (place) void chooseRef.current({ id: INTENT_ID, name: "", lngLat: [0, 0] }, place);
+            else if (first) void chooseRef.current(first);
+          }
+        } catch (err) {
+          if ((err as Error).name !== "AbortError" && id === sent.current) setStatus("error");
+        } finally {
+          pending.current.delete(controller);
         }
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") setStatus("error");
-      }
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+      },
+      searchDelay(performance.now(), lastSent.current),
+    );
+    return () => clearTimeout(timer);
   }, [text, focused, value, wantsIntent]);
 
   const empty = text.trim().length === 0;
@@ -284,6 +319,10 @@ export function PlaceInput({
               listOf(p)?.toLocaleLowerCase().includes(query),
           )
           .slice(0, 3);
+  // what is typed now, or of an earlier query what still fits it (asYouType.ts)
+  const fresh = resultsFor.current === text.trim();
+  const shownResults = fresh ? results : stillMatching(results, resultsFor.current, text.trim());
+  const shownStores = fresh ? stores : stillMatching(stores, resultsFor.current, text.trim());
   const options: Place[] = dedupe(
     empty
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
@@ -292,10 +331,8 @@ export function PlaceInput({
           ...(plusOption ? [plusOption] : []),
           ...(intentOption ? [intentOption] : []),
           ...(brandOption ? [brandOption] : []),
-          // only the results of what is typed now (a click on the previous query's would open
-          // a place the user is no longer asking for); a chain's nearest stores before a store
-          // the user went to elsewhere
-          ...withOwnMatches(resultsFor.current === text.trim() ? results : [], stores, ownMatches),
+          // a chain's nearest stores before a store the user went to elsewhere
+          ...withOwnMatches(shownResults, shownStores, ownMatches),
         ],
   );
   const open =
@@ -370,6 +407,7 @@ export function PlaceInput({
             setActive(-1);
             setLocationError(false);
             enterPending.current = false;
+            picked.current = false;
             if (!e.target.value) onChange(null);
           }}
           onFocus={(e) => {
@@ -388,15 +426,19 @@ export function PlaceInput({
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
+              picked.current = true;
               setActive((i) => Math.min(options.length - 1, i + 1));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
+              picked.current = true;
               setActive((i) => Math.max(0, i - 1));
             } else if (e.key === "Enter") {
               const option = options[Math.max(active, 0)];
-              const waiting = resultsFor.current !== text.trim() && text.trim().length >= 2;
-              // no results for what is typed yet: take the first one when they come
-              const stale = waiting && !option;
+              const waiting = !fresh && text.trim().length >= 2;
+              // no results for what is typed yet (only an earlier query's): take the first
+              // one when they come, unless the user picked one with the arrow keys
+              const stale =
+                waiting && (!option || (!picked.current && shownResults.includes(option)));
               if (stale) enterPending.current = true;
               else if (option) void choose(option);
             } else if (e.key === "Escape") {

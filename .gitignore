@@ -9,6 +9,8 @@ coverage/
 # Playwright
 test-results/
 playwright-report/
+# scripts/dev/bench-gateway.sh builds to compare, benchmark results
+.bench/
 .DS_Store
 __pycache__/
 # Claude Code: agent worktrees and personal settings

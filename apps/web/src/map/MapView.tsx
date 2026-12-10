@@ -11,7 +11,7 @@ import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
-import { pmtilesProtocol } from "./pmtiles.ts";
+import { pmtilesTile } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
 import {
@@ -84,8 +84,13 @@ function initialStyleOptions(): StyleOptions {
     imageryYear: layers.imageryYear,
     globe: layers.globe,
     // contours load lazily once the map is up (MapStyle)
+    // the shields once the map has drawn (MapStyle)
+    shields: "later",
   };
 }
+
+/** How long the shields wait at most for the basemap to have drawn. */
+const SHIELDS_AFTER_MS = 4000;
 
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
 function MapStyle({ map }: { map: MapLibreMap }) {
@@ -104,7 +109,23 @@ function MapStyle({ map }: { map: MapLibreMap }) {
   const dark = useDark();
   const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
+  const [shieldsDue, setShieldsDue] = useState(false);
   const applied = useRef<string>(JSON.stringify(initialStyleOptions()));
+
+  // the road number shields once the basemap has drawn (see `StyleOptions.shields`)
+  useEffect(() => {
+    if (shieldsDue) return;
+    const due = () => setShieldsDue(true);
+    const onData = (e: maplibregl.MapSourceDataEvent) => {
+      if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) due();
+    };
+    map.on("sourcedata", onData);
+    const timer = setTimeout(due, SHIELDS_AFTER_MS);
+    return () => {
+      map.off("sourcedata", onData);
+      clearTimeout(timer);
+    };
+  }, [map, shieldsDue]);
 
   useEffect(() => {
     // Only after the camera has settled: changing the style (terrain) mid-animation would
@@ -142,6 +163,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       transit: layers.transit,
       imageryYear: layers.imageryYear,
       globe: layers.globe,
+      shields: shieldsDue ? "separate" : "later",
     };
     const key = JSON.stringify(options);
     if (key === applied.current) return;
@@ -166,6 +188,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     tilted,
     contoursUrl,
     lite,
+    shieldsDue,
   ]);
 
   // the globe when zoomed out (MapLibre switches to flat by itself as you zoom in)
@@ -263,6 +286,35 @@ function collapseAttributionOnPhones(map: MapLibreMap) {
   map.once("remove", () => observer.disconnect());
 }
 
+/**
+ * Layers and sources are added without MapLibre's validation: it serializes the whole style
+ * for each of them (~90 ms on a desktop with ours, several times that on a phone). The
+ * overlays add dozens while the map starts, and a `setStyle` diff adds each new layer the same
+ * way (the shields, 14 large layers, once the map has drawn). Ours are known: the base style is
+ * validated by the unit tests, and the e2e tests draw the overlays. `validateStyle: false`
+ * covers only `setStyle`'s check of the whole style. Patched on the class, as a full
+ * `setStyle` makes a new `Style`.
+ */
+function addWithoutValidation(map: MapLibreMap) {
+  type Options = { validate?: boolean };
+  const current = (map as unknown as { style?: object }).style;
+  if (!current) return;
+  const style = Object.getPrototypeOf(current) as {
+    addLayer(layer: unknown, before?: string, options?: Options): unknown;
+    addSource(id: string, source: unknown, options?: Options): unknown;
+    __owmNoValidation?: true;
+  };
+  if (style.__owmNoValidation) return;
+  style.__owmNoValidation = true;
+  const { addLayer, addSource } = style;
+  style.addLayer = function (layer, before, options) {
+    return addLayer.call(this, layer, before, { validate: false, ...options });
+  };
+  style.addSource = function (id, source, options) {
+    return addSource.call(this, id, source, { validate: false, ...options });
+  };
+}
+
 export function MapView({ children }: { children?: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
@@ -300,7 +352,7 @@ export function MapView({ children }: { children?: ReactNode }) {
   useEffect(() => {
     if (!glReady || !container.current) return;
     if (!protocolRegistered) {
-      gl.addProtocol("pmtiles", pmtilesProtocol.tile);
+      gl.addProtocol("pmtiles", pmtilesTile);
       reserveConnections();
       protocolRegistered = true;
     }
@@ -331,6 +383,9 @@ export function MapView({ children }: { children?: ReactNode }) {
         },
         maxPitch: 70,
         dragRotate: true,
+        // validated by the unit tests (basemap.test.ts); at runtime MapLibre would check the
+        // whole style again on every change (setStyle)
+        validateStyle: false,
         // We only have tiles for this region: don't let the view leave it (zooming out beyond
         // it showed an empty, half-loaded world). The globe shows the world: no bounds, so a
         // link's "#map=2/…" keeps its zoom.
@@ -342,6 +397,7 @@ export function MapView({ children }: { children?: ReactNode }) {
       return;
     }
     currentInstance = instance;
+    addWithoutValidation(instance);
     // the basemap not loading (server down, offline without a saved area) shouldn't look like
     // a blank map
     const onError = (e: maplibregl.ErrorEvent & { sourceId?: string }) => {

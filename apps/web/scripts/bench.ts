@@ -1,0 +1,715 @@
+/**
+ * How fast the app feels: page load, panning, wheel zoom, a jump to an unseen area, search as
+ * you type, and a click on a place, timed in a real Chromium on the GPU. Works against any
+ * build of the app, the production site included (it finds the map instance through React,
+ * so it needs no `window.__owmMap`), and prints medians of several runs.
+ *
+ *   pnpm --filter @openwebmap/web bench <url> [<url> …] [options]
+ *     several URLs: compared, taking turns run by run (each run in the same place for all),
+ *     so a machine busy with other work slows all of them alike
+ *     --runs=3            repetitions per scenario (each in a place not seen before)
+ *     --only=load,search  some scenarios: load, pan, zoom, jump, search, click
+ *     --rtt=40            adds this many ms to every request (CDP network emulation), for a
+ *                         local server that answers in no time; off for a real site. Blocks
+ *                         the service worker: its requests would escape the emulation
+ *     --cpu=4             slows the CPU down this many times (a mid-range phone ≈ 4)
+ *     --mobile            a phone's screen and touch (Pixel 7)
+ *     --out=file.json     also writes the raw numbers
+ *
+ * Examples: `bench https://openwebmap.org`, `bench https://localhost:16xxx --rtt=40`
+ * (scripts/dev/bench-gateway.sh serves this checkout's build like production: HTTP/2, TLS,
+ * Brotli). The dev server's build is not representative: React's development mode and
+ * hundreds of single modules.
+ *
+ * Times are taken in the page (performance.now()), from the input event to what the user
+ * sees: suggestions in the list, the place card, the map fully drawn ("idle": every tile
+ * of the view loaded and rendered). Frame times are measured while the camera moves.
+ */
+import { createHash, X509Certificate } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { connect } from "node:tls";
+import { type Browser, type BrowserContext, chromium, devices, type Page } from "@playwright/test";
+
+const args = new Map(
+  process.argv
+    .slice(2)
+    .filter((a) => a.startsWith("--"))
+    .map((a) => {
+      const [k, v] = a.slice(2).split("=");
+      return [k as string, v ?? "1"];
+    }),
+);
+const targets = process.argv
+  .slice(2)
+  .filter((a) => !a.startsWith("--"))
+  .map((url) => url.replace(/\/$/, ""));
+if (!targets.length) {
+  console.error(
+    "usage: bench <url> [<url> …] [--runs=3] [--only=…] [--rtt=ms] [--cpu=x] [--mobile]",
+  );
+  process.exit(2);
+}
+/** A, B, C …: how the output names the URLs. */
+const label = (target: string) => String.fromCharCode(65 + targets.indexOf(target));
+const runs = Number(args.get("runs") ?? 3);
+const only = args.get("only")?.split(",");
+const rtt = Number(args.get("rtt") ?? 0);
+const cpu = Number(args.get("cpu") ?? 1);
+const mobile = args.has("mobile");
+const want = (name: string) => !only || only.includes(name);
+
+/** Unseen places for each run (a run in a place the tile cache has would measure nothing). */
+const CITIES: Array<{ name: string; lon: number; lat: number }> = [
+  { name: "Köln", lon: 6.9583, lat: 50.9413 },
+  { name: "Amsterdam", lon: 4.8925, lat: 52.3728 },
+  { name: "München", lon: 11.5755, lat: 48.1374 },
+  { name: "Brussel", lon: 4.3525, lat: 50.8467 },
+  { name: "Hamburg", lon: 9.9937, lat: 53.5511 },
+  { name: "Leipzig", lon: 12.3747, lat: 51.3397 },
+  { name: "Utrecht", lon: 5.1214, lat: 52.0907 },
+  { name: "Freiburg", lon: 7.8494, lat: 47.9959 },
+  { name: "Gent", lon: 3.7174, lat: 51.0543 },
+  { name: "Dresden", lon: 13.7373, lat: 51.0504 },
+  { name: "Luxembourg", lon: 6.1296, lat: 49.6116 },
+  { name: "Bremen", lon: 8.8017, lat: 53.0793 },
+];
+const QUERIES: Array<{ text: string; expect: RegExp }> = [
+  { text: "Kölner Dom", expect: /Dom/ },
+  { text: "Rijksmuseum", expect: /Rijksmuseum/ },
+  { text: "Brandenburger Tor", expect: /Brandenburger Tor/ },
+  { text: "Atomium", expect: /Atomium/ },
+  { text: "Marienplatz München", expect: /Marienplatz/ },
+  { text: "Zwinger Dresden", expect: /Zwinger/ },
+];
+let cityIndex = 0;
+const nextCity = () => {
+  const city = CITIES[cityIndex++ % CITIES.length];
+  if (!city) throw new Error("no city");
+  return city;
+};
+
+/**
+ * Runs in the page before the app: records long tasks, input events (Event Timing, as INP
+ * measures them) and frames, and finds the map instance.
+ */
+function instrument() {
+  type W = typeof window & {
+    __bench: {
+      longTasks: Array<{ start: number; duration: number }>;
+      events: Array<{ name: string; start: number; duration: number; delay: number }>;
+      frames: number[] | null;
+      firstCombobox?: number;
+      firstIdle?: number;
+      keys: number[];
+      map(): unknown;
+    };
+  };
+  const w = window as W;
+  const bench: W["__bench"] = {
+    longTasks: [],
+    events: [],
+    frames: null,
+    keys: [],
+    map() {
+      const own = (window as unknown as { __owmMap?: unknown }).__owmMap;
+      if (own) return own;
+      // the MapContext.Provider above the map's container holds the instance as its value
+      const el = document.querySelector(".map") as (Element & Record<string, unknown>) | null;
+      if (!el) return undefined;
+      const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+      let fiber = key
+        ? (el[key] as { return?: unknown; memoizedProps?: { value?: unknown } })
+        : undefined;
+      while (fiber) {
+        const value = fiber.memoizedProps?.value as { getStyle?: unknown } | undefined;
+        if (value && typeof value.getStyle === "function") return value;
+        fiber = fiber.return as typeof fiber;
+      }
+      return undefined;
+    },
+  };
+  w.__bench = bench;
+  performance.setResourceTimingBufferSize(100_000);
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries())
+        bench.longTasks.push({ start: e.startTime, duration: e.duration });
+    }).observe({ type: "longtask", buffered: true });
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as PerformanceEventTiming[])
+        bench.events.push({
+          name: e.name,
+          start: e.startTime,
+          duration: e.duration,
+          delay: e.processingStart - e.startTime,
+        });
+    }).observe({ type: "event", durationThreshold: 16, buffered: true } as PerformanceObserverInit);
+  } catch {
+    // an engine without these entry types
+  }
+  document.addEventListener("keydown", () => bench.keys.push(performance.now()), true);
+  const tick = (now: number) => {
+    if (bench.frames) bench.frames.push(now);
+    if (bench.firstCombobox === undefined && document.querySelector('[role="combobox"]'))
+      bench.firstCombobox = now;
+    if (bench.firstIdle === undefined) {
+      const map = bench.map() as { loaded(): boolean; areTilesLoaded(): boolean } | undefined;
+      if (map?.loaded() && map.areTilesLoaded()) bench.firstIdle = now;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+interface Sample {
+  [metric: string]: number;
+}
+/** Per URL, per scenario. */
+const results = new Map<string, Map<string, Sample[]>>();
+const record = (target: string, scenario: string, sample: Sample) => {
+  const byScenario = results.get(target) ?? new Map<string, Sample[]>();
+  results.set(target, byScenario);
+  const list = byScenario.get(scenario) ?? [];
+  list.push(sample);
+  byScenario.set(scenario, list);
+  const cells = Object.entries(sample).map(([k, v]) => `${k}=${Math.round(v)}`);
+  console.log(`  ${label(target)} ${scenario.padEnd(9)} ${cells.join("  ")}`);
+};
+
+const gpu = existsSync("/dev/dri/renderD128");
+
+/**
+ * The local server's certificate (Caddy's `tls internal`), trusted by its key: Chrome caches
+ * nothing and runs no service worker from a site whose certificate it doesn't trust, so
+ * ignoring certificate errors would measure every load as a first one.
+ */
+async function localCertificate(url: URL): Promise<string | undefined> {
+  if (url.protocol !== "https:" || !/^(localhost|127\.0\.0\.1)$/.test(url.hostname)) return;
+  return new Promise((resolve) => {
+    const socket = connect(
+      {
+        host: url.hostname,
+        port: Number(url.port || 443),
+        servername: url.hostname,
+        rejectUnauthorized: false,
+      },
+      () => {
+        const cert = new X509Certificate(socket.getPeerCertificate().raw);
+        const spki = cert.publicKey.export({ type: "spki", format: "der" });
+        socket.end();
+        resolve(createHash("sha256").update(spki).digest("base64"));
+      },
+    );
+    socket.on("error", () => resolve(undefined));
+  });
+}
+const spkis = (await Promise.all(targets.map((t) => localCertificate(new URL(t))))).filter(Boolean);
+const browser: Browser = await chromium.launch({
+  args: [
+    ...(gpu ? ["--use-angle=gl-egl", "--ignore-gpu-blocklist"] : []),
+    ...(spkis.length ? [`--ignore-certificate-errors-spki-list=${spkis.join(",")}`] : []),
+  ],
+});
+
+async function newPage(): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({
+    ...(mobile ? devices["Pixel 7"] : { viewport: { width: 1600, height: 1000 } }),
+    locale: "en-US",
+    // the service worker's own requests don't get the emulated latency (see --rtt)
+    serviceWorkers: rtt ? "block" : "allow",
+  });
+  await context.addInitScript(instrument);
+  const page = await context.newPage();
+  if (rtt || cpu > 1) {
+    const cdp = await context.newCDPSession(page);
+    if (rtt)
+      await cdp.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: rtt,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
+      });
+    if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
+  }
+  return { context, page };
+}
+
+/** Waits in the page until the map has drawn every tile of the view: ms since `since`, -1 if it
+ * didn't within `timeout`. */
+async function untilIdle(page: Page, since: number, timeout = 30_000): Promise<number> {
+  return page.evaluate(
+    ({ since, timeout }) =>
+      new Promise<number>((resolve) => {
+        const bench = (window as unknown as { __bench: { map(): unknown } }).__bench;
+        const map = bench.map() as {
+          loaded(): boolean;
+          areTilesLoaded(): boolean;
+          isMoving(): boolean;
+        };
+        const stop = performance.now() + timeout;
+        // a frame in which nothing moves and nothing is missing (MapLibre's "idle" fires
+        // only once per change and may have fired before this was called)
+        const check = () => {
+          const now = performance.now();
+          if (!map.isMoving() && map.loaded() && map.areTilesLoaded()) return resolve(now - since);
+          // never settled: no time (the medians leave it out)
+          if (now > stop) return resolve(-1);
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      }),
+    { since, timeout },
+  );
+}
+
+const now = (page: Page) => page.evaluate(() => performance.now());
+
+/**
+ * Times the place card the next click opens, in the page from the click event to the frame
+ * after the card is in the DOM (Playwright's own round trips would add ~100 ms of noise).
+ * Resolves once the listener is in place; its result resolves to -1 if no card showed in 15 s.
+ */
+async function cardAfterClick(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __benchClick: number };
+    w.__benchClick = 0;
+    document.addEventListener("click", (e) => (w.__benchClick ||= e.timeStamp), {
+      capture: true,
+      once: true,
+    });
+  });
+  return () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const w = window as unknown as { __benchClick: number };
+          const check = () => {
+            if (w.__benchClick && document.querySelector('article, [role="article"]'))
+              return resolve(performance.now() - w.__benchClick);
+            requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+          setTimeout(() => resolve(-1), 15_000);
+        }),
+    );
+}
+
+async function mapReady(page: Page) {
+  await page.waitForFunction(
+    () => {
+      const map = (window as unknown as { __bench: { map(): unknown } }).__bench.map() as
+        | { loaded(): boolean }
+        | undefined;
+      return map?.loaded();
+    },
+    undefined,
+    { timeout: 60_000 },
+  );
+}
+
+async function jumpTo(page: Page, view: object) {
+  await page.evaluate((view) => {
+    const map = (window as unknown as { __bench: { map(): unknown } }).__bench.map() as {
+      jumpTo(v: object): void;
+    };
+    map.jumpTo(view);
+  }, view);
+}
+
+/** Starts recording frames and clears the event lists. */
+async function startFrames(page: Page) {
+  await page.evaluate(() => {
+    const b = (
+      window as unknown as {
+        __bench: { frames: number[] | null; longTasks: unknown[]; events: unknown[] };
+      }
+    ).__bench;
+    b.frames = [];
+    b.longTasks.length = 0;
+    b.events.length = 0;
+  });
+}
+
+/** Frame stats since startFrames (up to `until`, a performance.now() time), and long tasks. */
+async function stopFrames(page: Page, until?: number) {
+  return page.evaluate((until) => {
+    const b = (
+      window as unknown as {
+        __bench: {
+          frames: number[] | null;
+          longTasks: Array<{ start: number; duration: number }>;
+          events: Array<{ name: string; duration: number }>;
+        };
+      }
+    ).__bench;
+    const stamps = (b.frames ?? []).filter((t) => until === undefined || t <= until);
+    b.frames = null;
+    const gaps = stamps
+      .slice(1)
+      .map((t, i) => t - (stamps[i] as number))
+      .sort((x, y) => x - y);
+    const q = (p: number) => gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * p))] ?? 0;
+    return {
+      frameP50: q(0.5),
+      frameP95: q(0.95),
+      frameMax: gaps[gaps.length - 1] ?? 0,
+      longTaskMs: b.longTasks.reduce((s, t) => s + t.duration, 0),
+      inputMax: Math.max(0, ...b.events.map((e) => e.duration)),
+    };
+  }, until);
+}
+
+/** Resource timing of tile requests made after `since`. */
+async function tileRequests(page: Page, since: number) {
+  return page.evaluate((since) => {
+    const tiles = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).filter(
+      (e) => e.startTime >= since && /\/tiles\//.test(e.name),
+    );
+    const durations = tiles.map((e) => e.duration).sort((a, b) => a - b);
+    return {
+      tiles: tiles.length,
+      tileMs: durations[Math.floor(durations.length / 2)] ?? 0,
+      tileKB: tiles.reduce((s, e) => s + e.transferSize, 0) / 1024,
+    };
+  }, since);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+async function benchLoad() {
+  console.log("load: a fresh browser (cold), then a reload (warm cache, service worker)");
+  for (let i = 0; i < runs; i++) {
+    const city = nextCity();
+    for (const target of targets) {
+      const { context, page } = await newPage();
+      for (const kind of ["cold", "warm"] as const) {
+        const url = `${target}/#map=15/${city.lat}/${city.lon}`;
+        if (kind === "cold") await page.goto(url, { waitUntil: "commit" });
+        else await page.reload({ waitUntil: "commit" });
+        await mapReady(page);
+        await untilIdle(page, 0, 30_000);
+        const m = await page.evaluate(() => {
+          const b = (
+            window as unknown as {
+              __bench: {
+                firstCombobox?: number;
+                firstIdle?: number;
+                longTasks: Array<{ duration: number; start: number }>;
+              };
+            }
+          ).__bench;
+          const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
+          const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+          const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+          const js = resources.filter((r) => /\.m?js(\?|$)/.test(r.name));
+          // a map that never drew: no times (the medians leave out -1)
+          const idle = b.firstIdle ?? Number.POSITIVE_INFINITY;
+          const drawn = (value: number) => (b.firstIdle === undefined ? -1 : value);
+          return {
+            fcp,
+            searchBox: b.firstCombobox ?? -1,
+            mapDrawn: drawn(idle),
+            jsKB:
+              (js.reduce((s, r) => s + r.transferSize, 0) + 0) / 1024 +
+              (nav?.transferSize ?? 0) / 1024,
+            requests: drawn(resources.filter((r) => r.startTime <= idle).length),
+            tilesBeforeDrawn: drawn(
+              resources.filter((r) => r.startTime <= idle && /\/tiles\//.test(r.name)).length,
+            ),
+            longTaskMs: drawn(
+              b.longTasks.filter((t) => t.start <= idle).reduce((s, t) => s + t.duration, 0),
+            ),
+          };
+        });
+        record(target, `load-${kind}`, m);
+      }
+      await context.close();
+    }
+  }
+}
+
+/**
+ * A page with the map for each URL; `run` is called `runs` times for each, taking turns, with
+ * the same place (a city not seen before) for all URLs in a round.
+ */
+async function eachRun(
+  run: (page: Page, target: string, city: (typeof CITIES)[number], i: number) => Promise<void>,
+) {
+  const pages: Array<{ target: string; context: BrowserContext; page: Page }> = [];
+  const start = CITIES[CITIES.length - 1] as (typeof CITIES)[number];
+  for (const target of targets) {
+    const { context, page } = await newPage();
+    await page.goto(`${target}/#map=12/${start.lat}/${start.lon}`);
+    await mapReady(page);
+    await untilIdle(page, 0);
+    pages.push({ target, context, page });
+  }
+  for (let i = 0; i < runs; i++) {
+    const city = nextCity();
+    for (const { target, page } of pages) await run(page, target, city, i);
+  }
+  for (const { context } of pages) await context.close();
+}
+
+async function benchPan() {
+  console.log("pan: drag the map 700 px at zoom 15 in a city not seen before");
+  await eachRun(async (page, target, city) => {
+    const vp = page.viewportSize() ?? { width: 1600, height: 1000 };
+    {
+      await jumpTo(page, { center: [city.lon, city.lat], zoom: 15, pitch: 0, bearing: 0 });
+      await untilIdle(page, 0);
+      const cx = vp.width * 0.6;
+      const cy = vp.height / 2;
+      await startFrames(page);
+      const t0 = await now(page);
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      for (let s = 1; s <= 20; s++) {
+        await page.mouse.move(cx - s * 35, cy - s * 10);
+        await page.waitForTimeout(16);
+      }
+      await page.mouse.up();
+      const released = await now(page);
+      const settle = await untilIdle(page, released);
+      const frames = await stopFrames(page);
+      record(target, "pan", { ...frames, settleMs: settle, ...(await tileRequests(page, t0)) });
+    }
+  });
+}
+
+async function benchZoom() {
+  console.log("zoom: ten wheel notches in at the middle, from zoom 13");
+  await eachRun(async (page, target, city) => {
+    const vp = page.viewportSize() ?? { width: 1600, height: 1000 };
+    {
+      await jumpTo(page, { center: [city.lon, city.lat], zoom: 13, pitch: 0, bearing: 0 });
+      await untilIdle(page, 0);
+      await page.mouse.move(vp.width * 0.6, vp.height / 2);
+      await startFrames(page);
+      const t0 = await now(page);
+      for (let n = 0; n < 10; n++) {
+        await page.mouse.wheel(0, -120);
+        await page.waitForTimeout(40);
+      }
+      const settle = await untilIdle(page, t0);
+      const zoom = await page.evaluate(() =>
+        (
+          (window as unknown as { __bench: { map(): unknown } }).__bench.map() as {
+            getZoom(): number;
+          }
+        ).getZoom(),
+      );
+      const frames = await stopFrames(page);
+      record(target, "zoom", {
+        ...frames,
+        toSharpMs: settle,
+        zoomTo: zoom * 100,
+        ...(await tileRequests(page, t0)),
+      });
+    }
+  });
+}
+
+async function benchJump() {
+  console.log("jump: the camera jumps to a city not seen before (zoom 16): time to a full map");
+  await eachRun(async (page, target, city) => {
+    {
+      const t0 = await now(page);
+      await jumpTo(page, { center: [city.lon, city.lat], zoom: 16, pitch: 0, bearing: 0 });
+      const ms = await untilIdle(page, t0);
+      record(target, "jump", { toSharpMs: ms, ...(await tileRequests(page, t0)) });
+    }
+  });
+}
+
+async function benchSearch() {
+  console.log("search: type a name (110 ms a key), then pick the first suggestion");
+  await eachRun(async (page, target, _city, i) => {
+    const box = page.getByRole("combobox").first();
+    {
+      const query = QUERIES[i % QUERIES.length] as (typeof QUERIES)[number];
+      await box.click();
+      await box.fill("");
+      // what an empty box lists (recent and saved places) isn't a suggestion for the query
+      const before = await page.getByRole("option").allTextContents();
+      await page.evaluate(() => {
+        (window as unknown as { __bench: { keys: number[] } }).__bench.keys.length = 0;
+      });
+      await startFrames(page);
+      // records when the first suggestion and the expected one appear
+      const watcher = page.evaluate(
+        ({ pattern, before }) =>
+          new Promise<{ first: number; match: number }>((resolve) => {
+            const re = new RegExp(pattern);
+            const listed = new Set(before);
+            let first = 0;
+            const check = () => {
+              const options = [...document.querySelectorAll('[role="option"]')].filter(
+                (o) => !listed.has(o.textContent ?? ""),
+              );
+              if (options.length && !first) first = performance.now();
+              if (options.some((o) => re.test(o.textContent ?? "")))
+                return resolve({ first, match: performance.now() });
+              requestAnimationFrame(check);
+            };
+            requestAnimationFrame(check);
+            setTimeout(() => resolve({ first, match: 0 }), 15_000);
+          }),
+        { pattern: query.expect.source, before },
+      );
+      await page.keyboard.type(query.text, { delay: 110 });
+      const seen = await watcher;
+      const keys = await page.evaluate(
+        () => (window as unknown as { __bench: { keys: number[] } }).__bench.keys,
+      );
+      const firstKey = keys[0] ?? 0;
+      const lastKey = keys[keys.length - 1] ?? 0;
+      const typing = await stopFrames(page);
+      // pick it: the place card, then the camera's flight and the map drawn there
+      const option = page.getByRole("option").filter({ hasText: query.expect }).first();
+      const clicked = await now(page);
+      const cardShown = await cardAfterClick(page);
+      await option.click();
+      const card = await cardShown();
+      const flown = await untilIdle(page, clicked);
+      record(target, "search", {
+        firstSuggestMs: seen.first ? seen.first - firstKey : -1,
+        afterLastKeyMs: seen.match ? Math.max(0, seen.match - lastKey) : -1,
+        keyInputMax: typing.inputMax,
+        cardMs: card,
+        mapThereMs: flown,
+      });
+      await page.keyboard.press("Escape");
+    }
+  });
+}
+
+async function benchClick() {
+  console.log("click: a named place on the map (zoom 17.5): its card, and its photo if it has one");
+  await eachRun(async (page, target, city) => {
+    {
+      await jumpTo(page, { center: [city.lon, city.lat], zoom: 17.5, pitch: 0, bearing: 0 });
+      await untilIdle(page, 0);
+      const spot = await page.evaluate(() => {
+        const map = (window as unknown as { __bench: { map(): unknown } }).__bench.map() as {
+          getLayer(id: string): unknown;
+          queryRenderedFeatures(o: object): Array<{
+            geometry: { type: string; coordinates: [number, number] };
+            properties: Record<string, unknown>;
+          }>;
+          project(c: [number, number]): { x: number; y: number };
+          getCanvas(): HTMLCanvasElement;
+        };
+        if (!map.getLayer("pois")) return undefined;
+        const rect = map.getCanvas().getBoundingClientRect();
+        const pois = map
+          .queryRenderedFeatures({ layers: ["pois"] })
+          .filter((f) => f.geometry.type === "Point" && f.properties.name)
+          .map((f) => ({ name: String(f.properties.name), p: map.project(f.geometry.coordinates) }))
+          // away from the panels on the left and the controls at the edges
+          .filter(
+            ({ p }) =>
+              p.x > rect.width * 0.4 &&
+              p.x < rect.width * 0.85 &&
+              p.y > 150 &&
+              p.y < rect.height - 150,
+          );
+        const poi = pois[0];
+        return poi ? { name: poi.name, x: rect.left + poi.p.x, y: rect.top + poi.p.y } : undefined;
+      });
+      if (!spot) {
+        console.log(`  ${label(target)} click     no named place in view at ${city.name}`);
+        return;
+      }
+      await startFrames(page);
+      const clicked = await now(page);
+      const cardShown = await cardAfterClick(page);
+      await page.mouse.click(spot.x, spot.y);
+      const card = await cardShown();
+      // the card's photo, when the place has one
+      const photo = await page
+        .evaluate(
+          (since) =>
+            new Promise<number>((resolve) => {
+              const stop = setTimeout(() => resolve(-1), 6000);
+              const check = () => {
+                const img = document.querySelector("article img") as HTMLImageElement | null;
+                if (img?.complete && img.naturalWidth > 0) {
+                  clearTimeout(stop);
+                  return resolve(performance.now() - since);
+                }
+                requestAnimationFrame(check);
+              };
+              check();
+            }),
+          clicked,
+        )
+        .catch(() => -1);
+      const input = await stopFrames(page);
+      record(target, "click", { placeCardMs: card, photoMs: photo, clickInputMs: input.inputMax });
+      await page.keyboard.press("Escape");
+    }
+  });
+}
+
+try {
+  const { page, context } = await newPage();
+  await page.goto(`${targets[0]}/#map=12/50.94/6.95`);
+  await mapReady(page);
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    const info = gl?.getExtension("WEBGL_debug_renderer_info");
+    return gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : "-";
+  });
+  const protocol = await page.evaluate(
+    () =>
+      (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)
+        ?.nextHopProtocol,
+  );
+  await context.close();
+  for (const target of targets) console.log(`${label(target)}: ${target}`);
+  console.log(
+    `${protocol}, ${renderer}${rtt ? `, +${rtt} ms per request` : ""}${cpu > 1 ? `, CPU ÷${cpu}` : ""}${mobile ? ", Pixel 7" : ""}, ${runs} runs`,
+  );
+  if (want("load")) await benchLoad();
+  if (want("pan")) await benchPan();
+  if (want("zoom")) await benchZoom();
+  if (want("jump")) await benchJump();
+  if (want("search")) await benchSearch();
+  if (want("click")) await benchClick();
+} finally {
+  await browser.close();
+}
+
+console.log("\nmedians");
+const summary: Record<string, Record<string, Record<string, number>>> = {};
+const scenarios = [...new Set([...results.values()].flatMap((m) => [...m.keys()]))];
+for (const scenario of scenarios) {
+  for (const target of targets) {
+    const samples = results.get(target)?.get(scenario) ?? [];
+    const metrics = Object.keys(samples[0] ?? {});
+    const medians: Record<string, number> = {};
+    for (const metric of metrics) {
+      const values = samples
+        .map((s) => s[metric] as number)
+        .filter((v) => v >= 0)
+        .sort((a, b) => a - b);
+      medians[metric] = values[Math.floor((values.length - 1) / 2)] ?? -1;
+    }
+    summary[target] = { ...summary[target], [scenario]: medians };
+    const cells = Object.entries(medians).map(([k, v]) => `${k}=${Math.round(v)}`);
+    console.log(`  ${label(target)} ${scenario.padEnd(9)} ${cells.join("  ")}`);
+  }
+}
+const out = args.get("out");
+if (out) {
+  mkdirSync(dirname(out), { recursive: true });
+  const raw = Object.fromEntries(
+    [...results].map(([target, m]) => [target, Object.fromEntries(m)]),
+  );
+  writeFileSync(
+    out,
+    JSON.stringify({ targets, rtt, cpu, mobile, runs, summary, results: raw }, null, 2),
+  );
+}

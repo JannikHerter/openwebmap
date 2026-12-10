@@ -5,7 +5,7 @@ import { COUNTRIES_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { direction, language, loadLanguage, t } from "../lib/i18n.ts";
 import { loadGl } from "../map/gl.ts";
-import { pmtilesProtocol } from "../map/pmtiles.ts";
+import { pmtilesTile } from "../map/pmtiles.ts";
 import { litePixelRatio, usesSoftwareRendering } from "../map/software.ts";
 import {
   BASEMAP_SOURCE,
@@ -179,7 +179,7 @@ function startCamera(c: EmbedContent) {
 
 async function start() {
   const gl = await loadGl();
-  gl.addProtocol("pmtiles", pmtilesProtocol.tile);
+  gl.addProtocol("pmtiles", pmtilesTile);
   const lite = usesSoftwareRendering();
   const style = () =>
     buildStyle({ dark: isDark(), base: "map", terrain: false, terrain3d: false, lite });

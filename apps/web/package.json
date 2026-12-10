@@ -13,6 +13,7 @@
     "test:e2e": "../../scripts/dev/heavy-lock.sh -- playwright test",
     "screenshot": "node scripts/screenshot.ts",
     "perf": "node scripts/perf.ts",
+    "bench": "node scripts/bench.ts",
     "export-native-style": "node scripts/export-native-style.ts",
     "export-native-icons": "node scripts/export-native-icons.ts",
     "build-sprites": "node scripts/build-sprites.ts",

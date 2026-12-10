@@ -123,6 +123,14 @@ and gets no shield.
   inside `text-field` (`format`), not a data-driven `text-color`: MapLibre sends a data-driven
   paint expression along with every tile, and this one cost a third of the frame rate while
   panning.
+- **Loaded after the map** (web app only): the shield layers are three quarters of the
+  style's size (their expressions and the country outlines), and every worker parses them
+  before it lays out the first tile (~500 ms on a laptop). `MapView` builds the style without them
+  (`shields: "later"`) and adds them once the first basemap tiles have arrived (at the latest
+  after 4 s), from a source of their own (`protomaps-shields`, the same PMTiles file,
+  `shields: "separate"`): a new layer on the basemap source would make MapLibre reload all of
+  its tiles. The shields appear a moment after the map. Android and the embed keep them in
+  the basemap source.
 - Every layout property repeats the parsing, so it is kept small: each number becomes one
   string with its zoom and colour code in front ("6bA8": zoom 6, blue, "A8"), and the slots
   and zoom steps only move those strings around. The filter only checks that a road has enough
@@ -167,7 +175,8 @@ their look. The Android app ships `satellite.json` and `satellite-dark.json`.
    They go to `data/style-reference/<label>/` (13 views + live traffic, light/dark,
    desktop/mobile).
 5. `pnpm --filter @openwebmap/web perf` against the old style for anything that adds layers or
-   large expressions. It measures frame times, not how long the workers take to lay out a
+   large expressions, and `bench` (`--only=load,jump`, development.md#measuring-speed) for
+   how long the first view takes. It measures frame times, not how long the workers take to lay out a
    tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
    the map finishes loading.
 
