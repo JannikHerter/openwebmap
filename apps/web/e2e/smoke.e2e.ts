@@ -668,3 +668,27 @@ test("no position while driving (a tunnel) is told after 15 s", async ({ page })
   await page.clock.fastForward(20_000);
   await expect(waiting).toBeVisible();
 });
+
+test("time in the background is no lost GPS signal", async ({ page }) => {
+  // another app in front: the page is hidden and the browser sends no positions
+  await page.addInitScript(() => {
+    const w = window as unknown as { __hidden: boolean };
+    w.__hidden = false;
+    Object.defineProperty(document, "hidden", { get: () => w.__hidden });
+  });
+  await oneFixThenSilence(page, 14);
+  const waiting = page.getByRole("alert").filter({ hasText: "Waiting for a GPS signal" });
+  const setHidden = (hidden: boolean) =>
+    page.evaluate((h) => {
+      (window as unknown as { __hidden: boolean }).__hidden = h;
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await setHidden(true);
+  await page.clock.fastForward(60_000);
+  await setHidden(false);
+  await page.waitForTimeout(1_000);
+  await expect(waiting).toBeHidden();
+  // from coming back on, a gap is one again
+  await page.clock.fastForward(20_000);
+  await expect(waiting).toBeVisible();
+});

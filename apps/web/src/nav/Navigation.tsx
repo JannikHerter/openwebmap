@@ -224,10 +224,12 @@ function useGeolocation(
     );
     // no fix for a while (tunnel, indoors, a phone that hasn't found satellites yet)
     const check = setInterval(() => {
+      // in the background the browser sends no positions: that gap is no lost signal (and a
+      // car standing when the page comes back would get none to clear it)
+      if (document.hidden) return;
       if (gpsLost(Date.now() - last, lastSpeed)) setProblem((p) => p ?? "waiting");
     }, 5000);
-    // in the background the browser sends no positions: back on the page the gap starts now
-    // (not with the last position before it, which would tell "waiting" right away)
+    // … and back on the page the gap starts now, not with the last position before it
     const onVisible = () => {
       if (!document.hidden) last = Math.max(last, Date.now());
     };
