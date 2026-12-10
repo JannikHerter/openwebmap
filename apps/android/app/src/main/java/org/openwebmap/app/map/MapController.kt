@@ -1193,9 +1193,19 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         else map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().padding(padding).build()))
     }
 
-    private fun move(position: CameraPosition.Builder, durationMs: Int) {
+    /**
+     * `fly`: out and back in on the way (MapLibre's `animateCamera`), for a place far off; eased
+     * otherwise. A flight zooms out a little even between two points side by side: from a whole
+     * zoom level (15 after "show my location", 17 while navigating) that is the level below for
+     * a moment, its tiles with their other labels, with every new position (the web app eases).
+     */
+    private fun move(position: CameraPosition.Builder, durationMs: Int, fly: Boolean = false) {
         val update = CameraUpdateFactory.newCameraPosition(position.padding(padding).build())
-        if (durationMs > 0) map.animateCamera(update, durationMs) else map.moveCamera(update)
+        when {
+            durationMs <= 0 -> map.moveCamera(update)
+            fly -> map.animateCamera(update, durationMs)
+            else -> map.easeCamera(update, durationMs)
+        }
     }
 
     /**
@@ -1222,11 +1232,15 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom), 0)
     }
 
+    private fun inView(at: LatLng) = map.projection.visibleRegion.latLngBounds.contains(at)
+
+    /** Flies to a place out of view; one in view (the position a moment ago) the camera eases to. */
     fun flyTo(at: LngLat, zoom: Double? = null, durationMs: Int = 700) {
         val go = { animate: Boolean ->
-            val target = CameraPosition.Builder().target(LatLng(at.lat, at.lon))
+            val latLng = LatLng(at.lat, at.lon)
+            val target = CameraPosition.Builder().target(latLng)
             zoom?.let { target.zoom(it) }
-            move(target, if (animate) durationMs else 0)
+            move(target, if (animate) durationMs else 0, fly = !inView(latLng))
         }
         intent = go
         go(true)
@@ -1246,10 +1260,12 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             // padding then puts the box's middle in the middle of that
             val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(l, t, r, b), 0.0, 0.0)
             val centred = map.getCameraForLatLngBounds(bounds, intArrayOf(0, 0, 0, 0), 0.0, 0.0)
-            if (fitted != null && centred?.target != null) {
+            val middle = centred?.target
+            if (fitted != null && middle != null) {
                 move(
-                    CameraPosition.Builder().target(centred.target).zoom(minOf(fitted.zoom, maxZoom)).bearing(0.0).tilt(0.0),
+                    CameraPosition.Builder().target(middle).zoom(minOf(fitted.zoom, maxZoom)).bearing(0.0).tilt(0.0),
                     if (animated) 700 else 0,
+                    fly = !inView(middle),
                 )
             }
         }

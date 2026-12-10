@@ -111,6 +111,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val radar by vm.radar.collectAsStateWithLifecycle()
     // lifecycle-aware: the device is not asked for its position while the app is hidden
     val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
+    val shownFix by vm.shownFixes.collectAsStateWithLifecycle(initialValue = null)
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
@@ -258,7 +259,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val heading = headings.collectAsStateWithLifecycle(initialValue = null)
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, fix, heading, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
+        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
         // the levels come with the tiles, which go on loading after the map stopped moving
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
             val c = controller ?: return@LaunchedEffect
@@ -648,7 +649,8 @@ private fun MapEffects(
         // back from navigation: flat and north up again
         if (!navigating) c.resetNorth()
     }
-    LaunchedEffect(c, fix, ui.following, navigating) {
+    // (a fix that holds the dot where it is doesn't move the camera either)
+    LaunchedEffect(c, fix?.lngLat, ui.following, navigating) {
         if (navigating || !ui.following) return@LaunchedEffect
         // close enough to see where one is: "show my location" from the country view zooms in
         fix?.let { c.flyTo(it.lngLat, zoom = maxOf(c.zoom, 15.0), durationMs = 600) }

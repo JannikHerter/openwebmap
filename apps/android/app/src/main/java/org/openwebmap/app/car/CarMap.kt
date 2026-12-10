@@ -154,10 +154,12 @@ class CarMap(
 
     /** The device's position, for the dot while no trip runs. */
     fun onFix(fix: Fix) {
+        val moved = fix.lngLat != this.fix?.lngLat
         this.fix = fix
         if (nav != null) return
         draw()
-        if (preview == null) moveCamera(animate = true)
+        // (a fix that holds the dot where it is leaves the camera too)
+        if (preview == null && moved) moveCamera(animate = true)
     }
 
     /** `charging`: the charging stops the routes go through, numbered on the map as on the phone. */

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.core.api.FlowSegment
+import org.openwebmap.app.location.steadied
 import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
 import org.openwebmap.app.core.text.Incoming
@@ -113,7 +114,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         }
         lifecycleScope.launch {
             // the dot on the map: the device is only asked for its position while the car shows us
-            repeatOnLifecycle(Lifecycle.State.STARTED) { container.location.fixes.collect(map::onFix) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) { container.location.fixes.steadied().collect(map::onFix) }
         }
 
         // what the driver sees first is the last of these; the others are under it for "back"

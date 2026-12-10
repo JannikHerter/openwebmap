@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
@@ -176,6 +179,7 @@ import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.location.anyFix
 import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.location.recentFix
+import org.openwebmap.app.location.SteadyPosition
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
@@ -572,6 +576,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The device's position; collected only while the screen shows (no GPS in the background). */
     val fixes: SharedFlow<Fix> = c.location.fixes
 
+    /**
+     * The same as the map's dot shows them: held still while the device stands. One dot for the
+     * screen, kept while the app is away, so "show my location" centres on it too.
+     */
+    private val steady = SteadyPosition()
+    val shownFixes: SharedFlow<Fix> = fixes.map(steady::add)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 3_000, replayExpirationMillis = 0), replay = 1)
+
     /** Where the phone points (magnetic north); the sensor runs only while this is collected. */
     val headings: Flow<Double?> = c.heading.headings
     val strings get() = c.strings
@@ -865,7 +877,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _ui.update { it.copy(following = true) }
-        val fix = currentFix()
+        // where the dot is (a fix that holds it still is not the middle of the map)
+        val fix = shownFixes.replayCache.lastOrNull() ?: currentFix()
         if (fix != null) {
             _camera.trySend(CameraCommand.FlyTo(fix.lngLat, max(viewZoom, 15.0)))
         } else {
