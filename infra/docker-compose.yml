@@ -164,7 +164,7 @@ services:
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"
     volumes:
       - ../data/places-cache:/data/places-cache
-      # the offline regions' recipes and the main archives they read (offline-files.ts, ADR 0018)
+      # the map data, read-only, at the path the gateway has it
       - ../data/tiles:/srv/tiles:ro
     ports:
       - "127.0.0.1:8091:8091"
