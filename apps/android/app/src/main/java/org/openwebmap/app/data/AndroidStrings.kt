@@ -46,6 +46,7 @@ class AndroidStrings(private val context: Context) : AppStrings {
     override val minAbbr: String get() = context.getString(R.string.minAbbr)
     override val hourAbbr: String get() = context.getString(R.string.hourAbbr)
     override val rerouting: String get() = context.getString(R.string.rerouting)
+    override val routeFromHere: String get() = context.getString(R.string.routeFromHere)
     override val arrived: String get() = context.getString(R.string.arrived)
     override val closedAheadSpoken: String get() = context.getString(R.string.closedAheadSpoken)
     override val routeTimeRestricted: String get() = context.getString(R.string.routeTimeRestricted)

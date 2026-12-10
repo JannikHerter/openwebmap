@@ -43,18 +43,22 @@ describe("buildStyle", () => {
     const imagery = style.sources[IMAGERY_SOURCE];
     expect(imagery?.type).toBe("raster");
     expect(imagery && "tiles" in imagery ? imagery.tiles : []).toEqual([
-      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}",
+      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=2",
     ]);
     const at = index(style, IMAGERY_LAYER);
     expect(at).toBeGreaterThan(index(style, "water"));
     expect(at).toBeLessThan(index(style, "roads_major"));
-    expect(imagery && "minzoom" in imagery ? imagery.minzoom : 0).toBe(11);
-    // the imagery begins at zoom 11: up to there the normal map, area fills and casings
-    // included, which end there; buildings start later and aren't there at all
+    // the layer from map zoom 5; its 256 px tiles are a zoom further in
+    expect(layer(IMAGERY_LAYER).minzoom).toBe(5);
+    expect(imagery && "minzoom" in imagery ? imagery.minzoom : 0).toBe(6);
+    // the imagery begins at zoom 5 (a Sentinel-2 mosaic, from 11 aerial photos): up to there
+    // the normal map, area fills and casings included, which end there; buildings start
+    // later and aren't there at all
     expect(ids(style)).not.toContain("buildings");
-    for (const id of ["landuse_park", "earth", "roads_major_casing"])
-      expect(layer(id).maxzoom, id).toBe(11);
-    // labels readable over photos: light text, dark halo (from 11; the light map's below)
+    for (const id of ["landuse_park", "earth"]) expect(layer(id).maxzoom, id).toBe(5);
+    // the casings start further in: none at all
+    expect(ids(style)).not.toContain("roads_major_casing");
+    // labels readable over photos: light text, dark halo (from 5; the light map's below)
     const label = layer("places_locality");
     const normal = buildStyle(base).layers.find((l) => l.id === "places_locality") as {
       paint: Record<string, unknown>;
@@ -63,13 +67,19 @@ describe("buildStyle", () => {
       "step",
       ["zoom"],
       normal.paint["text-color"],
-      11,
+      5,
       "#ffffff",
     ]);
-    // roads: the light map's colours (a curve over the zoom) up to 11, then light lines
+    // roads: the light map's colours start at zoom 8, so below 5 their first one, from 5
+    // light lines
     const major = layer("roads_major").paint["line-color"] as unknown[];
-    expect(major.slice(0, 3)).toEqual(["interpolate", ["linear"], ["zoom"]]);
-    expect(major.slice(-2)).toEqual([11, "rgba(255, 240, 210, 0.6)"]);
+    const normalMajor = (
+      buildStyle(base).layers.find((l) => l.id === "roads_major") as unknown as {
+        paint: Record<string, unknown[]>;
+      }
+    ).paint["line-color"];
+    expect(normalMajor?.[3]).toBe(8);
+    expect(major).toEqual(["step", ["zoom"], normalMajor?.[4], 5, "rgba(255, 240, 210, 0.6)"]);
     expect(style.sprite).toMatch(/light$/);
     expect(buildStyle({ ...base, base: "satellite", dark: true }).sprite).toMatch(/dark$/);
     // and back to the normal map, nothing of satellite stays: MapLibre's diff ignores a
@@ -82,6 +92,21 @@ describe("buildStyle", () => {
       expect((l as { paint?: Record<string, unknown> }).paint?.["text-halo-width"], l.id).toBe(
         undefined,
       );
+  });
+
+  it("globe with satellite: land and water outside the imagery at every zoom", () => {
+    const style = buildStyle({ ...base, base: "satellite", globe: true });
+    const zooms = (id: string) => {
+      const l = style.layers.find((x) => x.id === id);
+      return [l?.minzoom ?? 0, l?.maxzoom ?? 24];
+    };
+    // the globe's own fills end where the imagery begins, the backdrop's start there
+    expect(zooms("world-earth")[1]).toBe(5);
+    expect(zooms("backdrop-earth")[0]).toBe(5);
+    expect(zooms("world-water")[1]).toBe(5);
+    expect(zooms("backdrop-water")[0]).toBe(5);
+    // the backdrop's lines still start at the globe's end, or they'd be drawn twice
+    expect(zooms("backdrop-roads_highway")[0]).toBe(6);
   });
 
   it("terrain: hillshade on the ground, separate source for 3D relief", () => {

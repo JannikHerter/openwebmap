@@ -199,7 +199,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             }
             if (state.status != RouteStatus.READY && !state.arrived) {
                 Text(
-                    stringResource(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed),
+                    stringResource(routeStatusText(state)),
                     Modifier.padding(bottom = 6.dp).testTag("navStatus").semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFFDE68A),
@@ -426,4 +426,11 @@ private fun Footer(
             ) { Text(stringResource(R.string.stopNavigation)) }
         }
     }
+}
+
+/** What a screen says while the route is not the one to follow (web: Navigation.tsx `nav-status`). */
+internal fun routeStatusText(state: NavState): Int = when {
+    state.status != RouteStatus.REROUTING -> R.string.rerouteFailed
+    state.toTrip -> R.string.routeFromHere
+    else -> R.string.rerouting
 }

@@ -625,6 +625,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Where the map looks, for location-biased search (set by the map as it moves). */
     private var viewCenter: LngLat? = null
     private var viewZoom = 6.0
+    private var viewTilted = false
     private var viewBounds: BBox? = null
 
     private var searchJob: Job? = null
@@ -833,15 +834,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val zoom = viewZoom
+        val tilted = viewTilted
         imageryJob = viewModelScope.launch {
             delay(300)
-            _imagery.value = imageryNote(c.http, bounds, zoom)
+            _imagery.value = imageryNote(c.http, bounds, zoom, tilted)
         }
     }
 
-    fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox) {
+    fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox, tilted: Boolean = false) {
         viewCenter = center
         viewZoom = zoom
+        viewTilted = tilted
         // where a move of the user's ended: "Search this area" a few streets from where the list
         // searched (also while it loads; our own moves, fitting the results, don't count)
         if (movedByUser) {
@@ -1487,8 +1490,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** `near`: around that place (from its card or a search around it), not around the view. */
     fun openCategory(category: Category, near: Place? = null) {
-        val (at, zoom) = searchCenter(near)
-        val center = at ?: return
+        // watching someone's live location: the view is where they are, which the search isn't
+        // told (web: CategoryPanel's `isViewingLive`); around the own position, however old, or
+        // no list
+        val watching = _ui.value.liveView != null && near == null
+        val (at, zoom) = if (watching) c.location.anyFix()?.lngLat to viewZoom else searchCenter(near)
+        val center = at ?: run {
+            if (watching) _notices.trySend(Notice.NO_LOCATION)
+            return
+        }
         categoryCenter = center to zoom
         areaFrom = null
         _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }

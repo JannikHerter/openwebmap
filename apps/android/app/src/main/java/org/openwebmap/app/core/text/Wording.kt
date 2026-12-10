@@ -28,6 +28,9 @@ interface AppStrings {
     val minAbbr: String
     val hourAbbr: String
     val rerouting: String
+
+    /** "Route from your location…": the first route from where the car is, for a trip planned from elsewhere. */
+    val routeFromHere: String
     val arrived: String
     val closedAheadSpoken: String
 

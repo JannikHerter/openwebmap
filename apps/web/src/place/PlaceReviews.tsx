@@ -5,6 +5,7 @@ import { withTimeout } from "../lib/http.ts";
 import { locale, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { nativeName, type Place } from "../search/photon.ts";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { publishReview, ratingToStars } from "./mangrove.ts";
 import { osmRef, ratedHere, rememberRated, reviewable } from "./ratings.ts";
 
@@ -92,7 +93,7 @@ export function PlaceReviews({ place }: { place: Place }) {
         <button type="button" className="link-button" onClick={() => setWriting(true)}>
           {t("writeReview")}
         </button>{" "}
-        · {data.source} ({data.license})
+        · <LicensedText text={`${data.source} (${data.license})`} />
       </p>
     ) : (
       // nothing yet: a rating is one tap away (then the form, which says it's public)
@@ -103,7 +104,7 @@ export function PlaceReviews({ place }: { place: Place }) {
           <StarButtons onPick={(n) => setWriting(n)} />
         </span>
         <p className="muted review-source">
-          {data.source} ({data.license})
+          <LicensedText text={`${data.source} (${data.license})`} />
         </p>
       </div>
     );

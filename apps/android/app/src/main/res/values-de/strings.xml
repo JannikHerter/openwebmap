@@ -13,7 +13,7 @@
     <string name="arrived">Sie haben Ihr Ziel erreicht</string>
     <string name="arriveLabel">Ankunft bis…</string>
     <string name="atm">Geldautomaten</string>
-    <string name="attrImagery">Luftbilder: staatliche Vermessungsverwaltungen</string>
+    <string name="attrImagery">Luftbilder: staatliche Vermessungsverwaltungen; Satellitenbilder: Europäische Union, enthält veränderte Copernicus-Sentinel-Daten</string>
     <string name="attrImagerySources">Die Herausgeber und ihre Lizenzen: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Kartendaten © OpenStreetMap-Mitwirkende</string>
     <string name="avoidFerries">Fähren vermeiden</string>
@@ -71,7 +71,7 @@
     <string name="fastest">Schnellste</string>
     <string name="followingLocation">Folgt Ihrem Standort</string>
     <string name="forecast">Wetter</string>
-    <string name="forecastSource">Vorhersage: Deutscher Wetterdienst, Station %1$s</string>
+    <string name="forecastSource">Vorhersage: Deutscher Wetterdienst (CC BY 4.0), Station %1$s</string>
     <string name="fromPoint">Startpunkt</string>
     <string name="fuel">Tankstellen</string>
     <string name="gpsDenied">Kein Zugriff auf den genauen Standort: Erlauben Sie ihn für OpenWebMap in den Systemeinstellungen.</string>
@@ -190,6 +190,8 @@
     <string name="reportedBy">Quelle: %1$s</string>
     <string name="rerouteFailed">Noch keine neue Route: neuer Versuch …</string>
     <string name="rerouting">Route wird neu berechnet…</string>
+    <string name="routeFromHere">Route ab Ihrem Standort…</string>
+    <string name="startsFromHere">Die Navigation beginnt an Ihrem Standort, nicht bei %1$s.</string>
     <string name="resetNorth">Karte nach Norden ausrichten</string>
     <string name="restaurant">Restaurants</string>
     <string name="rideLeg">%1$s fahren</string>
@@ -200,7 +202,7 @@
     <string name="routeOnPhone">Auf dem Handy berechnet: ohne Verkehrslage und Sperrungen.</string>
     <string name="routeTimeRestricted">Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.</string>
     <string name="routeTimeRestrictedShort">Teil der Strecke zu dieser Zeit für Autos gesperrt</string>
-    <string name="routeTooFar">Zu weit für diese Fortbewegungsart. Versuchen Sie eine andere.</string>
+    <string name="routeTooFar">Zu weit für diese Fortbewegungsart (höchstens %1$s Luftlinie). Versuchen Sie eine andere.</string>
     <string name="routing">Suche Routen…</string>
     <string name="save">Speichern</string>
     <string name="saved">Gespeichert</string>
@@ -395,7 +397,7 @@
     <string name="wxSevere">Unwetterwarnung</string>
     <string name="wxExtreme">Extreme Unwetterwarnung</string>
     <string name="wxUntil">bis %1$s</string>
-    <string name="wxSource">Quelle: Deutscher Wetterdienst</string>
+    <string name="wxSource">Quelle: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Quelle: KNMI (CC BY 4.0)</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>
@@ -686,7 +688,7 @@
     <string name="networkLocal">Lokale Route</string>
     <string name="routesHere">Routen hier</string>
     <string name="imageryCredit">Luftbild</string>
-    <string name="imageryZoomIn">Für Luftbilder hineinzoomen</string>
+    <string name="imageryZoomIn">Für Satellitenbilder hineinzoomen</string>
     <string name="imageryNoneHere">Für dieses Gebiet gibt es noch keine offenen Luftbilder.</string>
     <string name="activeNow">Aktuell</string>
     <string name="scheduled">Geplant</string>

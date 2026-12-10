@@ -503,11 +503,16 @@ class RouterTest {
         assertNull(times[TravelMode.BIKE])
         assertEquals(fixtureJson("route/koeln-walk-de.json").at("trip", "summary", "time").text!!.toDouble(), times[TravelMode.WALK]!!, 0.0)
         assertEquals(2, routeRequests().size)
-        // 150 km: too far to walk, not asked
+        // 140 km: a walk is asked too
         http.requests.clear()
-        val far = router.modeDurations(listOf(dom, LngLat(8.9, 50.9)), RouteOptions(), skip = null)
+        router.modeDurations(listOf(dom, LngLat(8.9, 50.9)), RouteOptions(), skip = null)
+        assertEquals(3, routeRequests().size)
+        // 480 km (Berlin): too far to walk or cycle, not asked
+        http.requests.clear()
+        val far = router.modeDurations(listOf(dom, LngLat(13.4, 52.52)), RouteOptions(), skip = null)
         assertNull(far[TravelMode.WALK])
-        assertEquals(2, routeRequests().size)
+        assertNull(far[TravelMode.BIKE])
+        assertEquals(1, routeRequests().size)
     }
 
     @Test
@@ -847,14 +852,26 @@ class RouterTest {
     }
 
     @Test
-    fun `a walk of more than 100 km as the crow flies is not even asked`() = runTest {
-        val amsterdam = LngLat(4.9, 52.37)
-        val e = failure { router.routes(listOf(dom, amsterdam), TravelMode.WALK, RouteOptions()) }
+    fun `a walk of more than 300 km as the crow flies is not even asked`() = runTest {
+        val berlin = LngLat(13.4, 52.52)
+        val e = failure { router.routes(listOf(dom, berlin), TravelMode.WALK, RouteOptions()) }
         assertTrue(e.tooFar)
         assertEquals(emptyList<Request>(), http.requests)
-        // the stops count: Köln → Düsseldorf → Köln → Düsseldorf is 103 km
-        assertTrue(failure { router.routes(listOf(dom, duesseldorf, dom, duesseldorf), TravelMode.WALK, RouteOptions()) }.tooFar)
+        // the stops count: Köln → Amsterdam → Köln is 420 km
+        val amsterdam = LngLat(4.9, 52.37)
+        assertTrue(failure { router.routes(listOf(dom, amsterdam, dom), TravelMode.WALK, RouteOptions()) }.tooFar)
         assertEquals(emptyList<Request>(), http.requests)
+        // Köln → Amsterdam alone (210 km) is asked
+        http.on("/api/route/route") { ok(fixture("route/koeln-walk-de.json")) }
+        assertTrue(router.routes(listOf(dom, amsterdam), TravelMode.WALK, RouteOptions()).isNotEmpty())
+    }
+
+    @Test
+    fun `the limit of each vehicle (valhalla-limits_sh)`() {
+        assertEquals(300_000.0, routeLimitM(TravelMode.WALK, RouteOptions()), 0.0)
+        assertEquals(300_000.0, routeLimitM(TravelMode.BIKE, RouteOptions()), 0.0)
+        assertEquals(1_500_000.0, routeLimitM(TravelMode.CAR, RouteOptions()), 0.0)
+        assertEquals(300_000.0, routeLimitM(TravelMode.CAR, RouteOptions(vehicle = Vehicle.SCOOTER)), 0.0)
     }
 
     @Test

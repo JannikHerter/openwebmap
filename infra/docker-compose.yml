@@ -275,14 +275,29 @@ services:
       # Android App Links (docs/android.md#links): the fingerprint of the key the app is
       # signed with, served in /.well-known/assetlinks.json. Empty: links open in the browser.
       OWM_ANDROID_CERT_SHA256: "${OWM_ANDROID_CERT_SHA256:-}"
+      # Plain TCP listeners. Go listens with Multipath TCP by default, and the kernel ignores
+      # tcp_notsent_lowat (below) for the connections of such a listener
+      GODEBUG: "multipathtcp=0"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # what the gateway's sockets may buffer of what they receive (this container's own network
-    # namespace): Linux lets a receive buffer grow to tcp_rmem's maximum (6–32 MB), and a
+    # What the gateway's sockets may hold of what they send (this container's own network
+    # namespace). Linux lets a send buffer grow to tcp_wmem's maximum and Caddy fills it: a
+    # slow download (an offline region, hundreds of MB) held 3.4 MB that way, and ~35 of them
+    # got a gateway at its 128 MB limit killed (10-15 with a 32 MB maximum). tcp_notsent_lowat stops Caddy at 128 KB of
+    # data not sent yet: 0.3 MB a download, at the same speed (what is on its way to a fast
+    # phone is not counted). tcp_wmem's maximum bounds that part too: Linux' default, for
+    # hosts tuned higher (ours: 32 MB, where a fast phone behind a deep queue held 6.1 MB
+    # instead of 3.7 MB). It is a speed limit as well (the buffer holds what is on its way
+    # for one round trip). Measured: 4 MB carry 400 Mbit/s at 50 ms and ~205 Mbit/s at
+    # 100 ms (32 MB: 350), 1 MB only ~135 Mbit/s at 50 ms
+    # (docs/research/2026-12-gateway-send-buffer.md)
+    # And what they may hold of what they receive: Linux lets a receive buffer grow to tcp_rmem's maximum (6–32 MB), and a
     # proxied download to a slow phone (the offline regions' recipes, ADR 0018) held that much
     # from the places service each, 14 MB against 3.5 MB of a file Caddy sends itself; 1 MB is
     # 4 MB a download, at full speed (docs/research/2026-12-offline-recipes.md)
     sysctls:
+      net.ipv4.tcp_notsent_lowat: "131072"
+      net.ipv4.tcp_wmem: "4096 16384 4194304"
       net.ipv4.tcp_rmem: "4096 131072 1048576"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro

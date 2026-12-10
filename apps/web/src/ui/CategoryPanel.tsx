@@ -26,6 +26,7 @@ import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { isViewingLive } from "../live/LiveShare.tsx";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
@@ -39,6 +40,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
+import { LicensedText } from "./LicensedText.tsx";
 import { mapPadding } from "./layout.ts";
 import {
   type Attr,
@@ -254,14 +256,7 @@ function PhotoCredits({ places, media }: { places: Place[]; media: Map<string, R
       <ul>
         {credited.map((c) => (
           <li key={c.id}>
-            {c.name}:{" "}
-            {c.url ? (
-              <a href={c.url} target="_blank" rel="noopener noreferrer">
-                {c.credit}
-              </a>
-            ) : (
-              c.credit
-            )}
+            {c.name}: <LicensedText text={c.credit} {...(c.url ? { href: c.url } : {})} />
           </li>
         ))}
       </ul>
@@ -416,7 +411,9 @@ export function CategoryPanel() {
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
   const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "error" | "zoom-in">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | "error" | "zoom-in" | "no-location">(
+    "loading",
+  );
   const [openStates, setOpenStates] = useState<Map<string, OpenState>>(new Map());
   const [openOnly, setOpenOnly] = useState(false);
   const [moved, setMoved] = useState(false);
@@ -443,6 +440,23 @@ export function CategoryPanel() {
         padding: mapPadding(40),
         duration: 600,
       });
+    } else if (map && isViewingLive()) {
+      // the view follows a watched live share: its middle is where the sharer is, which the
+      // search server mustn't learn (ADR 0009). Around the user, however old their position
+      // (as the typed search does), else no list: they can pick a place or search an area.
+      // (not the middle of the list before, a place's or an area's, while that's being found)
+      setCenter(undefined);
+      let cancelled = false;
+      const own = lastPosition()?.lngLat;
+      (own ? Promise.resolve(own) : knownPosition()).then((pos) => {
+        if (cancelled) return;
+        if (pos) return setCenter(pos);
+        setResults([]);
+        setStatus("no-location");
+      });
+      return () => {
+        cancelled = true;
+      };
     } else if (map && (brand || map.getZoom() >= AREA_MIN_ZOOM)) {
       // around the user while they are on the map, else around the map's middle (a chain's
       // stores at any zoom: where its suggestions were looked up)
@@ -947,6 +961,9 @@ export function CategoryPanel() {
       ) : null}
       {!looking ? <p className="muted">{t("chooseCategory")}</p> : null}
       {status === "zoom-in" && !moved ? <p className="muted">{t("nearbyZoomIn")}</p> : null}
+      {status === "no-location" && !moved ? (
+        <p className="muted">{t("locationUnavailable")}</p>
+      ) : null}
       {status === "loading" && looking ? <p className="muted">{t("searching")}</p> : null}
       {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
       {status === "ready" && looking && visible.length === 0 ? (
@@ -1054,7 +1071,9 @@ export function CategoryPanel() {
       {fuelSources.length ? (
         // every price in the list names its source; the card adds the station's master data
         <p className="muted small fuel-source">
-          {t("fuelPrices")} · {t("chargingSource")}: {fuelSources.join(", ")}
+          <LicensedText
+            text={`${t("fuelPrices")} · ${t("chargingSource")}: ${fuelSources.join(", ")}`}
+          />
         </p>
       ) : null}
       <PhotoCredits places={visible} media={media} />

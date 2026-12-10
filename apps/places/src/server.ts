@@ -15,6 +15,8 @@ import type { FuelStore } from "./fuel/store.ts";
 import {
   IMAGERY_MAX_ZOOM,
   IMAGERY_MIN_ZOOM,
+  ORTHO_MIN_ZOOM,
+  OVERVIEW_SOURCE,
   publicInfo,
   type ResolvedSource,
   selectSource,
@@ -174,7 +176,10 @@ export function createApp(
   ])
     app.use(path, limited(limits.lookups));
   for (const path of [
-    "/v1/imagery/:z/*",
+    // (not `/v1/imagery/:z/*`: it matches /v1/imagery/sources too, and a client out of tiles
+    // then loses the credit line the publishers' licences ask for)
+    "/v1/imagery/:z{[0-9]+}/*",
+    "/v1/imagery/history/*",
     "/v1/radar/:frame/*",
     "/v1/image/*",
     "/v1/street/tiles/*",
@@ -662,7 +667,8 @@ export function createApp(
   if (imagery) {
     /**
      * Imagery publishers + attribution. With `bbox=w,s,e,n&zoom=z` only those in that view
-     * (the web app shows their attribution while the satellite layer is on).
+     * (the web app shows their attribution while the satellite layer is on); `tilted=1` for a
+     * pitched view or the globe, which mix tile zooms.
      */
     app.get("/v1/imagery/sources", (c) => {
       const year = new Date().getFullYear();
@@ -670,18 +676,27 @@ export function createApp(
       const zoom = num(c.req.query("zoom"));
       const inView =
         bbox.length === 4 && bbox.every(Number.isFinite) && zoom !== undefined
-          ? sourcesInView(imagery.sources, bbox as [number, number, number, number], zoom)
-          : imagery.sources.map((s) => s.source);
+          ? sourcesInView(
+              imagery.sources,
+              bbox as [number, number, number, number],
+              zoom,
+              c.req.query("tilted") === "1",
+            )
+          : [OVERVIEW_SOURCE, ...imagery.sources.map((s) => s.source)];
       const body: ImagerySourcesResponse = {
         sources: inView.map((s) => publicInfo(s, year)),
-        minZoom: IMAGERY_MIN_ZOOM,
+        // the map's zoom, where the web app's layer begins (tiles are one zoom further in)
+        minZoom: IMAGERY_MIN_ZOOM - 1,
         maxZoom: IMAGERY_MAX_ZOOM,
       };
       c.header("cache-control", "public, max-age=3600");
       return c.json(body);
     });
 
-    /** An earlier year's aerial photo (NL only), for the layer's year picker. */
+    /**
+     * An earlier year's aerial photo (NL only), for the layer's year picker; further out the
+     * current overview, as on the normal tiles.
+     */
     app.get("/v1/imagery/history/:year{[0-9]{4}}/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
       const [year, z, x, y] = ["year", "z", "x", "y"].map((k) => Number(c.req.param(k))) as [
         number,
@@ -690,7 +705,11 @@ export function createApp(
         number,
       ];
       const entry = imagery.history?.get(year);
-      const source = entry ? selectSource([entry], z, x, y) : undefined;
+      // further out than the photos the overview, as on the current tiles
+      const source =
+        z < ORTHO_MIN_ZOOM
+          ? selectSource(imagery.sources, z, x, y)
+          : entry && selectSource([entry], z, x, y);
       if (!source)
         return c.body(EMPTY_PNG, 200, {
           "content-type": "image/png",

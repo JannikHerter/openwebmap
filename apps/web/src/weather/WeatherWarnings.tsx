@@ -5,6 +5,7 @@ import { cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 
 const GROUPS: Record<string, MessageKey> = {
   WIND: "wxWind",
@@ -85,7 +86,9 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
             </span>
           </summary>
           <WarningText warning={w} />
-          <p className="muted small">{t(w.source === "knmi" ? "wxSourceKnmi" : "wxSource")}</p>
+          <p className="muted small">
+            <LicensedText text={t(w.source === "knmi" ? "wxSourceKnmi" : "wxSource")} />
+          </p>
         </details>
       ))}
     </section>

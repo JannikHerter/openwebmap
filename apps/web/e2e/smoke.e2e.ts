@@ -591,6 +591,22 @@ test("without WebGL the map says so and search still works", async ({ page }) =>
   await expect(page.getByRole("article", { name: /Amsterdam/ })).toBeVisible();
 });
 
+test("a module dropped while the page loads doesn't leave a test on the boot screen", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "the dev build's modules; e2e/fixtures.ts loads the page again");
+  // src/main.tsx imports it statically: without it the entry never runs
+  let dropped = 0;
+  await page.route(
+    (url) => url.pathname === "/src/App.tsx",
+    (route) => (dropped++ === 0 ? route.abort("internetdisconnected") : route.continue()),
+  );
+  await page.goto("/");
+  expect(dropped).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
+});
+
 test("a failing basemap says so instead of a blank map", async ({ page }) => {
   await page.route("**/tiles/basemap.pmtiles", (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto("/#map=12/50.94/6.96");

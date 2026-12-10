@@ -207,7 +207,7 @@ fun startMapLibre(context: Context, client: OkHttpClient) {
     HttpRequestUtil.setOkHttpClient(client)
 }
 
-/** The exported styles (assets/style); satellite shows the light or dark map below zoom 11. */
+/** The exported styles (assets/style); satellite shows the light or dark map below zoom 5. */
 enum class MapStyleKind(val asset: String) { LIGHT("light"), DARK("dark"), SATELLITE("satellite"), SATELLITE_DARK("satellite-dark") }
 
 /** A start, stop or destination pin under a finger: what the trip calls it and its role. */

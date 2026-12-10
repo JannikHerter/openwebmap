@@ -333,8 +333,9 @@ function labelClose(popup: maplibregl.Popup) {
 
 function flowPopup(p: Record<string, unknown>) {
   const root = el("div", "traffic-popup");
-  root.append(el("strong", undefined, `${p.speedKph} km/h`));
-  if (p.freeFlowKph) root.append(el("div", "muted", `≈ ${p.freeFlowKph} km/h free flow`));
+  root.append(el("strong", undefined, t("flowSpeed", { speed: Number(p.speedKph) })));
+  if (p.freeFlowKph)
+    root.append(el("div", "muted", t("freeFlowSpeed", { speed: Number(p.freeFlowKph) })));
   root.append(
     el(
       "div",

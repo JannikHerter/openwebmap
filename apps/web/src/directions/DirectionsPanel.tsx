@@ -45,6 +45,7 @@ import {
   optimizeStopOrder,
   type Route,
   type RouteOptions,
+  routeLimitM,
   type StreetMode,
   type TravelMode,
   type Vehicle,
@@ -667,6 +668,7 @@ export function DirectionsPanel() {
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
+  const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
   const durations = useModeDurations(
     waypoints,
@@ -748,9 +750,10 @@ export function DirectionsPanel() {
           {t("routing")}
         </p>
       ) : null}
-      {routeStatus === "too-far" ? (
+      {/* only street routes have a distance limit (Valhalla's error 154) */}
+      {routeStatus === "too-far" && mode !== "transit" ? (
         <p className="status error" role="alert">
-          {t("routeTooFar")}
+          {t("routeTooFar", { distance: formatDistance(routeLimitM(mode, options)) })}
         </p>
       ) : null}
       {routeStatus === "no-route" ? (
@@ -846,6 +849,13 @@ export function DirectionsPanel() {
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
                   {t("viaRoads", { roads: route.via.join(", ") })}
+                </span>
+              ) : null}
+              {/* a trip planned from elsewhere: Start guides from where the device is, not from
+                  there (a simulated drive does start there). Beside Start, also while it sticks */}
+              {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
+                <span className="muted start-from-here">
+                  {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
               ) : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (

@@ -221,6 +221,12 @@ data class NavState(
     val simulated: Boolean = false,
     /** A named landmark at the next turn ("at Aral"), from the map's POIs (web: Navigation.tsx `useLandmark`). */
     val landmark: String? = null,
+    /**
+     * The route asked for is the first one from where the car is, for a trip planned from
+     * elsewhere: not a detour ("Recalculating"), the way to the trip ("Route from your
+     * location"; web: Navigation.tsx `toTrip`).
+     */
+    val toTrip: Boolean = false,
 ) {
     val turnShown: TurnShown
         get() = when {
@@ -340,6 +346,9 @@ class NavigationSession(
     /** The route is one asked from where the car was (a reroute, a faster way), not the planned trip's. */
     private var routeFromHere = false
 
+    /** The car has been on the planned route since navigation started. */
+    private var beenOnRoute = false
+
     /** A turn prompt is queued behind what is being said (see NOTICE_SPEECH_MS). */
     private var queueTurns = false
 
@@ -390,6 +399,7 @@ class NavigationSession(
         reroutedFrom = waypoints.firstOrNull()?.takeIf { it.isMyLocation }?.lngLat
         announced.clear()
         routeFromHere = false
+        beenOnRoute = false
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
         retries = 0
@@ -604,6 +614,7 @@ class NavigationSession(
                 rejoinCount = 0
                 reroutedFrom = fix.lngLat
                 plannedWaypoints = s.waypoints
+                _state.value = s.copy(toTrip = false)
                 // after a "stop reached" of this same position, not cutting it off
                 say(strings.rerouting, interrupt = reachedStops == reachedBefore)
                 // from here in the direction the car drives: the router turns it round, or
@@ -624,13 +635,18 @@ class NavigationSession(
                     rejoinCount = 0
                     reroutedFrom = fix.lngLat
                     plannedWaypoints = s.waypoints
-                    say(strings.rerouting, interrupt = reachedStops == reachedBefore)
+                    val toTrip = !routeFromHere && !beenOnRoute && s.waypoints.firstOrNull()?.isMyLocation == false
+                    _state.value = s.copy(toTrip = toTrip)
+                    say(if (toTrip) strings.routeFromHere else strings.rerouting, interrupt = reachedStops == reachedBefore)
                     // the stops reached stay behind (and only those)
                     reroute(tripFrom(here(fix.lngLat), s.waypoints, reachedStops), heading(fix))
                 }
             } else {
                 offRouteCount = 0
-                if (progress.onRoute) reroutedFrom = null
+                if (progress.onRoute) {
+                    reroutedFrom = null
+                    if (accuracy < OFF_ROUTE_M) beenOnRoute = true
+                }
             }
         } else if (isBackOn(route, s.waypoints, fix, progress, accuracy)) {
             // A new route is being asked for (or the asking failed), and the driver found the
@@ -649,6 +665,8 @@ class NavigationSession(
             if (heading(fix) != null) rejoinHeading = true
             if (++rejoinCount >= REJOIN_FIXES && drivingAlong()) {
                 rerouteJob?.cancel()
+                // on the planned route now: leaving it again is a detour
+                beenOnRoute = true
                 keepRoute()
             }
         } else {

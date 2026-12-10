@@ -710,7 +710,7 @@ export interface ImagerySourceInfo {
 export interface ImagerySourcesResponse {
   /** Sources whose imagery is in the requested view (all sources without `bbox`). */
   sources: ImagerySourceInfo[];
-  /** Tiles below this zoom are not served (the vector basemap shows instead). */
+  /** The map zoom the imagery begins at (further out the vector basemap shows). */
   minZoom: number;
   maxZoom: number;
 }

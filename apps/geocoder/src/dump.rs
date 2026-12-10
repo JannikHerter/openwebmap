@@ -358,6 +358,25 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         p.context.dedup();
     }
     if let Some(extra) = d.extra {
+        let aerodrome_tag = extra.get("aeroway").and_then(Value::as_str) == Some("aerodrome");
+        // an airport mapped on a place's area (Luxembourg Airport: place=locality) is the
+        // airport: found by the apps' airport lookup (osm_tag=aeroway:aerodrome), with its card
+        if p.key == "place" && aerodrome_tag {
+            p.key = "aeroway".into();
+            p.value = "aerodrome".into();
+        }
+        // an airport is searched by its codes ("FRA", "EDDF"): names of their own kind, which
+        // match and rank like any name but are never shown as one (`search::localized`)
+        if p.key == "aeroway" && p.value == "aerodrome" {
+            for k in ["iata", "icao"] {
+                if let Some(Value::String(c)) = extra.get(k) {
+                    let c = c.trim();
+                    if (3..=4).contains(&c.len()) && c.chars().all(|ch| ch.is_ascii_alphanumeric()) {
+                        p.names.insert(k.to_string(), c.to_ascii_uppercase());
+                    }
+                }
+            }
+        }
         for (k, v) in extra {
             if cfg.extra_tags.contains(&k) {
                 let s = match v {
@@ -403,6 +422,32 @@ mod tests {
         assert_eq!(p.extra.len(), 2);
         assert!(p.extent.is_none());
         assert_eq!(p.country, "de");
+    }
+
+    #[test]
+    fn airport_codes_are_names() {
+        let line = |key: &str, extra: &str| {
+            format!(
+                r#"{{"type":"Place","content":[{{"object_type":"W","object_id":1,"osm_key":"{key}","osm_value":"aerodrome","name":{{"name":"Liège Airport"}},"country_code":"be","centroid":[5.45,50.64],"extra":{{{extra}}}}}]}}"#
+            )
+        };
+        let place = |key: &str, extra: &str| {
+            let items = parse_line(&line(key, extra), &cfg()).unwrap();
+            let Item::Place(p) = &items[0] else { panic!() };
+            p.clone()
+        };
+        let names = |key: &str, extra: &str| place(key, extra).names;
+        let n = names("aeroway", r#""iata":"lgg","icao":"EBLG","wikidata":"Q1""#);
+        assert_eq!((n["iata"].as_str(), n["icao"].as_str()), ("LGG", "EBLG"));
+        // not a code: a list, a long text; not an aerodrome: the military tag of the same area
+        let n = names("aeroway", r#""iata":"LGG;LIE","icao":"none given""#);
+        assert!(!n.contains_key("iata") && !n.contains_key("icao"));
+        assert!(!names("military", r#""icao":"EBLG""#).contains_key("icao"));
+        // nor the military row of an airbase that is an aerodrome too (it would tie with the airport)
+        assert!(!names("military", r#""aeroway":"aerodrome","icao":"ETAR""#).contains_key("icao"));
+        // an airport mapped on a place=locality area (Luxembourg Airport) is the airport
+        let lux = place("place", r#""aeroway":"aerodrome","iata":"LUX""#);
+        assert_eq!((lux.key.as_str(), lux.value.as_str(), lux.names["iata"].as_str()), ("aeroway", "aerodrome", "LUX"));
     }
 
     #[test]
