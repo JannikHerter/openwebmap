@@ -1,15 +1,24 @@
-import type { StreetPicture, StreetPictureRef } from "@openwebmap/shared";
+import type { StreetLink, StreetPicture, StreetPictureRef } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { allowedSource, proxyUrl } from "./proxy.ts";
-import { formatLicense } from "./sources.ts";
+import { allowedSource, allowFederatedHosts, proxyUrl } from "./proxy.ts";
+import { formatLicense, openLicense } from "./sources.ts";
+import { commonsPanoramas } from "./street-commons.ts";
 
 /**
- * Street-level pictures from Panoramax (open, mostly CC BY-SA). The browser only talks to us:
+ * Street-level pictures from Panoramax (open, mostly CC BY-SA), and where it has no 360°
+ * picture also Wikimedia Commons' (street-commons.ts). The browser only talks to us:
  * metadata is fetched here and images go through the signed image proxy.
+ *
+ * api.panoramax.xyz is the federation's catalogue: it lists the pictures of every instance
+ * (OSM-FR, OSM Belgium, the Dutch test instance with Amsterdam's panoramas, private ones in
+ * Germany…), each picture's files stay on its instance.
  */
 
 const API = "https://api.panoramax.xyz/api";
 const SEARCH_RADIUS_M = 150;
+/** Searched first: in a dense area 150 m hold more pictures than one answer lists. */
+const CLOSE_RADIUS_M = 30;
+const SEARCH_LIMIT = 100;
 const TTL_MS = 6 * 3600_000;
 const MAX_CACHED = 2000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,9 +34,66 @@ export interface PanoramaxItem {
     "pers:interior_orientation"?: { field_of_view?: number };
   };
   assets?: { sd?: { href?: string } };
+  asset_templates?: { tiles?: { href?: string } };
   providers?: Array<{ name?: string }>;
-  links?: Array<{ rel?: string; id?: string }>;
+  links?: Array<{
+    rel?: string;
+    id?: string;
+    href?: string;
+    datetime?: string;
+    geometry?: { coordinates?: [number, number] };
+  }>;
 }
+
+export interface PanoramaxInstance {
+  url?: string;
+  configuration?: { license?: { id?: string } };
+}
+
+/**
+ * The hosts of the federation's instances whose default licence is open: their pictures
+ * may go through our image proxy (on top of the fixed list in proxy.ts).
+ */
+export function instanceHosts(json: { instances?: PanoramaxInstance[] }): string[] {
+  const hosts: string[] = [];
+  for (const instance of json.instances ?? []) {
+    if (!openLicense(instance.configuration?.license?.id ?? "")) continue;
+    try {
+      const url = new URL(instance.url ?? "");
+      // a real domain over https, not an address in someone's network
+      if (url.protocol !== "https:" || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname)) continue;
+      hosts.push(url.hostname.toLowerCase());
+    } catch {}
+  }
+  return hosts;
+}
+
+/** Loads the instance list into the proxy's allow list; call at start and once a day. */
+export async function refreshPanoramaxInstances(
+  fetchJson: (url: string) => Promise<unknown>,
+): Promise<number> {
+  const hosts = instanceHosts((await fetchJson(`${API}/instances`)) as never);
+  if (hosts.length) allowFederatedHosts(hosts);
+  return hosts.length;
+}
+
+/** A neighbour link with a valid id and position. */
+function streetLink(
+  link: NonNullable<PanoramaxItem["links"]>[number],
+  collection: string | undefined,
+): StreetLink | undefined {
+  const id = link.id;
+  // related pictures name their collection in the link: /collections/<id>/items/<id>
+  const coll = collection ?? link.href?.match(/\/collections\/([0-9a-f-]{36})\/items\//i)?.[1];
+  const pos = link.geometry?.coordinates;
+  if (!id || !coll || !validRef(coll, id) || !pos) return undefined;
+  if (!Number.isFinite(pos[0]) || !Number.isFinite(pos[1])) return undefined;
+  const out: StreetLink = { collection: coll, id, lngLat: [pos[0], pos[1]] };
+  if (link.datetime) out.takenAt = link.datetime;
+  return out;
+}
+
+const MAX_RELATED = 24;
 
 export function validRef(collection: string, id: string): boolean {
   return UUID.test(collection) && UUID.test(id);
@@ -43,12 +109,14 @@ export function parseStreetItem(
   const src = item.assets?.sd?.href;
   if (!id || !collection || !lngLat || !src) return undefined;
   if (!validRef(collection, id) || !allowedSource(src)) return undefined;
+  if (!openLicense(item.properties?.license)) return undefined;
   const picture: StreetPicture = {
     id,
     collection,
     lngLat: [lngLat[0], lngLat[1]],
     url: imageUrl(src),
     panorama: item.properties?.["pers:interior_orientation"]?.field_of_view === 360,
+    source: "Panoramax",
     sourceUrl: `https://api.panoramax.xyz/#focus=pic&pic=${id}`,
   };
   const { datetime, license } = item.properties ?? {};
@@ -60,13 +128,53 @@ export function parseStreetItem(
   const authors = [...new Set((item.providers ?? []).flatMap((p) => p.name ?? []))];
   if (authors.length) picture.author = authors.join(" / ");
   for (const rel of ["prev", "next"] as const) {
-    const neighbour = item.links?.find((l) => l.rel === rel)?.id;
-    if (neighbour && UUID.test(neighbour)) picture[rel] = { collection, id: neighbour };
+    const link = item.links?.find((l) => l.rel === rel);
+    const neighbour = link && streetLink(link, collection);
+    if (neighbour) picture[rel] = neighbour;
   }
+  const related = (item.links ?? [])
+    .filter((l) => l.rel === "related")
+    .flatMap((l) => streetLink(l, undefined) ?? [])
+    .slice(0, MAX_RELATED);
+  if (related.length) picture.related = related;
+  // full resolution as tiles (360° pictures): served by /v1/street/…/tiles/<col>/<row>
+  const tiles = tileGrid(item);
+  if (picture.panorama && tiles && tileSource(item, 0, 0)) picture.tiles = tiles;
   return picture;
 }
 
-/** The closest picture, preferring recent ones: five years count as much as 25 m. */
+type TileMatrixSets = Record<
+  string,
+  { tileMatrix?: Array<{ matrixWidth?: number; matrixHeight?: number }> }
+>;
+
+/** The picture's full-resolution tile grid, if it is a sane one. */
+function tileGrid(item: PanoramaxItem): { cols: number; rows: number } | undefined {
+  const sets = (item.properties as { "tiles:tile_matrix_sets"?: TileMatrixSets } | undefined)?.[
+    "tiles:tile_matrix_sets"
+  ];
+  const level = sets ? Object.values(sets)[0]?.tileMatrix?.[0] : undefined;
+  const cols = level?.matrixWidth ?? 0;
+  const rows = level?.matrixHeight ?? 0;
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1) return undefined;
+  return cols * rows <= 64 ? { cols, rows } : undefined;
+}
+
+/** One full-resolution tile of a picture (its `tiles` template), or undefined. */
+export function tileSource(item: PanoramaxItem, col: number, row: number): string | undefined {
+  const template = item.asset_templates?.tiles?.href;
+  const grid = tileGrid(item);
+  if (!template || !grid || col < 0 || row < 0 || col >= grid.cols || row >= grid.rows)
+    return undefined;
+  const src = template.replace("{TileCol}", String(col)).replace("{TileRow}", String(row));
+  return allowedSource(src) && openLicense(item.properties?.license) ? src : undefined;
+}
+
+/**
+ * The closest picture, preferring recent ones: five years count as much as 25 m. A 360°
+ * picture counts 10 m closer (it shows the place whichever way it was taken), MapComplete's
+ * uploads 30 m further (close-ups of a bench or a defibrillator, not the street).
+ */
 export function nearestPicture(
   pictures: StreetPicture[],
   target: [number, number],
@@ -74,7 +182,13 @@ export function nearestPicture(
 ): StreetPicture | undefined {
   const score = (p: StreetPicture) => {
     const age = p.takenAt ? (now - Date.parse(p.takenAt)) / (365 * 86_400_000) : 10;
-    return distanceM(p.lngLat, target) + Math.max(0, age) * 5;
+    const closeUp = p.url.includes(encodeURIComponent("https://panoramax.mapcomplete.org/"));
+    return (
+      distanceM(p.lngLat, target) +
+      Math.max(0, age) * 5 -
+      (p.panorama ? 10 : 0) +
+      (closeUp ? 30 : 0)
+    );
   };
   let best: StreetPicture | undefined;
   let bestScore = Number.POSITIVE_INFINITY;
@@ -87,6 +201,13 @@ export function nearestPicture(
     }
   }
   return best;
+}
+
+/** `west,south,east,north` of a square `radius` metres around a point. */
+export function bboxAround(lon: number, lat: number, radius: number): string {
+  const dLat = radius / 111_320;
+  const dLon = radius / (111_320 * Math.cos((lat * Math.PI) / 180));
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat].map((v) => v.toFixed(6)).join(",");
 }
 
 export interface StreetDeps {
@@ -115,28 +236,91 @@ export class StreetPictures {
       });
   }
 
-  /** Best picture near a point (positions are rounded to ~10 m for caching). */
+  /**
+   * Best picture near a point (positions are rounded to ~10 m for caching). Any picture in
+   * a box around it, not Panoramax's `place_position`: that one only finds pictures looking
+   * at the point and missed most flat ones (Berlin Mitte had none). Without a 360° picture
+   * from Panoramax, Wikimedia Commons' 360° pictures compete too.
+   */
   near(lon: number, lat: number): Promise<StreetPicture | null> {
-    const x = lon.toFixed(4);
-    const y = lat.toFixed(4);
+    const x = Number(lon.toFixed(4));
+    const y = Number(lat.toFixed(4));
     return this.cached(`near:${x},${y}`, async () => {
-      const json = (await this.fetchJson(
-        `${API}/search?place_position=${x},${y}&place_distance=0-${SEARCH_RADIUS_M}&limit=20`,
-      )) as { features?: PanoramaxItem[] };
-      const pictures = (json.features ?? []).flatMap(
-        (f) => parseStreetItem(f, this.imageUrl) ?? [],
-      );
-      return nearestPicture(pictures, [lon, lat]) ?? null;
+      const { best: found, panoramas } = await this.panoramaxNear(x, y, [lon, lat]);
+      let best = found;
+      if (!panoramas) {
+        // Commons being down leaves Panoramax' answer
+        const commons = await commonsPanoramas(this.fetchJson, x, y, this.imageUrl).catch(() => []);
+        best = nearestPicture([...(best ? [best] : []), ...commons], [lon, lat]) ?? best;
+      }
+      return best ?? null;
     });
   }
 
-  byId({ collection, id }: StreetPictureRef): Promise<StreetPicture | null> {
-    return this.cached(`item:${id}`, async () => {
-      const item = (await this.fetchJson(
-        `${API}/collections/${collection}/items/${id}`,
-      )) as PanoramaxItem;
-      return parseStreetItem(item, this.imageUrl) ?? null;
-    });
+  /**
+   * The best Panoramax picture, and whether there are 360° ones within 150 m (then Commons
+   * isn't asked). Searched within 30 m, and within 150 m unless the close search had a 360°.
+   */
+  private async panoramaxNear(
+    x: number,
+    y: number,
+    target: [number, number],
+  ): Promise<{ best?: StreetPicture; panoramas: boolean }> {
+    const pictures: StreetPicture[] = [];
+    // a box's corners are further away than its radius
+    const panorama = (p: StreetPicture) =>
+      p.panorama && distanceM(p.lngLat, target) <= SEARCH_RADIUS_M;
+    for (const radius of [CLOSE_RADIUS_M, SEARCH_RADIUS_M]) {
+      let json: { features?: PanoramaxItem[] };
+      try {
+        json = (await this.fetchJson(
+          `${API}/search?bbox=${bboxAround(x, y, radius)}&limit=${SEARCH_LIMIT}`,
+        )) as { features?: PanoramaxItem[] };
+      } catch (err) {
+        // the wider search failing leaves what the close one found
+        if (!pictures.length) throw err;
+        break;
+      }
+      // the close ones too: 150 m in a dense area hold more pictures than one answer lists
+      pictures.push(
+        ...(json.features ?? []).flatMap((f) => parseStreetItem(f, this.imageUrl) ?? []),
+      );
+      if (pictures.some(panorama)) break;
+    }
+    const best = nearestPicture(pictures, target);
+    const panoramas = pictures.some(panorama);
+    // the item has the neighbours and tiles the search result lacks
+    if (!best) return { panoramas };
+    return { best: (await this.byId(best).catch(() => null)) ?? best, panoramas };
+  }
+
+  /** With its neighbours and tiles: search results don't list the other sequences. */
+  async byId(ref: StreetPictureRef): Promise<StreetPicture | null> {
+    const item = await this.item(ref);
+    return item ? (parseStreetItem(item, this.imageUrl) ?? null) : null;
+  }
+
+  /** Where one full-resolution tile of a 360° picture is, if it has them. */
+  async tile(ref: StreetPictureRef, col: number, row: number): Promise<string | undefined> {
+    const item = await this.item(ref);
+    return item ? tileSource(item, col, row) : undefined;
+  }
+
+  private readonly items = new Map<string, { at: number; value: PanoramaxItem | null }>();
+
+  private async item({ collection, id }: StreetPictureRef): Promise<PanoramaxItem | null> {
+    const key = `${collection}/${id}`;
+    const hit = this.items.get(key);
+    if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+    const value = (await this.fetchJson(
+      `${API}/collections/${collection}/items/${id}`,
+    )) as PanoramaxItem | null;
+    if (this.items.size >= MAX_CACHED) {
+      const oldest = this.items.keys().next().value;
+      if (oldest !== undefined) this.items.delete(oldest);
+    }
+    this.items.set(key, { at: Date.now(), value });
+    return value;
   }
 
   /** Failures are not cached, "nothing here" is. */

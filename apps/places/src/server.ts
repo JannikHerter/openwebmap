@@ -173,6 +173,7 @@ export function createApp(
     "/v1/radar/:frame/*",
     "/v1/image/*",
     "/v1/street/tiles/*",
+    "/v1/street/:collection/:id/tiles/*",
   ])
     app.use(path, limited(limits.tiles));
   app.use("/v1/media", compress());
@@ -599,6 +600,22 @@ export function createApp(
       logUpstream("street", err);
       return c.json({ error: "street pictures unavailable" }, 502);
     }
+  });
+
+  /** One full-resolution tile of a 360° picture (the viewer loads the ones in view). */
+  app.get("/v1/street/:collection/:id/tiles/:col{[0-9]{1,2}}/:row{[0-9]{1,2}}", async (c) => {
+    const { collection, id } = c.req.param();
+    if (!validRef(collection, id)) return c.text("bad id", 400);
+    const src = await street
+      .tile({ collection, id }, Number(c.req.param("col")), Number(c.req.param("row")))
+      .catch((err: unknown) => logUpstream("street", err));
+    if (!src) return c.text("not found", 404);
+    const image = await deps.images.get(src).catch((err: unknown) => logUpstream("image", err));
+    if (!image) return c.text("not found", 404);
+    return c.body(new Uint8Array(image.body), 200, {
+      "content-type": image.contentType,
+      "cache-control": "public, max-age=604800, immutable",
+    });
   });
 
   app.get("/v1/image/:sig", async (c) => {

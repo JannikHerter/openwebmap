@@ -53,7 +53,7 @@ export function commonsTitlesFromTags(tags: { image?: string; commons?: string }
   return { files: [...new Set(files)], ...(category ? { category } : {}) };
 }
 
-function stripHtml(html: string | undefined): string | undefined {
+export function stripHtml(html: string | undefined): string | undefined {
   if (!html) return undefined;
   const text = html
     .replace(/<[^>]*>/g, "")
@@ -454,6 +454,14 @@ export function parsePanoramaxTagged(json: PanoramaxSearchResponse, ids: string[
   return out;
 }
 
+/** Non-commercial or no-derivatives: not open data, not shown. */
+const NOT_OPEN = /(^|[-_ ])(NC|ND)([-_ ]|$)/i;
+
+/** False for a non-commercial or no-derivatives licence (no licence: the instance's default). */
+export function openLicense(license: string | undefined): boolean {
+  return !license || !NOT_OPEN.test(license);
+}
+
 /** "CC-BY-SA-4.0" → "CC BY-SA 4.0" */
 export function formatLicense(id: string): string {
   return id
@@ -494,6 +502,7 @@ export function selectPanoramax(
     // MapComplete's uploads are close-ups of the object someone mapped (a defibrillator, a
     // bench), not a view of the street: not the photo of another place nearby
     if (/^https:\/\/panoramax\.mapcomplete\.org\//.test(src)) continue;
+    if (!openLicense(f.properties?.license)) continue;
     const d = distanceM(pos, target);
     if (d > maxDistanceM || d < 3) continue;
     const azimuth = f.properties?.["view:azimuth"];

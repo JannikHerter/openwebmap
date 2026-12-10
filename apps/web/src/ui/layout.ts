@@ -1,5 +1,5 @@
 import type { PaddingOptions } from "maplibre-gl";
-import { useEffect } from "react";
+import { createContext, useEffect } from "react";
 import { direction } from "../lib/i18n.ts";
 
 /** The map buttons on phones: gap above the attribution (styles.css) and the height of all / all
@@ -32,6 +32,9 @@ function attributionHeight(): number {
     Math.round(corner.bottom - el.getBoundingClientRect().top),
   );
 }
+
+/** Opens or closes the panel (on phones the bottom sheet), for what is shown over the map. */
+export const SheetExpanded = createContext<(expanded: boolean) => void>(() => {});
 
 function panelRect(): DOMRect | undefined {
   const el = document.querySelector<HTMLElement>(".panel");

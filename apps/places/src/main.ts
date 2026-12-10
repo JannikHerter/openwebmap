@@ -25,6 +25,7 @@ import { ImageCache } from "./proxy.ts";
 import { RadarService } from "./radar.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
+import { refreshPanoramaxInstances } from "./street.ts";
 import { WarningStore } from "./weather/dwd.ts";
 import { ForecastService, valhallaHeight } from "./weather/mosmix.ts";
 
@@ -124,6 +125,26 @@ const app = createApp({
     ),
   },
 });
+
+// the Panoramax federation's instances, for the image proxy's allow list (new ones appear)
+const loadInstances = () =>
+  refreshPanoramaxInstances(async (url) => {
+    const res = await fetch(url, {
+      headers: { "user-agent": config.userAgent, accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+    return res.json();
+  }).catch((err: unknown) => {
+    console.warn(`${new Date().toISOString()} panoramax instances: ${String(err)}`);
+    return 0;
+  });
+// without the list most of Belgium's and Germany's pictures are dropped: retry until it arrives
+const firstLoad = async () => {
+  if (!(await loadInstances())) setTimeout(firstLoad, 5 * 60_000).unref();
+};
+void firstLoad();
+setInterval(loadInstances, 24 * 3600_000).unref();
 
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>
   console.log(

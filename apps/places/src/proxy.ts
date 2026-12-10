@@ -27,8 +27,10 @@ export function proxyUrl(prefix: string, secret: string, src: string): string {
 
 /**
  * Hosts we fetch images from (defence in depth on top of the signature): Wikimedia, and the
- * Panoramax instances whose pictures cover our region. A picture on another instance is not
- * shown; add its host here after checking it.
+ * Panoramax instances whose pictures cover our region. The other instances of the Panoramax
+ * federation are added at run time from its instance list (`allowFederatedHosts`, those with
+ * an open licence): pictures of our region sit on a dozen of them (OSM Belgium, private ones
+ * in Germany and the Netherlands), and new ones appear every few months.
  */
 const ALLOWED_HOSTS = [
   /(^|\.)wikimedia\.org$/,
@@ -40,10 +42,22 @@ const ALLOWED_HOSTS = [
 ];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
+let federatedHosts: readonly string[] = [];
+
+/** The Panoramax federation's instances (host names), replacing the previous list. */
+export function allowFederatedHosts(hosts: readonly string[]): void {
+  federatedHosts = hosts.map((h) => h.toLowerCase());
+}
+
 export function allowedSource(src: string): boolean {
   try {
     const url = new URL(src);
-    return url.protocol === "https:" && ALLOWED_HOSTS.some((re) => re.test(url.hostname));
+    if (url.protocol !== "https:") return false;
+    const host = url.hostname;
+    if (ALLOWED_HOSTS.some((re) => re.test(host))) return true;
+    // an instance may serve its files from a subdomain (images.panoramax.osm.be); a host from
+    // someone else's list only on the standard port, not whatever service listens elsewhere
+    return url.port === "" && federatedHosts.some((h) => host === h || host.endsWith(`.${h}`));
   } catch {
     return false;
   }

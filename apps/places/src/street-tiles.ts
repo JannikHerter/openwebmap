@@ -2,11 +2,13 @@ import { validTile } from "./imagery.ts";
 
 /**
  * Where street-level pictures exist: Panoramax's own vector tiles (sequences and pictures),
- * fetched here and cached so browsers only talk to us. From the OpenStreetMap France
- * instance, which answers fast and holds most pictures of our region; the federated
- * catalogue's tiles time out.
+ * fetched here and cached so browsers only talk to us. From the federation's catalogue,
+ * which has every instance's pictures (OSM-FR alone missed Amsterdam's and Riedlingen's and
+ * half of Brussels'); OSM-FR's own tiles when the catalogue fails (it timed out in 2026-11,
+ * answered as fast as OSM-FR on 2026-12-06).
  */
-export const STREET_TILES = "https://panoramax.openstreetmap.fr/api/map";
+export const STREET_TILES = "https://api.panoramax.xyz/api/map";
+export const STREET_TILES_FALLBACK = "https://panoramax.openstreetmap.fr/api/map";
 /** The web app draws coverage from zoom 10 on (StreetPhotosLayer). */
 export const STREET_TILES_MIN_ZOOM = 10;
 /** Panoramax builds tiles up to 15; the map overzooms them. */
@@ -77,6 +79,9 @@ export class StreetTiles {
   /** Panoramax down: answer at once for a while instead of queueing behind timeouts. */
   private pausedUntil = 0;
   private failures = 0;
+  /** The catalogue failing: straight to OSM-FR for a while instead of 8 s per tile. */
+  private catalogueFailures = 0;
+  private skipCatalogueUntil = 0;
 
   private async download(key: string): Promise<StreetTile> {
     if (Date.now() < this.pausedUntil) return { status: "error" };
@@ -85,11 +90,30 @@ export class StreetTiles {
     while (this.active >= PARALLEL) await new Promise<void>((r) => this.waiting.push(r));
     this.active += 1;
     try {
-      const res = await this.fetchImpl(`${STREET_TILES}/${key}.mvt`, {
-        headers: { "user-agent": this.userAgent },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      let res: Response;
+      try {
+        if (Date.now() < this.skipCatalogueUntil) throw new Error("catalogue paused");
+        try {
+          res = await this.fetchImpl(`${STREET_TILES}/${key}.mvt`, {
+            headers: { "user-agent": this.userAgent },
+            signal: AbortSignal.timeout(8_000),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          this.catalogueFailures = 0;
+        } catch (err) {
+          if (++this.catalogueFailures >= PAUSE_AFTER) {
+            this.skipCatalogueUntil = Date.now() + PAUSE_MS;
+            this.catalogueFailures = 0;
+          }
+          throw err;
+        }
+      } catch {
+        res = await this.fetchImpl(`${STREET_TILES_FALLBACK}/${key}.mvt`, {
+          headers: { "user-agent": this.userAgent },
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
       this.failures = 0;
       return { status: "ok", body: new Uint8Array(await res.arrayBuffer()) };
     } catch (err) {

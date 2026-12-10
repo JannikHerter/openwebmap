@@ -368,6 +368,12 @@ export interface StreetPictureRef {
   id: string;
 }
 
+/** Another picture to walk to: where it is, so the viewer can point an arrow at it. */
+export interface StreetLink extends StreetPictureRef {
+  lngLat: [number, number];
+  takenAt?: string;
+}
+
 export interface StreetPicture extends StreetPictureRef {
   lngLat: [number, number];
   /** Through our image proxy. */
@@ -379,10 +385,22 @@ export interface StreetPicture extends StreetPictureRef {
   azimuth?: number;
   author?: string;
   license?: string;
+  /** Who publishes it, for the credit line; Commons pictures have no neighbours or heading. */
+  source: "Panoramax" | "Wikimedia Commons";
   sourceUrl: string;
   /** Neighbours in the same photo sequence. */
-  prev?: StreetPictureRef;
-  next?: StreetPictureRef;
+  prev?: StreetLink;
+  next?: StreetLink;
+  /**
+   * Pictures of other sequences close by: side streets to walk into, and the same spot on
+   * other dates.
+   */
+  related?: StreetLink[];
+  /**
+   * The full resolution as `cols` × `rows` tiles (360° pictures), each at
+   * `/v1/street/<collection>/<id>/tiles/<col>/<row>`: the viewer loads the ones in view.
+   */
+  tiles?: { cols: number; rows: number };
 }
 
 export interface StreetPictureResponse {

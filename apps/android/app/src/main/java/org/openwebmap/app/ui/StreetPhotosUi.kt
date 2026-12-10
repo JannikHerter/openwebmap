@@ -97,7 +97,7 @@ fun StreetViewer(vm: AppViewModel, street: StreetUi) {
                         // the author's name is the feed's text: plain text
                         val credit = listOfNotNull(picture.author, picture.license).joinToString(" · ")
                         Text(
-                            (if (credit.isNotEmpty()) "© $credit · " else "") + "Panoramax",
+                            (if (credit.isNotEmpty()) "© $credit · " else "") + picture.source,
                             Modifier.clickable(role = Role.Button) {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, picture.sourceUrl.toUri())) }
                             }.testTag("streetCredit"),

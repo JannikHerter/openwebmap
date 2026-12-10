@@ -37,6 +37,7 @@ import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
+import { SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
@@ -262,10 +263,19 @@ function SearchChips() {
   );
 }
 
-function Panel() {
+/**
+ * `expanded`: the panel (on phones the bottom sheet) is open. App holds it: a street photo
+ * viewer over the map closes it, wherever it was opened.
+ */
+function Panel({
+  expanded,
+  setExpanded,
+}: {
+  expanded: boolean;
+  setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+}) {
   const { view, place } = useAppState();
   const dispatch = useDispatch();
-  const [expanded, setExpanded] = useState(true);
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
   const sheetSwipe = useSheetSwipe(expanded, setExpanded);
@@ -350,6 +360,7 @@ function Panel() {
 export function App() {
   const { view, trafficVisible, measure, report, mode } = useAppState();
   const watchingLive = useViewingLive();
+  const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
   const previousView = useRef(view);
@@ -389,33 +400,35 @@ export function App() {
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
       {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
       <MapView>
-        <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
-        <RouteLayer />
-        <TransitLayer />
-        <PlaceOutline />
-        <Markers />
-        <MapInteractions />
-        <MapKeyboard />
-        <MapControls />
-        <ErrorBoundary>
-          <Suspense fallback={null}>
-            {measure ? <MeasureTool /> : null}
-            {report ? <ReportDialog /> : null}
-            {view === "navigating" ? <Navigation /> : null}
-          </Suspense>
-        </ErrorBoundary>
-        <ImageryCredit />
-        <OfflineNotice />
-        <RadarLayer />
-        <StreetPhotosLayer />
-        <IndoorLevels />
-        <RoutePopups />
-        <LiveViewer />
-        <TransferImport />
-        {/* inside MapView so panels can use the map (search bias, nearby categories) */}
-        <Panel />
-        <RouteController />
-        <UrlSync />
+        <SheetExpanded.Provider value={setExpanded}>
+          <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
+          <RouteLayer />
+          <TransitLayer />
+          <PlaceOutline />
+          <Markers />
+          <MapInteractions />
+          <MapKeyboard />
+          <MapControls />
+          <ErrorBoundary>
+            <Suspense fallback={null}>
+              {measure ? <MeasureTool /> : null}
+              {report ? <ReportDialog /> : null}
+              {view === "navigating" ? <Navigation /> : null}
+            </Suspense>
+          </ErrorBoundary>
+          <ImageryCredit />
+          <OfflineNotice />
+          <RadarLayer />
+          <StreetPhotosLayer />
+          <IndoorLevels />
+          <RoutePopups />
+          <LiveViewer />
+          <TransferImport />
+          {/* inside MapView so panels can use the map (search bias, nearby categories) */}
+          <Panel expanded={expanded} setExpanded={setExpanded} />
+          <RouteController />
+          <UrlSync />
+        </SheetExpanded.Provider>
       </MapView>
     </div>
   );
