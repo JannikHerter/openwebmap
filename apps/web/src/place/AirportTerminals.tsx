@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { distanceM } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
@@ -58,18 +58,23 @@ export function terminalsOf(airport: Place, found: Place[]): Place[] {
 export function AirportTerminals({ place }: { place: Place }) {
   const dispatch = useDispatch();
   const [terminals, setTerminals] = useState<Place[]>([]);
+  // the same airport once its details arrive (a new object): no new request unless they bring
+  // its area; the list stays until the new one is there (PlaceCard keys this by airport)
+  const [lng, lat] = place.lngLat;
+  const radiusKm = terminalRadiusKm(place);
+  const current = useRef(place);
+  current.current = place;
   useEffect(() => {
-    setTerminals([]);
     const controller = new AbortController();
-    nearbyPlaces(place.lngLat, ["aeroway:terminal"], {
-      radiusKm: terminalRadiusKm(place),
+    nearbyPlaces([lng, lat], ["aeroway:terminal"], {
+      radiusKm,
       limit: 50,
       signal: controller.signal,
     })
-      .then((found) => setTerminals(terminalsOf(place, found)))
+      .then((found) => setTerminals(terminalsOf(current.current, found)))
       .catch(() => {});
     return () => controller.abort();
-  }, [place]);
+  }, [lng, lat, radiusKm]);
 
   if (!terminals.length) return null;
   return (

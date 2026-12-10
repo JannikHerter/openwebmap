@@ -321,7 +321,9 @@ export function PlaceCard({ place }: { place: Place }) {
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}
-      {isAirport(place) ? <AirportTerminals place={place} /> : null}
+      {isAirport(place) ? (
+        <AirportTerminals key={`${place.osm?.type}${place.osm?.id}`} place={place} />
+      ) : null}
 
       {attributes.length ? (
         <ul className="place-attributes" aria-label={t("features")}>

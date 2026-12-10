@@ -367,7 +367,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         }
         // an airport is searched by its codes ("FRA", "EDDF"): names of their own kind, which
         // match and rank like any name but are never shown as one (`search::localized`)
-        if (p.key == "aeroway" && p.value == "aerodrome") || aerodrome_tag {
+        if p.key == "aeroway" && p.value == "aerodrome" {
             for k in ["iata", "icao"] {
                 if let Some(Value::String(c)) = extra.get(k) {
                     let c = c.trim();
@@ -443,6 +443,8 @@ mod tests {
         let n = names("aeroway", r#""iata":"LGG;LIE","icao":"none given""#);
         assert!(!n.contains_key("iata") && !n.contains_key("icao"));
         assert!(!names("military", r#""icao":"EBLG""#).contains_key("icao"));
+        // nor the military row of an airbase that is an aerodrome too (it would tie with the airport)
+        assert!(!names("military", r#""aeroway":"aerodrome","icao":"ETAR""#).contains_key("icao"));
         // an airport mapped on a place=locality area (Luxembourg Airport) is the airport
         let lux = place("place", r#""aeroway":"aerodrome","iata":"LUX""#);
         assert_eq!((lux.key.as_str(), lux.value.as_str(), lux.names["iata"].as_str()), ("aeroway", "aerodrome", "LUX"));
