@@ -90,8 +90,9 @@ and the box's ext4 has none.
   (it lists the new builds and removes the recipes and the links in `.sources`; a region
   added with `REGION=…` is only built again when the run names it that way, so once more for
   each of those); the older version serves those. The copies need their space again (28.5 GB
-  for today's 17 regions): with many more countries, take regions out of
-  `offline-regions.tsv` first. Without that step the downloads fail until the older version's own
+  for today's 17 regions): with many more countries, drop regions first (out of
+  `offline-regions.tsv`, and their `<id>.*.pmtiles*` deleted: a region whose map or recipe
+  is still there stays listed). Without that step the downloads fail until the older version's own
   `build-offline.sh` has run, and the recipes (`*.virtual`) and `data/tiles/offline/.sources`
   (the hard links: the disk space of the previous archives) have to be deleted by hand.
 

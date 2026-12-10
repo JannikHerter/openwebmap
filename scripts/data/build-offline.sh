@@ -32,8 +32,9 @@
 #   scripts/data/build-offline.sh nederland    # only these
 #   REGION="koeln	Köln	6.8,50.85,7.1,51.05" scripts/data/build-offline.sh koeln   # an extra one
 #                                              # (it stays in the list on later runs; to
-#                                              # drop it, delete its .pmtiles and .routing.tar:
-#                                              # the next run removes its .json)
+#                                              # drop a region, take it out of the tsv if it
+#                                              # is there and delete its <id>.*.pmtiles*, the
+#                                              # map or its recipe: the next run removes the rest)
 #   SEARCH_ONLY=1 scripts/data/build-offline.sh   # only a search index for each listed build
 #                                              # that has none (builds from before ADR 0014):
 #                                              # cut with the build's own box and added to it,
