@@ -13,6 +13,7 @@
 #          the elevation tiles)
 #        - our hiking/cycling/indoor tiles (~5 min, build-overlays.sh), then the public
 #          transport lines (~20 min, build-transit-lines.sh)
+#        - venue outlines for "At this place" on the place card (~4 min, build-venues.sh)
 #   3. transit (only if listed in STEPS): GTFS downloads + MOTIS import (~1 min plus the
 #      downloads, ~8 GB peak), after the parallel steps so that the peaks don't add up
 #      Each step swaps its result in when done; the old data keeps serving until then.
@@ -47,7 +48,7 @@ LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS"
 rm -f "$LOGS"/.*.result
 # unset = everything; set (even empty) = only the steps listed
-STEPS="${STEPS-download tiles terrain search routing overlays}"
+STEPS="${STEPS-download tiles terrain search routing overlays venues}"
 STEPS=" ${STEPS} "
 STEPS="${STEPS// photon / search }"
 # The search index: the own geocoder once it exists, Photon until then
@@ -110,6 +111,8 @@ has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
 # shellcheck disable=SC2329 # called by step
 overlays() { "$ROOT/scripts/data/build-overlays.sh" && "$ROOT/scripts/data/build-transit-lines.sh"; }
 has overlays && run_bg overlays overlays
+# the outlines of malls, stations, museums … whose shops the place card lists (~4 min)
+has venues && run_bg venues "$ROOT/scripts/data/build-venues.sh"
 if has routing; then
   if has search; then threads=$THREADS_PARALLEL; else threads=$(nproc); fi
   run_bg routing env VALHALLA_BUILD_THREADS="${VALHALLA_BUILD_THREADS:-$threads}" "$ROOT/scripts/data/build-routing.sh"

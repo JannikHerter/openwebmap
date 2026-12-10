@@ -173,6 +173,111 @@ describe("heavy-lock.sh", () => {
     expect(tickets()).toEqual([]);
   });
 
+  describe("a job started again from its checkout", () => {
+    /** Two checkouts: plain folders outside git, each its own. */
+    function checkouts() {
+      const a = join(dir, "a");
+      const b = join(dir, "b");
+      mkdirSync(a);
+      mkdirSync(b);
+      return { a, b };
+    }
+
+    /** The names of the jobs that ran, in the order they ran. */
+    function order() {
+      const file = join(dir, "order");
+      return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : [];
+    }
+
+    /** A job in `cwd` that adds `name` to order(); `waiting()` resolves once it queues. */
+    function start(name: string, cwd: string, timeout = "30", extra: Record<string, string> = {}) {
+      const child = spawn(
+        SCRIPT,
+        ["--slots", "1", "--timeout", timeout, "--", "bash", "-c", `echo ${name} >> ../order`],
+        { cwd, env: env(extra), stdio: ["ignore", "ignore", "pipe"] },
+      );
+      let err = "";
+      child.stderr?.on("data", (d) => (err += d));
+      const exited = exitOf(child);
+      return {
+        child,
+        err: () => err,
+        exited,
+        waiting: () =>
+          waitUntil(() => err.includes("waiting for one of"), `${name} didn't queue`, 20_000),
+      };
+    }
+
+    it("keeps its place after --timeout", async () => {
+      const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
+      const { a, b } = checkouts();
+      try {
+        const first = start("a1", a, "3");
+        await first.waiting();
+        const other = start("b", b);
+        await other.waiting();
+        expect(await first.exited).toBe(75);
+        expect(first.err()).toContain("keeps this place in the queue");
+        const again = start("a2", a);
+        await again.waiting();
+        expect(again.err()).toContain("back in the queue at the place taken at");
+        await holder.release();
+        expect(await again.exited).toBe(0);
+        expect(await other.exited).toBe(0);
+      } finally {
+        await holder.release();
+      }
+      expect(order()).toEqual(["a2", "b"]);
+      expect(readdirSync(join(dir, "kept"))).toEqual([]);
+    });
+
+    // a coding agent's harness may kill a background command outright at its time limit
+    it("keeps its place after it was killed while waiting", async () => {
+      const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
+      const { a, b } = checkouts();
+      try {
+        const first = start("a1", a);
+        await first.waiting();
+        const other = start("b", b);
+        await other.waiting();
+        first.child.kill("SIGKILL");
+        await first.exited;
+        const again = start("a2", a);
+        await again.waiting();
+        await holder.release();
+        expect(await again.exited).toBe(0);
+        expect(await other.exited).toBe(0);
+      } finally {
+        await holder.release();
+      }
+      expect(order()).toEqual(["a2", "b"]);
+    });
+
+    it("queues at the back once the kept place has expired, or from another checkout", async () => {
+      const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
+      const { a, b } = checkouts();
+      try {
+        const first = start("a1", a, "3");
+        await first.waiting();
+        const other = start("b", b);
+        await other.waiting();
+        expect(await first.exited).toBe(75);
+        const c = join(dir, "c");
+        mkdirSync(c);
+        const elsewhere = start("c", c);
+        await elsewhere.waiting();
+        const again = start("a2", a, "30", { OWM_HEAVY_KEEP: "0" });
+        await again.waiting();
+        expect(again.err()).not.toContain("back in the queue");
+        await holder.release();
+        for (const job of [other, elsewhere, again]) expect(await job.exited).toBe(0);
+      } finally {
+        await holder.release();
+      }
+      expect(order()).toEqual(["b", "c", "a2"]);
+    });
+  });
+
   it("isn't held up by the ticket of a waiter that is gone", async () => {
     mkdirSync(join(dir, "queue"));
     // a pid that has ended, and a live one whose process holds no lock on the ticket (reused)
