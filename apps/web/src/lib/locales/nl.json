@@ -44,7 +44,7 @@
   "noRoute": "Geen route gevonden.",
   "arriveAround": "aankomst {time}",
   "outsideRegion": "Geen route: OpenWebMap dekt Duitsland, Nederland, België en Luxemburg.",
-  "routeTooFar": "Te ver voor deze manier van reizen. Probeer een andere.",
+  "routeTooFar": "Te ver voor deze manier van reizen (hoogstens {distance} hemelsbreed). Probeer een andere.",
   "attrRelief": "Reliëf:",
   "attrImagery": "Luchtfoto's: nationale en regionale karteringsdiensten",
   "attrSources": "bronnen",

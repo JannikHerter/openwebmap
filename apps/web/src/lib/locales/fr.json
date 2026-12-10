@@ -44,7 +44,7 @@
   "noRoute": "Aucun itinéraire trouvé.",
   "arriveAround": "arrivée {time}",
   "outsideRegion": "Pas d'itinéraire : OpenWebMap couvre l'Allemagne, les Pays-Bas, la Belgique et le Luxembourg.",
-  "routeTooFar": "Trop loin pour ce mode de déplacement. Essayez-en un autre.",
+  "routeTooFar": "Trop loin pour ce mode de déplacement ({distance} à vol d'oiseau au maximum). Essayez-en un autre.",
   "attrRelief": "Relief :",
   "attrImagery": "Photos aériennes : instituts géographiques nationaux et régionaux",
   "attrSources": "sources",

@@ -44,7 +44,7 @@
   "noRoute": "No route found.",
   "arriveAround": "arrive {time}",
   "outsideRegion": "No route: OpenWebMap covers Germany, the Netherlands, Belgium and Luxembourg.",
-  "routeTooFar": "Too far for this way of travelling. Try another one.",
+  "routeTooFar": "Too far for this way of travelling (at most {distance} as the crow flies). Try another one.",
   "attrRelief": "Relief:",
   "attrImagery": "Aerial imagery: national and state mapping agencies",
   "attrSources": "sources",

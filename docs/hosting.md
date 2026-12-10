@@ -456,7 +456,10 @@ of the static files is the answer.
   then 20 / s. Above that it answers 429, so one client can't keep Wikimedia, Mangrove or
   Panoramax busy for everyone.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
-  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops).
+  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops, 300 km
+  by bike and on foot, measured as the crow flies). The web and Android apps keep a copy of these
+  limits (`valhalla.ts`, `Router.kt`) to name them and to skip requests beyond them; a box set up
+  before 2026-12-10 still refuses walks over 100 km: run the script again and restart Valhalla.
   It also lets requests set map matching's `breakage_distance`, which the traffic service
   needs for feed lines with points several km apart (a box set up before 2026-12-03: run it
   again and restart Valhalla).

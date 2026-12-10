@@ -202,7 +202,7 @@
     <string name="routeOnPhone">Op de telefoon berekend: zonder actueel verkeer en afsluitingen.</string>
     <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>
     <string name="routeTimeRestrictedShort">Deel van de route op dit tijdstip dicht voor auto\'s</string>
-    <string name="routeTooFar">Te ver voor deze manier van reizen. Probeer een andere.</string>
+    <string name="routeTooFar">Te ver voor deze manier van reizen (hoogstens %1$s hemelsbreed). Probeer een andere.</string>
     <string name="routing">Routes zoeken…</string>
     <string name="save">Opslaan</string>
     <string name="saved">Opgeslagen</string>

@@ -45,6 +45,7 @@ import {
   optimizeStopOrder,
   type Route,
   type RouteOptions,
+  routeLimitM,
   type StreetMode,
   type TravelMode,
   type Vehicle,
@@ -749,9 +750,10 @@ export function DirectionsPanel() {
           {t("routing")}
         </p>
       ) : null}
-      {routeStatus === "too-far" ? (
+      {/* only street routes have a distance limit (Valhalla's error 154) */}
+      {routeStatus === "too-far" && mode !== "transit" ? (
         <p className="status error" role="alert">
-          {t("routeTooFar")}
+          {t("routeTooFar", { distance: formatDistance(routeLimitM(mode, options)) })}
         </p>
       ) : null}
       {routeStatus === "no-route" ? (

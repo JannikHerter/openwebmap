@@ -958,18 +958,28 @@ async function roadsAlong(encodedShape: string, costing: string, signal?: AbortS
 }
 
 /**
- * Travel time per mode for the mode tabs ("Car 44 min · Bike 2 h 24 · Walk 8 h"). One light
- * request per mode, in parallel; a mode that can't be routed (limits, no path) is left out.
- */
-/**
  * Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh): the sum of the
  * straight-line distances between the waypoints.
  */
-const MODE_LIMIT_M: Partial<Record<StreetMode, number>> = {
+const COSTING_LIMIT_M: Record<string, number | undefined> = {
+  auto: 1_500_000,
+  truck: 1_500_000,
+  motorcycle: 1_500_000,
+  motor_scooter: 300_000,
   bicycle: 300_000,
-  pedestrian: 100_000,
+  pedestrian: 300_000,
 };
 
+/** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
+export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
+  // every costing is listed; an unknown one gets the car's limit
+  return COSTING_LIMIT_M[costingFor(mode, options)] ?? 1_500_000;
+}
+
+/**
+ * Travel time per mode for the mode tabs ("Car 44 min · Bike 2 h 24 · Walk 8 h"). One light
+ * request per mode, in parallel; a mode that can't be routed (limits, no path) is left out.
+ */
 export async function fetchModeDurations(
   waypoints: LngLat[],
   options: RouteOptions,
@@ -986,7 +996,7 @@ export async function fetchModeDurations(
   const times = await Promise.all(
     modes.map((m) =>
       // beyond the router's limit for this mode it answers 400 anyway: don't ask
-      straight > (MODE_LIMIT_M[m] ?? Number.POSITIVE_INFINITY)
+      straight > routeLimitM(m, options)
         ? undefined
         : request(waypoints, m, options, when?.time === undefined, 0, signal, when)
             .then((r) => r.trip?.summary.time)

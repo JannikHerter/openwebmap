@@ -17,7 +17,10 @@ sl = c["service_limits"]
 # Region: DE + NL + BE + LU (longest sensible trip ≈ 1,300 km). The app allows 6 waypoints.
 sl["auto"].update(max_distance=1_500_000, max_locations=10)
 sl["bicycle"].update(max_distance=300_000, max_locations=10)
-sl["pedestrian"].update(max_distance=100_000, max_locations=10)
+# Walking as far as cycling: a walk costs Valhalla about half of a bike route of the same
+# distance (benchmark 2026-12-10, 22 city pairs up to 255 km: at most 5 s and 0.6 GB per
+# walk; the bike up to 8 s). Keep apps/web valhalla.ts and the Android Router.kt in step.
+sl["pedestrian"].update(max_distance=300_000, max_locations=10)
 sl["truck"].update(max_distance=1_500_000, max_locations=10)
 sl["motorcycle"].update(max_distance=1_500_000, max_locations=10)
 sl["motor_scooter"].update(max_distance=300_000, max_locations=10)

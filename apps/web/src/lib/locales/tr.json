@@ -44,7 +44,7 @@
   "noRoute": "Güzergâh bulunamadı.",
   "arriveAround": "varış {time}",
   "outsideRegion": "Güzergâh yok: OpenWebMap Almanya, Hollanda, Belçika ve Lüksemburg'u kapsar.",
-  "routeTooFar": "Bu ulaşım şekli için çok uzak. Başka birini deneyin.",
+  "routeTooFar": "Bu ulaşım şekli için çok uzak (kuş uçuşu en fazla {distance}). Başka birini deneyin.",
   "attrRelief": "Arazi:",
   "attrImagery": "Hava fotoğrafları: ulusal ve eyalet harita kurumları",
   "attrSources": "kaynaklar",
