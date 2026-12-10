@@ -247,8 +247,12 @@ old formula: then the box may still serve an image that builds format 2.
 - **A new C dependency** (`zstd` 0.13, which builds libzstd). It is maintained, widely used,
   and built in the same Docker image.
 - **Limits of the format**: OSM ids up to 2^37 (OSM is at ~1.3·10^10 < 2^34), at most 2^24
-  postcodes + long house numbers (BE + LU: 14,421 entries) and 2^24 house-number parts. The
-  build fails with a clear error beyond them.
+  postcodes + long house numbers (BE + LU: 14,421 entries; the live four-country index: 484,354) and
+  2^24 house-number parts. The build fails with a clear error beyond them. These count
+  distinct strings: the build keeps all of them in memory to look them up (~100 bytes each,
+  no cap as for names and terms, where a repeat only costs disk; with the cap, 1.28 million
+  at the default memory, every further one would have taken a new id per house number and
+  Europe would have hit the limit).
 - **Version 2 reading code** stays until every index in use is format 3. It can go after the
   next monthly import on the box. The offline SQLite files are unaffected.
 

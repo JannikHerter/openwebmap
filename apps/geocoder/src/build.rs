@@ -455,9 +455,13 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     let hn_path = opts.tmp.join("hn.tmp");
     let mut hn_out = BufWriter::with_capacity(1 << 20, File::create(&hn_path)?);
     let mut hn_count = 0u64;
-    let mut strings = Interner::create(&opts.out, "strings", mem)?;
+    // Every postcode and long house number once, however many there are (no cap on the
+    // lookups, ~100 bytes of memory each): a house number record has 24 bits for the id, which
+    // is room for the distinct ones, not for one per house number
+    let mut strings = Interner::create(&opts.out, "strings", usize::MAX)?;
     // per house number: id + 1 of its own [locality, district] in hnparts.bin/idx, 0 = none
-    let mut hn_parts = Interner::create(&opts.out, "hnparts", mem)?;
+    // (24 bits as well: every pair once)
+    let mut hn_parts = Interner::create(&opts.out, "hnparts", usize::MAX)?;
     // per street with house numbers: its first house number (and, from step 3, its document)
     let hs_path = opts.out.join("hnstreets.bin");
     let mut hn_streets = (BufWriter::with_capacity(1 << 20, File::create(&hs_path)?), 0u64);
@@ -559,8 +563,11 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     let sample_every = (serial2 / INFO_SAMPLES).max(1);
     let mut samples: Vec<Vec<u8>> = Vec::new();
     let mut info_off = 0u64;
-    let mut parts = Interner::create(&opts.out, "parts", mem)?;
-    let mut terms = Interner::create(&opts.out, "terms", mem)?;
+    // names and address terms: 1/16 of the memory budget for looking them up (about 128 bytes
+    // each); one that comes again beyond that only costs disk
+    let lookups = (mem / 16 / 128).max(10_000);
+    let mut parts = Interner::create(&opts.out, "parts", lookups)?;
+    let mut terms = Interner::create(&opts.out, "terms", lookups)?;
     let mut kv_ids: HashMap<String, u32> = HashMap::new();
     let mut meta = Meta { version: store::VERSION, languages: opts.languages.clone(), ..Default::default() };
     let mut cc_ids: HashMap<String, u16> = HashMap::new();
@@ -1281,20 +1288,20 @@ fn index_doc(
     doc
 }
 
-/// Variable-length strings, each stored once (up to a memory cap; beyond it, new strings are
-/// stored again instead of looked up).
+/// Variable-length strings, each stored once while the lookups have room (`cap` strings;
+/// beyond it, a new string is stored again each time it comes, under a new id).
 pub struct Interner {
     data: BufWriter<File>,
     idx: BufWriter<File>,
     off: u64,
     map: HashMap<String, u32>,
-    /// strings kept in `map`: about 128 bytes each, 1/16 of the memory budget
+    /// strings kept in `map` for looking up
     cap: usize,
     pub count: u64,
 }
 
 impl Interner {
-    fn create(dir: &Path, name: &str, mem: usize) -> io::Result<Interner> {
+    fn create(dir: &Path, name: &str, cap: usize) -> io::Result<Interner> {
         let mut idx = BufWriter::new(File::create(dir.join(format!("{name}.idx")))?);
         idx.write_all(&0u64.to_le_bytes())?;
         Ok(Interner {
@@ -1302,7 +1309,7 @@ impl Interner {
             idx,
             off: 0,
             map: HashMap::new(),
-            cap: (mem / 16 / 128).max(10_000),
+            cap,
             count: 0,
         })
     }
@@ -1327,5 +1334,30 @@ impl Interner {
         self.idx.flush()?;
         self.map = HashMap::new();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_interner_without_a_cap_gives_a_string_one_id() {
+        let dir = std::env::temp_dir().join(format!("owm-interner-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // room to look up 3 strings: the fourth and fifth get a new id each time they come
+        let mut capped = Interner::create(&dir, "capped", 3).unwrap();
+        let mut all = Interner::create(&dir, "all", usize::MAX).unwrap();
+        for round in 0..3u32 {
+            for i in 0..5u32 {
+                let s = format!("postcode {i}");
+                assert_eq!(all.intern(&s).unwrap(), i);
+                let id = capped.intern(&s).unwrap();
+                assert_eq!(id, if i < 3 || round == 0 { i } else { 3 + 2 * round + (i - 3) });
+            }
+        }
+        assert_eq!(all.count, 5);
+        assert_eq!(capped.count, 9);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
