@@ -222,6 +222,7 @@ const en = {
   liveViewerWaiting: "waiting for the first position…",
   transferTitle: "Places from another device",
   transferAsk: "Add {n} places to your saved places?",
+  transferFull: "No room for {skipped} of them: you can save {max} places at most.",
   transferAdd: "Add",
   transferSend: "Send to another device",
   transferCopied: "Too many places for a QR code: the link was copied instead.",
@@ -568,6 +569,7 @@ const en = {
   importPlaces: "Import places (GeoJSON, GPX, KML)",
   importedN: "{n} places imported.",
   importNone: "No new places found in this file.",
+  importFull: "{n} imported, no room for {skipped}: you can save {max} places at most.",
   noSavedPlaces: "No saved places yet.",
   parkedCar: "Parked car",
   parkedSince: "Parked at {time}",
@@ -1043,6 +1045,8 @@ const de: Dictionary = {
   liveViewerWaiting: "warte auf die erste Position…",
   transferTitle: "Orte von einem anderen Gerät",
   transferAsk: "{n} Orte zu Ihren gespeicherten Orten hinzufügen?",
+  transferFull:
+    "Für {skipped} davon ist kein Platz mehr: Sie können höchstens {max} Orte speichern.",
   transferAdd: "Hinzufügen",
   transferSend: "An anderes Gerät senden",
   transferCopied: "Zu viele Orte für einen QR-Code: Der Link wurde stattdessen kopiert.",
@@ -1391,6 +1395,8 @@ const de: Dictionary = {
   importPlaces: "Orte importieren (GeoJSON, GPX, KML)",
   importedN: "{n} Orte importiert.",
   importNone: "In dieser Datei wurden keine neuen Orte gefunden.",
+  importFull:
+    "{n} importiert, für {skipped} ist kein Platz mehr: Sie können höchstens {max} Orte speichern.",
   noSavedPlaces: "Noch keine gespeicherten Orte.",
   parkedCar: "Geparktes Auto",
   parkedSince: "Geparkt um {time}",
@@ -1865,6 +1871,8 @@ const nl: Dictionary = {
   liveViewerWaiting: "wachten op de eerste positie…",
   transferTitle: "Plekken van een ander apparaat",
   transferAsk: "{n} plekken toevoegen aan je bewaarde plekken?",
+  transferFull:
+    "Voor {skipped} daarvan is geen ruimte meer: je kunt maximaal {max} plekken bewaren.",
   transferAdd: "Toevoegen",
   transferSend: "Naar ander apparaat sturen",
   transferCopied: "Te veel plekken voor een QR-code: de link is in plaats daarvan gekopieerd.",
@@ -2214,6 +2222,8 @@ const nl: Dictionary = {
   importPlaces: "Plaatsen importeren (GeoJSON, GPX, KML)",
   importedN: "{n} plaatsen geïmporteerd.",
   importNone: "Geen nieuwe plaatsen gevonden in dit bestand.",
+  importFull:
+    "{n} geïmporteerd, voor {skipped} is geen ruimte meer: je kunt maximaal {max} plaatsen bewaren.",
   noSavedPlaces: "Nog geen bewaarde plaatsen.",
   parkedCar: "Geparkeerde auto",
   parkedSince: "Geparkeerd om {time}",
@@ -2690,6 +2700,8 @@ const fr: Dictionary = {
   liveViewerWaiting: "en attente de la première position…",
   transferTitle: "Lieux d'un autre appareil",
   transferAsk: "Ajouter {n} lieux à vos lieux enregistrés ?",
+  transferFull:
+    "Il n'y a plus de place pour {skipped} d'entre eux : vous pouvez enregistrer {max} lieux au maximum.",
   transferAdd: "Ajouter",
   transferSend: "Envoyer vers un autre appareil",
   transferCopied: "Trop de lieux pour un code QR : le lien a été copié à la place.",
@@ -3045,6 +3057,8 @@ const fr: Dictionary = {
   importPlaces: "Importer des lieux (GeoJSON, GPX, KML)",
   importedN: "{n} lieux importés.",
   importNone: "Aucun nouveau lieu trouvé dans ce fichier.",
+  importFull:
+    "Lieux importés : {n} ; faute de place, non importés : {skipped}. Vous pouvez enregistrer {max} lieux au maximum.",
   noSavedPlaces: "Pas encore de lieux enregistrés.",
   parkedCar: "Voiture garée",
   parkedSince: "Garée à {time}",

@@ -202,6 +202,35 @@ test("saved places can be exported and imported as files", async ({ page }) => {
   expect(saved.map((p: { name: string }) => p.name)).toContain("Amsterdam Centraal");
 });
 
+test("a full list imports only the places that fit", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "owm:saved",
+      JSON.stringify(
+        Array.from({ length: 99 }, (_, i) => ({
+          id: `n${i}`,
+          name: `P${i}`,
+          lngLat: [6.95, 50.94],
+        })),
+      ),
+    ),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("Import places (GeoJSON, GPX, KML)").setInputFiles({
+    name: "many.gpx",
+    mimeType: "application/gpx+xml",
+    buffer: Buffer.from(
+      '<gpx><wpt lat="52.3791" lon="4.9003"><name>A</name></wpt><wpt lat="52.37" lon="4.9"><name>B</name></wpt><wpt lat="52.36" lon="4.9"><name>C</name></wpt></gpx>',
+    ),
+  });
+  await expect(page.getByRole("status")).toHaveText(
+    "1 imported, no room for 2: you can save 100 places at most.",
+  );
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("owm:saved") ?? "[]"));
+  expect(saved).toHaveLength(100);
+});
+
 test("the settings link to the imprint and privacy pages", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
@@ -1019,6 +1048,55 @@ test("saved places move to another device with a link", async ({ page, browser }
     expect(other.url()).not.toContain("import=");
   } finally {
     await other.close();
+  }
+});
+
+test("a transfer link into a full list says what doesn't fit", async ({ page, browser }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "owm:saved",
+      JSON.stringify([
+        { id: "n1", name: "Kölner Dom", lngLat: [6.958, 50.941] },
+        { id: "n2", name: "Hauptbahnhof", lngLat: [6.959, 50.943] },
+      ]),
+    ),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Send to another device" }).click();
+  await expect(page.getByRole("dialog", { name: "Send to phone" })).toBeVisible();
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".qr-dialog")?.dataset.url ?? "",
+  );
+
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    if (localStorage.getItem("owm:saved")) return;
+    localStorage.setItem(
+      "owm:saved",
+      JSON.stringify(
+        Array.from({ length: 99 }, (_, i) => ({ id: `x${i}`, name: `P${i}`, lngLat: [6.9, 50.9] })),
+      ),
+    );
+  });
+  const other = await context.newPage();
+  try {
+    await other.goto(link);
+    const ask = other.getByRole("dialog", { name: "Places from another device" });
+    await expect(ask).toContainText("No room for 1 of them: you can save 100 places at most.");
+    await ask.getByRole("button", { name: "Add" }).click();
+    await expect
+      .poll(() =>
+        other.evaluate(() => JSON.parse(localStorage.getItem("owm:saved") ?? "[]").length),
+      )
+      .toBe(100);
+    // full now: the place already saved is no news, the other one has no room
+    await other.goto("about:blank");
+    await other.goto(link);
+    await expect(ask).toContainText("No room for 1 of them: you can save 100 places at most.");
+    await expect(ask.getByRole("button", { name: "Add" })).toBeDisabled();
+  } finally {
+    await context.close();
   }
 });
 

@@ -1,4 +1,4 @@
-import { MAX_LIST_NAME, MAX_NOTE, type SavedPlace } from "../place/saved.ts";
+import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import type { LngLat } from "./geo.ts";
 
@@ -214,23 +214,32 @@ function pointsOf(text: string, tag: "trkpt" | "rtept"): LngLat[] {
 
 /**
  * Adds imported places to the saved ones, skipping duplicates (same id). Home and work stay
- * where they are: an imported label only counts if no saved place has it yet.
+ * where they are: an imported label only counts if no saved place has it yet. Only as many as
+ * fit into the saved places (MAX_SAVED): the next save would drop the rest again, and the
+ * user's own with them.
  */
-export function mergePlaces(saved: SavedPlace[], imported: SavedPlace[]): SavedPlace[] {
+export function mergePlaces(
+  saved: SavedPlace[],
+  imported: SavedPlace[],
+): { saved: SavedPlace[]; added: number; skipped: number } {
   const ids = new Set(saved.map((p) => p.id));
   const labels = new Set(saved.flatMap((p) => (p.label ? [p.label] : [])));
-  const added = imported.flatMap((p) => {
-    if (ids.has(p.id)) return [];
+  const fresh = imported.filter((p) => {
+    if (ids.has(p.id)) return false;
     ids.add(p.id);
-    if (!p.label) return [p];
+    return true;
+  });
+  const room = Math.max(0, MAX_SAVED - saved.length);
+  const added = fresh.slice(0, room).map((p) => {
+    if (!p.label) return p;
     if (labels.has(p.label)) {
       const { label: _label, ...rest } = p;
-      return [rest];
+      return rest;
     }
     labels.add(p.label);
-    return [p];
+    return p;
   });
-  return [...saved, ...added];
+  return { saved: [...saved, ...added], added: added.length, skipped: fresh.length - added.length };
 }
 
 /** Lets the browser save a file (no server round trip). */

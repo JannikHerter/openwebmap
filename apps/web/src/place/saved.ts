@@ -24,13 +24,18 @@ export function useSaved() {
 
 /**
  * Saves a place (first in the list) unless it is saved already. A full list drops its oldest
- * place, never home or work.
+ * place, never home or work, and never more than that one: a list over the limit (imported
+ * before imports kept to it) stays as long as it is.
  */
 export function withSaved(saved: SavedPlace[], place: Place): SavedPlace[] {
   if (saved.some((p) => p.id === place.id)) return saved;
   const next: SavedPlace[] = [place, ...saved];
-  for (let i = next.length - 1; next.length > MAX_SAVED && i > 0; i--)
-    if (!next[i]?.label) next.splice(i, 1);
+  if (next.length <= MAX_SAVED) return next;
+  for (let i = next.length - 1; i > 0; i--)
+    if (!next[i]?.label) {
+      next.splice(i, 1);
+      break;
+    }
   return next;
 }
 

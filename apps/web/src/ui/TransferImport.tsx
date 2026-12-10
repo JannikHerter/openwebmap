@@ -3,6 +3,7 @@ import { mergePlaces } from "../lib/exchange.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { readTransfer, TRANSFER_PARAM } from "../lib/transfer.ts";
+import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 
 /** `#import=…` from a "send to another device" link, taken out of the URL at startup. */
@@ -23,7 +24,7 @@ const incoming = (() => {
 /** Asks before adding places from a transfer link to the saved ones. */
 export function TransferImport() {
   const [places, setPlaces] = useState<Place[]>([]);
-  const [, setSaved] = useStored<Place[]>("saved", []);
+  const [saved, setSaved] = useStored<Place[]>("saved", []);
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -35,6 +36,8 @@ export function TransferImport() {
   }, [places]);
 
   if (!places.length) return null;
+  // what doesn't fit into the saved places stays out (the next save would drop it again)
+  const { added, skipped } = mergePlaces(saved, places);
   const close = () => {
     ref.current?.close();
     setPlaces([]);
@@ -48,6 +51,7 @@ export function TransferImport() {
     >
       <h2>{t("transferTitle")}</h2>
       <p>{places.length === 1 ? t("transferAskOne") : t("transferAsk", { n: places.length })}</p>
+      {skipped > 0 ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
       <ul className="transfer-list">
         {places.slice(0, 5).map((p) => (
           <li key={p.id}>{p.name}</li>
@@ -58,8 +62,9 @@ export function TransferImport() {
         <button
           type="button"
           className="action primary"
+          disabled={added === 0 && skipped > 0}
           onClick={() => {
-            setSaved((prev) => mergePlaces(prev, places));
+            setSaved((prev) => mergePlaces(prev, places).saved);
             close();
           }}
         >
