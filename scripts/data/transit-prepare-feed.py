@@ -100,16 +100,24 @@ def filter_rows(src, dst, keep_trip):
     header = src.readline()
     dst.write(header)
     col = next(csv.reader([header.decode("utf-8-sig")])).index("trip_id")
-    rows = kept = 0
-    for line in records(src):
-        rows += 1
+
+    def trip(line):
         if col == 0 and not line.startswith(b'"'):  # the usual layout: no CSV parsing
-            tid = line.split(b",", 1)[0].decode("utf-8")
-        else:
-            r = next(csv.reader([line.decode("utf-8")]))
-            tid = r[col] if len(r) > col else None
-        if tid is None or keep_trip(tid):
-            dst.write(line)
+            return line.split(b",", 1)[0].decode("utf-8")
+        r = next(csv.reader([line.decode("utf-8")]), [])
+        return r[col] if len(r) > col else None
+
+    rows = kept = 0
+    for record in records(src):
+        rows += 1
+        first, more = record, ()
+        if record.find(b"\n", 0, -1) != -1:
+            # Several lines: a quoted field with line breaks, or a stray quote that joined the
+            # rows of other trips to this one. Kept too when one of those lines is a kept trip's
+            first, *more = record.splitlines(keepends=True)
+        tid = trip(first)
+        if tid is None or keep_trip(tid) or any(t is not None and keep_trip(t) for t in map(trip, more)):
+            dst.write(record)
             kept += 1
     return rows, kept
 
@@ -118,8 +126,11 @@ def classify_routes(src, dst):
     """routes.txt with CLASS applied; returns the changed short names."""
     rows = list(csv.reader(src))
     head = rows[0]
-    rt, name = head.index("route_type"), head.index("route_short_name")
     changed = []
+    if "route_short_name" not in head:  # long names only: nothing to class
+        csv.writer(dst, lineterminator="\n").writerows(rows)
+        return changed
+    rt, name = head.index("route_type"), head.index("route_short_name")
     for r in rows[1:]:
         cls = CLASS.get(r[name].strip().lower()) if len(r) == len(head) and r[rt] == "2" else None
         if cls:

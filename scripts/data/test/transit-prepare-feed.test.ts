@@ -123,6 +123,45 @@ describe("transit-prepare-feed.py", () => {
       expect(out(f)).toBe(FILES[f as keyof typeof FILES]);
   });
 
+  it("keeps a kept trip's rows that a stray quote joined to a dropped trip's row", () => {
+    // t3 doesn't run in the window; its headsign has one quote, so up to the next line with
+    // an odd number of quotes everything reads as one record
+    const stopTimes =
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n" +
+      't3,08:00:00,08:00:00,s1,1,Bahnhof "Nord\n' +
+      "t1,08:00:00,08:00:00,s1,1,\nt1,08:10:00,08:10:00,s2,2,\n" +
+      't3,08:20:00,08:20:00,s2,2,Bahnhof "Nord\n' +
+      "t3,08:30:00,08:30:00,s1,3,\nt4,25:00:00,25:00:00,s1,1,\n";
+    run(
+      feed({ ...FILES, "stop_times.txt": stopTimes }),
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(out("stop_times.txt")).toBe(
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n" +
+        't3,08:00:00,08:00:00,s1,1,Bahnhof "Nord\n' +
+        "t1,08:00:00,08:00:00,s1,1,\nt1,08:10:00,08:10:00,s2,2,\n" +
+        't3,08:20:00,08:20:00,s2,2,Bahnhof "Nord\n' +
+        "t4,25:00:00,25:00:00,s1,1,\n",
+    );
+  });
+
+  it("prepares a feed whose routes have long names only (no route_short_name column)", () => {
+    const routes =
+      "route_id,agency_id,route_long_name,route_type\nr1,A,ICE,2\nr2,A,Regio,2\nr3,A,Bus,3\n";
+    const log = run(
+      feed({ ...FILES, "routes.txt": routes }),
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(out("routes.txt")).toBe(routes);
+    expect(log).toContain("trips.txt: 4 of 7 rows run in the imported days");
+  });
+
   it("gives the files the same times again for the same download and window (MOTIS hashes them)", () => {
     const zip = feed(FILES);
     const times = () =>
