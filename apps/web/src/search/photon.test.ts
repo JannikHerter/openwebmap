@@ -687,11 +687,17 @@ describe("chains near the user", () => {
     at("P2", "Praxis", [5.8, 51.2], "shop=doityourself", "Praxis"),
   ];
 
-  it("leads only when its nearest store is in view, or nothing in view carries the word", () => {
+  it("leads only when its nearest store is within 15 km, or nothing in view carries the word", () => {
     const doctor = at("D1", "Praxis Dr. Weber", [6.95, 50.94], "amenity=doctors");
     expect(chainLeads(praxis, [doctor], "praxis", view)).toBe(false);
     // the whole city on the map (z9: 78 km around): the stores are in it, the doctors still lead
     expect(chainLeads(praxis, [doctor], "praxis", { center: cologne, radiusKm: 78 })).toBe(false);
+    // at 15 km the line: a store 12 km away leads, one 20 km away doesn't against the doctor
+    const z9 = { center: cologne, radiusKm: 78 };
+    const at12 = at("P3", "Praxis", [7.13, 50.94], "shop=doityourself", "Praxis");
+    const at20 = at("P4", "Praxis", [7.244, 50.94], "shop=doityourself", "Praxis");
+    expect(chainLeads([at12], [doctor], "praxis", z9)).toBe(true);
+    expect(chainLeads([at20], [doctor], "praxis", z9)).toBe(false);
     // nothing called "Praxis" here but a car park: the stores
     const parking = at("C1", "Praxis", [6.95, 50.94], "amenity=parking");
     expect(chainLeads(praxis, [parking], "praxis", view)).toBe(true);

@@ -367,7 +367,7 @@ class GeocoderTest {
         )
 
     @Test
-    fun `a chain leads only when its nearest store is in view, or nothing in view carries the word`() {
+    fun `a chain leads only when its nearest store is within 15 km, or nothing in view carries the word`() {
         val view = SearchView(LngLat(6.96, 50.94), 10.0)
         // the Dutch DIY chain's nearest stores, 70–90 km from Cologne
         val praxis = listOf(
@@ -378,6 +378,12 @@ class GeocoderTest {
         assertFalse(chainLeads(praxis, listOf(doctor), "praxis", view))
         // the whole city on the map (z9: 78 km around): the stores are in it, the doctors still lead
         assertFalse(chainLeads(praxis, listOf(doctor), "praxis", SearchView(LngLat(6.96, 50.94), 78.0)))
+        // at 15 km the line: a store 12 km away leads, one 20 km away doesn't against the doctor
+        val z9 = SearchView(LngLat(6.96, 50.94), 78.0)
+        val at12 = chainPlace("P3", "Praxis", 7.13, 50.94, "shop=doityourself", "Praxis")
+        val at20 = chainPlace("P4", "Praxis", 7.244, 50.94, "shop=doityourself", "Praxis")
+        assertTrue(chainLeads(listOf(at12), listOf(doctor), "praxis", z9))
+        assertFalse(chainLeads(listOf(at20), listOf(doctor), "praxis", z9))
         // nothing called "Praxis" here but a car park: the stores
         val parking = chainPlace("C1", "Praxis", 6.95, 50.94, "amenity=parking")
         assertTrue(chainLeads(praxis, listOf(parking), "praxis", view))
