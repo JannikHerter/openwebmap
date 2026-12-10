@@ -607,7 +607,13 @@ test("a restaurant's card links its menu and says how to reserve (OSM tags)", as
 });
 
 function airportFeatures(
-  places: Array<{ id: number; name: string; at: [number, number]; value: string; extra?: object }>,
+  places: Array<{
+    id: number;
+    name: string;
+    at: readonly [number, number];
+    value: string;
+    extra?: object;
+  }>,
 ) {
   return {
     type: "FeatureCollection",
@@ -641,10 +647,13 @@ const FRA = {
 test("an airport is found by its code and lists its terminals (intercepted)", async ({ page }) => {
   await page.route("**/api/search/api?*", (route) => {
     const aerodromes = new URL(route.request().url()).searchParams.get("osm_tag");
-    const city = { id: 910002, name: "Frankfurt am Main", at: [8.68, 50.11], value: "city" };
-    return route.fulfill({
-      json: airportFeatures(aerodromes ? [FRA] : [city as typeof FRA]),
-    });
+    const city = {
+      id: 910002,
+      name: "Frankfurt am Main",
+      at: [8.68, 50.11] as const,
+      value: "city",
+    };
+    return route.fulfill({ json: airportFeatures(aerodromes ? [FRA] : [city]) });
   });
   await page.route("**/api/search/reverse?*", (route) => {
     const tag = new URL(route.request().url()).searchParams.get("osm_tag");
@@ -671,7 +680,9 @@ test("an airport is found by its code and lists its terminals (intercepted)", as
   const terminals = card.getByRole("region", { name: "Terminals" }).getByRole("button");
   await expect(terminals).toHaveText(["Terminal 1", "Terminal 2", "Flugsteig A"]);
   await terminals.first().click();
-  await expect(page.locator(".place-card").getByRole("heading", { name: "Terminal 1" })).toBeVisible();
+  await expect(
+    page.locator(".place-card").getByRole("heading", { name: "Terminal 1" }),
+  ).toBeVisible();
 });
 
 test("a missing menu link goes to OpenStreetMap as a note (intercepted)", async ({ page }) => {
