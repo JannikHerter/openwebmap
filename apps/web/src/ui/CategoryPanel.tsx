@@ -305,12 +305,12 @@ function filterLabel(group: FilterGroup, value: string): string | undefined {
 }
 
 /** Fuel prices for the stations in the list (DE: MTS-K) and the caps of BE and LU. */
-function useFuelPrices(places: Array<Place & { def: CategoryDef }>) {
+function useFuelPrices(places: Array<Place & { def: CategoryDef | undefined }>) {
   const [state, setState] = useState<{ byId: Map<string, FuelStation>; max: FuelMaxPrices[] }>({
     byId: new Map(),
     max: [],
   });
-  const stations = places.filter((p) => p.def.id === "fuel");
+  const stations = places.filter((p) => p.def?.id === "fuel");
   const key = stations.map((p) => p.id).join("|");
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the stations
   useEffect(() => {
@@ -659,7 +659,7 @@ export function CategoryPanel() {
             [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
             controller.signal,
           ).catch(() => undefined);
-          const known = list.filter((p) => p.def.id === "fuel");
+          const known = list.filter((p) => p.def?.id === "fuel");
           const matched = new Set(
             [...assignStations(known, feed?.stations ?? []).values()].map((s) => s.id),
           );
@@ -730,7 +730,9 @@ export function CategoryPanel() {
   const fuelKinds = FUEL_KINDS.filter(
     (k) =>
       [...fuel.byId.values()].some((s) => s.prices[k] !== undefined) ||
-      visible.some((p) => p.def.id === "fuel" && maxPricesAt(p, fuel.max)?.prices[k] !== undefined),
+      visible.some(
+        (p) => p.def?.id === "fuel" && maxPricesAt(p, fuel.max)?.prices[k] !== undefined,
+      ),
   );
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
   const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
@@ -740,7 +742,7 @@ export function CategoryPanel() {
         ...new Set(
           shown.flatMap((p) => {
             if (fuel.byId.get(p.id)?.prices[kind] !== undefined) return [MTSK_SOURCE];
-            const max = p.def.id === "fuel" ? maxPricesAt(p, fuel.max) : undefined;
+            const max = p.def?.id === "fuel" ? maxPricesAt(p, fuel.max) : undefined;
             return max?.prices[kind] !== undefined ? [MAX_SOURCES[max.source].name] : [];
           }),
         ),
@@ -951,7 +953,7 @@ export function CategoryPanel() {
         {shown.map((p) => {
           const own = kind ? fuel.byId.get(p.id)?.prices[kind] : undefined;
           const cap =
-            kind && own === undefined && p.def.id === "fuel"
+            kind && own === undefined && p.def?.id === "fuel"
               ? maxPricesAt(p, fuel.max)?.prices[kind]
               : undefined;
           const detail = [
