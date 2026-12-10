@@ -3,6 +3,8 @@ package org.openwebmap.app
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -146,6 +148,21 @@ class AppFlowTest {
     private fun launch(intent: Intent? = null) {
         scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("root").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /**
+     * Scrolls to a node in the panel and, when the phone's sheet at its middle stop cuts it off,
+     * opens the sheet all the way with its grip, as a user would. The sheet lays its content out
+     * at its own height and clips it, so `performScrollTo` alone can leave the node below the
+     * sheet's edge, where a click misses it (Sheet.kt).
+     */
+    private fun scrollToInSheet(tag: String): SemanticsNodeInteraction {
+        val node = compose.onNodeWithTag(tag).performScrollTo()
+        if (!node.isDisplayed()) {
+            compose.onNodeWithContentDescription(app.getString(R.string.expandPanel)).performClick()
+            node.performScrollTo()
+        }
+        return node.assertIsDisplayed()
     }
 
     private fun waitForTag(tag: String, timeoutMs: Long = 20_000) =
@@ -342,7 +359,7 @@ class AppFlowTest {
         compose.onNodeWithText(app.getString(R.string.fuelExample)).assertExists()
         compose.onNodeWithText(price(1.659)).assertExists()
         // wrong data goes to the complaints office (§ 7 MTSKraftV)
-        compose.onNodeWithTag("fuelReport").performScrollTo().performClick()
+        scrollToInSheet("fuelReport").performClick()
         waitForTag("fuelReportDialog")
         compose.onNodeWithTag("fuelReportValue").performTextInput("1,709")
         compose.onNodeWithTag("fuelReportSend").performClick()
