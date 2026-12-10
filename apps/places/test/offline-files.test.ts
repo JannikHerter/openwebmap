@@ -4,8 +4,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { serve } from "@hono/node-server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OfflineFiles, parseRange, parseRecipe } from "../src/offline-files.ts";
+import { createApp } from "../src/server.ts";
 
 // A recipe as scripts/data/offline-virtual.py writes it: a JSON line, then its own bytes.
 function recipe(sources: Array<{ path: string; file: string }>, parts: number[], own: Buffer) {
@@ -192,6 +194,37 @@ describe("OfflineFiles", () => {
     // the server is still there for the next one
     const { res: next } = await get(NAME, { Range: "bytes=0-9" });
     expect(next.status).toBe(206);
+  });
+});
+
+describe("the places service's route", () => {
+  it("answers /v1/offline/<file> on Node's own response, ranges included", async () => {
+    const app = createApp({
+      userAgent: "t",
+      secret: "s",
+      publicPrefix: "/p",
+      images: {} as never,
+      offline: new OfflineFiles(dir, () => {}),
+    });
+    const running = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+    await new Promise<void>((done) => running.once("listening", done));
+    const url = `http://127.0.0.1:${(running.address() as AddressInfo).port}/v1/offline`;
+    try {
+      const whole = await fetch(`${url}/${NAME}`);
+      expect(whole.status).toBe(200);
+      expect(sha(Buffer.from(await whole.arrayBuffer()))).toBe(sha(expected));
+      const rest = await fetch(`${url}/${NAME}`, { headers: { Range: "bytes=2400000-" } });
+      expect(rest.status).toBe(206);
+      expect(Buffer.from(await rest.arrayBuffer()).equals(expected.subarray(2_400_000))).toBe(true);
+      const head = await fetch(`${url}/${NAME}`, { method: "HEAD" });
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-length")).toBe(String(expected.length));
+      expect((await fetch(`${url}/nederland.20261210T000000Zabcdef01.routing.tar`)).status).toBe(
+        404,
+      );
+    } finally {
+      running.close();
+    }
   });
 });
 
