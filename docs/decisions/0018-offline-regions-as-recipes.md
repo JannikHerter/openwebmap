@@ -83,6 +83,14 @@ and the box's ext4 has none.
 - Needs data/tiles and data/valhalla on one file system (hard links); otherwise
   `OFFLINE_FILES=1` writes the files as before: the map and the tar out of the same recipes,
   the packed file from each region's tar (no store of the whole graph for it).
+- Going back to a version from before this change, once regions were built as recipes: its
+  gateway serves files only, so every listed map and routing download answers 404 (the list
+  still names them, and the build removed the older files). Before going back, build the
+  regions as files with this version's script, `OFFLINE_FILES=1 scripts/data/build-offline.sh`
+  (it lists the new builds and removes the recipes and the links in `.sources`); the older
+  version serves those. Without that step the downloads fail until the older version's own
+  `build-offline.sh` has run, and the recipes (`*.virtual`) and `data/tiles/offline/.sources`
+  (the hard links: the disk space of the previous archives) have to be deleted by hand.
 
 ## Alternatives
 - **The app cuts its region itself**, with Range requests against the main archives: the
