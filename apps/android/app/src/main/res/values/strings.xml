@@ -523,6 +523,11 @@
     <string name="imageryCurrent">Current</string>
     <string name="indoorLevel">Floor</string>
     <string name="indoorLevelN">Floor %1$s</string>
+    <string name="atThisPlace">At this place</string>
+    <string name="viewAllN">View all (%1$s)</string>
+    <string name="showFewer">Show fewer</string>
+    <string name="floorUnknown">Floor not mapped</string>
+    <string name="floorPlan">Floor plan</string>
     <string name="travelGuide">Travel guide</string>
     <!-- The source of a place's text in another language than the UI's: "Wikipedia (in German)" -->
     <string name="sourceInLanguage">%1$s (in %2$s)</string>
