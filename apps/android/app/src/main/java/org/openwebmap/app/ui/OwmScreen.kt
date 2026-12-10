@@ -272,6 +272,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 delay(1_500)
             }
         }
+        // a floor asked for from a card ("At this place")
+        LaunchedEffect(vm) { vm.indoorLevelRequests.collect { chosenLevel = it } }
         val shownLevel = shownLevel(indoorLevels, chosenLevel)
         LaunchedEffect(controller, shownLevel) { controller?.setIndoorLevel(shownLevel) }
         CameraCommands(vm, controller)

@@ -1,7 +1,7 @@
 import type { ExpressionSpecification, FilterSpecification } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { t } from "../lib/i18n.ts";
-import { levelsOf } from "./indoor.ts";
+import { levelsOf, onIndoorLevelRequest } from "./indoor.ts";
 import { useMapLayers } from "./layers.ts";
 import { useMap } from "./MapView.tsx";
 import { INDOOR_LAYERS, OVERLAY_SOURCE } from "./style.ts";
@@ -23,6 +23,9 @@ export function IndoorLevels() {
   const [layers] = useMapLayers();
   const [levels, setLevels] = useState<string[]>([]);
   const [level, setLevel] = useState("0");
+
+  // a floor asked for from a place card
+  useEffect(() => onIndoorLevelRequest(setLevel), []);
 
   useEffect(() => {
     if (!map || !layers.indoor) return;

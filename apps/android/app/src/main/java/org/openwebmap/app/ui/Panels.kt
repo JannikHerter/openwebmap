@@ -672,6 +672,11 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         extras?.warnings?.let { WeatherWarnings(it, vm.strings.language) }
         extras?.forecast?.let { forecast -> ForecastSection(forecast) }
         extras?.air?.let { AirQualityRow(it, locale) }
+        // the shops and services inside (web: AtThisPlace)
+        extras?.inside?.let { inside ->
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            AtThisPlaceSection(vm, place, inside)
+        }
         // open reviews, then what to do when the map is wrong (web: PlaceReviews, the card's footer)
         extras?.reviews?.let { reviews ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
