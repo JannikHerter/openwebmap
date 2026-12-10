@@ -19,7 +19,7 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 Which places have open reviews, and how few: [research/2026-12-ratings-reviews.md](../research/2026-12-ratings-reviews.md).
 
 - **A copy of the region** (`ReviewMirror`, `apps/places/src/reviews.ts`): every Mangrove
-  review of a place in the region's box (`/reviews?bbox=2.3,47.1,15.3,55.2`, pages of 1000,
+  review of a place in the region's box (`/reviews?bbox=2.3,45.6,17.4,55.3`: `REGION` in `region.ts` plus 0.2°, pages of 1000,
   about 7,000 reviews in December 2026) at start and once a day, the new ones every 10 minutes
   (`gt_iat`), and a review written through us at once. The daily reload brings deletions,
   edits and imports of old reviews. `PLACES_REVIEWS_MIRROR=0` goes back to a search by name

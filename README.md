@@ -52,9 +52,9 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
 🇨🇭 Switzerland and 🇱🇮 Liechtenstein (map, search, and routing by car, bike and on foot
-everywhere; public transport except Belgium, Austria, Switzerland and
-Liechtenstein; live traffic **much better in the
-Netherlands than in Germany for now** and none yet in Austria and Switzerland, see below).
+everywhere; public transport except Belgium, Austria, Switzerland and Liechtenstein; live
+traffic **much better in the Netherlands than in Germany for now** and none yet in Austria,
+Switzerland and Liechtenstein, see below).
 
 ## How the traffic works
 
