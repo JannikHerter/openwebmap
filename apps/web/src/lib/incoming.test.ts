@@ -147,6 +147,9 @@ describe("addressForShare", () => {
       address: "/?live=abc123#k=the-secret-key",
       own: true,
     });
+    expect(address(`${app}/#${share(`Follow me (${live}).`)}`)).toBe(
+      "/?live=abc123#k=the-secret-key",
+    );
     expect(address(`${app}/#${share("", `${app}/#import=places`)}`)).toBe("/#import=places");
     // another site's link, or a page of ours that isn't the app: an ordinary share
     expect(address(`${app}/#${share("Look https://other.test/?live=a#k=b")}`)).toBe("/?q=Look");

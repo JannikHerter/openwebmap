@@ -121,7 +121,10 @@ const SHARE_KEYS = ["share_title", "share_text", "share_url"];
 
 /** A link to this app's page (`origin`) among what was shared: opened as it is. */
 function ownLink(text: string, link: string, origin: string): URL | undefined {
-  for (const l of [link, ...(text.match(URL_IN_TEXT) ?? [])]) {
+  // a link in a sentence ("… (https://…#k=…).") ends before the punctuation: the app's links
+  // (ids, keys, packed places) don't end in any
+  const inText = (text.match(URL_IN_TEXT) ?? []).map((l) => l.replace(/[)\].,;:!?'"»]+$/, ""));
+  for (const l of [link, ...inText]) {
     try {
       const url = new URL(l);
       if (url.origin === origin && url.pathname === "/") return url;
