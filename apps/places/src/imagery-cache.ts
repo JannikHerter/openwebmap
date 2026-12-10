@@ -75,15 +75,24 @@ export class TileCache {
     mkdirSync(this.opts.dir, { recursive: true });
   }
 
-  async get(source: ImagerySource, z: number, x: number, y: number): Promise<FetchResult> {
-    const key = `${source.id}/${z}-${x}-${y}`;
+  /** `transparent`: see `upstreamUrl`; cached apart from the plain tile. */
+  async get(
+    source: ImagerySource,
+    z: number,
+    x: number,
+    y: number,
+    transparent = false,
+  ): Promise<FetchResult> {
+    const key = `${source.id}/${z}-${x}-${y}${transparent ? "-t" : ""}`;
     const cached = await this.read(key);
     if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs) {
       return { status: "ok", tile: cached.tile, cached: true };
     }
     let pending = this.inflight.get(key);
     if (!pending) {
-      pending = this.fetchAndStore(source, key, z, x, y).finally(() => this.inflight.delete(key));
+      pending = this.fetchAndStore(source, key, upstreamUrl(source, z, x, y, transparent)).finally(
+        () => this.inflight.delete(key),
+      );
       this.inflight.set(key, pending);
     }
     const result = await pending;
@@ -164,14 +173,12 @@ export class TileCache {
   private async fetchAndStore(
     source: ImagerySource,
     key: string,
-    z: number,
-    x: number,
-    y: number,
+    url: string,
   ): Promise<FetchResult> {
     if (!(await this.acquire(source.id))) return { status: "busy" };
     let ok = false;
     try {
-      const res = await this.opts.fetch(upstreamUrl(source, z, x, y), {
+      const res = await this.opts.fetch(url, {
         headers: { "user-agent": this.opts.userAgent },
         signal: AbortSignal.timeout(20_000),
       });

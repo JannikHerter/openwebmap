@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   type Coverage,
@@ -12,6 +13,7 @@ import {
   sourcesInView,
   tileBbox3857,
   tileCenter,
+  tileSources,
   upstreamUrl,
   validTile,
 } from "../src/imagery.ts";
@@ -78,6 +80,34 @@ describe("tile → source", () => {
   });
 });
 
+describe("border tiles", () => {
+  const ids = (lon: number, lat: number, z: number) =>
+    tileSources(sources, ...tileAt(lon, lat, z)).map((s) => s.id);
+
+  it("draws a border tile from the publishers on both sides", () => {
+    // Langenau (BW) next to the Bavarian border; at z12 the tile reaches into Bavaria
+    expect(ids(10.12, 48.5, 12)).toEqual(["de-bw", "de-by"]);
+    // Riedhausen (BY), its tile reaches into Baden-Württemberg
+    expect(ids(10.25, 48.47, 12)).toEqual(["de-by", "de-bw"]);
+    // Vaals corner (NRW, NL, Wallonia): the opaque Dutch WMTS tile at the bottom
+    expect(ids(6.03, 50.76, 13)).toEqual(["de-nw", "be-wal", "nl"]);
+    // Visé (Wallonia, NL, Flanders): only one opaque WMTS tile, it would hide the other
+    expect(ids(5.68, 50.76, 13)).toEqual(["be-wal", "nl"]);
+    // Bremen in Niedersachsen: the city state on top
+    expect(ids(8.807, 53.075, 11)).toEqual(["de-hb", "de-ni"]);
+  });
+
+  it("uses one publisher away from borders, and for WMTS ones", () => {
+    expect(ids(9.182, 48.776, 14)).toEqual(["de-bw"]); // Stuttgart
+    // inside a city state (Brandenburg's and Niedersachsen's outlines include them)
+    expect(ids(13.405, 52.52, 17)).toEqual(["de-be"]); // Berlin
+    expect(ids(8.807, 53.075, 17)).toEqual(["de-hb"]); // Bremen
+    expect(ids(11.575, 48.137, 14)).toEqual(["de-by"]); // München
+    expect(ids(6.06, 50.87, 12)).toEqual(["nl"]); // Kerkrade, next to NRW (WMTS: no transparency)
+    expect(ids(2.35, 48.86, 14)).toEqual([]); // Paris
+  });
+});
+
 describe("upstream URLs", () => {
   const byId = (id: string) => IMAGERY_SOURCES.find((s) => s.id === id) as ImagerySource;
 
@@ -102,6 +132,15 @@ describe("upstream URLs", () => {
     const [minX, minY, maxX, maxY] = (p.get("BBOX") ?? "").split(",").map(Number);
     expect((maxX ?? 0) - (minX ?? 0)).toBeCloseTo(611.5, 0); // z16 tile edge in metres
     expect((maxY ?? 0) - (minY ?? 0)).toBeCloseTo(611.5, 0);
+  });
+
+  it("asks WMS for transparent PNGs for border tiles", () => {
+    const p = new URL(upstreamUrl(byId("de-bw"), 12, 2164, 1415, true)).searchParams;
+    expect(p.get("FORMAT")).toBe("image/png");
+    expect(p.get("TRANSPARENT")).toBe("TRUE");
+    expect(new URL(upstreamUrl(byId("de-bw"), 12, 2164, 1415)).searchParams.get("FORMAT")).toBe(
+      "image/jpeg",
+    );
   });
 
   it("tile geometry", () => {
@@ -190,6 +229,26 @@ describe("tile cache", () => {
     expect((await c.get(nl, 15, 9, 9)).status).toBe("error");
   });
 
+  it("caches the transparent tile apart from the plain one", async () => {
+    const bw = IMAGERY_SOURCES.find((s) => s.id === "de-bw") as ImagerySource;
+    const urls: string[] = [];
+    const fake = (async (url: string) => {
+      urls.push(url);
+      const png = url.includes("TRANSPARENT");
+      return new Response(png ? Buffer.from([0x89, 0x50]) : jpeg, {
+        headers: { "content-type": png ? "image/png" : "image/jpeg" },
+      });
+    }) as unknown as typeof fetch;
+    const c = cache(fake);
+    const plain = await c.get(bw, 12, 2164, 1415);
+    const clear = await c.get(bw, 12, 2164, 1415, true);
+    expect(plain.status === "ok" && plain.tile.contentType).toBe("image/jpeg");
+    expect(clear.status === "ok" && clear.tile.contentType).toBe("image/png");
+    const again = await c.get(bw, 12, 2164, 1415, true);
+    expect(again.status === "ok" && again.cached && again.tile.contentType).toBe("image/png");
+    expect(urls).toHaveLength(2);
+  });
+
   it("rejects non-image answers (e.g. WMS exception XML)", async () => {
     const xml = (async () =>
       new Response("<ServiceException/>", {
@@ -254,5 +313,80 @@ describe("imagery HTTP API", () => {
       await app.request("/v1/imagery/sources?bbox=4.85,52.33,4.95,52.4&zoom=14")
     ).json()) as { sources: Array<{ id: string }> };
     expect(view.sources.map((s) => s.id)).toEqual(["nl"]);
+  });
+});
+
+describe("imagery HTTP API at borders", () => {
+  const dir = mkdtempSync(join(tmpdir(), "owm-imagery-border-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  /** A tile in one colour, transparent in its lower half where `half`. */
+  const tile = (r: number, g: number, b: number, half: boolean) => {
+    const px = Buffer.alloc(256 * 256 * 4);
+    for (let i = 0; i < 256 * 256; i++) px.set([r, g, b, half && i >= 128 * 256 ? 0 : 255], i * 4);
+    return sharp(px, { raw: { width: 256, height: 256, channels: 4 } })
+      .png()
+      .toBuffer();
+  };
+  const plain = Buffer.from([0xff, 0xd8, 0xff]);
+  const app = (fails?: "de-bw" | "de-by") =>
+    createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: new ImageCache(dir, 1024, "test"),
+      imagery: {
+        sources,
+        tiles: {
+          get: async (source, _z, _x, _y, transparent) => {
+            if (!transparent)
+              return {
+                status: "ok",
+                cached: true,
+                tile: { body: plain, contentType: "image/jpeg" },
+              };
+            if (source.id === fails) return { status: "error" };
+            const body = await (source.id === "de-bw"
+              ? tile(255, 0, 0, true)
+              : tile(0, 0, 255, false));
+            return { status: "ok", cached: false, tile: { body, contentType: "image/png" } };
+          },
+        },
+      },
+    });
+  const [z, x, y] = tileAt(10.12, 48.5, 12);
+  const pixel = async (body: ArrayBuffer, row: number) => {
+    const { data } = await sharp(Buffer.from(body)).raw().toBuffer({ resolveWithObject: true });
+    return [...data.subarray(row * 256 * 3, row * 256 * 3 + 3)];
+  };
+
+  it("lays the tile's publisher over its neighbour", async () => {
+    const res = await app().request(`/v1/imagery/${z}/${x}/${y}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(res.headers.get("x-imagery-source")).toBe("de-bw+de-by");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=604800");
+    const body = await res.arrayBuffer();
+    const [r1, , b1] = (await pixel(body, 10)) as number[];
+    const [r2, , b2] = (await pixel(body, 250)) as number[];
+    expect(r1).toBeGreaterThan(200); // Baden-Württemberg's photo on top
+    expect(b1).toBeLessThan(50);
+    expect(b2).toBeGreaterThan(200); // Bavaria's where Baden-Württemberg has none
+    expect(r2).toBeLessThan(50);
+  });
+
+  it("serves the tile without the neighbour when it fails, briefly cached", async () => {
+    const res = await app("de-by").request(`/v1/imagery/${z}/${x}/${y}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-imagery-source")).toBe("de-bw");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+    const [r, g, b] = (await pixel(await res.arrayBuffer(), 250)) as number[];
+    expect(Math.min(r ?? 0, g ?? 0, b ?? 0)).toBeGreaterThan(240); // white, as before
+  });
+
+  it("serves the plain (maybe stale) tile when its own publisher fails", async () => {
+    const res = await app("de-bw").request(`/v1/imagery/${z}/${x}/${y}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-imagery-source")).toBe("de-bw");
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(plain);
   });
 });

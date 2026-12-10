@@ -27,3 +27,5 @@ national/state mapping agency publishes 8–40 cm orthophotos as open data throu
 - Disk use for the cache (default ≤ 4 GB) and some upstream traffic on first views; the
   browser and our cache absorb repeated views.
 - Borders between publishers can show white strips on tiles that straddle them.
+  (2026-12: for WMS publishers the proxy now puts such tiles together from both sides,
+  `docs/data-sources/imagery.md#proxy-behaviour-appsplaces`.)

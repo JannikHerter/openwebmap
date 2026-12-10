@@ -425,6 +425,65 @@ export function tileBbox3857(z: number, x: number, y: number): [number, number, 
   return [-EARTH + x * size, EARTH - (y + 1) * size, -EARTH + (x + 1) * size, EARTH - y * size];
 }
 
+/** Tile bounds in degrees: [west, south, east, north]. */
+function tileBounds(z: number, x: number, y: number): [number, number, number, number] {
+  const n = 2 ** z;
+  const lat = (row: number) =>
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * row) / n))) * 180) / Math.PI;
+  return [(x / n) * 360 - 180, lat(y + 1), ((x + 1) / n) * 360 - 180, lat(y)];
+}
+
+/** The coverage outlines are simplified by ~300 m; 0.005° is ~350 m east–west, ~550 m north–south. */
+const BORDER_MARGIN_DEG = 0.005;
+
+/** Whether one of the source's outline vertices lies in the box. */
+function vertexIn(s: ResolvedSource, [w, south, e, n]: [number, number, number, number]): boolean {
+  return s.rings.some(
+    ({ ring, bbox }) =>
+      bbox[0] <= e &&
+      bbox[2] >= w &&
+      bbox[1] <= n &&
+      bbox[3] >= south &&
+      ring.some(([x, y]) => x >= w && x <= e && y >= south && y <= n),
+  );
+}
+
+/**
+ * The sources to draw a tile from, top first: the tile's source (`selectSource`), then the
+ * neighbours whose area reaches into it. Publishers cut their photos at their border and
+ * leave the rest white, so a border tile is put together from all of them (as transparent
+ * PNGs, which only WMS can send). Empty where there is no source.
+ */
+export function tileSources(
+  sources: ResolvedSource[],
+  z: number,
+  x: number,
+  y: number,
+): ImagerySource[] {
+  const top = selectSource(sources, z, x, y);
+  if (!top) return [];
+  if (top.upstream.kind !== "wms") return [top];
+  const [w, s, e, n] = tileBounds(z, x, y);
+  const m = BORDER_MARGIN_DEG;
+  const box: [number, number, number, number] = [w - m, s - m, e + m, n + m];
+  // A neighbour's area reaches into the box if it owns a corner or has an outline vertex
+  // inside. Owner = first source, as in selectSource: the outlines have no holes, so
+  // Brandenburg's covers all of Berlin.
+  const corners: Array<[number, number]> = [
+    [box[0], box[1]],
+    [box[0], box[3]],
+    [box[2], box[1]],
+    [box[2], box[3]],
+  ];
+  const owners = new Set(corners.map((c) => sources.find((r) => covers(r, c))));
+  const below = sources
+    .filter((r) => r.source !== top && (owners.has(r) || vertexIn(r, box)))
+    .map((r) => r.source);
+  // WMTS tiles are opaque: one at most, at the bottom, so it doesn't hide another neighbour
+  const opaque = below.find((s) => s.upstream.kind !== "wms");
+  return [top, ...below.filter((s) => s.upstream.kind === "wms"), ...(opaque ? [opaque] : [])];
+}
+
 /** The source for a tile: the first one whose area contains the tile's centre. */
 export function selectSource(
   sources: ResolvedSource[],
@@ -437,8 +496,17 @@ export function selectSource(
   return sources.find((s) => covers(s, center))?.source;
 }
 
-/** Upstream URL of a tile. Only built from our own source list (no user input but z/x/y). */
-export function upstreamUrl(source: ImagerySource, z: number, x: number, y: number): string {
+/**
+ * Upstream URL of a tile. Only built from our own source list (no user input but z/x/y).
+ * `transparent`: a PNG that is transparent outside the publisher's area (WMS only).
+ */
+export function upstreamUrl(
+  source: ImagerySource,
+  z: number,
+  x: number,
+  y: number,
+  transparent = false,
+): string {
   const up = source.upstream;
   if (up.kind === "wmts") {
     return up.template
@@ -459,7 +527,8 @@ export function upstreamUrl(source: ImagerySource, z: number, x: number, y: numb
     BBOX: bbox,
     WIDTH: String(TILE_SIZE),
     HEIGHT: String(TILE_SIZE),
-    FORMAT: up.format ?? "image/jpeg",
+    FORMAT: transparent ? "image/png" : (up.format ?? "image/jpeg"),
+    ...(transparent ? { TRANSPARENT: "TRUE" } : {}),
   });
   return `${up.url}?${params}`;
 }
