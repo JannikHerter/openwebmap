@@ -75,6 +75,8 @@
   "simulation": "Simulated drive",
   "thenLabel": "Then",
   "rerouting": "Recalculating…",
+  "routeFromHere": "Route from your location…",
+  "startsFromHere": "Navigation starts from your location, not from {from}.",
   "gpsDenied": "Location access is off: allow it for this site in the browser to navigate.",
   "gpsUnavailable": "Your position can't be found right now.",
   "gpsWaiting": "Waiting for a GPS signal…",

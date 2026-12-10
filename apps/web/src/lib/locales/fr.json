@@ -75,6 +75,8 @@
   "simulation": "Trajet simulé",
   "thenLabel": "Puis",
   "rerouting": "Nouveau calcul…",
+  "routeFromHere": "Itinéraire depuis votre position…",
+  "startsFromHere": "La navigation part de votre position, pas de {from}.",
   "gpsDenied": "L'accès à la position est désactivé : autorisez-le pour ce site dans le navigateur pour naviguer.",
   "gpsUnavailable": "Votre position ne peut pas être déterminée pour le moment.",
   "gpsWaiting": "En attente du signal GPS…",

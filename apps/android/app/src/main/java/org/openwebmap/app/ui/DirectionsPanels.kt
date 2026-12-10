@@ -1232,6 +1232,19 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    // a trip planned from elsewhere: Start guides from where the phone is, not from
+                    // there (a simulated drive does start there)
+                    val from = ui.from?.takeIf { !it.isMyLocation && !prefs.simulate }
+                    if (from != null) {
+                        Text(
+                            stringResource(R.string.startsFromHere, from.name),
+                            Modifier.padding(top = 4.dp).testTag("startsFromHere"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {

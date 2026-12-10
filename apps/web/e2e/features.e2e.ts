@@ -59,6 +59,8 @@ test("refresh asks for the route again from where the user is now", async ({ pag
   await page.getByRole("option", { name: "Your location" }).click();
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   expect(starts()).toContain(6.9603);
+  // from here already: nothing to say about where navigation starts
+  await expect(page.locator(".start-from-here")).toHaveCount(0);
   // a few kilometres on: the start moves along with the refresh
   await context.setGeolocation({ longitude: 6.9, latitude: 51.0 });
   await page.getByRole("button", { name: "Refresh route" }).click();
@@ -1281,6 +1283,37 @@ test("a transfer link into a full list says what doesn't fit", async ({ page, br
   } finally {
     await context.close();
   }
+});
+
+test("navigation from a trip planned elsewhere says it starts from the user's location", async ({
+  page,
+  context,
+}) => {
+  // planned from Cologne, the user is in Bonn
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ longitude: 7.0982, latitude: 50.7374 });
+  await page.goto(COLOGNE_DUESSELDORF);
+  await expect(page.locator(".start-from-here")).toHaveText(
+    "Navigation starts from your location, not from Cologne.",
+    { timeout: 20_000 },
+  );
+  const bodies = routeBodies(page);
+  // the route from Bonn takes a moment, long enough to read what the banner says meanwhile
+  await page.route("**/api/route/route", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  // a few positions in Bonn (each a new one: the reroute waits for three)
+  for (let i = 0; i < 6; i++) {
+    await context.setGeolocation({ longitude: 7.0982 + i * 0.00001, latitude: 50.7374 });
+    if (await page.locator(".nav-status").isVisible()) break;
+    await page.waitForTimeout(500);
+  }
+  await expect(page.locator(".nav-status")).toHaveText("Route from your location…");
+  await expect(page.locator(".nav-status")).toBeHidden({ timeout: 20_000 });
+  const start = (bodies.at(-1)?.locations as Array<{ lon: number }> | undefined)?.[0];
+  expect(start?.lon).toBeCloseTo(7.098, 2);
 });
 
 test("navigation keeps its route when a reroute fails, and retries", async ({ page }) => {

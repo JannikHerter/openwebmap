@@ -667,6 +667,7 @@ export function DirectionsPanel() {
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
+  const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
   const durations = useModeDurations(
     waypoints,
@@ -869,6 +870,14 @@ export function DirectionsPanel() {
             </button>
           </StickySummary>
           <div className="route-details">
+            {/* a trip planned from elsewhere: Start guides from where the device is, not from
+                there (a simulated drive does start there) */}
+            {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
+              <p className="fact info start-from-here">
+                <Icon name="navigation" size={16} />
+                <span>{t("startsFromHere", { from: waypoints[0].name })}</span>
+              </p>
+            ) : null}
             <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
             <div className="route-facts">
               {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}

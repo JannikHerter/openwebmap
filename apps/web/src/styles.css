@@ -3932,6 +3932,7 @@ details[open] > summary:not(.plain)::after {
   .grip-menu,
   .waypoint-tools,
   .route-actions,
+  .start-from-here,
   .along-route,
   .route-list,
   .route-summary .action,

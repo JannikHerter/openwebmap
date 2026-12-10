@@ -190,6 +190,8 @@
     <string name="reportedBy">Quelle: %1$s</string>
     <string name="rerouteFailed">Noch keine neue Route: neuer Versuch …</string>
     <string name="rerouting">Route wird neu berechnet…</string>
+    <string name="routeFromHere">Route ab Ihrem Standort…</string>
+    <string name="startsFromHere">Die Navigation beginnt an Ihrem Standort, nicht bei %1$s.</string>
     <string name="resetNorth">Karte nach Norden ausrichten</string>
     <string name="restaurant">Restaurants</string>
     <string name="rideLeg">%1$s fahren</string>
