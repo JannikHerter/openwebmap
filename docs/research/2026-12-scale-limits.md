@@ -117,8 +117,8 @@ so it costs disk and nothing else.
 
 ## Experiments
 
-One per part, each in its own worktree, measured against this baseline. Results are added
-below as they are reviewed.
+One per part, each in its own worktree, measured against this baseline. The results are in
+the next section.
 
 | Part | Limit it pushes against | Question |
 |---|---|---|
@@ -132,3 +132,73 @@ below as they are reviewed.
 
 Valhalla's serving memory (malloc arenas, huge pages, jemalloc) is measured in its own
 thread and not repeated here.
+
+## Results
+
+Each experiment has its own note with the method, the numbers and what was rejected. "Same
+answers" means compared request by request against the code before, on the same data.
+Each change is a pull request of its own and brings its note (and its decision record) with
+it, so a note named here is in the repository once that change is merged.
+
+| Part | Change | Measured | Same answers? | Note |
+|---|---|---|---|---|
+| Offline regions | a region's map and routing files are recipes: byte ranges of the basemap and the routing tar, put together by the places service when the app downloads (ADR 0018) | maps and routing of 17 regions 22.1 GB → 5.4 MB of recipes and one packed graph of 2.85 GB; a region builds in ~1.5 s instead of 261 s | routing tars SHA-256 identical, maps the same tiles, entries and metadata | `2026-12-offline-recipes.md` |
+| Search index | index format 3: every record zstd-packed with a trained dictionary, house numbers delta-coded, reverse grid in 8 bytes a point | the four countries 6.11 → 2.77 GB (45 %), Belgium + Luxembourg 43 %; the build's files on disk peak at 4.2 GB for the four countries, index included | 61,495 requests on Belgium + Luxembourg, 0 differences; the offline `search.sqlite` identical. The four countries against the live index: 10 of 37,255 differ, one street, from the build's run-to-run difference with several threads (it is in the old format too) | `2026-12-search-index-size.md` |
+| Elevation | no elevation tiles on the serve host: Valhalla's graph already holds what routes need, the weather card reads the terrain archive (ADR 0017) | 2.44 GB → 0 | route profiles byte-identical (93 routes, 76,264 samples); the weather station the same at 1,516 of 1,529 points | `2026-12-elevation.md` |
+| Routing graph | 200 MB tile cache per build thread instead of Valhalla's 1 GB; `rsync -z` for the upload | Belgium, 8 threads: build peak 3.5 → 2.4 GB at the same CPU time; the graph travels at 41 % | 0 of 1,200 routes differ | `2026-12-routing-build-scale.md` |
+| Timetables | MOTIS imports unpacked feeds, without the trips outside the import window | DE + NL + LU: import heap 7.79 → 4.56 GB; runs in a 5.06 GB limit where the old import is killed | 403 answers (zip against folder) and 1,367 (with against without the window) identical | `2026-12-transit-import-scaling.md` |
+| Traffic service | shortcuts looked up when an edge gets live data instead of an index of all of them; the archive reset reads only tiles that may hold speeds | start 10–22 s → 13–64 ms; 56 → ~16 MB; a reset after a clean stop reads 0 tiles; in an 832 MB limit 3,401 reclaims → 0 | all 15 `/v1` answers and the archive byte-identical; the lookup checked for all 8.7 million edges (`packages/valhalla-traffic/scripts/verify-shortcuts.ts`) | `2026-12-traffic-scaling.md` |
+| Everything else | audit of what assumes four countries | 28 steps to add a country; the Android app refuses routes outside its compiled-in box, so that has to ship a release before the first new country | | `2026-12-expansion-audit.md` |
+
+Tried and rejected, because they cost quality or speed: packed elevation tiles (Valhalla's
+memory 0.23 → 1.8 GB, a cold height lookup 8 → 30–100 ms), an osmium filter in front of the
+routing build (two ways lost in Luxembourg), dropping the graph's bounding circles (`/locate`
+~35 % slower), a slimmer basemap (see above).
+
+### The comparison
+
+Served data on the serve host, GB, the projection of the baseline next to the same projection
+with the changes _(estimate: today's column is the box's baseline with each measured ratio
+applied, not a measurement on the box; nothing here is deployed yet)_:
+
+| | DE NL BE LU | + AT CH | + FR DK CZ PL | Europe |
+|---|---|---|---|---|
+| Basemap, overview, terrain, overlays | 12.0 | 16.6 | 36.8 | 64.5 |
+| Routing tiles, traffic archive | 7.5 | 9.0 | 18.2 | 38.0 |
+| Elevation | 0 | 0 | 0 | 0 |
+| Search index | 2.8 | 3.3 | 5.6 | 11.0 |
+| Offline regions: one packed graph | 2.9 | 3.4 | 6.9 | 14.4 |
+| Offline regions: search | 2.0 | 2.3 | 4.0 | 7.8 |
+| **All, after** | **27.1** | **34.6** | **71.6** | **135.6** |
+| All, before | 58.6 | 73.1 | 152.0 | 308.0 |
+| Share of the 320 GB disk, before → after | 18 → 8 % | 23 → 11 % | 47 → 22 % | 96 → 42 % |
+
+(Timetables left out on both sides, 2.2 GB today.) After a monthly update the recipes keep
+the previous basemap and graph until the offline regions are listed again: 16 GB today, ~78 GB
+for Europe, for the length of that run. Even then Europe stays near 215 GB.
+
+The other limits:
+
+| Limit | Before | After |
+|---|---|---|
+| Daily timetable import (16 GB runner) | 7.8 GB heap for DE + NL + LU | 4.6 GB; ten countries ~6–9 GB _(estimate)_ |
+| Routing graph build (31 GB build machine) | ~12 GB for the four countries | ~3–4 GB _(estimate from Belgium: the cache is per thread, not per GB of data)_ |
+| Upload of the graph (40 Mbit/s) | 7.5 GB, ~30 min | ~3 GB, ~12 min _(estimate from the measured ratio)_ |
+| Search import: its files on disk while it runs | Belgium + Luxembourg 1.65 GB | 0.34 GB; the four countries 4.2 GB, index included (25 min with 5 threads, 4.3 GB of memory, on the build machine) |
+| Offline regions, monthly | 1–3 h for 17 regions | ~16 min once per graph, then ~1.5 s per region |
+| Traffic service memory | at its 832 MB limit while starting | what grew with the graph is gone; the ~530 MB process is the feeds |
+
+### What is left
+
+- **MOTIS' serving memory becomes the next limit.** `tt.bin` grows with the sum of the feeds
+  (~5 GB for ten countries, 10–14 GB for Europe, _estimate_), and the import's peak with the
+  largest feed. On the 16 GB box Europe's timetables don't fit next to Valhalla.
+- **Valhalla's serving memory** grows with the graph that requests touch; measured in its own
+  thread (`2026-12-server-limits.md`).
+- **A Europe graph build needs ~240 GB of disk** for its temporary files _(estimate)_: more
+  than the build machine has. A rented machine by the hour is the way (`docs/hosting.md`).
+- **The basemap** is what remains biggest: 43 GB for Europe as one box, less with a box per
+  country group (`2026-12-expansion-audit.md`).
+- **Not verified on the serve host.** Every number above is from the development machine or
+  projected from the box's baseline. The first deployment should run `footprint.py --stack`
+  before and after.
