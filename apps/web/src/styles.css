@@ -394,6 +394,16 @@ details[open] > summary:not(.plain)::after {
   padding: 10px 0 0;
 }
 
+/* Desktop: the cards cast shadows, and a scrolling box cuts off everything outside it (the
+   corners showed squared-off shadow). The body reaches past the cards by the shadow's size.
+   It still takes clicks there: with pointer-events: none its scrollbar can't be dragged. */
+@media (min-width: 768px) {
+  .home-panel .panel-body:has(.home > *) {
+    margin-inline: -16px;
+    padding: 10px 16px 20px;
+  }
+}
+
 .panel-header {
   display: flex;
   align-items: center;
