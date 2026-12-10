@@ -264,7 +264,7 @@ export function useTrafficSummary(view: View | undefined): TrafficSummaryRespons
       controller?.abort();
     };
   }, [key]);
-  return view && counted && summaryCovers(counted, view.center, view.zoom)
+  return view && bbox && counted && summaryCovers(counted, bbox, view.center, view.zoom)
     ? counted.summary
     : undefined;
 }
