@@ -21,7 +21,7 @@ const PROVISIONAL_WAIT_MS = 800;
  * browser). Chosen as Chrome chose from the srcset: the small one up to the geometric mean of
  * the two widths (a 1.5× laptop still gets the small one).
  */
-export function smallPhotos(): boolean {
+function smallPhotos(): boolean {
   const width = window.matchMedia("(max-width: 767px)").matches ? window.innerWidth : 400;
   return width * window.devicePixelRatio <= Math.sqrt(500 * 960);
 }
