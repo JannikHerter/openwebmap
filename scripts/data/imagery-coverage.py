@@ -17,8 +17,10 @@ WANTED = {
 }
 TOLERANCE = 0.003  # degrees (~200–330 m here)
 MIN_AREA = 0.0005  # deg² (~4 km²)
-# European part only (the Kingdom of the Netherlands includes Caribbean islands)
-CLIP = (2.0, 47.0, 16.0, 56.0)
+# European part only (the Kingdom of the Netherlands includes Caribbean islands): a polygon
+# not wholly inside is dropped, so this is Europe's box, not the region's (a source of a new
+# country south of 47° N or east of 16° E lost its areas without a word)
+CLIP = (-25.0, 34.0, 45.0, 72.0)
 
 
 def simplify(points, tol):
