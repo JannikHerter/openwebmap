@@ -95,7 +95,10 @@ shared typed arrays for the life of the graph.
 
 - **Same result.** For all 8,700,644 edges of levels 0 and 1 the lookup finds exactly the
   shortcuts the full index has the edge under, with the same edges in the same order
-  (`harness/verify-shortcuts.ts`, 0 mismatches; no edge lies under two shortcuts). On the
+  (`harness/verify-shortcuts.ts`, 0 mismatches; no edge lies under two shortcuts; the check
+  that stays in the repository, without the old index:
+  `node packages/valhalla-traffic/scripts/verify-shortcuts.ts data/valhalla/valhalla_tiles.tar`,
+  to run after a Valhalla upgrade and on the first graph of a much larger region). On the
   live edges of a run both give the same 24,304 shortcut speeds.
 - Opening: 18–64 ms (1–1.5 s with a cold page cache), against 10–22 s.
 - Memory: 15.5–16.7 MB for 123–147 k looked-up edges and 50 k recovered shortcuts (in the

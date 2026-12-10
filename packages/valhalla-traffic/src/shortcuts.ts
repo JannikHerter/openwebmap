@@ -360,8 +360,12 @@ export class ShortcutIndex {
     return result;
   }
 
-  /** The shortcuts whose regular edges include this edge (usually one or none). */
-  private lookUp(edgeId: number): number[] {
+  /**
+   * The shortcuts whose regular edges include this edge (usually one or none). Not kept:
+   * `shortcutSpeeds` remembers its lookups; `scripts/verify-shortcuts.ts` calls this for
+   * every edge of a graph.
+   */
+  lookUp(edgeId: number): number[] {
     const tile = this.tileOf(tileKeyOf(edgeId));
     const { id } = decodeGraphId(edgeId);
     if (!tile || id >= tile.edgeCount) return [];
