@@ -191,6 +191,28 @@ scripts restart services with `docker compose start`/`restart`, which keep the l
 (`TRANSIT_STREET_GRAPH=1`, see `data-sources/transit.md#import`) MOTIS needs 7 GB: then
 `MOTIS_MEMORY=7g VALHALLA_MEMORY=5.25g` (the limits before the transit service).
 
+**The gateway's 128 MB and downloads.** The limit covers Caddy (~22 MB on openwebmap.org),
+the page cache it brought in (tiles, the web app) and the kernel's buffers of its sockets.
+The last part is what many downloads at once cost: the Android app's offline regions are
+files of up to 2 GB, and by default Linux lets Caddy queue up to `tcp_wmem`'s maximum for
+each slow client (4 MB, or what the host's `/etc/sysctl.d` says: 32 MB on openwebmap.org),
+which got a gateway at this limit killed: by 16 phones downloading at 50 Mbit/s each with
+the 32 MB maximum, by 10–15 slow readers over plain HTTP. So the gateway service
+sets two sysctls for its own network namespace and one variable
+(`infra/docker-compose.yml`): `net.ipv4.tcp_notsent_lowat=131072` (Caddy may queue 128 KB
+that are not sent yet; what is on its way to a fast phone is not counted, so nothing gets
+slower), `GODEBUG=multipathtcp=0` (without it the kernel ignores that sysctl for Caddy's
+connections) and `net.ipv4.tcp_wmem` with Linux' default maximum of 4 MB. A slow download
+then costs ~0.2 MB of socket memory plus 0.2–0.4 MB of Caddy's own: 128 MB hold 100
+downloads at once comfortably and 200 at the limit, the 8 GB file's 64 MB hold 50
+(`research/2026-12-gateway-send-buffer.md`, `scripts/bench/gateway-send-buffer.sh`). For
+more, raise `GATEWAY_MEMORY`. Don't lower `tcp_wmem` instead: 1 MB limits a 400 Mbit/s phone
+50 ms away to ~135 Mbit/s. A serve host gets the settings with the next
+`docker compose … up -d` (it recreates the gateway); check with
+`docker exec openwebmap-gateway-1 cat /proc/sys/net/ipv4/tcp_notsent_lowat`. What the
+sockets hold right now is `sock` in the container's `memory.stat`
+(`/sys/fs/cgroup/system.slice/docker-<id>.scope/`).
+
 **Upgrading a serve host to the transit service** (MOTIS without street graph, ADR 0012):
 `git pull`, then `docker compose … up -d` with the override file (recreates `gateway` with
 the new Caddyfile and `TRANSIT_PLAN_UPSTREAM`, starts `transit`), then swap in a transit
