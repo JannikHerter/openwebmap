@@ -1098,6 +1098,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return searchPivot(viewCenter, viewBounds, position) to viewZoom
     }
 
+    /**
+     * Watching someone's live location: the view is where they are, which the search isn't told
+     * (web: `isViewingLive`, ADR 0009); the own position of any age, or no bias, instead. Null
+     * while no share is watched.
+     */
+    private fun liveSearchBias(): Pair<LngLat?, Double>? =
+        if (_ui.value.liveView != null) c.location.anyFix()?.lngLat to 12.0 else null
+
     fun onQueryChange(text: String) {
         val query = text.take(200)
         _ui.update { it.copy(query = query) }
@@ -1127,9 +1135,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(searchLoad = Load.LOADING) }
             try {
                 val near = _ui.value.near
-                // watching someone's live location: the view is where they are, which the search
-                // isn't told (web: `isViewingLive`); the own position or nothing instead
-                val (center, zoom) = if (_ui.value.liveView != null && near == null) c.location.anyFix()?.lngLat to 12.0 else searchCenter(near)
+                val (center, zoom) = (if (near == null) liveSearchBias() else null) ?: searchCenter(near)
                 // a chain ("IKEA"): its nearest stores first (the "all locations" list is the web's so far);
                 // a short plus code's town is a place, not a chain
                 val found = c.geocoder.find(town ?: query, center, zoom, brands = town == null)
@@ -3146,9 +3152,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // "navigate to <words>": the best match, with its route
                 openSearch()
                 onQueryChange(incoming.query)
+                val (center, zoom) = liveSearchBias() ?: (viewCenter to viewZoom)
                 viewModelScope.launch {
                     val found = try {
-                        c.geocoder.searchPlaces(incoming.query, viewCenter, viewZoom, 1).firstOrNull()
+                        c.geocoder.searchPlaces(incoming.query, center, zoom, 1).firstOrNull()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
