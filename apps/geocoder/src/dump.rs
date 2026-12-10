@@ -358,6 +358,18 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         p.context.dedup();
     }
     if let Some(extra) = d.extra {
+        // an airport is searched by its codes ("FRA", "EDDF"): names of their own kind, which
+        // match and rank like any name but are never shown as one (`search::localized`)
+        if p.key == "aeroway" && p.value == "aerodrome" {
+            for k in ["iata", "icao"] {
+                if let Some(Value::String(c)) = extra.get(k) {
+                    let c = c.trim();
+                    if (3..=4).contains(&c.len()) && c.chars().all(|ch| ch.is_ascii_alphanumeric()) {
+                        p.names.insert(k.to_string(), c.to_ascii_uppercase());
+                    }
+                }
+            }
+        }
         for (k, v) in extra {
             if cfg.extra_tags.contains(&k) {
                 let s = match v {
@@ -403,6 +415,26 @@ mod tests {
         assert_eq!(p.extra.len(), 2);
         assert!(p.extent.is_none());
         assert_eq!(p.country, "de");
+    }
+
+    #[test]
+    fn airport_codes_are_names() {
+        let line = |key: &str, extra: &str| {
+            format!(
+                r#"{{"type":"Place","content":[{{"object_type":"W","object_id":1,"osm_key":"{key}","osm_value":"aerodrome","name":{{"name":"Liège Airport"}},"country_code":"be","centroid":[5.45,50.64],"extra":{{{extra}}}}}]}}"#
+            )
+        };
+        let names = |key: &str, extra: &str| {
+            let items = parse_line(&line(key, extra), &cfg()).unwrap();
+            let Item::Place(p) = &items[0] else { panic!() };
+            p.names.clone()
+        };
+        let n = names("aeroway", r#""iata":"lgg","icao":"EBLG","wikidata":"Q1""#);
+        assert_eq!((n["iata"].as_str(), n["icao"].as_str()), ("LGG", "EBLG"));
+        // not a code: a list, a long text; not an aerodrome: the military tag of the same area
+        let n = names("aeroway", r#""iata":"LGG;LIE","icao":"none given""#);
+        assert!(!n.contains_key("iata") && !n.contains_key("icao"));
+        assert!(!names("military", r#""icao":"EBLG""#).contains_key("icao"));
     }
 
     #[test]

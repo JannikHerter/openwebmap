@@ -625,6 +625,7 @@
   "evRange": "Electric car: range (km)",
   "evRangeNone": "not electric",
   "ecoRoute": "Fuel-saving (at most 100 km/h)",
+  "terminals": "Terminals",
   "parkingLive": "Free spaces now",
   "parkingFreeOf_one": "{n} of {total} spaces free",
   "parkingFreeOf_other": "{n} of {total} spaces free",

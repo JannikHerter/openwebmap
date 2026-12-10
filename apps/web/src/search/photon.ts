@@ -470,11 +470,20 @@ export function mergeResults(
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
   const out: Place[] = [];
-  // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
-  const airport = airports.filter((p) => hasWord(p)).slice(0, 1);
+  // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
+  // or by its code ("FRA", "EDDF"): typed in capitals it is what the user means, in small
+  // letters it may be the start of a name ("ber" on the way to "Berlin")
+  const code = airportCode(query);
+  const byCode = (p: Place) =>
+    !!code && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
+  const airport = airports.filter((p) => hasWord(p) || byCode(p)).slice(0, 1);
+  const codeFirst = !!code && query.trim() === code && airport.some(byCode);
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
   const settlements = others.filter((p) => !notAStore(p));
-  for (const p of [...lead, ...exact, ...airport, ...local, ...settlements].map(asStation)) {
+  const order = codeFirst
+    ? [...airport, ...lead, ...exact, ...local, ...settlements]
+    : [...lead, ...exact, ...airport, ...local, ...settlements];
+  for (const p of order.map(asStation)) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);
@@ -482,6 +491,12 @@ export function mergeResults(
     out.push(p);
   }
   return addressFirst(out, query, near).slice(0, limit);
+}
+
+/** The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one. */
+export function airportCode(query: string): string | undefined {
+  const q = query.trim();
+  return /^[a-z0-9]{3,4}$/i.test(q) ? q.toUpperCase() : undefined;
 }
 
 /**
@@ -624,8 +639,8 @@ export async function search(
     wide
       ? bestEffort(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
       : none,
-    // a word of an airport's name: one small filtered lookup (fast: few aerodromes)
-    query.trim().length >= 5
+    // a word of an airport's name or its code: one small filtered lookup (fast: few aerodromes)
+    query.trim().length >= 5 || airportCode(query)
       ? bestEffort(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
       : none,
     // a chain's nearest stores: an empty answer for anything that isn't one (cheap; two

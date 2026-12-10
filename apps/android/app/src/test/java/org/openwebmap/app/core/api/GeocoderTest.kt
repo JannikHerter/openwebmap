@@ -274,6 +274,20 @@ class GeocoderTest {
     }
 
     @Test
+    fun `finds an airport by its code, first in capitals, after the city in small letters`() {
+        val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
+        val city = at("R4", "Frankfurt am Main", 8.68, 50.11, kind = "city")
+        val fra = at("W5", "Frankfurt Airport", 8.57, 50.04, "aeroway=aerodrome")
+            .let { it.copy(tags = it.tags + mapOf("iata" to "FRA", "icao" to "EDDF")) }
+        fun ids(q: String) = ids(mergeResults(emptyList(), listOf(city), q, 8, amsterdam, emptyList(), listOf(fra))).take(2)
+        assertEquals(listOf("W5", "R4"), ids("FRA"))
+        assertEquals(listOf("W5", "R4"), ids("EDDF"))
+        assertEquals(listOf("R4", "W5"), ids("fra"))
+        // not its code: the filtered lookup's best aerodrome stays out
+        assertEquals(listOf("R4"), ids("FRB"))
+    }
+
+    @Test
     fun `car parks and bus stops of a name come after the place, unless they are asked for`() {
         val parking = at("P", "IKEA", 6.95, 50.94, "amenity=parking")
         val store = at("S", "IKEA", 6.951, 50.941, "shop=furniture")

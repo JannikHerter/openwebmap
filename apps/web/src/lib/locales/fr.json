@@ -625,6 +625,7 @@
   "evRange": "Voiture électrique : autonomie (km)",
   "evRangeNone": "pas électrique",
   "ecoRoute": "Économe en carburant (100 km/h au maximum)",
+  "terminals": "Terminaux",
   "parkingLive": "Places libres maintenant",
   "parkingFreeOf_one": "{n} place libre sur {total}",
   "parkingFreeOf_other": "{n} places libres sur {total}",

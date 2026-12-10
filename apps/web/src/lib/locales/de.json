@@ -625,6 +625,7 @@
   "evRange": "Elektroauto: Reichweite (km)",
   "evRangeNone": "kein E-Auto",
   "ecoRoute": "Spritsparend (höchstens 100 km/h)",
+  "terminals": "Terminals",
   "parkingLive": "Freie Plätze jetzt",
   "parkingFreeOf_one": "{n} von {total} Plätzen frei",
   "parkingFreeOf_other": "{n} von {total} Plätzen frei",

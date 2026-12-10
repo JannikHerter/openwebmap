@@ -20,6 +20,7 @@ import { QrDialog } from "../ui/QrDialog.tsx";
 import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
 import { Forecast } from "../weather/Forecast.tsx";
 import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
+import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx";
 import { AtThisPlace } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
@@ -190,6 +191,7 @@ export function PlaceCard({ place }: { place: Place }) {
     kindLabel(place.category),
     cuisineLabel(tags.cuisine),
     hotelStarsLabel(place.category, tags.stars),
+    isAirport(place) ? airportCode(tags) : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -319,6 +321,7 @@ export function PlaceCard({ place }: { place: Place }) {
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}
+      {isAirport(place) ? <AirportTerminals place={place} /> : null}
 
       {attributes.length ? (
         <ul className="place-attributes" aria-label={t("features")}>

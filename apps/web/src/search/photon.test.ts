@@ -364,6 +364,24 @@ describe("station names", () => {
     const frankfurt = mergeResults([], [city], "Frankfurt", 8, amsterdam, [], [fra]);
     expect(frankfurt.map((p) => p.id).slice(0, 2)).toEqual(["R4", "W5"]);
   });
+
+  it("finds an airport by its code: first in capitals, after the city in small letters", () => {
+    const amsterdam = { center: [4.9, 52.37] as [number, number], radiusKm: 10 };
+    const city = { ...at("R4", "Frankfurt am Main", [8.68, 50.11]), kind: "city" };
+    const fra = at("W5", "Frankfurt Airport", [8.57, 50.04], {
+      category: "aeroway=aerodrome",
+      tags: { iata: "FRA", icao: "EDDF" },
+    });
+    const ids = (q: string) =>
+      mergeResults([], [city], q, 8, amsterdam, [], [fra])
+        .map((p) => p.id)
+        .slice(0, 2);
+    expect(ids("FRA")).toEqual(["W5", "R4"]);
+    expect(ids("EDDF")).toEqual(["W5", "R4"]);
+    expect(ids("fra")).toEqual(["R4", "W5"]);
+    // not its code: the filtered lookup's best aerodrome stays out
+    expect(ids("FRB")).toEqual(["R4"]);
+  });
 });
 
 describe("nearbyPlaces", () => {

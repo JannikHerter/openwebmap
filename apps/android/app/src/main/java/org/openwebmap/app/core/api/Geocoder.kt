@@ -361,11 +361,18 @@ fun mergeResults(
     // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary
     val seen = HashSet<String>()
     val out = ArrayList<Place>()
-    // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
-    val airport = airports.filter { hasWord(it) }.take(1)
+    // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
+    // or by its code ("FRA", "EDDF"): typed in capitals it is what the user means, in small
+    // letters it may be the start of a name ("ber" on the way to "Berlin")
+    val code = airportCode(query)
+    fun byCode(p: Place) =
+        code != null && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
+    val airport = airports.filter { hasWord(it) || byCode(it) }.take(1)
+    val codeFirst = code != null && query.trim() == code && airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
-    for (p in (lead + exact + airport + local + settlements).map(::asStation)) {
+    val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
+    for (p in order.map(::asStation)) {
         val looks = "${normalize(p.name)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id
@@ -374,6 +381,11 @@ fun mergeResults(
     }
     return addressFirst(out, query, ::near).take(limit)
 }
+
+private val AIRPORT_CODE = Regex("^[a-z0-9]{3,4}$", RegexOption.IGNORE_CASE)
+
+/** The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one. */
+fun airportCode(query: String): String? = query.trim().takeIf { AIRPORT_CODE.matches(it) }?.uppercase()
 
 private val HOUSE_NUMBER_QUERY = Regex("^(.*\\D)\\s+(\\d+\\s?[a-z]?)\\s*(?:,.*)?$", RegexOption.IGNORE_CASE)
 
@@ -492,9 +504,9 @@ class Geocoder(
                 if (wide) bestEffort(listOf("q" to q, "limit" to limit.toString(), "lang" to "default") + bias)
                 else emptyList()
             }
-            // a word of an airport's name: one small filtered lookup
+            // a word of an airport's name or its code: one small filtered lookup
             val airports = async {
-                if (query.trim().length >= 5) {
+                if (query.trim().length >= 5 || airportCode(query) != null) {
                     bestEffort(listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome"))
                 } else {
                     emptyList()

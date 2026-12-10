@@ -5320,3 +5320,18 @@ fieldset.indoor-levels {
 [dir="rtl"] .trip-row select {
   background-position: left 9px center;
 }
+
+/* an airport's terminals: buttons to their cards */
+.airport-terminals h3 {
+  margin: 12px 0 6px;
+  font-size: 0.95em;
+}
+
+.airport-terminals ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
