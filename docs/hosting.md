@@ -730,7 +730,9 @@ offline regions ~20; the Photon fallback adds ~15 if kept); an update stages ~27
 to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
 downloads in `data/tiles/.next`, the fetched ones while `--delay-updates` holds both
 versions) and the previous graph stays until the new one is verified; the search phase
-needs ~16 GB of temporary files while it builds and keeps the Photon dumps (~3.3 GB) and
+needs ~16 GB of temporary files while it builds (index format 2; format 3's index is less
+than half the size and its build needs ~1 GB, an estimate from BE + LU:
+[research](research/2026-12-search-index-size.md)) and keeps the Photon dumps (~3.3 GB) and
 the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
