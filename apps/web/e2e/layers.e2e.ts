@@ -20,6 +20,20 @@ async function mapReady(page: Page) {
   await page.waitForFunction(() => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded());
 }
 
+/**
+ * How many features the app has given a GeoJSON source. For `expect.poll`, not
+ * `page.waitForFunction`: that one doesn't await an async predicate, its promise counts as a
+ * truthy answer at once.
+ */
+function sourceDataCount(page: Page, id: string) {
+  return page.evaluate(async (sourceId) => {
+    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+    const source = map?.getSource(sourceId) as import("maplibre-gl").GeoJSONSource | undefined;
+    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
+    return data?.features?.length ?? 0;
+  }, id);
+}
+
 function hasLayer(page: Page, id: string) {
   return page.evaluate(
     (layer) => Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getLayer(layer)),
@@ -308,12 +322,9 @@ test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)
   await mapReady(page);
   expect((await shapes).url()).toContain("format=polyline");
   // the lines are set once shapes and speeds are in, and drawn from the map's next idle on
-  await page.waitForFunction(async () => {
-    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-    const source = map.getSource("owm-flow") as import("maplibre-gl").GeoJSONSource | undefined;
-    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
-    return (data?.features?.length ?? 0) > 0;
-  });
+  await expect
+    .poll(() => sourceDataCount(page, "owm-flow"), { timeout: 15_000 })
+    .toBeGreaterThan(0);
   await mapIdle(page);
   expect(
     await page.evaluate(() => {
@@ -359,12 +370,9 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", async 
     (route) => route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
   );
   await page.goto("/#map=15/52.3730/4.8900");
-  await page.waitForFunction(async () => {
-    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
-    const source = map?.getSource("owm-flow") as import("maplibre-gl").GeoJSONSource | undefined;
-    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
-    return (data?.features?.length ?? 0) > 0;
-  });
+  await expect
+    .poll(() => sourceDataCount(page, "owm-flow"), { timeout: 15_000 })
+    .toBeGreaterThan(0);
   await mapIdle(page);
   // a point of the line without a label or POI icon on it (a click there opens the place),
   // on screen and not under a panel: the middle of the line's width, in whole pixels (the
@@ -446,14 +454,9 @@ async function mockTrafficEvent(page: Page, { id, geometry, brief, details }: Tr
 
 /** Waits until the mocked event is drawn on the map and the map stands still. */
 async function eventDrawn(page: Page) {
-  await page.waitForFunction(async () => {
-    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
-    const source = map?.getSource("owm-event-points") as
-      | import("maplibre-gl").GeoJSONSource
-      | undefined;
-    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
-    return (data?.features?.length ?? 0) > 0;
-  });
+  await expect
+    .poll(() => sourceDataCount(page, "owm-event-points"), { timeout: 15_000 })
+    .toBeGreaterThan(0);
   await mapIdle(page);
 }
 
