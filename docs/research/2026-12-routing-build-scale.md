@@ -177,6 +177,23 @@ other tags switch a travel mode on (graph.lua: `service=driveway` without `acces
 r/highway=pedestrian`. A filter that keeps everything Valhalla might read would have to
 mirror graph.lua; with no time to gain, not worth it.
 
+### The script itself, end to end
+
+The numbers above come from the bench runner (one container per stage). `build-routing.sh
+build` itself, as it was before and as it is now, each run once on Luxembourg in a copy of
+the data folder (`results/09-e2e-build-routing.log`, `e2e-old.log`, `e2e-new.log`):
+
+- the new one logs "tile cache 200 MB each" and the container's peak (517 MB, 0 OOM kills),
+  and its exit code and the two archives are checked as before;
+- the tiles differ from the old script's in 6 of 20 tiles, in the ways two identical builds
+  differ (above) and no other (`diff-e2e.txt`);
+- the `valhalla.json` left for serving is the same but for one value: `mjolnir.concurrency`
+  is `"4"` (a string) where it was `4`, because the image merges its settings into the file
+  it finds. Valhalla reads both alike, and `max_cache_size` is 1 GB again.
+
+The four countries were not built with it: the first monthly build's log shows its time
+and peak against the last one's (24 min, 10–12 GB).
+
 ## Build time
 
 CPU seconds per stage are steady on the loaded machine; wall times only between runs back

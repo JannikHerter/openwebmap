@@ -118,10 +118,13 @@ build() {
     exit 1
   fi
   python3 -I - "$NEXT/valhalla.json" <<'PY'
-import json, sys
+import json, os, sys
 c = json.load(open(sys.argv[1]))
 c["mjolnir"]["max_cache_size"] = 1000000000  # Valhalla's default: serving as before
-json.dump(c, open(sys.argv[1], "w"), indent=2)
+# (a new file renamed into place: a cut here leaves the whole old one, never half of one)
+with open(sys.argv[1] + ".part", "w") as f:
+    json.dump(c, f, indent=2)
+os.replace(sys.argv[1] + ".part", sys.argv[1])
 PY
   echo "$admins_stamp" >"$NEXT/admins.regions"
   check_admins "$NEXT/admins.sqlite"
