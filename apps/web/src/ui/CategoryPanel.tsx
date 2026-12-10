@@ -73,6 +73,8 @@ const RADIUS_KM = 1;
  */
 const RADIUS_STEPS_KM = [RADIUS_KM, 3, 8, 20];
 const ENOUGH = 20;
+/** Places per lookup (the geocoder's most): a full answer is the nearest, wider ones the same. */
+const LIMIT = 50;
 
 /** Open or closed now, for the places with opening hours (the rows' line and "open now"). */
 function openStatesOf(places: Place[]): Promise<Map<string, OpenState>> {
@@ -674,13 +676,15 @@ export function CategoryPanel() {
         (
           await nearbyPlaces(center, [...tagToDef.keys()], {
             radiusKm: km,
-            limit: 50,
+            limit: LIMIT,
             signal: controller.signal,
             extra,
           })
         ).filter(passes),
       openOnly
         ? async (found) => {
+            // (so in a city "open now" looks among the 50 nearest, not further)
+            if (found.length >= LIMIT) return ENOUGH;
             const states = await openStatesOf(found);
             return found.filter((p) => states.get(p.id)?.state === "open").length;
           }
@@ -780,20 +784,20 @@ export function CategoryPanel() {
         // live-feed places carry no OSM tags: they can't show they pass a filter
         const shown = extra.length ? list.filter(passes) : list;
         shown.sort((a, b) => a.distance - b.distance);
-        setResults(shown);
-        setStatus("ready");
-        // (not after the user moved the map meanwhile, or chose it to search: their view stays)
-        const mayFit = () => fit && gestures.current === gesturesBefore;
-        if (map && mayFit() && !openOnly) showNearest(map, center, shown);
+        // the rows with their open states: with "open now", new rows without them would read as
+        // "none open" for a moment
         const states = await openStatesOf(shown);
         if (controller.signal.aborted) return;
+        setResults(shown);
         setOpenStates(states);
-        // with "open now": the open ones, perhaps a few km further than the closed ones
-        if (map && mayFit() && openOnly)
+        setStatus("ready");
+        // (not after the user moved the map meanwhile, or chose it to search: their view stays;
+        // with "open now" the open ones, perhaps a few km further than the closed ones)
+        if (map && fit && gestures.current === gesturesBefore)
           showNearest(
             map,
             center,
-            shown.filter((p) => states.get(p.id)?.state === "open"),
+            openOnly ? shown.filter((p) => states.get(p.id)?.state === "open") : shown,
           );
       })
       .catch((err: unknown) => {

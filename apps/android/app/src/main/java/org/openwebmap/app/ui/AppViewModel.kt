@@ -475,6 +475,9 @@ fun parkedPlace(parked: ParkedCar, name: String, since: String) =
 
 const val PARKED_ID = "parking"
 
+/** Places per nearby lookup (the geocoder's most, as the web app's `LIMIT`). */
+private const val NEARBY_LIMIT = 50
+
 /** Open now by its opening hours (only the simple ones: as the list's line, `openAt`). */
 fun openNow(place: Place, now: Calendar = placeNow()): Boolean =
     place.tags["opening_hours"]?.let(::simpleSchedule)?.let { openAt(it, now) } == true
@@ -1688,10 +1691,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     { r ->
                         // as many as the web app asks for: the order (notable first) and the tag
                         // chips are made from them
-                        val a = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = 50, extra = extra)
+                        val a = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = NEARBY_LIMIT, extra = extra)
                         if (extra.isEmpty()) a else Found(a.places.filter { matchesIntent(it.name, it.tags, cuisine, filters) }, a.fromPhone)
                     },
-                    { a -> if (openOnly) a.places.count { openNow(it, now) } else a.places.size },
+                    // (a full answer is the nearest: a wider one would be the same places)
+                    { a -> if (openOnly && a.places.size < NEARBY_LIMIT) a.places.count { openNow(it, now) } else a.places.size },
                     3,
                 )
                 var answer = widest
