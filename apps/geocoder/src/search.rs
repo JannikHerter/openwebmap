@@ -377,8 +377,9 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
 /// Per candidate: which queries found it.
 #[derive(Default, Clone, Copy)]
 struct Found {
-    /// best query that found it: 3 all words as whole name words, 2 as name prefixes, 1 in
-    /// name or address, 0 only as a street with house numbers
+    /// best query that found it: 3 all words as whole name words, 2 as name prefixes (a street
+    /// with house numbers: the other words), 1 in name or address, 0 only as a street with
+    /// house numbers
     rank: u8,
     hn: bool,
 }
@@ -620,6 +621,13 @@ fn gather(
             let wide = cells_around_n(lon, lat, 12, 2);
             let q = ctx.with_filters(must, Some(&wide), Some(x), true);
             add(&mut found, e.first_k(searcher, q.as_ref(), K_LOCAL * 2), 0, true);
+        }
+        // streets with all the words in their name: "Rue de Strassen 14" is no "Rue de la
+        // Chapelle 14" in the town of Strassen, whose streets would fill the pool above (and,
+        // nearer to the map, the pre-selection: they come first, as the name prefixes they are)
+        if !complete && rest.len() > 1 {
+            let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_prefix(w)).collect();
+            run(&mut found, must, Some(term(f.t, "hn")), 2, true, K_GLOBAL / 2, K_LOCAL * 2);
         }
     }
 
@@ -1264,7 +1272,18 @@ fn score(
         /// normalized name (documents) or "street number" (houses)
         key: String,
     }
-    let hn_wanted: Vec<&String> = readings.iter().map(|r| &r.1).collect();
+    // the house numbers typed, each with its readings in order: "12a" and 12 for "12 a",
+    // "14/1", "14-1", 14 and 1 for "14 1" (a number read with the next word is one number with
+    // it); (number, reading)
+    let mut hn_wanted: Vec<(usize, &String)> = Vec::new();
+    let mut hn_of: Vec<usize> = (0..ctx.words.len()).collect();
+    for (i, hn, _) in readings {
+        if ctx.words.get(*i) != Some(hn) && i + 1 < hn_of.len() {
+            hn_of[i + 1] = hn_of[*i];
+        }
+        hn_wanted.push((hn_of.get(*i).copied().unwrap_or(*i), hn));
+    }
+    let qq = format!(" {} ", q.norm);
     let wimp = if bias.is_some() { p.scale } else { 1.0 };
     let idf = Idf::new(e, &e.searcher(), &ctx.words);
     let all_words: f64 = idf.name_word.iter().sum();
@@ -1348,10 +1367,35 @@ fn score(
         let text_done = idf.score(&m[..done], false);
         let imp = d.importance as f64;
         let hidden = d.flags & store::F_HIDDEN != 0;
-        // an exact house number on this street: the address as its own candidate
+        // an exact house number on this street: the address as its own candidate, for each
+        // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9), its
+        // first reading the street has ("12 a": 12a, not 12 too)
         if fl.hn && d.flags & store::F_HAS_HN != 0 {
             if let Some((first, count)) = info.h {
-                if let Some(i) = hn_wanted.iter().find_map(|want| find_hn(e, first, count, want)) {
+                // the street's whole name is in the query: in the selection as much as a city
+                // named in it, so that "Rue de Strassen 14" isn't crowded out by the numbers 14
+                // of the town of Strassen ("Rue de la Chapelle 14, Strassen")
+                let whole_street = info
+                    .n
+                    .values()
+                    .flat_map(|n| n.split(';'))
+                    .flat_map(|n| n.split(" - "))
+                    .map(text::norm_phrase)
+                    .any(|n| !n.is_empty() && qq.contains(&format!(" {n} ")));
+                let street_sel = if whole_street { w.sel_city } else { 0.0 };
+                let mut his: Vec<u64> = Vec::new();
+                let mut done: Vec<usize> = Vec::new();
+                for (n, want) in &hn_wanted {
+                    if !done.contains(n) {
+                        if let Some(i) = find_hn(e, first, count, want) {
+                            his.push(i);
+                            done.push(*n);
+                        }
+                    }
+                }
+                his.sort_unstable();
+                his.dedup();
+                for i in his {
                     if let Some(h) = e.hn(i) {
                         let mut vw = view(e, &d, &info, &p.lang);
                         vw.street = vw.name.take();
@@ -1384,7 +1428,9 @@ fn score(
                             cov: 1.0,
                             tx: idf.name_word.iter().take(ctx.words.len().saturating_sub(ctx.typing)).sum(),
                             rr,
-                            sel: sel(all_words, rr, himp, hlon, hlat, false) + w.addr * w.sel_factor,
+                            sel: sel(all_words, rr, himp, hlon, hlat, false)
+                                + w.addr * w.sel_factor
+                                + street_sel,
                             all: true,
                             other: false,
                             group: None,

@@ -367,3 +367,72 @@ fn adds_register_addresses_osm_lacks() {
 fn first_of(e: &Engine, query: &str) -> Value {
     first(e, query, false)
 }
+
+/// House numbers on streets whose name has a place name or a number in it.
+#[test]
+fn house_numbers_in_street_names() {
+    let place = |id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"lu"}}]}}"#)
+    };
+    let street = |id: u64, name: &str, city: &str, imp: f64, lon: f64, lat: f64| {
+        place(
+            id,
+            format!(
+                r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":{imp},"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"centroid":[{lon},{lat}],"bbox":[{},{},{},{}]"#,
+                lon - 0.001,
+                lat + 0.001,
+                lon + 0.001,
+                lat - 0.001
+            ),
+        )
+    };
+    let house = |id: u64, street: &str, hn: &str, city: &str, lon: f64, lat: f64| {
+        place(
+            id,
+            format!(
+                r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{street}","city":"{city}"}},"centroid":[{lon},{lat}]"#
+            ),
+        )
+    };
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"lu","name":{"name":"Lëtzebuerg","name:fr":"Luxembourg"}}]}"#.to_string(),
+    ];
+    // the town of Strassen has more "Rue de …" streets with a number 14 than the house-number
+    // pool reads and the pre-selection keeps, they are better known than the "Rue de Strassen"
+    // of the next town and nearer to the map (6.09, 49.62)
+    for i in 0..90u64 {
+        let (lon, lat) = (6.09 + (i as f64 - 45.0) * 0.00006, 49.62);
+        // "Rue de la Paix Baa", "Rue de la Paix Bab" …
+        let name = format!("Rue de la Paix B{}{}", char::from(b'a' + (i / 26) as u8), char::from(b'a' + (i % 26) as u8));
+        dump.push(street(100 + i, &name, "Strassen", 0.06, lon, lat));
+        dump.push(house(1000 + i, &name, "14", "Strassen", lon, lat + 0.0002));
+    }
+    dump.push(street(200, "Rue de Strassen", "Bertrange", 0.05, 6.09, 49.629));
+    dump.push(house(2000, "Rue de Strassen", "14", "Bertrange", 6.09, 49.6292));
+    // a street with numbers in its name, and two of its house numbers
+    dump.push(street(300, "Rue du 9 mai 1944", "Hesperange", 0.05, 6.14, 49.58));
+    dump.push(house(3000, "Rue du 9 mai 1944", "9", "Hesperange", 6.1395, 49.5802));
+    dump.push(house(3001, "Rue du 9 mai 1944", "50B", "Hesperange", 6.1405, 49.5802));
+    dump.push(house(3002, "Rue du 9 mai 1944", "50", "Hesperange", 6.1406, 49.5803));
+    dump.push(house(3003, "Rue du 9 mai 1944", "50/1", "Hesperange", 6.1407, 49.5803));
+    let dump = dump.join("\n") + "\n";
+
+    let dir = TempDir::new("hn-names");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let p = first(&e, "q=Rue+de+Strassen+14&lang=fr", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2000), Some("14")), "{p}");
+    // … also seen from the town, 1 km away
+    let p = first(&e, "q=Rue+de+Strassen+14&lang=fr&limit=8&lon=6.09&lat=49.62&zoom=12", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2000), Some("14")), "{p}");
+    let p = first(&e, "q=Rue+du+9+mai+1944+50B&lang=fr", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("50B")), "{p}");
+    // a letter typed apart is the number's: 50B, not the 50 the street has too
+    let p = first(&e, "q=Rue+du+9+mai+1944+50+b&lang=fr", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("50B")), "{p}");
+    // a sub-number read whole ("50/1") comes before the 50 and the 9 the street has too
+    let p = first(&e, "q=Rue+du+9+mai+1944+50%2F1&lang=fr", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3003), Some("50/1")), "{p}");
+}

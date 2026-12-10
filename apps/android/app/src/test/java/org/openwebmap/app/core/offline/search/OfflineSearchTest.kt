@@ -219,6 +219,19 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `of the numbers typed, each one the street has is a candidate`() {
+        // a street with a house "72070" too: the postcode typed is no house number of it
+        // (search.rs takes each number the street has, not the first one)
+        val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
+        val copy = open(numbersCopy(street, "32" to 0, "32a" to 0, "72070" to 0))
+        fun numbers(q: String) = copy.search(SearchParams(q = q)).filter { it.target.isHn && it.target.doc == street }
+            .map { copy.index.housenumbers(street)[it.target.hn].text }
+        assertEquals(listOf("32", "72070"), numbers("72070 Tübingen, Münzgasse 32"))
+        // … but of one number, its first reading the street has: "32 a" is 32a, not 32 too
+        assertEquals(listOf("32a"), numbers("Münzgasse 32 a"))
+    }
+
+    @Test
     fun `the numbers of one OSM object tagged with two stay two`() {
         // an object tagged "addr:housenumber=11;13" is two numbers with one OSM object (the
         // second's OSM delta 0)
