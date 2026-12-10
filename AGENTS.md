@@ -149,8 +149,8 @@ build, update-region) only there: through the links they change what the Docker 
 
 Main requires the `check`, `geocoder`, `android` and `images` jobs of `ci.yml` to pass, not
 an up-to-date branch. If main changed the code your PR builds on since its CI ran,
-`gh pr update-branch <n>` and wait for CI before merging; if main goes red after your merge,
-fix it first. Never `--admin` (docs/development.md#merging).
+`gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
+but its fix. Never `--admin` (docs/development.md#merging).
 
 ## Adding a traffic source
 
