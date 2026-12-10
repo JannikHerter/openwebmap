@@ -195,16 +195,31 @@ private fun brandMatcher(q: String): (Place) -> Boolean {
 data class BrandMatch(val name: String, val query: String, val category: String? = null)
 
 /**
- * The chain's name as most of the given stores spell it ("ALDI SÜD" and "Aldi Süd": the more
- * common, the nearest on a tie), or null without stores.
+ * The chain's name as its stores spell it: those branded with exactly the typed name if any
+ * ("ok": OK, though OK express stations are nearer), else all of them ("aldi": Aldi Süd); the
+ * more common spelling ("ALDI SÜD" and "Aldi Süd"), the nearest on a tie. Null without stores.
  */
 fun brandMatch(query: String, stores: List<Place>): BrandMatch? {
     val first = stores.firstOrNull() ?: return null
+    val typed = brandWords(query).joinToString(" ")
     fun nameOf(p: Place) = p.tags["brand"]?.split(";")?.first()?.trim()?.takeIf { it.isNotEmpty() } ?: p.name
-    val counts = stores.groupingBy(::nameOf).eachCount()
-    var name = nameOf(first)
+    val exact = stores.filter { brandWords(nameOf(it)).joinToString(" ") == typed }
+    val counts = exact.ifEmpty { stores }.groupingBy(::nameOf).eachCount()
+    var name = nameOf(exact.firstOrNull() ?: first)
     for ((n, c) in counts) if (c > (counts[name] ?: 0)) name = n
     return BrandMatch(name, query.trim(), first.category)
+}
+
+/**
+ * What stands beside a chain's store and carries its name: its car park, bus stop, building,
+ * land use or the tower with its sign (the geocoder's `is_beside`, without settlements: a
+ * hamlet called "Wolf" is a place of its own). Web: `besideStore`.
+ */
+private fun besideStore(category: String?): Boolean {
+    val key = category?.substringBefore('=') ?: ""
+    val value = category?.substringAfter('=', "") ?: ""
+    return key in setOf("building", "landuse", "man_made", "public_transport") ||
+        value in setOf("parking", "parking_entrance", "bicycle_parking", "car_sharing", "bus_station", "bus_stop")
 }
 
 /**
@@ -243,11 +258,13 @@ fun mergeResults(
     fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     // parts of a station (platforms, entrances, the railway "site") come after the station
     val aboutParking = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE).containsMatchIn(q)
-    // a chain's name on what isn't one of its stores (the IKEA tower, the bus stop): left out
-    // ("ikea parkplatz" is no chain and still finds the car park)
+    // a chain's name on what stands beside its stores (the IKEA tower, the bus stop, its car
+    // park and land use): left out ("ikea parkplatz" is no chain and still finds the car park).
+    // Everything else with the word stays, after the stores: "Wolf Apotheke", "Bäckerei Müller".
     val storeClasses = brand.map { it.category }.toSet()
     fun notAStore(p: Place) =
-        brand.isNotEmpty() && hasWord(p) && p.tags["brand"] == null && p.category !in storeClasses
+        brand.isNotEmpty() && hasWord(p) && p.tags["brand"] == null && p.category !in storeClasses &&
+            besideStore(p.category)
     fun part(p: Place) =
         if (p.category in PART_OF_STATION || (!aboutParking && p.category in BESIDE_PLACES)) 1 else 0
     fun score(p: Place) = (if (hasWord(p)) 2 else 0) + (if (hasWord(p) && wellKnown(p)) 1 else 0)
@@ -465,15 +482,17 @@ class Geocoder(
                 stores.cancel()
                 return@coroutineScope phoneMode(mine)
             }
-            val chain = stores.await()
+            val all = global.await()
+            // no chain when a city of that name is what the search found first ("Essen" the city,
+            // whatever a chain is called): its stores would push the city's other places out
+            val city = all.firstOrNull()
+            val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
+            val chain = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await()
             val places = mergeResults(
-                mine.places, global.await(), q, limit, SearchView(near, radiusKm),
+                mine.places, all, q, limit, SearchView(near, radiusKm),
                 native.await(), airports.await(), chain,
             )
-            // not when a city of that name leads ("Essen" the city, whatever a chain is called)
-            val lead = places.firstOrNull()
-            val city = lead != null && lead.kind in MAJOR_KINDS && normalize(lead.name) == normalize(q.trim())
-            Found(places, brand = if (city) null else brandMatch(q, chain))
+            Found(places, brand = brandMatch(q, chain))
         }
     }
 

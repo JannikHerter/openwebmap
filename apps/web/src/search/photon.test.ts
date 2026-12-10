@@ -505,6 +505,39 @@ describe("chains (brand search)", () => {
     expect(ids).toEqual(["N1", "N2"]);
   });
 
+  it("keeps what only shares the chain's word: the pharmacy, the hamlet, the street", () => {
+    // near Hamburg, a chain of bakeries called "Wolf" (were it big and near enough to be one)
+    const near = { center: [9.99, 53.55] as [number, number], radiusKm: 20 };
+    const at = (id: string, name: string, category: string, extra: Partial<Place> = {}): Place => ({
+      id,
+      name,
+      lngLat: [9.99, 53.55],
+      category,
+      ...extra,
+    });
+    const bakery = at("B1", "Wolf", "shop=bakery", { tags: { brand: "Wolf" } });
+    const textSearch = [
+      at("N1", "Wolf Apotheke", "amenity=pharmacy"),
+      at("N2", "Restaurant Wolf", "amenity=restaurant"),
+      at("N3", "Wolf", "place=hamlet", { kind: "locality", address: "Hamburg" }),
+      at("W4", "Am Wolf", "highway=residential"),
+      // what stands beside a store and carries its name: left out
+      at("N5", "Wolf", "amenity=parking"),
+      at("W6", "Wolf", "building=retail"),
+    ];
+    const ids = mergeResults(textSearch, [], "wolf", 10, near, [], [], [bakery]).map((p) => p.id);
+    expect(ids).toEqual(["B1", "N1", "N2", "N3", "W4"]);
+    // "Bäckerei Müller" isn't one of the chemist's stores, and stays
+    const muller = at("M1", "Müller", "shop=chemist", { tags: { brand: "Müller" } });
+    const others = [
+      at("M2", "Bäckerei Müller", "shop=bakery"),
+      at("M3", "Müller", "highway=bus_stop"),
+    ];
+    expect(mergeResults(others, [], "müller", 10, near, [], [], [muller]).map((p) => p.id)).toEqual(
+      ["M1", "M2"],
+    );
+  });
+
   it("names the chain as most of its stores spell it", () => {
     const aldi = (id: string, brand: string): Place => ({
       id,
@@ -531,6 +564,18 @@ describe("chains (brand search)", () => {
     expect(ids).toEqual(["1"]);
   });
 
+  it("names the chain the query names, not a longer one nearer by", () => {
+    const station = (id: string, brand: string): Place => ({
+      id,
+      name: brand,
+      lngLat: [10, 56],
+      category: "amenity=fuel",
+      tags: { brand },
+    });
+    const stores = [station("1", "OK express"), station("2", "OK"), station("3", "OK express")];
+    expect(brandMatch("ok", stores)?.name).toBe("OK");
+  });
+
   it("keys brands like the geocoder", () => {
     expect(brandWords("McDonald's")).toEqual(["mcdonalds"]);
     expect(brandWords("ALDI SÜD")).toEqual(["aldi", "sud"]);
@@ -552,5 +597,67 @@ describe("search", () => {
     asked.length = 0;
     await search("d", { near: [9.18, 48.78], brands: true });
     expect(asked).not.toContain("/api/search/brand");
+  });
+
+  const feature = (id: number, name: string, key: string, value: string, extra = {}) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [9.18, 48.78] },
+    properties: { osm_type: "N", osm_id: id, osm_key: key, osm_value: value, name, extra },
+  });
+  const collection = (...features: unknown[]) =>
+    new Response(JSON.stringify({ type: "FeatureCollection", features }));
+  /** The text search finds a café called "IKEA"; `/brand` answers as `brandAnswer` does. */
+  const stub = (brandAnswer: () => Promise<Response>) =>
+    vi.stubGlobal("fetch", async (url: string) =>
+      new URL(url, "http://x").pathname === "/api/search/brand"
+        ? brandAnswer()
+        : collection(feature(1, "IKEA", "amenity", "cafe")),
+    );
+
+  it("keeps the text search's results when /brand fails or is late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const answers: Array<() => Promise<Response>> = [
+        async () => new Response("", { status: 404 }),
+        async () => new Response("", { status: 503 }),
+        async () => {
+          throw new TypeError("network");
+        },
+        // after the deadline: left out of this round
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(collection(feature(2, "IKEA", "shop", "furniture"))), 5_000),
+          ),
+      ];
+      for (const answer of answers) {
+        stub(answer);
+        const found = search("ikea", { near: [9.18, 48.78], brands: true });
+        await vi.advanceTimersByTimeAsync(1_500);
+        const { places, brand } = await found;
+        expect(places.map((p) => p.id)).toEqual(["N1"]);
+        expect(brand).toBeUndefined();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("no chain when the city of that name is what was found", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/search/brand")
+        return collection({
+          ...feature(2, "Essen", "shop", "supermarket", { brand: "Essen" }),
+          geometry: { type: "Point", coordinates: [9.2, 48.8] },
+        });
+      return collection({
+        ...feature(3, "Essen", "place", "city"),
+        properties: { ...feature(3, "Essen", "place", "city").properties, type: "city" },
+      });
+    });
+    const { places, brand, stores } = await search("Essen", { near: [9.18, 48.78], brands: true });
+    expect(brand).toBeUndefined();
+    expect(stores).toBeUndefined();
+    expect(places.map((p) => p.id)).toEqual(["N3"]);
   });
 });

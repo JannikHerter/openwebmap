@@ -231,20 +231,44 @@ export interface BrandMatch {
 }
 
 /**
- * The chain's name as most of the given stores spell it ("ALDI SÜD" and "Aldi Süd": the more
- * common, the nearest on a tie), or undefined without stores.
+ * The chain's name as its stores spell it: those branded with exactly the typed name if any
+ * ("ok": OK, though OK express stations are nearer), else all of them ("aldi": Aldi Süd); the
+ * more common spelling ("ALDI SÜD" and "Aldi Süd"), the nearest on a tie. Undefined without
+ * stores.
  */
 export function brandMatch(query: string, stores: Place[]): BrandMatch | undefined {
   const first = stores[0];
   if (!first) return undefined;
+  const typed = brandWords(query).join(" ");
+  const brandOf = (p: Place) => p.tags?.brand?.split(";")[0]?.trim() || p.name;
+  const exact = stores.filter((p) => brandWords(brandOf(p)).join(" ") === typed);
   const counts = new Map<string, number>();
-  for (const p of stores) {
-    const name = p.tags?.brand?.split(";")[0]?.trim() || p.name;
-    counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const p of exact.length ? exact : stores) {
+    counts.set(brandOf(p), (counts.get(brandOf(p)) ?? 0) + 1);
   }
-  let name = first.tags?.brand?.split(";")[0]?.trim() || first.name;
+  let name = brandOf(exact[0] ?? first);
   for (const [n, c] of counts) if (c > (counts.get(name) ?? 0)) name = n;
   return { name, query: query.trim(), ...(first.category ? { category: first.category } : {}) };
+}
+
+/**
+ * What stands beside a chain's store and carries its name: its car park, bus stop, building,
+ * land use or the tower with its sign (the geocoder's `is_beside`, without settlements: a
+ * hamlet called "Wolf" is a place of its own).
+ */
+function besideStore(category: string | undefined): boolean {
+  const [key = "", value = ""] = (category ?? "").split("=");
+  return (
+    ["building", "landuse", "man_made", "public_transport"].includes(key) ||
+    [
+      "parking",
+      "parking_entrance",
+      "bicycle_parking",
+      "car_sharing",
+      "bus_station",
+      "bus_stop",
+    ].includes(value)
+  );
 }
 
 /**
@@ -321,11 +345,16 @@ export function mergeResults(
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
   // the station itself and everything else with that name
   const aboutParking = /park|halte|stop|bus/i.test(q);
-  // a chain's name on what isn't one of its stores (the IKEA tower, the bus stop, its land
-  // use): left out ("ikea parkplatz" is no chain and still finds the car park)
+  // a chain's name on what stands beside its stores (the IKEA tower, the bus stop, its car
+  // park and land use): left out ("ikea parkplatz" is no chain and still finds the car park).
+  // Everything else with the word stays, after the stores: "Wolf Apotheke", "Bäckerei Müller".
   const storeClasses = new Set(brand.map((p) => p.category));
   const notAStore = (p: Place) =>
-    brand.length > 0 && hasWord(p) && !p.tags?.brand && !storeClasses.has(p.category);
+    brand.length > 0 &&
+    hasWord(p) &&
+    !p.tags?.brand &&
+    !storeClasses.has(p.category) &&
+    besideStore(p.category);
   const part = (p: Place) =>
     PART_OF_STATION.has(p.category ?? "") || (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
       ? 1
@@ -499,7 +528,7 @@ export async function search(
     signal?: AbortSignal;
     brands?: boolean;
   } = {},
-): Promise<{ places: Place[]; brand?: BrandMatch }> {
+): Promise<{ places: Place[]; brand?: BrandMatch; stores?: Place[] }> {
   const limit = opts.limit ?? 8;
   const q = expandAbbreviations(query);
   const base = { q, limit: String(limit), lang: photonLang };
@@ -528,7 +557,7 @@ export async function search(
   const wide = query.trim().length >= 3;
   const none = Promise.resolve([] as Place[]);
   const near = opts.near;
-  const [local, global, native, airports, stores] = await Promise.all([
+  const [local, global, native, airports, found] = await Promise.all([
     photonSearch(biased, opts.signal),
     wide ? bestEffort(new URLSearchParams({ ...base, limit: "5" })) : none,
     // biased like the local query: far landmarks still come first by their exact name
@@ -557,6 +586,12 @@ export async function search(
   ]);
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
+  // no chain when a city of that name is what the search found first ("Essen" the city,
+  // whatever a chain is called): its stores would push the city's other places out
+  const city = global[0];
+  const cityNamed =
+    !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
+  const stores = cityNamed ? [] : found;
   const places = mergeResults(
     local,
     global,
@@ -567,12 +602,9 @@ export async function search(
     airports,
     stores,
   );
-  // not when a city of that name leads ("Essen" the city, whatever a chain is called)
-  const lead = places[0];
-  const city =
-    lead && MAJOR_KINDS.has(lead.kind ?? "") && normalize(lead.name) === normalize(q.trim());
-  const brand = city ? undefined : brandMatch(q, stores);
-  return brand ? { places, brand } : { places };
+  const brand = brandMatch(q, stores);
+  const shown = new Set(stores.map((p) => p.id));
+  return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };
 }
 
 export async function reverseGeocode(

@@ -2,14 +2,17 @@
 //! first (`/brand`), not the tower, bus stop or car-sharing spot that also carries the name.
 //!
 //! OSM tags chain stores with `brand` (editors take it from the name-suggestion-index), so
-//! the index gets a `brand:<key>` term for every document with a `brand` tag. Some chains are
-//! mostly mapped by name only (in Germany two thirds of the banks named "Sparkasse" have no
-//! `brand`): a document whose name is a brand's key and whose class (`amenity=bank`) is one of
-//! that brand's own classes gets the term too, a bus stop or car park of that name doesn't.
-//! The brands' classes are counted while the dumps are parsed (`BrandStats`).
+//! the index gets a `brand:<key>` term for every document with a `brand` tag. Some big chains
+//! are mostly mapped by name only (in Germany two thirds of the banks named "Sparkasse" have no
+//! `brand`): a document whose name is such a brand's key and whose class (`amenity=bank`) is
+//! one of that brand's own classes gets a `brandname:<key>` term, a bus stop or car park of
+//! that name doesn't. The brands' classes are counted while the dumps are parsed (`BrandStats`).
 //!
-//! A query is a brand when its words begin the key of brands with enough documents (see
-//! `select`); `/brand` then answers the nearest of their documents, one per site.
+//! A query is a chain when its key is the brand of enough tagged documents (see `select`):
+//! many surnames and words are also the brand of a few bakeries or kitchen shops ("Wolf": 15,
+//! "Schmidt": 8), and those mean the local "Wolf Apotheke" or "Schmidt Theater" far more often.
+//! `/brand` then answers the nearest documents of the chain's own class, one per site, and
+//! nothing when even the nearest is far away ("Praxis", a Dutch DIY chain, typed in Munich).
 
 use std::collections::HashMap;
 
@@ -23,8 +26,10 @@ use crate::search::{Hit, Target, dist_km, past_deadline};
 use crate::store;
 use crate::text;
 
-/// Prefix of the brand terms in the tag field.
+/// Prefix of the brand terms of tagged documents in the tag field.
 pub const TERM_PREFIX: &str = "brand:";
+/// Prefix of the brand terms of documents that only carry a big brand's name.
+pub const NAME_PREFIX: &str = "brandname:";
 
 /// Words of a brand or query, folded like the index ("Aldi Süd" → "aldi_sud"), apostrophes
 /// and dots dropped so "McDonald's" and "mcdonalds" are one key, other punctuation splits
@@ -56,9 +61,10 @@ pub fn keys(brand: &str) -> Vec<String> {
     out
 }
 
-/// Branded documents a brand needs before same-named documents of its classes count as its
-/// (one shop called "Sparkasse" says nothing about the class of a brand).
-const MIN_BRANDED: u32 = 5;
+/// Branded documents a brand needs before same-named documents of its classes count as its:
+/// the big chains (Sparkasse 1,193, Volksbank 521, Rewe 3,820), not the 15 bakeries tagged
+/// "Wolf", which would take every bakery called "Wolf" along.
+const MIN_BRANDED: u32 = 100;
 /// Share of a brand's documents a class needs to be one of its own (Sparkasse: banks 77 %,
 /// ATMs 21 %; IKEA: furniture shops, not its restaurants at 3 %).
 const MIN_CLASS_SHARE: f64 = 0.1;
@@ -130,20 +136,17 @@ pub fn of_place(p: &Place) -> Vec<String> {
     p.extra.get("brand").map(|b| keys(b)).unwrap_or_default()
 }
 
-/// The `brand:` terms of a document: its `brand` tag, or its name when that is a brand's key
-/// and the document is of one of the brand's classes.
+/// The brand terms of a document: `brand:` its `brand` tag, or `brandname:` its name when
+/// that is a big brand's key and the document is of one of the brand's classes.
 pub fn terms(p: &Place, classes: &BrandClasses) -> Vec<String> {
-    let mut ks = of_place(p);
-    if ks.is_empty() {
-        if let Some(name) = p.names.get("default") {
-            let k = key(name);
-            let kv = format!("{}={}", p.key, p.value);
-            if classes.0.get(&k).is_some_and(|own| own.contains(&kv)) {
-                ks.push(k);
-            }
-        }
+    let tagged = of_place(p);
+    if !tagged.is_empty() {
+        return tagged.into_iter().map(|k| format!("{TERM_PREFIX}{k}")).collect();
     }
-    ks.into_iter().map(|k| format!("{TERM_PREFIX}{k}")).collect()
+    let Some(name) = p.names.get("default") else { return Vec::new() };
+    let k = key(name);
+    let kv = format!("{}={}", p.key, p.value);
+    if classes.0.get(&k).is_some_and(|own| own.contains(&kv)) { vec![format!("{NAME_PREFIX}{k}")] } else { Vec::new() }
 }
 
 pub struct BrandParams {
@@ -154,17 +157,22 @@ pub struct BrandParams {
 
 /// Documents of a brand read at most (Edeka, the biggest chain in DE: ~5,000).
 const MAX_DOCS: usize = 100_000;
-/// A brand needs this many documents to be a chain …
-const MIN_DOCS: u32 = 3;
+/// Documents tagged with exactly its name a brand needs to be a chain (IKEA 161, dm 2,184,
+/// Thalia 320; not the surnames "Wolf" 15, "Fischer" 9, "Schmidt" 8, nor "Max" 9, "Go" 15) …
+const MIN_CHAIN: u32 = 20;
 /// … spread over more than one site (479 chalets of one holiday park carry its brand).
 const MIN_SPREAD_KM: f64 = 3.0;
+/// The chain's nearest store must be this close to the location asked about: else the name
+/// means something near there (the nearest IKEA is at most 133 km from anywhere in DE, NL, BE
+/// and LU; the Dutch DIY chain "Praxis" is 509 km from Munich, where people mean a doctor).
+const NEAR_KM: f64 = 150.0;
 /// Stores this close to a listed one are the same store mapped twice (IKEA Ludwigsburg: two
 /// buildings, 195 m between their middles). Two shops of a chain this close are one entry too
 /// (rare: 2 of 270 stores of nine chains), the other is right there.
 const SAME_SITE_KM: f64 = 0.2;
 
-/// Brand terms whose key begins with the query's words, with their document counts (summed
-/// over segments), in key order.
+/// Brand terms of tagged documents whose key begins with the query's words, with their
+/// document counts (summed over segments), in key order.
 fn matching_terms(e: &Engine, q: &str) -> Vec<(String, u32)> {
     let prefix = format!("{TERM_PREFIX}{q}");
     let mut found: HashMap<String, u32> = HashMap::new();
@@ -190,18 +198,20 @@ fn matching_terms(e: &Engine, q: &str) -> Vec<(String, u32)> {
     out
 }
 
-/// The brands a query means: its exact key with at least `MIN_DOCS` documents, together with
-/// the longer keys it begins ("sparkasse" → "sparkasse_koblenz", "rewe" → "rewe_to_go",
-/// "aldi" → "aldi_nord", "aldi_sud"). Without an exact one nothing: a word that only begins
-/// brands is no chain ("deutsche": Post, Bank, Telekom, Bahn …; "post": POST Luxembourg's
-/// lockers; "bank": Bank 1 Saar).
+/// The brands a query means: its exact key with at least `MIN_CHAIN` tagged documents,
+/// together with the longer keys it begins ("sparkasse" → "sparkasse_koblenz", "aldi" →
+/// "aldi_nord", "aldi_sud"; `stores` keeps only those of the exact key's class, so "max"
+/// doesn't take Max Mara along). Without an exact one nothing: a word that only begins brands
+/// is no chain ("deutsche": Post, Bank, Telekom, Bahn …; "post": POST Luxembourg's lockers;
+/// "bank": Bank 1 Saar).
 pub fn select(q: &str, terms: Vec<(String, u32)>) -> Vec<(String, u32)> {
     let exact = format!("{TERM_PREFIX}{q}");
-    if terms.iter().any(|(t, n)| *t == exact && *n >= MIN_DOCS) { terms } else { Vec::new() }
+    if terms.iter().any(|(t, n)| *t == exact && *n >= MIN_CHAIN) { terms } else { Vec::new() }
 }
 
 /// The nearest documents of the brand the query names (by importance without a location),
-/// one per site and only of its main class; empty when the query names no chain.
+/// one per site and only of its main class; empty when the query names no chain, or when its
+/// nearest store is farther than `NEAR_KM` from the location.
 pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
     let capped: String = p.q.chars().take(crate::search::MAX_QUERY_CHARS).collect();
     let q = key(&capped);
@@ -213,64 +223,73 @@ pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
         return Vec::new();
     }
     let f = &e.fields;
-    let any: Vec<(Occur, Box<dyn Query>)> = selected
-        .iter()
-        .map(|(t, _)| {
-            let q: Box<dyn Query> =
-                Box::new(TermQuery::new(Term::from_field_text(f.t, t), IndexRecordOption::Basic));
-            (Occur::Should, q)
-        })
-        .collect();
-    let query = BooleanQuery::new(vec![
-        (Occur::Must, Box::new(BooleanQuery::new(any)) as Box<dyn Query>),
-        (
-            Occur::MustNot,
-            Box::new(TermQuery::new(Term::from_field_text(f.t, "hidden"), IndexRecordOption::Basic)),
-        ),
-    ]);
+    let term = |t: &str| -> Box<dyn Query> {
+        Box::new(TermQuery::new(Term::from_field_text(f.t, t), IndexRecordOption::Basic))
+    };
+    let shown = |q: Box<dyn Query>| BooleanQuery::new(vec![(Occur::Must, q), (Occur::MustNot, term("hidden"))]);
     let searcher = e.searcher();
-    let ids = e.all(&searcher, &query, MAX_DOCS);
-    let mut found: Vec<(f64, (u32, f64, f64, u32))> = Vec::with_capacity(ids.len());
-    let (mut w, mut s, mut east, mut n) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    // the chain's stores only, of the class most documents tagged with exactly its name have:
+    // Shell's fuel stations, not its chargers or ATMs; "max": Max's clothes shops, not the
+    // longer "Max Mara"'s (also clothes shops, but the exact brand has the most)
     let mut class_count: HashMap<u32, u32> = HashMap::new();
-    for (i, id) in ids.iter().copied().enumerate() {
-        if i % 4096 == 4095 && past_deadline() {
-            break;
+    for id in e.all(&searcher, &shown(term(&format!("{TERM_PREFIX}{q}"))), MAX_DOCS) {
+        if let Some(d) = e.doc(id) {
+            *class_count.entry(d.kv).or_default() += 1;
         }
-        let Some(d) = e.doc(id) else { continue };
-        let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
-        (w, s, east, n) = (w.min(lon), s.min(lat), east.max(lon), n.max(lat));
-        *class_count.entry(d.kv).or_default() += 1;
-        // ids are importance ranks: without a location the most important come first
-        let rank = match p.bias {
-            Some((blon, blat)) => dist_km(blon, blat, lon, lat),
-            None => i as f64,
-        };
-        found.push((rank, (id, lon, lat, d.kv)));
     }
-    if ids.len() < MIN_DOCS as usize || dist_km(w, s, east, n) < MIN_SPREAD_KM {
-        return Vec::new();
-    }
-    // the chain's stores only: its fuel stations, not its chargers, ATMs or pick-up points
     let Some(main_class) =
         class_count.iter().max_by_key(|(kv, n)| (**n, std::cmp::Reverse(**kv))).map(|(kv, _)| *kv)
     else {
         return Vec::new();
     };
-    found.retain(|(_, (_, _, _, kv))| *kv == main_class);
+    // the brand's documents, those mapped by name only too
+    let any: Vec<(Occur, Box<dyn Query>)> = selected
+        .iter()
+        .flat_map(|(t, _)| {
+            let k = &t[TERM_PREFIX.len()..];
+            [term(t), term(&format!("{NAME_PREFIX}{k}"))]
+        })
+        .map(|q| (Occur::Should, q))
+        .collect();
+    let ids = e.all(&searcher, &shown(Box::new(BooleanQuery::new(any))), MAX_DOCS);
+    let mut found: Vec<(f64, (u32, f64, f64))> = Vec::with_capacity(ids.len());
+    let (mut w, mut s, mut east, mut n) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (i, id) in ids.iter().copied().enumerate() {
+        if i % 4096 == 4095 && past_deadline() {
+            break;
+        }
+        let Some(d) = e.doc(id) else { continue };
+        if d.kv != main_class {
+            continue;
+        }
+        let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
+        (w, s, east, n) = (w.min(lon), s.min(lat), east.max(lon), n.max(lat));
+        // ids are importance ranks: without a location the most important come first
+        let rank = match p.bias {
+            Some((blon, blat)) => dist_km(blon, blat, lon, lat),
+            None => i as f64,
+        };
+        found.push((rank, (id, lon, lat)));
+    }
+    if found.is_empty() || dist_km(w, s, east, n) < MIN_SPREAD_KM {
+        return Vec::new();
+    }
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if p.bias.is_some() && found[0].0 > NEAR_KM {
+        return Vec::new();
+    }
     // several entries of one store (a node and its building): the first
-    let mut out: Vec<(f64, (u32, f64, f64, u32))> = Vec::new();
+    let mut out: Vec<(f64, (u32, f64, f64))> = Vec::new();
     for (rank, site) in found {
         if out.len() == p.limit {
             break;
         }
-        if !out.iter().any(|(_, (_, olon, olat, _))| dist_km(*olon, *olat, site.1, site.2) < SAME_SITE_KM) {
+        if !out.iter().any(|(_, (_, olon, olat))| dist_km(*olon, *olat, site.1, site.2) < SAME_SITE_KM) {
             out.push((rank, site));
         }
     }
     out.into_iter()
-        .map(|(rank, (id, lon, lat, _))| Hit { target: Target::Doc(id), score: -rank, lon, lat, debug: None })
+        .map(|(rank, (id, lon, lat))| Hit { target: Target::Doc(id), score: -rank, lon, lat, debug: None })
         .collect()
 }
 
@@ -313,22 +332,29 @@ mod tests {
             t("deutsche_bahn", 451),
         ];
         assert!(select("deutsche", deutsche).is_empty());
-        // one or two documents are no chain
+        // a few documents are no chain: surnames and words that a few bakeries or shops carry
         assert!(select("post", vec![t("post", 1)]).is_empty());
+        assert!(select("wolf", vec![t("wolf", 15)]).is_empty());
+        assert!(select("max", vec![t("max", 9), t("max_mara", 23)]).is_empty());
+        assert_eq!(select("ikea", vec![t("ikea", 161)]).len(), 1);
         assert!(select("x", Vec::new()).is_empty());
     }
 
     #[test]
     fn name_only_documents_of_the_brands_class() {
         let mut stats = BrandStats::default();
-        for _ in 0..8 {
+        for _ in 0..80 {
             stats.add("sparkasse", "amenity=bank");
         }
-        for _ in 0..2 {
+        for _ in 0..20 {
             stats.add("sparkasse", "amenity=atm");
         }
         stats.add("sparkasse", "highway=bus_stop");
         stats.add("one_shop", "shop=bakery");
+        // a small chain of bakeries called after a surname
+        for _ in 0..15 {
+            stats.add("wolf", "shop=bakery");
+        }
         let classes = stats.classes();
         let place = |name: &str, k: &str, v: &str, brand: Option<&str>| {
             let mut p = Place { key: k.into(), value: v.into(), ..Default::default() };
@@ -338,12 +364,14 @@ mod tests {
             }
             p
         };
-        assert_eq!(terms(&place("Sparkasse", "amenity", "bank", None), &classes), ["brand:sparkasse"]);
-        assert_eq!(terms(&place("Sparkasse", "amenity", "atm", None), &classes), ["brand:sparkasse"]);
+        assert_eq!(terms(&place("Sparkasse", "amenity", "bank", None), &classes), ["brandname:sparkasse"]);
+        assert_eq!(terms(&place("Sparkasse", "amenity", "atm", None), &classes), ["brandname:sparkasse"]);
         // the bus stop named after the bank is not the bank
         assert!(terms(&place("Sparkasse", "highway", "bus_stop", None), &classes).is_empty());
-        // a brand of a single shop: its name means nothing
+        // a brand of a single shop or a few: its name means nothing (every bakery called "Wolf"
+        // isn't one of the 15 tagged "Wolf")
         assert!(terms(&place("One Shop", "shop", "bakery", None), &classes).is_empty());
+        assert!(terms(&place("Wolf", "shop", "bakery", None), &classes).is_empty());
         // the tag always counts, whatever the class
         assert_eq!(
             terms(&place("IKEA Restaurant", "amenity", "fast_food", Some("IKEA")), &classes),

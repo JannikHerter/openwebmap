@@ -234,7 +234,8 @@ pub fn handle_inside(e: &Engine, query: &str) -> Result<String, String> {
 }
 
 /// `/brand` (ours, not Photon's): the nearest stores of the chain the query names, nearest
-/// first, one per site; an empty collection when it names no chain (see brand.rs).
+/// first, one per site; an empty collection when it names no chain, or none near the
+/// location asked about (see brand.rs).
 pub fn handle_brand(e: &Engine, query: &str) -> Result<String, String> {
     let p = Params(parse_query(query));
     let q = p.get("q").unwrap_or("").to_string();

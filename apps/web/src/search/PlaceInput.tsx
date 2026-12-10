@@ -94,6 +94,10 @@ export function PlaceInput({
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
   const [brand, setBrand] = useState<BrandMatch | undefined>();
+  /** The chain's nearest stores among `results`: they come before the user's own matches. */
+  const [stores, setStores] = useState<Place[]>([]);
+  /** `brand` as of the last answer, for a choice made before the next render (Enter early). */
+  const brandRef = useRef<BrandMatch | undefined>(undefined);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(-1);
@@ -127,6 +131,8 @@ export function PlaceInput({
     if (!focused || query.length < 2 || query === value?.name || (plus && !town)) {
       setResults([]);
       setBrand(undefined);
+      brandRef.current = undefined;
+      setStores([]);
       setStatus("idle");
       return;
     }
@@ -139,11 +145,16 @@ export function PlaceInput({
         // the view follows a watched live share: don't tell the search server where that is
         // around the user while they are on the map, else around the map's middle
         const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
-        // a short plus code's town is a place, not a chain
-        const { places: found, brand } = await search(town ?? query, {
+        // a short plus code's town is a place, not a chain; a chain's nearest stores in every
+        // field (a route to "IKEA"), its "All locations" row only where it can open (`onBrand`)
+        const {
+          places: found,
+          brand,
+          stores: chainStores,
+        } = await search(town ?? query, {
           ...(isViewingLive() ? {} : { near, zoom: view.zoom }),
           signal: controller.signal,
-          brands: !!onBrand && !town,
+          brands: !town,
         });
         const first = town ? firstSettlement(found) : undefined;
         const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
@@ -154,13 +165,18 @@ export function PlaceInput({
           : found;
         setResults(places);
         setBrand(brand);
+        brandRef.current = brand;
+        setStores(town ? [] : (chainStores ?? []));
         resultsFor.current = query;
         setActive(places.length ? 0 : -1);
         setStatus("idle");
-        // Enter was pressed while these were on their way: it meant the first of them
+        // Enter was pressed while these were on their way: it meant the first of them, which
+        // is the chain's "All locations" row when there is one (as after they're in)
         if (enterPending.current) {
           enterPending.current = false;
-          if (places[0]) void chooseRef.current(places[0]);
+          const row = brand && !town ? brandRow(brand, query) : undefined;
+          const first = row ?? places[0];
+          if (first) void chooseRef.current(first);
         }
       } catch (err) {
         if ((err as Error).name !== "AbortError") setStatus("error");
@@ -186,17 +202,22 @@ export function PlaceInput({
         lngLat: [0, 0],
       }
     : undefined;
-  // a chain: all its stores, nearest first (a category of that word wins: "Apotheke")
+  /**
+   * A chain's "All locations" row: all its stores, nearest first. Only where the list can open
+   * (`onBrand`), and not when a category has that name ("Apotheke").
+   */
+  function brandRow(b: BrandMatch, typed: string): Place | undefined {
+    if (!onBrand || (onCategory && matchCategory(typed))) return undefined;
+    return {
+      id: `${BRAND_PREFIX}${b.query}`,
+      name: b.name,
+      address: t("allLocations"),
+      lngLat: [0, 0],
+      ...(b.category ? { category: b.category } : {}),
+    };
+  }
   const brandOption: Place | undefined =
-    onBrand && !categoryOption && brand && resultsFor.current === text.trim()
-      ? {
-          id: `${BRAND_PREFIX}${brand.query}`,
-          name: brand.name,
-          address: t("allLocations"),
-          lngLat: [0, 0],
-          ...(brand.category ? { category: brand.category } : {}),
-        }
-      : undefined;
+    brand && resultsFor.current === text.trim() ? brandRow(brand, text.trim()) : undefined;
   // typed coordinates: a pin there, first
   const coords = empty ? undefined : parseCoordinates(text);
   const coordsOption: Place | undefined = coords
@@ -241,6 +262,8 @@ export function PlaceInput({
           ...(plusOption ? [plusOption] : []),
           ...(categoryOption ? [categoryOption] : []),
           ...(brandOption ? [brandOption] : []),
+          // a chain's nearest stores before a store the user went to elsewhere
+          ...(brandOption ? stores : []),
           ...ownMatches,
           // only the results of what is typed now: a click on the previous query's would
           // open a place the user is no longer asking for
@@ -263,9 +286,10 @@ export function PlaceInput({
       onCategory(place.id.slice(CATEGORY_PREFIX.length) as CategoryId);
       return;
     }
-    if (place.id.startsWith(BRAND_PREFIX) && onBrand && brand) {
+    const chain = brandRef.current;
+    if (place.id.startsWith(BRAND_PREFIX) && onBrand && chain) {
       setText("");
-      onBrand(brand);
+      onBrand(chain);
       return;
     }
     if (place.isMyLocation && place.lngLat[0] === 0) {

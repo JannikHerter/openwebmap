@@ -70,6 +70,12 @@ const BRAND_LIMIT = 30;
 const defOf = (category: string | undefined) =>
   CATEGORIES.find((c) => c.osmTags.includes((category ?? "").replace("=", ":")));
 
+/** "Ulmer Straße 1, 89079 Ulm" of "Ulmer Straße 1, 89079 Ulm, Germany": the country goes. */
+export function shortAddress(address: string | undefined): string | undefined {
+  const parts = address?.split(", ") ?? [];
+  return parts.length > 1 ? parts.slice(0, -1).join(", ") : address;
+}
+
 /** "Near Eisenmarkt 4" — a pin that could not be resolved to an address is named generically. */
 export function nearbyTitle(anchor: Place): string {
   const unresolvedPin = anchor.isPin && /^-?\d+\.\d+, -?\d+\.\d+$/.test(anchor.name);
@@ -436,8 +442,9 @@ export function CategoryPanel() {
         padding: mapPadding(40),
         duration: 600,
       });
-    } else if (map && map.getZoom() >= AREA_MIN_ZOOM) {
-      // around the user while they are on the map, else around the map's middle
+    } else if (map && (brand || map.getZoom() >= AREA_MIN_ZOOM)) {
+      // around the user while they are on the map, else around the map's middle (a chain's
+      // stores at any zoom: where its suggestions were looked up)
       const c = map.getCenter();
       const b = map.getBounds();
       setCenter(
@@ -455,14 +462,9 @@ export function CategoryPanel() {
       let cancelled = false;
       knownPosition().then((pos) => {
         if (cancelled) return;
-        if (!pos) {
-          // a chain's nearest stores still mean something around the middle of the map
-          if (!brand) return setStatus("zoom-in");
-          const c = map.getCenter();
-          return setCenter([c.lng, c.lat]);
-        }
+        if (!pos) return setStatus("zoom-in");
         setCenter(pos);
-        if (!brand) map.easeTo({ center: pos, zoom: 15, padding: mapPadding(40), duration: 600 });
+        map.easeTo({ center: pos, zoom: 15, padding: mapPadding(40), duration: 600 });
       });
       return () => {
         cancelled = true;
@@ -957,7 +959,8 @@ export function CategoryPanel() {
               ? maxPricesAt(p, fuel.max)?.prices[kind]
               : undefined;
           const detail = [
-            kindLabel(p.category),
+            // a chain's stores are all of one kind: where each one is tells them apart
+            brand ? shortAddress(p.address) : kindLabel(p.category),
             cuisineLabel(p.tags?.cuisine),
             hotelStarsLabel(p.category, p.tags?.stars),
           ]

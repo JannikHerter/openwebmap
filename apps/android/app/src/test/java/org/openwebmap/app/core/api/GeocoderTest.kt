@@ -330,6 +330,41 @@ class GeocoderTest {
     }
 
     @Test
+    fun `keeps what only shares the chain's word - the pharmacy, the hamlet, the street`() {
+        // near Hamburg, a chain of bakeries called "Wolf" (were it big and near enough to be one)
+        val near = SearchView(LngLat(9.99, 53.55), 20.0)
+        fun at(id: String, name: String, category: String, kind: String? = null, address: String? = null, brand: String? = null) =
+            Place(
+                id = id, name = name, lngLat = LngLat(9.99, 53.55), category = category, kind = kind, address = address,
+                tags = brand?.let { mapOf("brand" to it) } ?: emptyMap(),
+            )
+        val bakery = at("B1", "Wolf", "shop=bakery", brand = "Wolf")
+        val textSearch = listOf(
+            at("N1", "Wolf Apotheke", "amenity=pharmacy"),
+            at("N2", "Restaurant Wolf", "amenity=restaurant"),
+            at("N3", "Wolf", "place=hamlet", kind = "locality", address = "Hamburg"),
+            at("W4", "Am Wolf", "highway=residential"),
+            // what stands beside a store and carries its name: left out
+            at("N5", "Wolf", "amenity=parking"),
+            at("W6", "Wolf", "building=retail"),
+        )
+        assertEquals(
+            listOf("B1", "N1", "N2", "N3", "W4"),
+            ids(mergeResults(textSearch, emptyList(), "wolf", 10, near, brand = listOf(bakery))),
+        )
+        // "Bäckerei Müller" isn't one of the chemist's stores, and stays
+        val muller = at("M1", "Müller", "shop=chemist", brand = "Müller")
+        val others = listOf(at("M2", "Bäckerei Müller", "shop=bakery"), at("M3", "Müller", "highway=bus_stop"))
+        assertEquals(listOf("M1", "M2"), ids(mergeResults(others, emptyList(), "müller", 10, near, brand = listOf(muller))))
+    }
+
+    @Test
+    fun `names the chain the query names, not a longer one nearer by`() {
+        fun station(id: String, brand: String) = store(id, "X", 10.0, 56.0, brand = brand, category = "amenity=fuel", name = brand)
+        assertEquals("OK", brandMatch("ok", listOf(station("1", "OK express"), station("2", "OK"), station("3", "OK express")))?.name)
+    }
+
+    @Test
     fun `names the chain as most of its stores spell it, and keys brands like the geocoder`() {
         fun aldi(id: String, brand: String) = store(id, "X", 9.4, 48.1, brand = brand, category = "shop=supermarket", name = "Aldi")
         assertEquals(
@@ -772,6 +807,20 @@ class GeocoderTest {
         // Photon has no /brand: no chain, the suggestions still come
         http.on("/api/search/brand") { HttpResponse(404, "") }
         assertNull(geocoder.find("ikea", near, 12.0, brands = true).brand)
+    }
+
+    @Test
+    fun `no chain when the city of that name is what was found`() = runTest {
+        val city = """{"type":"Feature","geometry":{"type":"Point","coordinates":[7.01,51.45]},
+            "properties":{"osm_type":"R","osm_id":3,"osm_key":"place","osm_value":"city","type":"city","name":"Essen"}}"""
+        val store = """{"type":"Feature","geometry":{"type":"Point","coordinates":[9.2,48.8]},
+            "properties":{"osm_type":"N","osm_id":2,"osm_key":"shop","osm_value":"supermarket","name":"Essen",
+            "extra":{"brand":"Essen"}}}"""
+        http.on("/api/search/api") { ok("""{"type":"FeatureCollection","features":[$city]}""") }
+        http.on("/api/search/brand") { ok("""{"type":"FeatureCollection","features":[$store]}""") }
+        val found = geocoder.find("Essen", LngLat(9.18, 48.78), 12.0, brands = true)
+        assertNull(found.brand)
+        assertEquals(listOf("R3"), ids(found.places))
     }
 
     @Test

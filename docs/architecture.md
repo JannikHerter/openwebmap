@@ -42,7 +42,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   position while it is on the visible map, else towards the map's middle (`search/pivot.ts`,
   CoMaps' rule; the Android app does the same). A chain's name ("IKEA", "Aldi") offers
   "IKEA · All locations" and puts its nearest stores first (the geocoder's `/brand`), and
-  leaves out what only carries the name (a bus stop, tower or car-sharing spot called "IKEA").
+  leaves out what stands beside its stores and carries the name (a bus stop, car park, tower
+  or land use called "IKEA"); everything else with the word stays, after the stores.
   "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
   from the search index.
@@ -326,15 +327,20 @@ with a 404, which the app takes as "no chain"): every document with an OSM `bran
 `brand:<key>` tag term (key: folded words, apostrophes dropped, "McDonald's" = "mcdonalds").
 Chain stores carry `brand` almost always (editors set it from the name-suggestion-index),
 banks often don't (DE: 2,604 "Sparkasse" banks without it, 919 with), so a document named
-like a brand's key whose class is one of that brand's own (≥ 10 % of its ≥ 5 branded
-documents, never a car park, bus stop, building or land use) gets the term too; the classes
-are counted while parsing. A query names a chain when a brand of exactly its key has ≥ 3
-documents; the longer keys it begins come along ("aldi" → Aldi Nord, Aldi Süd; "rewe" →
-REWE To Go), a word that only begins brands names none ("deutsche", "post"). `/brand` reads
-all documents of those terms (Edeka, the biggest chain: ~5,000; 3–20 ms warm, up to
-~0.4 s cold) and answers the nearest of the brand's main class (its fuel stations, not its
-chargers; IKEA's stores, not its restaurants), a store mapped twice once (within 200 m), and
-nothing for one site's brand (holiday park chalets: all within 3 km). DE + NL + BE + LU: 2,636 brands with classes of their own.
+like a big brand's key whose class is one of that brand's own (≥ 10 % of its ≥ 100 branded
+documents, never a car park, bus stop, building or land use) gets a `brandname:<key>` term;
+the classes are counted while parsing. A query names a chain when ≥ 20 documents are tagged
+with exactly its key: many surnames and words are also the brand of a few bakeries or shops
+("Wolf" 15, "Schmidt" 8, "Max" 9), and mean the local "Wolf Apotheke" far more often. The
+longer keys it begins come along ("aldi" → Aldi Nord, Aldi Süd; "sparkasse" → Sparkasse
+Koblenz), a word that only begins brands names none ("deutsche", "post"). `/brand` reads all
+documents of those terms (Edeka, the biggest chain: ~5,000; 3–20 ms warm, up to ~0.4 s cold)
+and answers the nearest of the class most documents of the exact brand have (Shell's fuel
+stations, not its chargers; IKEA's stores, not its restaurants; "max": Max's shops, not Max
+Mara's), a store mapped twice once (within 200 m), nothing for one site's brand (holiday park
+chalets: all within 3 km), and nothing when the nearest store is over 150 km away: the name
+means something else there (the Dutch DIY chain "Praxis" is 509 km from Munich; nowhere in DE,
+NL, BE or LU is farther than 133 km from an IKEA).
 
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
 z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no

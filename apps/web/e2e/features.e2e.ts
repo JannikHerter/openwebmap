@@ -373,7 +373,16 @@ test("typing a chain's name offers all its stores, nearest first (IKEA)", async 
   await first.click();
   await expect(page.locator(".category h2")).toHaveText("IKEA");
   await expect(page.locator(".place-list li")).toHaveCount(2);
+  // where each store is tells them apart
+  await expect(page.locator(".place-list li").first()).toContainText("Ulm");
   await expect(page.locator(".place-list li").first()).toContainText("km");
+
+  // a route to "IKEA": the nearest store first, no "All locations" (the field picks a place)
+  await page.goto("/?dir=9.4746,48.1554;&names=Riedlingen|");
+  const to = page.getByRole("combobox", { name: "Destination" });
+  await to.fill("ikea");
+  await expect(page.getByRole("option").first()).toContainText("Ulm", { timeout: 15_000 });
+  await expect(page.getByRole("option").filter({ hasText: "All locations" })).toHaveCount(0);
 });
 
 test("route: send to phone (QR), GPX export and print", async ({ page, devBuild }) => {
