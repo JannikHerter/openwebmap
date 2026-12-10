@@ -690,6 +690,8 @@ describe("chains near the user", () => {
   it("leads only when its nearest store is in view, or nothing in view carries the word", () => {
     const doctor = at("D1", "Praxis Dr. Weber", [6.95, 50.94], "amenity=doctors");
     expect(chainLeads(praxis, [doctor], "praxis", view)).toBe(false);
+    // the whole city on the map (z9: 78 km around): the stores are in it, the doctors still lead
+    expect(chainLeads(praxis, [doctor], "praxis", { center: cologne, radiusKm: 78 })).toBe(false);
     // nothing called "Praxis" here but a car park: the stores
     const parking = at("C1", "Praxis", [6.95, 50.94], "amenity=parking");
     expect(chainLeads(praxis, [parking], "praxis", view)).toBe(true);
@@ -723,6 +725,13 @@ describe("chains near the user", () => {
       at("I4", "IKEA", [10.83, 48.43], "shop=furniture", "IKEA"),
     ];
     expect(nearStores(ikea, riedlingen)).toHaveLength(4);
+    // ING from Munich: its office in Nürnberg (150 km), not Frankfurt (300 km) or Luxembourg
+    const ing = [
+      at("O1", "ING", [11.08, 49.45], "office=company", "ING"),
+      at("O2", "ING", [8.65, 50.1], "office=company", "ING"),
+      at("O3", "ING", [6.13, 49.6], "office=company", "ING"),
+    ];
+    expect(nearStores(ing, [11.575, 48.137]).map((p) => p.id)).toEqual(["O1"]);
   });
 
   it("keeps the chain's other places and its buildings with names of their own", () => {

@@ -376,6 +376,8 @@ class GeocoderTest {
         )
         val doctor = chainPlace("D1", "Praxis Dr. Weber", 6.95, 50.94, "amenity=doctors")
         assertFalse(chainLeads(praxis, listOf(doctor), "praxis", view))
+        // the whole city on the map (z9: 78 km around): the stores are in it, the doctors still lead
+        assertFalse(chainLeads(praxis, listOf(doctor), "praxis", SearchView(LngLat(6.96, 50.94), 78.0)))
         // nothing called "Praxis" here but a car park: the stores
         val parking = chainPlace("C1", "Praxis", 6.95, 50.94, "amenity=parking")
         assertTrue(chainLeads(praxis, listOf(parking), "praxis", view))
@@ -407,6 +409,13 @@ class GeocoderTest {
             chainPlace("I4", "IKEA", 10.83, 48.43, "shop=furniture", "IKEA"),
         )
         assertEquals(4, nearStores(ikea, LngLat(9.475, 48.155)).size)
+        // ING from Munich: its office in Nürnberg (150 km), not Frankfurt (300 km) or Luxembourg
+        val ing = listOf(
+            chainPlace("O1", "ING", 11.08, 49.45, "office=company", "ING"),
+            chainPlace("O2", "ING", 8.65, 50.1, "office=company", "ING"),
+            chainPlace("O3", "ING", 6.13, 49.6, "office=company", "ING"),
+        )
+        assertEquals(listOf("O1"), ids(nearStores(ing, LngLat(11.575, 48.137))))
     }
 
     @Test

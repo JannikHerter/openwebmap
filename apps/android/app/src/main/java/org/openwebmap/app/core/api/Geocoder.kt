@@ -227,19 +227,23 @@ private fun besideStore(p: Place, chain: List<String>): Boolean {
     return value in BESIDE_VALUES || (key in BESIDE_KEYS && brandWords(p.name) == chain)
 }
 
-/** Stores beyond this many times the nearest one's distance (+ 30 km) aren't suggested. */
+/** Stores beyond this many times the nearest one's distance (+ 30 km, at most + 100 km) aren't suggested. */
 private const val STORE_SPREAD = 3.0
+
+/** A store this near (and in the view) leads whatever else is called so, at any zoom. */
+private const val NEAR_STORE_KM = 15.0
 
 /**
  * Whether a chain's nearest stores lead the suggestions (else they aren't shown, as without a
- * chain): when the nearest is in the view, or nothing in the view carries the word but the
- * chain's own places. "praxis" in Cologne: the doctors' practices, not Dutch DIY stores 70 km
- * away; "ikea" in Riedlingen: the stores (nothing there is called "IKEA"). Web: `chainLeads`.
+ * chain): when the nearest is in the view and within 15 km, or nothing in the view carries the
+ * word but the chain's own places. "praxis" in Cologne: the doctors' practices, not Dutch DIY
+ * stores 70 km away, however far the map is zoomed out; "ikea" in Riedlingen: the stores
+ * (nothing there is called "IKEA"). Web: `chainLeads`.
  */
 fun chainLeads(stores: List<Place>, local: List<Place>, query: String, view: SearchView): Boolean {
     val nearest = stores.firstOrNull() ?: return false
     fun inView(p: Place) = distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
-    if (inView(nearest)) return true
+    if (distanceM(nearest.lngLat, view.center) <= minOf(view.radiusKm, NEAR_STORE_KM) * 1000) return true
     val words = brandWords(query)
     val keys = stores.map { brandWords(it.tags["brand"] ?: it.name) }.toSet()
     fun theirs(p: Place) = (p.tags["brand"] ?: "").split(";").any { brandWords(it) in keys }
@@ -250,12 +254,13 @@ fun chainLeads(stores: List<Place>, local: List<Place>, query: String, view: Sea
 
 /**
  * The stores worth suggesting: not far beyond the nearest one ("quick" in Hamburg: the one 9 km
- * away, not the next at 114 and 419 km; IKEA's 46–107 km near Riedlingen all). Web: `nearStores`.
+ * away, not the next at 114 and 419 km; IKEA's 46–107 km near Riedlingen all; ING's office in
+ * Nürnberg 150 km from Munich, not those in Frankfurt and Luxembourg). Web: `nearStores`.
  */
 fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
     val first = stores.firstOrNull() ?: return emptyList()
     val d0 = distanceM(first.lngLat, center)
-    val max = maxOf(STORE_SPREAD * d0, d0 + 30_000)
+    val max = minOf(maxOf(STORE_SPREAD * d0, d0 + 30_000.0), d0 + 100_000)
     return stores.filter { distanceM(it.lngLat, center) <= max }
 }
 

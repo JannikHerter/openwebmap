@@ -277,14 +277,18 @@ function besideStore(p: Place, chain: string[]): boolean {
   );
 }
 
-/** Stores beyond this many times the nearest one's distance (+ 30 km) aren't suggested. */
+/** Stores beyond this many times the nearest one's distance (+ 30 km, at most + 100 km) aren't suggested. */
 const STORE_SPREAD = 3;
+
+/** A store this near (and in the view) leads whatever else is called so, at any zoom. */
+const NEAR_STORE_KM = 15;
 
 /**
  * Whether a chain's nearest stores lead the suggestions (else they aren't shown, as without a
- * chain): when the nearest is in the view, or nothing in the view carries the word but the
- * chain's own places. "praxis" in Cologne: the doctors' practices, not Dutch DIY stores 70 km
- * away; "ikea" in Riedlingen: the stores (nothing there is called "IKEA").
+ * chain): when the nearest is in the view and within 15 km, or nothing in the view carries the
+ * word but the chain's own places. "praxis" in Cologne: the doctors' practices, not Dutch DIY
+ * stores 70 km away, however far the map is zoomed out; "ikea" in Riedlingen: the stores
+ * (nothing there is called "IKEA").
  */
 export function chainLeads(
   stores: Place[],
@@ -295,7 +299,8 @@ export function chainLeads(
   const nearest = stores[0];
   if (!nearest) return false;
   const inView = (p: Place) => distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
-  if (inView(nearest)) return true;
+  const nearKm = Math.min(view.radiusKm, NEAR_STORE_KM);
+  if (distanceM(nearest.lngLat, view.center) <= nearKm * 1000) return true;
   const words = brandWords(query);
   const keys = new Set(stores.map((p) => brandWords(p.tags?.brand ?? p.name).join(" ")));
   const theirs = (p: Place) =>
@@ -311,13 +316,14 @@ export function chainLeads(
 
 /**
  * The stores worth suggesting: not far beyond the nearest one ("quick" in Hamburg: the one 9 km
- * away, not the next at 114 and 419 km; IKEA's 46–107 km near Riedlingen all).
+ * away, not the next at 114 and 419 km; IKEA's 46–107 km near Riedlingen all; ING's office in
+ * Nürnberg 150 km from Munich, not those in Frankfurt and Luxembourg).
  */
 export function nearStores(stores: Place[], center: LngLat): Place[] {
   const first = stores[0];
   if (!first) return [];
   const d0 = distanceM(first.lngLat, center);
-  const max = Math.max(STORE_SPREAD * d0, d0 + 30_000);
+  const max = Math.min(Math.max(STORE_SPREAD * d0, d0 + 30_000), d0 + 100_000);
   return stores.filter((p) => distanceM(p.lngLat, center) <= max);
 }
 
