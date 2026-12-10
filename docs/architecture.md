@@ -141,8 +141,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions
   and the voice follow the UI language where they have it ([i18n.md](i18n.md)).
 - **Other apps** (`src/lib/incoming.ts`, `public/manifest.webmanifest`): the installed app is
-  a share target (a shared Google/Apple/OSM link or coordinates open the place, other text is
-  searched), handles `geo:` links (`/?geo=`), and has shortcuts to directions and traffic.
+  a share target (a shared Google/Apple/OSM link or coordinates open the place, a link of the
+  app opens as that link, other text is searched), handles `geo:` links (`/?geo=`), and has
+  shortcuts to directions and traffic. The service worker moves a share from the query into
+  the fragment without a request: a shared private link's fragment (a live location's key)
+  must not reach the server.
 - **Embeddable map** (`/embed`: `embed.html`, `src/embed/`, [ADR 0016](decisions/0016-embeddable-map.md)):
   a page of its own for other websites' `<iframe>`s, with the app's link parameters (a place,
   or a trip with its line in `shape`) and a "View larger map" link. MapLibre and the style
