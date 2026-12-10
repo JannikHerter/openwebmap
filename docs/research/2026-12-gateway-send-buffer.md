@@ -29,7 +29,7 @@ HTTP/3). Nothing on openwebmap.org was changed; its settings were read.
 - A smaller `tcp_wmem` maximum bounds both parts, but costs speed in proportion: 60–68
   Mbit/s per MB of buffer at 100 ms round trip, twice that at 50 ms. 1 MB limits a
   400 Mbit/s phone at 50 ms to 131–139 Mbit/s. So `tcp_wmem` is pinned to Linux' default,
-  4 MB, which a 400 Mbit/s phone only feels from ~70 ms. openwebmap.org has 32 MB
+  4 MB, which a 400 Mbit/s phone does not feel at 50 ms. openwebmap.org has 32 MB
   (`/etc/sysctl.d`), and its gateway container had inherited that: there the pin costs a
   400 Mbit/s client 100 ms away 350 → 206 Mbit/s, and nothing at 50 ms.
 - The pin is what bounds the data on its way. That part is small on a line with a short
@@ -84,14 +84,16 @@ packets are dropped or the buffer is full. 16 downloads over h2, one starting a 
 | 50 Mbit/s each, 1 s queue | | | 6.1 (98 MB: at the limit) | **3.7** |
 | 10 Mbit/s each, 2 s queue | | | 3.4 | **2.9** |
 
-So the maximum is the bound for this part, and 4 MB keeps it at 3.7 MB a download. Below
+So the maximum is the bound for this part, and with 4 MB the highest value measured was
+3.7 MB a download. Below
 the maximum no setting helps: with every download behind a deep queue, the sockets together
 hold up to what the box's uplink sends in that queue's time. The test client took any window (its receive buffer could grow to 32 MB); a phone's
 is smaller, so these are upper values. Not measured: other congestion control (BBR does
 not fill queues).
 
 Caddy's own memory comes on top: its heap grew by 0.2–0.4 MB per download (h2 more than
-h1). With the socket memory bounded, that is now the bigger part.
+h1). For a slow download that is now the bigger part; for a fast one behind a deep queue
+the sockets still are (the next section).
 
 ## Speed
 
@@ -108,9 +110,11 @@ Mbit/s over h2 (h1 is up to 7 % faster and otherwise the same):
 | 400 Mbit/s, 100 ms | 350 | 210 | 110 | 63 | 34 | 18 | **206** |
 
 A sender has to keep everything that is on its way until it is acknowledged, so the buffer
-must hold what the link carries in one round trip: speed ≤ buffer ÷ round trip time (of the
-buffer's bytes ~85 % are data). 4 MB is enough for ~540 Mbit/s at 50 ms and 1 Gbit/s at
-27 ms; phones in the four countries are 10–50 ms from the box _(estimate)_. `tcp_notsent_lowat` at
+must hold what the link carries in one round trip: the speed cannot be more than the
+buffer divided by the round trip time. Measured it is less, since the buffer's bytes are
+not all data: 1 MB carried 0.85 MB on the way, 4 MB 2.6–2.8 MB (the 100 ms row). By that
+row 4 MB are enough for ~420 Mbit/s at 50 ms and 1 Gbit/s at ~21 ms _(estimate)_; phones
+in the four countries are 10–50 ms from the box _(estimate)_. `tcp_notsent_lowat` at
 16 KB or 128 KB changed no cell (the same numbers as the 4 MB column), and with a 32 MB
 maximum next to it the last row was 350 again.
 

@@ -205,13 +205,13 @@ slower), `GODEBUG=multipathtcp=0` (without it the kernel ignores that sysctl for
 connections) and `net.ipv4.tcp_wmem` with Linux' default maximum of 4 MB, which bounds
 what is on its way: a fast phone behind a deep queue (mobile networks) held 3.7 MB instead
 of 6.1 MB. A download then costs 0.2 MB of socket memory on a slow line, 1.1 MB at
-50 Mbit/s and up to 3.7 MB behind a deep queue, plus 0.2–0.4 MB of Caddy's own: 128 MB hold
+50 Mbit/s and up to 3.7 MB behind a deep queue (the highest measured), plus 0.2–0.4 MB of Caddy's own: 128 MB hold
 100 slow downloads at once comfortably and 200 at the limit (the 8 GB file's 64 MB: 50),
 and about 25 of the worst kind _(estimate)_ (`research/2026-12-gateway-send-buffer.md`,
 `scripts/bench/gateway-send-buffer.sh`). For more, raise `GATEWAY_MEMORY`. The maximum is
-also a speed limit, buffer ÷ round trip time: 4 MB carry 400 Mbit/s up to ~70 ms and
-~205 Mbit/s at 100 ms (a host with 32 MB, like openwebmap.org before: 350), 1 MB only
-~135 Mbit/s at 50 ms, so don't go lower. A serve host gets the settings with the next
+also a speed limit (the buffer has to hold what is on its way for one round trip).
+Measured: 4 MB carry 400 Mbit/s at 50 ms and ~205 Mbit/s at 100 ms (a host with 32 MB,
+like openwebmap.org before: 350), 1 MB only ~135 Mbit/s at 50 ms, so don't go lower. A serve host gets the settings with the next
 `docker compose … up -d` (it recreates the gateway); check with
 `docker exec openwebmap-gateway-1 cat /proc/sys/net/ipv4/tcp_notsent_lowat`. What the
 sockets hold right now is `sock` in the container's `memory.stat`
