@@ -8,6 +8,7 @@
 //!   geocoder reverse --index DIR 'lat=52.5&lon=13.4'
 //!   geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl
 //!       (address registers → house numbers OSM lacks, as dump lines for `build`; conflate.rs)
+//!   geocoder stats --index DIR   (where the text index's bytes are: postings per field and term length)
 
 mod build;
 mod conflate;
@@ -56,7 +57,7 @@ fn health(addr: &str) -> io::Result<()> {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N]\n  geocoder health [ADDR]\n  geocoder query|reverse --index DIR 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl"
+        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N]\n  geocoder health [ADDR]\n  geocoder query|reverse --index DIR 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl\n  geocoder stats --index DIR"
     );
     std::process::exit(2)
 }
@@ -153,6 +154,10 @@ fn main() -> io::Result<()> {
             let st = conflate::run(&engine, BufReader::with_capacity(1 << 20, stdin.lock()), out, threads)?;
             eprintln!("conflate: {st:?} in {:.0} s", t.elapsed().as_secs_f64());
             Ok(())
+        }
+        "stats" => {
+            let dir = PathBuf::from(arg(&args, "--index").unwrap_or_else(|| usage()));
+            engine::Engine::open(&dir)?.print_stats()
         }
         "offline" => {
             // an offline region's search index for the Android app (offline.rs)
