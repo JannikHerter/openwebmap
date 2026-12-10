@@ -161,7 +161,11 @@ leaves out the trips that run on none of the imported days (from the first day â
 the last + 7). MOTIS would read them into memory and keep their ids in `tt.bin`, but never
 use them: a quarter of DELFI's trips on 2026-12-10, 12 % of OpenOV's
 (`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes, shapes and `transfers.txt`
-stay complete, and the rows that are kept are copied byte for byte.
+stay complete, and the rows that are kept are copied byte for byte. Two exceptions, each
+with a line in the import's log: trips that a stay-seated transfer (type 4) names are kept
+whenever they run (MOTIS joins a vehicle's trips differently without them), and a feed
+none of whose trips runs in those days (next year's timetable as a feed of its own) is
+unpacked whole.
 
 Measured 2026-12-10 with the feeds of that day (DE 636 MB zip, NL 274 MB, LU 20 MB; 60 days)
 and the upstream image, 4 cores like the GitHub runner. Each import ran in a container with

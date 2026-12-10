@@ -191,9 +191,9 @@ def prepare(feed, out, first_day=None, days=None):
                 # would join the rest of the block in another way: both stay.
                 seated = set()
                 for r in read_rows(z, "transfers.txt"):
-                    pair = {r.get("from_trip_id"), r.get("to_trip_id")} - {None, ""}
-                    if trim(r.get("transfer_type", "")) == "4" and len(pair) == 2:
-                        seated |= pair
+                    a, b = r.get("from_trip_id"), r.get("to_trip_id")
+                    if trim(r.get("transfer_type", "")) == "4" and a and b:
+                        seated |= {a, b}
                 if seated - keep:
                     print(f"    {len(seated - keep)} trips outside the imported days kept:"
                           " stay-seated transfers name them")
