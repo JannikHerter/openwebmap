@@ -12,6 +12,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -129,6 +130,13 @@ describe("offline-virtual.py", () => {
     expect(tool("source", join(dir, "valhalla_tiles.tar"), store, "routing").trim()).toBe(link);
     expect(lstatSync(link).isSymbolicLink()).toBe(false);
     expect(lstatSync(link).ino).toBe(lstatSync(join(dir, "valhalla_tiles.tar")).ino);
+  });
+
+  it("links the archive itself when it is given as a symbolic link", () => {
+    symlinkSync(join(dir, "valhalla_tiles.tar"), join(dir, "graph-link.tar"));
+    const link = tool("source", join(dir, "graph-link.tar"), join(dir, ".sources-l"), "routing");
+    expect(lstatSync(link.trim()).isSymbolicLink()).toBe(false);
+    expect(lstatSync(link.trim()).ino).toBe(lstatSync(join(dir, "valhalla_tiles.tar")).ino);
   });
 
   it("describes the routing tar build-offline.sh wrote, byte for byte", () => {

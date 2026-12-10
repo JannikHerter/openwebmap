@@ -271,7 +271,9 @@ fi
 # same link for the same archive), and the routing tiles packed once beside theirs
 ROUTING_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 scripts/data/offline-virtual.py source "$TILES_TAR" "$OUT/.sources" routing)
 MAP_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 scripts/data/offline-virtual.py source "$BASEMAP" "$OUT/.sources" map)
-if [[ ! -s $ROUTING_SRC.packed || ! -s $ROUTING_SRC.packed.idx ]]; then
+# (files, not recipes: each region's tar is packed by itself below, as before the recipes;
+# packing the whole graph first would cost one region's build its 2.9 GB and 15 minutes)
+if [[ $OFFLINE_FILES == 0 ]] && [[ ! -s $ROUTING_SRC.packed || ! -s $ROUTING_SRC.packed.idx ]]; then
   echo "==> packing the routing tiles of $(basename "$ROUTING_SRC") once for all regions"
   nice -n 10 python3 scripts/data/offline-virtual.py store "$ROUTING_SRC"
 fi
@@ -288,15 +290,14 @@ while IFS=$'\t' read -r id name bbox; do
   # the routing tiles first (as recipes, see above): the build counts once its map is there
   files="$OUT/$id.$build"
   python3 scripts/data/offline-virtual.py routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual"
-  python3 scripts/data/offline-virtual.py packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
+  [[ $OFFLINE_FILES != 0 ]] || python3 scripts/data/offline-virtual.py packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
   cut_search "$id" "$build" "$bbox"
   python3 scripts/data/offline-virtual.py map "$MAP_SRC" "$bbox" "$MAP_MAXZOOM" "$files.pmtiles.virtual.part"
   if [[ $OFFLINE_FILES != 0 ]]; then
     # the files themselves, out of the recipes (the map still as .part: see below)
-    for f in routing.tar routing.tar.gz; do
-      nice -n 10 python3 scripts/data/offline-virtual.py write "$files.$f.virtual" "$files.$f"
-      rm "$files.$f.virtual"
-    done
+    nice -n 10 python3 scripts/data/offline-virtual.py write "$files.routing.tar.virtual" "$files.routing.tar"
+    rm "$files.routing.tar.virtual"
+    pack_routing "$id" "$build"
     nice -n 10 python3 scripts/data/offline-virtual.py write "$files.pmtiles.virtual.part" "$files.pmtiles.part"
     rm "$files.pmtiles.virtual.part"
   fi

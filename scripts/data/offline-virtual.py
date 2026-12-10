@@ -173,6 +173,9 @@ def write(path, out):
 def source(path, store_dir, kind):
     """A hard link to `path` in `store_dir`, named after its size and time (the same name for the
     same file: an existing one is used). Prints its path."""
+    # the archive itself, also when `path` is a symbolic link to it: os.link links the symbolic
+    # link itself before Python 3.13 on Linux, and the places container can't follow that one
+    path = os.path.realpath(path)
     st = os.stat(path)
     ext = {"routing": ".tar", "map": ".pmtiles"}[kind]
     name = f"{kind}.{st.st_size:x}{st.st_mtime_ns:x}{ext}"

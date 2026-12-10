@@ -81,7 +81,8 @@ and the box's ext4 has none.
   graph stay on disk through the links (9.4 + 6.9 GB today), where the region copies (30 GB)
   were before.
 - Needs data/tiles and data/valhalla on one file system (hard links); otherwise
-  `OFFLINE_FILES=1` writes the files as before, out of the same recipes.
+  `OFFLINE_FILES=1` writes the files as before: the map and the tar out of the same recipes,
+  the packed file from each region's tar (no store of the whole graph for it).
 
 ## Alternatives
 - **The app cuts its region itself**, with Range requests against the main archives: the

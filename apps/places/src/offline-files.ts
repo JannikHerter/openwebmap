@@ -143,7 +143,9 @@ export class OfflineFiles {
   constructor(
     dir: string,
     log: (msg: string) => void = (msg) => console.log(`${new Date().toISOString()} ${msg}`),
-    maxCached = 256,
+    // (an entry keeps its whole recipe file, up to ~300 kB: 64 are ~20 MB at most, and a
+    // miss costs one read of that file)
+    maxCached = 64,
   ) {
     this.dir = dir;
     this.log = log;
