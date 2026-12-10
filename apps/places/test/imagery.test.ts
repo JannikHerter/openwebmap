@@ -16,6 +16,7 @@ import {
   validTile,
 } from "../src/imagery.ts";
 import { TileCache } from "../src/imagery-cache.ts";
+import { RateLimiter } from "../src/limits.ts";
 import { ImageCache } from "../src/proxy.ts";
 import { createApp } from "../src/server.ts";
 
@@ -254,5 +255,26 @@ describe("imagery HTTP API", () => {
       await app.request("/v1/imagery/sources?bbox=4.85,52.33,4.95,52.4&zoom=14")
     ).json()) as { sources: Array<{ id: string }> };
     expect(view.sources.map((s) => s.id)).toEqual(["nl"]);
+  });
+
+  it("still lists the sources for a client that has used up its tiles", async () => {
+    const limited = createApp({
+      userAgent: "test",
+      images: new ImageCache(dir, 1024, "test"),
+      imagery: { sources, tiles: { get: async () => ({ status: "error" }) } },
+      limits: { lookups: new RateLimiter(1, 0.001), tiles: new RateLimiter(1, 0.001) },
+    } as never);
+    const get = (path: string) =>
+      limited.request(path, { headers: { "x-client-ip": "203.0.113.5" } });
+    const [z, x, y] = tileAt(6.96, 50.94, 16);
+    await get(`/v1/imagery/${z}/${x}/${y}`);
+    expect((await get(`/v1/imagery/${z}/${x}/${y}`)).status).toBe(429);
+    expect((await get(`/v1/imagery/history/2020/${z}/${x}/${y}`)).status).toBe(429);
+    // the credit line for the view (the publishers' licences ask for it)
+    const res = await get(`/v1/imagery/sources?bbox=6.95,50.93,6.97,50.95&zoom=16`);
+    expect(res.status).toBe(200);
+    expect(
+      ((await res.json()) as { sources: Array<{ id: string }> }).sources.map((s) => s.id),
+    ).toEqual(["de-nw"]);
   });
 });
