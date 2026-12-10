@@ -314,11 +314,13 @@ describe("ReviewMirror", () => {
     expect(mirror.covers(50.94, 6.95)).toBe(false);
     await mirror.refresh();
     expect(urls.map((u) => new URL(u).searchParams.get("offset"))).toEqual(["0", "1000"]);
-    expect(new URL(urls[0] ?? "").searchParams.get("bbox")).toBe("2.3,47.1,15.3,55.2");
+    expect(new URL(urls[0] ?? "").searchParams.get("bbox")).toBe("2.3,45.6,17.4,55.3");
     expect(mirror.size).toBe(1001);
     expect(mirror.covers(50.94, 6.95)).toBe(true);
+    expect(mirror.covers(48.21, 16.37)).toBe(true); // Wien
+    expect(mirror.covers(48.14, 11.58)).toBe(true); // München
     // outside the region: not ours to answer
-    expect(mirror.covers(48.2, 16.4)).toBe(false);
+    expect(mirror.covers(45.46, 9.19)).toBe(false); // Milano
 
     next = [
       signed("new", "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", { iat: 200 }),
@@ -328,7 +330,7 @@ describe("ReviewMirror", () => {
         original_sub: "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom",
       },
       // somewhere else: not kept
-      signed("vienna", "geo:48.2,16.4?q=Caf%C3%A9"),
+      signed("milano", "geo:45.46,9.19?q=Caf%C3%A9"),
     ];
     expect(await mirror.update()).toBe(2);
     expect(urls.at(-1)).toContain("gt_iat=100");

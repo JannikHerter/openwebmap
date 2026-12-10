@@ -243,7 +243,7 @@ class RoutePreviewScreenTest : CarTest() {
     fun `a destination outside the region is refused without asking the router`() {
         val paris = Place(id = "test:paris", name = "Paris", lngLat = LngLat(2.3522, 48.8566))
         assertEquals(
-            "No route: OpenWebMap covers Germany, the Netherlands, Belgium and Luxembourg.",
+            "No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.",
             preview(Target.Known(paris), asks = false).problem(),
         )
         assertTrue(http.requests.isEmpty())

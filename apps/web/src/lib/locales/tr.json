@@ -43,7 +43,7 @@
   "routing": "Güzergâhlar aranıyor…",
   "noRoute": "Güzergâh bulunamadı.",
   "arriveAround": "varış {time}",
-  "outsideRegion": "Güzergâh yok: OpenWebMap Almanya, Hollanda, Belçika ve Lüksemburg'u kapsar.",
+  "outsideRegion": "Güzergâh yok: OpenWebMap Almanya, Avusturya, İsviçre, Lihtenştayn ve Benelüks ülkelerini kapsar.",
   "routeTooFar": "Bu ulaşım şekli için çok uzak (kuş uçuşu en fazla {distance}). Başka birini deneyin.",
   "attrRelief": "Arazi:",
   "attrImagery": "Hava fotoğrafları: ulusal ve eyalet harita kurumları; uydu görüntüleri: Avrupa Birliği, değiştirilmiş Copernicus Sentinel verileri içerir",

@@ -169,7 +169,7 @@
     <string name="opensAt">ouvre à %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">actives : %1$s</string>
-    <string name="outsideRegion">Pas d\'itinéraire : OpenWebMap couvre l\'Allemagne, les Pays-Bas, la Belgique et le Luxembourg.</string>
+    <string name="outsideRegion">Pas d\'itinéraire : OpenWebMap couvre l\'Allemagne, l\'Autriche, la Suisse, le Liechtenstein et le Benelux.</string>
     <string name="parking">Parkings</string>
     <string name="pharmacy">Pharmacies</string>
     <string name="phone">Téléphone</string>

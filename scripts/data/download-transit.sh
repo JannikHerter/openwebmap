@@ -71,7 +71,11 @@ for line in "${TRANSIT_FEEDS[@]}"; do
     continue
   fi
   args=(-fsSL --retry 3 --retry-delay 10 -A "$UA" -o "$file.part" --remote-time)
-  [[ -s "$file" && "${FORCE:-0}" != 1 ]] && args+=(-z "$file")
+  # only for the same address: a new one (the next Swiss timetable year, a newer LU resource)
+  # is a new file, whatever its date
+  if [[ -s "$file" && "${FORCE:-0}" != 1 && "$(cat "$OUT/$id.source" 2>/dev/null)" == "$real" ]]; then
+    args+=(-z "$file")
+  fi
   if ! curl "${args[@]}" -w '    HTTP %{http_code}, %{size_download} bytes\n' "$real"; then
     echo "    download failed (an older file is kept)" >&2
     rm -f "$file.part"

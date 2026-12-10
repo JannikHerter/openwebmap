@@ -170,7 +170,7 @@
     <string name="opensAt">opens %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">%1$s on</string>
-    <string name="outsideRegion">No route: OpenWebMap covers Germany, the Netherlands, Belgium and Luxembourg.</string>
+    <string name="outsideRegion">No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.</string>
     <string name="parking">Parking</string>
     <string name="pharmacy">Pharmacies</string>
     <string name="phone">Phone</string>

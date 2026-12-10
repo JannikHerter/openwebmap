@@ -169,7 +169,7 @@
     <string name="opensAt">opent om %1$s</string>
     <string name="options">Opties</string>
     <string name="optionsOn">%1$s actief</string>
-    <string name="outsideRegion">Geen route: OpenWebMap dekt Duitsland, Nederland, België en Luxemburg.</string>
+    <string name="outsideRegion">Geen route: OpenWebMap dekt Duitsland, Oostenrijk, Zwitserland, Liechtenstein en de Benelux.</string>
     <string name="parking">Parkeren</string>
     <string name="pharmacy">Apotheken</string>
     <string name="phone">Telefoon</string>

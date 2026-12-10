@@ -42,7 +42,7 @@ COUNTRY_RELATIONS=(
 )
 # west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts and
 # apps/android/.../core/geo/Region.kt (Android refuses routes outside its copy), REGION in
-# apps/places/src/street-tiles.ts, then export-native-style (the Android styles carry the box)
+# apps/places/src/region.ts, then export-native-style (the Android styles carry the box)
 TILES_BBOX="2.5,45.8,17.2,55.1"
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead

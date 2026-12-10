@@ -33,9 +33,15 @@ class RegionTest {
             Triple(7.6614, 47.6143, "de"), // Lörrach
             Triple(8.7323, 47.6603, "ch"), // Schaffhausen (north of the Rhine)
             Triple(12.9, 47.72, "de"), // Freilassing
-            Triple(9.7471, 47.5503, "de"), // Lindau
+            Triple(9.6842, 47.5459, "de"), // Lindau
             Triple(10.2283, 47.4049, "de"), // Oberstdorf
             Triple(10.62, 47.57, "de"), // Füssen
+            Triple(9.1757, 47.66, "de"), // Konstanz (the land border with Kreuzlingen)
+            Triple(9.1753, 47.6505, "ch"), // Kreuzlingen
+            Triple(7.7871, 47.5609, "de"), // Rheinfelden (Baden), across the Rhine from the Swiss one
+            Triple(9.6382, 47.4532, "ch"), // St. Margrethen (on the Rhine)
+            Triple(9.0311, 45.8322, "ch"), // Chiasso
+            Triple(13.4317, 48.4569, "at"), // Schärding (on the Inn)
         )
         for ((lon, lat, country) in cities) assertEquals("$lon,$lat", country, countryAt(LngLat(lon, lat)))
     }

@@ -13,7 +13,7 @@ class TransitCoverageTest {
         // Aachen, Maastricht, Luxembourg, Lille, Breda, Zürich, Vaduz, Lindau, Freilassing
         val others = listOf(
             LngLat(6.0839, 50.7753), LngLat(5.6913, 50.8514), LngLat(6.1296, 49.6116), LngLat(3.0573, 50.6292), LngLat(4.7762, 51.5719),
-            LngLat(8.5417, 47.3769), LngLat(9.5215, 47.141), LngLat(9.7471, 47.5503), LngLat(12.9, 47.72),
+            LngLat(8.5417, 47.3769), LngLat(9.5215, 47.141), LngLat(9.6842, 47.5459), LngLat(12.9, 47.72),
         )
         for (p in others) assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
         // a trip from Aachen to Brussels starts outside, ends inside

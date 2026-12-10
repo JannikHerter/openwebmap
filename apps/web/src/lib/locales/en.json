@@ -43,7 +43,7 @@
   "routing": "Finding routes…",
   "noRoute": "No route found.",
   "arriveAround": "arrive {time}",
-  "outsideRegion": "No route: OpenWebMap covers Germany, the Netherlands, Belgium and Luxembourg.",
+  "outsideRegion": "No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.",
   "routeTooFar": "Too far for this way of travelling (at most {distance} as the crow flies). Try another one.",
   "attrRelief": "Relief:",
   "attrImagery": "Aerial imagery: national and state mapping agencies; satellite images: European Union, contains modified Copernicus Sentinel data",

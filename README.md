@@ -50,9 +50,10 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   them to another device with a QR code). All map data, photos and feeds come through our
   own servers, so your browser talks to no one else.
 
-Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium and 🇱🇺 Luxembourg (map, search,
-and routing by car, bike and on foot everywhere; public transport except Belgium; live
-traffic **much better in the Netherlands than in Germany for now**, see below).
+Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
+🇨🇭 Switzerland and 🇱🇮 Liechtenstein (map, search, and routing by car, bike and on foot
+everywhere; public transport except Belgium and Austria; live traffic **much better in the
+Netherlands than in Germany for now** and none yet in Austria and Switzerland, see below).
 
 ## How the traffic works
 

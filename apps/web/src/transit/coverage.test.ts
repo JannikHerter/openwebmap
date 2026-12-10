@@ -19,7 +19,7 @@ describe("outsideTransitCoverage", () => {
       [4.7762, 51.5719], // Breda
       [8.5417, 47.3769], // Zürich
       [9.5215, 47.141], // Vaduz
-      [9.7471, 47.5503], // Lindau
+      [9.6842, 47.5459], // Lindau
       [12.9, 47.72], // Freilassing (next to Salzburg)
     ] as const)
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();

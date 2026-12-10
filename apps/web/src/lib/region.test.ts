@@ -29,9 +29,15 @@ describe("countryAt", () => {
       [7.6614, 47.6143, "de"], // Lörrach
       [8.7323, 47.6603, "ch"], // Schaffhausen (north of the Rhine)
       [12.9, 47.72, "de"], // Freilassing
-      [9.7471, 47.5503, "de"], // Lindau
+      [9.6842, 47.5459, "de"], // Lindau
       [10.2283, 47.4049, "de"], // Oberstdorf
       [10.62, 47.57, "de"], // Füssen
+      [9.1757, 47.66, "de"], // Konstanz (the land border with Kreuzlingen)
+      [9.1753, 47.6505, "ch"], // Kreuzlingen
+      [7.7871, 47.5609, "de"], // Rheinfelden (Baden), across the Rhine from the Swiss one
+      [9.6382, 47.4532, "ch"], // St. Margrethen (on the Rhine)
+      [9.0311, 45.8322, "ch"], // Chiasso
+      [13.4317, 48.4569, "at"], // Schärding (on the Inn)
     ];
     for (const [lon, lat, country] of cities)
       expect([lon, lat, countryAt([lon, lat])]).toEqual([lon, lat, country]);

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SWEEP_MS } from "@openwebmap/shared/limits";
+import { regionWithMargin } from "./region.ts";
 
 /**
  * "Report a problem" → an anonymous OpenStreetMap note, sent by this service so the user's
@@ -13,8 +14,8 @@ export interface NoteInput {
   text: string;
 }
 
-/** Region we serve (DE, NL, BE, LU with margin) — notes elsewhere aren't ours to send. */
-const REGION = { west: 2.3, south: 49.2, east: 15.5, north: 55.2 };
+/** The region we serve, with a margin: notes elsewhere aren't ours to send. */
+const REGION = regionWithMargin(0.2);
 
 export function validateNote(body: unknown): NoteInput | string {
   const b = (body ?? {}) as Record<string, unknown>;
