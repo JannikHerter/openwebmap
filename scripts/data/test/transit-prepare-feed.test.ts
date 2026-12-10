@@ -192,17 +192,37 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
-  it("leaves a feed alone when none of its trips runs in the window (the zip is imported)", () => {
-    const zip = feed(FILES);
-    let status = 0;
-    try {
-      run(zip, "--first-day", "2030-06-01", "--days", "10");
-    } catch (e) {
-      status = (e as { status: number }).status;
-    }
-    expect(status).toBe(1);
-    expect(existsSync(join(dir, "out"))).toBe(false);
-    expect(existsSync(join(dir, "out.part"))).toBe(false);
+  it("unpacks a feed whole when none of its trips runs in the window", () => {
+    // (next year's timetable as a feed of its own, or a feed this script misreads: MOTIS
+    // gets every trip, from a folder)
+    const log = run(feed(FILES), "--first-day", "2030-06-01", "--days", "10");
+    expect(log).toContain("none of the 7 trips runs in the imported days: all kept");
+    for (const f of ["trips.txt", "stop_times.txt", "frequencies.txt"])
+      expect(out(f)).toBe(FILES[f as keyof typeof FILES]);
+  });
+
+  it("keeps the trips a stay-seated transfer names, whenever they run", () => {
+    // t3 (later) is named by a type 4 transfer from t1: without it MOTIS would join t1's
+    // block in another way. t7 (later too) is only named by a timed transfer and goes.
+    const transfers =
+      "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n" +
+      "s1,s2,4,t1,t3\ns1,s2,1,t1,t7\ns1,s2,2,,\n";
+    const log = run(
+      feed({ ...FILES, "transfers.txt": transfers }),
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(log).toContain(
+      "1 trips outside the imported days kept: stay-seated transfers name them",
+    );
+    expect(log).toContain("trips.txt: 5 of 7 rows run in the imported days");
+    expect(out("trips.txt")).toContain("r2,later,t3,x\n");
+    expect(out("trips.txt")).not.toContain("t7");
+    expect(out("stop_times.txt")).toContain("t3,08:00:00,08:00:00,s1,1,\n");
+    expect(out("frequencies.txt")).toContain("t3,06:00:00,07:00:00,600\n");
+    expect(out("transfers.txt")).toBe(transfers);
   });
 
   it("prepares a feed whose routes have long names only (no route_short_name column)", () => {

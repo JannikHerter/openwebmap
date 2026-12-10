@@ -238,7 +238,7 @@ def direct(base, out, data_dir, feeds, per_feed=40):
     for a in tags:  # across feeds (cross-border trips, merged duplicates)
         for b in tags:
             if a != b:
-                for i in range(5):
+                for i in range(min(5, len(picked[a]), len(picked[b]))):
                     q = dict(fromPlace=picked[a][i], toPlace=picked[b][i], time=t,
                              numItineraries="5", searchWindow="3600",
                              detailedTransfers="false", language="en")

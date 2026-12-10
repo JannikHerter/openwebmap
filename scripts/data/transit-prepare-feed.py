@@ -11,8 +11,9 @@ what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
    it. From a folder it maps the files instead: page cache the kernel can drop and re-read.
 2. **Only trips that run in the imported days.** With --first-day/--days, trips whose
    service has no day from first day − 7 to first day + days + 7 are left out (with their
-   stop_times and frequencies rows). MOTIS reads every trip into memory and keeps its id in
-   tt.bin even when it never runs in the window (DELFI: a quarter of its trips).
+   stop_times and frequencies rows), except the trips a stay-seated transfer names. MOTIS
+   reads every trip into memory and keeps its id in tt.bin even when it never runs in the
+   window (DELFI: a quarter of its trips).
    Calendars, stops, routes and shapes stay complete, and transfers.txt is copied as is.
 3. **Long-distance trains coded as plain rail** (route_type 2): the Dutch feed has NS
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
@@ -20,9 +21,9 @@ what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
    them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
    routes.txt rows get the class (CLASS) instead.
 
-Everything else is copied byte for byte. Exit status 1 when the feed can't be read, or when
-none of its trips would be kept (expired, or read differently here than by MOTIS): the caller
-then imports the zip as it is.
+Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
+caller then imports the zip as it is. A feed none of whose trips would be kept (not started
+yet, ended, or read differently here than by MOTIS) is unpacked whole.
 
 The files are read as MOTIS reads them (nigiri's GTFS loader at the commit MOTIS 2.11.4
 pins): a row is a line (a quote never joins lines), header names are trimmed, ids are
@@ -179,9 +180,24 @@ def prepare(feed, out, first_day=None, days=None):
                 if r.get("service_id") in services and "trip_id" in r:
                     keep.add(r["trip_id"])
             if trips and not keep:
-                # an expired feed, or one this script reads differently than MOTIS does:
-                # either way MOTIS gets the feed as it is (the caller imports the zip)
-                raise ValueError(f"none of the {trips} trips runs in the imported days")
+                # a feed that hasn't started or has ended, or one this script reads
+                # differently than MOTIS does: either way MOTIS gets every trip of it
+                print(f"    none of the {trips} trips runs in the imported days: all kept")
+                keep = None
+            elif "transfers.txt" in names:
+                # A stay-seated transfer (type 4) joins two trips by their ids, whenever
+                # they run, and a block with one such trip is no longer joined by its
+                # block_id (nigiri load_timetable.cc). Without one of the two trips MOTIS
+                # would join the rest of the block in another way: both stay.
+                seated = set()
+                for r in read_rows(z, "transfers.txt"):
+                    pair = {r.get("from_trip_id"), r.get("to_trip_id")} - {None, ""}
+                    if trim(r.get("transfer_type", "")) == "4" and len(pair) == 2:
+                        seated |= pair
+                if seated - keep:
+                    print(f"    {len(seated - keep)} trips outside the imported days kept:"
+                          " stay-seated transfers name them")
+                    keep |= seated
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
