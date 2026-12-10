@@ -1131,6 +1131,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun liveSearchBias(): Pair<LngLat?, Double>? =
         if (_ui.value.liveView != null) c.location.anyFix()?.lngLat to 12.0 else null
 
+    /** Where a search looks around: `near`, else not a watched live share's position. */
+    private fun searchBias(near: Place?): Pair<LngLat?, Double> =
+        (if (near == null) liveSearchBias() else null) ?: searchCenter(near)
+
     fun onQueryChange(text: String) {
         val query = text.take(200)
         _ui.update { it.copy(query = query) }
@@ -1160,7 +1164,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(searchLoad = Load.LOADING) }
             try {
                 val near = _ui.value.near
-                val (center, zoom) = (if (near == null) liveSearchBias() else null) ?: searchCenter(near)
+                val (center, zoom) = searchBias(near)
                 // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea; one naming a place
                 // ("Café am Markt", "pizza in Köln") as typed: it may be a name. A chain ("IKEA"): its
                 // nearest stores first (the "all locations" list is the web's so far); a short plus
@@ -1572,7 +1576,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            val (center, zoom) = searchCenter(near)
+            val (center, zoom) = searchBias(near)
             val place = runCatching { c.geocoder.find(location, center, zoom, limit = 1).places.firstOrNull() }
                 .getOrElse { if (it is CancellationException) throw it else null }
             // ("pizza in Kölm": said, not a tap that does nothing)
@@ -1668,11 +1672,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (answer.places.size >= 3) break
                 }
                 // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another
-                // cuisine ("italian"), which the geocoder's tag filter leaves out (matchesCuisine)
-                val word = cuisine?.names?.firstOrNull()
-                if (word != null) {
-                    val more = runCatching { c.geocoder.namedNearby(center, word, categories.flatMap { it.osmTags }.distinct()).places }
-                        .getOrElse { if (it is CancellationException) throw it else emptyList() }
+                // cuisine ("italian"), which the geocoder's tag filter leaves out (matchesCuisine);
+                // one lookup per name: "pizza" doesn't find "Pizzeria Roma"
+                val names = cuisine?.names.orEmpty()
+                if (names.isNotEmpty()) {
+                    val more = names.flatMap { word ->
+                        runCatching { c.geocoder.namedNearby(center, word, categories.flatMap { it.osmTags }.distinct()).places }
+                            .getOrElse { if (it is CancellationException) throw it else emptyList() }
+                    }.distinctBy { it.id }
                     val ids = answer.places.map { it.id }.toSet()
                     val near = more.filter { it.id !in ids && matchesIntent(it.name, it.tags, cuisine, filters) && distanceM(center, it.lngLat) <= usedKm * 1000 }
                     answer = Found((answer.places + near).sortedBy { distanceM(center, it.lngLat) }, answer.fromPhone)

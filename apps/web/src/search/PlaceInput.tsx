@@ -190,13 +190,15 @@ export function PlaceInput({
         resultsFor.current = query;
         setActive(places.length ? 0 : -1);
         setStatus("idle");
-        // Enter was pressed while these were on their way: it meant the first of them, which
-        // is the chain's "All locations" row when there is one (as after they're in)
+        // Enter was pressed while these were on their way: it meant the first option, the
+        // nearby list around the place it names when that was found ("pizza in Köln"), else
+        // the chain's "All locations" row when there is one, else the first place
         if (enterPending.current) {
           enterPending.current = false;
           const row = brand && !town ? brandRow(brand, query) : undefined;
           const first = row ?? places[0];
-          if (first) void chooseRef.current(first);
+          if (place) void chooseRef.current({ id: INTENT_ID, name: "", lngLat: [0, 0] }, place);
+          else if (first) void chooseRef.current(first);
         }
       } catch (err) {
         if ((err as Error).name !== "AbortError") setStatus("error");
@@ -300,10 +302,11 @@ export function PlaceInput({
     focused &&
     (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
 
-  const chooseRef = useRef<(place: Place) => Promise<void>>(async () => {});
+  const chooseRef = useRef<(place: Place, anchor?: Place) => Promise<void>>(async () => {});
   chooseRef.current = choose;
 
-  async function choose(place: Place) {
+  /** `anchor`: the place a nearby list is around, when it was found after this render. */
+  async function choose(place: Place, anchor = anchorPlace) {
     inputRef.current?.blur();
     setFocused(false);
     onFocusChange?.(false);
@@ -316,10 +319,10 @@ export function PlaceInput({
         fix && Date.now() - fix.at < PIVOT_POSITION_MAX_AGE_MS
           ? { id: "my-location", name: t("myLocation"), lngLat: fix.lngLat, isMyLocation: true }
           : undefined;
-      const anchor =
-        anchorPlace ??
+      const around =
+        anchor ??
         (intent.nearMe ? (recent ?? (await myLocationPlace().catch(() => undefined))) : undefined);
-      onCategory(intent, anchor);
+      onCategory(intent, around);
       return;
     }
     if (place.id.startsWith(BRAND_PREFIX)) {

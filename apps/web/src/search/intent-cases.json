@@ -54,6 +54,14 @@
     "intent": { "categories": ["hotel"], "location": "Alexanderplatz" }
   },
   {
+    "q": "café in Den Haag",
+    "intent": { "categories": ["cafe"], "location": "Den Haag" }
+  },
+  {
+    "q": "café near Van Gogh Museum",
+    "intent": { "categories": ["cafe"], "location": "Van Gogh Museum" }
+  },
+  {
     "q": "cafe in Utrecht open now",
     "intent": { "categories": ["cafe"], "filters": ["open"], "location": "Utrecht" }
   },

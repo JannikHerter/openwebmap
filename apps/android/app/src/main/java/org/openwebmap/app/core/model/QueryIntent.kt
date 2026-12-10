@@ -194,6 +194,8 @@ fun parseQuery(query: String): ParsedQuery {
     val tokens = tokenize(query)
     val items = complete(tokens, scan(tokens))
     fun text(a: Int, b: Int) = if (a < b) query.substring(tokens[a].start, tokens[b - 1].end).trim() else ""
+    fun capitalized(item: Item) = query.getOrNull(tokens[item.from].start)?.isUpperCase() == true
+    fun isThing(m: Meaning?) = m is Meaning.Cat || m is Meaning.Cuis
 
     val categories = mutableListOf<Category>()
     val filters = mutableListOf<Filter>()
@@ -246,13 +248,15 @@ fun parseQuery(query: String): ParsedQuery {
             continue
         }
         // "in Köln", "in der Altstadt geöffnet": the place up to the last unknown word, the
-        // modifiers after it still count
-        var lastUnknown = after.size - 1
-        while (after[lastUnknown].meaning != null) lastUnknown--
+        // modifiers after it still count; a category word after it is the name's ("near Van Gogh
+        // Museum"), and so is an article written as a name ("in Den Haag", not "bij het station")
+        var last = after.size - 1
+        while (after[last].meaning != null) last--
+        while (isThing(after.getOrNull(last + 1)?.meaning)) last++
         var first = 0
-        while (after[first].meaning is Meaning.Stop) first++
-        location = text(after[first].from, after[lastUnknown].to)
-        for (a in after.subList(lastUnknown + 1, after.size)) apply(a)
+        while (after[first].meaning is Meaning.Stop && !capitalized(after[first])) first++
+        location = text(after[first].from, after[last].to)
+        for (a in after.subList(last + 1, after.size)) apply(a)
         break
     }
 

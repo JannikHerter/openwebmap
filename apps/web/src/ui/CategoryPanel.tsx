@@ -548,7 +548,10 @@ export function CategoryPanel() {
   // another list from the search bar (the panel stays): notable first again, as on Android;
   // nearest first when the search said so ("nächste Apotheke")
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when a list is opened afresh
-  useEffect(() => setNearestFirst(!!nearbyIntent?.nearest), [categoryOpens]);
+  useEffect(() => {
+    setNearestFirst(!!nearbyIntent?.nearest);
+    if (nearbyIntent?.nearest) setCheapestFirst(false);
+  }, [categoryOpens]);
 
   // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
   useEffect(() => {
@@ -637,19 +640,26 @@ export function CategoryPanel() {
     };
     // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another cuisine
     // ("italian"), which the geocoder's tag filter leaves out (matchesCuisine: which count)
+    // (one lookup per name: "pizza" doesn't find "Pizzeria Roma")
     const named = async (places: Place[]): Promise<Place[]> => {
-      const word = wanted.cuisine ? CUISINES[wanted.cuisine].names[0] : undefined;
-      if (!word) return places;
-      const more = await namedNearby(center, word, [...tagToDef.keys()], controller.signal).catch(
-        (err: unknown) => {
-          if ((err as Error).name === "AbortError") throw err;
-          return [] as Place[];
-        },
+      const names = wanted.cuisine ? CUISINES[wanted.cuisine].names : [];
+      const more = await Promise.all(
+        names.map((word) =>
+          namedNearby(center, word, [...tagToDef.keys()], controller.signal).catch(
+            (err: unknown) => {
+              if ((err as Error).name === "AbortError") throw err;
+              return [] as Place[];
+            },
+          ),
+        ),
       );
       const ids = new Set(places.map((p) => p.id));
-      const near = more.filter(
-        (p) => !ids.has(p.id) && passes(p) && distanceM(center, p.lngLat) <= radiusKm * 1000,
-      );
+      const near = more.flat().filter((p) => {
+        if (ids.has(p.id) || !passes(p) || distanceM(center, p.lngLat) > radiusKm * 1000)
+          return false;
+        ids.add(p.id);
+        return true;
+      });
       return [...places, ...near];
     };
     find()

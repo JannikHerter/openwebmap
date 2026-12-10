@@ -709,6 +709,8 @@ export function parseQuery(query: string): ParsedQuery {
   const items = complete(tokens, scan(tokens));
   const text = (a: number, b: number) =>
     a < b ? query.slice(tokens[a]?.start ?? 0, tokens[b - 1]?.end ?? 0).trim() : "";
+  const capitalized = (it: Item) => /^\p{Lu}/u.test(query.slice(tokens[it.from]?.start ?? 0));
+  const isThing = (m: Meaning | undefined) => m?.kind === "category" || m?.kind === "cuisine";
 
   const categories: CategoryId[] = [];
   const filters: FilterId[] = [];
@@ -760,15 +762,17 @@ export function parseQuery(query: string): ParsedQuery {
       continue;
     }
     // "in Köln", "in der Altstadt geöffnet": the place up to the last unknown word, the
-    // modifiers after it still count
-    let lastUnknown = after.length - 1;
-    while (after[lastUnknown]?.meaning) lastUnknown--;
+    // modifiers after it still count; a category word after it is the name's ("near Van Gogh
+    // Museum"), and so is an article written as a name ("in Den Haag", not "bij het station")
+    let last = after.length - 1;
+    while (after[last]?.meaning) last--;
+    while (isThing(after[last + 1]?.meaning)) last++;
     let first = 0;
-    while (after[first]?.meaning?.kind === "stop") first++;
+    while (after[first]?.meaning?.kind === "stop" && !capitalized(after[first] as Item)) first++;
     const head = after[first] as Item;
-    const tail = after[lastUnknown] as Item;
+    const tail = after[last] as Item;
     location = text(head.from, tail.to);
-    for (const a of after.slice(lastUnknown + 1)) apply(a);
+    for (const a of after.slice(last + 1)) apply(a);
     break;
   }
 
