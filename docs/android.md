@@ -921,10 +921,10 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
   whose part is gone.
 - **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
   bytes of the tar, so it moves faster than the network while the routing tiles come.
-- **Older apps** (0.1, 0.2) ignore `routingGzBytes` and download the tar. The server keeps
-  both files of every build until 0.3, the first app that reads them, has been the newest
-  release for three months (no app updates itself: the releases are pre-releases installed
-  by hand). That costs ~6.4 GB more on the box (15 GB of tars + 6.4 GB packed; 236 GB were
+- **Older apps** (0.1 to 0.3) ignore `routingGzBytes` and download the tar. The server keeps
+  both files of every build until the first app that reads them (the release after 0.3) has
+  been the newest release for three months (no app updates itself: the releases are
+  pre-releases installed by hand). That costs ~6.4 GB more on the box (15 GB of tars + 6.4 GB packed; 236 GB were
   free on openwebmap.org in December 2026). After that, the script stops writing the tar
   (it then needs the tar's size for `routingBytes` from the packed file or the build's
   `.json`); an older app's downloads of a region then fail.

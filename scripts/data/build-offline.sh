@@ -11,7 +11,7 @@
 #   data/tiles/offline/<id>.<build>.json          what the build was cut with (name, box)
 #   data/tiles/offline/regions.json               the list the app shows, with sizes and builds
 #
-# (Both routing files: the app before 0.3 downloads the .routing.tar, newer ones the
+# (Both routing files: apps up to 0.3 download the .routing.tar, newer ones the
 # .routing.tar.gz, docs/android.md#offline.)
 #
 # <build> is the time of the build and a random part (20261128T130623Z3f9a1c0b: no two
