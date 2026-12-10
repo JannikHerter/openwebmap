@@ -3,6 +3,8 @@ package org.openwebmap.app
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -13,7 +15,7 @@ import org.openwebmap.app.core.geo.LngLat
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -72,6 +74,7 @@ import kotlin.math.abs
  */
 @RunWith(AndroidJUnit4::class)
 class AppFlowTest {
+    // the v2 rule: the screens' coroutines run on the main thread, as in the app (docs/android.md)
     @get:Rule
     val compose = createEmptyComposeRule()
 
@@ -145,6 +148,21 @@ class AppFlowTest {
     private fun launch(intent: Intent? = null) {
         scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("root").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /**
+     * Scrolls to a node in the panel and, when the phone's sheet at its middle stop cuts it off,
+     * opens the sheet all the way with its grip, as a user would. The sheet lays its content out
+     * at its own height and clips it, so `performScrollTo` alone can leave the node below the
+     * sheet's edge, where a click misses it (Sheet.kt).
+     */
+    private fun scrollToInSheet(tag: String): SemanticsNodeInteraction {
+        val node = compose.onNodeWithTag(tag).performScrollTo()
+        if (!node.isDisplayed()) {
+            compose.onNodeWithContentDescription(app.getString(R.string.expandPanel)).performClick()
+            node.performScrollTo()
+        }
+        return node.assertIsDisplayed()
     }
 
     private fun waitForTag(tag: String, timeoutMs: Long = 20_000) =
@@ -341,7 +359,7 @@ class AppFlowTest {
         compose.onNodeWithText(app.getString(R.string.fuelExample)).assertExists()
         compose.onNodeWithText(price(1.659)).assertExists()
         // wrong data goes to the complaints office (§ 7 MTSKraftV)
-        compose.onNodeWithTag("fuelReport").performScrollTo().performClick()
+        scrollToInSheet("fuelReport").performClick()
         waitForTag("fuelReportDialog")
         compose.onNodeWithTag("fuelReportValue").performTextInput("1,709")
         compose.onNodeWithTag("fuelReportSend").performClick()
@@ -413,6 +431,51 @@ class AppFlowTest {
         assertEquals(listOf("""{"minutes":15}""", """{"minutes":15}"""), fakeHttp().liveCreated.toList())
         assertEquals(0, compose.onAllNodesWithText(app.getString(R.string.liveEnded)).fetchSemanticsNodes().size)
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.stopLive() }
+    }
+
+    /** Watches a live share while the map shows the sharer in Berlin, and opens "Restaurants". */
+    private fun restaurantsWhileWatchingBerlin(vm: AppViewModel) {
+        val berlin = LngLat(13.405, 52.52)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // (the fake relay has no such share: it has ended, and the banner stays)
+            vm.watchLive(org.openwebmap.app.core.live.LiveLink("LiveShareTest0001", "key"))
+            // the view follows the sharer
+            vm.onViewChanged(berlin, 15.0, org.openwebmap.app.core.geo.BBox(13.39, 52.51, 13.42, 52.53))
+            vm.openCategory(org.openwebmap.app.core.model.Category.RESTAURANT)
+        }
+    }
+
+    @Test
+    fun aWatchedLiveShareIsNotWhereTheNearbyListLooks() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        launch()
+        restaurantsWhileWatchingBerlin(vm())
+        // around the phone (in Cologne), not the sharer: the server isn't told where they are
+        compose.waitUntil(10_000) { fakeHttp().nearbyAsked.isNotEmpty() }
+        for (asked in fakeHttp().nearbyAsked) {
+            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
+            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+        }
+    }
+
+    @Test
+    fun withoutAPositionAWatchedLiveShareGetsNoNearbyList() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app,
+                httpOverride = FakeHttp(InstrumentationRegistry.getInstrumentation().context),
+                locationOverride = FakeLocation(null),
+                onlineOverride = true,
+                offlineDirOverride = File(app.cacheDir, "offline-test"),
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        val vm = vm()
+        restaurantsWhileWatchingBerlin(vm)
+        waitForText(app.getString(R.string.locationUnavailable))
+        assertTrue(fakeHttp().nearbyAsked.isEmpty())
+        assertTrue(vm.ui.value.categories.isEmpty())
     }
 
     @Test
@@ -726,7 +789,19 @@ class AppFlowTest {
         waitForTag("placeDescription")
         waitForTag("placePhotos")
         waitForTag("placeForecast")
+        // the credits link their licences' texts (CC BY and CC BY-SA ask for it)
+        assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
     }
+
+    /** The URLs the texts containing `text` link to. */
+    private fun licenceLinks(text: String): List<String> =
+        compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
+            node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.flatMap { s ->
+                s.getLinkAnnotations(0, s.length).mapNotNull { (it.item as? androidx.compose.ui.text.LinkAnnotation.Url)?.url }
+            }
+        }
 
     @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {

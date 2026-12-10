@@ -13,7 +13,7 @@
     <string name="arrived">U bent aangekomen</string>
     <string name="arriveLabel">Aankomst voor…</string>
     <string name="atm">Pinautomaten</string>
-    <string name="attrImagery">Luchtfoto\'s: nationale en regionale karteringsdiensten</string>
+    <string name="attrImagery">Luchtfoto\'s: nationale en regionale karteringsdiensten; satellietbeelden: Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens</string>
     <string name="attrImagerySources">De uitgevers en hun licenties: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Kaartgegevens © OpenStreetMap-bijdragers</string>
     <string name="avoidFerries">Veerboten vermijden</string>
@@ -71,7 +71,7 @@
     <string name="fastest">Snelste</string>
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
-    <string name="forecastSource">Verwachting: Deutscher Wetterdienst, station %1$s</string>
+    <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="fromPoint">Vertrekpunt</string>
     <string name="fuel">Tankstations</string>
     <string name="gpsDenied">Geen toegang tot de exacte locatie: sta dit toe voor OpenWebMap in de systeeminstellingen.</string>
@@ -190,6 +190,8 @@
     <string name="reportedBy">Bron: %1$s</string>
     <string name="rerouteFailed">Nog geen nieuwe route: opnieuw proberen…</string>
     <string name="rerouting">Route wordt opnieuw berekend…</string>
+    <string name="routeFromHere">Route vanaf je locatie…</string>
+    <string name="startsFromHere">De navigatie begint bij je locatie, niet bij %1$s.</string>
     <string name="resetNorth">Kaart met het noorden boven</string>
     <string name="restaurant">Restaurants</string>
     <string name="rideLeg">%1$s rijden</string>
@@ -200,7 +202,7 @@
     <string name="routeOnPhone">Op de telefoon berekend: zonder actueel verkeer en afsluitingen.</string>
     <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>
     <string name="routeTimeRestrictedShort">Deel van de route op dit tijdstip dicht voor auto\'s</string>
-    <string name="routeTooFar">Te ver voor deze manier van reizen. Probeer een andere.</string>
+    <string name="routeTooFar">Te ver voor deze manier van reizen (hoogstens %1$s hemelsbreed). Probeer een andere.</string>
     <string name="routing">Routes zoeken…</string>
     <string name="save">Opslaan</string>
     <string name="saved">Opgeslagen</string>
@@ -395,7 +397,7 @@
     <string name="wxSevere">Waarschuwing voor zwaar weer</string>
     <string name="wxExtreme">Waarschuwing voor extreem weer</string>
     <string name="wxUntil">tot %1$s</string>
-    <string name="wxSource">Bron: Deutscher Wetterdienst</string>
+    <string name="wxSource">Bron: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Bron: KNMI (CC BY 4.0)</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
@@ -686,7 +688,7 @@
     <string name="networkLocal">Lokale route</string>
     <string name="routesHere">Routes hier</string>
     <string name="imageryCredit">Luchtfoto</string>
-    <string name="imageryZoomIn">Zoom in voor luchtfoto\'s</string>
+    <string name="imageryZoomIn">Zoom in voor satellietbeelden</string>
     <string name="imageryNoneHere">Voor dit gebied zijn nog geen open luchtfoto’s.</string>
     <string name="activeNow">Nu</string>
     <string name="scheduled">Gepland</string>

@@ -139,6 +139,7 @@ open class EnglishStrings : AppStrings {
     override val minAbbr = "min"
     override val hourAbbr = "h"
     override val rerouting = "Recalculating…"
+    override val routeFromHere = "Route from your location…"
     override val arrived = "You have arrived"
     override val closedAheadSpoken = "The road ahead is closed. Taking another route."
     override val routeTimeRestricted = "Part of this route is closed to cars at this time."

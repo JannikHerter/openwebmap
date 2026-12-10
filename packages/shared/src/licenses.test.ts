@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { licenseParts, licenseUrl } from "./licenses.ts";
+
+const BY4 = "https://creativecommons.org/licenses/by/4.0/";
+
+describe("licenseParts", () => {
+  it("links the licence in an attribution line", () => {
+    expect(licenseParts("Bundesnetzagentur (CC BY 4.0)")).toEqual([
+      "Bundesnetzagentur (",
+      { text: "CC BY 4.0", url: BY4 },
+      ")",
+    ]);
+  });
+
+  it("links each of several licences", () => {
+    expect(licenseParts("via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)")).toEqual([
+      "via MobiData BW (",
+      { text: "DL-DE-BY-2.0", url: "https://www.govdata.de/dl-de/by-2-0" },
+      ", ",
+      { text: "CC BY 4.0", url: BY4 },
+      ", ",
+      { text: "CC0", url: "https://creativecommons.org/publicdomain/zero/1.0/" },
+      ")",
+    ]);
+  });
+
+  it("knows the spellings the feeds and Commons use", () => {
+    const urls = (text: string) =>
+      licenseParts(text).flatMap((p) => (typeof p === "string" ? [] : [[p.text, p.url]]));
+    expect(urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons")).toEqual([
+      ["CC BY-SA 3.0 de", "https://creativecommons.org/licenses/by-sa/3.0/de/"],
+    ]);
+    expect(urls("CC BY-SA 3.0 igo")).toEqual([
+      ["CC BY-SA 3.0 igo", "https://creativecommons.org/licenses/by-sa/3.0/igo/"],
+    ]);
+    expect(urls("CC BY-SA 2.5 nl")).toEqual([
+      ["CC BY-SA 2.5 nl", "https://creativecommons.org/licenses/by-sa/2.5/nl/"],
+    ]);
+    expect(urls("Creative Commons Namensnennung - 4.0 International (CC-BY 4.0)")).toEqual([
+      ["CC-BY 4.0", BY4],
+    ]);
+    expect(urls("CC 0 1.0")).toEqual([
+      ["CC 0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"],
+    ]);
+    expect(urls("dl-de/by-2-0")).toEqual([["dl-de/by-2-0", "https://www.govdata.de/dl-de/by-2-0"]]);
+    expect(urls("Datenlizenz Deutschland – Namensnennung – 2.0")[0]?.[1]).toBe(
+      "https://www.govdata.de/dl-de/by-2-0",
+    );
+    expect(urls("dl-de/zero-2-0")[0]?.[1]).toBe("https://www.govdata.de/dl-de/zero-2-0");
+    expect(urls("Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)")).toEqual([
+      [
+        "Modellicentie Gratis Hergebruik",
+        "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
+      ],
+    ]);
+  });
+
+  it("leaves a word after the version out of the licence", () => {
+    // "or" is no ported licence, and 4.0 has no ported versions at all
+    expect(licenseParts("CC BY-SA 3.0 or GFDL")).toEqual([
+      { text: "CC BY-SA 3.0", url: "https://creativecommons.org/licenses/by-sa/3.0/" },
+      " or GFDL",
+    ]);
+    expect(licenseParts("CC BY 4.0 de")).toEqual([{ text: "CC BY 4.0", url: BY4 }, " de"]);
+  });
+
+  it("doesn't link what it doesn't know", () => {
+    expect(licenseParts("Public domain")).toEqual(["Public domain"]);
+    expect(licenseParts("CC BY-NC 4.0")).toEqual(["CC BY-NC 4.0"]);
+    expect(licenseParts("CC BY 5.0")).toEqual(["CC BY 5.0"]);
+    expect(licenseParts("")).toEqual([""]);
+  });
+});
+
+describe("licenseUrl", () => {
+  it("is the URL of a text that is one licence", () => {
+    expect(licenseUrl(" CC BY 4.0 ")).toBe(BY4);
+    expect(licenseUrl("Deutscher Wetterdienst (CC BY 4.0)")).toBeUndefined();
+    expect(licenseUrl("GFDL")).toBeUndefined();
+  });
+});

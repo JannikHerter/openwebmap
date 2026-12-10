@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { expect, type Page, test } from "./fixtures.ts";
+import { expect, type Page, type Route, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
@@ -59,6 +59,8 @@ test("refresh asks for the route again from where the user is now", async ({ pag
   await page.getByRole("option", { name: "Your location" }).click();
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   expect(starts()).toContain(6.9603);
+  // from here already: nothing to say about where navigation starts
+  await expect(page.locator(".start-from-here")).toHaveCount(0);
   // a few kilometres on: the start moves along with the refresh
   await context.setGeolocation({ longitude: 6.9, latitude: 51.0 });
   await page.getByRole("button", { name: "Refresh route" }).click();
@@ -606,6 +608,87 @@ test("a restaurant's card links its menu and says how to reserve (OSM tags)", as
   await expect(card.getByRole("button", { name: "Add the menu" })).toHaveCount(0);
 });
 
+function airportFeatures(
+  places: Array<{
+    id: number;
+    name: string;
+    at: readonly [number, number];
+    value: string;
+    extra?: object;
+  }>,
+) {
+  return {
+    type: "FeatureCollection",
+    features: places.map((p) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: p.at },
+      properties: {
+        osm_type: "W",
+        osm_id: p.id,
+        osm_key: p.value === "city" ? "place" : "aeroway",
+        osm_value: p.value,
+        type: p.value === "city" ? "city" : "house",
+        name: p.name,
+        city: "Frankfurt am Main",
+        countrycode: "DE",
+        ...(p.value === "aerodrome" ? { extent: [8.4878, 50.0531, 8.6018, 49.9957] } : {}),
+        extra: p.extra ?? {},
+      },
+    })),
+  };
+}
+
+const FRA = {
+  id: 910001,
+  name: "Frankfurt Airport",
+  at: [8.5552, 50.0244] as [number, number],
+  value: "aerodrome",
+  extra: { iata: "FRA", icao: "EDDF" },
+};
+
+test("an airport is found by its code and lists its terminals (intercepted)", async ({ page }) => {
+  await page.route("**/api/search/api?*", (route) => {
+    const aerodromes = new URL(route.request().url()).searchParams.get("osm_tag");
+    const city = {
+      id: 910002,
+      name: "Frankfurt am Main",
+      at: [8.68, 50.11] as const,
+      value: "city",
+    };
+    return route.fulfill({ json: airportFeatures(aerodromes ? [FRA] : [city]) });
+  });
+  await page.route("**/api/search/reverse?*", (route) => {
+    const tag = new URL(route.request().url()).searchParams.get("osm_tag");
+    if (tag !== "aeroway:terminal") return route.fulfill({ json: airportFeatures([]) });
+    return route.fulfill({
+      json: airportFeatures([
+        { id: 910011, name: "AIRail Terminal", at: [8.5677, 50.0471], value: "terminal" },
+        // airside: no button
+        { id: 910015, name: "Flugsteig A", at: [8.5677, 50.0471], value: "terminal" },
+        { id: 910012, name: "Terminal 2", at: [8.5865, 50.0517], value: "terminal" },
+        { id: 910013, name: "Terminal 1", at: [8.5733, 50.0506], value: "terminal" },
+        // another airfield's, outside the airport
+        { id: 910014, name: "Terminal Egelsbach", at: [8.64, 49.96], value: "terminal" },
+      ]),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("FRA");
+  const options = page.getByRole("option");
+  await expect(options.first()).toContainText("Frankfurt Airport");
+  await expect(options.nth(1)).toContainText("Frankfurt am Main");
+  await options.first().click();
+  const card = page.locator(".place-card");
+  await expect(card.getByRole("heading", { name: "Frankfurt Airport" })).toBeVisible();
+  await expect(card).toContainText("Airport · FRA");
+  const terminals = card.getByRole("region", { name: "Terminals" }).getByRole("button");
+  await expect(terminals).toHaveText(["Terminal 1", "Terminal 2", "AIRail Terminal"]);
+  await terminals.first().click();
+  await expect(
+    page.locator(".place-card").getByRole("heading", { name: "Terminal 1" }),
+  ).toBeVisible();
+});
+
 test("a missing menu link goes to OpenStreetMap as a note (intercepted)", async ({ page }) => {
   await page.route("**/api/search/api?*", (route) =>
     route.fulfill({ json: restaurantFeature(900002, { website: "https://testlokal.example" }) }),
@@ -775,6 +858,15 @@ test("street photos: opens the nearest picture and steps through the sequence", 
   const dialog = page.getByRole("dialog", { name: "Street photos" });
   await expect(dialog.getByRole("img", { name: "Street view: Kölner Dom" })).toBeVisible();
   await expect(dialog).toContainText("© Test Author · CC BY-SA 4.0 · Panoramax");
+  // the licence links to its text (CC BY-SA asks for it), the rest to the picture's page
+  await expect(dialog.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
+  await expect(dialog.getByRole("link", { name: "Panoramax" })).toHaveAttribute(
+    "href",
+    "https://example.org/pic",
+  );
   await expect(dialog.getByRole("button", { name: "Previous photo" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Next photo" }).click();
   await expect(dialog).toContainText("Second Author");
@@ -1030,9 +1122,20 @@ test("place card shows open reviews, the description and travel guide as plain t
   // written in the app (signed on the device), not on Mangrove's site
   await expect(reviews.getByRole("button", { name: "Write a review" })).toBeVisible();
   await expect(page.locator(".place-travel")).toContainText("Cologne is a city on the Rhine.");
-  await expect(page.locator(".place-travel a")).toHaveText("Wikivoyage");
+  await expect(
+    page.locator(".place-travel").getByRole("link", { name: "Wikivoyage" }),
+  ).toBeVisible();
   const about = page.locator(".place-description").first();
   await expect(about.getByRole("link", { name: "Wikipedia (in German)" })).toBeVisible();
+  // each source with its licence, linked to the licence's text (CC BY and CC BY-SA ask for it)
+  await expect(about.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
+  await expect(reviews.getByRole("link", { name: "CC BY 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by/4.0/",
+  );
   // screen readers read it as German
   await expect(about.locator('[lang="de"]')).toHaveText(/^Der Kölner Dom/);
 });
@@ -1067,7 +1170,15 @@ test("place card asks for photos by the place's name and shows where they come f
   await expect(credit).toContainText("A. Author · CC BY-SA 4.0 · Wikimedia Commons");
   // found by its title near the place, not linked to it: the card says so
   await expect(credit).toContainText("Taken nearby · ");
-  await expect(credit).toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:Dom.jpg");
+  // the photo's page and its licence, each a link
+  await expect(credit.getByRole("link", { name: "Wikimedia Commons" })).toHaveAttribute(
+    "href",
+    "https://commons.wikimedia.org/wiki/File:Dom.jpg",
+  );
+  await expect(credit.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
   expect(asked?.searchParams.get("name")).toBe("Kölner Dom");
 });
 
@@ -1130,6 +1241,10 @@ test("place card shows air quality from the nearest station", async ({ page }) =
   await air.locator("summary").click();
   await expect(air).toContainText("NO2 21 µg/m³");
   await expect(air).toContainText("Köln Turiner Straße");
+  await expect(air.getByRole("link", { name: "dl-de/by-2-0" })).toHaveAttribute(
+    "href",
+    "https://www.govdata.de/dl-de/by-2-0",
+  );
 });
 
 test("live location: the link shows the sharer's position, then the end", async ({
@@ -1200,6 +1315,96 @@ test("live location: the link shows the sharer's position, then the end", async 
     expect(aboutTheArea.filter((url) => card.some((p) => url.includes(p)))).toEqual([]);
   } finally {
     await viewer.close();
+  }
+});
+
+test("live location: the nearby list doesn't look around the sharer", async ({ page, browser }) => {
+  // a relay of the test's own: the stack's allows 10 new shares an hour, for all the test runs
+  // on the machine together (the link test above uses the real one)
+  let blob: { iv?: string; data?: string } = {};
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const relay = async (route: Route) => {
+    const method = route.request().method();
+    if (method === "POST") {
+      return route.fulfill({
+        status: 201,
+        json: { id: "e2eNearbyLive001", token: "t", expiresAt },
+      });
+    }
+    if (method === "PUT") blob = route.request().postDataJSON();
+    if (method !== "GET") return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { expiresAt, ...blob } });
+  };
+  await page.context().route("**/api/places/v1/live**", relay);
+  // the sharer in Berlin (the config's position)
+  await page.goto("/#map=12/52.52/13.405");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".live-share")?.dataset.url ?? "",
+  );
+  const path = link.replace(/^https?:\/\/[^/]+/, "");
+  /** Opens the link as a viewer, taps "Restaurants" and returns the nearby lookups' middles. */
+  const watch = async (
+    options: Parameters<typeof browser.newContext>[0],
+    check: (viewer: Page) => Promise<void>,
+  ) => {
+    const context = await browser.newContext(options);
+    await context.route("**/api/places/v1/live**", relay);
+    const viewer = await context.newPage();
+    const asked: Array<[number, number]> = [];
+    viewer.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.endsWith("/api/search/reverse") && url.searchParams.has("osm_tag")) {
+        asked.push([Number(url.searchParams.get("lon")), Number(url.searchParams.get("lat"))]);
+      }
+    });
+    try {
+      await viewer.goto(path);
+      await expect(viewer.locator(".live-marker")).toBeVisible({ timeout: 20_000 });
+      // the map at the sharer (zoomed in to the street), as the list opens
+      await expect
+        .poll(() =>
+          viewer.evaluate(() => {
+            const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+            const c = map?.getCenter();
+            return map && c && map.getZoom() >= 14.9
+              ? Math.hypot(c.lng - 13.405, c.lat - 52.52)
+              : 99;
+          }),
+        )
+        .toBeLessThan(0.01);
+      await viewer.getByRole("button", { name: "Restaurants" }).click();
+      await check(viewer);
+      return asked;
+    } finally {
+      await context.close();
+    }
+  };
+  try {
+    // no position of the viewer's own: no list (the map's middle is the sharer's position)
+    const blind = await watch({ permissions: [] }, async (viewer) => {
+      // (shown once the list has found no position: it asks nothing after)
+      await expect(viewer.getByText("Your location isn't available")).toBeVisible();
+    });
+    expect(blind).toEqual([]);
+    // a viewer in Cologne: around them, not around the sharer
+    const own = await watch(
+      { permissions: ["geolocation"], geolocation: { latitude: 50.9413, longitude: 6.9583 } },
+      async (viewer) => {
+        await expect(viewer.locator(".category .list-item").first()).toBeVisible({
+          timeout: 15_000,
+        });
+      },
+    );
+    expect(own.length).toBeGreaterThan(0);
+    for (const [lon, lat] of own) {
+      expect(lon).toBeCloseTo(6.9583, 3);
+      expect(lat).toBeCloseTo(50.9413, 3);
+    }
+  } finally {
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
   }
 });
 
@@ -1283,6 +1488,39 @@ test("a transfer link into a full list says what doesn't fit", async ({ page, br
   }
 });
 
+test("navigation from a trip planned elsewhere says it starts from the user's location", async ({
+  page,
+  context,
+}) => {
+  // planned from Cologne, the user is in Bonn
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ longitude: 7.0982, latitude: 50.7374 });
+  await page.goto(COLOGNE_DUESSELDORF);
+  await expect(page.locator(".start-from-here")).toHaveText(
+    "Navigation starts from your location, not from Cologne.",
+    { timeout: 20_000 },
+  );
+  // beside Start, also where the panel is short: not to be scrolled to
+  await expect(page.locator(".start-from-here")).toBeInViewport();
+  const bodies = routeBodies(page);
+  // the route from Bonn takes a moment, long enough to read what the banner says meanwhile
+  await page.route("**/api/route/route", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  // a few positions in Bonn (each a new one: the reroute waits for three)
+  for (let i = 0; i < 6; i++) {
+    await context.setGeolocation({ longitude: 7.0982 + i * 0.00001, latitude: 50.7374 });
+    if (await page.locator(".nav-status").isVisible()) break;
+    await page.waitForTimeout(500);
+  }
+  await expect(page.locator(".nav-status")).toHaveText("Route from your location…");
+  await expect(page.locator(".nav-status")).toBeHidden({ timeout: 20_000 });
+  const start = (bodies.at(-1)?.locations as Array<{ lon: number }> | undefined)?.[0];
+  expect(start?.lon).toBeCloseTo(7.098, 2);
+});
+
 test("navigation keeps its route when a reroute fails, and retries", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=offroute&")}`);
@@ -1360,10 +1598,10 @@ test("nearby list: chips from the results' tags, notable sights first", async ({
   if (await page.locator(".category .result-thumb").count()) {
     const credits = page.locator(".nearby-photo-credit");
     await credits.locator("summary").click();
-    await expect(credits.getByRole("link").first()).toHaveAttribute(
-      "href",
-      /^https:\/\/commons\.wikimedia\.org\//,
-    );
+    // each photo's page (its licence, where it is a Creative Commons one, links to its text)
+    await expect(
+      credits.locator('a[href^="https://commons.wikimedia.org/"]').first(),
+    ).toBeVisible();
   }
 });
 

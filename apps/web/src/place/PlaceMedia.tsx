@@ -4,6 +4,7 @@ import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { mediaNames } from "./mediaNames.ts";
 import { panoramaxTag } from "./panoramax.ts";
 
@@ -66,20 +67,18 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
 function Attribution({ photo }: { photo: PlacePhoto }) {
   const parts = [photo.author, photo.license].filter(Boolean).join(" · ");
   return (
-    <a
-      className="photo-attribution"
-      href={photo.sourceUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      {photo.kind === "street"
-        ? `${t("streetView")} · `
-        : photo.via === "nearby"
-          ? `${t("photoNearby")} · `
-          : ""}
-      {parts ? `© ${parts} · ` : ""}
-      {photo.source}
-    </a>
+    <span className="photo-attribution">
+      <LicensedText
+        text={`${
+          photo.kind === "street"
+            ? `${t("streetView")} · `
+            : photo.via === "nearby"
+              ? `${t("photoNearby")} · `
+              : ""
+        }${parts ? `© ${parts} · ` : ""}${photo.source}`}
+        href={photo.sourceUrl}
+      />
+    </span>
   );
 }
 

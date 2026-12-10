@@ -274,7 +274,7 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                 }
             }
         }
-        val source = "${data.source} (${data.license})"
+        val source = licensed("${data.source} (${data.license})")
         when {
             writing != null -> ReviewForm(vm, place, initialStars = writing?.takeIf { it > 0 }, onCancel = { writing = null }, onPublished = {
                 writing = null

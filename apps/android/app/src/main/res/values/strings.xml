@@ -14,7 +14,7 @@
     <string name="arrived">You have arrived</string>
     <string name="arriveLabel">Arrive by…</string>
     <string name="atm">Cash machines</string>
-    <string name="attrImagery">Aerial imagery: national and state mapping agencies</string>
+    <string name="attrImagery">Aerial imagery: national and state mapping agencies; satellite images: European Union, contains modified Copernicus Sentinel data</string>
     <string name="attrImagerySources">The publishers and their licences: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Map data © OpenStreetMap contributors</string>
     <string name="avoidFerries">Avoid ferries</string>
@@ -72,7 +72,7 @@
     <string name="fastest">Fastest</string>
     <string name="followingLocation">Following your location</string>
     <string name="forecast">Weather</string>
-    <string name="forecastSource">Forecast: Deutscher Wetterdienst, station %1$s</string>
+    <string name="forecastSource">Forecast: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="fromPoint">Starting point</string>
     <string name="fuel">Gas stations</string>
     <string name="gpsDenied">Precise location access is off: allow it for OpenWebMap in the system settings.</string>
@@ -191,6 +191,8 @@
     <string name="reportedBy">Source: %1$s</string>
     <string name="rerouteFailed">No new route yet: trying again…</string>
     <string name="rerouting">Recalculating…</string>
+    <string name="routeFromHere">Route from your location…</string>
+    <string name="startsFromHere">Navigation starts from your location, not from %1$s.</string>
     <string name="resetNorth">Turn the map north up</string>
     <string name="restaurant">Restaurants</string>
     <string name="rideLeg">Ride %1$s</string>
@@ -201,7 +203,7 @@
     <string name="routeOnPhone">Calculated on the phone: without live traffic and closures.</string>
     <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>
     <string name="routeTimeRestrictedShort">Part of the route is closed to cars at this time</string>
-    <string name="routeTooFar">Too far for this way of travelling. Try another one.</string>
+    <string name="routeTooFar">Too far for this way of travelling (at most %1$s as the crow flies). Try another one.</string>
     <string name="routing">Finding routes…</string>
     <string name="save">Save</string>
     <string name="saved">Saved</string>
@@ -396,7 +398,7 @@
     <string name="wxSevere">Severe weather warning</string>
     <string name="wxExtreme">Extreme weather warning</string>
     <string name="wxUntil">until %1$s</string>
-    <string name="wxSource">Source: Deutscher Wetterdienst</string>
+    <string name="wxSource">Source: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Source: KNMI (CC BY 4.0)</string>
     <string name="airQuality">Air quality</string>
     <string name="airVeryGood">Very good</string>
@@ -688,7 +690,7 @@
     <string name="networkLocal">Local route</string>
     <string name="routesHere">Routes here</string>
     <string name="imageryCredit">Imagery</string>
-    <string name="imageryZoomIn">Zoom in to see aerial photos</string>
+    <string name="imageryZoomIn">Zoom in to see satellite images</string>
     <string name="imageryNoneHere">No open aerial photos for this area yet.</string>
     <string name="activeNow">Now</string>
     <string name="scheduled">Scheduled</string>

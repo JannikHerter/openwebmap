@@ -817,7 +817,7 @@ private fun PhotoCredits(credited: List<Pair<Place, RowMedia>>) {
         if (open) for ((place, m) in credited) {
             val url = m.sourceUrl
             Text(
-                "${place.name.take(60)}: ${m.credit}",
+                licensed("${place.name.take(60)}: ${m.credit}"),
                 Modifier.fillMaxWidth().then(if (url != null) Modifier.clickable(role = Role.Button) { openPage(context, url) } else Modifier)
                     .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodySmall,

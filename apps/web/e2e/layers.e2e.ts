@@ -1,3 +1,4 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /** Map layers: aerial imagery (places service proxy), terrain, contours, persistence. */
@@ -31,7 +32,7 @@ async function openLayers(page: Page) {
   await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
 }
 
-const imageryTile = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+$/;
+const imageryTile = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+(\?v=\d+)?$/;
 
 test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async ({ page }) => {
   await page.goto("/#map=15/52.373/4.893");
@@ -61,6 +62,21 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
   expect(tile.status()).toBe(200);
   expect(tile.headers()["content-type"]).toMatch(/^image\//);
   await expect(page.locator(".imagery-credit")).toContainText("Land NRW");
+});
+
+test("the imagery credit comes back after a failed request", async ({ page }) => {
+  // seen while other worktrees ran Docker containers: the request for the view's publishers
+  // failed, and the credit stayed away until the map moved
+  let requests = 0;
+  await page.route(/\/api\/places\/v1\/imagery\/sources\?/, (route) =>
+    requests++ === 0 ? route.abort("aborted") : route.continue(),
+  );
+  await page.goto("/#map=15/52.373/4.893");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await expect(page.locator(".imagery-credit")).toContainText("PDOK", { timeout: 10_000 });
+  expect(requests).toBeGreaterThanOrEqual(2);
 });
 
 test("an aerial tile the publisher was too busy for is loaded again", async ({ page }) => {
@@ -307,6 +323,83 @@ test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)
   ).toBeGreaterThan(50);
 });
 
+test("a flow line's popup shows its speeds in the UI's language (Dutch)", async ({ page }) => {
+  // one NDW segment in central Amsterdam, 32 km/h of 50 at free flow: the test is about the
+  // popup, not about what the live feed measures right now
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"nl"'));
+  const line: Array<[number, number]> = [
+    [4.884, 52.373],
+    [4.896, 52.373],
+  ];
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/shapes",
+    (route) =>
+      route.fulfill({
+        json: {
+          epoch: "e2e",
+          precision: 5,
+          sources: ["ndw-speed"],
+          features: [[1, 0, encodePolyline(line, 5)]],
+        },
+      }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
+    (route) =>
+      route.fulfill({
+        json: {
+          epoch: "e2e",
+          speeds: [[1, 32, 50, 2]],
+          measuredAt: { "ndw-speed": new Date().toISOString() },
+        },
+      }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/events",
+    (route) => route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
+  );
+  await page.goto("/#map=15/52.3730/4.8900");
+  await page.waitForFunction(async () => {
+    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+    const source = map?.getSource("owm-flow") as import("maplibre-gl").GeoJSONSource | undefined;
+    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
+    return (data?.features?.length ?? 0) > 0;
+  });
+  await mapIdle(page);
+  // a point of the line without a label or POI icon on it (a click there opens the place),
+  // on screen and not under a panel: the middle of the line's width, in whole pixels (the
+  // line is drawn a few pixels beside its geometry, line-offset: the side of the road)
+  const at = await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const canvas = map.getCanvas();
+    const rect = canvas.getBoundingClientRect();
+    for (let i = 1; i < 20; i++) {
+      const p = map.project([4.884 + (0.012 * i) / 20, 52.373]);
+      const x = Math.round(p.x);
+      const on: number[] = [];
+      for (let y = Math.round(p.y) - 10; y <= Math.round(p.y) + 10; y++) {
+        if (document.elementFromPoint(rect.left + x, rect.top + y) !== canvas) continue;
+        const hits = map.queryRenderedFeatures([x, y]);
+        if (
+          hits.some((f) => f.layer.id === "owm-flow-line") &&
+          !hits.some((f) => f.layer.type === "symbol")
+        )
+          on.push(y);
+      }
+      const y = on[Math.floor(on.length / 2)];
+      if (on.length >= 3 && y !== undefined) return { x, y };
+    }
+    return null;
+  });
+  expect(at).not.toBeNull();
+  const box = await page.locator(".maplibregl-canvas").boundingBox();
+  await page.mouse.click((box?.x ?? 0) + (at?.x ?? 0), (box?.y ?? 0) + (at?.y ?? 0));
+  await expect(page.locator(".traffic-popup strong")).toHaveText("32 km/u");
+  await expect(page.locator(".traffic-popup .muted")).toHaveText(
+    "≈ 50 km/u bij vrije doorstroming",
+  );
+});
+
 test("a traffic event's popup loads its details (the map has brief events)", async ({ page }) => {
   // one closure in central Amsterdam (an NDW one, shortened): the test is about the popup, not
   // about whether the live feed has an event there right now
@@ -395,6 +488,10 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
     "Carriageway closed – Gemeente Amsterdam",
   );
   await expect(page.locator(".traffic-popup .source")).toContainText("NDW");
+  // each feed line sits in a <bdi>: in an Arabic popup a German "gültig:" keeps its colon
+  await expect(page.locator(".traffic-popup .description p > bdi")).toHaveText(
+    "Gemeente Amsterdam",
+  );
 });
 
 test("light/dark switch keeps satellite, terrain and traffic layers", async ({ page }) => {

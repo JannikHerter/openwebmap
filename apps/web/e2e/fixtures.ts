@@ -1,6 +1,6 @@
 import { test as base, type Page } from "@playwright/test";
 
-export { expect, type Locator, type Page, type Request } from "@playwright/test";
+export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
  * The test runner the e2e suites use: Playwright's, with four additions.
@@ -105,18 +105,31 @@ const PATCHED = Symbol("owm:settles-navigations");
 /**
  * Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). When the
  * network drops a module request (ERR_NETWORK_CHANGED), the page is loaded again, as the app
- * does itself for its users (src/lib/lazy.ts; that reload ends this page too). The test has
- * done nothing on the page yet.
+ * does itself for its users (src/lib/lazy.ts; that reload ends this page too). The same when
+ * a module the entry imports statically was dropped: then src/main.tsx never ran, the page
+ * keeps its boot screen for good and has no `__owmLoadAll` to wait for (a test failed on the
+ * boot screen that way). The test has done nothing on the page yet.
  */
 async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<void> {
   let again: (() => Promise<unknown>) | undefined;
   for (let attempt = 1; ; attempt++) {
     try {
       await again?.();
-      await page.evaluate(() =>
-        (window as unknown as { __owmLoadAll?: () => Promise<unknown> }).__owmLoadAll?.(),
-      );
-      return;
+      const entryRan = await page.evaluate(async () => {
+        const app = window as unknown as { __owmLoadAll?: () => Promise<unknown> };
+        if (app.__owmLoadAll) {
+          await app.__owmLoadAll();
+          return true;
+        }
+        // not the app's page (the embed, the production build) or the entry did not run
+        return !document.querySelector('script[type="module"][src="/src/main.tsx"]');
+      });
+      if (entryRan) return;
+      if (attempt === 3)
+        throw new Error(
+          "src/main.tsx did not run in 3 page loads: a module it imports failed to load, or it threw",
+        );
+      again = reload;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const dropped = /Failed to fetch dynamically imported module|ERR_NETWORK_CHANGED/.test(
