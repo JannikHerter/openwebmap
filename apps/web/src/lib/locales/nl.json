@@ -415,6 +415,8 @@
   "avgSpeed": "Gemiddelde snelheid {speed} km/u",
   "delay": "Vertraging {min} min",
   "maxSpeed": "Max. {speed} km/u",
+  "flowSpeed": "{speed} km/u",
+  "freeFlowSpeed": "≈ {speed} km/u bij vrije doorstroming",
   "activeNow": "Nu",
   "scheduled": "Gepland",
   "blocksRoute": "Afgesloten – de routeplanning rijdt eromheen",

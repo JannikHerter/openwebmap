@@ -415,6 +415,8 @@
   "avgSpeed": "Ortalama hız {speed} km/sa",
   "delay": "Gecikme {min} dk",
   "maxSpeed": "En fazla {speed} km/sa",
+  "flowSpeed": "{speed} km/sa",
+  "freeFlowSpeed": "≈ {speed} km/sa akıcı trafikte",
   "activeNow": "Şimdi",
   "scheduled": "Planlı",
   "blocksRoute": "Yol kapalı – güzergâh hesaplamasında kaçınılıyor",
