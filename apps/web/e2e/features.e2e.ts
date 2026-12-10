@@ -1297,6 +1297,8 @@ test("navigation from a trip planned elsewhere says it starts from the user's lo
     "Navigation starts from your location, not from Cologne.",
     { timeout: 20_000 },
   );
+  // beside Start, also where the panel is short: not to be scrolled to
+  await expect(page.locator(".start-from-here")).toBeInViewport();
   const bodies = routeBodies(page);
   // the route from Bonn takes a moment, long enough to read what the banner says meanwhile
   await page.route("**/api/route/route", async (route) => {

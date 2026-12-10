@@ -665,6 +665,8 @@ class NavigationSession(
             if (heading(fix) != null) rejoinHeading = true
             if (++rejoinCount >= REJOIN_FIXES && drivingAlong()) {
                 rerouteJob?.cancel()
+                // on the planned route now: leaving it again is a detour
+                beenOnRoute = true
                 keepRoute()
             }
         } else {

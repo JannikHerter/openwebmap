@@ -1246,6 +1246,22 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `leaving the planned route right after finding it is a detour`() = navTest {
+        http.on("/api/route/route") { throw ApiException("no connection") }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        settle()
+        assertEquals(listOf("Route from your location…"), voice.texts)
+        // found the planned route (no new one could be had), and left it at once
+        repeat(5) { session.onFix(fix(onRoute(320.0 + it * 10))) }
+        assertEquals(RouteStatus.READY, state.status)
+        repeat(3) { session.onFix(fix(beside(400.0 + it * 30))) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        assertFalse(state.toTrip)
+        assertEquals("Recalculating…", voice.texts.last())
+    }
+
+    @Test
     fun `a road that only crosses the route does not call the new route off`() = navTest {
         http.on("/api/route/route") {
             delay(60_000)

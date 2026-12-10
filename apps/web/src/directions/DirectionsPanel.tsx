@@ -849,6 +849,13 @@ export function DirectionsPanel() {
                   {t("viaRoads", { roads: route.via.join(", ") })}
                 </span>
               ) : null}
+              {/* a trip planned from elsewhere: Start guides from where the device is, not from
+                  there (a simulated drive does start there). Beside Start, also while it sticks */}
+              {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
+                <span className="muted start-from-here">
+                  {t("startsFromHere", { from: waypoints[0].name })}
+                </span>
+              ) : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
                 <span className="route-badges">
                   {route.hasToll ? (
@@ -870,14 +877,6 @@ export function DirectionsPanel() {
             </button>
           </StickySummary>
           <div className="route-details">
-            {/* a trip planned from elsewhere: Start guides from where the device is, not from
-                there (a simulated drive does start there) */}
-            {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
-              <p className="fact info start-from-here">
-                <Icon name="navigation" size={16} />
-                <span>{t("startsFromHere", { from: waypoints[0].name })}</span>
-              </p>
-            ) : null}
             <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
             <div className="route-facts">
               {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}

@@ -1589,6 +1589,11 @@ details[open] > summary:not(.plain)::after {
   overflow: hidden;
 }
 
+.start-from-here {
+  font-size: 0.85em;
+  line-height: 1.3;
+}
+
 /* one line: the bar stays low when it waits at the panel's edge (the route's roads are in
    its directions too) */
 .route-summary-via {
