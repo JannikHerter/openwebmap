@@ -227,6 +227,12 @@ def report(now, before=None):
         big = sorted(d["search index files"].items(), key=lambda kv: -kv[1])[:5]
         print("search index: " + ", ".join(f"{k} {v / GB:.2f} GB" for k, v in big))
     print("inputs: " + ", ".join(f"{k} {v / GB:.2f} GB" for k, v in now["inputs"].items()))
+    if now["inputs"].get("elevation tiles") and not now["inputs"]["OSM extracts"]:
+        # a host that builds no graph: the table above no longer counts them, the disk still does
+        print(
+            f"  {now['inputs']['elevation tiles'] / GB:.2f} GB of elevation tiles on a host without OSM extracts: "
+            "serving needs none (ADR 0017), delete data/valhalla-elevation"
+        )
 
     print(f"\nprojection, GB (serve host disk: {SERVE_DISK_GB} GB; an update stages the new versions next to the live ones)")
     names = list(SCENARIOS)
