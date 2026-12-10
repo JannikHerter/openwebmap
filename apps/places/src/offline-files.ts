@@ -180,8 +180,38 @@ export class OfflineFiles {
     return loaded;
   }
 
+  /**
+   * What a HEAD of the region file `name` is answered with (the status and headers `serve`
+   * would write), without writing anything: for a caller that sends the answer itself.
+   */
+  async head(
+    name: string,
+    req: Pick<IncomingMessage, "headers">,
+  ): Promise<{ status: number; headers: Record<string, string> }> {
+    let status = 200;
+    const headers: Record<string, string> = {};
+    const res = {
+      writeHead(code: number, given?: Record<string, string | number>) {
+        status = code;
+        for (const [k, v] of Object.entries(given ?? {})) headers[k] = String(v);
+        return res;
+      },
+      end() {},
+    };
+    await this.serve(
+      name,
+      { method: "HEAD", headers: req.headers },
+      res as unknown as ServerResponse,
+    );
+    return { status, headers };
+  }
+
   /** Answers a GET or HEAD of the region file `name`. */
-  async serve(name: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async serve(
+    name: string,
+    req: Pick<IncomingMessage, "method" | "headers">,
+    res: ServerResponse,
+  ): Promise<void> {
     const loaded = await this.load(name);
     if (!loaded) {
       res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
@@ -201,6 +231,7 @@ export class OfflineFiles {
         const st = await h.stat();
         if (st.size !== s.size || Math.floor(st.mtimeMs) !== s.mtimeMs) {
           this.log(`offline: ${name}: ${s.path} is another file than its recipe was written for`);
+          await Promise.all(handles.map((h) => h.close().catch(() => {})));
           res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
           return;
         }
@@ -222,7 +253,7 @@ export class OfflineFiles {
     name: string,
     loaded: Loaded,
     handles: FileHandle[],
-    req: IncomingMessage,
+    req: Pick<IncomingMessage, "method" | "headers">,
     res: ServerResponse,
   ) {
     const { recipe } = loaded;

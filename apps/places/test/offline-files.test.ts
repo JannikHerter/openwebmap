@@ -1,11 +1,20 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { OfflineFiles, parseRange, parseRecipe } from "../src/offline-files.ts";
 import { createApp } from "../src/server.ts";
 
@@ -183,6 +192,14 @@ describe("OfflineFiles", () => {
     expect(outside.body.toString()).not.toContain("secret");
     expect((await get("bayern.20261210T000000Zabcdef01.pmtiles")).res.status).toBe(404);
     expect(logs.some((l) => l.includes("another file than its recipe was written for"))).toBe(true);
+    // and the source it opened to look is closed again (Linux: this process's descriptors)
+    if (existsSync("/proc/self/fd")) {
+      const open = () => readdirSync("/proc/self/fd").length;
+      const before = open();
+      for (let i = 0; i < 40; i++)
+        expect((await get("bayern.20261210T000000Zabcdef01.pmtiles")).res.status).toBe(404);
+      expect(open() - before).toBeLessThan(20);
+    }
   });
 
   it("stops reading when the client goes away", async () => {
@@ -216,9 +233,39 @@ describe("the places service's route", () => {
       const rest = await fetch(`${url}/${NAME}`, { headers: { Range: "bytes=2400000-" } });
       expect(rest.status).toBe(206);
       expect(Buffer.from(await rest.arrayBuffer()).equals(expected.subarray(2_400_000))).toBe(true);
-      const head = await fetch(`${url}/${NAME}`, { method: "HEAD" });
-      expect(head.status).toBe(200);
-      expect(head.headers.get("content-length")).toBe(String(expected.length));
+      // HEAD: the same headers, and nothing written twice (the server library logs
+      // ERR_HTTP_HEADERS_SENT and destroys the connection when a handler's response is)
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const head = await fetch(`${url}/${NAME}`, { method: "HEAD" });
+        expect(head.status).toBe(200);
+        expect(head.headers.get("content-length")).toBe(String(expected.length));
+        expect(head.headers.get("accept-ranges")).toBe("bytes");
+        expect(head.headers.get("etag")).toBe(whole.headers.get("etag"));
+        expect((await head.arrayBuffer()).byteLength).toBe(0);
+        const part = await fetch(`${url}/${NAME}`, {
+          method: "HEAD",
+          headers: { Range: "bytes=2400000-" },
+        });
+        expect(part.status).toBe(206);
+        expect(part.headers.get("content-range")).toBe(
+          `bytes 2400000-${expected.length - 1}/${expected.length}`,
+        );
+        const past = await fetch(`${url}/${NAME}`, {
+          method: "HEAD",
+          headers: { Range: `bytes=${expected.length}-` },
+        });
+        expect(past.status).toBe(416);
+        const missing = await fetch(`${url}/nederland.20261210T000000Zabcdef01.routing.tar`, {
+          method: "HEAD",
+        });
+        expect(missing.status).toBe(404);
+        // (the library reports on the next turn of the loop)
+        await new Promise((done) => setTimeout(done, 50));
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        errors.mockRestore();
+      }
       expect((await fetch(`${url}/nederland.20261210T000000Zabcdef01.routing.tar`)).status).toBe(
         404,
       );

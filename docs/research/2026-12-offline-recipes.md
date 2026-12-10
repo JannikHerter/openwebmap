@@ -121,7 +121,41 @@ member notes) do, against the gateway: each download cut off 4–5 times at rand
 resumed with `Range: bytes=<n>-`, each response checked as the app checks it (206 with
 `Content-Range` from n to the end and the total, the length; 416 with `*/<size>` once
 complete). Luxembourg and Nederland, both files: the result is the tar's SHA-256; the packed
-download got 2.7 / 4.7 MB again after its cuts (the partial members). Not run on a device.
+download got 2.7 / 4.7 MB again after its cuts (the partial members).
+
+### With the app, on an emulator
+
+The whole path as in production, on the development machine: the gateway (this branch's
+Caddyfile, 128 MB limit, the receive buffer capped as in compose) and the places service
+(this branch's image, 768 MB limit) as containers beside the shared stack, recipes for
+Lëtzebuerg and België built by `build-offline.sh` into a folder of their own (packing the
+graph once: 3 min with 3 processes), and the 0.3 debug app on `OWM_Phone_API_30` reaching
+that gateway through `adb reverse`.
+
+- **A plain download** of Lëtzebuerg (261 MB on the phone: map 64.7 MB, routing tiles
+  80.7 MB packed → 185.2 MB, search 11.2 MB): done in about 5 s. The three files on the
+  phone have the SHA-256 of the server's (the map and the search index as `curl` gets them,
+  the routing tar that of the recipe's `.routing.tar`, which is also what `gzip -dc` of the
+  packed file gives).
+- **Used offline, with the server unreachable** (the port forward removed, offline mode on):
+  the map draws at street level with its POIs, a tap is answered with its address from the
+  region's index, a search lists places "from downloaded regions", and a route by car
+  (20 km, 23 min), bike and on foot comes from the phone's Valhalla.
+- **A slow connection that is cut four times** (a proxy that lets 3 MB/s through and is
+  killed; the app says "The download stopped. Tap Download to go on."): twice in the map,
+  once in the packed routing tiles, once in the search index. Every continuation asked
+  `Range: bytes=<n>-` (1,920,314 and 33,098,295 of the map, 35,932,250 of the packed tiles: a
+  member's end, 2,456,882 of the index) and got a 206 from there to the end. The files have
+  the same three SHA-256.
+- The gateway's memory peaked at 75 MB of 128, no OOM kill.
+
+Two defects showed, both fixed here with a test each: a HEAD of a recipe was answered
+correctly but its headers were written a second time (the server library logged
+`ERR_HTTP_HEADERS_SENT` and destroyed the connection), and a recipe whose source had changed
+left the source it had opened to look unclosed.
+
+Not covered: a real phone on a mobile network, an update of a region already on the phone,
+and a build that is removed while its download runs (simulated above, not with the app).
 
 `apps/places/test/offline-files.test.ts`: ranges across part boundaries, open and suffix
 ranges, 416, If-Range, If-None-Match, HEAD, client abort, recipes whose source changed or lies
