@@ -104,15 +104,17 @@ describe("transit-prepare-feed.py", () => {
     const zip = feed(FILES);
     const log = run(zip, "--first-day", "2026-12-10", "--days", "10");
     expect(log).toContain("trips.txt: 4 of 7 rows run in the imported days");
-    expect(log).toContain("stop_times.txt: 6 of 9 rows run in the imported days");
+    // (11 lines: a line break inside quotes ends the row, as for MOTIS, which reads line by
+    // line; the two rest lines are no trip's rows)
+    expect(log).toContain("stop_times.txt: 6 of 11 rows run in the imported days");
     expect(out("trips.txt")).toBe(
       "route_id,service_id,trip_id,trip_headsign\n" +
         'r1,now,t1,"Köln, Hbf"\nr1,past,t2,x\nr2,margin,t4,x\nr2,extra,"t,5",x\n',
     );
     expect(out("stop_times.txt")).toBe(
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n" +
-        't1,08:00:00,08:00:00,s1,1,"two\nlines"\nt1,08:10:00,08:10:00,s2,2,\n' +
-        't2,08:00:00,08:00:00,s1,1,"also\ntwo, lines"\nt2,08:10:00,08:10:00,s2,2,\n' +
+        't1,08:00:00,08:00:00,s1,1,"two\nt1,08:10:00,08:10:00,s2,2,\n' +
+        't2,08:00:00,08:00:00,s1,1,"also\nt2,08:10:00,08:10:00,s2,2,\n' +
         't4,25:00:00,25:00:00,s1,1,\n"t,5",08:00:00,08:00:00,s1,1,\n',
     );
     expect(out("frequencies.txt")).toBe(
@@ -123,17 +125,20 @@ describe("transit-prepare-feed.py", () => {
       expect(out(f)).toBe(FILES[f as keyof typeof FILES]);
   });
 
-  it("reads a quote inside a field as csv does: the rows after it stay rows of their own", () => {
-    // t3 doesn't run in the window; its headsign has one quote. Counting quotes would join
-    // every row up to the next quote to it (and drop t1's with it), in time that grows with
-    // the square of the rows
+  it("never joins lines at a quote: every row is kept or dropped by its own trip", () => {
+    // t3 doesn't run in the window. One of its headsigns has a quote inside, two start with
+    // one: none of them takes the rows after it along (joined until the quotes were even,
+    // t1's rows went with t3's, in time that grew with the square of the rows)
     const many = Array.from({ length: 20_000 }, (_, i) => `t1,09:00:00,09:00:00,s${i},${i + 3},\n`);
     const stopTimes =
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n" +
       't3,08:00:00,08:00:00,s1,1,Bahnhof "Nord\n' +
       "t1,08:00:00,08:00:00,s1,1,\nt1,08:10:00,08:10:00,s2,2,\n" +
       many.join("") +
-      "t3,08:30:00,08:30:00,s1,3,\nt4,25:00:00,25:00:00,s1,1,\n";
+      't3,08:30:00,08:30:00,s1,3,"Nord\n' +
+      "t1,23:00:00,23:00:00,s1,20003,\n" +
+      't3,08:40:00,08:40:00,s2,4,"Nord\n' +
+      "t4,25:00:00,25:00:00,s1,1,\n";
     const log = run(
       feed({ ...FILES, "stop_times.txt": stopTimes }),
       "--first-day",
@@ -141,24 +146,14 @@ describe("transit-prepare-feed.py", () => {
       "--days",
       "10",
     );
-    expect(log).toContain("stop_times.txt: 20003 of 20005 rows run in the imported days");
+    expect(log).toContain("stop_times.txt: 20004 of 20007 rows run in the imported days");
     expect(out("stop_times.txt")).toBe(
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n" +
         "t1,08:00:00,08:00:00,s1,1,\nt1,08:10:00,08:10:00,s2,2,\n" +
         many.join("") +
+        "t1,23:00:00,23:00:00,s1,20003,\n" +
         "t4,25:00:00,25:00:00,s1,1,\n",
     );
-  });
-
-  it("falls back to the zip for a quoted field that never ends", () => {
-    const stopTimes =
-      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n" +
-      't1,08:00:00,08:00:00,s1,1,"Nord\n' +
-      "t1,08:10:00,08:10:00,s2,2,\n".repeat(8000);
-    const zip = feed({ ...FILES, "stop_times.txt": stopTimes });
-    expect(() => run(zip, "--first-day", "2026-12-10", "--days", "10")).toThrow();
-    expect(existsSync(join(dir, "out"))).toBe(false);
-    expect(existsSync(join(dir, "out.part"))).toBe(false);
   });
 
   it("prepares a feed whose routes have long names only (no route_short_name column)", () => {

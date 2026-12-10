@@ -83,59 +83,24 @@ def active_services(z, names, lo, hi):
     return {k for k, v in days.items() if v}
 
 
-class RecordLines:
-    """What csv.reader reads one record from: the line given, then on from the file for as
-    long as csv asks for more (a quoted field is still open). `raw` collects its bytes."""
-
-    def __init__(self, src):
-        self.src, self.given, self.raw = src, None, []
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        if self.given is None:
-            line = next(self.src)
-        else:
-            line, self.given = self.given, None
-        self.raw.append(line)
-        return line.decode("utf-8")
-
-
-def records(src):
-    """The records of a CSV (binary file): (bytes, fields). A line with an even number of
-    quotes is its record (in a well-formed file no quoted field is open at its end), fields is
-    None: not parsed. For an odd number csv says where the record ends: a quoted field's line
-    breaks stay in it, and a stray quote inside an unquoted field is a character like any
-    other (joining lines until the quotes were even made the rest of a file one record)."""
-    lines = RecordLines(src)
-    reader = csv.reader(lines)
-    for line in src:
-        if line.count(b'"') % 2 == 0:
-            yield line, None
-            continue
-        lines.given, lines.raw = line, []
-        fields = next(reader, [])
-        yield (line if len(lines.raw) == 1 else b"".join(lines.raw)), fields
-
-
 def filter_rows(src, dst, keep_trip):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
-    accepts. Returns (rows, kept). Records are copied byte for byte (no re-quoting)."""
+    accepts. Returns (rows, kept). A row is a line, copied byte for byte: MOTIS reads these
+    files line by line too (utl::line_range splits at every line break, and a quote only
+    groups text within its line), so a quote never joins lines here either."""
     header = src.readline()
     dst.write(header)
     col = next(csv.reader([header.decode("utf-8-sig")])).index("trip_id")
     rows = kept = 0
-    for record, fields in records(src):
+    for line in src:
         rows += 1
-        if fields is None and col == 0 and not record.startswith(b'"'):
-            tid = record.split(b",", 1)[0].decode("utf-8")  # the usual layout: no CSV parsing
+        if col == 0 and not line.startswith(b'"'):  # the usual layout: no CSV parsing
+            tid = line.split(b",", 1)[0].decode("utf-8")
         else:
-            if fields is None:
-                fields = next(csv.reader([record.decode("utf-8")]), [])
-            tid = fields[col] if len(fields) > col else None
+            r = next(csv.reader([line.decode("utf-8")]), [])
+            tid = r[col] if len(r) > col else None
         if tid is None or keep_trip(tid):
-            dst.write(record)
+            dst.write(line)
             kept += 1
     return rows, kept
 
