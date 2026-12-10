@@ -1690,7 +1690,8 @@ test("open now: a list of closed shops looks further for an open one (Sunday)", 
   await page.getByRole("button", { name: "Open now", exact: true }).click();
   await expect(list).toContainText("Station Market");
   await expect(list).not.toContainText("Closed 1");
-  expect(radii).toEqual(["1", "1", "3"]);
+  // (one open is fewer than the list wants: on to the cap, as without "open now")
+  expect(radii).toEqual(["1", "1", "3", "8", "20"]);
 });
 
 test("nearby list: chips from the results' tags, notable sights first", async ({ page }) => {

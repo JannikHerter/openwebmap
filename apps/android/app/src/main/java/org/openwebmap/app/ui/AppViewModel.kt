@@ -1740,6 +1740,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         val (center, zoom) = categoryCenter ?: return
         if (s.categories.isEmpty() || s.categoryLoad == Load.ERROR) return
+        // ("searching" over the rows meanwhile, not "none found" for a list of closed ones)
+        _ui.update { it.copy(categoryLoad = Load.LOADING) }
         loadCategory(s.categories, s.near, center, zoom, fit = true)
     }
 
