@@ -228,8 +228,10 @@ export class OfflineFiles {
           throw new Error(`${s.path} is outside ${this.dir}`);
         const h = await open(path, "r");
         handles.push(h);
-        const st = await h.stat();
-        if (st.size !== s.size || Math.floor(st.mtimeMs) !== s.mtimeMs) {
+        // whole milliseconds of the nanoseconds, as the recipe has them (mtimeMs is a double,
+        // which rounds …123.9999 ms up to 124)
+        const st = await h.stat({ bigint: true });
+        if (Number(st.size) !== s.size || Number(st.mtimeNs / 1_000_000n) !== s.mtimeMs) {
           this.log(`offline: ${name}: ${s.path} is another file than its recipe was written for`);
           await Promise.all(handles.map((h) => h.close().catch(() => {})));
           res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
@@ -289,13 +291,16 @@ export class OfflineFiles {
       res.end();
       return;
     }
-    let closed = false;
+    let closed = res.destroyed;
     res.once("close", () => {
       closed = true;
     });
     const write = (buf: Buffer) =>
       new Promise<void>((done, fail) => {
-        if (res.write(buf)) done();
+        // gone while a chunk was read: a closed response gives no "drain" and no second
+        // "close" to wait for
+        if (closed) fail(new Error("closed"));
+        else if (res.write(buf)) done();
         else {
           const onDrain = () => {
             res.off("close", onClose);

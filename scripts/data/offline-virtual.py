@@ -178,12 +178,16 @@ def source(path, store_dir, kind):
     name = f"{kind}.{st.st_size:x}{st.st_mtime_ns:x}{ext}"
     link = os.path.join(store_dir, name)
     os.makedirs(store_dir, exist_ok=True)
+    files = os.environ.get("OFFLINE_FILES", "0") != "0"
+    if os.path.islink(link) and not files:
+        # left by an OFFLINE_FILES=1 build that stopped: a recipe needs the file itself here
+        os.unlink(link)
     if os.path.exists(link):
         if not os.path.samefile(link, path):
             ls = os.stat(link)
             if (ls.st_size, ls.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
                 sys.exit(f"{link} is another file than {path}")
-    elif os.environ.get("OFFLINE_FILES", "0") != "0":
+    elif files:
         # files, not recipes: read once, right away (a symbolic link is enough)
         os.symlink(os.path.abspath(path), link + ".part")
         os.replace(link + ".part", link)

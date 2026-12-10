@@ -1,9 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   statSync,
   utimesSync,
@@ -25,8 +28,9 @@ function recipe(sources: Array<{ path: string; file: string }>, parts: number[],
     format: 1,
     size,
     sources: sources.map(({ path, file }) => {
-      const st = statSync(file);
-      return { path, size: st.size, mtimeMs: Math.floor(st.mtimeMs) };
+      const st = statSync(file, { bigint: true });
+      // whole milliseconds of the nanoseconds, as Python's st_mtime_ns // 1_000_000
+      return { path, size: Number(st.size), mtimeMs: Number(st.mtimeNs / 1_000_000n) };
     }),
     parts,
   };
@@ -200,6 +204,59 @@ describe("OfflineFiles", () => {
         expect((await get("bayern.20261210T000000Zabcdef01.pmtiles")).res.status).toBe(404);
       expect(open() - before).toBeLessThan(20);
     }
+  });
+
+  it("serves a source whose time a float rounds up to the next millisecond", async () => {
+    // …123.999999 ms: Node's mtimeMs (a double) says 124, the recipe (Python, integers) 123
+    const src = join(dir, ".sources/map.3.pmtiles");
+    writeFileSync(src, "0123456789");
+    execFileSync("touch", ["-d", "2026-11-20 10:00:00.123999999", src]);
+    const name = "hessen.20261210T000000Zabcdef01.pmtiles";
+    writeFileSync(
+      join(dir, `${name}.virtual`),
+      recipe([{ path: ".sources/map.3.pmtiles", file: src }], [0, 0, 10], Buffer.alloc(0)),
+    );
+    const { res, body } = await get(name);
+    expect(res.status).toBe(200);
+    expect(body.toString()).toBe("0123456789");
+  });
+
+  it("ends, with its sources closed, when the client goes away during a read", async () => {
+    // a response that closes while the first chunk is read from the archive: no "drain" and
+    // no second "close" follow, so a write that waited for them would never return
+    const res = new EventEmitter() as EventEmitter & Record<string, unknown>;
+    let writes = 0;
+    res.destroyed = false;
+    res.writeHead = () => {
+      process.nextTick(() => res.emit("close"));
+      return res;
+    };
+    res.write = () => {
+      writes++;
+      return false;
+    };
+    res.end = () => {};
+    res.destroy = () => {};
+    const files = new OfflineFiles(dir, () => {});
+    // this process's descriptors on the archive (Linux; other tests' sockets come and go)
+    const open = () =>
+      existsSync("/proc/self/fd")
+        ? readdirSync("/proc/self/fd").filter((fd) => {
+            try {
+              return readlinkSync(`/proc/self/fd/${fd}`).endsWith(".sources/routing.1.tar");
+            } catch {
+              return false;
+            }
+          }).length
+        : 0;
+    const before = open();
+    const served = files
+      .serve(NAME, { method: "GET", headers: { range: "bytes=14-" } }, res as never)
+      .then(() => "done");
+    const late = new Promise((done) => setTimeout(() => done("still waiting"), 2000));
+    expect(await Promise.race([served, late])).toBe("done");
+    expect(writes).toBe(0);
+    expect(open()).toBeLessThanOrEqual(before);
   });
 
   it("stops reading when the client goes away", async () => {

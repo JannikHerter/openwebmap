@@ -5,7 +5,15 @@
 // with the real tool where data/bin/pmtiles is installed).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -109,6 +117,18 @@ describe("offline-virtual.py", () => {
     expect(a).toBe(b);
     expect(a).toMatch(/\.sources\/routing\.[0-9a-f]+\.tar$/);
     expect(sha(a)).toBe(sha(join(dir, "valhalla_tiles.tar")));
+  });
+
+  it("makes a hard link of the symbolic link an OFFLINE_FILES=1 build left behind", () => {
+    const store = join(dir, ".sources-files");
+    const args = ["-I", SCRIPT, "source", join(dir, "valhalla_tiles.tar"), store, "routing"];
+    const env = { ...process.env, OFFLINE_FILES: "1" };
+    const link = execFileSync("python3", args, { encoding: "utf8", env }).trim();
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    // a recipe names this path: the places container can't follow a link out of the folder
+    expect(tool("source", join(dir, "valhalla_tiles.tar"), store, "routing").trim()).toBe(link);
+    expect(lstatSync(link).isSymbolicLink()).toBe(false);
+    expect(lstatSync(link).ino).toBe(lstatSync(join(dir, "valhalla_tiles.tar")).ino);
   });
 
   it("describes the routing tar build-offline.sh wrote, byte for byte", () => {
