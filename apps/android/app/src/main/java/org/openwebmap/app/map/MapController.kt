@@ -94,6 +94,7 @@ import org.maplibre.geojson.Point
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.nav.LANDMARK_KINDS
 import org.openwebmap.app.core.nav.MapPoi
+import org.openwebmap.app.core.nav.traveledPart
 import org.maplibre.geojson.Polygon
 import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.TransitLeg
@@ -102,6 +103,7 @@ import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.EventGeometry
@@ -161,6 +163,8 @@ private const val LAYER_FLOW_CASING = "owm-flow-casing"
 private const val SRC_EVENTS = "owm-events"
 private const val SRC_ROUTES = "owm-routes"
 private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
+/** While navigating, the part of the route already driven: over the route and its traffic. */
+private const val SRC_ROUTE_TRAVELED = "owm-route-traveled"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
 private const val SRC_SKETCH = "owm-sketch"
@@ -254,6 +258,9 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     private var transitLegs: List<TransitLeg> = emptyList()
     private var selectedRoute = 0
     private var congestion: List<CongestionSpan> = emptyList()
+    /** The route whose driven part is drawn, and that part. */
+    private var traveledShape: List<LngLat>? = null
+    private var traveled: List<LngLat>? = null
     private var markers: List<Pair<Place, String>> = emptyList()
     /** A pin being moved by a finger, where it is now (until the trip says where it is). */
     private var dragged: Pair<WaypointHit, LngLat>? = null
@@ -732,6 +739,24 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 lineWidth(width(1f)),
             ),
         )
+        // the way driven in grey, as wide as the route with its casing: the way ahead stands out
+        style.addSource(GeoJsonSource(SRC_ROUTE_TRAVELED, traveledFeatures()))
+        below(
+            LineLayer("owm-route-traveled-casing", SRC_ROUTE_TRAVELED).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor("#6b7280"),
+                lineWidth(width(1.4f)),
+            ),
+        )
+        below(
+            LineLayer("owm-route-traveled", SRC_ROUTE_TRAVELED).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor("#9ca3af"),
+                lineWidth(width(1f)),
+            ),
+        )
 
         // above the labels: what the user is looking for must not hide under a street name
         // closures from zoom 9 (as the web app); the many roadworks and warnings only closer
@@ -1008,6 +1033,10 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         return FeatureCollection.fromFeatures(features)
     }
 
+    private fun traveledFeatures() = FeatureCollection.fromFeatures(
+        listOfNotNull(traveled?.takeIf { it.size >= 2 }?.let { Feature.fromGeometry(line(it)) }),
+    )
+
     private fun congestionFeatures() = FeatureCollection.fromFeatures(
         congestion.map {
             Feature.fromGeometry(
@@ -1120,6 +1149,20 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     fun setCongestion(spans: List<CongestionSpan>) {
         congestion = spans
         source(SRC_ROUTE_TRAFFIC)?.setGeoJson(congestionFeatures())
+    }
+
+    /**
+     * The part of the route `shape` driven already, up to `snap` on it (web: RouteLayer.tsx
+     * `showTraveled`). Without `snap` (off the route) the last part drawn of this route stays;
+     * no `shape`: none.
+     */
+    fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
+        if (shape !== traveledShape) {
+            traveledShape = shape
+            traveled = null
+        }
+        if (shape != null && snap != null) traveled = traveledPart(shape, snap)
+        source(SRC_ROUTE_TRAVELED)?.setGeoJson(traveledFeatures())
     }
 
     /** Places to mark, each with its role: "selected", "destination", "start", "stop" or "result". */

@@ -298,6 +298,13 @@ private fun rerouteWaypoints(here: Place, waypoints: List<Place>, passed: Set<In
 }
 
 /**
+ * The part of the route already driven: from its start to the position on it. Drawn over the
+ * route in another colour, so the way ahead stands out (web: progress.ts `traveledPart`).
+ */
+fun traveledPart(shape: List<LngLat>, snap: Snap): List<LngLat> =
+    shape.take(snap.index + 1) + snap.point
+
+/**
  * Time left from Valhalla's time per maneuver (motorway and town stretches differ), not from
  * the distance: what is left of the current maneuver plus all later ones.
  */

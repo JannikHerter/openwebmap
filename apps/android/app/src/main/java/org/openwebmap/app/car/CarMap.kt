@@ -5,6 +5,7 @@ import android.graphics.Rect
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.model.CongestionSpan
@@ -32,6 +33,9 @@ interface CarMapRenderer {
     fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null)
     fun setRoutes(routes: List<Route>, selected: Int)
     fun setCongestion(spans: List<CongestionSpan>)
+
+    /** The part of the route `shape` driven already, up to `snap`, as in `MapController.setTraveled`. */
+    fun setTraveled(shape: List<LngLat>?, snap: Snap?)
 
     /** Live traffic beyond the route: the speeds of the measured roads and the reports (as on the phone). */
     fun setTraffic(flow: List<FlowSegment>, events: List<TrafficEvent>)
@@ -116,6 +120,8 @@ class CarMap(
     private var drawnRoutes: List<Route>? = null
     private var drawnSelected = 0
     private var drawnCongestion: List<CongestionSpan>? = null
+    private var traveledDrawn = false
+    private var drawnTraveled: Pair<List<LngLat>?, Snap?>? = null
     private var drawnMarkers: List<Pair<Place, String>>? = null
     private var drawnPuck: MePuck? = null
     private var puckDrawn = false
@@ -208,6 +214,7 @@ class CarMap(
         ready = true
         drawnRoutes = null
         drawnCongestion = null
+        traveledDrawn = false
         drawnMarkers = null
         puckDrawn = false
         fittedRoutes = null
@@ -281,6 +288,13 @@ class CarMap(
         if (congestion !== drawnCongestion) {
             drawnCongestion = congestion
             renderer.setCongestion(congestion)
+        }
+        // the way driven in another colour than the way ahead, as on the phone
+        val traveled = nav?.route?.shape to nav?.progress?.takeIf { it.onRoute }?.snap
+        if (!traveledDrawn || traveled.first !== drawnTraveled?.first || traveled.second != drawnTraveled?.second) {
+            traveledDrawn = true
+            drawnTraveled = traveled
+            renderer.setTraveled(traveled.first, traveled.second)
         }
         val destination = if (nav != null) nav.destination else preview?.destination
         val markers = (if (nav != null) emptyList() else preview?.charging.orEmpty()).map { it to "charge" } +

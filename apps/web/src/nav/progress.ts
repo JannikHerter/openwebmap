@@ -284,6 +284,15 @@ export function stopsReached(
   return Math.min(n, stops);
 }
 
+/**
+ * The part of the route already driven: from its start to the position on it. Drawn over the
+ * route in another colour, so the way ahead stands out (the Android app's `traveledPart` does
+ * the same).
+ */
+export function traveledPart(shape: LngLat[], snap: Pick<Snap, "index" | "point">): LngLat[] {
+  return [...shape.slice(0, snap.index + 1), snap.point];
+}
+
 /** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */
 export function tripFrom(
   here: Place,

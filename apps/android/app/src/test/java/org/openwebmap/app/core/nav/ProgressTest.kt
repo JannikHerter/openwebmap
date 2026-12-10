@@ -369,4 +369,16 @@ class ProgressTest {
         // further from the next turn than the stretch is long (GPS before the start)
         assertEquals(660.0, remainingTime(route, 1, 11_000.0, 12_000.0, 12_000.0), 1e-9)
     }
+
+    @Test
+    fun `the way driven runs from the start of the route to the position on it`() {
+        val snap = snapAhead(shape, LngLat(13.025, 52.001), null, 50.0)!!
+        assertEquals(2, snap.index)
+        val part = traveledPart(shape, snap)
+        assertEquals(shape.take(3), part.dropLast(1))
+        assertEquals(13.025, part.last().lon, 1e-9)
+        assertEquals(52.0, part.last().lat, 1e-9)
+        // at the start: only the start point
+        assertEquals(listOf(shape[0], shape[0]), traveledPart(shape, org.openwebmap.app.core.geo.Snap(0, shape[0], 0.0, 0.0)))
+    }
 }
