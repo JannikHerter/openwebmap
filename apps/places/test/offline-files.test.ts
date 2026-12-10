@@ -1,0 +1,198 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { OfflineFiles, parseRange, parseRecipe } from "../src/offline-files.ts";
+
+// A recipe as scripts/data/offline-virtual.py writes it: a JSON line, then its own bytes.
+function recipe(sources: Array<{ path: string; file: string }>, parts: number[], own: Buffer) {
+  const size = parts.reduce((sum, v, i) => (i % 3 === 2 ? sum + v : sum), 0);
+  const head = {
+    format: 1,
+    size,
+    sources: sources.map(({ path, file }) => {
+      const st = statSync(file);
+      return { path, size: st.size, mtimeMs: Math.floor(st.mtimeMs) };
+    }),
+    parts,
+  };
+  return Buffer.concat([Buffer.from(`${JSON.stringify(head)}\n`), own]);
+}
+
+let dir = "";
+let server: Server;
+let base = "";
+const logs: string[] = [];
+// the main archive: 3 MB of counting bytes; the file: own bytes, a range of it, zeros, another range
+const source = Buffer.alloc(3 << 20);
+for (let i = 0; i < source.length; i++) source[i] = (i * 7) & 0xff;
+const own = Buffer.from("HEADER-BYTES--TRAILER");
+const expected = Buffer.concat([
+  own.subarray(0, 14),
+  source.subarray(1000, 1000 + 2_500_000),
+  Buffer.alloc(700),
+  source.subarray(5, 105),
+  own.subarray(14),
+]);
+const NAME = "luxembourg.20261210T000000Zabcdef01.routing.tar";
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "owm-offline-files-"));
+  mkdirSync(join(dir, ".sources"));
+  const src = join(dir, ".sources/routing.1.tar");
+  writeFileSync(src, source);
+  const parts = [-1, 0, 14, 0, 1000, 2_500_000, -2, 0, 700, 0, 5, 100, -1, 14, own.length - 14];
+  writeFileSync(
+    join(dir, `${NAME}.virtual`),
+    recipe([{ path: ".sources/routing.1.tar", file: src }], parts, own),
+  );
+  // a source outside the folder: never read
+  writeFileSync(join(dir, "..", `${NAME}-outside`), "secret");
+  writeFileSync(
+    join(dir, "koeln.20261210T000000Zabcdef01.pmtiles.virtual"),
+    recipe(
+      [{ path: `../${NAME}-outside`, file: join(dir, "..", `${NAME}-outside`) }],
+      [0, 0, 6],
+      Buffer.alloc(0),
+    ),
+  );
+  // a source that changed after its recipe was written
+  const changed = join(dir, ".sources/map.2.pmtiles");
+  writeFileSync(changed, "0123456789");
+  writeFileSync(
+    join(dir, "bayern.20261210T000000Zabcdef01.pmtiles.virtual"),
+    recipe([{ path: ".sources/map.2.pmtiles", file: changed }], [0, 0, 10], Buffer.alloc(0)),
+  );
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(changed, later, later);
+  const files = new OfflineFiles(dir, (msg) => logs.push(msg));
+  server = createServer((req, res) => {
+    void files.serve(decodeURIComponent((req.url ?? "").slice(1)), req, res);
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(() => {
+  server?.close();
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(join(dir, "..", `${NAME}-outside`), { force: true });
+});
+
+const get = async (name: string, headers: Record<string, string> = {}, method = "GET") => {
+  const res = await fetch(`${base}/${name}`, { headers, method });
+  return { res, body: Buffer.from(await res.arrayBuffer()) };
+};
+
+describe("parseRange", () => {
+  it("reads the ranges a file server serves, and leaves the rest to the whole file", () => {
+    expect(parseRange(undefined, 100)).toBeNull();
+    expect(parseRange("bytes=0-", 100)).toEqual([0, 99]);
+    expect(parseRange("bytes=10-19", 100)).toEqual([10, 19]);
+    expect(parseRange("bytes=90-200", 100)).toEqual([90, 99]);
+    expect(parseRange("bytes=-10", 100)).toEqual([90, 99]);
+    expect(parseRange("bytes=-500", 100)).toEqual([0, 99]);
+    expect(parseRange("bytes=100-", 100)).toBe("unsatisfiable");
+    expect(parseRange("bytes=-0", 100)).toBe("unsatisfiable");
+    // several ranges, other units, nonsense: the whole file
+    expect(parseRange("bytes=0-1,5-6", 100)).toBeNull();
+    expect(parseRange("items=0-1", 100)).toBeNull();
+    expect(parseRange("bytes=5-1", 100)).toBeNull();
+  });
+});
+
+describe("parseRecipe", () => {
+  it("refuses recipes whose parts don't make the file or reach outside their sources", () => {
+    const line = (o: object) =>
+      Buffer.from(`${JSON.stringify({ format: 1, sources: [], ...o })}\n`);
+    expect(() => parseRecipe(line({ size: 3, parts: [-2, 0, 3] }))).not.toThrow();
+    expect(() => parseRecipe(line({ size: 4, parts: [-2, 0, 3] }))).toThrow(/3 bytes/);
+    expect(() => parseRecipe(line({ size: 3, parts: [-1, 0, 3] }))).toThrow(/out of bounds/);
+    expect(() => parseRecipe(line({ size: 3, parts: [0, 0, 3] }))).toThrow(/out of bounds/);
+    expect(() => parseRecipe(line({ format: 2, size: 0, parts: [] }))).toThrow(/format/);
+  });
+});
+
+describe("OfflineFiles", () => {
+  it("sends the file the recipe describes, with the headers of a file server", async () => {
+    const { res, body } = await get(NAME);
+    expect(res.status).toBe(200);
+    expect(body.equals(expected)).toBe(true);
+    expect(res.headers.get("content-length")).toBe(String(expected.length));
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(res.headers.get("content-type")).toBe("application/x-tar");
+    expect(res.headers.get("etag")).toMatch(/^"v[0-9a-z]+-[0-9a-z]+"$/);
+    const head = await get(NAME, {}, "HEAD");
+    expect(head.res.status).toBe(200);
+    expect(head.res.headers.get("content-length")).toBe(String(expected.length));
+    expect(head.body.length).toBe(0);
+  });
+
+  it("sends any range of it, as the app asks to go on with a download", async () => {
+    // across all part boundaries
+    for (const [a, b] of [
+      [0, 13],
+      [13, 14],
+      [10, 2_500_020],
+      [2_500_010, 2_500_800],
+      [expected.length - 30, expected.length - 1],
+      [1_234_567, 1_234_567],
+    ] as Array<[number, number]>) {
+      const { res, body } = await get(NAME, { Range: `bytes=${a}-${b}` });
+      expect(res.status).toBe(206);
+      expect(res.headers.get("content-range")).toBe(`bytes ${a}-${b}/${expected.length}`);
+      expect(body.equals(expected.subarray(a, b + 1))).toBe(true);
+    }
+    // the rest from a point, as OkHttpApi asks
+    const { res, body } = await get(NAME, { Range: "bytes=2000000-" });
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe(
+      `bytes 2000000-${expected.length - 1}/${expected.length}`,
+    );
+    expect(body.equals(expected.subarray(2_000_000))).toBe(true);
+    // nothing from the end on: 416 with the size (the app takes that as "complete")
+    const end = await get(NAME, { Range: `bytes=${expected.length}-` });
+    expect(end.res.status).toBe(416);
+    expect(end.res.headers.get("content-range")).toBe(`bytes */${expected.length}`);
+  });
+
+  it("sends the whole file for a range of another version (If-Range), and 304 for its own ETag", async () => {
+    const etag = (await get(NAME, {}, "HEAD")).res.headers.get("etag") as string;
+    const same = await get(NAME, { Range: "bytes=5-9", "If-Range": etag });
+    expect(same.res.status).toBe(206);
+    const other = await get(NAME, { Range: "bytes=5-9", "If-Range": '"another"' });
+    expect(other.res.status).toBe(200);
+    expect(sha(other.body)).toBe(sha(expected));
+    expect((await get(NAME, { "If-None-Match": etag })).res.status).toBe(304);
+  });
+
+  it("serves nothing for other names, sources outside its folder, or sources that changed", async () => {
+    expect((await get("luxembourg.x.routing.tar.virtual")).res.status).toBe(404);
+    expect(
+      (await get(encodeURIComponent("../luxembourg.20261210T000000Zabcdef01.routing.tar"))).res
+        .status,
+    ).toBe(404);
+    expect((await get("nederland.20261210T000000Zabcdef01.routing.tar")).res.status).toBe(404);
+    const outside = await get("koeln.20261210T000000Zabcdef01.pmtiles");
+    expect(outside.res.status).toBe(404);
+    expect(outside.body.toString()).not.toContain("secret");
+    expect((await get("bayern.20261210T000000Zabcdef01.pmtiles")).res.status).toBe(404);
+    expect(logs.some((l) => l.includes("another file than its recipe was written for"))).toBe(true);
+  });
+
+  it("stops reading when the client goes away", async () => {
+    const controller = new AbortController();
+    const res = await fetch(`${base}/${NAME}`, { signal: controller.signal });
+    const reader = res.body?.getReader();
+    await reader?.read();
+    controller.abort();
+    // the server is still there for the next one
+    const { res: next } = await get(NAME, { Range: "bytes=0-9" });
+    expect(next.status).toBe(206);
+  });
+});
+
+const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");

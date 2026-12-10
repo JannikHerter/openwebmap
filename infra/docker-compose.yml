@@ -153,6 +153,7 @@ services:
     environment:
       PLACES_HOST: "0.0.0.0"
       PLACES_CACHE_DIR: "/data/places-cache"
+      PLACES_OFFLINE_DIR: "/srv/tiles/offline"
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
       # the ground height of a place, for its forecast station (apps/places/src/weather/mosmix.ts)
       PLACES_VALHALLA_URL: "http://valhalla:8002"
@@ -163,6 +164,8 @@ services:
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"
     volumes:
       - ../data/places-cache:/data/places-cache
+      # the offline regions' recipes and the main archives they read (offline-files.ts, ADR 0017)
+      - ../data/tiles:/srv/tiles:ro
     ports:
       - "127.0.0.1:8091:8091"
     restart: unless-stopped

@@ -170,8 +170,9 @@ http://:8080 {$OWM_SITE} {
 
 	# Basemap (PMTiles, served with HTTP range requests)
 	handle_path /tiles/* {
-		# nothing hidden (e.g. rsync's temporary copies while new tiles arrive)
-		@hidden path */.*
+		# nothing hidden (e.g. rsync's temporary copies while new tiles arrive, the offline
+		# regions' links to the main archives in offline/.sources) and no recipes
+		@hidden path */.* *.virtual
 		respond @hidden 404
 		root * /srv/tiles
 		# the list of offline regions names the files of the newest builds, and older builds
@@ -180,6 +181,18 @@ http://:8080 {$OWM_SITE} {
 		header @regions Cache-Control "no-cache"
 		@tiles not path /offline/regions.json
 		header @tiles Cache-Control "public, max-age=86400"
+		# an offline region's file that is a recipe (<file>.virtual, ADR 0017): the places service
+		# assembles it from the main archives, Range requests included
+		@virtual {
+			path /offline/*
+			not path */.* *.virtual
+			not file
+			file {path}.virtual
+		}
+		handle @virtual {
+			rewrite * /v1{path}
+			reverse_proxy {$PLACES_UPSTREAM}
+		}
 		file_server
 	}
 

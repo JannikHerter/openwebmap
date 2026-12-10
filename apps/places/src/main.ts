@@ -20,6 +20,7 @@ import { TileCache } from "./imagery-cache.ts";
 import { LiveShares } from "./live.ts";
 import { NoteLimiter } from "./notes.ts";
 import { OccupancyHistory } from "./occupancy-history.ts";
+import { OfflineFiles } from "./offline-files.ts";
 import { ParkingStore } from "./parking.ts";
 import { ImageCache } from "./proxy.ts";
 import { RadarService } from "./radar.ts";
@@ -93,6 +94,8 @@ const tiles = new TileCache({
 });
 void tiles.prune();
 const app = createApp({
+  // the offline region files that are recipes (PLACES_OFFLINE_DIR, empty: none)
+  ...(config.offlineDir ? { offline: new OfflineFiles(config.offlineDir) } : {}),
   charging,
   parking,
   fuel,
