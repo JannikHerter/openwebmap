@@ -3,9 +3,14 @@
 # sends this file along (so the serve host's checkout may be older) and runs it detached;
 # it can also be run by hand:
 #
-#   scripts/data/swap-staged.sh <checkout> [tiles] [search] [routing] [transit] [transit-repair]
+#   scripts/data/swap-staged.sh <checkout> [staged-tiles] [tiles] [search] [routing] [transit] [transit-repair]
 #
-#   tiles    nothing to swap (the fetch renamed the files into data/tiles); checks the
+#   staged-tiles  the files remote-build.sh's tiles phase downloaded on this host
+#            (data/tiles/.next, listed in its .done once complete) → data/tiles, one
+#            rename each; fails if nothing complete is staged, or (STAGED_TILES_REQUEST)
+#            the stage was made for another request, and then nothing after it is swapped
+#            (basemap and routing graph go live together). Running it again is a no-op
+#   tiles    nothing to swap (the fetch renamed its files into data/tiles); checks the
 #            map fonts/sprites (data/assets) are there
 #   search   data/$SEARCH_DATA.next → data/$SEARCH_DATA, restart $SEARCH_SERVICE
 #   routing  data/valhalla-next → data/valhalla with build-routing.sh swap (applies
@@ -42,7 +47,7 @@
 # ROUTING_ROLLBACK and COMPOSE (default: docker compose -f <checkout>/infra/docker-compose.yml).
 set -euo pipefail
 
-[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [tiles] [search] [routing] [transit] [transit-repair]" >&2; exit 1; }
+[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [staged-tiles] [tiles] [search] [routing] [transit] [transit-repair]" >&2; exit 1; }
 cd "$1"
 shift
 DATA="$PWD/data"
@@ -358,9 +363,42 @@ swap_routing() {
   return 1
 }
 
+# swap_staged_tiles: the files remote-build.sh's tiles phase downloaded into data/tiles/.next,
+# once its .done lists them, renamed into data/tiles one by one (same directory tree, so a
+# rename: the gateway opens a file per request, running requests finish on the old one)
+swap_staged_tiles() {
+  local next="$DATA/tiles/.next" f want=${STAGED_TILES_REQUEST:-}
+  local stage
+  stage="$(cat "$next/.request" 2>/dev/null)" || true
+  # a dry run never ran the tiles job: the stage there may be last month's
+  if [[ $DRY_RUN == 1 && (! -f $next/.done || (-n $want && $stage != "$want")) ]]; then
+    echo "[dry-run] the tiles phase would stage the files in data/tiles/.next; renamed into data/tiles here"
+    return 0
+  fi
+  if [[ -n $want && $stage != "$want" ]]; then
+    echo "data/tiles/.next was staged for another request (STEPS, TERRAIN_*, the scripts): run the tiles phase again" >&2
+    return 1
+  fi
+  if [[ ! -f $next/.done ]]; then
+    echo "no complete download in data/tiles/.next (no .done): the tiles phase didn't finish" >&2
+    return 1
+  fi
+  while read -r f; do
+    [[ $f =~ ^[a-z-]+\.pmtiles$ ]] || continue
+    # gone: moved by a swap that was cut off afterwards
+    [[ -f $next/$f ]] || continue
+    log "data/tiles/.next/$f → data/tiles/$f ($(du -h "$next/$f" | cut -f1))"
+    run mv -f "$next/$f" "$DATA/tiles/$f" || return 1
+  done <"$next/.done"
+  # .done stays: a swap run again (routing failed) has nothing left to move; the next tiles
+  # job removes it first
+}
+
 status=0
 for part in "$@"; do
   case $part in
+    # nothing else either: the basemap and the routing graph go live together
+    staged-tiles) swap_staged_tiles || exit 1 ;;
     tiles)
       log "tiles: in place (data/tiles)"
       [[ -d "$DATA/assets" ]] ||

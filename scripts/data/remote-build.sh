@@ -5,20 +5,44 @@
 #   scripts/data/remote-build.sh <build-host> <serve-host> [phase ...]
 #
 # Hosts are anything ssh accepts (user@host, an ~/.ssh/config alias). Phases, in this
-# order (default: all five):
+# order (default: all seven):
 #   push    rsync this checkout to the build host (tracked and untracked files that git
 #           doesn't ignore; never .env files or data/)
-#   seed    the serve host copies its terrain extract and elevation tiles to the build host,
-#           so that they are not downloaded again (they are kept for 90 days / for good)
+#   seed    the serve host copies its elevation tiles (and with TILES_ON=build its terrain
+#           extract) to the build host, so that they are not downloaded again (they are kept
+#           for good / for 90 days)
+#   tiles   (TILES_ON=serve, the default) the serve host downloads the basemap, the world
+#           overview and the terrain itself (pure downloads: Protomaps and Mapterhorn
+#           extracts) with this checkout's download.sh, download-terrain.sh and regions.sh,
+#           sent along. Detached, at low CPU and I/O priority, each extract after a dry run
+#           that checks its size against the free disk (DISK_MARGIN_GB left), into
+#           data/tiles/.next (not served: the gateway hides dot paths); data/tiles/.next/.done
+#           lists the files once complete. Runs alongside the build when build comes later;
+#           fetch waits for it. The terrain is kept while the served one is younger than 90
+#           days (FORCE=1 refreshes it), staged files younger than 7 days are reused.
+#           TERRAIN_MAXZOOM and TERRAIN_URL are passed on; TILES_REGION is refused.
+#   search  (SEARCH_ON=serve, the default) the serve host builds the search index itself:
+#           the Photon dumps (download.sh photon) and the address registers
+#           (download-addresses.sh, in a Node container: the box has no Node) are downloaded
+#           there, then import-geocoder.sh builds and checks the index with the geocoder
+#           image the box serves (so the restarted geocoder reads its format) and stages it as
+#           data/geocoder/index.next. This checkout's scripts are sent along. Detached, after
+#           a disk and memory check, with a low CPU weight and idle I/O priority, under the
+#           transit lock (the daily timetable refresh, ~8.4 GB, and the import, ~4 GB, don't
+#           fit next to each other on a 16 GB box; a refresh skipped meanwhile is started
+#           afterwards). Runs alongside the build when build comes later; swap waits for it.
 #   build   update-region.sh on the build host with SWAP=0 (nothing is swapped in or started
 #           there); runs detached, so a dropped ssh connection doesn't stop it
 #   fetch   the serve host pulls the results from the build host (detached) into
 #           X.next.partial and renames each to X.next once its rsync succeeded; tiles are
 #           renamed into data/tiles at the end (rsync --delay-updates, temporary files
 #           outside data/tiles). Checks the free disk space on the serve host first.
-#   swap    swap-staged.sh on the serve host (detached): search index, routing graph and
-#           MOTIS data are renamed into place and their service restarted, health-checked
-#           and rolled back if unhealthy; the previous version is deleted once healthy
+#   swap    (first waits for the search phase's job, see wait_search)
+#   swap    swap-staged.sh on the serve host (detached): the tiles of the tiles phase are
+#           renamed from data/tiles/.next into data/tiles (first, before search and routing);
+#           search index, routing graph and MOTIS data are renamed into place and their
+#           service restarted, health-checked and rolled back if unhealthy; the previous
+#           version is deleted once healthy
 #
 # Re-running a phase continues a detached job that is still running instead of starting a
 # second one. If the build fails, nothing is fetched; re-run single phases with a narrower
@@ -53,6 +77,20 @@
 # Environment:
 #   STEPS        update-region.sh steps (default: download tiles terrain search routing
 #                overlays transit); only their results are fetched and swapped
+#   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
+#                the serve host) or build (built with the rest and fetched, as before)
+#   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
+#                host) or build (imported on the build host and fetched, as before)
+#   SEARCH_BUILD_ENV  extra environment for import-geocoder.sh on the serve host, e.g.
+#                "GEOCODER_THREADS=4 GEOCODER_BUILD_MEMORY=5g"; SEARCH_MIN_MEM_GB (7: the
+#                RAM the serve host must have available before the import starts)
+#   SEARCH_IMAGE the geocoder image the serve host builds with (default: the one its
+#                geocoder runs, else OWM_IMAGES/geocoder:OWM_VERSION from its infra/.env)
+#   ADDRESSES_IMAGE  the image download-addresses.sh runs in there (node:24-bookworm: Node,
+#                curl, unzip)
+#   SEARCH_OSM_ONLY=1  build the index without the address registers, OSM's house numbers
+#                only (the phase refuses to start when the served geocoder can't add the
+#                registers, `geocoder conflate`, unless this is set)
 #   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home;
 #                with "local": this checkout)
 #   SERVE_DIR    checkout on the serve host (default: openwebmap, relative to its home)
@@ -67,7 +105,8 @@
 #   TRANSIT_IMPORT_MEM  memory limit of the MOTIS import on the build host (default 20g)
 #   BUILD_ENV    extra environment for update-region.sh, e.g. "GEOCODER_THREADS=6"
 #   RSYNC_OPTS   extra rsync options for seed and fetch, e.g. "--bwlimit=50m"
-#   DISK_MARGIN_GB  free space to keep on the serve host after a fetch (default 5)
+#   DISK_MARGIN_GB  free space to keep on the serve host after a fetch or a tiles extract
+#                (default 5)
 #   VALHALLA_CLEAR_RESERVED_MEMORY  passed on to the swap (valhalla-limits.sh)
 #   SWAP_ENV     extra environment for swap-staged.sh, e.g. "HEALTH_TIMEOUT=900"
 #   DRY_RUN=1    print what would run on which host (the scripts of the detached jobs
@@ -93,13 +132,27 @@ usage() {
 BUILD=$1 SERVE=$2
 shift 2
 PHASES=("$@")
-[[ ${#PHASES[@]} -gt 0 ]] || PHASES=(push seed build fetch swap)
+[[ ${#PHASES[@]} -gt 0 ]] || PHASES=(push seed tiles search build fetch swap)
 for p in "${PHASES[@]}"; do
-  [[ $p =~ ^(push|seed|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
+  [[ $p =~ ^(push|seed|tiles|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
 STEPS=" ${STEPS:-download tiles terrain search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
+TILES_ON="${TILES_ON:-serve}"
+[[ $TILES_ON =~ ^(serve|build)$ ]] || { echo "TILES_ON must be serve or build, not $TILES_ON" >&2; exit 1; }
+# the steps the build host runs: with TILES_ON=serve without the pure downloads
+BUILD_STEPS=$STEPS
+if [[ $TILES_ON == serve ]]; then
+  BUILD_STEPS="${BUILD_STEPS// tiles / }" BUILD_STEPS="${BUILD_STEPS// terrain / }"
+  if [[ -n ${TILES_REGION:-} && $BUILD_STEPS != "$STEPS" ]]; then
+    echo "TILES_REGION is not sent to the serve host: use TILES_ON=build with it" >&2
+    exit 1
+  fi
+fi
+SEARCH_ON="${SEARCH_ON:-serve}"
+[[ $SEARCH_ON =~ ^(serve|build)$ ]] || { echo "SEARCH_ON must be serve or build, not $SEARCH_ON" >&2; exit 1; }
+[[ $SEARCH_ON == serve ]] && BUILD_STEPS="${BUILD_STEPS// search / }"
 LOCAL=0
 [[ $BUILD == local ]] && LOCAL=1
 if [[ $LOCAL == 1 ]]; then BUILD_DIR="${BUILD_DIR:-$ROOT}"; else BUILD_DIR="${BUILD_DIR:-openwebmap}"; fi
@@ -121,11 +174,28 @@ else
   SEARCH_DATA="${SEARCH_DATA:-photon/photon_data}" SEARCH_SERVICE="${SEARCH_SERVICE:-photon}"
 fi
 TRANSIT_BUILD_DATA=transit/build/data TRANSIT_DATA=transit/live
-TILE_FILES=(basemap.pmtiles world-low.pmtiles terrain.pmtiles overlays.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json)
+if [[ $SEARCH_ON == serve && " $STEPS " == *" search "* && $SEARCH_DATA != geocoder/index ]]; then
+  echo "SEARCH_ON=serve builds the geocoder's index, not $SEARCH_DATA: use SEARCH_ON=build" >&2
+  exit 1
+fi
+# the tile files fetch copies (from the build host's data/tiles): with TILES_ON=serve never
+# the basemap, world overview and terrain, which the build host then has only from earlier
+TILE_FILES=(overlays.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json)
+[[ $TILES_ON == build ]] && TILE_FILES+=(basemap.pmtiles world-low.pmtiles terrain.pmtiles)
+# what the tiles phase downloads on the serve host
+SERVE_TILES=()
+if [[ $TILES_ON == serve ]]; then
+  [[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles world-low.pmtiles)
+  [[ $STEPS == *" terrain "* ]] && SERVE_TILES+=(terrain.pmtiles)
+fi
 PULL_TAG="owm-serve-pull"
 
 has() { [[ "$STEPS" == *" $1 "* ]]; }
-has_tiles() { has tiles || has terrain || has overlays || has download; }
+built() { [[ "$BUILD_STEPS" == *" $1 "* ]]; }
+# the search phase builds the index on the serve host
+serve_search() { has search && ! built search; }
+# tile files come from the build host
+has_tiles() { built tiles || built terrain || built overlays || built download; }
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 q() { printf '%q ' "$@"; } # quotes words for a remote shell
 q1() { printf '%q' "$1"; }  # one word, no trailing space
@@ -149,6 +219,7 @@ peek() { ON_READONLY=1 on "$@"; }
 # job build|serve <name> <dir> <script>: runs the script detached (setsid nohup) in <dir>
 # on the host, with its output in <dir>/data/jobs/<name>.log, and follows it until it ends.
 # If a job of that name still runs (e.g. after a dropped connection), it is followed instead.
+# JOB_START_ONLY=1: only start it (or leave the running one), don't follow it.
 job() {
   local which=$1 name=$2 dir=$3 script=$4
   local j="$dir/data/jobs"
@@ -164,6 +235,10 @@ job() {
     printf '%s\n' $(q "$script") > \"\$J/$name.sh\"
     J=\"\$J\" setsid nohup bash -c 'cd; bash \"\$J/$name.sh\" >> \"\$J/$name.log\" 2>&1; echo \$? > \"\$J/$name.exit\"' </dev/null >/dev/null 2>&1 &
     echo \$! > \"\$J/$name.pid\""
+  if [[ ${JOB_START_ONLY:-0} == 1 ]]; then
+    log "job $name runs detached on the $which host (log: $j/$name.log)"
+    return 0
+  fi
   local offset=0 out size code text
   while :; do
     # exit code first, then the log up to its current size: nothing is missed at the end
@@ -267,27 +342,307 @@ EOF
 }
 
 seed() {
-  local script
+  local script terrain="" what="elevation"
+  # (with TILES_ON=serve the serve host keeps its terrain itself: tiles phase)
+  if built terrain; then
+    terrain="if [ -s \$D/tiles/terrain.pmtiles ]; then \"\${RS[@]}\" \$D/tiles/terrain.pmtiles \"\$B:tiles/\"; fi"
+    what="terrain + elevation"
+  fi
   script="$(pull_header)
 # terrain is kept for 90 days, elevation tiles for good: give the build host ours
-if [ -s \$D/tiles/terrain.pmtiles ]; then \"\${RS[@]}\" \$D/tiles/terrain.pmtiles \"\$B:tiles/\"; fi
+$terrain
 if [ -d \$D/valhalla-elevation ]; then \"\${RS[@]}\" --size-only \$D/valhalla-elevation/ \"\$B:valhalla-elevation/\"; fi
 echo seeded"
-  { has terrain || has routing; } || { log "seed: nothing to seed for these STEPS"; return 0; }
+  { built terrain || has routing; } || { log "seed: nothing to seed for these STEPS"; return 0; }
   if [[ $LOCAL == 1 ]]; then
     log "seed: skipped, the build uses this machine's terrain and elevation data"
     return 0
   fi
-  log "seed: terrain + elevation from $SERVE to $BUILD"
+  log "seed: $what from $SERVE to $BUILD"
   grant
   # rrsync needs the target directories (it only writes below data/)
   on build "mkdir -p $(q "$BUILD_DIR/data/tiles" "$BUILD_DIR/data/valhalla-elevation")"
   job serve seed "$SERVE_DIR" "$script"
 }
 
+# TILES_ON=serve: the serve host downloads the pure downloads itself, with this checkout's
+# scripts (so the region and the tile schema are this checkout's, whatever its own checkout
+# is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
+TILES_STAGE=tiles/.next
+TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
+# what the stage is for: the scripts (region, tile schema), the files and the terrain settings.
+# A stage of another request is never reused or swapped in (data/tiles/.next/.request)
+tiles_request() {
+  { (cd "$ROOT" && cat "${TILE_SCRIPTS[@]}")
+    echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}"; } | sha256sum | cut -c1-16
+}
+tiles_script() {
+  local basemap=0 terrain=0 v env=""
+  [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
+  [[ " ${SERVE_TILES[*]} " == *" terrain.pmtiles "* ]] && terrain=1
+  for v in TERRAIN_MAXZOOM TERRAIN_URL; do
+    [[ -n ${!v:-} ]] && env+=" $v=$(q1 "${!v}")"
+  done
+  cat <<EOF
+set -euo pipefail
+cd $(q "$SERVE_DIR"); D=\$PWD/data; S=\$D/$TILES_STAGE
+X=\$D/jobs/tile-scripts/scripts/data
+# each extract first checks (a dry run) that it fits and leaves DISK_MARGIN_GB free
+export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}")$env
+# complete only once listed in .done; pmtiles can't resume a cut-off .tmp
+mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
+if [ "\$(cat "\$S/.request" 2>/dev/null)" != $(tiles_request) ]; then
+  rm -f "\$S"/*.pmtiles; echo $(tiles_request) > "\$S/.request"
+fi
+fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
+basemap=$basemap terrain=$terrain files=()
+if [ \$basemap = 1 ]; then
+  files+=(basemap.pmtiles world-low.pmtiles)
+  if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7; then
+    echo '==> basemap + world overview: downloaded in the last 7 days (kept)'; basemap=0
+  else
+    # both from one Protomaps build, and room for them
+    rm -f "\$S/basemap.pmtiles" "\$S/world-low.pmtiles"
+  fi
+fi
+if [ \$terrain = 1 ]; then
+  if [ $(q1 "${FORCE:-0}") != 1 ] && fresh "\$D/tiles/terrain.pmtiles" 90; then
+    echo '==> terrain: the served one is younger than 90 days (kept; FORCE=1 refreshes it)'; terrain=0
+  else
+    files+=(terrain.pmtiles)
+    if fresh "\$S/terrain.pmtiles" 7; then echo '==> terrain: downloaded in the last 7 days (kept)'; terrain=0; fi
+  fi
+fi
+# the live services first (ionice only works with the bfq/cfq I/O schedulers)
+low=(nice -n 19 ionice -c 2 -n 7)
+[ \$basemap = 0 ] || "\${low[@]}" bash "\$X/download.sh" tiles
+[ \$terrain = 0 ] || FORCE=1 "\${low[@]}" bash "\$X/download-terrain.sh"
+printf '%s\n' "\${files[@]}" > "\$S/.done.tmp"; mv "\$S/.done.tmp" "\$S/.done"
+echo "==> staged in data/$TILES_STAGE: \${files[*]}"
+EOF
+}
+
+# send_scripts <dir> <job> <file ...>: files of this checkout to the serve host's
+# data/jobs/<dir>, at their paths below the checkout; not while <job> runs there (it still has
+# to open some of them)
+send_scripts() {
+  local dir="$SERVE_DIR/data/jobs/$1" pid="$SERVE_DIR/data/jobs/$2.pid"
+  shift 2
+  local files=("$@")
+  if [[ $DRY_RUN == 1 ]]; then
+    echo "[dry-run] copy ${files[*]} to $SERVE:$dir/"
+    return 0
+  fi
+  tar -C "$ROOT" -cf - "${files[@]}" | "${SSH[@]}" "$SERVE" "set -e; cd
+    if [ -f $(q "$pid") ] && kill -0 \"\$(cat $(q "$pid"))\" 2>/dev/null; then cat >/dev/null; exit 0; fi
+    rm -rf $(q "$dir.new"); mkdir -p $(q "$dir.new"); tar -xf - -C $(q "$dir.new")
+    rm -rf $(q "$dir"); mv -T $(q "$dir.new" "$dir")"
+}
+send_tile_scripts() { send_scripts tile-scripts tiles "${TILE_SCRIPTS[@]}"; }
+
+tiles() {
+  if [[ ${#SERVE_TILES[@]} == 0 ]]; then
+    log "tiles: nothing for the serve host to download (TILES_ON=$TILES_ON, STEPS:${STEPS% })"
+    return 0
+  fi
+  # alongside the build if that comes later: fetch waits for it
+  local p after=0 start_only=0
+  for p in "${PHASES[@]}"; do
+    [[ $p == tiles ]] && after=1
+    [[ $after == 1 && $p == build ]] && start_only=1
+  done
+  log "tiles: $SERVE downloads ${SERVE_TILES[*]} into data/$TILES_STAGE"
+  send_tile_scripts
+  JOB_START_ONLY=$start_only job serve tiles "$SERVE_DIR" "$(tiles_script)"
+}
+
+# fetch first waits for the tiles phase's job, or runs it again: a finished one only checks
+# its staged files (quick), so .done always lists what this run's STEPS ask for
+wait_tiles() {
+  [[ ${#SERVE_TILES[@]} -gt 0 ]] || return 0
+  if [[ $DRY_RUN == 1 ]]; then
+    echo "[dry-run] wait for the tiles job on serve (or run it again): data/$TILES_STAGE/.done"
+    return 0
+  fi
+  log "tiles: waiting for $SERVE's download"
+  send_tile_scripts
+  job serve tiles "$SERVE_DIR" "$(tiles_script)"
+}
+
+# SEARCH_ON=serve: the serve host builds the search index itself, with this checkout's scripts
+# (sent to data/jobs/search-scripts) and the geocoder image it serves with, and stages it as
+# data/geocoder/index.next for swap-staged.sh
+SEARCH_FILES=(scripts/data/import-geocoder.sh scripts/data/download.sh scripts/data/download-addresses.sh
+  scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts
+  apps/web/public/legal-notice.html)
+search_script() {
+  cat <<EOF
+set -euo pipefail
+cd $(q "$SERVE_DIR"); D=\$PWD/data; X=\$D/jobs/search-scripts
+export OWM_DATA=\$D
+G=\$((1024 ** 3))
+# the image the geocoder serves with (the running container's, else infra/.env's as
+# build-offline.sh picks it): the restarted geocoder then reads the new index's format
+image=$(q1 "${SEARCH_IMAGE:-}")
+if [ -z "\$image" ]; then
+  cid=\$(docker compose -f infra/docker-compose.yml ps -q geocoder 2>/dev/null || true)
+  [ -z "\$cid" ] || image=\$(docker inspect --format '{{.Image}}' "\$cid")
+fi
+if [ -z "\$image" ] && [ -f infra/.env ]; then
+  images=\$(sed -n 's/^OWM_IMAGES=//p' infra/.env | tail -n 1 | tr -d "\"'")
+  version=\$(sed -n 's/^OWM_VERSION=//p' infra/.env | tail -n 1 | tr -d "\"'")
+  [ -z "\$images" ] || [ -z "\$version" ] || image=\$images/geocoder:\$version
+fi
+[ -n "\$image" ] || { echo 'no geocoder runs and infra/.env names no image: set SEARCH_IMAGE' >&2; exit 1; }
+echo "==> search: the index is built with \$image"
+# the registers' house numbers need \`geocoder conflate\` (the usage text lists the
+# commands; --help exits with 2). Without it the index would silently lose them on the swap
+osm_only=$(q1 "${SEARCH_OSM_ONLY:-0}")
+if [ "\$osm_only" != 1 ] && [[ "\$(docker run --rm --entrypoint geocoder "\$image" --help 2>&1 || true)" != *conflate* ]]; then
+  echo "the served geocoder (\$image) can't add the address registers (no geocoder conflate):" >&2
+  echo 'deploy a newer version first, or set SEARCH_OSM_ONLY=1 for OSM house numbers only' >&2
+  exit 1
+fi
+# disk: temporary files ~2.8x the index, the new index, an OSM-only one to compare the
+# registers with when the live one is of an older format, the dumps and the registers
+idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1); [ -n "\$idx" ] || idx=\$((6 * G))
+need=\$((5 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+mkdir -p "\$D/geocoder" "\$D/addresses" "\$D/transit"
+avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
+echo "==> disk: the import needs \$((need / G)) GB (margin included), \$((avail / G)) GB free"
+[ \$need -le \$avail ] || { echo 'not enough disk on the serve host (DISK_MARGIN_GB): delete e.g. data/valhalla-old or an old *.failed' >&2; exit 1; }
+low=(nice -n 19 ionice -c 3)
+"\${low[@]}" bash "\$X/scripts/data/download.sh" photon
+# One memory-heavy job at a time (the register conversion and the import): the daily
+# timetable refresh takes this lock too (and skips its run while it is held: caught up below)
+exec 9>"\$D/transit/.lock"
+if ! flock -n 9; then
+  echo '==> waiting for a transit data job (data/transit/.lock): its import and this one do not fit next to each other'
+  flock -w 7200 9 || { echo 'a transit data job still runs after 2 h' >&2; exit 1; }
+fi
+since=\$(date +%s)
+avail=\$(awk '/MemAvailable/ { print int(\$2 / 1024 / 1024) }' /proc/meminfo)
+echo "==> memory: \$avail GB available"
+[ "\$avail" -ge ${SEARCH_MIN_MEM_GB:-7} ] || { echo "only \$avail GB of RAM available on the serve host, the import needs up to 6 (SEARCH_MIN_MEM_GB=${SEARCH_MIN_MEM_GB:-7})" >&2; exit 1; }
+addresses=()
+if [ "\$osm_only" = 1 ]; then
+  echo '==> SEARCH_OSM_ONLY=1: OSM house numbers only, no address registers'
+  addresses=(GEOCODER_ADDRESSES=)
+else
+  # Node and unzip in a container (the box has neither); a register that fails keeps its
+  # previous conversion, none at all: OSM's house numbers only (as update-region.sh)
+  docker run --rm --cpu-shares 128 --memory 3g -e NODE_OPTIONS=--max-old-space-size=2560 \\
+    --user "\$(id -u):\$(id -g)" -e HOME=/tmp \\
+    -v "\$X:/owm:ro" -v "\$D/addresses:/addresses" -e ADDRESSES_DIR=/addresses \\
+    $(q1 "${ADDRESSES_IMAGE:-node:24-bookworm}") ionice -c 3 bash /owm/scripts/data/download-addresses.sh ||
+    echo 'WARNING: address registers failed (see above)' >&2
+fi
+rc=0
+env GEOCODER_STAGE=1 GEOCODER_NICE=1 GEOCODER_IMAGE="\$image" "\${addresses[@]}" ${SEARCH_BUILD_ENV:-} \\
+  "\${low[@]}" bash "\$X/scripts/data/import-geocoder.sh" || rc=\$?
+# which build this job staged (a rename keeps the directory's inode): swap tells by it
+# whether that build is live, staged or was rolled back
+[ \$rc != 0 ] || stat -c %i "\$D/$SEARCH_DATA.next" > "\$D/jobs/search.staged"
+exec 9>&-
+export XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}
+last=\$(systemctl --user show owm-transit-refresh.timer -p LastTriggerUSec --value 2>/dev/null || true)
+if [ -n "\$last" ] && [ "\$(date -d "\$last" +%s 2>/dev/null || echo 0)" -ge "\$since" ]; then
+  echo '==> the daily transit refresh came while the import ran (and skipped): starting it now'
+  systemctl --user start --no-block owm-transit-refresh.service || echo 'WARNING: could not start owm-transit-refresh' >&2
+fi
+exit \$rc
+EOF
+}
+
+# phase_before_build <phase>: the build comes later in this run (the phase then only starts
+# its job, which runs alongside)
+phase_before_build() {
+  local p after=0
+  for p in "${PHASES[@]}"; do
+    [[ $p == "$1" ]] && after=1
+    [[ $after == 1 && $p == build ]] && return 0
+  done
+  return 1
+}
+
+search() {
+  if ! serve_search; then
+    log "search: not on the serve host (SEARCH_ON=$SEARCH_ON, STEPS:${STEPS% })"
+    return 0
+  fi
+  local start_only=0
+  phase_before_build search && start_only=1
+  log "search: $SERVE builds the search index into data/$SEARCH_DATA.next"
+  start_search $start_only
+}
+
+# swap first waits for the search phase's job: once it ended well, its index.next (from the
+# last 7 days) is swapped, or nothing if that is live already (a swap run again). A running
+# job is followed; one that failed is not run again (run the search phase for that); without
+# one (or with an older result) it runs now. Sets SEARCH_SWAP (1: swap the search index).
+SEARCH_SWAP=1
+wait_search() {
+  serve_search || return 0
+  if [[ $DRY_RUN == 1 ]]; then
+    echo "[dry-run] wait for the search job on serve (or run it): data/$SEARCH_DATA.next"
+    return 0
+  fi
+  local j="$SERVE_DIR/data/jobs" d="$SERVE_DIR/data/$SEARCH_DATA" state
+  # by the build the last good job staged (search.staged: its directory's inode)
+  state="$(on serve "$(search_running_fn)
+    ino() { stat -c %i \"\$1\" 2>/dev/null; }; b=\$(cat $(q1 "$j/search.staged") 2>/dev/null)
+    if search_running; then echo running
+    elif test ! -f $(q1 "$j/search.exit"); then echo again
+    elif test \"\$(cat $(q1 "$j/search.exit"))\" != 0; then echo failed
+    elif test -z \"\$b\"; then echo again
+    elif test -f $(q1 "$d.swapping"); then echo staged
+    elif test -f $(q1 "$d.restore") || { test ! -e $(q1 "$d") && test -d $(q1 "$d.old"); }; then echo repair
+    elif test \"\$(ino $(q1 "$d.next"))\" = \"\$b\" && test -n \"\$(find $(q1 "$d.next") -maxdepth 0 -mtime -7)\"; then echo staged
+    elif test \"\$(ino $(q1 "$d"))\" = \"\$b\"; then echo live
+    elif test \"\$(ino $(q1 "$d.failed"))\" = \"\$b\"; then echo rejected
+    else echo again; fi")"
+  case $state in
+    failed) return 1 ;;
+    # (an interrupted swap's marker: swap-staged.sh repairs it and swaps again)
+    staged) log "search: staged on $SERVE (data/$SEARCH_DATA.next)"; return 0 ;;
+    live)
+      log "search: the index of the last import is live on $SERVE already"
+      SEARCH_SWAP=0
+      return 0 ;;
+    # a swap or rollback cut off with no marker left: swap-staged.sh puts it right
+    repair)
+      log "search: an interrupted swap of the index on $SERVE: swap-staged.sh repairs it"
+      return 0 ;;
+    rejected)
+      echo "search: the last import's index failed its check after the swap (data/$SEARCH_DATA.failed); run the search phase for a new one" >&2
+      return 1 ;;
+    running)
+      log "search: waiting for $SERVE's import"
+      job serve search "$SERVE_DIR" "$(search_script)"
+      return ;;
+  esac
+  log "search: $SERVE builds the search index now"
+  start_search
+}
+
+# search_running_fn: shell code (for the serve host) defining search_running: the search job
+# runs (its scripts must then not be replaced under it)
+search_running_fn() {
+  local j="$SERVE_DIR/data/jobs"
+  echo "search_running() { test -f $(q1 "$j/search.pid") && kill -0 \"\$(cat $(q1 "$j/search.pid"))\" 2>/dev/null; }"
+}
+
+# start_search [start-only]: sends the scripts (not under a running job: that one is
+# followed) and starts or follows the job
+start_search() {
+  send_scripts search-scripts search "${SEARCH_FILES[@]}"
+  JOB_START_ONLY=${1:-0} job serve search "$SERVE_DIR" "$(search_script)"
+}
+
 build() {
-  log "build on $BUILD (STEPS:${STEPS% }; logs in $BUILD_DIR/data/logs/)"
-  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 STEPS=$(q "${STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
+  [[ -n ${BUILD_STEPS// /} ]] || { log "build: nothing to build for these STEPS"; return 0; }
+  log "build on $BUILD (STEPS:${BUILD_STEPS% }; logs in $BUILD_DIR/data/logs/)"
+  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 STEPS=$(q "${BUILD_STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
 }
 
 # What fetch copies, as "kind source target" (below data/ on each host):
@@ -300,7 +655,7 @@ transfers() {
     echo "files valhalla-elevation valhalla-elevation"
     echo "dir valhalla-next valhalla-next"
   fi
-  if has search; then echo "dir $SEARCH_DATA $SEARCH_DATA.next"; fi
+  if built search; then echo "dir $SEARCH_DATA $SEARCH_DATA.next"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"
@@ -315,7 +670,10 @@ check_disk() {
   [[ ${#srcs[@]} -gt 0 ]] || return 0
   need="$(peek build "cd $(q "$BUILD_DIR/data") && du -scb --exclude=region.osm.pbf --exclude=valhalla_tiles $(q "${srcs[@]}") 2>/dev/null | tail -1 | cut -f1")" || need=0
   avail="$(peek serve "mkdir -p $(q "$SERVE_DIR/data") && df -B1 --output=avail $(q "$SERVE_DIR/data") | tail -1")" || avail=0
-  staged="$(peek serve "cd $(q "$SERVE_DIR/data") && du -scb ./*.partial ./*/*.partial ./*.next ./*/*.next ./valhalla-next 2>/dev/null | tail -1 | cut -f1")" || staged=0
+  # what the fetch replaces (not the serve host's own search import)
+  local keep=""
+  serve_search && keep="$(q "--exclude=./$SEARCH_DATA.next")"
+  staged="$(peek serve "cd $(q "$SERVE_DIR/data") && du -scb $keep./*.partial ./*/*.partial ./*.next ./*/*.next ./valhalla-next 2>/dev/null | tail -1 | cut -f1")" || staged=0
   local gb=$((1024 ** 3)) margin=$((${DISK_MARGIN_GB:-5} * 1024 ** 3))
   log "disk: fetch needs $((${need:-0} / gb)) GB, serve host has $((${avail:-0} / gb)) GB free (+ $((${staged:-0} / gb)) GB already staged)"
   if ((${need:-0} + margin > ${avail:-0} + ${staged:-0})); then
@@ -332,6 +690,7 @@ fetch() {
   fi
   ! has transit || peek build "test ! -d $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA") || test -f $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA/.import-done")" ||
     { echo "the MOTIS import on the build host didn't finish" >&2; return 1; }
+  wait_tiles
   check_disk
   local script header kind src dst
   if [[ $LOCAL == 1 ]]; then
@@ -392,27 +751,38 @@ echo fetched"
 }
 
 swap() {
+  local parts=() script request="" search_failed=0
+  # a failed import keeps the live index: the rest is swapped all the same
+  if ! wait_search; then
+    echo "search: the import on $SERVE failed (log: $SERVE_DIR/data/jobs/search.log): the live index stays" >&2
+    search_failed=1
+  fi
   log "swap on $SERVE"
-  local parts=() script
-  has_tiles && parts+=(tiles)
-  has search && parts+=(search)
+  # the tiles phase's downloads only when this run asked for them, and only its own stage
+  if [[ ${#SERVE_TILES[@]} -gt 0 ]]; then
+    parts+=(staged-tiles)
+    request="STAGED_TILES_REQUEST=$(tiles_request)"
+  fi
+  { has_tiles || [[ ${#SERVE_TILES[@]} -gt 0 ]]; } && parts+=(tiles)
+  has search && [[ $search_failed == 0 && $SEARCH_SWAP == 1 ]] && parts+=(search)
   has routing && parts+=(routing)
   has transit && parts+=(transit)
   # swap-staged.sh is sent along, so the serve host's checkout may be older than this one
   script="cat > $(q "$SERVE_DIR/data/jobs/swap-staged.sh") <<'SWAP_STAGED_EOF'
 $(cat "$ROOT/scripts/data/swap-staged.sh")
 SWAP_STAGED_EOF
-env DRY_RUN=$DRY_RUN SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA \\
+env DRY_RUN=$DRY_RUN SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA $request \\
   ${VALHALLA_CLEAR_RESERVED_MEMORY:+VALHALLA_CLEAR_RESERVED_MEMORY=$VALHALLA_CLEAR_RESERVED_MEMORY} ${SWAP_ENV:-} \\
   bash $(q "$SERVE_DIR/data/jobs/swap-staged.sh" "$SERVE_DIR" "${parts[@]}")"
   if [[ $DRY_RUN == 1 ]]; then
     # a dry run of the swap itself: what it would do with what is staged now
     echo "[dry-run] swap-staged.sh on serve (DRY_RUN=1):"
-    "${SSH[@]}" "$SERVE" "env DRY_RUN=1 SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA ${SWAP_ENV:-} bash -s -- $(q "$SERVE_DIR" "${parts[@]}")" \
+    "${SSH[@]}" "$SERVE" "env DRY_RUN=1 SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA $request ${SWAP_ENV:-} bash -s -- $(q "$SERVE_DIR" "${parts[@]}")" \
       <"$ROOT/scripts/data/swap-staged.sh"
     return
   fi
-  job serve swap "$SERVE_DIR" "$script"
+  job serve swap "$SERVE_DIR" "$script" || return
+  return $search_failed
 }
 
 started=$SECONDS

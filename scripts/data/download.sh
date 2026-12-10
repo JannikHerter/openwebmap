@@ -12,10 +12,16 @@
 #   scripts/data/download.sh lez       only low-emission zones (OSM + NDW) → data/tiles/lez.geojson
 #
 # Sizes for DE + NL + BE + LU: OSM ~7.2 GB, Photon dumps ~3 GB, tiles ~10 GB, terrain ~1.5 GB.
+#
+# Env: OWM_DATA (another data folder than this checkout's data/: remote-build.sh runs a copy
+# of this script on the serve host), TILES_OUT (where the basemap and the world overview go,
+# default data/tiles; remote-build.sh stages them in data/tiles/.next), EXTRACT_RESERVE_GB
+# (check each extract's size first and keep that much disk free: extract_fits in regions.sh).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DATA="$ROOT/data"
+DATA="${OWM_DATA:-$ROOT/data}"
+TILES_OUT="${TILES_OUT:-$DATA/tiles}"
 source "$ROOT/scripts/data/regions.sh"
 PMTILES_VERSION="1.31.2"
 # the Protomaps tile schema our map style is written for (apps/web/src/map/basemap, ADR 0015)
@@ -158,23 +164,26 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
     exit 1
   fi
   area="$(tiles_area)"
+  mkdir -p "$TILES_OUT"
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
-  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/basemap.pmtiles.tmp" \
+  extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" "$area"
+  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" \
     "$area" --download-threads=8
   # and what the extract says itself, in case the list was wrong
-  schema="$("$DATA/bin/pmtiles" show "$DATA/tiles/basemap.pmtiles.tmp" | awk '$1 == "version" { print $2 }')"
+  schema="$("$DATA/bin/pmtiles" show "$TILES_OUT/basemap.pmtiles.tmp" | awk '$1 == "version" { print $2 }')"
   if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
-    rm -f "$DATA/tiles/basemap.pmtiles.tmp"
+    rm -f "$TILES_OUT/basemap.pmtiles.tmp"
     echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
     exit 1
   fi
-  mv "$DATA/tiles/basemap.pmtiles.tmp" "$DATA/tiles/basemap.pmtiles"
+  mv "$TILES_OUT/basemap.pmtiles.tmp" "$TILES_OUT/basemap.pmtiles"
   # the whole world at zoom 0–8 (~560 MB: towns, main roads, rivers): drawn beyond the region
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.
   echo "==> World overview (zoom 0–8)"
-  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/world-low.pmtiles.tmp" \
+  extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" --maxzoom=8
+  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" \
     --maxzoom=8 --download-threads=4
-  mv "$DATA/tiles/world-low.pmtiles.tmp" "$DATA/tiles/world-low.pmtiles"
+  mv "$TILES_OUT/world-low.pmtiles.tmp" "$TILES_OUT/world-low.pmtiles"
 }
 
 # Low-emission zones for route warnings: OSM boundary=low_emission_zone (DE/BE/LU, ODbL) from

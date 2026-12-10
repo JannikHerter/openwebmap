@@ -3,12 +3,12 @@
 # dumps that download.sh fetched (data/photon/*.jsonl.zst), then swaps it in atomically and
 # restarts the geocoder container.
 #
-# DE + NL + BE + LU (2026-12-09): 18–24 min, own memory (RssAnon) peaks at ~4 GB with the
-# defaults (~1.6x GEOCODER_MEM_MB; the container limit also fills with page cache, which is
-# reclaimable, and VmHWM counts mapped index files too),
-# ~16 GB temporary disk, index 5.7 GB (docs/architecture.md, "Geocoding"). The buffers are
-# fractions of GEOCODER_MEM_MB, so memory should stay there for bigger regions too; the
-# planet has not been built yet (estimate: ~3x the final index size as temporary disk).
+# DE + NL + BE + LU (2026-12-09): 18–24 min (69 min on the 8 vCPU serve host with
+# GEOCODER_NICE=1), own memory (RssAnon) peaks at ~4 GB with the defaults (~1.6x
+# GEOCODER_MEM_MB; the container limit also fills with page cache, which is reclaimable, and
+# VmHWM counts mapped index files too), ~16 GB temporary disk, index 5.7 GB
+# (docs/architecture.md, "Geocoding"). The buffers are fractions of GEOCODER_MEM_MB, so
+# memory should stay there for bigger regions too; the planet has not been built yet (estimate: ~3x the final index size as temporary disk).
 #
 # House numbers OSM lacks come from the official address registers (data/addresses/jsonl,
 # made by download-addresses.sh; docs/data-sources/addresses.md): `geocoder conflate` compares
@@ -33,10 +33,16 @@
 #      the running geocoder is left alone then, and with no index there the registers are
 #      compared with an OSM-only base, +~18 min) and GEOCODER_IMAGE (an image built
 #      beforehand; the compose build is skipped then).
+#      GEOCODER_STAGE=1: build and check the new index, then leave it in
+#      $GEOCODER_DIR/index.next (the name swap-staged.sh swaps in) instead of swapping it in
+#      here; the running geocoder is left alone (remote-build.sh's search phase
+#      on a serve host). GEOCODER_NICE=1: the import's containers run with a low CPU weight
+#      (--cpu-shares 128) and idle I/O priority, so the live services come first.
+#      OWM_DATA (default <checkout>/data).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DATA="$ROOT/data"
+DATA="${OWM_DATA:-$ROOT/data}"
 read -r -a COMPOSE <<<"${COMPOSE:-docker compose -f $ROOT/infra/docker-compose.yml}"
 source "$ROOT/scripts/data/regions.sh"
 
@@ -47,6 +53,18 @@ MEM_MB="${GEOCODER_MEM_MB:-2500}"
 THREADS="${GEOCODER_THREADS:-5}"
 IMAGE="${GEOCODER_IMAGE:-openwebmap/geocoder:local}"
 ADDR="${GEOCODER_ADDRESSES-$DATA/addresses/jsonl}"
+STAGE="${GEOCODER_STAGE:-0}"
+# low priority: a CPU weight for the container (nice on this script wouldn't reach it, Docker
+# starts its processes) and the idle I/O class inside (mq-deadline and BFQ serve it last,
+# with an aging limit so that it isn't starved)
+LOW=() IDLE="" IDLE_ENTRY=()
+if [[ ${GEOCODER_NICE:-0} == 1 ]]; then
+  LOW=(--cpu-shares 128) IDLE="ionice -c 3" IDLE_ENTRY=(--entrypoint ionice)
+fi
+# geocoder_cmd <command>: the image and its arguments for a `geocoder <command>` container
+geocoder_cmd() {
+  if [[ -n $IDLE ]]; then echo "${IDLE_ENTRY[@]} $IMAGE -c 3 geocoder $1"; else echo "$IMAGE $1"; fi
+}
 
 files=()
 for country in "${PHOTON_COUNTRIES[@]}"; do
@@ -96,12 +114,12 @@ build_index() {
   [[ ${2:-} == with-registers ]] && extra="cat /data/$(basename "$EXTRA");"
   # zstd -dc of several files concatenates them; repeated header/country lines are fine.
   # The build fails on a truncated or broken dump (more than 0.1 % unparseable lines).
-  docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" \
+  docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
     --user "$(id -u):$(id -g)" \
     -v "$DATA/photon:/dumps:ro" -v "$GEO:/data" \
     --entrypoint bash "$IMAGE" -c "
       set -o pipefail
-      { zstd -dc ${files[*]} || exit 1; $extra } | geocoder build --out /data/$1 --tmp /data/tmp \
+      { $IDLE zstd -dc ${files[*]} || exit 1; $extra } | $IDLE geocoder build --out /data/$1 --tmp /data/tmp \
         --mem-mb $MEM_MB --threads $THREADS --languages $LANGUAGES --extra-tags '$EXTRA_TAGS' \
         --max-bad-ratio ${GEOCODER_MAX_BAD_RATIO:-0.001}
     " 2>&1 | tee -a "$GEO/import.log"
@@ -112,8 +130,9 @@ build_index() {
 # below replaces (the one $COMPOSE starts the geocoder from, which may not be the one the
 # running container came from, e.g. infra/compose.images.yml), and tagged so that an image
 # prune keeps it once its container has been recreated
-image="" prev_image=""
-cid="$("${COMPOSE[@]}" ps -q geocoder 2>/dev/null)" || true
+image="" prev_image="" cid=""
+# (staging: the swap is swap-staged.sh's, which restarts the geocoder on its image)
+[[ $STAGE == 1 ]] || cid="$("${COMPOSE[@]}" ps -q geocoder 2>/dev/null)" || true
 if [[ -n $cid ]]; then
   image="$("${COMPOSE[@]}" config --images geocoder)"
   prev_image="$(docker inspect --format '{{.Image}}' "$cid")"
@@ -121,13 +140,21 @@ if [[ -n $cid ]]; then
 fi
 [[ -n ${GEOCODER_IMAGE:-} ]] || "${COMPOSE[@]}" build geocoder
 mkdir -p "$GEO"
-# repair a swap interrupted between its two renames
-if [[ ! -e $LIVE && -d $OLD ]]; then
+# repair a swap interrupted between its two renames (staging: swap-staged.sh's, it repairs
+# its own)
+if [[ $STAGE != 1 && ! -e $LIVE && -d $OLD ]]; then
   log "index missing, index.old present: restoring it (interrupted swap)"
   mv "$OLD" "$LIVE"
 fi
 rm -rf "$NEW" "$TMP" "$BASE" "$EXTRA"
 : >"$GEO/import.log"
+# an image from before the register house numbers can't compare them with the index: say so
+# now, not after an ~18 min build
+# (its usage text lists the commands; --help exits with 2)
+if [[ -n $ADDR ]] && compgen -G "$ADDR/*.jsonl" >/dev/null &&
+  [[ "$(docker run --rm --entrypoint geocoder "$IMAGE" --help 2>&1 || true)" != *conflate* ]]; then
+  fail "$IMAGE has no \`geocoder conflate\` (older than the register house numbers): use a newer GEOCODER_IMAGE, or GEOCODER_ADDRESSES= for OSM's house numbers only"
+fi
 start=$(date +%s)
 
 # ---- address registers: what OSM lacks, compared with the live index ----
@@ -139,8 +166,9 @@ if ((${#registers[@]} == 0)); then
 else
   conflate() { # index dir below $GEO
     log "conflating ${#registers[@]} address registers with the $1 index"
-    cat "${registers[@]}" | docker run --rm -i --name "$NAME" --user "$(id -u):$(id -g)" -v "$GEO:/data:ro" \
-      "$IMAGE" conflate --index "/data/$1" --threads "$THREADS" >"$EXTRA.part" 2> >(tee -a "$GEO/import.log" >&2)
+    # shellcheck disable=SC2046 # the image and its command, several words
+    cat "${registers[@]}" | docker run --rm -i --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
+      --user "$(id -u):$(id -g)" -v "$GEO:/data:ro" $(geocoder_cmd conflate) --index "/data/$1" --threads "$THREADS" >"$EXTRA.part" 2> >(tee -a "$GEO/import.log" >&2)
   }
   # the live index can be of an older index format than this build's (the geocoder refuses it)
   if ! { [[ -s $LIVE/meta.json ]] && conflate index; }; then
@@ -168,6 +196,15 @@ fi
 offline_query query new "q=${HEALTH_QUERY:-Berlin}&limit=1" || fail "new index: test search failed"
 offline_query reverse new "lat=52.52&lon=13.405&limit=1" || fail "new index: test reverse failed"
 log "new index: $new_docs documents, test queries ok"
+
+if [[ $STAGE == 1 ]]; then
+  # one rename, so index.next is only ever complete and checked
+  rm -rf "$GEO/index.next"
+  swapped=1
+  mv -T "$NEW" "$GEO/index.next"
+  log "staged as ${GEO#"$DATA/"}/index.next (swap-staged.sh search swaps it in)"
+  exit 0
+fi
 
 # ---- swap: one atomic rename exchange (coreutils ≥ 9.5), else two renames ----
 rm -rf "$OLD"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Full data update (new region or fresh OSM data) with the independent steps in parallel:
 #
-#   1. downloads: OSM extracts (+ merge) and Photon dumps, in parallel (network)
+#   1. downloads: OSM extracts (+ merge) and, with the search step, Photon dumps, in
+#      parallel (network)
 #   2. then, in parallel:
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
 #        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
@@ -78,16 +79,18 @@ run_bg() { (step "$@"; echo "${took[$1]} ${status[$1]}" >"$LOGS/.$1.result") & }
 total=$SECONDS
 if has download; then
   run_bg download-osm "$ROOT/scripts/data/download.sh" osm
-  run_bg download-photon "$ROOT/scripts/data/download.sh" photon
+  # (only the search import reads them: remote-build.sh leaves it to the serve host)
+  has search && run_bg download-photon "$ROOT/scripts/data/download.sh" photon
 fi
 has tiles && run_bg tiles "$ROOT/scripts/data/download.sh" tiles
 has terrain && run_bg terrain "$ROOT/scripts/data/download-terrain.sh"
 
 # Photon and routing need their downloads first; tiles keeps running meanwhile
 if has download; then
-  while [[ ! -f "$LOGS/.download-osm.result" || ! -f "$LOGS/.download-photon.result" ]]; do sleep 5; done
+  photon_code=0
+  while [[ ! -f "$LOGS/.download-osm.result" ]] || { has search && [[ ! -f "$LOGS/.download-photon.result" ]]; }; do sleep 5; done
   read -r _ osm_code <"$LOGS/.download-osm.result"
-  read -r _ photon_code <"$LOGS/.download-photon.result"
+  has search && read -r _ photon_code <"$LOGS/.download-photon.result"
   [[ $osm_code == 0 && $photon_code == 0 ]] || { echo "downloads failed — stopping"; wait; exit 1; }
 fi
 # the address registers first (house numbers OSM lacks): if they fail, the import keeps the

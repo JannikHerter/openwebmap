@@ -72,7 +72,8 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
             one VPS, serving only (12–16 GB RAM, ≥ 100 GB disk, e.g. netcup VPS Lite 3)
             docker compose: gateway (web app, /tiles, /map-assets, /api/*), valhalla, search,
                             motis, transit, traffic, places
-                                      ▲ the results (~30 GB), atomic swaps
+                                      ▲ the results (~14 GB; the box downloads basemap and
+                                      │ terrain itself), atomic swaps
             once a month, for ~2 h: a temporary build server (32 GB, billed hourly), or
             your own machine (`remote-build.sh local`, pushes the results)
             scripts/data/remote-build.sh: OSM/tiles downloads, search index, routing graph,
@@ -435,22 +436,30 @@ of the static files is the answer.
 
 ### The monthly update
 
-On openwebmap.org (since 2026-12-05) the map, search index and routing graph are built on
-your own machine and pushed to the box, then the box cuts the offline regions itself. One
-command, from your checkout:
+On openwebmap.org (since 2026-12-05) the routing graph and map overlays are built on your
+own machine and pushed to the box; the box downloads the basemap and terrain itself, builds
+the search index itself and cuts the offline regions. One command, from your checkout:
 
 ```bash
 scripts/data/monthly-update.sh owm@62.83.174.116
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
-   tiles terrain search routing overlays"`: builds here (~18 GB RAM at the peak: the script
-   refuses with less free, `MIN_FREE_GB`; stop the local stack if needed), pushes ~19 GB
-   (~1 h at 40 Mbit/s), swaps each part in with a real query as the check and restarts
-   only the containers concerned (`restart`/`start`: the box's compose override files, memory
-   limits and images stay). Timetables are not part of it: the box refreshes them daily.
+   tiles terrain search routing overlays"`: the box starts downloading the basemap, the
+   world overview and the terrain (the `tiles` phase, [below](#the-tiles-phase)) and
+   building the search index (the `search` phase, [below](#the-search-phase)) while this
+   machine builds the rest (~12 GB RAM at the peak, the routing graph: the script refuses
+   with less free, `MIN_FREE_GB`; stop the local stack if needed) and pushes ~8 GB (~30 min
+   at 40 Mbit/s; routing graph ~7.5, overlays ~0.7). Then each part is swapped in, the
+   tiles first, with a real query as the check, and only the containers concerned are
+   restarted (`restart`/`start`: the box's compose override files, memory limits and images
+   stay). Timetables are not part of it: the box refreshes them daily. `TILES_ON=build` and
+   `SEARCH_ON=build` build those here too and push them (~14 GB more, ~18 GB RAM with the
+   search import), as before 2026-12-09. `DRY_RUN=1` prints what both steps would do.
 2. `build-offline.sh` on the box, detached (`data/logs/build-offline.log` there): all 17
-   regions from the new map and graph. Measured with one region on the box (2026-12-05,
+   regions from the new map, graph and search index (it cuts each region's search index
+   from `data/geocoder/index`, so it starts only after the swap; a failed search import
+   stops the update before it, with the rest swapped in). Measured with one region on the box (2026-12-05,
    Köln: 4 min, ≥ 13 GB RAM free throughout); all of them took ~1 h on a 12-core machine,
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
@@ -464,8 +473,8 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Data | How often | How |
 |---|---|---|
 | Traffic | continuous | traffic service |
-| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh`, `build-overlays.sh`, `build-transit-lines.sh` |
-| Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both) |
+| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
+| Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), scheduled with `scripts/data/install-transit-timer.sh` (see below) |
 | Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/bin/pmtiles` (installed by the script if missing, the version `download.sh` uses), `data/tiles/basemap.pmtiles` and the routing tiles, which it reads from `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) when there is no loose tile directory, plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
@@ -525,17 +534,23 @@ BUILD_KNOWN_HOSTS=$(scripts/data/hcloud-build-server.sh known-hosts) \
 scripts/data/hcloud-build-server.sh delete
 ```
 
-`remote-build.sh` (phases `push seed build fetch swap`, options in its header, `DRY_RUN=1`
-prints everything it would do):
+`remote-build.sh` (phases `push seed tiles search build fetch swap`, options in its header,
+`DRY_RUN=1` prints everything it would do):
 
 1. **push** copies this checkout to the build host: the files git would commit (tracked and
    untracked, not ignored), never `.env` files or `data/`.
-2. **seed**: the serve host gives the build host its terrain extract and elevation tiles, so
-   that they aren't downloaded again (terrain is kept for 90 days, elevation for good).
-3. **build** runs `update-region.sh` with `SWAP=0` on the build host, detached (`setsid
+2. **seed**: the serve host gives the build host its elevation tiles, so that they aren't
+   downloaded again (kept for good; with `TILES_ON=build` also its terrain extract, kept
+   for 90 days).
+3. **tiles** (`TILES_ON=serve`, the default): the serve host downloads the basemap, the
+   world overview and the terrain itself ([below](#the-tiles-phase)), detached, while the
+   build runs; fetch waits for it.
+4. **search** (`SEARCH_ON=serve`, the default): the serve host builds the search index
+   itself ([below](#the-search-phase)), detached, while the build runs; swap waits for it.
+5. **build** runs `update-region.sh` with `SWAP=0` on the build host, detached (`setsid
    nohup`, log in `data/jobs/`): a dropped ssh connection doesn't stop it, and running the
    phase again follows the running job.
-4. **fetch**: the serve host **pulls** the results (detached as well). It first checks its
+6. **fetch**: the serve host **pulls** the results (detached as well). It first checks its
    free disk against the size of the results. Its own key (`~/.ssh/owm_build_pull`, created
    on first use) is added to the build host's `authorized_keys` as
    `restrict,command="rrsync <checkout>/data"`, so it can only rsync in that directory, and
@@ -544,7 +559,8 @@ prints everything it would do):
    Directories arrive in `X.partial` and are renamed to the staged name (`X.next`,
    `valhalla-next`) only when complete; the tiles wait in `data/.incoming-tiles` (not served)
    and are renamed into `data/tiles` together at the end.
-5. **swap** (`swap-staged.sh`, detached): the search index, the routing graph
+7. **swap** (`swap-staged.sh`, detached): the tiles of the tiles phase are renamed from
+   `data/tiles/.next` into `data/tiles`; then the search index, the routing graph
    (`build-routing.sh swap`, which also applies `valhalla-limits.sh`) and the MOTIS data are
    renamed into place and their service restarted (a short restart each, as with the local
    swaps). The restarted service must answer a real query (search, a route, a transit plan)
@@ -555,11 +571,133 @@ prints everything it would do):
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
 python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for the four countries; it must be
-reachable from the serve host over ssh (except with `local`, below). **Disk on the serve host:** live data ~35–50 GB
-(Valhalla ~10, geocoder ~5.5, MOTIS ~2.1, tiles ~12, places caches up to ~4, feeds ~1; the
-Photon fallback adds ~15 if kept); a fetch stages ~27 GB next to it (routing graph ~7.5,
-geocoder ~5.5, MOTIS ~2.1, tiles ~12 while `--delay-updates` holds both versions) and the
-previous graph stays until the new one is verified: **~70–80 GB peak**.
+reachable from the serve host over ssh (except with `local`, below). With `TILES_ON=serve`
+the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
+missing). **Disk on the serve host:** live data ~35–50 GB
+(Valhalla ~10, geocoder ~5.5, MOTIS ~2.1, tiles ~12, places caches up to ~4, feeds ~1, the
+offline regions ~20; the Photon fallback adds ~15 if kept); an update stages ~27 GB next
+to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
+downloads in `data/tiles/.next`, the fetched ones while `--delay-updates` holds both
+versions) and the previous graph stays until the new one is verified; the search phase
+needs ~16 GB of temporary files while it builds and keeps the Photon dumps (~3.3 GB) and
+the address registers (~2.5 GB): **~90–120 GB peak**.
+
+#### The tiles phase
+
+The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.5 GB) are not built,
+only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`). With
+`TILES_ON=serve` (the default) the serve host does that itself instead of receiving them
+from the build host: on its 1 Gbit/s line that is faster than any upload, and the upload
+from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
+
+- **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh` and
+  `regions.sh` are sent to `data/jobs/tile-scripts` on the serve host, so the region and the
+  tile schema check are this checkout's, whatever the serve host's own checkout is.
+  `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.
+- **The live services first:** it runs detached (log in `data/jobs/tiles.log`) with
+  `nice -n 19` (and `ionice -c 2 -n 7`, which only works with the bfq/cfq I/O schedulers:
+  openwebmap.org's disk uses `none`, there the 1 Gbit/s line caps the writes at ~125 MB/s).
+  Before each extract a dry run of it (`pmtiles extract --dry-run`, only the archive's
+  directories) gives its exact size, which must fit next to the served files with
+  `DISK_MARGIN_GB` (default 5) left free, also when the region grew.
+- **Not served until the swap:** the files go to `data/tiles/.next` (the gateway answers 404
+  for dot paths), and `data/tiles/.next/.done` lists them once all are complete. The swap
+  (its `staged-tiles` part, sent only with `TILES_ON=serve`) renames each into `data/tiles`
+  first, before the search index and the routing graph (if it can't, nothing else is
+  swapped either), so `build-offline.sh`
+  afterwards sees the new basemap and the new graph. A rename is safe under the running
+  gateway: Caddy opens the file for each request, so a request in flight finishes on the
+  old file (freed once nobody reads it) and the next one gets the new file; a PMTiles client
+  that mixes both notices the changed ETag and reloads the header. Never copy over a served
+  file in place.
+- **Reused, not repeated:** the terrain is only downloaded when the served one is older than
+  90 days (`FORCE=1` refreshes it); staged files younger than 7 days are kept (also with
+  `FORCE=1`), but only for the same request: `data/tiles/.next/.request` is a hash of the
+  sent scripts (region, tile schema), the files asked for and `TERRAIN_*`, and a stage made
+  for another one is deleted by the job and refused by the swap. Fetch runs the job again
+  before it uploads (a finished one only checks its files), so after a failure only what is
+  missing is downloaded; a swap run again after a failed routing check finds the tiles
+  already in place. pmtiles can't resume a
+  cut-off file: that one starts again. `TERRAIN_MAXZOOM` and `TERRAIN_URL` are passed on.
+
+The map overlays, transit lines, low-emission zones and junctions stay with the build: they
+are made from the region's OSM extract (~7 GB), which only the build host has.
+
+#### The search phase
+
+The search index (5.7 GB for the four countries) is built from GraphHopper's Photon dumps
+(~3.3 GB) and the official address registers (~0.5 GB of downloads), not from the OSM
+extract. With `SEARCH_ON=serve` (the default) the serve host downloads them and builds the
+index itself instead of a 5.7 GB upload. Measured on the box on 2026-12-09 (DE + NL + BE +
+LU, with the registers): 88 min in all, 14 min of Photon downloads, 5 min of registers, 69
+min of import at its low CPU weight (18–24 min on an idle desktop); the import's own memory
+peaked at 4.1 GB (RSS with the mapped files 5.2 GB, its container with cache 5.5 GB). The
+home machine then neither downloads the dumps nor builds the index, and its peak drops from
+~18 GB to the routing graph's ~12 GB.
+
+- **Same scripts, served binary:** this checkout's `import-geocoder.sh`, `download.sh`,
+  `download-addresses.sh` (with the register parsers) and `regions.sh` go to
+  `data/jobs/search-scripts`; the index is built with the image the box's geocoder runs (the
+  running container's image, else `OWM_IMAGES`/`OWM_VERSION` from its `infra/.env`;
+  `SEARCH_IMAGE` overrides), so the restarted geocoder reads its format. A served geocoder
+  from before the register house numbers (no `geocoder conflate`, e.g. ec4292f) can't add
+  the registers: the phase then refuses to start, before any download, since the swap would
+  quietly replace a live index that has them (its check counts documents, not house
+  numbers). Deploy a newer version first, or set `SEARCH_OSM_ONLY=1` for OSM's house
+  numbers only.
+- **No Node on the box:** `download-addresses.sh` runs in a `node:24-bookworm` container
+  (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
+  (Node's heap 2.5 GB: the converter keeps a set of the addresses it has seen).
+- **The live services first:** detached (log in `data/jobs/search.log`). Before the import it
+  checks the disk (5× the live index + 6 GB + `DISK_MARGIN_GB`: temporary files, the new
+  index, an OSM-only index to compare the registers with when the live one is of an older
+  format, dumps and registers) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
+  containers run with `--cpu-shares 128` (the live services have the default 1024) and in the
+  idle I/O class (`ionice -c 3` inside: `nice`/`ionice` on the script wouldn't reach them,
+  Docker starts their processes; the box's disk uses mq-deadline, which serves idle I/O last
+  with an aging limit); the comparison with the registers and the build each within
+  `GEOCODER_BUILD_MEMORY` (6g; `SEARCH_BUILD_ENV="GEOCODER_THREADS=4
+  GEOCODER_BUILD_MEMORY=5g"` to change it). The downloads run with `nice`/`ionice` too.
+- **Not next to the timetable import:** the daily transit refresh peaks at 8.4 GB, the
+  import at ~4 GB of its own plus its cache; next to the stack (~5.5 GB) they don't fit
+  together in 16 GB without swap. The register conversion and the import therefore run under
+  `data/transit/.lock` (the phase waits up to 2 h for a running transit job; the memory
+  check comes after that wait). `refresh-transit.sh` skips its run while that is
+  held, so when the timer fired meanwhile the phase starts `owm-transit-refresh.service`
+  right after the import.
+- **Not served until the swap:** `import-geocoder.sh` with `GEOCODER_STAGE=1` checks the new
+  index as always (≥ 90 % of the live index's documents, a test search and reverse lookup)
+  and only then renames it to `data/geocoder/index.next`; the live index and the running
+  geocoder are left alone. The swap is `swap-staged.sh search` as for a fetched index: a
+  `restart` of the geocoder (its image and limits stay), a real search as the check, the
+  previous index back if that fails. A failed import keeps the live index; the swap of the
+  other parts goes ahead, and the update stops before the offline regions.
+- **Run again:** the job records which build it staged (`data/jobs/search.staged`, the
+  directory's inode, which the renames keep). Swap follows a running import, swaps that
+  build when it is staged (if from the last 7 days) or a swap of it was cut off, does
+  nothing when it is live already, and stops when it failed its check after a swap
+  (`index.failed`) or the import failed (run the `search` phase again for a new one). A
+  running import's scripts are never replaced under it. The dumps and registers are kept
+  and reused while fresh (7 / 30 days).
+
+**Page cache.** The kernel charges a file's cached pages to the cgroup that read or wrote
+them first; a hit by another cgroup doesn't move the charge. Measured on the box on
+2026-12-09 (before any import there, `scripts/dev/page-cache.py` and the cgroups'
+`memory.stat`): 2.34 GB of the 5.69 GB index were in the page cache, but the geocoder's own
+container held only 0.5 MB of file cache. The rest is charged to whoever wrote the files:
+the rsync of the upload (`user.slice`). So the geocoder's 1280 MB limit has never bounded
+its cache, and its hits don't depend on where the pages are charged. An import on the box
+writes the new index from its container, so its pages are charged to that container (they
+stay cached after it exits, until they are reclaimed), as they were to the rsync before.
+While the import runs, its 6 GB limit (process + cache) is what it can take from the other
+services' cache. The first import on the box (2026-12-09, staged only, no swap) took the
+available memory from 9.0 GB down to 4.0 GB at the lowest; in the page cache the live index
+went from 2.30 to 1.53 GB and Valhalla's tiles from 4.09 to 2.05 GB, and the load peaked at
+10 on the 8 vCPU. No container was OOM-killed or restarted, and searches answered in 4–180
+ms right after it (11–74 ms before), routes in 0.24 s (0.25 s). Another thread's Valhalla
+benchmark (2.5 GB) ran on the box at the same time, so part of the drop is its share. The
+cache refills from the live requests; to see how fast, run
+`page-cache.py data/geocoder/index data/valhalla/valhalla_tiles.tar` a day later.
 
 ### Building on your own machine
 
@@ -573,16 +711,24 @@ own ssh connection (same rsync steps, same `X.partial` → `X.next` renames and
 and no key is added anywhere. `push` and `seed` are skipped: the build reuses the downloads,
 terrain and elevation tiles already in your `data/`.
 
-- **Your local data changes.** `update-region.sh` swaps the new search index and tiles into
-  your `data/` (a running local geocoder is recreated); the routing graph stays in
+- **Your local data changes.** `update-region.sh` swaps the new overlays (and with
+  `TILES_ON=build`/`SEARCH_ON=build` the tiles and the search index; a running local geocoder
+  is recreated then) into your `data/`; the routing graph stays in
   `data/valhalla-next` and the MOTIS build in `data/transit/build` until you swap them in
   yourself (`build-routing.sh swap`, `import-transit.sh`) or the next build replaces them.
-- **RAM:** the build peaks at ~18 GB. Next to a running local stack (up to ~11 GB with
+  With `TILES_ON=serve` your own basemap and terrain stay as they were: refresh them with
+  `scripts/data/download.sh tiles` / `download-terrain.sh` when you want them (e.g. after a
+  new Protomaps schema).
+- **RAM:** the build peaks at ~12 GB (the routing graph), ~18 GB with `SEARCH_ON=build`
+  (the search import next to it). Next to a running local stack (up to ~11 GB with
   `compose.12gb.yml`) a 32 GB machine needs swap or zram, or stop the stack for the build
   (`docker compose -f infra/docker-compose.yml stop`).
 - **Disk:** the new versions are built next to the old ones (graph ~10 GB plus Valhalla's
-  loose tiles while it builds, index ~5.5 GB, MOTIS ~2 GB, the new OSM and Photon downloads).
-- **Upload:** a full update sends ~27 GB to the box; at 40 Mbit/s that is ~1.5 h.
+  loose tiles while it builds, MOTIS ~2 GB, the new OSM download; with `SEARCH_ON=build`
+  also the index ~5.5 GB and the Photon dumps).
+- **Upload:** a full update sends ~8 GB to the box (~10 GB with the MOTIS data; with
+  `TILES_ON=build` and `SEARCH_ON=build` ~25 GB, ~27 GB with MOTIS); at 40 Mbit/s that is
+  ~30 min (~1.5 h).
   `RSYNC_OPTS="--bwlimit=3m"` keeps the line usable meanwhile.
 - **Restarts:** the build and the transfer run detached and survive a closed terminal, not a
   reboot (`update-region.sh` keeps the machine from suspending while it builds; the
