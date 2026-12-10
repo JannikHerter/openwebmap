@@ -73,6 +73,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~770 MB.
     Before the flow sources openwebmap.org's traffic container already reached its old 832 MB
     limit (3,491 reclaims at the limit in four days, no OOM; research/2026-12-server-limits.md).
+    That was page cache from reading all of `traffic.tar` and the level 0/1 tiles at each
+    start, not process memory; since 2026-12-10 a clean restart reads neither
+    (research/2026-12-traffic-scaling.md).
 
 ## Recommended setup (start)
 
