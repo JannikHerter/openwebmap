@@ -38,6 +38,7 @@ class FakeHttp(private val context: Context) : Http {
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         // a little latency, as a network has: loading states get shown
         delay(30)
+        if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
@@ -79,6 +80,9 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each nearby lookup (a category list) asked for, in order. */
     val nearbyAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+
+    /** The parameters of each search asked for, in order. */
+    val searchAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()

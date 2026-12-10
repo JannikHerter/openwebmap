@@ -479,6 +479,30 @@ class AppFlowTest {
     }
 
     @Test
+    fun navigateToWordsWhileWatchingALiveShareDoesNotSearchAroundTheSharer() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // (the fake relay has no such share: it has ended, and it stays watched)
+            vm.watchLive(org.openwebmap.app.core.live.LiveLink("LiveShareTest0001", "key"))
+            // the view follows the sharer in Berlin
+            vm.onViewChanged(LngLat(13.405, 52.52), 15.0, org.openwebmap.app.core.geo.BBox(13.39, 52.51, 13.42, 52.53))
+            // "navigate to Bahnhof" from an assistant (google.navigation:q=Bahnhof)
+            vm.onIncoming(org.openwebmap.app.core.text.Incoming.Query("Bahnhof", navigate = true))
+        }
+        // the best match is looked for (limit 1) beside the typed search
+        compose.waitUntil(10_000) { fakeHttp().searchAsked.any { it["limit"] == "1" } }
+        // around the phone (in Cologne), never the sharer: the server isn't told where they are
+        for (asked in fakeHttp().searchAsked.filter { it.containsKey("lat") }) {
+            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
+            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+        }
+        assertTrue(fakeHttp().searchAsked.any { it["limit"] == "1" && it.containsKey("lat") })
+    }
+
+    @Test
     fun settingsRefuseABadServerAddressAndSaveAGoodOne() {
         launch()
         val before = app.container.settings.serverUrl
