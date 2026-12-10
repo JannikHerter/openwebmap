@@ -109,7 +109,7 @@ build() {
       cg=/sys/fs/cgroup
       echo "==> build container: memory peak $(($(cat $cg/memory.peak 2>/dev/null || echo 0) >> 20)) MB (page cache included)," \
         "$(awk "/^oom_kill /{print \$2}" $cg/memory.events 2>/dev/null || echo "?") OOM kills"
-      exit $code'
+      exit $code' || true # (a failed build, e.g. killed at the memory limit: reported below)
   local code
   code="$(docker inspect -f '{{.State.ExitCode}}' "$BUILD_CONTAINER")"
   docker rm "$BUILD_CONTAINER" >/dev/null
