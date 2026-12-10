@@ -454,6 +454,30 @@ test("charging stations show live availability (NL feed) in the list and on the 
   await expect(card).toContainText("NDW (DOT-NL)");
 });
 
+test("charging stations in Germany show live availability and prices (MobiData BW)", async ({
+  page,
+}) => {
+  // depends on the places service having an OCPDB snapshot (charging.md#germany-live)
+  const probe = await page.request.get("/api/places/v1/charging?bbox=13.36,52.50,13.39,52.52");
+  const { fetched } = (await probe.json()) as { fetched?: { ocpdb?: string } };
+  test.skip(!fetched?.ocpdb, "places service has no OCPDB charging data yet");
+  await page.goto("/#map=16/52.5096/13.3760"); // Berlin, Potsdamer Platz
+  await page.getByRole("button", { name: "Charging" }).first().click();
+  const badge = page.locator(".category .charging-badge").first();
+  await expect(badge).toHaveText(/(\d+ of \d+ free|all \d+ in use)/, { timeout: 20_000 });
+  await page
+    .locator(".category .list-item")
+    .filter({ has: page.locator(".charging-badge") })
+    .first()
+    .click();
+  const card = page.getByRole("region", { name: "Charging points" });
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await expect(card).toContainText("MobiData BW (OCPDB)");
+  // most German operators publish an ad-hoc price
+  const price = card.locator(".charging-price");
+  if (await price.count()) await expect(price).toContainText(/Without a contract/);
+});
+
 test("report a problem sends an OSM note through our service (intercepted)", async ({ page }) => {
   const sent: Array<{ lat: number; lon: number; text: string }> = [];
   await page.route("**/api/places/v1/notes", async (route) => {

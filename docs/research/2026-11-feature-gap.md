@@ -148,7 +148,7 @@ openly · **N** = native app only.
 | Feature | Who has it | Feasibility | How / notes |
 |---|---|---|---|
 | Charger plug/power filters | G, A, H | A | ✅ plug and fast-charging filters in the charging list. OSM `socket:*`, `charging_station:output` (already in Photon `extra`) |
-| Live charger availability + ad-hoc price | G (predicted) | B | AFIR obliges operators to publish this on national access points. NL: NDW DOT-NL (OCPI, incl. tariffs). LU: Chargy (CC0, live). BE: transportdata.be DATEX II (selected operators). DE: BNetzA register (static, CC BY 4.0); live data is per operator on Mobilithek |
+| Live charger availability + ad-hoc price | G (predicted) | B | AFIR obliges operators to publish this on national access points. NL: NDW DOT-NL (OCPI, incl. tariffs). LU: Chargy (CC0, live). DE: ✅ live states and ad-hoc prices from MobiData BW's OCPDB (the operators' Mobilithek AFIR feeds, CC0/CC BY 4.0; ~60 % of charge points, 82 % of ≥ 50 kW), the rest from the BNetzA register (static). BE: no openly licensed live feed yet (charging.md#belgium) |
 | EV route planning with charging stops | G, A (built-in cars) | B | ✅ charging stops from DOT-NL, Chargy and the BNetzA register. Valhalla + AFIR data + consumption model |
 | Fuel prices | G (DE app), W, ME | B / D | ✅ BE/LU official maximum prices (Statbel, STATEC) on station cards and in the list (2026-12-06). DE: parser and UI ready, needs the MTS-K approval as a consumer information service (Tankerkönig's terms don't allow a public proxy). NL: no open per-station prices ([fuel.md](../data-sources/fuel.md)) |
 | Parking occupancy | G, A | B | ✅ MobiData BW and RDW. MobiData BW ParkAPI, Mobilithek DATEX II, RDW SPDP (NL, CC0; ~500 live), Toll Collect truck parking |
@@ -223,7 +223,7 @@ traffic on German city streets until we have probe data (roadmap "Later").
 2. ✅ **Transit**: self-hosted MOTIS 2 with Transitous' feed configs. ✅ GBFS sharing.
 3. ✅ **Satellite**: PDOK, Flanders, Wallonia, LU and 14 German states through the places
    service (Hamburg, Saarland and zoom < 11 open).
-4. ✅ **EV charging**: live availability in NL (DOT-NL) and LU (Chargy). Open: BNetzA, BE AFIR.
+4. ✅ **EV charging**: live availability in NL (DOT-NL), LU (Chargy) and DE (MobiData BW OCPDB, with ad-hoc prices). Open: BE (no open licence yet).
 5. ✅ **Low-emission zones** on the route: NDW API + OSM boundaries.
 6. ✅ **Weather**: DWD warnings and rain radar. ✅ KNMI; NINA left out (no licence).
 7. ✅ **Planned roadworks**: Autobahn roadworks, NDW Melvin. ✅ GIPOD.

@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import java.time.Instant
@@ -35,6 +36,15 @@ class ChargingTest {
         val total = loc("total", LngLat(4.902, 52.37)).copy(operator = "TotalEnergies")
         assertEquals("total", nearestLocation(listOf(total), at, 60.0, "TotalEnergies Laadstation")?.id)
         assertNull(nearestLocation(listOf(total), at, 60.0, "Shell Recharge"))
+    }
+
+    @Test
+    fun `shows the feed's own location for a row from the feed, even with another at the spot`() {
+        val at = LngLat(10.53, 52.27)
+        val a = loc("ocpdb:1", at).copy(source = "ocpdb")
+        val b = loc("ocpdb:2", at).copy(source = "ocpdb")
+        assertEquals("ocpdb:2", locationFor(listOf(a, b), Place("charging:ocpdb:ocpdb:2", "B", at))?.id)
+        assertEquals("ocpdb:1", locationFor(listOf(a, b), Place("osm:node:1", "Station", at))?.id)
     }
 
     @Test
@@ -92,5 +102,28 @@ class ChargingTest {
         assertEquals("2", p.tags["socket:type2"])
         assertEquals("1", p.tags["socket:type2_combo"])
         assertEquals("150 kW", p.tags["socket:type2_combo:output"])
+    }
+
+    // port of charging.test.ts "formatChargePrice"
+    @Test
+    fun formatsAdHocPrices() {
+        val perSession = { p: String -> "$p per session" }
+        assertEquals("€0.79/kWh", formatChargePrice(ChargePrice("EUR", kWh = 0.79), java.util.Locale.ENGLISH, perSession))
+        assertEquals(
+            "€0.47–€0.57/kWh + €0.10/min",
+            formatChargePrice(ChargePrice("EUR", kWh = 0.47, kWhMax = 0.57, minute = 0.1), java.util.Locale.ENGLISH, perSession),
+        )
+        assertEquals("€1.00 per session", formatChargePrice(ChargePrice("EUR", session = 1.0), java.util.Locale.ENGLISH, perSession))
+        assertTrue(formatChargePrice(ChargePrice("EUR", kWh = 0.79), java.util.Locale.GERMAN, perSession).startsWith("0,79"))
+    }
+
+    @Test
+    fun readsPriceAndPublisher() {
+        val json = """{"locations":[{"id":"ocpdb:1","lngLat":[9.6,48.7],"source":"ocpdb","publisher":"EnBW (CC BY 4.0)",
+            "connectors":[{"plug":"ccs","powerKw":150,"dc":true,"total":4,"available":2,"price":{"currency":"EUR","kWh":0.79}}]}],"fetched":{}}"""
+        val res = lenientJson.decodeFromString<ChargingResponse>(json)
+        val loc = res.locations.single()
+        assertEquals("EnBW (CC BY 4.0)", loc.publisher)
+        assertEquals(0.79, loc.connectors.single().price?.kWh ?: 0.0, 1e-9)
     }
 }

@@ -1,10 +1,11 @@
-import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
+import type { ChargeLocation, ChargePrice, ChargingResponse } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
+import { locale, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 
-/** Live charging locations in a bbox (our places service; NL and LU only for now). */
+/** Live charging locations in a bbox (our places service: NL, LU, DE). */
 export async function fetchCharging(
   [w, s, e, n]: [number, number, number, number],
   signal?: AbortSignal,
@@ -148,6 +149,20 @@ export function nearestLocation(
   return best;
 }
 
+/**
+ * The feed location a station's card shows: a row from the feed is that location (another
+ * hub can have one at the same spot), an OSM station the nearest one.
+ */
+export function locationFor(
+  locations: ChargeLocation[],
+  place: Pick<Place, "id" | "lngLat" | "name">,
+): ChargeLocation | undefined {
+  return (
+    locations.find((l) => place.id === `charging:${l.source}:${l.id}`) ??
+    nearestLocation(locations, place.lngLat, 60, place.name)
+  );
+}
+
 /** Free / total connectors over all plugs, if the location has live data. */
 export function availability(loc: ChargeLocation): { free: number; total: number } | undefined {
   if (loc.connectors.some((c) => c.available === undefined)) return undefined;
@@ -171,4 +186,28 @@ export function boxAround([lon, lat]: LngLat, m: number): [number, number, numbe
   const dLat = m / 111_320;
   const dLon = m / (111_320 * Math.cos((lat * Math.PI) / 180));
   return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+}
+
+/**
+ * An ad-hoc price as one line: "€0.79/kWh", "€0.47–€0.57/kWh + €0.10/min", "€1.00 per
+ * session".
+ */
+export function formatChargePrice(price: ChargePrice, lang = locale): string {
+  let fmt: Intl.NumberFormat;
+  try {
+    fmt = new Intl.NumberFormat(lang, { style: "currency", currency: price.currency });
+  } catch {
+    fmt = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  const parts: string[] = [];
+  if (price.kWh !== undefined)
+    parts.push(
+      price.kWhMax !== undefined
+        ? `${fmt.format(price.kWh)}–${fmt.format(price.kWhMax)}/kWh`
+        : `${fmt.format(price.kWh)}/kWh`,
+    );
+  if (price.minute !== undefined) parts.push(`${fmt.format(price.minute)}/min`);
+  if (price.session !== undefined)
+    parts.push(t("chargingPerSession", { price: fmt.format(price.session) }));
+  return parts.join(" + ");
 }

@@ -15,6 +15,10 @@ are not kept here.
 | Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05 | Dutch air quality (weather.md) |
 | Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
+| Licence of the open OCPI locations file (live EVSE states, Belgium) | Road (E-Flux), `roaming-dev@road.io` | Sent 2026-12-10, no answer yet. Road's German AFIR feed on Mobilithek is open data: ask for the same terms in Belgium | Live charging for 3,580 Belgian locations (charging.md#belgium) |
+| Token and terms for the Belgian AFIR DATEX II API | Eco-Movement, `support@eco-movement.com` | Sent 2026-12-10, no answer yet. Its per-EVSE status limit (2/min per EVSE, 1 request/10 s per IP) makes it unusable for a map unless they offer a bulk status feed: ask for that too | Live charging and prices for "selected CPOs" in Belgium |
+| Terms of the AFIR endpoint (redistribution in a public app) | Monta, `datacompliance@monta.com` (needs an app in the Monta portal) | Sent 2026-12-10, no answer yet. Monta's German dynamic AFIR offer on Mobilithek is CC0 (its static offer names no licence) | Live Monta chargers in Belgium |
+| Recommended polling for the OCPDB; a status filter on the time the OCPDB received a state (or a bulk status feed); adding the open AFIR offers it lacks ([list](#afir-charging-offers)); EnBW's and Tesla's states stopped | MobiData BW, `mobidata-bw@nvbw.de` | Sent 2026-12-10, no answer yet | No missed late reports (3 % now); more German live coverage without our own Mobilithek subscriptions |
 | Dott, Zeus GBFS outside Baden-Württemberg | — | **Not asked.** Dott's partner API terms forbid passing data on; Zeus publishes no feed or terms. Wait for their feeds on Mobilithek (EU 2024/490 obliges operators to publish on the national access point) | — |
 | Licence of the live pool and sauna occupancy (swm.de/baeder/auslastung) | Stadtwerke München (M-Bäder contact form, cc `data.opengov@muenchen.de`) | Drafted 2026-12-09, not sent | Live and usual occupancy of Munich's pools ([popular times](../research/2026-12-popular-times.md)) |
 | Licence of the Seatfinder numbers | KIT-Bibliothek, `infodesk@bibliothek.kit.edu` (same text for Uni Kassel, ULB Darmstadt) | Drafted 2026-12-09, not sent | Free study places in university libraries |
@@ -62,8 +66,52 @@ Offers to subscribe to once the organisation is approved (checked 2026-12-05):
 | DELFI-Realtime GTFS-RT Trip Updates (`858688352316981248`), every minute | CC BY-SA, open data | No | Delays for German transit; trip ids match the DELFI GTFS we import. Coverage "Germany-wide, limited, growing" |
 | Verkehrsmeldungen mit Verlustzeiten und Sperrungen auf BAB (`110000000003091005`), DATEX II, every minute | Restricted use, free of charge (terms visible after login) | Yes, Autobahn GmbH | The unofficial Autobahn JSON (ADR 0010) |
 | Arbeitsstellen längerer Dauer (AlD) auf BAB, aktuelle und in den nächsten 14 Tagen beginnende (`641228542228467712`), every 15 min | Same | Yes | Motorway roadworks |
-| AFIR-recharging-dyn-* (≥ 43 operators: Tesla, EnBW, VW Group Charging, Wirelane, GP Joule, Qwello, …) | Mostly CC0, some CC BY 4.0; 7 state no licence (skip them) | Mostly no | Live charger availability in Germany (charging.md) |
+| AFIR-recharging-dyn-* and -stat-* (52 live offers) | Mostly CC0, some CC BY 4.0; Eulektro's state no licence or restricted use (skip them) | Mostly no | Live charging in Germany beyond MobiData BW's OCPDB: see [AFIR charging offers](#afir-charging-offers) |
 
 Also there, not needed yet: DELFI GTFS-RT service alerts (`747118037921857536`, so far only
 Bremen/Lower Saxony), BW Landesmeldestelle traffic reports (`857132682132226048`, open data,
 every 10 min), BASt motorway roadworks (`608447464874934272`, CC BY 4.0, twice a day, approval).
+
+### AFIR charging offers
+
+The open AFIR offers that MobiData BW's OCPDB doesn't republish yet (checked 2026-12-09 with
+Mobilithek's public search, no login: `POST https://mobilithek.info/mdp-api/mdp-msa-metadata/v2/offers/search`
+with `{"searchString": "AFIR-recharging-dyn"}`, then `GET …/v2/offers/<id>` for
+`standardLicense` and `contractOffer.providerApprovalRequired`). Each
+operator has a dynamic offer (states, prices) and a static one (locations); both are needed.
+If MobiData BW adds them to the OCPDB, we get them without our own subscription (asked in the
+MobiData BW request above). Otherwise subscribe once the organisation is approved:
+
+| Operator | Dynamic / static offer id | Licence | Approval | Register points |
+|---|---|---|---|---|
+| Qwello | `972966368902897664` / `972963216296222720` | CC0 | No | 2,150 |
+| Audi charging hub | `998567365272563712` / `998571342932365312` | CC0 | No | Audi AG: 1,500 (maybe mostly dealers, not hubs) |
+| GP JOULE Connect | `997190851637440512` / `997111469996658688` | CC0 | No | 810 |
+| GLS Mobility | `980563757096464384` / `980559859451379712` | CC BY 4.0 | Yes | 460 |
+| Evry Operations | `1063140578501058560` / `1063139298894585856` | CC0 | No | 155 |
+| LichtBlick eMobility | `962731482363617280` / `962721207430316032` | CC0 | No | 100 |
+| Volkswagen Group Charging (Elli) | `983006934617260032` / `983008874583728128` | CC0 | No | ? |
+| Monta (platform for many small operators) | `963870983660167168` / `963836072152719360` | CC0 (dynamic); static: open data, licence not named | No | ? |
+| Virta (platform) | `1042472664437800960` / `1042468553977937920` | CC0 | No | ? |
+| vaylens (platform) | `979364650281549824` / `979363267193040896` | CC0 | No | ? |
+| ENIO (platform) | `968541134128902144` / `963766220171735040` | CC0 | No | ? |
+| LADE GmbH | `980444960654061568` / `980420688527192064` | CC0 | No | ? |
+| eRound (Hamburger Energienetze) | `961629419076456448` / `961625658278940672` | CC0 | No | ? |
+| EV Price (EW Pricing) | `989311073915731968` / `989311807176560640` | CC0 | No | ? |
+| PUMP (800 Volt Technologies) | `1065585922732371968` / `969322788846231552` | CC0 | No | ? |
+| ParkLade | `1062040432216367104` / `1061730250768543744` | DL-DE Zero 2.0 | No | ? |
+| innocept mobility | `1026876702612758528` / `1019404392733597696` | CC BY 4.0 | Yes | ? |
+| Road (Germany) | `1021364001002217472` / `1021366453630017536` | Open data, licence not named | No | ? |
+| Ampeco EDRI, ELU Mobility, Grid & Co, m8mit (msu solutions) | see the script's output | Open data, licence not named | No | ? |
+
+"Register points": the register's charge points in operation under that operator's name.
+"?": the operator isn't in the register under that name, or the feed is a platform's whose
+customers register under their own names. Stadtwerke Leipzig (890 points) has only a static
+offer so far. Two private persons' feeds (one or two charge points each) are left out.
+
+**Not on Mobilithek under their own names** (2026-12-09): E.ON Drive (4,400 points),
+Mercedes-Benz (3,300), Shell (2,500; Shell Recharge is partly in Eco-Movement's feed),
+Pfalzwerke (2,500), ALDI (2,500), eze.network (2,300), TankE (1,900), Westenergie (1,900),
+Servipark (1,500), Kaufland (1,100).
+They may publish through a platform that has its own offer. A Mobilithek subscription doesn't
+bring them; ask MobiData BW whether they know where these feeds are.

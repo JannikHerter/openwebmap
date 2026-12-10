@@ -14,8 +14,8 @@ import kotlin.math.cos
 import kotlin.math.max
 
 /*
- * Live charging locations from our places service (`/v1/charging`): the NL and LU feeds with
- * live availability, and the German register. A port of the web app's charging/charging.ts
+ * Live charging locations from our places service (`/v1/charging`): the NL, LU and German
+ * (MobiData BW) feeds with live availability, and the German register. A port of the web app's charging/charging.ts
  * and the types of packages/shared ("ChargeLocation").
  */
 
@@ -28,7 +28,39 @@ data class ChargeConnectors(
     val total: Int = 0,
     /** Live: connectors free right now (null = no live data). */
     val available: Int? = null,
+    /** Price for charging without a contract ("ad hoc", AFIR), if the operator publishes it. */
+    val price: ChargePrice? = null,
 )
+
+/**
+ * An ad-hoc price, VAT included. Only the parts that always apply (no blocking fees, no
+ * time-of-day prices). `kWhMax`: the highest of several energy prices.
+ */
+@Serializable
+data class ChargePrice(
+    val currency: String = "EUR",
+    val kWh: Double? = null,
+    val kWhMax: Double? = null,
+    val minute: Double? = null,
+    val session: Double? = null,
+)
+
+/**
+ * An ad-hoc price as one line: "€0.79/kWh", "€0.47–€0.57/kWh + €0.10/min", `perSession`
+ * writes "€1.00 per session". A port of the web app's formatChargePrice.
+ */
+fun formatChargePrice(price: ChargePrice, locale: Locale, perSession: (String) -> String): String {
+    val fmt = java.text.NumberFormat.getCurrencyInstance(locale)
+    runCatching { fmt.currency = java.util.Currency.getInstance(price.currency) }
+    val parts = buildList {
+        price.kWh?.let { kWh ->
+            add(price.kWhMax?.let { "${fmt.format(kWh)}–${fmt.format(it)}/kWh" } ?: "${fmt.format(kWh)}/kWh")
+        }
+        price.minute?.let { add("${fmt.format(it)}/min") }
+        price.session?.let { add(perSession(fmt.format(it))) }
+    }
+    return parts.joinToString(" + ")
+}
 
 @Serializable
 data class ChargeLocation(
@@ -40,8 +72,13 @@ data class ChargeLocation(
     val connectors: List<ChargeConnectors> = emptyList(),
     /** When the operator last reported (ISO). */
     val updated: String? = null,
-    /** ndw, chargy: live availability; bnetza: the German register (no live state). */
+    /**
+     * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
+     * bnetza: the German register (no live state).
+     */
     val source: String = "bnetza",
+    /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
+    val publisher: String? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }
@@ -163,6 +200,14 @@ fun namesOperator(name: String?, loc: ChargeLocation): Boolean {
         k.length >= 3 && (n.contains(k) || k.contains(n))
     }
 }
+
+/**
+ * The feed location a station's card shows: a row from the feed is that location (another
+ * hub can have one at the same spot), an OSM station the nearest one.
+ */
+fun locationFor(locations: List<ChargeLocation>, place: Place): ChargeLocation? =
+    locations.firstOrNull { place.id == "charging:${it.source}:${it.id}" }
+        ?: nearestLocation(locations, place.lngLat, 60.0, place.name)
 
 /**
  * The feed location for an OSM charging station: the nearest one within `maxM`, or up to

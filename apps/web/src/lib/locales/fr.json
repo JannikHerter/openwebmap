@@ -630,6 +630,8 @@
   "chargingReported": "signalé {ago}",
   "chargingChecked": "vérifié {ago}",
   "chargingSource": "Source",
+  "chargingAdHoc": "Sans abonnement",
+  "chargingPerSession": "{price} par session",
   "fuelPrices": "Prix des carburants",
   "fuelMaxPrices": "Prix maximums",
   "fuelMaxNoteBe": "Prix maximums officiels en Belgique à partir du {date}. Les stations peuvent vendre moins cher.",

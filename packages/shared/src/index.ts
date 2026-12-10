@@ -402,6 +402,22 @@ export interface ChargeConnectors {
   total: number;
   /** Live: connectors free right now (undefined = no live data). */
   available?: number;
+  /** Price for charging without a contract ("ad hoc", AFIR), if the operator publishes it. */
+  price?: ChargePrice;
+}
+
+/**
+ * An ad-hoc price, VAT included. Only the parts that always apply: blocking fees after a
+ * while or time-of-day prices are left out. `kWhMax`: the highest of several energy prices
+ * (Tesla publishes one per time of day without saying when).
+ */
+export interface ChargePrice {
+  /** ISO 4217, e.g. EUR. */
+  currency: string;
+  kWh?: number;
+  kWhMax?: number;
+  minute?: number;
+  session?: number;
 }
 
 export interface ChargeLocation {
@@ -413,8 +429,13 @@ export interface ChargeLocation {
   connectors: ChargeConnectors[];
   /** When the operator last reported (ISO). */
   updated?: string;
-  /** ndw, chargy: live availability; bnetza: the German register (locations, no live state). */
-  source: "ndw" | "chargy" | "bnetza";
+  /**
+   * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
+   * bnetza: the German register (locations, no live state).
+   */
+  source: "ndw" | "chargy" | "ocpdb" | "bnetza";
+  /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
+  publisher?: string;
 }
 
 export interface ChargingResponse {

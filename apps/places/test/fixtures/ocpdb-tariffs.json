@@ -1,0 +1,434 @@
+{
+  "items": [
+    {
+      "source": "datex2_enbw",
+      "currency": "EUR",
+      "last_updated": "2026-12-05T03:10:19Z",
+      "id": "132614",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.66386555,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "19"
+                }
+              ],
+              "tax_included": false
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.20168067,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "19"
+                }
+              ],
+              "tax_included": false
+            }
+          ],
+          "restrictions": {
+            "min_duration": 1800,
+            "max_duration": 0
+          }
+        }
+      ],
+      "original_id": "66bc92a2d399e040daffb65c6f594315",
+      "tax_included": "NO"
+    },
+    {
+      "source": "datex2_enbw",
+      "currency": "EUR",
+      "last_updated": "2026-12-05T03:10:12Z",
+      "id": "132615",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.58823529,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "19"
+                }
+              ],
+              "tax_included": false
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.10084034,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "19"
+                }
+              ],
+              "tax_included": false
+            }
+          ],
+          "restrictions": {
+            "min_duration": 7200,
+            "max_duration": 0
+          }
+        }
+      ],
+      "original_id": "be8415cfcbefa86758d6a6cba3a261fe",
+      "tax_included": "NO"
+    },
+    {
+      "source": "datex2_tesla",
+      "currency": "EUR",
+      "last_updated": "2026-11-06T02:40:32Z",
+      "id": "133997",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.55
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.47
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.47
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.57
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.47
+            }
+          ]
+        }
+      ],
+      "original_id": "db9da0ce7120475d93d2c64d70c77316"
+    },
+    {
+      "source": "datex2_chargecloud",
+      "currency": "EUR",
+      "last_updated": "2026-12-04T20:34:19Z",
+      "id": "133374",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "FLAT",
+              "price": 1.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.49
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.1
+            }
+          ],
+          "restrictions": {
+            "min_duration": 1860
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.1
+            }
+          ],
+          "restrictions": {
+            "min_duration": 1860
+          }
+        }
+      ],
+      "original_id": "0ad0b220fc2976a639ccf77304bcd939"
+    },
+    {
+      "source": "datex2_ecomovement",
+      "currency": "EUR",
+      "last_updated": "2026-07-28T13:22:16Z",
+      "id": "132622",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.6639,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "0.190000000000000002220446049250313080847263336181640625"
+                }
+              ],
+              "tax_included": false
+            }
+          ]
+        }
+      ],
+      "original_id": "d040a55f968f55110122dc1c64a6ea92",
+      "tax_included": "NO"
+    },
+    {
+      "source": "datex2_chargecloud",
+      "currency": "EUR",
+      "last_updated": "2026-12-08T16:21:56Z",
+      "id": "133842",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.45
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.1
+            }
+          ],
+          "restrictions": {
+            "min_duration": 5460
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.1
+            }
+          ],
+          "restrictions": {
+            "min_duration": 5460
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ],
+          "restrictions": {
+            "min_duration": 41460
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ],
+          "restrictions": {
+            "min_duration": 41460
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.45
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.45
+            }
+          ]
+        }
+      ],
+      "original_id": "a2cb6ae73c7d99831fd66f16c8d99788"
+    },
+    {
+      "source": "datex2_chargecloud",
+      "currency": "EUR",
+      "last_updated": "2026-12-05T15:17:40Z",
+      "id": "133478",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "FLAT",
+              "price": 1.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.51
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ],
+          "restrictions": {
+            "min_duration": 10800
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ],
+          "restrictions": {
+            "min_duration": 10800
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.0
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.05
+            }
+          ]
+        }
+      ],
+      "original_id": "127e52484ccebe39db0a72fe65139287"
+    }
+  ],
+  "total_count": 3
+}

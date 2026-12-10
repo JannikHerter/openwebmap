@@ -1,0 +1,98 @@
+{
+  "payload": {
+    "versionG": "3.5",
+    "modelBaseVersionG": "3",
+    "profileNameG": "AFIR Energy Infrastructure",
+    "profileVersionG": "01-00-00",
+    "aegiEnergyInfrastructureStatusPublication": {
+      "lang": "de",
+      "publicationTime": "2026-12-06T09:08:05.092136+00:00",
+      "publicationCreator": {
+        "country": "DE",
+        "nationalIdentifier": "OCPDB"
+      },
+      "energyInfrastructureSiteStatus": [
+        {
+          "reference": {
+            "targetClass": "FacilityObject",
+            "idG": "800030182",
+            "versionG": "2026-12-06T08:08:49.854000+00:00"
+          },
+          "lastUpdated": "2026-12-06T08:08:49.854000+00:00",
+          "energyInfrastructureStationStatus": [
+            {
+              "reference": {
+                "targetClass": "FacilityObject",
+                "idG": "13529",
+                "versionG": "2026-12-06T08:08:49.854000+00:00"
+              },
+              "refillPointStatus": [
+                {
+                  "aegiRefillPointStatus": {
+                    "reference": {
+                      "targetClass": "FacilityObject",
+                      "idG": "DE*EBW*E914081*1",
+                      "versionG": "2026-12-06T08:08:49.854000+00:00"
+                    },
+                    "lastUpdated": "2026-12-06T08:08:49.854000+00:00",
+                    "status": {
+                      "value": "available"
+                    }
+                  }
+                },
+                {
+                  "aegiRefillPointStatus": {
+                    "reference": {
+                      "targetClass": "FacilityObject",
+                      "idG": "DE*EBW*E914081*2",
+                      "versionG": "2026-12-05T18:24:02.504000+00:00"
+                    },
+                    "lastUpdated": "2026-12-05T18:24:02.504000+00:00",
+                    "status": {
+                      "value": "available"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "reference": {
+                "targetClass": "FacilityObject",
+                "idG": "13538",
+                "versionG": "2026-12-06T02:51:42.023390+00:00"
+              },
+              "refillPointStatus": [
+                {
+                  "aegiRefillPointStatus": {
+                    "reference": {
+                      "targetClass": "FacilityObject",
+                      "idG": "DE*EBW*E914082*2",
+                      "versionG": "2026-12-05T21:52:23.026000+00:00"
+                    },
+                    "lastUpdated": "2026-12-05T21:52:23.026000+00:00",
+                    "status": {
+                      "value": "available"
+                    }
+                  }
+                },
+                {
+                  "aegiRefillPointStatus": {
+                    "reference": {
+                      "targetClass": "FacilityObject",
+                      "idG": "DE*EBW*E914082*1",
+                      "versionG": "2026-12-05T20:38:47.448000+00:00"
+                    },
+                    "lastUpdated": "2026-12-05T20:38:47.448000+00:00",
+                    "status": {
+                      "value": "available"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

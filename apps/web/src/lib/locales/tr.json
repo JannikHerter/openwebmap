@@ -630,6 +630,8 @@
   "chargingReported": "{ago} bildirildi",
   "chargingChecked": "{ago} kontrol edildi",
   "chargingSource": "Kaynak",
+  "chargingAdHoc": "Sözleşmesiz",
+  "chargingPerSession": "Şarj oturumu başına {price}",
   "fuelPrices": "Akaryakıt fiyatları",
   "fuelMaxPrices": "Azami fiyatlar",
   "fuelMaxNoteBe": "Belçika'da {date} tarihinden itibaren geçerli resmî azami fiyatlar. İstasyonlar daha az alabilir.",

@@ -16,7 +16,8 @@
 - Offline maps (saved areas, installable app), live location sharing (end-to-end encrypted),
   sending saved places to another device (2026-11)
 - Place cards: street photos (Panoramax), reviews (Mangrove), travel guide (Wikivoyage), air
-  quality (DE), live charging (NL, LU) (2026-11)
+  quality (DE), live charging (NL, LU) (2026-11); live charging and ad-hoc prices in Germany
+  (MobiData BW OCPDB, 2026-12)
 - Hiking, cycling and indoor layers from our own OSM tiles; globe view; historic aerial
   photos (NL); street-photo coverage (2026-11)
 - Shared bikes and scooters in transit trips (GBFS); EV charging stops (BNetzA register);

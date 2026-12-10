@@ -9,6 +9,16 @@ import type { ChargeConnectors, ChargeLocation, PlugType } from "@openwebmap/sha
  * as text) and take only numbers and known codes from descriptions.
  */
 
+/**
+ * A location as the parsers hand it to the store. `evseIds`: the register's charge point ids
+ * (normalised, comma-separated), so a register entry that a live feed also has can be left
+ * out. Internal: the store doesn't send it.
+ */
+export type FeedLocation = ChargeLocation & { evseIds?: string };
+
+/** EVSE id without `*` and spaces, upper case (DE*EBW*E914081*1 → DEEBWE9140811). */
+export const evseKey = (id: string) => id.replace(/[*\s]/g, "").toUpperCase();
+
 const OCPI_PLUGS: Record<string, PlugType> = {
   IEC_62196_T2: "type2",
   IEC_62196_T2_COMBO: "ccs",
@@ -371,7 +381,7 @@ export function parseBnetzaBytes(bytes: Uint8Array): ChargeLocation[] {
  * parsed as they come, the whole text is never one string.
  */
 export class BnetzaParser {
-  private readonly out: Array<ChargeLocation & { postcode?: string }> = [];
+  private readonly out: Array<FeedLocation & { postcode?: string }> = [];
   private readonly csv = new CsvRows((row) => {
     const loc = bnetzaRow(row);
     if (loc) this.out.push(loc);
@@ -385,7 +395,7 @@ export class BnetzaParser {
     this.csv.push(typeof chunk === "string" ? chunk : this.decoder.decode(chunk, { stream: true }));
   }
 
-  end(): ChargeLocation[] {
+  end(): FeedLocation[] {
     const rest = this.decoder.decode();
     if (rest) this.csv.push(rest);
     this.csv.end();
@@ -393,16 +403,21 @@ export class BnetzaParser {
   }
 }
 
-function bnetzaRow(row: string[]): (ChargeLocation & { postcode?: string }) | undefined {
+function bnetzaRow(row: string[]): (FeedLocation & { postcode?: string }) | undefined {
   const id = row[0]?.trim();
   if (!id || !/^\d+$/.test(id) || row[3] !== "In Betrieb") return undefined;
   const lat = Number((row[15] ?? "").replace(",", "."));
   const lon = Number((row[16] ?? "").replace(",", "."));
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || !lat || !lon) return undefined;
   const groups = new Map<string, ChargeConnectors>();
+  const evseIds: string[] = [];
+  let points = 0;
   for (let k = 0; k < 6; k++) {
     const types = row[23 + 4 * k];
     if (!types) continue;
+    points++;
+    const evse = evseKey(row[25 + 4 * k] ?? "");
+    if (evse.length >= 6) evseIds.push(evse);
     const kw = Number((row[24 + 4 * k] ?? "").replace(",", ".")) || 0;
     // a point with "Typ 2 socket; Schuko" is one point: count its best plug
     const plug = types.split(";").map(bnetzaPlug).find(Boolean);
@@ -415,12 +430,14 @@ function bnetzaRow(row: string[]): (ChargeLocation & { postcode?: string }) | un
   if (!groups.size) return undefined;
   const street = [row[8], row[9]].filter(Boolean).join(" ");
   const place = [row[11], row[12]].filter(Boolean).join(" ");
-  const loc: ChargeLocation = {
+  const loc: FeedLocation = {
     id: `bnetza:${id}`,
     lngLat: [lon, lat],
     connectors: [...groups.values()],
     source: "bnetza",
   };
+  // only when every point has one: a part of the ids doesn't say the feed has the whole site
+  if (evseIds.length && evseIds.length === points) loc.evseIds = evseIds.join(",");
   // a private person running a charger is named in the register; we show the charger, not them
   const operator = row[1]?.replace(/\s+/g, " ").trim();
   const person = !!operator && looksLikePerson(operator);
@@ -447,7 +464,7 @@ const streetOf = (address: string | undefined) =>
  * operator gave no position (Berlin: 13.4049, 52.52; 34 Olympiapark chargers on Munich's
  * Marienplatz). Those coordinates are left out.
  */
-export function dropStacked(list: ChargeLocation[]): ChargeLocation[] {
+export function dropStacked<T extends ChargeLocation>(list: T[]): T[] {
   const streets = new Map<string, Set<string>>();
   const key = (l: ChargeLocation) => `${l.lngLat[0].toFixed(4)},${l.lngLat[1].toFixed(4)}`;
   for (const l of list) {
@@ -464,9 +481,9 @@ export function dropStacked(list: ChargeLocation[]): ChargeLocation[] {
  * one place to charge. Rows of the same operator at the same address (within 50 m) become
  * one location with all their points.
  */
-export function mergeSameSite(list: ChargeLocation[]): ChargeLocation[] {
-  const sites = new Map<string, ChargeLocation[]>();
-  const out: ChargeLocation[] = [];
+export function mergeSameSite(list: FeedLocation[]): FeedLocation[] {
+  const sites = new Map<string, FeedLocation[]>();
+  const out: FeedLocation[] = [];
   for (const l of list) {
     const k = `${l.operator ?? ""}|${(l.address ?? "").toLowerCase().replace(/\s+/g, " ")}`;
     const candidates = sites.get(k) ?? [];
@@ -493,6 +510,9 @@ export function mergeSameSite(list: ChargeLocation[]): ChargeLocation[] {
       if (same) same.total += c.total;
       else near.connectors.push({ ...c });
     }
+    // the merged site's ids cover it only when both rows' ids covered them
+    if (near.evseIds && l.evseIds) near.evseIds = `${near.evseIds},${l.evseIds}`;
+    else delete near.evseIds;
     // "Wallbox 1", "Wallbox 3" name devices, not the site: keep a name only if all agree
     if (near.name !== l.name) delete near.name;
   }
@@ -527,10 +547,8 @@ export function looksLikePerson(text: string): boolean {
  */
 const MISPLACED_M = 15_000;
 
-export function dropMisplaced(
-  list: Array<ChargeLocation & { postcode?: string }>,
-): ChargeLocation[] {
-  const byCode = new Map<string, Array<ChargeLocation & { postcode?: string }>>();
+export function dropMisplaced(list: Array<FeedLocation & { postcode?: string }>): FeedLocation[] {
+  const byCode = new Map<string, Array<FeedLocation & { postcode?: string }>>();
   for (const loc of list) {
     if (!loc.postcode) continue;
     const group = byCode.get(loc.postcode);
@@ -541,7 +559,7 @@ export function dropMisplaced(
     const s = [...xs].sort((a, b) => a - b);
     return s[Math.floor(s.length / 2)] ?? 0;
   };
-  const bad = new Set<ChargeLocation>();
+  const bad = new Set<FeedLocation>();
   for (const group of byCode.values()) {
     if (group.length < 5) continue;
     const lon = median(group.map((l) => l.lngLat[0]));

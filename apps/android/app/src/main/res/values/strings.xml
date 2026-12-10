@@ -430,6 +430,8 @@
     <string name="chargingBusy">all %1$s in use</string>
     <string name="chargingReported">reported %1$s</string>
     <string name="chargingSource">Source</string>
+    <string name="chargingAdHoc">Without a contract</string>
+    <string name="chargingPerSession">%1$s per session</string>
     <string name="chargingChecked">checked %1$s</string>
     <string name="parkingLive">Free spaces now</string>
     <string name="parkingFreeOneOf">1 of %1$s spaces free</string>

@@ -630,6 +630,8 @@
   "chargingReported": "gemeldet {ago}",
   "chargingChecked": "abgerufen {ago}",
   "chargingSource": "Quelle",
+  "chargingAdHoc": "Ohne Vertrag",
+  "chargingPerSession": "{price} pro Ladevorgang",
   "fuelPrices": "Spritpreise",
   "fuelMaxPrices": "Höchstpreise",
   "fuelMaxNoteBe": "Amtliche Höchstpreise in Belgien ab {date}. Tankstellen dürfen weniger verlangen.",
