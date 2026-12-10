@@ -482,8 +482,10 @@ export class TrafficState {
       if (level !== "free") counts[level as "moderate" | "slow" | "jam" | "closed"]++;
     };
     const central = centralBox(bbox, center);
-    // a measurement drawn as several pieces ("id~1", "id~2": its road splits) counts once
+    // a measurement drawn as several pieces ("id~1", "id~2": its road splits) counts once,
+    // and at the centre if any of its pieces is there
     const measured = new Set<string>();
+    const centred = new Set<string>();
     for (const s of this.sources.values()) {
       const country = s.status.country.toLowerCase();
       for (let k = 0; k < s.flow.length; k++) {
@@ -492,10 +494,10 @@ export class TrafficState {
         if (REPORTED_FLOW.has(item.source)) continue;
         if (!(FLOW_LEVELS as readonly string[]).includes(item.level)) continue;
         const id = item.id.replace(/~\d+$/, "");
-        if (measured.has(id)) continue;
+        if (!measured.has(id)) count(flow, item.level);
         measured.add(id);
-        count(flow, item.level);
-        if (!boxIntersects(central, s.flowBoxes, k)) continue;
+        if (centred.has(id) || !boxIntersects(central, s.flowBoxes, k)) continue;
+        centred.add(id);
         flowAtCenter[country] ??= { ...NO_FLOW };
         count(flowAtCenter[country], item.level);
       }

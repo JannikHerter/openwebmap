@@ -209,8 +209,8 @@ export interface TrafficSummaryResponse {
   flow: { segments: number; moderate: number; slow: number; jam: number; closed: number };
   /**
    * Those of them at the centre of the view, per country of the feed that measures them
-   * ("nl", "be" …): within 10 km of the centre (`?center=`), or in the middle half of a wider
-   * view. Speeds from across a border or from the far edge of the view say nothing about the
+   * ("nl", "be" …): in the box 10 km around the centre (`?center=`), or in the middle half
+   * of a wider view. Speeds from across a border or from the far edge of the view say nothing about the
    * place in the middle: Aachen's roads aren't measured, the Dutch ones next to it are;
    * Hamburg's are, Munich's aren't.
    */
