@@ -447,7 +447,11 @@ test("a map label the index doesn't know asks for its photos as soon as the sear
   await page.keyboard.press("Escape");
   asked = 0;
   const opened = Date.now();
-  await page.locator(".place-list").getByRole("button", { name: target.name }).click();
+  await page
+    .locator(".place-list")
+    .getByRole("button", { name: target.name, exact: true })
+    .first()
+    .click();
   await expect(card).toBeVisible();
   await expect.poll(() => asked).toBeGreaterThan(0);
   expect(asked - opened).toBeLessThan(600);

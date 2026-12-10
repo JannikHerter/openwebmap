@@ -1199,8 +1199,17 @@ test("place card shows open reviews, the description and travel guide as plain t
 test("place card asks for photos by the place's name and shows where they come from", async ({
   page,
 }, testInfo) => {
-  const PIXEL =
-    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+  // a 1×1 PNG in both sizes, so the test needs no image service (not as data: URLs, which
+  // Chromium's srcset choice treats as already loaded)
+  await page.route("**/test-photo/*", (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
+  );
   let asked: URL | undefined;
   await page.route("**/api/places/v1/media?*", (route) => {
     asked = new URL(route.request().url());
@@ -1214,9 +1223,8 @@ test("place card asks for photos by the place's name and shows where they come f
             sourceUrl: "https://commons.wikimedia.org/wiki/File:Dom.jpg",
             author: "A. Author",
             license: "CC BY-SA 4.0",
-            // a 1×1 PNG, so the test needs no image service
-            url: `${PIXEL}#full`,
-            smallUrl: `${PIXEL}#small`,
+            url: "/test-photo/full.png",
+            smallUrl: "/test-photo/small.png",
             width: 1,
             height: 1,
           },
@@ -1245,7 +1253,7 @@ test("place card asks for photos by the place's name and shows where they come f
   expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
   await expect
     .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
-    .toBe(`${PIXEL}#${hero}`);
+    .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));
 });
 
 test("place card asks for the pictures of all of an object's panoramax keys", async ({ page }) => {
