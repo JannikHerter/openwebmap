@@ -144,6 +144,11 @@ describe("filters", () => {
   });
 
   it("checks the OSM tags of each filter", () => {
+    const allDay = { filters: ["allDay"] as FilterId[] };
+    expect(matchesIntent({ name: "x", tags: { opening_hours: "24/7" } }, allDay)).toBe(true);
+    expect(matchesIntent({ name: "x", tags: { opening_hours: "24/7; Dec 25 off" } }, allDay)).toBe(
+      false,
+    );
     const vegan = { filters: ["vegan"] as FilterId[] };
     expect(matchesIntent({ name: "x", tags: { "diet:vegan": "only" } }, vegan)).toBe(true);
     expect(matchesIntent({ name: "x", tags: { "diet:vegan": "no" } }, vegan)).toBe(false);

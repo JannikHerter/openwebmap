@@ -743,7 +743,8 @@ export function parseQuery(query: string): ParsedQuery {
       // "pizza or kebab": two cuisines can't be asked for at once, a name search instead (but
       // "italian pizza": one is a kind of the other)
       if (cuisine && !related(cuisine, m.id)) unknown = true;
-      cuisine ??= m.id;
+      // "pizza or Italian": the wider of the two
+      if (!cuisine || CUISINES[m.id].values.includes(cuisine)) cuisine = m.id;
       naming.push(text(it.from, it.to));
     } else if (m.kind === "filter") {
       if (!filters.includes(m.id)) filters.push(m.id);
@@ -768,8 +769,15 @@ export function parseQuery(query: string): ParsedQuery {
       continue;
     }
     const after = items.slice(k + 1);
+    let first = 0;
+    while (after[first]?.meaning?.kind === "stop" && !capitalized(after[first] as Item)) first++;
+    // a word we know, written as a name right after the preposition, is one ("in Essen", "in Best")
+    const named = (i: number) => {
+      const m = after[i]?.meaning;
+      return !m || (i === first && capitalized(after[i] as Item) && m.kind !== "near");
+    };
     const thing = categories.length > 0 || implied() !== undefined;
-    if (!after.some((a) => !a.meaning) || !thing) {
+    if (!after.some((_, i) => named(i)) || !thing) {
       // nothing unknown follows ("pizza near", "café met terras"), or nothing asked for yet
       // ("in Köln …"): no place given
       if (m.near && !after.length) nearMe = true;
@@ -779,10 +787,8 @@ export function parseQuery(query: string): ParsedQuery {
     // modifiers after it still count; a category word after it is the name's ("near Van Gogh
     // Museum"), and so is an article written as a name ("in Den Haag", not "bij het station")
     let last = after.length - 1;
-    while (after[last]?.meaning) last--;
+    while (!named(last)) last--;
     while (isThing(after[last + 1]?.meaning)) last++;
-    let first = 0;
-    while (after[first]?.meaning?.kind === "stop" && !capitalized(after[first] as Item)) first++;
     const head = after[first] as Item;
     const tail = after[last] as Item;
     location = text(head.from, tail.to);
@@ -892,6 +898,8 @@ const listHas = (value: string | undefined, wanted: string[]) =>
 
 /** Whether a place's OSM tags satisfy one filter. "open" is checked by the caller (needs the time). */
 export function matchesFilter(tags: Record<string, string>, filter: FilterId): boolean {
+  // the whole value: "24/7; Dec 25 off" is not always open
+  if (filter === "allDay") return tags.opening_hours?.trim() === "24/7";
   return filter === "open" || passes(tags, FILTER_TAGS[filter]);
 }
 

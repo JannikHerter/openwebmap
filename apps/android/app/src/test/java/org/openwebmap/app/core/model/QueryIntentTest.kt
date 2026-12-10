@@ -71,6 +71,8 @@ class QueryIntentTest {
         assertTrue(!matchesIntent("x", mapOf("diet:vegan" to "no"), null, listOf(Filter.VEGAN)))
         assertTrue(!matchesIntent("x", mapOf("outdoor_seating" to "yes", "wheelchair" to "limited"), null, listOf(Filter.OUTDOOR, Filter.WHEELCHAIR)))
         assertTrue(matchesIntent("x", emptyMap(), null, listOf(Filter.OPEN)))
+        assertTrue(matchesIntent("x", mapOf("opening_hours" to "24/7"), null, listOf(Filter.ALL_DAY)))
+        assertTrue(!matchesIntent("x", mapOf("opening_hours" to "24/7; Dec 25 off"), null, listOf(Filter.ALL_DAY)))
         assertEquals(
             listOf("cuisine:pizza", "diet:vegan:yes,only|cuisine:vegan"),
             extraParams(Cuisine.PIZZA, listOf(Filter.OPEN, Filter.VEGAN)),

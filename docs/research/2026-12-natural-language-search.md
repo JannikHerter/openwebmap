@@ -85,7 +85,7 @@ How much data is there? The 50 nearest restaurants and fast-food places around K
 - Android: `core/model/QueryIntent.kt` (word lists generated from the web file into
   `QueryIntentWords.kt`), the search row, `AppViewModel.openIntent`, the chips and notes in
   the nearby panel, strings in four languages.
-- Eval set: `apps/web/src/search/intent-cases.json`, 104 queries in four languages with the
+- Eval set: `apps/web/src/search/intent-cases.json`, 107 queries in four languages with the
   expected intent, incl. names that must stay names and known gaps (marked `gap`). Both the
   web test and the Android `QueryIntentTest` run it.
 

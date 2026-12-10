@@ -36,6 +36,10 @@
     }
   },
   { "q": "italian pizza", "intent": { "categories": ["restaurant"], "cuisine": "italian" } },
+  {
+    "q": "pizza or Italian near me",
+    "intent": { "categories": ["restaurant"], "cuisine": "italian", "nearMe": true }
+  },
   { "q": "pizza or kebab near me", "intent": null, "search": "pizza or kebab" },
   { "q": "coffee with wifi", "intent": { "categories": ["cafe"], "filters": ["wifi"] } },
   {
@@ -68,6 +72,11 @@
     "q": "hotel near Alexanderplatz",
     "intent": { "categories": ["hotel"], "location": "Alexanderplatz" }
   },
+  {
+    "q": "Cafés in Essen open now",
+    "intent": { "categories": ["cafe"], "filters": ["open"], "location": "Essen" }
+  },
+  { "q": "café in Best", "intent": { "categories": ["cafe"], "location": "Best" } },
   {
     "q": "café in Den Haag",
     "intent": { "categories": ["cafe"], "location": "Den Haag" }

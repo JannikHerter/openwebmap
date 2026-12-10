@@ -547,11 +547,12 @@ export function CategoryPanel() {
   useEffect(() => setFilters(new Set()), [defs]);
   // another list from the search bar (the panel stays): notable first again, as on Android;
   // nearest first when the search said so ("nächste Apotheke")
+  // (and when Back brings another search's list)
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when a list is opened afresh
   useEffect(() => {
     setNearestFirst(!!nearbyIntent?.nearest);
     if (nearbyIntent?.nearest) setCheapestFirst(false);
-  }, [categoryOpens]);
+  }, [categoryOpens, nearbyIntent]);
 
   // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
   useEffect(() => {

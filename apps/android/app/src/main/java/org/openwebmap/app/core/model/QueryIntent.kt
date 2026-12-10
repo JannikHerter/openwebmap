@@ -226,7 +226,8 @@ fun parseQuery(query: String): ParsedQuery {
                 // "pizza or kebab": two cuisines can't be asked for at once, a name search instead
                 // (but "italian pizza": one is a kind of the other)
                 cuisine?.let { c -> if (!related(c, m.id)) unknown = true }
-                if (cuisine == null) cuisine = m.id
+                // "pizza or Italian": the wider of the two
+                if (cuisine.let { c -> c == null || c.id in m.id.values }) cuisine = m.id
                 naming += text(it.from, it.to)
             }
             is Meaning.Filt -> {
@@ -253,8 +254,15 @@ fun parseQuery(query: String): ParsedQuery {
             continue
         }
         val after = items.subList(k + 1, items.size)
+        var first = 0
+        while (first < after.size && after[first].meaning is Meaning.Stop && !capitalized(after[first])) first++
+        // a word we know, written as a name right after the preposition, is one ("in Essen", "in Best")
+        fun named(i: Int): Boolean {
+            val a = after.getOrNull(i) ?: return false
+            return a.meaning == null || (i == first && capitalized(a) && a.meaning !is Meaning.Near)
+        }
         val thing = categories.isNotEmpty() || implied() != null
-        if (after.none { a -> a.meaning == null } || !thing) {
+        if (after.indices.none { named(it) } || !thing) {
             // nothing unknown follows ("pizza near", "café met terras"), or nothing asked for yet
             if (m.near && after.isEmpty()) nearMe = true
             continue
@@ -263,10 +271,8 @@ fun parseQuery(query: String): ParsedQuery {
         // modifiers after it still count; a category word after it is the name's ("near Van Gogh
         // Museum"), and so is an article written as a name ("in Den Haag", not "bij het station")
         var last = after.size - 1
-        while (after[last].meaning != null) last--
+        while (!named(last)) last--
         while (isThing(after.getOrNull(last + 1)?.meaning)) last++
-        var first = 0
-        while (after[first].meaning is Meaning.Stop && !capitalized(after[first])) first++
         location = text(after[first].from, after[last].to)
         for (a in after.subList(last + 1, after.size)) apply(a)
         break
@@ -335,8 +341,11 @@ private fun listHas(value: String?, wanted: List<String>): Boolean =
     value != null && value.split(';').any { it.trim().lowercase(Locale.ROOT) in wanted }
 
 /** Whether a place's OSM tags satisfy one filter. OPEN is checked by the caller (needs the time). */
-fun matchesFilter(tags: Map<String, String>, filter: Filter): Boolean =
-    filter == Filter.OPEN || FILTER_TAGS.getValue(filter).any { (k, v) -> listHas(tags[k], v) }
+fun matchesFilter(tags: Map<String, String>, filter: Filter): Boolean = when (filter) {
+    // the whole value: "24/7; Dec 25 off" is not always open
+    Filter.ALL_DAY -> tags["opening_hours"]?.trim() == "24/7"
+    else -> filter == Filter.OPEN || FILTER_TAGS.getValue(filter).any { (k, v) -> listHas(tags[k], v) }
+}
 
 private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
 
