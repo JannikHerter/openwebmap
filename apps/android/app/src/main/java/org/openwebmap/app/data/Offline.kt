@@ -37,6 +37,12 @@ import org.openwebmap.app.core.offline.parseRegions
 import java.io.File
 import kotlin.coroutines.CoroutineContext
 
+/**
+ * One file of a region's download: from `path` on the server into `file`, `bytes` large;
+ * `packed` > 0: `path` is it packed, that large (`downloadPacked`).
+ */
+private data class Piece(val path: String, val file: File, val bytes: Long, val packed: Long = 0)
+
 /** A region on its way to the phone. */
 data class OfflineDownload(
     val region: OfflineRegion,
@@ -127,9 +133,12 @@ class OfflineStore(
             list.withLock {
                 val owned = _installed.value.flatMap { filesOf(it).map(File::getName) }.toSet()
                 dir.listFiles()?.filter { REGION_FILE.any(it.name::endsWith) && it.name !in owned }?.forEach { it.delete() }
-                // notes of a server whose parts are gone
-                val begun = dir.listFiles().orEmpty().filter { it.name.endsWith(".part") }.map(::buildOfPart).toSet()
+                // notes of a server whose parts are gone, and of how far a packed part is
+                val parts = dir.listFiles().orEmpty().filter { it.name.endsWith(".part") }
+                val begun = parts.map(::buildOfPart).toSet()
                 dir.listFiles()?.filter { it.name.endsWith(".server") && it.name.removeSuffix(".server") !in begun }?.forEach { it.delete() }
+                val notes = parts.map { resumeNote(it).name }.toSet()
+                dir.listFiles()?.filter { it.name.endsWith(".part.resume") && it.name !in notes }?.forEach { it.delete() }
             }
             noteBegun()
         }
@@ -172,9 +181,12 @@ class OfflineStore(
     private fun buildOfPart(part: File) = part.name.removeSuffix(".part").removeSuffix(".pmtiles").removeSuffix(".routing.tar").removeSuffix(".search.sqlite")
     private fun serverOfPart(part: File): String? = runCatching { serverFile(buildOfPart(part)).readText() }.getOrNull()
 
-    /** Deletes parts, and the note of their server once no part of that build is left. */
+    /** Deletes parts (with the note of how far a packed one is), and the note of their server once no part of that build is left. */
     private fun deleteParts(parts: List<File>) {
-        parts.forEach { it.delete() }
+        parts.forEach {
+            it.delete()
+            resumeNote(it).delete()
+        }
         parts.map(::buildOfPart).distinct().forEach { files ->
             if (dir.listFiles()?.none { it.name.startsWith("$files.") && it.name.endsWith(".part") } != false) serverFile(files).delete()
         }
@@ -346,10 +358,13 @@ class OfflineStore(
             // a download that was stopped a moment ago has closed its file by then
             transfers.withLock {
                 val parts = listOfNotNull(
-                    Triple("/tiles/offline/${region.files}.pmtiles", mapFile(region), region.mapBytes),
-                    Triple("/tiles/offline/${region.files}.routing.tar", routingFile(region), region.routingBytes),
+                    Piece("/tiles/offline/${region.files}.pmtiles", mapFile(region), region.mapBytes),
+                    // the routing tiles packed where the server has them so (unpacked on the
+                    // way: the same file), else as they are
+                    if (region.routingGzBytes > 0) Piece("/tiles/offline/${region.files}.routing.tar.gz", routingFile(region), region.routingBytes, region.routingGzBytes)
+                    else Piece("/tiles/offline/${region.files}.routing.tar", routingFile(region), region.routingBytes),
                     // (an index only a newer app reads is not downloaded: map and routes work without it)
-                    Triple("/tiles/offline/${region.files}.search.sqlite", searchFile(region), region.searchBytes).takeIf { region.searchReadable },
+                    Piece("/tiles/offline/${region.files}.search.sqlite", searchFile(region), region.searchBytes).takeIf { region.searchReadable },
                 )
                 // what was begun of another build of this region is of no use any more (of
                 // this server's: another server's waits for its list); what was begun of this
@@ -359,26 +374,38 @@ class OfflineStore(
                 // begun download is left as it is (not this server's to continue or prune)
                 // (of the server the download is for; set another meanwhile: nothing touched)
                 if (serverOf() != server) return@launch stop(0, OfflineDownload.Problem.FAILED)
-                val noted = serverOfPart(part(parts.first().second))
+                val noted = serverOfPart(part(parts.first().file))
                 if (noted != null && noted != server && newest()?.any { it.files == region.files } != true) {
                     return@launch stop(0, OfflineDownload.Problem.FAILED)
                 }
                 fun have(file: File, bytes: Long) = file.length() == bytes
-                val mineNames = parts.map { part(it.second).name }
+                val mineNames = parts.map { part(it.file).name }
                 if (pruneOthers) deleteParts(partsOf(region.id).filter { it.name !in mineNames && (serverOfPart(it) ?: server) == server })
                 runCatching { serverFile(region.files).writeText(server) }
-                for ((_, file, bytes) in parts) if (part(file).length() > bytes) part(file).delete()
+                for ((_, file, bytes) in parts) {
+                    if (part(file).length() > bytes) {
+                        part(file).delete()
+                        resumeNote(part(file)).delete()
+                    }
+                }
                 val missing = parts.sumOf { (_, file, bytes) -> if (have(file, bytes)) 0L else bytes - part(file).length() }
                 val had = region.bytes - missing
                 if (!reserve(missing + SPARE_BYTES)) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
                 var before = 0L
-                for ((path, file, bytes) in parts) {
+                for ((path, file, bytes, packed) in parts) {
                     // another server set meanwhile: not one file from each
                     if (serverOf() != server) return@launch stop(before, OfflineDownload.Problem.FAILED)
                     val part = part(file)
-                    if (!have(file, bytes) && part.length() < bytes) {
+                    // (a packed part is complete only once its note says so: downloadPacked knows)
+                    if (!have(file, bytes) && (packed > 0 || part.length() < bytes)) {
                         val base = before
-                        val ok = downloads.download(path, part, bytes, server) { done -> say { it?.copy(doneBytes = base + done) } }
+                        val progress = { done: Long -> say { it?.copy(doneBytes = base + done) } }
+                        val ok = if (packed > 0) downloads.downloadPacked(path, part, bytes, packed, server, progress)
+                        else {
+                            // (the note of a packed download of it before: not of what comes now)
+                            resumeNote(part).delete()
+                            downloads.download(path, part, bytes, server, progress)
+                        }
                         // stopped meanwhile: nothing more of this download, whatever arrived
                         ensureActive()
                         if (!ok || part.length() != bytes) {
@@ -397,7 +424,7 @@ class OfflineStore(
                     committing = true
                 }
                 val replaced = try {
-                    withContext(NonCancellable) { commit(region, parts.map { it.second to it.third }) }
+                    withContext(NonCancellable) { commit(region, parts.map { it.file to it.bytes }) }
                 } finally {
                     synchronized(decision) { committing = false }
                 }
@@ -425,6 +452,7 @@ class OfflineStore(
                 undo()
                 return null
             }
+            resumeNote(part(file)).delete()
         }
         // nothing begun of it any more
         serverFile(region.files).delete()

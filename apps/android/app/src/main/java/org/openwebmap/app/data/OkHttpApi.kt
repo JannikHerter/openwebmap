@@ -184,16 +184,18 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
-    override suspend fun download(path: String, to: java.io.File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean = coroutineScope {
+    /** The address of an offline file of the server `server` (the one set now), or null for anything else. */
+    private fun offlineUrl(path: String, server: String?): okhttp3.HttpUrl? {
         val base = baseUrl()
         // the server the file's part is of: another one's bytes are not put behind it
-        if (server != null && server != base) return@coroutineScope false
-        if (base.isEmpty() || !path.startsWith("/tiles/offline/") || path.contains("..")) return@coroutineScope false
+        if (server != null && server != base) return null
+        if (base.isEmpty() || !path.startsWith("/tiles/offline/") || path.contains("..")) return null
         // the address as it will be asked (`..` resolved): still one of the offline files
-        val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) && it.encodedPath.contains("/tiles/offline/") && !it.encodedPath.contains("..") }
-            ?: return@coroutineScope false
-        val have = if (to.exists()) to.length() else 0L
-        val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+        return "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) && it.encodedPath.contains("/tiles/offline/") && !it.encodedPath.contains("..") }
+    }
+
+    /** Runs a transfer of `request` on the IO threads; stopping the download ends the transfer at once. */
+    private suspend fun transferring(request: Request, transfer: (Call) -> Boolean): Boolean = coroutineScope {
         val call = downloads.newCall(request)
         // stopping the download ends the transfer at once (its blocking read fails); this
         // function still only returns when the file below is closed
@@ -205,10 +207,41 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             }
         }
         try {
-            withContext(Dispatchers.IO) { transfer(call, to, have, bytes, onProgress) }
+            withContext(Dispatchers.IO) { transfer(call) }
         } finally {
             watcher.cancel()
         }
+    }
+
+    override suspend fun download(path: String, to: java.io.File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean {
+        val url = offlineUrl(path, server) ?: return false
+        val have = if (to.exists()) to.length() else 0L
+        val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+        return transferring(request) { transfer(it, to, have, bytes, onProgress) }
+    }
+
+    override suspend fun downloadPacked(path: String, to: java.io.File, bytes: Long, packedBytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean {
+        val url = offlineUrl(path, server) ?: return false
+        val note = resumeNote(to)
+        val whole = Unpacked(bytes, packedBytes)
+        // checked to its last member's CRC before: nothing to do (a part of full length without
+        // that note may have been cut in the last member's trailer: it comes again)
+        if (readResume(note) == whole && to.length() == bytes) return true
+        // on from the end of the last whole member, if the part has all of it; else from the start
+        val at = readResume(note)?.takeIf { it.bytes in 1..bytes && it.packed in 1..packedBytes && to.length() >= it.bytes } ?: Unpacked(0, 0)
+        // (what is behind it is of a member that didn't arrive whole: it comes again)
+        try {
+            cutTo(to, at.bytes)
+        } catch (_: IOException) {
+            return false
+        }
+        if (at.bytes == 0L) note.delete()
+        val request = Request.Builder().url(url)
+            // the bytes as they are on the server: nobody on the way packs or unpacks them
+            .header("Accept-Encoding", "identity")
+            .apply { if (at.packed > 0) header("Range", "bytes=${at.packed}-") }
+            .build()
+        return transferring(request) { unpack(it, to, note, at, whole, onProgress) }
     }
 
     /** Not the file the list named (another size): nothing of it is kept, the next try starts anew. */
@@ -256,6 +289,56 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             }
             if (whole) true else refuse(to)
         }
+    } catch (_: IOException) {
+        false
+    }
+
+    /** Not the packed file the list named, or a damaged one: nothing of it is kept, the next try starts anew. */
+    private fun refusePacked(to: java.io.File, note: java.io.File): Boolean {
+        note.delete()
+        return refuse(to)
+    }
+
+    private fun unpack(call: Call, to: java.io.File, note: java.io.File, at: Unpacked, whole: Unpacked, onProgress: (Long) -> Unit): Boolean = try {
+        call.execute().use { response ->
+            // "nothing from there on": only asked while some of the file is missing
+            if (response.code == 416) return refusePacked(to, note)
+            if (!response.isSuccessful) return false
+            val body = response.body ?: return false
+            var from = at
+            if (response.code == 206) {
+                // the rest of the packed file from where it was asked, and nothing else
+                val range = contentRange(response.header("Content-Range")) ?: return refusePacked(to, note)
+                if (range.start != at.packed || range.end != whole.packed - 1 || (range.total != null && range.total != whole.packed)) return refusePacked(to, note)
+            } else if (at.packed > 0) {
+                // a server that ignores the range sends the whole packed file: the file starts over
+                cutTo(to, 0)
+                note.delete()
+                from = Unpacked(0, 0)
+            }
+            val announced = body.contentLength()
+            if (announced >= 0 && announced != whole.packed - from.packed) return refusePacked(to, note)
+            var lastReport = from.bytes
+            val end = java.io.FileOutputStream(to, true).use { out ->
+                unpackMembers(
+                    body.byteStream(), out, from, whole,
+                    // (written to the file before the note says it is there)
+                    onMember = { writeResume(note, it) },
+                    onOutput = { done ->
+                        if (done - lastReport >= 1024 * 1024) {
+                            lastReport = done
+                            onProgress(done)
+                        }
+                    },
+                )
+            }
+            if (end != whole) return refusePacked(to, note)
+            // (the note now says "complete, checked": it goes when the part becomes the file)
+            onProgress(end.bytes)
+            true
+        }
+    } catch (_: BadPack) {
+        refusePacked(to, note)
     } catch (_: IOException) {
         false
     }
