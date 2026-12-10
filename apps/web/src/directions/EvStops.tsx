@@ -189,7 +189,7 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
             <strong>{s.location.name ?? s.location.operator ?? t("charging")}</strong>
             <span className="muted">
               {" · "}
-              {s.powerKw} kW · {t("evAfter", { distance: formatDistance(s.alongM) })} ·{" "}
+              <bdi>{s.powerKw} kW</bdi> · {t("evAfter", { distance: formatDistance(s.alongM) })} ·{" "}
               {t("evChargeMin", { n: minutes[i] ?? 0 })}
             </span>
           </li>

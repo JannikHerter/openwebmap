@@ -69,7 +69,10 @@ export function RoutePopups() {
         seen.add(key);
         const li = document.createElement("li");
         const strong = document.createElement("strong");
-        strong.textContent = name; // OSM text: never as HTML
+        // OSM text: never as HTML; in its own direction ("[<1] Wanderweg 1" in an Arabic popup)
+        const bdi = document.createElement("bdi");
+        bdi.textContent = name;
+        strong.append(bdi);
         li.append(strong);
         const kind = transit
           ? t(transit)
