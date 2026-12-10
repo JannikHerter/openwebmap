@@ -44,7 +44,7 @@
   "noRoute": "Keine Route gefunden.",
   "arriveAround": "Ankunft {time}",
   "outsideRegion": "Keine Route: OpenWebMap deckt Deutschland, die Niederlande, Belgien und Luxemburg ab.",
-  "routeTooFar": "Zu weit für diese Fortbewegungsart. Versuchen Sie eine andere.",
+  "routeTooFar": "Zu weit für diese Fortbewegungsart (höchstens {distance} Luftlinie). Versuchen Sie eine andere.",
   "attrRelief": "Relief:",
   "attrImagery": "Luftbilder: staatliche Vermessungsverwaltungen",
   "attrSources": "Quellen",
