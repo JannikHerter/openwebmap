@@ -379,6 +379,10 @@ describe("station names", () => {
         .slice(0, 2);
     expect(ids("FRA")).toEqual(["W5", "R4"]);
     expect(ids("EDDF")).toEqual(["W5", "R4"]);
+    const cgnCode = at("W14", "Köln/Bonn Airport", [7.14, 50.87], {
+      category: "aeroway=aerodrome",
+      tags: { iata: "CGN", icao: "EDDK" },
+    });
     // in small letters the start of a name: "fra" is on the way to Frankfurt; "eddf" is no name
     expect(ids("fra")).toEqual(["R4"]);
     const eddelak = { ...at("R10", "Eddelak", [9.15, 53.95]), kind: "village" };
@@ -386,6 +390,11 @@ describe("station names", () => {
       "W5",
       "R10",
     ]);
+    // a business named after the code is no name on the way: "cgn" beside "CGN Pharma GmbH"
+    const pharma = at("N13", "CGN Pharma GmbH", [6.95, 50.94]);
+    expect(mergeResults([pharma], [], "cgn", 8, amsterdam, [], [cgnCode]).map((p) => p.id)).toEqual(
+      ["W14", "N13"],
+    );
     // "bon" near Bonn: Bonn, not Bonaire's airport (BON)
     const bonaire = at("W11", "Bonaire International Airport", [-68.27, 12.13], {
       category: "aeroway=aerodrome",

@@ -472,13 +472,16 @@ export function mergeResults(
   const out: Place[] = [];
   // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
   // or first by its code ("FRA", "EDDF"): in capitals always; in small letters only where no
-  // place found starts with it ("eddf"), not on the way to a name ("ber" to Berlin, "bon" to
-  // Bonn, not Bonaire's airport)
+  // place or well-known name found starts with it ("eddf", "cgn" beside "CGN Pharma GmbH"),
+  // not on the way to one ("ber" to Berlin, "bon" to Bonn, not Bonaire's airport)
   const code = queryAsAirportCode(query);
   const aName =
     !!code &&
     query.trim() !== code &&
-    [...biased, ...global, ...native].some((p) => normalize(p.name).startsWith(q));
+    [...biased, ...global, ...native].some(
+      (p) =>
+        (SETTLEMENT_KINDS.has(p.kind ?? "") || wellKnown(p)) && normalize(p.name).startsWith(q),
+    );
   const byCode = (p: Place) =>
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
   // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",

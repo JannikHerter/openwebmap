@@ -286,6 +286,11 @@ class GeocoderTest {
         assertEquals(listOf("R4"), ids("fra"))
         val eddelak = at("R10", "Eddelak", 9.15, 53.95, kind = "village")
         assertEquals(listOf("W5", "R10"), ids(mergeResults(listOf(eddelak), emptyList(), "eddf", 8, amsterdam, emptyList(), listOf(fra))))
+        // a business named after the code is no name on the way: "cgn" beside "CGN Pharma GmbH"
+        val cgnCode = at("W14", "Köln/Bonn Airport", 7.14, 50.87, "aeroway=aerodrome")
+            .let { it.copy(tags = it.tags + mapOf("iata" to "CGN", "icao" to "EDDK")) }
+        val pharma = at("N13", "CGN Pharma GmbH", 6.95, 50.94)
+        assertEquals(listOf("W14", "N13"), ids(mergeResults(listOf(pharma), emptyList(), "cgn", 8, amsterdam, emptyList(), listOf(cgnCode))))
         // "bon" near Bonn: Bonn, not Bonaire's airport (BON)
         val bonaire = at("W11", "Bonaire International Airport", -68.27, 12.13, "aeroway=aerodrome")
             .let { it.copy(tags = it.tags + mapOf("iata" to "BON")) }

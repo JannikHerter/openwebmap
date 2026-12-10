@@ -363,11 +363,11 @@ fun mergeResults(
     val out = ArrayList<Place>()
     // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
     // or first by its code ("FRA", "EDDF"): in capitals always; in small letters only where no
-    // place found starts with it ("eddf"), not on the way to a name ("ber" to Berlin, "bon" to
-    // Bonn, not Bonaire's airport)
+    // place or well-known name found starts with it ("eddf", "cgn" beside "CGN Pharma GmbH"),
+    // not on the way to one ("ber" to Berlin, "bon" to Bonn, not Bonaire's airport)
     val code = queryAsAirportCode(query)
     val aName = code != null && query.trim() != code &&
-        (biased + global + native).any { normalize(it.name).startsWith(q) }
+        (biased + global + native).any { (it.kind in SETTLEMENT_KINDS || wellKnown(it)) && normalize(it.name).startsWith(q) }
     fun byCode(p: Place) =
         code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
     // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
