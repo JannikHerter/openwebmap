@@ -30,6 +30,28 @@ uses ~5.3 GB of its limit. Disk and RAM grow roughly with the extract size
 (`hosting.md#growing`). The builds run on the developer's machine (31 GB RAM, ~100 GB free
 on `/home` on 2026-12-09), and the build peak for four countries is ~18 GB.
 
+### Update 2026-12-10: what changed since
+
+[2026-12-server-limits.md](2026-12-server-limits.md) measured the box and found what
+actually limits growth. Its open points, checked against `main` and the box:
+
+| Limit | Status (2026-12-10) | Left for AT/CH/LI |
+|---|---|---|
+| Daily MOTIS import on the box (8.7 GB of a 9 GB cap) | **Solved.** Runs on GitHub Actions (`transit-import.yml`, 16 GB runner, `TRANSIT_IMPORT_MEM=13g`); the box only swaps the upload in. First run on main: success, 5 min, peak 8.2 GB | The new feeds add to the import: see below |
+| Monthly upload from the home PC (19–27 GB) | **Mostly solved.** The box downloads basemap and terrain itself and builds the search index itself (`remote-build.sh`, `monthly-update.sh`) | Only the routing graph is built elsewhere |
+| ~3 GB of Valhalla memory is allocator waste | **In progress**: a benchmark (default, jemalloc, no THP, arena 8/4) is running on the box (`owm-vbench`, thread "Valhalla Allocator Memory Waste"). On the box Valhalla still has 3.6 GB anonymous, THP `always` | Not needed for AT/CH/LI (the box has 8.4 GB available), needed for France |
+| Disk | 83 of 314 GB used | +20 % is fine |
+
+The timetable import is now the closest limit. The Swiss GTFS
+(`GTFS_FP2026_20261209.zip`) is **276 MB**, as big as the Dutch feed; today's feeds total
+~850 MB and peak at 8.2 GB. Scaled by feed size, adding CH gives ~10.9 GB, and with Austria
+(size unknown, the portal needs a browser) about **12–13 GB** _(estimate)_: close to the
+13 GB cap on a 16 GB runner. Run the import once with the new feeds before relying on it.
+If it doesn't fit, the hourly build server or a larger runner takes over.
+
+The routing graph is still built on the home PC (31 GB, in swap, 91 GB free on `/home` on
+2026-12-10). +20 % is likely fine there _(estimate)_; for France use the hourly server.
+
 Geofabrik extract sizes (2026-12-09) and the growth they mean:
 
 | Extract | Size | vs. today (6.6 GB) |
@@ -48,13 +70,14 @@ Geofabrik extract sizes (2026-12-09) and the growth they mean:
 
 ### Austria + Switzerland + Liechtenstein ("rest of DACH") — recommended next
 
-- **Size:** +1.3 GB (+20 %). Fits the current box and the local build without changes.
+- **Size:** +1.3 GB (+20 %). Fits the current box; the timetable import gets tight (see the update above).
 - **Language:** German everywhere, French in western Switzerland. Both are UI languages
   already. Italian (Ticino, ~8 % of CH) is not: place names still show, the UI falls back.
 - **Cross-border trips that fail today:** Freiburg → Basel, Konstanz → Zürich, München →
   Salzburg/Innsbruck, Lindau → Bregenz, and anything over the Alps.
 - **Public transport:** Switzerland publishes a national GTFS on opentransportdata.swiss
-  ("Open use. Must provide the source"), GTFS-RT with a free API key. Austria's national
+  (direct download, no account; terms "Commercial Allowed / Reference Not Required",
+  checked 2026-12-10), GTFS-RT with a free API key. Austria's national
   timetables (all transport associations + ÖBB) come from Mobilitätsverbünde Österreich as
   GTFS, redistribution allowed with attribution, but under their own licence agreement
   and probably an account _(verify)_.
