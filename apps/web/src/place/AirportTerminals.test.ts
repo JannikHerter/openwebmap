@@ -37,6 +37,10 @@ describe("airport cards", () => {
       at("N11", "B-pier", 8.57, 50.047),
       at("N12", "AB-link", 8.57, 50.047),
       at("N13", "Connector", 8.57, 50.047),
+      // parts of a terminal found too (Köln/Bonn)
+      at("N14", "Terminal 1 Fluggastbereich B", 8.57, 50.047),
+      at("N15", "Terminal 1 Starwalk", 8.57, 50.047),
+      at("N16", "Terminal 2 D", 8.57, 50.047),
       at("N1", "Terminal 2", 8.59, 50.05),
       at("N2", "Terminal 10", 8.58, 50.05),
       at("N8", "Terminal 1 Flugsteig B", 8.573, 50.049),

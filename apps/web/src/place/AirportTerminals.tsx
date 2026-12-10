@@ -42,8 +42,9 @@ const AIRSIDE = /\b(pier|flugsteig|satellit|gate\b|connector|link\b|concourse|je
 
 /**
  * The terminals of an airport among the ones found around it: inside its area (not the next
- * airfield's), not airside, one per name, the numbered terminals first, each group in natural
- * order ("Terminal 2" before "Terminal 10").
+ * airfield's), not airside, not a part of another one found ("Terminal 1 Starwalk" is part of
+ * "Terminal 1", in any language), one per name, the numbered terminals first, each group in
+ * natural order ("Terminal 2" before "Terminal 10").
  */
 export function terminalsOf(airport: Place, found: Place[]): Place[] {
   const b = airport.bbox;
@@ -54,10 +55,14 @@ export function terminalsOf(airport: Place, found: Place[]): Place[] {
   for (const p of found) {
     if (p.name && inside(p) && !AIRSIDE.test(p.name) && !byName.has(p.name)) byName.set(p.name, p);
   }
+  const names = [...byName.keys()];
+  const partOfAnother = (p: Place) => names.some((n) => p.name.startsWith(`${n} `));
   const main = (p: Place) => (MAIN_TERMINAL.test(p.name) ? 0 : 1);
-  return [...byName.values()].sort(
-    (a, c) => main(a) - main(c) || a.name.localeCompare(c.name, undefined, { numeric: true }),
-  );
+  return [...byName.values()]
+    .filter((p) => !partOfAnother(p))
+    .sort(
+      (a, c) => main(a) - main(c) || a.name.localeCompare(c.name, undefined, { numeric: true }),
+    );
 }
 
 /** An airport's terminals, each a button to its own card (and directions to it). */

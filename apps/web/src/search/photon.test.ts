@@ -366,7 +366,7 @@ describe("station names", () => {
     expect(frankfurt.map((p) => p.id).slice(0, 2)).toEqual(["R4", "W5"]);
   });
 
-  it("finds an airport by its code: first in capitals, after the city in small letters", () => {
+  it("finds an airport by its code: first, in small letters only where no name starts so", () => {
     const amsterdam = { center: [4.9, 52.37] as [number, number], radiusKm: 10 };
     const city = { ...at("R4", "Frankfurt am Main", [8.68, 50.11]), kind: "city" };
     const fra = at("W5", "Frankfurt Airport", [8.57, 50.04], {
@@ -379,7 +379,22 @@ describe("station names", () => {
         .slice(0, 2);
     expect(ids("FRA")).toEqual(["W5", "R4"]);
     expect(ids("EDDF")).toEqual(["W5", "R4"]);
-    expect(ids("fra")).toEqual(["R4", "W5"]);
+    // in small letters the start of a name: "fra" is on the way to Frankfurt; "eddf" is no name
+    expect(ids("fra")).toEqual(["R4"]);
+    const eddelak = { ...at("R10", "Eddelak", [9.15, 53.95]), kind: "village" };
+    expect(mergeResults([eddelak], [], "eddf", 8, amsterdam, [], [fra]).map((p) => p.id)).toEqual([
+      "W5",
+      "R10",
+    ]);
+    // "bon" near Bonn: Bonn, not Bonaire's airport (BON)
+    const bonaire = at("W11", "Bonaire International Airport", [-68.27, 12.13], {
+      category: "aeroway=aerodrome",
+      tags: { iata: "BON" },
+    });
+    const bonnCity = { ...at("R12", "Bonn", [7.1, 50.73]), kind: "city" };
+    expect(
+      mergeResults([], [bonnCity], "bon", 8, amsterdam, [], [bonaire]).map((p) => p.id),
+    ).toEqual(["R12"]);
     // not its code: the filtered lookup's best aerodrome stays out
     expect(ids("FRB")).toEqual(["R4"]);
     // a short word of its name only where a place is called just that: "Den" is the start of

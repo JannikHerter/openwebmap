@@ -471,17 +471,22 @@ export function mergeResults(
   const seen = new Set<string>();
   const out: Place[] = [];
   // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
-  // or by its code ("FRA", "EDDF"): typed in capitals it is what the user means, in small
-  // letters it may be the start of a name ("ber" on the way to "Berlin")
+  // or first by its code ("FRA", "EDDF"): in capitals always; in small letters only where no
+  // place found starts with it ("eddf"), not on the way to a name ("ber" to Berlin, "bon" to
+  // Bonn, not Bonaire's airport)
   const code = queryAsAirportCode(query);
+  const aName =
+    !!code &&
+    query.trim() !== code &&
+    [...biased, ...global, ...native].some((p) => normalize(p.name).startsWith(q));
   const byCode = (p: Place) =>
-    !!code && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
+    !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
   // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
   // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
   const airport = airports
     .filter((p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0)))
     .slice(0, 1);
-  const codeFirst = !!code && query.trim() === code && airport.some(byCode);
+  const codeFirst = airport.some(byCode);
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
   const settlements = others.filter((p) => !notAStore(p));
   const order = codeFirst

@@ -362,15 +362,18 @@ fun mergeResults(
     val seen = HashSet<String>()
     val out = ArrayList<Place>()
     // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
-    // or by its code ("FRA", "EDDF"): typed in capitals it is what the user means, in small
-    // letters it may be the start of a name ("ber" on the way to "Berlin")
+    // or first by its code ("FRA", "EDDF"): in capitals always; in small letters only where no
+    // place found starts with it ("eddf"), not on the way to a name ("ber" to Berlin, "bon" to
+    // Bonn, not Bonaire's airport)
     val code = queryAsAirportCode(query)
+    val aName = code != null && query.trim() != code &&
+        (biased + global + native).any { normalize(it.name).startsWith(q) }
     fun byCode(p: Place) =
-        code != null && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
+        code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
     // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
     // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
     val airport = airports.filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty())) }.take(1)
-    val codeFirst = code != null && query.trim() == code && airport.any(::byCode)
+    val codeFirst = airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
     val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements

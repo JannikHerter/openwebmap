@@ -274,7 +274,7 @@ class GeocoderTest {
     }
 
     @Test
-    fun `finds an airport by its code, first in capitals, after the city in small letters`() {
+    fun `finds an airport by its code, first, in small letters only where no name starts so`() {
         val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
         val city = at("R4", "Frankfurt am Main", 8.68, 50.11, kind = "city")
         val fra = at("W5", "Frankfurt Airport", 8.57, 50.04, "aeroway=aerodrome")
@@ -282,7 +282,15 @@ class GeocoderTest {
         fun ids(q: String) = ids(mergeResults(emptyList(), listOf(city), q, 8, amsterdam, emptyList(), listOf(fra))).take(2)
         assertEquals(listOf("W5", "R4"), ids("FRA"))
         assertEquals(listOf("W5", "R4"), ids("EDDF"))
-        assertEquals(listOf("R4", "W5"), ids("fra"))
+        // in small letters the start of a name: "fra" is on the way to Frankfurt; "eddf" is no name
+        assertEquals(listOf("R4"), ids("fra"))
+        val eddelak = at("R10", "Eddelak", 9.15, 53.95, kind = "village")
+        assertEquals(listOf("W5", "R10"), ids(mergeResults(listOf(eddelak), emptyList(), "eddf", 8, amsterdam, emptyList(), listOf(fra))))
+        // "bon" near Bonn: Bonn, not Bonaire's airport (BON)
+        val bonaire = at("W11", "Bonaire International Airport", -68.27, 12.13, "aeroway=aerodrome")
+            .let { it.copy(tags = it.tags + mapOf("iata" to "BON")) }
+        val bonnCity = at("R12", "Bonn", 7.1, 50.73, kind = "city")
+        assertEquals(listOf("R12"), ids(mergeResults(emptyList(), listOf(bonnCity), "bon", 8, amsterdam, emptyList(), listOf(bonaire))))
         // not its code: the filtered lookup's best aerodrome stays out
         assertEquals(listOf("R4"), ids("FRB"))
         // a short word of its name only where a place is called just that
