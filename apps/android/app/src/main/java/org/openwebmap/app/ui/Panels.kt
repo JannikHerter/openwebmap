@@ -1157,7 +1157,7 @@ private fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
             }
         }
     }
-    sharing?.let { group -> ShareListDialog(group.list, group.places, serverUrl, onDismiss = { sharing = null }) }
+    sharing?.let { group -> ShareListDialog(group.list, group.places, saved.saved, serverUrl, onDismiss = { sharing = null }) }
 }
 
 /**

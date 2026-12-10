@@ -157,7 +157,7 @@ export function SharedListSection() {
       </div>
       <ul>
         {list.places.map((p) => (
-          <li key={p.id}>
+          <li key={placeKey(p)}>
             <button
               type="button"
               className="list-item"
@@ -179,8 +179,13 @@ export function SharedListSection() {
           className="action primary"
           disabled={allSaved}
           onClick={() => {
-            const copy = withSavedCopy(saved, list, t("sharedList"));
-            setSaved(copy.saved);
+            // (from what is stored now: another tab may have saved something since)
+            let copy: ReturnType<typeof withSavedCopy> | undefined;
+            setSaved((prev) => {
+              copy = withSavedCopy(prev, list, t("sharedList"));
+              return copy.saved;
+            });
+            if (!copy) return;
             setMessage({
               list,
               text: copy.skipped
@@ -274,7 +279,11 @@ export function ShareListDialog({
   const [withNotes, setWithNotes] = useState(false);
   const [link, setLink] = useState<string>();
   const [copied, setCopied] = useState(false);
-  const shared = useMemo(() => shareablePlaces(places, withNotes), [places, withNotes]);
+  const [saved] = useSaved();
+  const shared = useMemo(
+    () => shareablePlaces(places, withNotes, saved),
+    [places, withNotes, saved],
+  );
   const hasNotes = places.some((p) => p.note && !p.label);
   const title = t("shareListNamed", { name: name ?? t("savedPlaces") });
 

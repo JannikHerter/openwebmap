@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,9 +52,8 @@ fun SharedListPanel(vm: AppViewModel, saved: Places) {
     var message by remember { mutableStateOf<Pair<SharedList, String>?>(null) }
     val list = opened?.list
     Column(Modifier.testTag("sharedListPanel")) {
-        PanelHeader(stringResource(R.string.sharedList), onBack = { vm.back() }, actions = {
-            IconButton(onClick = { vm.back() }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.closeSharedList)) }
-        })
+        // (back closes the list: the panel is all there is of it)
+        PanelHeader(stringResource(R.string.sharedList), onBack = { vm.back() })
         if (list == null) {
             StatusRow(stringResource(R.string.sharedListInvalid))
             return@Column
@@ -94,7 +92,8 @@ fun SharedListPanel(vm: AppViewModel, saved: Places) {
             }
         }
         LazyColumn(Modifier.testTag("sharedListPlaces")) {
-            items(list.places, key = { "shared-${it.place.id}" }) { s ->
+            // (unique after decodeList's dedup; two ids may still be alike in a hand-made link)
+            items(list.places, key = { "shared-${placeKey(it.place)}" }) { s ->
                 PlaceRow(
                     s.place,
                     if (isSaved(s)) R.drawable.ic_star_filled else placeIcon(s.place),
@@ -112,10 +111,10 @@ fun SharedListPanel(vm: AppViewModel, saved: Places) {
  * Home and work are never in it.
  */
 @Composable
-fun ShareListDialog(name: String?, places: List<SavedPlace>, serverUrl: String, onDismiss: () -> Unit) {
+fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPlace>, serverUrl: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var withNotes by rememberSaveable { mutableStateOf(false) }
-    val shared = shareablePlaces(places, withNotes)
+    val shared = shareablePlaces(places, withNotes, saved)
     val link = remember(name, shared, serverUrl) { sharedListLink(SharedList(name.orEmpty(), shared), serverUrl) }
     val title = stringResource(R.string.shareListNamed, name ?: stringResource(R.string.savedPlaces))
     AlertDialog(

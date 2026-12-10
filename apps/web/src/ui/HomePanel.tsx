@@ -4,7 +4,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
-import { SharedListSection, ShareListDialog } from "../place/SharedList.tsx";
+import { SharedListSection, ShareListDialog, useSharedList } from "../place/SharedList.tsx";
 import { groupByList, type SavedPlace, useSaved } from "../place/saved.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
@@ -168,13 +168,15 @@ export function HomePanel() {
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   /** The list whose "Share list" dialog is open ("" for the general one). */
   const [sharing, setSharing] = useState<string>();
+  const sharedList = useSharedList();
   const groups = groupByList(saved);
   const sharingGroup = groups.find((g) => (g.list ?? "") === sharing);
 
   return (
     <div className="home">
       <SharedListSection />
-      <AreaCard />
+      {/* (not under a shared list: it would grow the panel over the list's fitted dots) */}
+      {sharedList ? null : <AreaCard />}
       <Shortcuts saved={saved} />
       <ParkedCar />
       {groups.map((g) => (

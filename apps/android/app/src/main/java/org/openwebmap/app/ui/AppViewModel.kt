@@ -2000,6 +2000,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val list = withContext(Dispatchers.Default) { readSharedList(value) }
             _sharedList.value = OpenedList(list)
             push(Panel.SHARED_LIST)
+            // the list, not where the phone is: no longer following it
+            if (list != null) _ui.update { it.copy(following = false) }
             // the whole list once, when it is opened
             if (list != null) _camera.trySend(CameraCommand.Fit(bboxOf(list.places.map { it.place.lngLat })))
         }

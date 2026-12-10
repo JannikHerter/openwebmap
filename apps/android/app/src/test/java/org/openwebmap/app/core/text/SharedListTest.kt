@@ -57,6 +57,12 @@ class SharedListTest {
     }
 
     @Test
+    fun `never shares home or work, also not a copy of them saved under another id`() {
+        val homeAgain = SavedPlace(home.place.copy(id = "N7"), list = "Köln")
+        assertEquals(listOf("Kölner Dom"), shareablePlaces(listOf(dom, homeAgain), false, listOf(home, dom, homeAgain)).map { it.place.name })
+    }
+
+    @Test
     fun `never shares home or work, and notes only when asked`() {
         assertEquals(listOf(SavedPlace(dom.place), pin), shareablePlaces(listOf(dom, home, pin), false))
         assertEquals("Climb the tower\nbefore 10", shareablePlaces(listOf(dom), true)[0].note)

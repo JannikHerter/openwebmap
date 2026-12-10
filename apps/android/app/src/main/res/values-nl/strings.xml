@@ -521,7 +521,6 @@
     <string name="sharedListSaved">Opgeslagen in je lijst „%1$s” (%2$s nieuw).</string>
     <string name="sharedListFull">Je opgeslagen plaatsen zijn vol: %1$s toegevoegd, %2$s pasten niet meer.</string>
     <string name="sharedListInvalid">Deze gedeelde lijst kan niet worden geopend: de link is onvolledig of beschadigd. Vraag hem opnieuw, of vraag de lijst als bestand.</string>
-    <string name="closeSharedList">Gedeelde lijst sluiten</string>
     <string name="cancel">Annuleren</string>
     <string name="placeList">Lijst</string>
     <string name="placeListNone">Opgeslagen plekken</string>

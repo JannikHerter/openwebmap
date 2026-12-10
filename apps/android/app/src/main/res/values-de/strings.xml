@@ -521,7 +521,6 @@
     <string name="sharedListSaved">In deiner Liste „%1$s“ gespeichert (%2$s neu).</string>
     <string name="sharedListFull">Deine gespeicherten Orte sind voll: %1$s hinzugefügt, %2$s passten nicht mehr.</string>
     <string name="sharedListInvalid">Diese geteilte Liste lässt sich nicht öffnen: Der Link ist unvollständig oder beschädigt. Lass ihn dir noch einmal schicken oder die Liste als Datei.</string>
-    <string name="closeSharedList">Geteilte Liste schließen</string>
     <string name="cancel">Abbrechen</string>
     <string name="placeList">Liste</string>
     <string name="placeListNone">Gespeicherte Orte</string>

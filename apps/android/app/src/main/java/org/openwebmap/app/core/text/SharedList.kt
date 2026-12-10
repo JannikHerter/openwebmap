@@ -59,11 +59,14 @@ fun placeKey(p: Place): String =
 
 /**
  * The places of a list as they are shared: never home or work (that's where someone lives),
+ * also not a copy of them saved under another id (`saved`: all the user's saved places),
  * notes only when the user says so (they are written as private), nothing else of what the
  * user added.
  */
-fun shareablePlaces(places: List<SavedPlace>, withNotes: Boolean): List<SavedPlace> =
-    places.filter { it.label == null }.map { SavedPlace(it.place, note = it.note.takeIf { withNotes }) }
+fun shareablePlaces(places: List<SavedPlace>, withNotes: Boolean, saved: List<SavedPlace> = places): List<SavedPlace> {
+    val homes = saved.filter { it.label != null }.map { placeKey(it.place) }.toSet()
+    return places.filter { it.label == null && placeKey(it.place) !in homes }.map { SavedPlace(it.place, note = it.note.takeIf { withNotes }) }
+}
 
 fun encodeList(list: SharedList): String = buildJsonObject {
     put("v", 1)

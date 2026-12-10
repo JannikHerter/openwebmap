@@ -41,12 +41,18 @@ export const placeKey = (p: Place) =>
 
 /**
  * The places of a list as they are shared: never home or work (that's where someone lives),
+ * also not a copy of them saved under another id (`saved`: all the user's saved places),
  * notes only when the user says so (they are written as private), nothing else of what the
  * user added.
  */
-export function shareablePlaces(places: SavedPlace[], withNotes: boolean): SavedPlace[] {
+export function shareablePlaces(
+  places: SavedPlace[],
+  withNotes: boolean,
+  saved: SavedPlace[] = places,
+): SavedPlace[] {
+  const homes = new Set(saved.filter((p) => p.label).map(placeKey));
   return places.flatMap((p) => {
-    if (p.label) return [];
+    if (p.label || homes.has(placeKey(p))) return [];
     const { label: _label, list: _list, note, ...place } = p;
     return [{ ...place, ...(withNotes && note ? { note } : {}) }];
   });

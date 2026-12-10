@@ -48,6 +48,13 @@ describe("shared lists", () => {
     ]);
   });
 
+  it("never share home or work, also not a copy of them saved under another id", () => {
+    const homeAgain: SavedPlace = { ...home, id: "N7", label: undefined, list: "Köln" };
+    expect(
+      shareablePlaces([dom, homeAgain], false, [home, dom, homeAgain]).map((p) => p.name),
+    ).toEqual(["Kölner Dom"]);
+  });
+
   it("never share home or work, and notes only when asked", () => {
     expect(shareablePlaces([dom, home, pin], false)).toEqual([
       {

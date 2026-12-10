@@ -521,7 +521,6 @@
     <string name="sharedListSaved">Enregistrée dans votre liste « %1$s » (%2$s nouveaux).</string>
     <string name="sharedListFull">Vos lieux enregistrés sont pleins : %1$s ajoutés, %2$s n\'ont plus de place.</string>
     <string name="sharedListInvalid">Impossible d\'ouvrir cette liste partagée : le lien est incomplet ou endommagé. Demandez-le à nouveau, ou demandez la liste sous forme de fichier.</string>
-    <string name="closeSharedList">Fermer la liste partagée</string>
     <string name="cancel">Annuler</string>
     <string name="placeList">Liste</string>
     <string name="placeListNone">Lieux enregistrés</string>

@@ -522,7 +522,6 @@
     <string name="sharedListSaved">Saved to your list “%1$s” (%2$s new).</string>
     <string name="sharedListFull">Your saved places are full: %1$s added, %2$s didn\'t fit.</string>
     <string name="sharedListInvalid">This shared list can\'t be opened: the link is incomplete or damaged. Ask for it again, or for the list as a file.</string>
-    <string name="closeSharedList">Close shared list</string>
     <string name="cancel">Cancel</string>
     <string name="placeList">List</string>
     <string name="placeListNone">Saved places</string>
