@@ -43,6 +43,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
         if (path == "/api/search/reverse" && query.any { it.first == "osm_tag" }) nearbyAsked += query.toMap()
+        if (path.startsWith("/api/traffic/v1/")) query.firstOrNull { it.first == "bbox" }?.let { trafficBoxes += it.second }
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
@@ -58,6 +59,8 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path.startsWith("/api/traffic/v1/events") -> empty
             path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
+            path.startsWith("/api/places/v1/live/") ->
+                liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
             path == "/api/transit/v6/plan" -> fixture("transit-plan.json")
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
             path == "/api/places/v1/media" -> fixture("place-media.json")
@@ -83,6 +86,13 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each search asked for, in order. */
     val searchAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+
+    /** The areas the traffic overlay asked about (`bbox`: west,south,east,north), in order. */
+    val trafficBoxes = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** The latest position of every share the relay is asked about (sealed with its link's key). */
+    @Volatile
+    var liveShared: org.openwebmap.app.core.live.LiveBlob? = null
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()

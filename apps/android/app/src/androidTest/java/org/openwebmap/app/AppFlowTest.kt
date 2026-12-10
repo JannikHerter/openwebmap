@@ -478,6 +478,58 @@ class AppFlowTest {
         assertTrue(vm.ui.value.categories.isEmpty())
     }
 
+    /** Where the map looks now (its camera's target); null until the map is there. */
+    private fun mapCenter(): LngLat? {
+        var at: LngLat? = null
+        scenario!!.onActivity { activity ->
+            fun find(v: android.view.View): org.maplibre.android.maps.MapView? = when (v) {
+                is org.maplibre.android.maps.MapView -> v
+                is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
+                else -> null
+            }
+            // (called at once: the map is there by the time a test asks)
+            find(activity.window.decorView)?.getMapAsync { map ->
+                at = map.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) }
+            }
+        }
+        return at
+    }
+
+    @Test
+    fun aLiveLinkThatStartedTheAppLeavesTheSharersAreaOnClosing() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        // the map was last in Cologne; the sharer is in Munich
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
+        val munich = LngLat(11.5755, 48.1374)
+        val key = org.openwebmap.app.core.live.newLiveKey()
+        fakeHttp().liveShared = org.openwebmap.app.core.live.encryptPosition(
+            key.first,
+            org.openwebmap.app.core.live.LivePosition(munich.lat, munich.lon, 10.0, System.currentTimeMillis()),
+        )
+        // the link starts the app: it is read before the map has a view
+        val link = "${app.container.settings.serverUrl}/?live=LiveShareTest0001#k=${key.second}"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        fun near(a: LngLat?, b: LngLat) = a != null && abs(a.lon - b.lon) < 0.01 && abs(a.lat - b.lat) < 0.01
+        compose.waitUntil(20_000) { vm.ui.value.liveView?.status == org.openwebmap.app.ui.LiveViewStatus.LIVE }
+        compose.waitUntil(20_000) { near(mapCenter(), munich) }
+        // nothing about the sharer's area: not to the traffic overlay, not into the saved camera
+        compose.waitForIdle()
+        val inMunich = { box: String ->
+            val (w, s, e, n) = box.split(',').map(String::toDouble)
+            munich.lon in w..e && munich.lat in s..n
+        }
+        assertTrue(fakeHttp().trafficBoxes.toList().toString(), fakeHttp().trafficBoxes.none(inMunich))
+        assertTrue(near(app.container.settings.prefs.value.camera?.let { LngLat(it.first, it.second) }, COLOGNE))
+
+        compose.onNodeWithTag("liveClose").performClick()
+        // back to where the app opened, and the traffic of that view (asked once the map rests)
+        compose.waitUntil(20_000) { near(mapCenter(), COLOGNE) }
+        compose.waitUntil(20_000) { fakeHttp().trafficBoxes.isNotEmpty() }
+        assertTrue(fakeHttp().trafficBoxes.toList().toString(), fakeHttp().trafficBoxes.none(inMunich))
+    }
+
     @Test
     fun navigateToWordsWhileWatchingALiveShareDoesNotSearchAroundTheSharer() {
         org.junit.Assume.assumeFalse("the fake relay", live)

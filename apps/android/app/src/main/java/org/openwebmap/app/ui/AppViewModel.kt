@@ -54,6 +54,7 @@ import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
 import org.openwebmap.app.core.geo.REGION_BOUNDS
@@ -856,9 +857,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshOffer()
         viewBounds = bounds
         refreshImagery()
-        // (not a place of the timeline's past: where the app opens next time, and goes to a new phone)
-        if (_ui.value.panel != Panel.TIMELINE) c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
-        trafficFeed.onView(bounds, zoom)
+        // (not a place of the timeline's past, nor a watched sharer's: where the app opens next
+        // time, and goes to a new phone)
+        if (_ui.value.panel != Panel.TIMELINE && _ui.value.liveView == null) c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
+        // (nor a sharer's for the traffic: closing the live view turns it on again, and it would
+        // ask about the view it last heard of right away)
+        if (_ui.value.liveView == null) trafficFeed.onView(bounds, zoom)
     }
 
     /** A move of the user's began; where it ends (`onViewChanged`) decides "Search this area". */
@@ -1003,7 +1007,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var liveJob: Job? = null
 
     /** Where the map was before it went to the shared position: back there on closing. */
-    private var beforeLive: Pair<LngLat, Double>? = null
+    private var beforeLive: CameraCommand? = null
 
     /**
      * Watches a shared live location (`<server>/?live=<id>#k=<key>`): its position every 10 s,
@@ -1014,7 +1018,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         liveJob?.cancel()
         // a live link opens on the bare map, as the web does: the panels would cover the dot
         if (c.navigation.state.value == null && _ui.value.liveView == null) home()
-        if (_ui.value.liveView == null) beforeLive = viewCenter?.let { it to viewZoom }
+        // a link that started the app comes before the map's first view: it opens where OwmScreen
+        // puts it, the saved camera or all the countries
+        if (_ui.value.liveView == null) {
+            beforeLive = viewCenter?.let { CameraCommand.FlyTo(it, viewZoom) }
+                ?: prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.FlyTo(LngLat(lon, lat), zoom) }
+                ?: CameraCommand.Fit(COUNTRIES_BOUNDS)
+        }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
         trafficFeed.setEnabled(false)
         if (link == null) return
@@ -1059,7 +1069,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         liveJob?.cancel()
         _ui.update { it.copy(liveView = null) }
         // leave the sharer's area before the overlays (traffic) ask about the view again
-        beforeLive?.let { (at, zoom) -> _camera.trySend(CameraCommand.FlyTo(at, zoom)) }
+        beforeLive?.let { _camera.trySend(it) }
         beforeLive = null
         trafficFeed.setEnabled(prefs.value.showTraffic)
     }
