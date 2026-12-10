@@ -473,7 +473,7 @@ export function mergeResults(
   // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
   // or by its code ("FRA", "EDDF"): typed in capitals it is what the user means, in small
   // letters it may be the start of a name ("ber" on the way to "Berlin")
-  const code = airportCode(query);
+  const code = queryAsAirportCode(query);
   const byCode = (p: Place) =>
     !!code && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
   const airport = airports.filter((p) => hasWord(p) || byCode(p)).slice(0, 1);
@@ -494,7 +494,7 @@ export function mergeResults(
 }
 
 /** The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one. */
-export function airportCode(query: string): string | undefined {
+export function queryAsAirportCode(query: string): string | undefined {
   const q = query.trim();
   return /^[a-z0-9]{3,4}$/i.test(q) ? q.toUpperCase() : undefined;
 }
@@ -639,8 +639,9 @@ export async function search(
     wide
       ? bestEffort(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
       : none,
-    // a word of an airport's name or its code: one small filtered lookup (fast: few aerodromes)
-    query.trim().length >= 5 || airportCode(query)
+    // a word of an airport's name or its code: one small filtered lookup (fast: few aerodromes);
+    // for every 3–4 letter word, so "Bonn" also offers Köln/Bonn Airport, as "Frankfurt" does
+    query.trim().length >= 5 || queryAsAirportCode(query)
       ? bestEffort(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
       : none,
     // a chain's nearest stores: an empty answer for anything that isn't one (cheap; two

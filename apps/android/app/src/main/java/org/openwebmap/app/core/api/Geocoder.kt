@@ -364,7 +364,7 @@ fun mergeResults(
     // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
     // or by its code ("FRA", "EDDF"): typed in capitals it is what the user means, in small
     // letters it may be the start of a name ("ber" on the way to "Berlin")
-    val code = airportCode(query)
+    val code = queryAsAirportCode(query)
     fun byCode(p: Place) =
         code != null && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
     val airport = airports.filter { hasWord(it) || byCode(it) }.take(1)
@@ -385,7 +385,7 @@ fun mergeResults(
 private val AIRPORT_CODE = Regex("^[a-z0-9]{3,4}$", RegexOption.IGNORE_CASE)
 
 /** The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one. */
-fun airportCode(query: String): String? = query.trim().takeIf { AIRPORT_CODE.matches(it) }?.uppercase()
+fun queryAsAirportCode(query: String): String? = query.trim().takeIf { AIRPORT_CODE.matches(it) }?.uppercase()
 
 private val HOUSE_NUMBER_QUERY = Regex("^(.*\\D)\\s+(\\d+\\s?[a-z]?)\\s*(?:,.*)?$", RegexOption.IGNORE_CASE)
 
@@ -504,9 +504,10 @@ class Geocoder(
                 if (wide) bestEffort(listOf("q" to q, "limit" to limit.toString(), "lang" to "default") + bias)
                 else emptyList()
             }
-            // a word of an airport's name or its code: one small filtered lookup
+            // a word of an airport's name or its code: one small filtered lookup; for every
+            // 3–4 letter word, so "Bonn" also offers Köln/Bonn Airport, as "Frankfurt" does
             val airports = async {
-                if (query.trim().length >= 5 || airportCode(query) != null) {
+                if (query.trim().length >= 5 || queryAsAirportCode(query) != null) {
                     bestEffort(listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome"))
                 } else {
                     emptyList()

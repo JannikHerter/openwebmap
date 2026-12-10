@@ -4,8 +4,9 @@ import { t } from "../lib/i18n.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 
+/** An airport, also one mapped on a place's area (Luxembourg Airport: place=locality). */
 export function isAirport(place: Place): boolean {
-  return place.category === "aeroway=aerodrome";
+  return place.category === "aeroway=aerodrome" || place.tags?.aeroway === "aerodrome";
 }
 
 /** The code people know an airport by: IATA ("FRA"), else ICAO ("EDKB" for an airfield). */
@@ -63,7 +64,7 @@ export function AirportTerminals({ place }: { place: Place }) {
     const controller = new AbortController();
     nearbyPlaces(place.lngLat, ["aeroway:terminal"], {
       radiusKm: terminalRadiusKm(place),
-      limit: 20,
+      limit: 50,
       signal: controller.signal,
     })
       .then((found) => setTerminals(terminalsOf(place, found)))

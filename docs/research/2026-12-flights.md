@@ -48,7 +48,9 @@ flights either.
 
 **Status (2026-12-10):** codes in search (geocoder, web, Android, offline search) and the
 terminals on the airport card are built; the codes count once the search index is rebuilt
-(`scripts/data/import-geocoder.sh`). Worldwide airports from OurAirports are not: the desktop
+(`scripts/data/import-geocoder.sh`), and on the phone offline once the regions are built again
+(`scripts/data/build-offline.sh`) and updated in the app. A code counts typed in capitals
+("BER") or in the apps' airport lookup: in small letters "ber" is the start of "Berlin". Worldwide airports from OurAirports are not: the desktop
 map can't be moved outside the region (`CAMERA_BOUNDS`), so such a result would have nowhere
 to show, and nothing to route to.
 

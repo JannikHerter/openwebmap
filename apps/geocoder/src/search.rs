@@ -1284,6 +1284,7 @@ fn score(
         hn_wanted.push((hn_of.get(*i).copied().unwrap_or(*i), hn));
     }
     let qq = format!(" {} ", q.norm);
+    let codes = airport_codes_count(p);
     let wimp = if bias.is_some() { p.scale } else { 1.0 };
     let idf = Idf::new(e, &e.searcher(), &ctx.words);
     let all_words: f64 = idf.name_word.iter().sum();
@@ -1337,10 +1338,13 @@ fn score(
                 continue;
             }
         }
-        let Some(info) = e.info(&d) else { continue };
+        let Some(mut info) = e.info(&d) else { continue };
         let (k, v) = e.kv(&d);
         if !tags_pass(&p.tags, k, v) {
             continue;
+        }
+        if !codes {
+            info.n.retain(|k, _| k != "iata" && k != "icao");
         }
         // (a house's street is this document)
         if !ctx.phrases.is_empty() {
@@ -1630,6 +1634,17 @@ fn score(
         .collect();
     hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
     Scored { hits, strong, near, off_phrase }
+}
+
+/// Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for
+/// a query in capitals or one for aerodromes (the apps' airport lookup). In small letters "ber"
+/// and "ams" are the start of "Berlin" and "Amsterdam", which an exact code match would beat.
+fn airport_codes_count(p: &SearchParams) -> bool {
+    let q = p.q.trim();
+    p.tags.iter().any(|t| t.kind != TagKind::Exclude)
+        || ((3..=4).contains(&q.len())
+            && q.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            && q.chars().any(|c| c.is_ascii_uppercase()))
 }
 
 /// What `score` found: the hits, whether one matched well (no typo search), whether one near the

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "../search/photon.ts";
-import { airportCode, terminalRadiusKm, terminalsOf } from "./AirportTerminals.tsx";
+import { airportCode, isAirport, terminalRadiusKm, terminalsOf } from "./AirportTerminals.tsx";
 
 const at = (id: string, name: string, lon: number, lat: number): Place => ({
   id,
@@ -14,6 +14,13 @@ describe("airport cards", () => {
     category: "aeroway=aerodrome",
     bbox: [8.52, 50.02, 8.6, 50.06],
   };
+
+  it("knows an airport also mapped on a place's area", () => {
+    expect(isAirport(fra)).toBe(true);
+    const lux = { ...at("W2", "Aéroport de Luxembourg", 6.21, 49.63), category: "place=locality" };
+    expect(isAirport({ ...lux, tags: { aeroway: "aerodrome", iata: "LUX" } })).toBe(true);
+    expect(isAirport(lux)).toBe(false);
+  });
 
   it("names the IATA code, else the ICAO code", () => {
     expect(airportCode({ iata: "FRA", icao: "EDDF" })).toBe("FRA");

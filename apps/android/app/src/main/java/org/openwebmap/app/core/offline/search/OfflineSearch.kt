@@ -103,6 +103,18 @@ class SearchParams(
     val dedupe: Boolean = true,
 )
 
+/**
+ * Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for a
+ * query in capitals or one for aerodromes (the app's airport lookup). In small letters "ber" and
+ * "ams" are the start of "Berlin" and "Amsterdam", which an exact code match would beat.
+ * search.rs `airport_codes_count`.
+ */
+fun airportCodesCount(p: SearchParams): Boolean {
+    val q = p.q.trim()
+    return p.tags.any { it.kind != TagKind.EXCLUDE } ||
+        (q.length in 3..4 && q.all { it in 'A'..'Z' || it in '0'..'9' } && q.any { it in 'A'..'Z' })
+}
+
 class ReverseParams(
     val lon: Double,
     val lat: Double,
@@ -1033,6 +1045,7 @@ class OfflineSearch(val index: RegionIndex) {
             hnWanted += hnOf.getOrElse(i) { i } to hn
         }
         val qq = " ${q.norm} "
+        val codes = airportCodesCount(p)
         val wimp = if (bias != null) p.scale else 1.0
         val idf = idf(ctx)
         val allWords = idf.nameWord.sum()
@@ -1064,7 +1077,7 @@ class OfflineSearch(val index: RegionIndex) {
             var lat = index.lat(id)
             val b = p.bbox
             if (b != null && (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3])) continue
-            val info = index.info(id) ?: continue
+            val info = index.info(id)?.let { if (codes) it else it.withoutCodes() } ?: continue
             val (k, v) = kvOf(id)
             if (!tagsPass(p.tags, k, v)) continue
             // (a house's street is this document)
