@@ -24,7 +24,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 VERSION=2.11.4
-# pinned: the patches and measurements are for exactly these images
+# pinned: the patches and measurements are for exactly these images (UPSTREAM_IMAGE is also
+# the daily import's MOTIS_IMAGE in .github/workflows/transit-import.yml: change both)
 UPSTREAM_IMAGE="ghcr.io/motis-project/motis:$VERSION@sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9"
 BUILD_IMAGE="ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d"
 IMAGE="localhost/openwebmap-motis:$VERSION-mmap"

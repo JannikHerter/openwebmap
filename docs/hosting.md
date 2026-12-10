@@ -476,10 +476,22 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
-| Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), scheduled with `scripts/data/install-transit-timer.sh` (see below) |
+| Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
 | Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/bin/pmtiles` (installed by the script if missing, the version `download.sh` uses), `data/tiles/basemap.pmtiles` and the routing tiles, which it reads from `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) when there is no loose tile directory, plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
 
-**The daily transit refresh** runs on the serving host itself: `scripts/data/install-transit-timer.sh`
+**The daily transit refresh** has two modes, chosen with `TRANSIT_REFRESH` in `infra/.env`.
+`install-transit-timer.sh` reads it and writes it into the service, so the service and what
+starts it always agree: run it again after a change.
+
+- `upload`: a GitHub Actions run imports and uploads the result, the box only checks and
+  swaps it ([below](#transit-imports-from-github-actions)). The import's ~9 GB peak is then no
+  longer the box's.
+- `import` (the default, and the fallback): the box downloads and imports itself.
+
+In both, the swap is the same (`swap-staged.sh`, with its health check and rollback), and
+the box's `owm-transit-refresh` service reports each run to the monitor.
+
+**Importing on the box** (`import`): `scripts/data/install-transit-timer.sh`
 as the user that runs the stack installs a systemd user timer (05:00 UTC, after OpenOV's
 nightly upload; `remove` takes it out again). A user timer needs lingering on a server nobody
 logs in to: `sudo loginctl enable-linger <user>`. Log: `journalctl --user -u
@@ -510,6 +522,131 @@ failed to start: it can't tell, and doesn't start it); the next refresh imports 
 a good swap of new data ends it. Once the services work again you can also delete the file
 by hand. An interrupted first swap (no previous data) is checked by the next run, not taken
 as it is.
+
+#### Transit imports from GitHub Actions
+
+`.github/workflows/transit-import.yml` runs daily at 05:05 UTC, after OpenOV's nightly
+timetable and after the monitor's 05:00 slot (a run before it would count for the day
+before, and the check would alert at 07:00). GitHub starts schedules late under load
+(sometimes not at all) and turns them off in a public repository after 60 days without
+activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runner (2026-12-09, nothing cached): downloads 51 s, import
+1.5 min with an 8.2 GB peak, 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
+
+1. It restores the feed files of the last run from the Actions cache, with the publishers'
+   file times, so `download-transit.sh` asks with `If-Modified-Since` as the box did: DELFI's
+   636 MB come again only when DELFI publishes a new file (304 on most days), OpenOV's
+   ~270 MB daily. A changed set of feeds is cached under a new key and the older entries are
+   deleted once the new one is listed (one ~0.93 GB entry of the repository's 10 GB). Pull
+   requests only restore it. A week without a run lets the cache expire, and the next run
+   downloads everything once.
+2. `import-transit.sh build` with the upstream MOTIS image (the patched one is in no
+   registry). The box serves the result with its patched build: an upstream import of the
+   same feeds gave the same answers there as a patched one ([data-sources/transit.md#import](data-sources/transit.md#import)).
+   Then the box's own checks on the addresses it names (`refresh-transit.sh check`), so a
+   change the box would refuse fails its pull request, not the next morning's upload.
+3. `upload-transit.sh` rsyncs `data/transit/build/data` into the box's
+   `data/transit/upload/data` (yesterday's copy is rsync's basis; how much that saves isn't
+   measured: OpenOV renumbers its trips every night), then `manifest.sha256` (every file's
+   SHA-256). A failed download stops the run before this step.
+
+On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
+(also after a reboot). The refresh takes the manifest out of the upload directory, copies the
+data to `data/transit/live.upload`, accepts it only if the copy holds exactly the files the
+manifest lists with those contents (regular files only), and only if its MOTIS config and
+feed lists name no address that the box's own `transit-feeds.sh` doesn't list (or the
+transit service's realtime relay), and only if it is newer than the live data; then it
+swaps it in like its own import. The copy (2.1 GB; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
+harmless. In this mode there is no timer: a day without an upload is a day without a run, and
+the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do a failed
+download or import (the workflow fails and uploads nothing), a rejected upload and a failed
+swap (the run exits with an error); yesterday's data stays live in each case. A pull request that changes
+the import scripts runs the import too, without the upload. A run from the Actions tab
+(`workflow_dispatch` on main) uploads as well.
+
+**The import runs main's scripts, the box checks with its own checkout.** A merged change to
+the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
+deployed. A new feed is refused (the box doesn't list it) until the box's checkout has it:
+deploy first. A change that needs a newer service image (like the
+[realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
+`MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
+A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
+it swaps in a waiting upload (`systemctl --user start owm-transit-refresh` does the same), and
+fails without one, so that it can't count as the day's run for the monitor.
+
+**Setup** (once; the workflow's schedule stays off until `TRANSIT_UPLOAD_TARGET` is set):
+
+1. A key only for this, made on your machine: `ssh-keygen -t ed25519 -N '' -C
+   owm-transit-upload -f owm-transit-upload`.
+2. On the box, as `owm` (rsync ≥ 3.5.0 there: its `rrsync` has the restricted-directory
+   fixes; the box has 3.5.0): `mkdir -p ~/openwebmap/data/transit/upload` and this line in
+   `~/.ssh/authorized_keys`:
+
+   ```
+   restrict,command="rrsync -wo -munge /home/owm/openwebmap/data/transit/upload" ssh-ed25519 AAAA… owm-transit-upload
+   ```
+
+3. In the repository's settings: an environment `transit-upload` whose deployment branches
+   are only `main` (if it exists already, e.g. GitHub made it at an earlier run, set that
+   before adding the secret), with the secret `TRANSIT_UPLOAD_KEY` (the private key); repository
+   variables `TRANSIT_UPLOAD_TARGET=owm@62.83.174.116` and `TRANSIT_UPLOAD_KNOWN_HOSTS` (the
+   box's host key as a known_hosts line: `ssh-keyscan -t ed25519 62.83.174.116`, compared with
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the box). Delete the private key
+   file afterwards.
+4. Switch: `TRANSIT_REFRESH=upload` in `infra/.env`, then `scripts/data/install-transit-timer.sh`
+   (enables the path unit, disables the timer, sets the mode in the service).
+5. Right away (an upload older than the box's next own import would be refused): run the
+   workflow once from the Actions tab, check that it passed, and look at the box:
+   `journalctl --user -u owm-transit-refresh` there shows the upload checked and swapped.
+   `data/transit/build` (2.4 GB) and the feeds are only needed for the fallback.
+
+Back to importing on the box: `TRANSIT_REFRESH=import` (or remove the line) and
+`install-transit-timer.sh` again, and disable the workflow in the Actions tab (or delete
+`TRANSIT_UPLOAD_TARGET`), or it keeps downloading OpenOV's feed a second time each day. Its
+first import starts from the box's own, older feed files (downloads what changed) and redoes
+every step once.
+
+**What the key can do.** `restrict` turns off the shell, port forwarding and agent
+forwarding; `rrsync -wo` only lets rsync write below `data/transit/upload` (no reading, no
+path outside it). The box's other data, its checkout and `infra/.env` are out of reach. What
+remains:
+
+- Whoever has the key decides what MOTIS loads the next morning: a timetable with made-up
+  departures, or a file crafted against MOTIS' reader (its binary files are trusted input,
+  read without validation). The box's check only proves the upload is complete, not that it
+  is honest; the health check only proves Berlin → Potsdam still works. MOTIS runs in its
+  container as uid 1000 with the data mounted read-only: an exploit would run there, reach
+  the internet and the other services on the compose network, but not the host's files.
+- It can't choose where the box connects to: an upload whose MOTIS config names anything but
+  the realtime relay, or whose feed lists name a feed the box doesn't list, is refused (that
+  config is plain `key: value` lines, so an address can't hide in YAML syntax).
+- Each accepted upload restarts `motis` and `transit` (a few seconds without transit plans),
+  so the key holder also decides how often that happens.
+- It can fill the disk (rsync has no quota): the monitor's disk check fails from 85 %.
+- The key lives in GitHub. The environment gives it only to runs of the workflow on `main`;
+  forks' pull requests never get secrets. The actions of that job are pinned to commits.
+  Whoever can push to `main`, or take over the repository, can use it, but they could also
+  change the service images the box runs (with a deploy that you start, though; the
+  timetable swaps in by itself).
+- Revoking it: delete the line in `authorized_keys`.
+
+An alternative without a key to the box: the workflow keeps the result as an artifact and
+the box pulls it with a read-only GitHub token, choosing only runs on `main`. Same trust in
+GitHub, more code on the box (the API and the artifact's zip), and a token that expires.
+
+**When the import outgrows the runner.** A public repository's standard Linux runner has
+4 vCPU, 16 GB RAM and 14 GB of SSD (checked 2026-12-09); the import peaks at 8.7 GB for DE +
+NL + LU, so `TRANSIT_IMPORT_MEM=13g` leaves room for some growth. Austria, Switzerland or
+France each add their timetable to the same import. Beyond ~13 GB: run the same three steps
+(`download-transit.sh`, `import-transit.sh build`, `upload-transit.sh`) on an hourly cloud
+server (`hcloud-build-server.sh`; a few cents a day, an estimate) with the same
+restricted key, or a larger GitHub runner (paid).
+
+**Swap for the import only** (a stopgap, not needed with uploads): the import container may
+already swap (`--memory-swap` is `TRANSIT_IMPORT_MEM` + 12 GB), and every service in
+`compose.16gb.yml` has `memswap_limit = mem_limit`, so they never swap. The box just has no
+swap. A swap file (e.g. 8 GB) would let an import above the limit finish slowly instead of
+being killed, at the cost of the box's other processes (Docker, sshd) being allowed to swap.
+Worth it only if the fallback has to carry a larger region.
 
 **Upgrading a serve host to the realtime relay** (MOTIS fetches the GTFS-RT feeds from the
 transit service, `data-sources/transit.md#realtime`): deploy the new `transit` image first,
@@ -749,7 +886,9 @@ infra/docker-compose.yml rm -f photon`), or recreate it as the fallback on 2323 
 
 Free GitHub Actions runners (public repos: 4 vCPU, 16 GB RAM, 14 GB SSD) could run each build
 as its own job, but the disk is too small for most of them without cleanup, and the results
-would still have to be pushed to the box with rsync; the hourly server is simpler.
+would still have to be pushed to the box with rsync; the hourly server is simpler. The daily
+transit import is the exception: it fits a runner
+([Transit imports from GitHub Actions](#transit-imports-from-github-actions)).
 
 ## Growing
 

@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# Daily refresh of the public transport timetables: downloads the feeds that changed
-# (download-transit.sh), then imports and swaps them in (import-transit.sh), which restarts
-# motis and transit. Run by the systemd timer from install-transit-timer.sh.
+# Daily refresh of the public transport timetables, in one of two ways (TRANSIT_REFRESH; the
+# service gets it from install-transit-timer.sh):
+#   import  (default) downloads the feeds that changed (download-transit.sh), then imports
+#           and swaps them in (import-transit.sh), which restarts motis and transit. Run by
+#           the daily systemd timer from install-transit-timer.sh.
+#   upload  the import ran elsewhere (the daily GitHub Actions run, upload-transit.sh) and
+#           left data/transit/upload/{data,manifest.sha256}: takes the manifest, copies the
+#           data, checks every file against the manifest (and that it names only feeds
+#           this checkout lists) and swaps the copy in like an import (swap-staged.sh: a
+#           plan as the health check, else the previous data back). Run by
+#           owm-transit-upload.path whenever a manifest arrives (without one: an error).
 #
 # Why daily: OpenOV rebuilds the Dutch timetable every night with new trip ids. With a copy a
 # few days old, MOTIS matches only ~40 % of the Dutch realtime updates instead of ~95 %
@@ -17,13 +25,86 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 T="$ROOT/data/transit"
 mkdir -p "$T"
 
+# (the service has it from install-transit-timer.sh, which wrote it into the unit; a run by
+# hand reads infra/.env, where the installer took it from)
+MODE="${TRANSIT_REFRESH:-}"
+if [[ -z $MODE && -f "$ROOT/infra/.env" ]]; then
+  MODE="$(sed -n 's/^TRANSIT_REFRESH=//p' "$ROOT/infra/.env" | tail -n 1 | tr -d "\"'")"
+fi
+MODE="${MODE:-import}"
+[[ $MODE == import || $MODE == upload ]] || { echo "TRANSIT_REFRESH must be import or upload, not $MODE" >&2; exit 1; }
+
+# check_urls <data dir>: every address the services will fetch from is one this checkout
+# lists (transit-feeds.sh): MOTIS' config.yml only the transit service's realtime relay (which
+# asks each publisher one feed at a time), the transit service's lists only their own feeds.
+# The uploader decides about timetables, not about where the box connects to. config.yml as
+# MOTIS writes it is plain "key: value" lines: anything else (quotes, escapes, flow style) is
+# refused, so no address can hide in it.
+check_urls() {
+  source "$ROOT/scripts/data/transit-feeds.sh"
+  { printf 'rt %s\n' "${TRANSIT_RT_FEEDS[@]}"; printf 'gbfs %s\n' "${TRANSIT_GBFS_FEEDS[@]}"; } | cut -d'|' -f1,2 |
+    python3 -I -c '
+import json, re, sys
+d, relay = sys.argv[1], re.escape(sys.argv[2])
+# (id, url) of each feed, the ids as import-transit.sh writes them ("<feed>-<n>" for realtime)
+allowed, count = {"rt": set(), "gbfs": set()}, {}
+for line in sys.stdin:
+    kind, rest = line.rstrip("\n").split(" ", 1)
+    name, url = rest.split("|")
+    if kind == "rt":
+        count[name] = count.get(name, 0) + 1
+        name = f"{name}-{count[name]}"
+    allowed[kind].add((name, url))
+def relay_ok(u):
+    return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z]+-[0-9]+", u)
+for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
+    if not line.strip():
+        continue
+    m = re.fullmatch(r" *(?:- )?([A-Za-z_-]+):(?: ([A-Za-z0-9_./:-]+))?\n?", line)
+    if not m:
+        sys.exit(f"config.yml:{n}: not a plain key: value line")
+    if (m[1] == "url" or "//" in (m[2] or "")) and not relay_ok(m[2] or ""):
+        sys.exit(f"config.yml:{n}: {m[2]} is not the realtime relay")
+for name, kind in (("gbfs-feeds.json", "gbfs"), ("gtfsrt-feeds.json", "rt")):
+    feeds = json.load(open(f"{d}/{name}", encoding="utf-8"))
+    if not isinstance(feeds, list):
+        sys.exit(f"{name}: not a list")
+    for f in feeds:
+        if not isinstance(f, dict) or set(f) != {"id", "url"} or (f["id"], f["url"]) not in allowed[kind]:
+            sys.exit(f"{name}: {json.dumps(f)} is not a feed this box lists")
+    if len({f["id"] for f in feeds}) != len(feeds):
+        sys.exit(f"{name}: an id twice")
+' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
+}
+
+# "refresh-transit.sh check <data dir>": only these checks, on an import made elsewhere (the
+# workflow runs it on every import, also for pull requests: a change that the box would refuse
+# shows there, not as the next morning's alert)
+if [[ ${1:-} == check ]]; then
+  check_urls "${2:?usage: refresh-transit.sh check <data dir>}"
+  echo "==> $2: only feeds this checkout lists"
+  exit 0
+fi
+
+# An upload's manifest is taken out of the upload directory before anything else (whatever
+# is at that path, so nothing there survives this run): this run then decides about that
+# upload whatever happens below, and the path unit (PathExists) doesn't start it again and
+# again
+U="$T/upload"
+taken=0
+if [[ $MODE == upload ]] && [[ -e $U/manifest.sha256 || -L $U/manifest.sha256 ]]; then
+  rm -rf "$T/upload.sha256"
+  mv -fT "$U/manifest.sha256" "$T/upload.sha256" && taken=1
+fi
+
 # one transit data job at a time; download and import below run under this lock
 source "$ROOT/scripts/data/transit-lock.sh"
 lock=0
-transit_lock "$T" now || lock=$?
+# (an upload waits, but less than the service's 2 h timeout: its swap must fit after it)
+if [[ $MODE == upload ]]; then transit_lock "$T" 3600 || lock=$?; else transit_lock "$T" now || lock=$?; fi
 if [[ $lock == 1 ]]; then
   echo "another transit data job is running (download, import or refresh): skipped"
-  exit 0
+  exit $taken # (an upload skipped is an upload lost: a failure)
 fi
 [[ $lock == 0 ]] || exit 1
 
@@ -36,6 +117,43 @@ echo "==> $(date -Is) refreshing the public transport timetables"
 repair=0
 "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair || repair=$?
 [[ $repair == 0 || $repair == 3 ]] || exit 1
+
+
+if [[ $MODE == upload ]]; then
+  # (an error: a run that starts without one, e.g. by hand, mustn't count as the day's run)
+  [[ $taken == 1 ]] || { echo "no upload waiting ($U/manifest.sha256)" >&2; exit 1; }
+  staged="$T/live.upload"
+  reject() { echo "the upload $*: rejected" >&2; exit 1; }
+  [[ -f $T/upload.sha256 && ! -L $T/upload.sha256 ]] || reject "has a manifest that isn't a file"
+  rm -rf "$staged" "$staged.partial"
+  trap 'rm -rf "$staged.partial"' EXIT # (a rejected copy, 2 GB)
+  # a copy, not a rename: an uploader still (or already again) writing into upload/data
+  # changes neither this copy nor what the checks below saw
+  cp -a --reflink=auto "$U/data" "$staged.partial"
+  # only regular files (no links pointing out of the data), and the copy's own manifest, made
+  # as upload-transit.sh makes it, must be the uploaded one byte for byte: exactly these
+  # files with these contents (no path from the upload is opened)
+  [[ -z "$(find "$staged.partial" ! -type f ! -type d -print -quit)" ]] || reject "has something other than files and directories"
+  (cd "$staged.partial" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) | cmp -s - "$T/upload.sha256" ||
+    reject "differs from its manifest (cut short, or a newer upload under way)"
+  [[ -f "$staged.partial/.import-done" ]] || reject "has no .import-done"
+  check_urls "$staged.partial" || reject "names feeds this box doesn't list"
+  # never back to older data (an upload that waited while the box imported itself), nor to a
+  # date that would hold off the next days' uploads
+  # (the uploader's small files read capped: the journal and the monitor show them)
+  done_at="$(head -c 64 "$staged.partial/.import-done")"
+  new="$(date -d "$done_at" +%s)" || reject "has an unreadable .import-done"
+  ((new <= $(date +%s) + 3600)) || reject "is from the future ($done_at)"
+  if [[ -f $T/live/.import-done ]] && old="$(date -d "$(cat "$T/live/.import-done")" +%s)"; then
+    ((new > old)) || reject "is not newer than the live data ($(cat "$T/live/.import-done"))"
+  fi
+  mv -T "$staged.partial" "$staged"
+  echo "==> upload checked: import of $done_at, from $(head -c 200 "$staged/.built-by" 2>/dev/null || echo "?")"
+  STAGED=.upload "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
+  echo "==> $(date -Is) done"
+  exit 0
+fi
+
 download_ok=1
 "$ROOT/scripts/data/download-transit.sh" || download_ok=0
 [[ $download_ok == 1 ]] || echo "    some downloads failed: importing with the older files of those" >&2

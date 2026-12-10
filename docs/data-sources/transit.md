@@ -119,6 +119,19 @@ registers.
 2. **Sharing feeds:** `gbfs-feeds.json` (from `TRANSIT_GBFS_FEEDS`) for the transit service.
 3. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
 
+Where it runs: daily on GitHub Actions (`.github/workflows/transit-import.yml`), which uploads
+the result to the box (`upload-transit.sh`); the box checks it and does step 3
+(`TRANSIT_REFRESH=upload`). Or on the box itself, the fallback
+(`refresh-transit.sh`, [hosting.md#updating-data](../hosting.md#updating-data)).
+
+**Which image imports.** The runner imports with the upstream image
+(`ghcr.io/motis-project/motis:2.11.4`, pinned by digest); the box serves with the patched
+one ([Memory](#memory)), whose patches only change how the server reads `tt.bin`. Checked
+2026-12-09 with the full DE + NL + LU feeds of that day (no realtime in either config): an
+upstream import and a patched import, each served by the patched image, gave identical
+answers to 44 requests (stops around 12 stations, departures, 10 stop-to-stop plans, the
+trips of their first itineraries; 851 items).
+
 Settings (generated `config.yml`, see the script): 60 days of timetable from the import day
 (`TRANSIT_DAYS`), no geocoding (we have our own), no map tiles, and **limits** for a public
 API (`routing_max_timeout_seconds: 20`, max. 32 itineraries, 12 h search window, 200 stop

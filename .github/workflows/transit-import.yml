@@ -1,0 +1,134 @@
+name: Transit import
+
+# The daily public transport import (MOTIS), off the serving box: downloads the GTFS feeds
+# that changed, imports them and uploads the result to the box, which checks it and swaps it
+# in (TRANSIT_REFRESH=upload, docs/hosting.md#updating-data). A failed run uploads nothing:
+# yesterday's data stays live, and the box's refresh monitor reports the missing run.
+#
+# Setup (docs/hosting.md#updating-data): the repository variables TRANSIT_UPLOAD_TARGET
+# (user@host) and TRANSIT_UPLOAD_KNOWN_HOSTS (the box's host key line), and the secret
+# TRANSIT_UPLOAD_KEY in the environment transit-upload (deployments from main only). Until
+# TRANSIT_UPLOAD_TARGET is set, the schedule doesn't run (the box still imports itself).
+# A pull request that changes the import runs it too, without the upload.
+
+on:
+  schedule:
+    # after OpenOV's nightly timetable (published ~04:30 UTC), and after 05:00: the box's
+    # monitor (cron 0 5 * * *) counts a run before 05:00 for the day before. GitHub starts
+    # schedules late under load (sometimes not at all), and turns them off in a public
+    # repository after 60 days without activity: the monitor (grace until 07:00 UTC) catches
+    # each of these
+    - cron: "5 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/transit-import.yml
+      - scripts/data/download-transit.sh
+      - scripts/data/import-transit.sh
+      - scripts/data/refresh-transit.sh
+      - scripts/data/transit-feeds.sh
+      - scripts/data/transit-lock.sh
+      - scripts/data/upload-transit.sh
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  import:
+    if: github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: transit-import-${{ github.ref }}
+      # (a new push to a pull request replaces its running import; the daily run waits)
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+      # deletes the older feed caches (one copy of the feeds is enough)
+      actions: write
+    # the upload key is only there for runs from main (the environment allows no other branch)
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'transit-upload' || '' }}
+    env:
+      # same as the motis service's upstream image (build-transit-motis.sh's UPSTREAM_IMAGE).
+      # The box serves with its patched build; its import format is the same (an upstream
+      # import gave identical answers there, docs/data-sources/transit.md#import)
+      MOTIS_IMAGE: ghcr.io/motis-project/motis:2.11.4@sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9
+      # the runner has 16 GB; the import peaked at 8.7 GB (DE + NL + LU, 2026-12-08)
+      TRANSIT_IMPORT_MEM: 13g
+    steps:
+      # (actions pinned by commit in this job: it holds the key to the box)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the feed files of the last run, with the publishers' file times: download-transit.sh
+      # asks for them with If-Modified-Since, so an unchanged feed isn't downloaded again
+      - id: feeds
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/transit/feeds
+          key: transit-feeds-${{ github.run_id }}
+          restore-keys: transit-feeds-
+      - id: download
+        continue-on-error: true
+        run: scripts/data/download-transit.sh
+      - id: key
+        run: |
+          # every listed feed must be there (an older file is fine, a missing one isn't:
+          # the import would leave its country out)
+          source scripts/data/transit-feeds.sh
+          for line in "${TRANSIT_FEEDS[@]}"; do
+            [[ -s data/transit/feeds/${line%%|*}.gtfs.zip ]] || { echo "::error::no ${line%%|*} feed"; exit 1; }
+          done
+          echo "key=transit-feeds-$(cd data/transit/feeds && stat -c '%n %s %Y' -- *.gtfs.zip | sha1sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
+      # (pull requests only restore: main's cache is the one that matters, and a fork's token
+      # may not delete)
+      - if: github.event_name != 'pull_request' && steps.key.outputs.key != steps.feeds.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/transit/feeds
+          key: ${{ steps.key.outputs.key }}
+      - if: github.event_name != 'pull_request' && steps.key.outputs.key != steps.feeds.outputs.cache-matched-key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          # only once the new entry is there (a failed save is just a warning)
+          gh cache list --ref "$GITHUB_REF" --key "$KEY" --json key --jq '.[].key' | grep -qxF "$KEY" ||
+            { echo "::warning::the new feed cache isn't listed: the older ones stay"; exit 0; }
+          gh cache list --ref "$GITHUB_REF" --key transit-feeds- --limit 100 --json id,key \
+            --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete ||
+            echo "::warning::older feed caches not deleted"
+      - name: Import
+        run: |
+          # (without MOTIS' progress bars, as on the box)
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' |
+            sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
+          du -sh data/transit/build/data
+          df -h .
+      # the box's own checks on what an upload may name (refresh-transit.sh check)
+      - name: Check as the box will
+        run: scripts/data/refresh-transit.sh check data/transit/build/data
+      # an older file of a feed still makes an import, but the run fails before the upload:
+      # yesterday's data stays, and the box's monitor alerts on the missing run
+      - if: steps.download.outcome == 'failure'
+        run: |
+          echo "::error::some feeds weren't downloaded: not uploaded"
+          exit 1
+      - name: Upload to the box
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          KEY: ${{ secrets.TRANSIT_UPLOAD_KEY }}
+          KNOWN_HOSTS: ${{ vars.TRANSIT_UPLOAD_KNOWN_HOSTS }}
+          TARGET: ${{ vars.TRANSIT_UPLOAD_TARGET }}
+        run: |
+          [[ -n $KEY && -n $KNOWN_HOSTS && -n $TARGET ]] || { echo "::error::upload not set up (see the header)"; exit 1; }
+          d="$RUNNER_TEMP/upload-ssh"
+          install -d -m 700 "$d"
+          printf '%s\n' "$KEY" >"$d/key" && chmod 600 "$d/key"
+          printf '%s\n' "$KNOWN_HOSTS" >"$d/known_hosts"
+          UPLOAD_SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            scripts/data/upload-transit.sh "$TARGET" "$d/key" "$d/known_hosts"
