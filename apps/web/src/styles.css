@@ -2071,6 +2071,13 @@ details[open] > summary:not(.plain)::after {
   pointer-events: none;
 }
 
+/* the licence names: links on the dark box, the rest of it lets the map be dragged */
+.imagery-credit a {
+  color: inherit;
+  text-decoration: underline;
+  pointer-events: auto;
+}
+
 /* MapLibre's own geolocate button is triggered from our UI */
 .maplibregl-ctrl-group .maplibregl-ctrl-geolocate {
   display: none;

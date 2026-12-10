@@ -412,7 +412,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         null -> null
                         ImageryNote.ZoomIn -> stringResource(R.string.imageryZoomIn)
                         ImageryNote.NoneHere -> stringResource(R.string.imageryNoneHere)
-                        // (the publishers' own lines: plain text)
+                        // (the publishers' own lines: plain text, MapButtons links the licences in them)
                         is ImageryNote.Credit -> "${stringResource(R.string.imageryCredit)}: ${note.attributions.joinToString(" · ")}"
                     },
                     offlineNote = when {

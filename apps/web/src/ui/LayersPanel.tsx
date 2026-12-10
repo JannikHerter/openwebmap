@@ -1,12 +1,12 @@
 import type { ImagerySourcesResponse } from "@openwebmap/shared";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
-import { useViewingLive } from "../live/LiveShare.tsx";
 import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
+import { LicensedText } from "./LicensedText.tsx";
 
 /**
  * Layer picker: base map (map / aerial photos) and overlays. Opened from the "Map layers"
@@ -217,14 +217,16 @@ const CREDIT_RETRIES = 5;
 export function ImageryCredit() {
   const map = useMap();
   const [layers] = useMapLayers();
-  const [text, setText] = useState<string>();
+  // a note ("zoom in", "none here"), or the attribution lines of the publishers in view
+  const [text, setText] = useState<string | string[]>();
   const satellite = layers.base === "satellite";
   const globe = layers.globe;
-  // while someone's live location is watched, the view follows them: no area to our APIs
-  const watchingLive = useViewingLive();
+  // Also while someone's live location is watched (ADR 0009): the aerial tiles of the view come
+  // from the places service as well, at a finer grid than this rounded box, so asking for their
+  // publishers tells it nothing new, and the licences want them named.
 
   useEffect(() => {
-    if (!map || !satellite || watchingLive) return;
+    if (!map || !satellite) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     // failed requests in a row for this view (a dropped connection, a busy service)
@@ -252,8 +254,7 @@ export function ImageryCredit() {
           if (zoom < body.minZoom) setText(t("imageryZoomIn"));
           // not every state publishes its aerial photos openly (docs/data-sources/imagery.md)
           else if (!body.sources.length) setText(t("imageryNoneHere"));
-          else
-            setText(`${t("imageryCredit")}: ${body.sources.map((s) => s.attribution).join(" · ")}`);
+          else setText(body.sources.map((s) => s.attribution));
           failures = 0;
         } catch (err) {
           if ((err as Error).name === "AbortError") return;
@@ -275,8 +276,20 @@ export function ImageryCredit() {
       controller?.abort();
       map.off("moveend", moved);
     };
-  }, [map, satellite, watchingLive, globe]);
+  }, [map, satellite, globe]);
 
   if (!satellite || !text) return null;
-  return <div className="imagery-credit">{text}</div>;
+  if (typeof text === "string") return <div className="imagery-credit">{text}</div>;
+  // the licence names in the publishers' lines link to the licences (CC BY, dl-de ask for it)
+  return (
+    <div className="imagery-credit">
+      {t("imageryCredit")}:{" "}
+      {text.map((attribution, i) => (
+        <Fragment key={attribution}>
+          {i > 0 ? " · " : null}
+          <LicensedText text={attribution} />
+        </Fragment>
+      ))}
+    </div>
+  );
 }

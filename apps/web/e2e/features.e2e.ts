@@ -1464,6 +1464,57 @@ test("live location: the nearby list doesn't look around the sharer", async ({ p
   }
 });
 
+test("live location: the aerial photos of the sharer's area name their publisher", async ({
+  page,
+  browser,
+}) => {
+  // a relay of the test's own (see the nearby list's test above)
+  let blob: { iv?: string; data?: string } = {};
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const relay = async (route: Route) => {
+    const method = route.request().method();
+    if (method === "POST") {
+      return route.fulfill({
+        status: 201,
+        json: { id: "e2eImageryLive01", token: "t", expiresAt },
+      });
+    }
+    if (method === "PUT") blob = route.request().postDataJSON();
+    if (method !== "GET") return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { expiresAt, ...blob } });
+  };
+  await page.context().route("**/api/places/v1/live**", relay);
+  // the sharer in Berlin (the config's position)
+  await page.goto("/#map=12/52.52/13.405");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".live-share")?.dataset.url ?? "",
+  );
+  // a viewer whose map shows aerial photos, opening the link in a fresh tab
+  const context = await browser.newContext();
+  await context.route("**/api/places/v1/live**", relay);
+  await context.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ base: "satellite" })),
+  );
+  const viewer = await context.newPage();
+  try {
+    await viewer.goto(link.replace(/^https?:\/\/[^/]+/, ""));
+    await expect(viewer.locator(".live-marker")).toBeVisible({ timeout: 20_000 });
+    // the licences want the publisher on the map, not only the generic line in the credits
+    const credit = viewer.locator(".imagery-credit");
+    await expect(credit).toContainText("Geoportal Berlin", { timeout: 10_000 });
+    await expect(credit.getByRole("link", { name: "dl-de/zero-2-0" })).toHaveAttribute(
+      "href",
+      "https://www.govdata.de/dl-de/zero-2-0",
+    );
+  } finally {
+    await context.close();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+  }
+});
+
 test("saved places move to another device with a link", async ({ page, browser }) => {
   await page.addInitScript(() =>
     localStorage.setItem(

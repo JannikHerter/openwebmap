@@ -317,8 +317,9 @@ fun MapButtons(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
-                    // whole, however many lines: the licences require all of it
-                    Text(imageryNote, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+                    // whole, however many lines: the licences require all of it, and the
+                    // licence names in it link to the licences (CC BY, dl-de ask for it)
+                    Text(licensed(imageryNote), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
                 }
             }
             MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar)

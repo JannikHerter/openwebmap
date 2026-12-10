@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -19,17 +22,43 @@ import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.MapButtons
 import org.openwebmap.app.ui.OwmTheme
 
-/** The aerial photos' source note is shown whole: the licences require all of it. */
+/**
+ * The aerial photos' source note is shown whole: the licences require all of it, and a link to
+ * the licences it names (CC BY, Datenlizenz Deutschland).
+ */
 @RunWith(AndroidJUnit4::class)
 class ImageryCreditTest {
     @get:Rule
     val compose = createComposeRule()
 
+    // the longest note we serve (LGV Hamburg's wording), beside a neighbour's
+    private val note = "Imagery: Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV); " +
+        "dl-de/by-2-0 · © GeoBasis-DE/LVermGeo SH/CC BY 4.0"
+
     @Test
     fun longSourceNoteIsNotCutOff() {
-        // the longest note we serve (LGV Hamburg's wording), beside a neighbour's
-        val note = "Imagery: Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV); " +
-            "dl-de/by-2-0 · © GeoBasis-DE/LVermGeo SH/CC BY 4.0"
+        showNote()
+        val node = compose.onNodeWithText(note).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertFalse("source note cut off", layouts.single().hasVisualOverflow)
+    }
+
+    @Test
+    fun licenceNamesLinkToTheLicences() {
+        showNote()
+        val text = compose.onNodeWithText(note).fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        val links = text.getLinkAnnotations(0, text.length).map { text.substring(it.start, it.end) to (it.item as LinkAnnotation.Url).url }
+        assertEquals(
+            listOf(
+                "dl-de/by-2-0" to "https://www.govdata.de/dl-de/by-2-0",
+                "CC BY 4.0" to "https://creativecommons.org/licenses/by/4.0/",
+            ),
+            links,
+        )
+    }
+
+    private fun showNote() {
         compose.setContent {
             OwmTheme(ThemeChoice.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
@@ -49,9 +78,5 @@ class ImageryCreditTest {
                 }
             }
         }
-        val node = compose.onNodeWithText(note).fetchSemanticsNode()
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        assertFalse("source note cut off", layouts.single().hasVisualOverflow)
     }
 }

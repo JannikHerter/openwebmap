@@ -47,7 +47,13 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
     "aria-pressed",
     "true",
   );
-  await expect(page.locator(".imagery-credit")).toContainText("PDOK");
+  const credit = page.locator(".imagery-credit");
+  await expect(credit).toContainText("PDOK");
+  // CC BY and Datenlizenz Deutschland ask for a link to the licence the credit names
+  await expect(credit.getByRole("link", { name: "CC BY 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by/4.0/",
+  );
 
   const koeln = page.waitForResponse(
     (r) => imageryTile.test(r.url()) && r.headers()["x-imagery-source"] === "de-nw",
@@ -61,7 +67,11 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
   const tile = await koeln;
   expect(tile.status()).toBe(200);
   expect(tile.headers()["content-type"]).toMatch(/^image\//);
-  await expect(page.locator(".imagery-credit")).toContainText("Land NRW");
+  await expect(credit).toContainText("Land NRW");
+  const licence = credit.getByRole("link", { name: "dl-de/zero-2-0" });
+  await expect(licence).toHaveAttribute("href", "https://www.govdata.de/dl-de/zero-2-0");
+  // a link on the box the map can be dragged through
+  await licence.click({ trial: true });
 });
 
 test("the imagery credit comes back after a failed request", async ({ page }) => {
