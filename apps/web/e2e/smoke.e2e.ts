@@ -459,6 +459,33 @@ test("nearby around a selected point: several categories, sorted from that point
   await expect(card).toBeVisible();
 });
 
+test("a tap on a house is that house, a tap beside it a dropped pin", async ({
+  page,
+  devBuild,
+}) => {
+  // Kettenacker Straße 34, Pfronstetten: the map centred on the house
+  await page.goto("/#map=19/48.23302/9.40127");
+  if (devBuild) await mapIdle(page);
+  else await page.waitForTimeout(2500);
+  const map = page.locator(".maplibregl-canvas");
+  const box = await map.boundingBox();
+  if (!box) throw new Error("no map");
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.click(centre.x, centre.y);
+  const house = page.getByRole("article", { name: "Kettenacker Straße 34" });
+  await expect(house).toBeVisible({ timeout: 15_000 });
+  await expect(house.getByRole("heading", { name: "Kettenacker Straße 34" })).toBeVisible();
+  await expect(house).toContainText("House");
+  await expect(house).not.toContainText("Dropped pin");
+  // the yard east of it (some 10 m): a pin, said to be near that house
+  await page.keyboard.press("Escape");
+  await expect(house).toBeHidden();
+  await page.mouse.click(centre.x + 110, centre.y);
+  const pin = page.locator(".place-card");
+  await expect(pin.locator("h2")).toHaveText("Dropped pin", { timeout: 15_000 });
+  await expect(pin).toContainText("Near Kettenacker Straße 34", { timeout: 15_000 });
+});
+
 test("mobile: the traffic button is tappable without a sheet (not under the attribution)", async ({
   page,
   isMobile,

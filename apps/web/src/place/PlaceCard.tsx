@@ -206,9 +206,15 @@ export function PlaceCard({ place }: { place: Place }) {
           </h2>
           {subtitle ? <p className="muted">{subtitle}</p> : null}
           {place.isPin ? (
-            <p className="muted">
-              {place.lngLat[1].toFixed(5)}, {place.lngLat[0].toFixed(5)}
-            </p>
+            <>
+              {/* where it is, not only coordinates */}
+              {place.namedNear ? (
+                <p className="muted">{t("nearbyPlace", { place: place.name })}</p>
+              ) : null}
+              <p className="muted">
+                {place.lngLat[1].toFixed(5)}, {place.lngLat[0].toFixed(5)}
+              </p>
+            </>
           ) : null}
           {lookupFailed ? <p className="muted">{t("detailsUnavailable")}</p> : null}
         </div>

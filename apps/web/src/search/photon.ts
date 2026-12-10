@@ -9,6 +9,8 @@ export interface Place {
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
+  /** Its own house number, when the place has an address of its own. */
+  housenumber?: string;
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
@@ -19,6 +21,8 @@ export interface Place {
   bbox?: [number, number, number, number];
   /** Coordinates the user picked, not a known place. */
   isPin?: boolean;
+  /** A pin named after the place of the index nearest to it: "Near …" on its card. */
+  namedNear?: boolean;
   isMyLocation?: boolean;
   /** Photon result type: house, street, city, district, county, state, country, other … */
   kind?: string;
@@ -91,6 +95,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   };
   const address = formatAddress(p);
   if (address) place.address = address;
+  if (p.housenumber) place.housenumber = p.housenumber;
   if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
@@ -431,18 +436,26 @@ export async function reverseGeocode(
   lngLat: LngLat,
   signal?: AbortSignal,
 ): Promise<Place | undefined> {
+  return (await reverseGeocodeAll(lngLat, 1, signal))[0];
+}
+
+/** The `limit` places of the search index nearest to a point (within 300 m), nearest first. */
+export async function reverseGeocodeAll(
+  lngLat: LngLat,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<Place[]> {
   const params = new URLSearchParams({
     lon: lngLat[0].toFixed(6),
     lat: lngLat[1].toFixed(6),
-    limit: "1",
+    limit: String(limit),
     lang: photonLang,
     radius: "0.3",
   });
   const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(signal) });
-  if (!res.ok) return undefined;
+  if (!res.ok) return [];
   const data = (await res.json()) as PhotonResponse;
-  const f = data.features[0];
-  return f ? placeFromPhoton(f) : undefined;
+  return data.features.map(placeFromPhoton);
 }
 
 /** Most `osm_tag` values one nearby question takes (the geocoder's `MAX_LIST`). */
