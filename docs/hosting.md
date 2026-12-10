@@ -323,11 +323,11 @@ more there. Not worth it: THP off for Valhalla (1,689 MB after 2 h, no faster),
 
 The memory limits stay as they are. Valhalla's (9.5 GB on 16 GB) is mostly page cache for
 the tiles (6.9 GB) and the elevation data (2.3 GB), and what the process no longer holds
-goes to that cache under the same limit. The 16 GB limits add up to 15.2 GB: if the OS
-needs more room, Valhalla's is the one to lower, once a process with a week of uptime has
-stayed near 1.5 GB. Every deploy restarts Valhalla (its image is tagged with the commit,
-see [Deploying](#deploying)), so that takes a week without a deploy. The traffic service's limit (1,088 MB) is its own Node heap and doesn't
-depend on Valhalla's allocator.
+goes to that cache under the same limit. The 16 GB limits add up to 15.2 GB: if the OS needs
+more room, Valhalla's is the one to lower, once a process with a week of uptime has stayed
+near 1.5 GB. Every deploy restarts Valhalla (its image is tagged with the commit, see
+[Deploying](#deploying)), so that takes a week without a deploy. The traffic service's limit
+(1,088 MB) is its own Node heap and doesn't depend on Valhalla's allocator.
 
 To see it on the box, as the user the stack runs as:
 `grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc

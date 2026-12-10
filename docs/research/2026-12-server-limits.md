@@ -114,11 +114,11 @@ in three of five rounds; at 4 and 8 clients jemalloc is ahead in four of five.
 Errors: one car route of the 600 finds no path since 2026-12-10, in every variant (most
 likely a closure in the live `traffic.tar`, which the benchmark reads).
 
-The soaks ran one after another on a box that serves the live site, so their latency
-depends on the hour; only the interleaved rounds compare speed. 2 h shows the difference
-but not the box's four-day state: re-measure the live process once it has run for a few
-days with jemalloc (every deploy restarts it). On the dev machine (load ~100 on 12 cores, 29 of 31 GB swap on 2026-12-09) a
-benchmark wasn't possible.
+The soaks ran one after another on a box that serves the live site, so their latency depends
+on the hour; only the interleaved rounds compare speed. 2 h shows the difference but not the
+box's four-day state: re-measure the live process once it has run for a few days with
+jemalloc (every deploy restarts it). On the dev machine (load ~100 on 12 cores, 29 of 31 GB
+swap on 2026-12-09) a benchmark wasn't possible.
 
 Not looked into: the other services' anonymous memory (traffic 596 MB, of it 295 MB THP;
 MOTIS 323 / 256; places 326 / 131).
