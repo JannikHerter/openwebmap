@@ -51,6 +51,20 @@ export const forecastPoint = (center: LngLat, zoom: number) =>
   snapPoint(center, nameLevel(zoom) === "state" ? 0.1 : 0.01);
 export const warningsPoint = (center: LngLat) => snapPoint(center, 0.001);
 
+/**
+ * Whether an answer asked at `asked` (a name, a forecast) may stand in at `point` while the
+ * view's own loads: within 0.2° (about 13 × 22 km: nearer than the next MOSMIX station, and
+ * most likely the same town). Panning around a town keeps the card as it is; Hamburg's name
+ * or weather never stands on a view of Schwerin. 1° while the card names a state, an ordinary
+ * pan at that zoom: its forecast is one point of the state anyway.
+ * A distance, not a share of the view as for the traffic counts: half a view is 600 m on a
+ * phone at zoom 14, and every other pan there would blank the card for a moment.
+ */
+export function nearby(asked: LngLat, point: LngLat, zoom: number): boolean {
+  const reach = nameLevel(zoom) === "state" ? 1 : 0.2;
+  return Math.abs(asked[0] - point[0]) <= reach && Math.abs(asked[1] - point[1]) <= reach;
+}
+
 /** Widest and tallest view the traffic is counted in, in degrees (the server allows 16 sq°). */
 const MAX_SUMMARY_SPAN = 3;
 
