@@ -1203,6 +1203,66 @@ test("live location: the link shows the sharer's position, then the end", async 
   }
 });
 
+test("live location: the nearby list doesn't look around the sharer", async ({ page, browser }) => {
+  // the sharer in Berlin (the config's position)
+  await page.goto("/#map=12/52.52/13.405");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".live-share")?.dataset.url ?? "",
+  );
+  const path = link.replace(/^https?:\/\/[^/]+/, "");
+  /** Opens the link as a viewer, taps "Restaurants" and returns the nearby lookups' middles. */
+  const watch = async (
+    options: Parameters<typeof browser.newContext>[0],
+    check: (viewer: import("@playwright/test").Page) => Promise<void>,
+  ) => {
+    const context = await browser.newContext(options);
+    const viewer = await context.newPage();
+    const asked: Array<[number, number]> = [];
+    viewer.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.endsWith("/api/search/reverse") && url.searchParams.has("osm_tag")) {
+        asked.push([Number(url.searchParams.get("lon")), Number(url.searchParams.get("lat"))]);
+      }
+    });
+    try {
+      await viewer.goto(path);
+      await expect(viewer.locator(".live-marker")).toBeVisible({ timeout: 20_000 });
+      await viewer.getByRole("button", { name: "Restaurants" }).click();
+      await check(viewer);
+      return asked;
+    } finally {
+      await context.close();
+    }
+  };
+  try {
+    // no position of the viewer's own: no list (the map's middle is the sharer's position)
+    const blind = await watch({ permissions: [] }, async (viewer) => {
+      await expect(viewer.getByText("Your location isn't available")).toBeVisible();
+      await viewer.waitForTimeout(1500);
+    });
+    expect(blind).toEqual([]);
+    // a viewer in Cologne: around them, not around the sharer
+    const own = await watch(
+      { permissions: ["geolocation"], geolocation: { latitude: 50.9413, longitude: 6.9583 } },
+      async (viewer) => {
+        await expect(viewer.locator(".category .list-item").first()).toBeVisible({
+          timeout: 15_000,
+        });
+      },
+    );
+    expect(own.length).toBeGreaterThan(0);
+    for (const [lon, lat] of own) {
+      expect(lon).toBeCloseTo(6.9583, 3);
+      expect(lat).toBeCloseTo(50.9413, 3);
+    }
+  } finally {
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+  }
+});
+
 test("saved places move to another device with a link", async ({ page, browser }) => {
   await page.addInitScript(() =>
     localStorage.setItem(

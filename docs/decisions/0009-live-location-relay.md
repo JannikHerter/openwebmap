@@ -42,4 +42,6 @@ the most sensitive data the app handles.
   where that is, to whoever serves the tiles (the CDN in production, the gateway locally), as
   any map view shows what is looked at. Requests to our APIs that name the area in view (live
   traffic, the aerial-photo credit, the search bias) are not made while a share is being
-  watched, and pages send no referrer, so no API request carries the share id either.
+  watched: a nearby list (restaurants, …) opened without a place looks around the viewer's own
+  position instead, and without one it isn't loaded. Pages send no referrer, so no API request
+  carries the share id either.
