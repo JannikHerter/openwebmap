@@ -502,7 +502,6 @@ val TRANSIT_SOURCES: List<Pair<String, String>> = listOf(
     "DELFI e.V." to "CC BY 4.0",
     "OpenOV" to "CC0",
     "ATP Luxembourg" to "CC BY 4.0",
-    "opentransportdata.swiss" to "open data",
     "MOTIS" to "MIT",
 )
 

@@ -6,8 +6,7 @@
 # The id becomes the MOTIS dataset tag (prefix of stop/trip ids in API responses, e.g.
 # "de_de:05315:11201") and the file name data/transit/feeds/<id>.gtfs.zip.
 # A URL starting with "data.public.lu:" is a data.public.lu dataset slug: the newest
-# resource of that dataset is downloaded. "opentransportdata.swiss:<dataset>" names a Swiss
-# dataset with "{year}" for the timetable year that runs today (download-transit.sh).
+# resource of that dataset is downloaded.
 TRANSIT_FEEDS=(
   # Germany: DELFI e.V. nationwide timetable (all public transport incl. DB long-distance)
   "de|https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D=eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0|CC-BY-4.0|DELFI e.V."
@@ -15,10 +14,6 @@ TRANSIT_FEEDS=(
   "nl|https://gtfs.openov.nl/gtfs-rt/gtfs-openov-nl.zip|CC0-1.0|OpenOV"
   # Luxembourg: Administration des transports publics (all buses, CFL trains, Luxtram)
   "lu|data.public.lu:horaires-et-arrets-des-transport-publics-gtfs|CC-BY-4.0|Administration des transports publics (ATP)"
-  # Switzerland and Liechtenstein: the national timetable (SBB for the Federal Office of
-  # Transport, all operators). One file per timetable year; terms "Commercial Allowed /
-  # Reference Not Required" (opentransportdata.swiss terms of use)
-  "ch|opentransportdata.swiss:timetable-{year}-gtfs2020|opentransportdata.swiss|opentransportdata.swiss (SBB, BAV/OFT)"
 )
 
 # Realtime (GTFS-RT):  feed id | URL | licence. The transit service fetches them (one at a time

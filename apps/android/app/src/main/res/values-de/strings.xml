@@ -715,8 +715,8 @@
     <string name="trafficPartlyUnknown">Für einen Teil dieser Route gibt es keine Live-Verkehrsdaten.</string>
     <string name="transitNotInBelgium">Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>
-    <string name="transitNotInAustria">Öffentlicher Verkehr in Österreich ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
-    <string name="transitPartlyAustria">Österreichische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>
+    <string name="transitNotInAustriaSwitzerland">Öffentlicher Verkehr in Österreich, der Schweiz und Liechtenstein ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
+    <string name="transitPartlyAustriaSwitzerland">Busse, Straßenbahnen und Züge in Österreich, der Schweiz und Liechtenstein sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
     <string name="networkRegional">Regionale Route</string>

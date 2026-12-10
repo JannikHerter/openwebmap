@@ -244,7 +244,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 val uncovered = outsideTransitCoverage(vm.tripPoints())
                 if (uncovered != null) {
                     Text(
-                        stringResource(if (uncovered == "at") R.string.transitPartlyAustria else R.string.transitPartlyBelgium),
+                        stringResource(if (uncovered == "be") R.string.transitPartlyBelgium else R.string.transitPartlyAustriaSwitzerland),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitPartlyUncovered"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -258,13 +258,13 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             ui.routeLoad == RouteLoad.LOADING ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
             ui.routeLoad == RouteLoad.NO_ROUTE -> {
-                // (web: transit/coverage.ts: no Belgian or Austrian timetables yet)
+                // (web: transit/coverage.ts: no Belgian, Austrian or Swiss timetables yet)
                 val uncovered = if (prefs.transit) outsideTransitCoverage(vm.tripPoints()) else null
                 StatusRow(
                     stringResource(
                         when {
-                            uncovered == "at" -> R.string.transitNotInAustria
-                            uncovered != null -> R.string.transitNotInBelgium
+                            uncovered == "be" -> R.string.transitNotInBelgium
+                            uncovered != null -> R.string.transitNotInAustriaSwitzerland
                             prefs.transit -> R.string.transitNone
                             else -> R.string.noRoute
                         },

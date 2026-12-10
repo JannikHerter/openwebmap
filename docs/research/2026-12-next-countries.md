@@ -159,9 +159,14 @@ DE/BE gives users more than a new country does.
 
 ## Status (2026-12-10)
 
-Step 2 below is done in code (regions.sh, the app's region and country outlines, Swiss
-timetables, imagery `at` and `ch`, forecast stations, offline regions). It goes live with the
-next data rebuild (`monthly-update.sh`), which needs ~20 % more disk and build memory.
+Step 2 below is done in code (regions.sh, the app's region and country outlines, imagery `at`
+and `ch`, forecast stations, offline regions; PR #131). It goes live with the next data
+rebuild (`monthly-update.sh`), which needs ~20 % more disk and build memory.
+
+The Swiss timetables are not in it: with DE + NL + LU the CI import of the national GTFS took
+87 min instead of 1, hit its 13 GB limit and wrote 6.9 GB instead of 2.1 GB, far more than
+the ~10.9 GB estimated above. The feed (2.6 M trips, 1.05 M trip-to-trip transfers, 9.4 M
+`calendar_dates` rows) needs trimming first (data-sources/transit.md, "Not included").
 
 ## Suggested order
 

@@ -42,9 +42,9 @@
 - Measured traffic flow beyond the Netherlands: Verkehrslage Hamburg (city-wide, and the
   motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
   Luxembourg (CITA) (2026-12-09)
-- Austria, Switzerland and Liechtenstein: map, search, routing, offline regions, Swiss
-  timetables, aerial photos (basemap.at, swisstopo), forecasts; no live traffic there yet,
-  Austrian timetables need an account ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
+- Austria, Switzerland and Liechtenstein: map, search, routing, offline regions, aerial
+  photos (basemap.at, swisstopo), forecasts; no public transport or live traffic there yet
+  ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-10, live after the next data rebuild)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
@@ -72,6 +72,9 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
 - **Public transport for Austria**: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
+- **Public transport for Switzerland and Liechtenstein**: the national GTFS is open, but our
+  import blew up with it (87 min, 13 GB, a 6.9 GB timetable): trim it first
+  (data-sources/transit.md, "Not included")
 - Offline routing and search for saved areas
 - E2E tests (Playwright) in CI against a tiny test region
 
