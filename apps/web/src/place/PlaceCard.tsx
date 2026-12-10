@@ -20,6 +20,7 @@ import { QrDialog } from "../ui/QrDialog.tsx";
 import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
 import { Forecast } from "../weather/Forecast.tsx";
 import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
+import { AtThisPlace } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
@@ -461,6 +462,8 @@ export function PlaceCard({ place }: { place: Place }) {
           </li>
         ) : null}
       </ul>
+
+      <AtThisPlace place={place} />
 
       <PlaceReviews place={place} />
 

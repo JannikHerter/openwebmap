@@ -5,6 +5,7 @@ import {
   forecastPoint,
   nameLevel,
   namePoint,
+  nearby,
   reportCounts,
   summaryBBox,
   trafficLevel,
@@ -37,6 +38,19 @@ describe("area card requests", () => {
     expect(warningsPoint([9.47372, 48.15468])).toEqual([9.474, 48.155]);
     // a warning's edge 1 km off the centre: the old 0.02° grid looked on its other side
     expect(warningsPoint([9.4737, 48.1547])).not.toEqual(warningsPoint([9.4737, 48.1647]));
+  });
+
+  it("lets the last answer stand in around a town, not in the next one", () => {
+    const hamburg: [number, number] = [9.9937, 53.5503];
+    // a pan across the town (10 km), at any zoom that names a town or district
+    expect(nearby(hamburg, [10.14, 53.5503], 12)).toBe(true);
+    expect(nearby(hamburg, [9.9937, 53.47], 16)).toBe(true);
+    // Lübeck (60 km) and Schwerin (95 km)
+    expect(nearby(hamburg, [10.6866, 53.8655], 12)).toBe(false);
+    expect(nearby(hamburg, [11.4012, 53.6355], 12)).toBe(false);
+    // zoomed out to the state's name: a pan of a third of that view, but not Schwerin
+    expect(nearby(hamburg, [10.6866, 53.8655], 9)).toBe(true);
+    expect(nearby(hamburg, [11.4012, 53.6355], 9)).toBe(false);
   });
 
   it("counts traffic in the view on a grid finer than the traffic layer's", () => {
