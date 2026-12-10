@@ -216,6 +216,7 @@ export function ImageryCredit() {
   const [layers] = useMapLayers();
   const [text, setText] = useState<string>();
   const satellite = layers.base === "satellite";
+  const globe = layers.globe;
   // while someone's live location is watched, the view follows them: no area to our APIs
   const watchingLive = useViewingLive();
 
@@ -234,8 +235,11 @@ export function ImageryCredit() {
         controller?.abort();
         controller = new AbortController();
         try {
+          // pitched or on the globe, the map mixes tile zooms (places' sourcesInView); MapLibre's
+          // globe is flat from zoom 12 on
+          const tilted = map.getPitch() > 0 || (globe && zoom < 12);
           const res = await fetch(
-            `/api/places/v1/imagery/sources?bbox=${bbox}&zoom=${Math.floor(zoom)}`,
+            `/api/places/v1/imagery/sources?bbox=${bbox}&zoom=${Math.floor(zoom)}${tilted ? "&tilted=1" : ""}`,
             { signal: withTimeout(controller.signal) },
           );
           if (!res.ok) throw new Error(String(res.status));
@@ -257,7 +261,7 @@ export function ImageryCredit() {
       controller?.abort();
       map.off("moveend", update);
     };
-  }, [map, satellite, watchingLive]);
+  }, [map, satellite, watchingLive, globe]);
 
   if (!satellite || !text) return null;
   return <div className="imagery-credit">{text}</div>;

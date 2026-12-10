@@ -13,7 +13,7 @@
     <string name="arrived">U bent aangekomen</string>
     <string name="arriveLabel">Aankomst voor…</string>
     <string name="atm">Pinautomaten</string>
-    <string name="attrImagery">Luchtfoto\'s: nationale en regionale karteringsdiensten</string>
+    <string name="attrImagery">Luchtfoto\'s: nationale en regionale karteringsdiensten; satellietbeelden: Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens</string>
     <string name="attrImagerySources">De uitgevers en hun licenties: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Kaartgegevens © OpenStreetMap-bijdragers</string>
     <string name="avoidFerries">Veerboten vermijden</string>
@@ -686,7 +686,7 @@
     <string name="networkLocal">Lokale route</string>
     <string name="routesHere">Routes hier</string>
     <string name="imageryCredit">Luchtfoto</string>
-    <string name="imageryZoomIn">Zoom in voor luchtfoto\'s</string>
+    <string name="imageryZoomIn">Zoom in voor satellietbeelden</string>
     <string name="imageryNoneHere">Voor dit gebied zijn nog geen open luchtfoto’s.</string>
     <string name="activeNow">Nu</string>
     <string name="scheduled">Gepland</string>

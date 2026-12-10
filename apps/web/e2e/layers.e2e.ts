@@ -31,7 +31,7 @@ async function openLayers(page: Page) {
   await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
 }
 
-const imageryTile = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+$/;
+const imageryTile = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+(\?v=\d+)?$/;
 
 test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async ({ page }) => {
   await page.goto("/#map=15/52.373/4.893");

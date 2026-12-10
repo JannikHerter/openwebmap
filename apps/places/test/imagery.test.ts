@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   type Coverage,
+  HISTORIC_SOURCES,
   IMAGERY_SOURCES,
   type ImagerySource,
+  OVERVIEW_SOURCE,
   publicInfo,
   resolveSources,
   selectSource,
@@ -61,8 +63,19 @@ describe("tile → source", () => {
   it("has no imagery where no open source exists, outside the region or zoomed out", () => {
     expect(pick(6.996, 49.234)).toBeUndefined(); // Saarbrücken (disabled source)
     expect(pick(2.35, 48.86)).toBeUndefined(); // Paris
-    expect(pick(4.9, 52.37, 8)).toBeUndefined();
+    expect(pick(4.9, 52.37, 5)).toBeUndefined();
     expect(pick(4.9, 52.37, 21)).toBeUndefined();
+  });
+
+  it("further out, one Sentinel-2 mosaic across all borders, near the region only", () => {
+    for (const z of [6, 8, 11]) {
+      expect(pick(4.9, 52.37, z)).toBe("eu-s2"); // Amsterdam
+      expect(pick(12.1, 53.9, z)).toBe("eu-s2"); // Mecklenburg-Vorpommern: no DOP that far out
+    }
+    expect(pick(4.9, 52.37, 12)).toBe("nl");
+    expect(pick(2.35, 48.86, 8)).toBe("eu-s2"); // Paris: in the camera's margin
+    expect(pick(5.0, 47.3, 11)).toBe("eu-s2"); // Dijon: the box's corner, beyond any one state's
+    expect(pick(-3.7, 40.4, 8)).toBeUndefined(); // Madrid
   });
 
   it("can enable a source that is off by default", () => {
@@ -112,8 +125,15 @@ describe("upstream URLs", () => {
     expect(maxY).toBeCloseTo(20037508.34, 1);
   });
 
+  it("asks the overview for the sea's colour where it has no data", () => {
+    const p = new URL(upstreamUrl(OVERVIEW_SOURCE, 7, 66, 41)).searchParams;
+    expect(p.get("LAYERS")).toBe("rgb");
+    expect(p.get("BGCOLOR")).toBe("0x1C404E");
+    expect(p.get("FORMAT")).toBe("image/jpeg");
+  });
+
   it("only ever talks to whitelisted publishers over https", () => {
-    for (const s of IMAGERY_SOURCES) {
+    for (const s of [...IMAGERY_SOURCES, OVERVIEW_SOURCE]) {
       const url = new URL(upstreamUrl(s, 16, 33035, 21880));
       expect(url.protocol).toBe("https:");
     }
@@ -132,7 +152,29 @@ describe("attribution in view", () => {
     expect(sourcesInView(sources, [13.38, 52.51, 13.42, 52.53], 15).map((s) => s.id)).toEqual([
       "de-be",
     ]);
-    expect(sourcesInView(sources, [5.95, 50.72, 6.15, 50.82], 8)).toEqual([]);
+  });
+
+  it("credits the overview further out, and both where the map may show either", () => {
+    // the map's zoom, rounded down: it draws tiles one or two zooms further in
+    const ids = (zoom: number) =>
+      sourcesInView(sources, [5.95, 50.72, 6.15, 50.82], zoom).map((s) => s.id);
+    expect(ids(4)).toEqual([]);
+    expect(ids(5)).toEqual(["eu-s2"]);
+    expect(ids(9)).toEqual(["eu-s2"]);
+    // 10.0–10.99: zoom-11 tiles up to 10.5, zoom-12 tiles (photos) from there
+    expect(ids(10)).toEqual(expect.arrayContaining(["eu-s2", "de-nw", "nl"]));
+    expect(ids(15)).not.toContain("eu-s2");
+    // tilted, overview tiles show towards the horizon at any zoom, photos towards the camera
+    // from further out: both named
+    const tilted = (zoom: number) =>
+      sourcesInView(sources, [5.95, 50.72, 6.15, 50.82], zoom, true).map((s) => s.id);
+    expect(tilted(15).at(-1)).toBe("eu-s2");
+    expect(tilted(9)).toEqual(expect.arrayContaining(["de-nw", "eu-s2"]));
+    // no photos here (Saarland, flat): nothing, so the app can say so
+    expect(sourcesInView(sources, [6.98, 49.225, 7.01, 49.24], 14)).toEqual([]);
+    expect(sourcesInView(sources, [-9.2, 38.6, -9.0, 38.8], 7)).toEqual([]); // Lisbon
+    // a phone view west of the box whose tiles reach into it
+    expect(sourcesInView(sources, [-7.3, 47.5, 1.3, 52.5], 5).map((s) => s.id)).toEqual(["eu-s2"]);
   });
 
   it("fills in the year", () => {
@@ -220,6 +262,9 @@ describe("imagery HTTP API", () => {
     images: new ImageCache(dir, 1024, "test"),
     imagery: {
       sources,
+      history: new Map(
+        resolveSources(HISTORIC_SOURCES, coverage).map((r) => [Number(r.source.id.slice(3)), r]),
+      ),
       tiles: {
         get: async () => ({
           status: "ok",
@@ -243,16 +288,36 @@ describe("imagery HTTP API", () => {
     expect((await app.request("/v1/imagery/16/abc/1")).status).toBe(404);
   });
 
+  it("serves the overview further out, also with a past year picked", async () => {
+    const [z, x, y] = tileAt(4.9, 52.37, 8);
+    const res = await app.request(`/v1/imagery/${z}/${x}/${y}`);
+    expect(res.headers.get("x-imagery-source")).toBe("eu-s2");
+    const past = await app.request(`/v1/imagery/history/2018/${z}/${x}/${y}`);
+    expect(past.headers.get("x-imagery-source")).toBe("eu-s2");
+    // also outside the Netherlands (Berlin)
+    const [bz, bx, by] = tileAt(13.4, 52.52, 10);
+    const berlin = await app.request(`/v1/imagery/history/2018/${bz}/${bx}/${by}`);
+    expect(berlin.headers.get("x-imagery-source")).toBe("eu-s2");
+    const [hz, hx, hy] = tileAt(4.9, 52.37, 14);
+    const photo = await app.request(`/v1/imagery/history/2018/${hz}/${hx}/${hy}`);
+    expect(photo.headers.get("x-imagery-source")).toBe("nl-2018");
+  });
+
   it("lists sources, all or in view", async () => {
     const all = (await (await app.request("/v1/imagery/sources")).json()) as {
       sources: Array<{ id: string; attribution: string }>;
       minZoom: number;
     };
-    expect(all.sources.length).toBe(sources.length);
-    expect(all.minZoom).toBe(11);
+    expect(all.sources.length).toBe(sources.length + 1);
+    expect(all.sources[0]?.id).toBe("eu-s2");
+    expect(all.minZoom).toBe(5); // the map's zoom
     const view = (await (
       await app.request("/v1/imagery/sources?bbox=4.85,52.33,4.95,52.4&zoom=14")
     ).json()) as { sources: Array<{ id: string }> };
     expect(view.sources.map((s) => s.id)).toEqual(["nl"]);
+    const tilted = (await (
+      await app.request("/v1/imagery/sources?bbox=4.85,52.33,4.95,52.4&zoom=14&tilted=1")
+    ).json()) as { sources: Array<{ id: string }> };
+    expect(tilted.sources.map((s) => s.id)).toEqual(["nl", "eu-s2"]);
   });
 });

@@ -625,6 +625,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Where the map looks, for location-biased search (set by the map as it moves). */
     private var viewCenter: LngLat? = null
     private var viewZoom = 6.0
+    private var viewTilted = false
     private var viewBounds: BBox? = null
 
     private var searchJob: Job? = null
@@ -833,15 +834,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val zoom = viewZoom
+        val tilted = viewTilted
         imageryJob = viewModelScope.launch {
             delay(300)
-            _imagery.value = imageryNote(c.http, bounds, zoom)
+            _imagery.value = imageryNote(c.http, bounds, zoom, tilted)
         }
     }
 
-    fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox) {
+    fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox, tilted: Boolean = false) {
         viewCenter = center
         viewZoom = zoom
+        viewTilted = tilted
         // where a move of the user's ended: "Search this area" a few streets from where the list
         // searched (also while it loads; our own moves, fitting the results, don't count)
         if (movedByUser) {

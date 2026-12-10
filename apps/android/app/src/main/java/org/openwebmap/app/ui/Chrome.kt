@@ -502,7 +502,8 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, onClose: () -> 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.aboutData))
                 if (satellite) {
-                    Text(stringResource(R.string.attrImagery))
+                    // the Copernicus source note ends attrImagery and wants the year
+                    Text("${stringResource(R.string.attrImagery)} (${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)})")
                     Text(stringResource(R.string.attrImagerySources))
                 }
                 Text(stringResource(R.string.aboutTraffic))

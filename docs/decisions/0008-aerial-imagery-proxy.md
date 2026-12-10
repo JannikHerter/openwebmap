@@ -17,8 +17,10 @@ national/state mapping agency publishes 8–40 cm orthophotos as open data throu
 - Per publisher we limit parallel requests and the request rate, and pause a failing
   publisher; nothing of the user's request is forwarded.
 - The UI shows the source note of every publisher in view (`/v1/imagery/sources`).
-- No imagery below z11 and where no open source exists (Hamburg, Saarland for now): the
-  satellite style falls back to the dark vector basemap there.
+- Where no open source exists (Saarland for now) the satellite style falls back to the dark
+  vector basemap. Below z11 (amended 2026-12-10): BKG's Sen2Europe, a seamless Sentinel-2
+  mosaic of Europe (Copernicus, free with source note), through the same proxy, from z5;
+  state-sized tiles of the state services would show white gaps at every border.
 - Terrain (Mapterhorn) is a static PMTiles extract next to the basemap — no service needed.
 
 ## Consequences

@@ -14,7 +14,7 @@
     <string name="arrived">You have arrived</string>
     <string name="arriveLabel">Arrive by…</string>
     <string name="atm">Cash machines</string>
-    <string name="attrImagery">Aerial imagery: national and state mapping agencies</string>
+    <string name="attrImagery">Aerial imagery: national and state mapping agencies; satellite images: European Union, contains modified Copernicus Sentinel data</string>
     <string name="attrImagerySources">The publishers and their licences: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Map data © OpenStreetMap contributors</string>
     <string name="avoidFerries">Avoid ferries</string>
@@ -688,7 +688,7 @@
     <string name="networkLocal">Local route</string>
     <string name="routesHere">Routes here</string>
     <string name="imageryCredit">Imagery</string>
-    <string name="imageryZoomIn">Zoom in to see aerial photos</string>
+    <string name="imageryZoomIn">Zoom in to see satellite images</string>
     <string name="imageryNoneHere">No open aerial photos for this area yet.</string>
     <string name="activeNow">Now</string>
     <string name="scheduled">Scheduled</string>
