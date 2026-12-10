@@ -14,9 +14,10 @@
 #   testing/ (FakeHttp, fixtures …), with the serialization plugin.
 # - Leaves out files that import Android (android.*, androidx.*, Robolectric) or the app's
 #   other packages (ui, data, …): those tests run only with Gradle, the script lists them.
-# - Versions: Kotlin, kotlinx and JUnit from gradle/libs.versions.toml, the compiler's own
-#   libraries from its POM files, all from ~/.gradle/caches. A version Gradle hasn't
-#   downloaded yet (after a dependency update): run a Gradle build once.
+# - Versions: Kotlin, kotlinx, JUnit and OkHttp (core/ parses links with its HttpUrl) from
+#   gradle/libs.versions.toml, the compiler's own libraries from its POM files, all from
+#   ~/.gradle/caches. A version Gradle hasn't downloaded yet (after a dependency update): run
+#   a Gradle build once.
 # - Runs in app/ with app/src/test/resources on the classpath, as Gradle does. Skips the
 #   compile when the last run compiled the same files and none changed. Output: build/core-test (apps/android).
 set -euo pipefail
@@ -48,8 +49,8 @@ version() { # <key> from [versions] in the catalog
   sed -n "s/^$1 *= *\"\([^\"]*\)\".*/\1/p" gradle/libs.versions.toml | head -1
 }
 kotlin="$(version kotlin)" coroutines="$(version kotlinxCoroutines)"
-serialization="$(version kotlinxSerialization)" junit="$(version junit)"
-[[ -n $kotlin && -n $coroutines && -n $serialization && -n $junit ]] ||
+serialization="$(version kotlinxSerialization)" junit="$(version junit)" okhttp="$(version okhttp)"
+[[ -n $kotlin && -n $coroutines && -n $serialization && -n $junit && -n $okhttp ]] ||
   die "can't read the versions from gradle/libs.versions.toml"
 
 # (called in $(…): what's missing goes to a file)
@@ -77,18 +78,38 @@ pom_deps() { # <pom>: "group artifact version" of its compile/runtime dependenci
       if (s != "test" && s != "provided" && s != "import" && s != "system" && !o) print g, a, v
     }' "$1"
 }
+has_jar() { # <group> <artifact> <version>
+  [[ -n "$(find "$cache/$1/$2/$3" -name "$2-$3.jar" -print -quit 2>/dev/null)" ]]
+}
+newest() { # <group> <artifact>: the newest version in the cache that has its jar
+  local v
+  while IFS= read -r v; do
+    has_jar "$1" "$2" "$v" && printf '%s' "$v" && return
+  done < <(ls "$cache/$1/$2" 2>/dev/null | sort -rV)
+}
 classpath() { # <group:artifact:version> …: the jars with their dependencies; the first version of an artifact wins
   local -A seen=()
-  local queue=("$@") jars=() g a v pom
+  local queue=("$@") jars=() g a v pom found n=$# transitive=""
   while ((${#queue[@]})); do
     IFS=: read -r g a v <<<"${queue[0]}"
     queue=("${queue[@]:1}")
+    ((n-- > 0)) || transitive=1
     [[ -n ${seen[$g:$a]:-} ]] && continue
     seen[$g:$a]=1
+    # kotlin-stdlib holds these since Kotlin 1.8 (jdk7, jdk8) and 2.0 (common), as Gradle aligns them
+    [[ $g == org.jetbrains.kotlin && $a =~ ^kotlin-stdlib-(jdk7|jdk8|common)$ ]] && continue
     if [[ $v == *'$'* || -z $v ]]; then # a version from a property: any version in the cache
-      v="$(ls "$cache/$g/$a" 2>/dev/null | sort -V | tail -1)"
+      v="$(newest "$g" "$a")"
+    elif [[ -n $transitive ]] && ! has_jar "$g" "$a" "$v"; then
+      # a dependency's dependency that Gradle resolved to another version (the highest asked
+      # for): it downloaded only that one's jar
+      found="$(newest "$g" "$a")"
+      [[ -n $found ]] && v="$found"
     fi
-    jars+=("$(file_of "$g" "$a" "$v" jar)")
+    # a multiplatform library's root (okio) has no jar: its POM names the JVM part
+    if ! [[ -n $transitive ]] || has_jar "$g" "$a" "$v" || [[ -z $(newest "$g" "$a-jvm") ]]; then
+      jars+=("$(file_of "$g" "$a" "$v" jar)")
+    fi
     pom="$(find "$cache/$g/$a/$v" -name "$a-$v.pom" -print -quit 2>/dev/null)"
     [[ -n $pom ]] || continue
     while read -r dg da dv; do queue+=("$dg:$da:$dv"); done < <(pom_deps "$pom")
@@ -102,7 +123,7 @@ plugin="$(file_of "$K" kotlin-serialization-compiler-plugin-embeddable "$kotlin"
 libs_cp="$(classpath "$K:kotlin-stdlib:$kotlin" \
   "$X:kotlinx-coroutines-core-jvm:$coroutines" "$X:kotlinx-coroutines-test-jvm:$coroutines" \
   "$X:kotlinx-serialization-core-jvm:$serialization" "$X:kotlinx-serialization-json-jvm:$serialization" \
-  "junit:junit:$junit")"
+  "junit:junit:$junit" "com.squareup.okhttp3:okhttp:$okhttp")"
 if [[ -s $out/missing ]]; then
   die "not in Gradle's cache: $(sort -u "$out/missing" | tr '\n' ' ')(run a Gradle build once, e.g. :app:testDebugUnitTest)"
 fi
