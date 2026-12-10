@@ -52,6 +52,8 @@ pub struct Engine {
     pub strings: Table,
     pub meta: Meta,
     pub n_docs: u32,
+    /// venue outlines for /inside (venues.rs); empty unless the server loaded a file
+    pub venues: crate::venues::Venues,
 }
 
 impl Engine {
@@ -178,6 +180,7 @@ impl Engine {
             info,
             meta,
             n_docs,
+            venues: Default::default(),
         })
     }
 

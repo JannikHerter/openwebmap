@@ -21,7 +21,11 @@
 # not what it started, and the slot is free at once: kill the job, not this script. Ctrl-Z
 # is ignored: stop a job with Ctrl-C. Started with `&` from a script, a command ignores
 # SIGINT, with or without this wrapper: stop it with SIGTERM.
-# Exit status: the command's; 75 no slot was free within --timeout (default 1800 s,
+# A waiter that leaves without a slot (--timeout, or killed while it waits, as a coding agent's
+# harness does with a background command at its time limit) keeps its place in the queue for
+# 15 min (OWM_HEAVY_KEEP, seconds): a job started again from the same checkout in that time
+# queues where the first one stood, not at the back (kept/, see below).
+# Exit status: the command's; 75 no slot was free within --timeout (default 3600 s,
 # OWM_HEAVY_TIMEOUT); 64 wrong usage.
 set -uo pipefail
 
@@ -31,7 +35,7 @@ usage() {
   exit 64
 }
 
-slots="${OWM_HEAVY_SLOTS:-2}" timeout="${OWM_HEAVY_TIMEOUT:-1800}"
+slots="${OWM_HEAVY_SLOTS:-2}" timeout="${OWM_HEAVY_TIMEOUT:-3600}"
 while (($#)); do
   case $1 in
     --slots) slots=${2:-} && shift ;;
@@ -72,10 +76,44 @@ done
 # worktree doesn't queue: it takes a free slot when it sees one, nothing breaks.
 queue="$dir/queue"
 mkdir -p "$queue" || usage "cannot create $queue"
-ticket="$queue/$(date +%s%N)-$$" tfd=""
+
+# A kept place: kept/<checkout>@<pid> holds a waiter's arrival (in ns) from when it queues until
+# it gets a slot, touched while it waits. Its waiter gone without a slot (pid ended), a new job
+# from the same checkout (git top level, or the directory) takes the oldest such file younger
+# than OWM_HEAVY_KEEP and queues with its arrival. Written before waiting, so a waiter killed
+# outright (SIGKILL) keeps its place too. A file whose waiter lives is someone else's place.
+kept="$dir/kept" keep_for="${OWM_HEAVY_KEEP:-900}"
+[[ $keep_for =~ ^[0-9]+$ ]] || usage "OWM_HEAVY_KEEP needs whole seconds, got '$keep_for'"
+mkdir -p "$kept" || usage "cannot create $kept"
+checkout=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+checkout=${checkout//\//%}
+arrival=$(date +%s%N) mine="$kept/$checkout@$$" oldest="" oldest_arrival=$arrival
+for f in "$kept/$checkout"@*; do
+  [[ -e $f ]] || continue
+  kill -0 "${f##*@}" 2>/dev/null && continue
+  if (($(date +%s) - $(stat -c %Y "$f" 2>/dev/null || echo 0) >= keep_for)); then
+    rm -f "$f"
+    continue
+  fi
+  read -r old <"$f" 2>/dev/null || continue
+  [[ $old =~ ^[0-9]{19}$ ]] && ((old < oldest_arrival)) && oldest=$f oldest_arrival=$old
+done
+# Two new jobs of one checkout may pick the same file: the one whose mv works has its place.
+if [[ -n $oldest ]] && mv "$oldest" "$mine" 2>/dev/null; then
+  arrival=$oldest_arrival
+  echo "heavy-lock: back in the queue at the place taken at" \
+    "$(date -d "@${arrival:0:10}" +%H:%M:%S)" >&2
+fi
+echo "$arrival" >"$mine" || usage "cannot write $mine"
+
+ticket="$queue/$arrival-$$" tfd=""
 exec {tfd}>"$queue/.new-$$" && flock -n "$tfd" && mv -f "$queue/.new-$$" "$ticket" ||
   usage "cannot queue in $queue"
-leave_queue() { rm -f "$ticket"; }
+# leaving without a slot: the kept place counts from now
+leave_queue() {
+  rm -f "$ticket"
+  touch "$mine" 2>/dev/null
+}
 trap leave_queue EXIT
 
 # the live tickets ahead of ours
@@ -171,8 +209,11 @@ holders() {
 trap '' TSTP
 start=$SECONDS next_report=$SECONDS
 until (($(ahead) < $(free_slots))) && take_slot; do
+  touch "$mine" 2>/dev/null
   if ((SECONDS - start >= timeout)); then
     echo "heavy-lock: no free slot after ${timeout}s, not started: $*" >&2
+    echo "heavy-lock: started again from this checkout within $((keep_for / 60)) min, a job" \
+      "keeps this place in the queue" >&2
     holders >&2
     exit 75
   fi
@@ -186,6 +227,7 @@ until (($(ahead) < $(free_slots))) && take_slot; do
   ((left > 0)) && sleep $((left < 1 ? left : 1))
 done
 leave_queue
+rm -f "$mine"
 exec {tfd}>&-
 trap - EXIT
 

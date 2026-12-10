@@ -112,8 +112,9 @@ BE + LU dumps (`belgium` + `luxemburg`, 5.27 million lines), bytes:
 | docs.bin | 20.8 MB | 20.8 MB |
 | **all** | **621,985,979** | **265,983,401 (43 %)** |
 
-LU alone: 33.7 MB → 15.1 MB. DE + NL + BE + LU was not built (see below). At the same
-43 % its 6.17 GB would be ~2.7 GB (an estimate).
+LU alone: 33.7 MB → 15.1 MB. DE + NL + BE + LU, built afterwards (see below):
+6,111,898,540 → 2,767,131,816 bytes (45 %): `info.bin` 2.78 → 0.60 GB, `hn.bin` with its
+tables 1.28 → 0.41 GB, `rev.bin` with its cells 0.72 → 0.38 GB.
 
 ## Latency and page cache
 
@@ -159,11 +160,20 @@ memory = the build's peak RssAnon; disk = peak of temporary files + output, poll
 | format 2 | 1 | 405 s | 1,430 MB | 1,648 MB |
 | format 3 | 1 | 365 s | 1,452 MB | 325 MB |
 
-DE + NL + BE + LU with format 3 was **not built**: the brief allowed the full import only with
-8 GB of RAM available, and the shared machine had 6 GB when its slot came. To run it:
-`tools/job-full.sh` in the experiment folder, through `scripts/dev/heavy-lock.sh`. From the
-BE + LU ratios (an estimate): the same ~4 GB own memory and ~3.5 GB of temporary files +
-output, instead of ~16 GB of temporary files beside a 5.7 GB index.
+DE + NL + BE + LU with format 3, built after the experiment (the committed binary, 5 threads,
+`--mem-mb 2500`, the four Photon dumps without the address registers, on the shared machine
+under load): 1,480 s, peak RSS 4,345 MB (own memory 3,555 MB), temporary files + output at
+most 4.25 GB for a 2.77 GB index. None of the format's limits is reached with Germany in it
+(35.6 million house numbers, 45.0 million reverse points; the largest group has 2,027
+records: Hauptstraße in Berlin).
+
+Its answers against the live format 2 index (served by the same binary, holdout sets 2 and 3
+with prefixes): 10 of 37,255 differ, all of them one street (Fellbacher Straße in
+Rommelshausen), whose house numbers carry a district in one index and not in the other. That
+is the build's run-to-run difference with several threads, not the format: cut down to that
+street's county (150,206 dump lines), old and new format built with one thread answer 6,000
+addresses identically, while two builds of the *old* format with 4 threads differ in 4 of
+them, in the same way (a house number's district there or not).
 
 What needs memory, and whether it grows with the input (from the code, `build.rs`):
 
@@ -181,7 +191,8 @@ What needs memory, and whether it grows with the input (from the code, `build.rs
     size: the largest was 1,132 records in BE + LU (Kortrijksesteenweg in Gent), 228 in LU.
   - the compression step holds 65,536 records at a time, a fixed amount.
 
-So Europe should need about the same memory as the four countries (an estimate: not built).
+So Europe should need about the same memory as the four countries (4.3 GB measured; Europe
+an estimate: not built).
 
 Temporary disk:
 

@@ -73,7 +73,7 @@ pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests 
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
-(cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app
+(cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR)
 apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ unit tests in ~30 s without Gradle (inner loop only)
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
@@ -131,8 +131,11 @@ build, update-region) only there: through the links they change what the Docker 
 
 - `pnpm check` must pass — run the full command, not only the tests (Biome catches things
   Vitest doesn't).
-- Web app changes: run the e2e tests (desktop + mobile). In dev builds the map instance is
-  available as `window.__owmMap` for debugging.
+- Web app changes: run the e2e tests (desktop + mobile). CI doesn't run them, so this machine
+  does, one run at a time per slot: while you work and between review rounds, only the specs
+  your change touches (`test:e2e e2e/<file>.e2e.ts [-g <name>]`); the whole suite once, on
+  the head you hand off. In dev builds the map instance is available as `window.__owmMap`
+  for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
   times and earliest arrivals must stay at least as good.
@@ -141,8 +144,11 @@ build, update-region) only there: through the links they change what the Docker 
   traffic write stats).
 - Live traffic in routing: compare `/route` with and without `speed_types: [... "current"]`
   on a road with an active closure (see `docs/data-sources/traffic.md#verifying`).
-- Android app: the three Gradle tasks above, then the UI tests on a phone-sized and a wide
-  device. CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
+- Android app: the three Gradle tasks above are CI's `android` job, which runs on every PR.
+  Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
+  CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
+  a failure CI reported, and then only that task or test class. Then the UI tests on a
+  phone-sized and a wide device. CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
   `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
@@ -191,7 +197,9 @@ but its fix. Never `--admin` (docs/development.md#merging).
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own; `test:e2e` and
   `connected-test.sh` take a slot by themselves. Batch a change's heavy checks into one
-  script and one slot; `pnpm check`, Biome and single Vitest files need no slot. Start
+  script and one slot, and leave to CI what CI runs; `pnpm check`, Biome and single Vitest
+  files need no slot. A job that ends with 75 (no slot within the hour) or is killed while
+  waiting keeps its place for 15 min: start it again from the same checkout. Start
   emulators with `-gpu host` and close the ones you started. Never `./gradlew --stop` or
   `pkill java`/`gradle`: that kills other worktrees' builds; stop only your own daemon, by
   PID. Don't put big copies or build outputs in `/tmp` (it is RAM).

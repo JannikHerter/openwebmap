@@ -40,7 +40,14 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   waypoints, routes. URL ⇄ state sync in `src/lib/url.ts` makes every view shareable.
 - **Search** calls the geocoder (Photon's API) with a location bias towards the user's
   position while it is on the visible map, else towards the map's middle (`search/pivot.ts`,
-  CoMaps' rule; the Android app does the same). "Nearby" categories ask its tag search around the place; for charging stations the
+  CoMaps' rule; the Android app does the same). A chain's name ("IKEA", "Aldi") offers
+  "IKEA · All locations" and puts its nearest stores first (the geocoder's `/brand`), and
+  leaves out what stands beside its stores and carries the name (a bus stop, car park, tower
+  or land use called "IKEA"); everything else with the word stays, after the stores. The
+  stores lead only when the nearest is within 15 km (and in view) or nothing in view but the
+  chain's own places carries the word ("praxis" in Cologne: the doctors, not Dutch DIY stores
+  70 km away, at any zoom), and only those up to 100 km beyond the nearest (`chainLeads`, `nearStores` in `search/photon.ts`).
+  "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
   from the search index.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
@@ -218,7 +225,8 @@ the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets 
 
 ### Geocoding (`apps/geocoder`)
 
-Our own geocoder (ADR 0011) with Photon's HTTP API (`/api`, `/reverse`, `/status`: the
+Our own geocoder (ADR 0011) with Photon's HTTP API (`/api`, `/reverse`, `/status`, plus our
+`/inside`: the
 parameters and GeoJSON properties the web app uses, incl. `osm_tag` filters, `lang`,
 `zoom`/`location_bias_scale`, `bbox`, `layer`). Photon stays available as the compose profile
 `photon`; the gateway uses it only when the geocoder is down.
@@ -325,6 +333,26 @@ typed address comes before the bare house. Address results carry the house's own
 district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 
+**Chains** (`brand.rs`, `/brand?q=&lat=&lon=&limit=`, our own endpoint; Photon answers it
+with a 404, which the app takes as "no chain"): every document with an OSM `brand` gets a
+`brand:<key>` tag term (key: folded words, apostrophes dropped, "McDonald's" = "mcdonalds").
+Chain stores carry `brand` almost always (editors set it from the name-suggestion-index),
+banks often don't (DE: 2,604 "Sparkasse" banks without it, 919 with), so a document named
+like a big brand's key whose class is one of that brand's own (≥ 10 % of its ≥ 100 branded
+documents, never a car park, bus stop, building or land use) gets a `brandname:<key>` term;
+the classes are counted while parsing. A query names a chain when ≥ 20 documents are tagged
+with exactly its key: many surnames and words are also the brand of a few bakeries or shops
+("Wolf" 15, "Schmidt" 8, "Max" 9), and mean the local "Wolf Apotheke" far more often. The
+longer keys it begins come along ("aldi" → Aldi Nord, Aldi Süd; "sparkasse" → Sparkasse
+Koblenz), a word that only begins brands names none ("deutsche", "post"). `/brand` reads all
+documents of those terms (Edeka, the biggest chain: ~5,000; 3–20 ms warm, up to ~0.4 s cold)
+and answers the nearest of the class most documents of the exact brand have (Shell's fuel
+stations, not its chargers; IKEA's stores, not its restaurants; "max": Max's shops, not Max
+Mara's), a store mapped twice once (within 200 m), nothing for one site's brand (holiday park
+chalets: all within 3 km), and nothing when the nearest store is over 150 km away: the name
+means something else there (the Dutch DIY chain "Praxis" is 509 km from Munich; nowhere in DE,
+NL, BE or LU is farther than 133 km from an IKEA).
+
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
 z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no
 ring can hold anything nearer or the radius is exhausted (Photon's distance sort). With an
@@ -345,6 +373,16 @@ after 1.5 s (`--deadline-ms`) a request stops optional work (more candidate quer
 typo search, wider rings) and answers with what it has. Slow requests are logged with the
 path and parameter names only, never the query. `geocoder health` is the container's health
 check; a missing or damaged index is a clear startup error.
+
+**At this place** (`/inside`, `venues.rs`): the shops, cafés and services inside a venue for
+the place card. The venues' outlines (malls, stations, airports and terminals, museums, zoos,
+hospitals, universities, exhibition centres, stadiums) come from the OSM extract
+(`scripts/data/build-venues.sh` → `data/geocoder/venues.geojsonl`, read on start), not from
+the dumps, which leave out unnamed objects such as the main buildings of Frankfurt, München
+and Köln Hbf. A station mapped as a node finds the station building around it, joined with
+the station buildings touching it; an airport lists its terminals. The places inside are the
+index's own documents whose point lies in the outline, most important first
+([data-sources/venues.md](data-sources/venues.md)).
 
 **Offline regions** (ADR 0014): `geocoder offline` cuts the index to a box into one SQLite file
 (`offline.rs`) for the Android app, which searches it with a port of `search.rs`
