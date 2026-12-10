@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds the packages the Android app downloads for offline use, three files per region:
+# Builds the packages the Android app downloads for offline use, these files per region:
 #
 #   data/tiles/offline/<id>.<build>.pmtiles       the map of the region (cut from data/tiles/basemap.pmtiles)
 #   data/tiles/offline/<id>.<build>.routing.tar   Valhalla's routing tiles of the region
-#   data/tiles/offline/<id>.<build>.routing.tar.gz  the same packed (scripts/data/pack-routing.py,
-#                                                 ~42 %): what the app downloads and unpacks
+#   data/tiles/offline/<id>.<build>.routing.tar.gz  the same packed (gzip members, ~42 %): what
+#                                                 the app downloads and unpacks
 #   data/tiles/offline/<id>.<build>.search.sqlite its search index (cut from data/geocoder/index
 #                                                 by `geocoder offline`, with Wikipedia's short
 #                                                 texts of its places; ADR 0014)
@@ -13,6 +13,15 @@
 #
 # (Both routing files: apps up to 0.3 download the .routing.tar, newer ones the
 # .routing.tar.gz, docs/android.md#offline.)
+#
+# The map and the routing files are recipes, not copies (ADR 0017, scripts/data/offline-virtual.py):
+# `<file>.virtual` says which bytes of the main archives make the file, and the gateway has the
+# places service assemble it on request, byte for byte the file. They cost a few hundred kB and
+# a second or two per region. The archives they read are hard links in data/tiles/offline/.sources
+# (the routing tiles' also packed there once per graph, for the .routing.tar.gz): after the
+# monthly update renamed new archives into place, they keep the old ones for the builds still
+# listed, until this script lists new builds and removes them. OFFLINE_FILES=1 writes the files
+# themselves instead, as before (a gateway without the places service; 2.3x the routing graph).
 #
 # <build> is the time of the build and a random part (20261128T130623Z3f9a1c0b: no two
 # servers' builds share a name). A build's files never change: the app
@@ -42,9 +51,10 @@
 #
 # Run it after the map and the routing graph were (re)built: routing tiles belong to one
 # build of the graph, and the app replaces a region whose build changed. The gateway
-# serves them with the map, as /tiles/offline/ (data/tiles is its /tiles). Needs data/bin/pmtiles,
-# python3, Docker (the geocoder's image cuts the search index) and the search index
-# (scripts/data/import-geocoder.sh).
+# serves them with the map, as /tiles/offline/ (data/tiles is its /tiles). Needs python3,
+# Docker (the geocoder's image cuts the search index), the search index
+# (scripts/data/import-geocoder.sh), and the routing graph as one archive
+# (data/valhalla/valhalla_tiles.tar) on the file system of data/tiles (for the hard links).
 #
 # The Wikipedia texts are fetched through Wikimedia's APIs, one request at a time, and kept in
 # data/offline-wiki/cache.sqlite: the first build of a large region takes hours (Baden-Württemberg:
@@ -55,16 +65,16 @@
 #      infra/.env (OWM_IMAGES/geocoder:OWM_VERSION) on a box running CI's images, else built
 #      from apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=0 (search files without texts),
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it), PACK_JOBS (processes
-#      that pack the routing tiles; default half the processors).
+#      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
+#      recipes), VALHALLA_TILES_TAR and BASEMAP (other archives), MAP_MAXZOOM.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 OUT="${OFFLINE_OUT:-data/tiles/offline}"
-BASEMAP=data/tiles/basemap.pmtiles
-# Valhalla's routing tiles: the loose files of a build host, or the archive Valhalla serves
-# from (a serving host that got its graph from remote-build.sh has only that)
-TILES="${VALHALLA_TILES:-data/valhalla/valhalla_tiles}"
+BASEMAP="${BASEMAP:-data/tiles/basemap.pmtiles}"
+# Valhalla's routing tiles: the archive Valhalla serves from
 TILES_TAR="${VALHALLA_TILES_TAR:-data/valhalla/valhalla_tiles.tar}"
+OFFLINE_FILES="${OFFLINE_FILES:-0}"
 # the map's detail offline: one zoom below the server's (MapLibre enlarges it), which
 # roughly halves the download
 MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
@@ -105,10 +115,18 @@ PY
 import json, os, sys
 out = sys.argv[1]
 listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
+def fsize(path):
+    # a file, or its recipe (offline-virtual.py: the size is in its first line)
+    if os.path.isfile(path):
+        return os.path.getsize(path)
+    if os.path.isfile(path + ".virtual"):
+        with open(path + ".virtual", "rb") as f:
+            return json.loads(f.readline())["size"]
+    return None
 for r in listed["regions"]:
-    gz = f"{out}/{r['id']}.{r['built']}.routing.tar.gz"
-    if os.path.isfile(gz):
-        r["routingGzBytes"] = os.path.getsize(gz)
+    gz = fsize(f"{out}/{r['id']}.{r['built']}.routing.tar.gz")
+    if gz is not None:
+        r["routingGzBytes"] = gz
     else:
         r.pop("routingGzBytes", None)
 tmp = f"{out}/regions.json.part"
@@ -119,16 +137,8 @@ PY
   exit 0
 fi
 if [[ $SEARCH_ONLY == 0 ]]; then
-  # the tool that cuts the map: also on a serving host that got its tiles from remote-build.sh
-  # (the version download.sh installs, from the same place)
-  if [[ ! -x data/bin/pmtiles ]]; then
-    version=$(sed -n 's/^PMTILES_VERSION="\(.*\)"$/\1/p' scripts/data/download.sh)
-    mkdir -p data/bin
-    curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${version}/go-pmtiles_${version}_Linux_x86_64.tar.gz" \
-      | tar -xz -C data/bin pmtiles
-  fi
   [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
-  [[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
+  [[ -s $TILES_TAR ]] || { echo "no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
 fi
 [[ -s data/geocoder/index/meta.json ]] || { echo "no data/geocoder/index: build the search index first (scripts/data/import-geocoder.sh)" >&2; exit 1; }
 # the tool that cuts the search index, unless one is given: on a box running CI's images
@@ -150,7 +160,7 @@ flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for
 # what a run cut short left half written (no other run is writing now; a search-only run
 # writes only search indexes)
 if [[ $SEARCH_ONLY == 0 ]]; then
-  rm -f "$OUT"/*.part
+  rm -f "$OUT"/*.part "$OUT"/.sources/*.part
 else
   rm -f "$OUT"/*.search.sqlite.part
 fi
@@ -257,6 +267,16 @@ PY
   exit 0
 fi
 
+# the main archives the builds are cut from, linked (named after their size and time: the
+# same link for the same archive), and the routing tiles packed once beside theirs
+ROUTING_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 scripts/data/offline-virtual.py source "$TILES_TAR" "$OUT/.sources" routing)
+MAP_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 scripts/data/offline-virtual.py source "$BASEMAP" "$OUT/.sources" map)
+if [[ ! -s $ROUTING_SRC.packed || ! -s $ROUTING_SRC.packed.idx ]]; then
+  echo "==> packing the routing tiles of $(basename "$ROUTING_SRC") once for all regions"
+  nice -n 10 python3 scripts/data/offline-virtual.py store "$ROUTING_SRC"
+fi
+export ROUTING_SRC MAP_SRC
+
 while IFS=$'\t' read -r id name bbox; do
   [[ -z $id ]] && continue
   if (($# > 0)) && [[ ! " $* " == *" $id "* ]]; then continue; fi
@@ -265,60 +285,49 @@ while IFS=$'\t' read -r id name bbox; do
   # app takes files of the name it is downloading as that build's)
   build=$(date -u +%Y%m%dT%H%M%SZ)$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
   echo "==> $id ($name, $bbox), build $build"
-  # the routing tiles first: the pair counts as a build once its map is there
-  python3 - "$TILES" "$TILES_TAR" "$OUT/$id.$build.routing.tar" "$bbox" <<'PY'
-import os, sys, tarfile
-tiles, archive, out, bbox = sys.argv[1], sys.argv[2], sys.argv[3], [float(v) for v in sys.argv[4].split(",")]
-west, south, east, north = bbox
-# Valhalla's tile grid: 4° tiles on level 0 (motorways), 1° on level 1, 0.25° on level 2;
-# a tile's id counts columns west to east, rows south to north
-SIZE = {0: 4.0, 1: 1.0, 2: 0.25}
-wanted = []
-for level, size in SIZE.items():
-    cols = round(360 / size)
-    for row in range(int((south + 90) // size), int((north + 90) // size) + 1):
-        for col in range(int((west + 180) // size), int((east + 180) // size) + 1):
-            tile = f"{row * cols + col:0{9 if level == 2 else 6}d}"
-            wanted.append(f"{level}/" + "/".join(tile[i : i + 3] for i in range(0, len(tile), 3)) + ".gph")
-count = 0
-with tarfile.open(out + ".part", "w") as tar:
-    if os.path.isdir(os.path.join(tiles, "2")):
-        for rel in wanted:
-            path = os.path.join(tiles, rel)
-            if os.path.isfile(path):
-                tar.add(path, arcname=rel)
-                count += 1
-    else:
-        # out of Valhalla's archive, in the order asked for: the same tiles as from loose tiles
-        # (the entries' metadata, such as mode and owner, comes from the archive instead)
-        with tarfile.open(archive) as src:
-            members = {m.name: m for m in src if m.isfile()}
-            for rel in wanted:
-                member = members.get(rel)
-                if member is not None:
-                    tar.addfile(member, src.extractfile(member))
-                    count += 1
-if count == 0:
-    os.remove(out + ".part")
-    sys.exit(f"no routing tiles for {bbox}: is the region inside the routing graph?")
-os.replace(out + ".part", out)
-print(f"    {count} routing tiles")
-PY
-  pack_routing "$id" "$build"
+  # the routing tiles first (as recipes, see above): the build counts once its map is there
+  files="$OUT/$id.$build"
+  python3 scripts/data/offline-virtual.py routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual"
+  python3 scripts/data/offline-virtual.py packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
   cut_search "$id" "$build" "$bbox"
-  data/bin/pmtiles extract "$BASEMAP" "$OUT/$id.$build.pmtiles.part" --bbox="$bbox" --maxzoom="$MAP_MAXZOOM" >/dev/null
+  python3 scripts/data/offline-virtual.py map "$MAP_SRC" "$bbox" "$MAP_MAXZOOM" "$files.pmtiles.virtual.part"
+  if [[ $OFFLINE_FILES != 0 ]]; then
+    # the files themselves, out of the recipes (the map still as .part: see below)
+    for f in routing.tar routing.tar.gz; do
+      nice -n 10 python3 scripts/data/offline-virtual.py write "$files.$f.virtual" "$files.$f"
+      rm "$files.$f.virtual"
+    done
+    nice -n 10 python3 scripts/data/offline-virtual.py write "$files.pmtiles.virtual.part" "$files.pmtiles.part"
+    rm "$files.pmtiles.virtual.part"
+  fi
   # what this build was cut with, beside it: the list takes the box from here, never from a
   # line of offline-regions.tsv edited since
   python3 -c 'import json,sys; json.dump({"name": sys.argv[1], "bbox": [float(v) for v in sys.argv[2].split(",")]}, open(sys.argv[3], "w", encoding="utf-8"), ensure_ascii=False)' \
     "$name" "$bbox" "$OUT/$id.$build.json"
-  mv "$OUT/$id.$build.pmtiles.part" "$OUT/$id.$build.pmtiles"
+  if [[ $OFFLINE_FILES != 0 ]]; then
+    mv "$files.pmtiles.part" "$files.pmtiles"
+  else
+    mv "$files.pmtiles.virtual.part" "$files.pmtiles.virtual"
+  fi
 done <<<"$regions"
 
 # the list for the app: the newest complete build of each region, how large, and from when;
 # then away with the builds it no longer names
-python3 - "$OUT" "${REGION:-}" <<'PY'
+# (the archives of this run stay linked, also when no build was made of them; with
+# OFFLINE_FILES=1 nothing needs them)
+keep_sources=("$ROUTING_SRC" "$MAP_SRC")
+[[ $OFFLINE_FILES == 0 ]] || keep_sources=()
+python3 - "$OUT" "${REGION:-}" "${keep_sources[@]}" <<'PY'
 import glob, json, os, re, sqlite3, sys
-out, extra = sys.argv[1], sys.argv[2]
+out, extra, sources_now = sys.argv[1], sys.argv[2], sys.argv[3:]
+def fsize(path):
+    # a file, or its recipe (offline-virtual.py: the size is in its first line)
+    if os.path.isfile(path):
+        return os.path.getsize(path)
+    if os.path.isfile(path + ".virtual"):
+        with open(path + ".virtual", "rb") as f:
+            return json.loads(f.readline())["size"]
+    return None
 lines = [l for l in open("scripts/data/offline-regions.tsv", encoding="utf-8").read().splitlines() if l and not l.startswith("#")]
 if extra:
     lines.append(extra)
@@ -352,9 +361,11 @@ def fmt(se):
 for line in lines:
     rid, name, bbox = line.split("\t")
     builds = sorted(
-        m.group(1)
-        for m in (re.fullmatch(re.escape(rid) + r"\.([0-9A-Za-z]+)\.pmtiles", os.path.basename(p)) for p in glob.glob(f"{out}/{rid}.*.pmtiles"))
-        if m and os.path.isfile(f"{out}/{rid}.{m.group(1)}.routing.tar")
+        {
+            m.group(1)
+            for m in (re.fullmatch(re.escape(rid) + r"\.([0-9A-Za-z]+)\.pmtiles(\.virtual)?", os.path.basename(p)) for p in glob.glob(f"{out}/{rid}.*.pmtiles*"))
+            if m and fsize(f"{out}/{rid}.{m.group(1)}.routing.tar") is not None
+        }
     )
     # the newest build that says what it was cut with (its own record, or an earlier list's
     # entry of it); one without either (of a run cut short) is not published
@@ -370,18 +381,20 @@ for line in lines:
         continue
     build, meta = known[-1]
     pm, rt, se = f"{out}/{rid}.{build}.pmtiles", f"{out}/{rid}.{build}.routing.tar", f"{out}/{rid}.{build}.search.sqlite"
-    keep |= {os.path.basename(pm), os.path.basename(rt), os.path.basename(rt) + ".gz", os.path.basename(se), f"{rid}.{build}.json"}
+    for f in (pm, rt, rt + ".gz"):
+        keep |= {os.path.basename(f), os.path.basename(f) + ".virtual"}
+    keep |= {os.path.basename(se), f"{rid}.{build}.json"}
     entry = {
         "id": rid,
         "name": meta["name"],
         "bbox": meta["bbox"],
-        "mapBytes": os.path.getsize(pm),
-        "routingBytes": os.path.getsize(rt),
+        "mapBytes": fsize(pm),
+        "routingBytes": fsize(rt),
         "built": build,
     }
     # its routing tiles packed (a build from before them has none: the app downloads the tar)
-    if os.path.isfile(rt + ".gz"):
-        entry["routingGzBytes"] = os.path.getsize(rt + ".gz")
+    if fsize(rt + ".gz") is not None:
+        entry["routingGzBytes"] = fsize(rt + ".gz")
     # its search index (a build from before them has none): the app downloads it when it reads its format
     earlier = said.get((rid, build), {})
     if "searchBytes" in earlier and (not os.path.isfile(se) or os.path.getsize(se) != earlier["searchBytes"] or fmt(se) != earlier.get("searchFormat")):
@@ -402,10 +415,23 @@ tmp = f"{out}/regions.json.part"
 json.dump({"regions": regions}, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 os.replace(tmp, f"{out}/regions.json")
 removed = 0
-ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|routing\.tar|routing\.tar\.gz|search\.sqlite|json)")
+ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|routing\.tar|routing\.tar\.gz|search\.sqlite|json)(\.virtual)?")
 for path in glob.glob(f"{out}/*"):
     name = os.path.basename(path)
     if os.path.isfile(path) and ours.fullmatch(name) and name not in keep:
+        os.remove(path)
+        removed += 1
+# the main archives no listed build is cut from any more (an older graph or map, kept for the
+# builds of before: they go now, and their space with them); those of this run stay
+used = {os.path.abspath(p) for p in sources_now}
+for name in keep:
+    if name.endswith(".virtual") and os.path.isfile(f"{out}/{name}"):
+        with open(f"{out}/{name}", "rb") as f:
+            used |= {os.path.abspath(os.path.join(out, s["path"])) for s in json.loads(f.readline())["sources"]}
+# (a store is the tar's name and .packed, with its index beside it)
+used |= {p + ".packed" for p in used} | {p + ".packed.idx" for p in used} | {p + ".idx" for p in used}
+for path in glob.glob(f"{out}/.sources/*"):
+    if os.path.abspath(path) not in used:
         os.remove(path)
         removed += 1
 print(f"==> {len(regions)} region(s) in {out}/regions.json" + (f", {removed} older file(s) removed" if removed else ""))
