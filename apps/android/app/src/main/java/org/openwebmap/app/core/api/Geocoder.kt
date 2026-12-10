@@ -481,7 +481,20 @@ class Geocoder(
         // across the regions already, with the names of all languages
         // about half the width of the view: what the user is looking at
         val radiusKm = max(10.0, 40_000 / 2.0.pow(zoom))
-        fun phoneMode(local: Found) = Found(mergeResults(local.places, emptyList(), q, limit, SearchView(near, radiusKm)), fromPhone = true)
+        val airportQuery = listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome")
+        suspend fun phoneMode(local: Found): Found {
+            // the phone's own airport lookup for a code: "eddf" in small letters, as phones type
+            // it, finds the airport there too (its codes count only in capitals or filtered)
+            val airports = if (queryAsAirportCode(query) == null) emptyList() else try {
+                search(airportQuery).takeIf { it.fromPhone }?.places.orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val view = SearchView(near, radiusKm)
+            return Found(mergeResults(local.places, emptyList(), q, limit, view, airports = airports), fromPhone = true)
+        }
         if (phoneAnswers()) {
             val local = search(base + bias)
             return if (local.fromPhone) phoneMode(local) else local
@@ -513,7 +526,7 @@ class Geocoder(
             // 3–4 letter word, so "Bonn" also offers Köln/Bonn Airport, as "Frankfurt" does
             val airports = async {
                 if (query.trim().length >= 5 || queryAsAirportCode(query) != null) {
-                    bestEffort(listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome"))
+                    bestEffort(airportQuery)
                 } else {
                     emptyList()
                 }

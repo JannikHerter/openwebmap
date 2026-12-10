@@ -28,9 +28,15 @@ describe("airport cards", () => {
     expect(terminalRadiusKm({ ...fra, bbox: undefined })).toBe(4);
   });
 
-  it("keeps the terminals inside the airport, once each, numbered ones first", () => {
+  it("keeps the terminals inside the airport, once each, numbered ones first, none airside", () => {
     const found = [
-      at("N7", "Flugsteig A", 8.57, 50.047),
+      at("N7", "General Aviation Terminal", 8.57, 50.047),
+      // airside: piers, satellites, links (Frankfurt, Munich, Schiphol, Brussels)
+      at("N9", "Flugsteig A", 8.57, 50.047),
+      at("N10", "Terminal 2 Satellit", 8.57, 50.047),
+      at("N11", "B-pier", 8.57, 50.047),
+      at("N12", "AB-link", 8.57, 50.047),
+      at("N13", "Connector", 8.57, 50.047),
       at("N1", "Terminal 2", 8.59, 50.05),
       at("N2", "Terminal 10", 8.58, 50.05),
       at("N8", "Terminal 1 Flugsteig B", 8.573, 50.049),
@@ -39,6 +45,6 @@ describe("airport cards", () => {
       at("N5", "Aeroclub Egelsbach", 8.64, 49.96),
       at("N6", "", 8.57, 50.04),
     ];
-    expect(terminalsOf(fra, found).map((p) => p.id)).toEqual(["N3", "N1", "N2", "N7", "N8"]);
+    expect(terminalsOf(fra, found).map((p) => p.id)).toEqual(["N3", "N1", "N2", "N7"]);
   });
 });

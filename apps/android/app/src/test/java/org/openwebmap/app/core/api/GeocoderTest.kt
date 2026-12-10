@@ -654,6 +654,23 @@ class GeocoderTest {
     }
 
     @Test
+    fun `when the phone answers, an airport code in small letters asks it for the airport too`() = runTest {
+        val none = """{"type":"FeatureCollection","features":[]}"""
+        val fra = """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point",""" +
+            """"coordinates":[8.57,50.04]},"properties":{"osm_type":"W","osm_id":5,"osm_key":"aeroway",""" +
+            """"osm_value":"aerodrome","name":"Frankfurt Airport","extra":{"iata":"FRA","icao":"EDDF"}}}]}"""
+        http.on("/api/search/api") { r -> HttpResponse(200, if (r.kind() == "airports") fra else none, local = true) }
+        val phone = Geocoder(http, phoneAnswers = { true }) { language }
+        val found = phone.find("eddf", near = amsterdam, zoom = 12.0)
+        assertEquals(listOf("local", "airports"), searches().map { it.kind() })
+        assertEquals(listOf("W5"), found.places.map { it.id })
+        // not a code: one question, as before
+        http.requests.clear()
+        phone.find("Kölner Dom", near = amsterdam, zoom = 12.0)
+        assertEquals(listOf("local"), searches().map { it.kind() })
+    }
+
+    @Test
     fun `the search is biased more tightly than the view, between zoom 4 and 16`() = runTest {
         http.on("/api/search/api", ::koelnerDom)
         suspend fun biasAt(zoom: Double): String? {

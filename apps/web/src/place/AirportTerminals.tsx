@@ -35,9 +35,15 @@ export function terminalRadiusKm(airport: Place): number {
 const MAIN_TERMINAL = /\bterminal \S{1,3}$/i;
 
 /**
- * The terminals of an airport among the ones found around it (OSM tags piers and lounges as
- * terminals too): inside its area (not the next airfield's), one per name, the numbered
- * terminals first, each group in natural order ("Terminal 2" before "Terminal 10").
+ * Airside parts that OSM tags as terminals too: piers, gates, satellites, the links between
+ * them. Passengers reach them through security, not by car or train: no directions there.
+ */
+const AIRSIDE = /\b(pier|flugsteig|satellit|gate\b|connector|link\b|concourse|jetée)/i;
+
+/**
+ * The terminals of an airport among the ones found around it: inside its area (not the next
+ * airfield's), not airside, one per name, the numbered terminals first, each group in natural
+ * order ("Terminal 2" before "Terminal 10").
  */
 export function terminalsOf(airport: Place, found: Place[]): Place[] {
   const b = airport.bbox;
@@ -46,7 +52,7 @@ export function terminalsOf(airport: Place, found: Place[]): Place[] {
     (p.lngLat[0] >= b[0] && p.lngLat[0] <= b[2] && p.lngLat[1] >= b[1] && p.lngLat[1] <= b[3]);
   const byName = new Map<string, Place>();
   for (const p of found) {
-    if (p.name && inside(p) && !byName.has(p.name)) byName.set(p.name, p);
+    if (p.name && inside(p) && !AIRSIDE.test(p.name) && !byName.has(p.name)) byName.set(p.name, p);
   }
   const main = (p: Place) => (MAIN_TERMINAL.test(p.name) ? 0 : 1);
   return [...byName.values()].sort(

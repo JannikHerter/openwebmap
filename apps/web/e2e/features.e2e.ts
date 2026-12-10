@@ -660,7 +660,9 @@ test("an airport is found by its code and lists its terminals (intercepted)", as
     if (tag !== "aeroway:terminal") return route.fulfill({ json: airportFeatures([]) });
     return route.fulfill({
       json: airportFeatures([
-        { id: 910011, name: "Flugsteig A", at: [8.5677, 50.0471], value: "terminal" },
+        { id: 910011, name: "AIRail Terminal", at: [8.5677, 50.0471], value: "terminal" },
+        // airside: no button
+        { id: 910015, name: "Flugsteig A", at: [8.5677, 50.0471], value: "terminal" },
         { id: 910012, name: "Terminal 2", at: [8.5865, 50.0517], value: "terminal" },
         { id: 910013, name: "Terminal 1", at: [8.5733, 50.0506], value: "terminal" },
         // another airfield's, outside the airport
@@ -678,7 +680,7 @@ test("an airport is found by its code and lists its terminals (intercepted)", as
   await expect(card.getByRole("heading", { name: "Frankfurt Airport" })).toBeVisible();
   await expect(card).toContainText("Airport · FRA");
   const terminals = card.getByRole("region", { name: "Terminals" }).getByRole("button");
-  await expect(terminals).toHaveText(["Terminal 1", "Terminal 2", "Flugsteig A"]);
+  await expect(terminals).toHaveText(["Terminal 1", "Terminal 2", "AIRail Terminal"]);
   await terminals.first().click();
   await expect(
     page.locator(".place-card").getByRole("heading", { name: "Terminal 1" }),

@@ -74,8 +74,10 @@ This is cheap and helps everyone who flies, without any flight data:
 This is the "flight radar" layer: planes moving over the map, tap one to see callsign,
 altitude, speed and a plausible route. With adsb.lol it fits our architecture: the places
 service polls one set of circles for the region (≈ 4 circles of 250 nm cover DE/NL/BE/LU),
-caches the result for 10–15 s and serves it to every client. Browsers never call adsb.lol
-directly (ADR 0005). One poll every 12 s is 7,200 a day, exactly the feeder key's quota.
+and serves its last sweep to every client. Browsers never call adsb.lol directly (ADR 0005).
+The feeder key's quota is 7,200 requests a day, one every 12 s: one sweep of the 4 circles
+every 48 s (a sweep every 12 s would take 28,800). Planes would jump about 10 km between
+sweeps; smooth movement needs a bigger quota or extrapolation from speed and heading.
 
 What blocks it:
 
