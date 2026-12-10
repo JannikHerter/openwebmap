@@ -597,19 +597,7 @@ export function CategoryPanel() {
         setResults(list);
         setStatus("ready");
         if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
-        const states = await evaluateOpenStates(
-          list
-            .filter((p) => p.tags?.opening_hours)
-            .map((p) => ({
-              id: p.id,
-              value: p.tags?.opening_hours ?? "",
-              lngLat: p.lngLat,
-              region: {
-                ...(p.country ? { country: p.country } : {}),
-                ...(p.state ? { state: p.state } : {}),
-              },
-            })),
-        ).catch(() => new Map<string, OpenState>());
+        const states = await openStatesOf(list);
         if (!controller.signal.aborted) setOpenStates(states);
       })
       .catch((err: unknown) => {
