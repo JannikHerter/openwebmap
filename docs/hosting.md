@@ -10,7 +10,7 @@ re-architecting.
 | Web app | static files (~3.2 MB of text; the build writes Brotli copies, ~690 kB for all of it instead of ~825 kB gzipped, which the gateway serves as they are; no source maps) | — | CDN |
 | Basemap | one static file (~9 GB PMTiles) + fonts/sprites | storage only | CDN |
 | Search | geocoder service | see `research/2026-11-cost-reduction.md` | more replicas |
-| Valhalla | C++ service | ~3 GB RAM: 0.5–1 GB process + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
+| Valhalla | C++ service | ~3 GB RAM: 1–1.5 GB process ([with jemalloc](#valhalla-memory)) + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.3–0.6 GB RAM (heap cap 512 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 1.5 GB limit for full speed with realtime; 2.1 GB disk | more replicas |
@@ -27,9 +27,10 @@ fetch the new versions sit next to the live ones, so expect a peak of **~70–80
 [Updating data](#updating-data)). The 64 GB of the earlier plan were rebuild headroom, not
 serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
 
-- **Valhalla** needs ~3 GB: its process (0.5–1 GB) plus the page cache for the parts of
-  `valhalla_tiles.tar` that requests touch. With less, routes get slower (2 GB: p50 22 ms
-  instead of 6 ms in our benchmark; 1 GB is unusable with parallel requests). A memory limit
+- **Valhalla** needs ~3 GB: its process (1–1.5 GB, [Valhalla memory](#valhalla-memory))
+  plus the page cache for the parts of `valhalla_tiles.tar` that requests touch. With less,
+  routes get slower (2 GB: p50 22 ms instead of 6 ms in our benchmark; 1 GB is unusable
+  with parallel requests). A memory limit
   must leave that much page cache above the process (5.25 GB in `infra/compose.16gb.yml`,
   see [A 16 GB box](#a-16-gb-box)). `scripts/data/valhalla-limits.sh` sets
   `thor.clear_reserved_memory`, so that search memory is freed after each request instead
@@ -286,6 +287,52 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
 
+### Valhalla memory
+
+Valhalla runs from `infra/valhalla/Dockerfile`: the upstream image with jemalloc preloaded
+(`LD_PRELOAD`) and `MALLOC_CONF=background_thread:true`. With glibc's malloc the process on
+openwebmap.org grew to 3.46 GB of anonymous memory in four days (2026-12-09), of which
+~1.1 GB is data it uses. Four of its 14 malloc arenas held 3.2 GB: glibc keeps memory a
+request frees in the middle of a thread's arena there, for that thread's next requests.
+jemalloc returns freed pages after ~10 s. Its background thread does that work, not the
+request threads; without it, p95 at 8 parallel clients was 5–8 % worse than glibc's in
+most runs.
+
+Measured with `scripts/bench/valhalla-compare.sh` on openwebmap.org: a second Valhalla
+next to the live one (same tiles, read-only, `--cpus 4 --memory 5g`), 600 requests in the
+production mix (`scripts/bench/valhalla-requests.ts`: the traffic service's map matching,
+the transit service's trees, the app's routes, isochrones and elevation). Speed in 5
+rounds of glibc and jemalloc back to back, memory over 2 h of load: 10-minute cycles of
+2 min with 8 clients, 3 min with 2, 5 min idle.
+
+| | glibc (before) | jemalloc + background thread |
+|---|---|---|
+| Anonymous memory under load, average (max) | 1,778 MB (1,891) | 1,335 MB (1,552) |
+| Anonymous memory idle | 1,752 MB, never lower | 1,140 MB |
+| Throughput at 1 / 4 / 8 clients, median of 5 rounds | | −1 % / +11 % / +7 % |
+| p95 at 1 / 4 / 8 clients | | +6 % / −6 % / +3 % |
+
+The speed changes are inside glibc's own spread between rounds (the box served the live
+site at the same time): no measurable loss.
+
+In 2 h glibc wastes ~0.6 GB. On the live box it was ~2.3 GB after four days, so expect
+more there. Not worth it: THP off for Valhalla (1,689 MB after 2 h, no faster),
+`glibc.malloc.arena_max=4` (1,540 MB, still never lower when idle), a fixed
+`glibc.malloc.mmap_threshold` (−60 % throughput). Details:
+`research/2026-12-server-limits.md#finding-1-valhallas-anonymous-memory-is-allocator-waste`.
+
+The memory limits stay as they are. Valhalla's (9.5 GB on 16 GB) is mostly page cache for
+the tiles (6.9 GB) and the elevation data (2.3 GB), and what the process no longer holds
+goes to that cache under the same limit. The 16 GB limits add up to 15.2 GB: if the OS needs
+more room, Valhalla's is the one to lower, once a process with a week of uptime has stayed
+near 1.5 GB. Every deploy restarts Valhalla (its image is tagged with the commit, see
+[Deploying](#deploying)), so that takes a week without a deploy. The traffic service's limit
+(1,088 MB) is its own Node heap and doesn't depend on Valhalla's allocator.
+
+To see it on the box, as the user the stack runs as:
+`grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
+again, set `LD_PRELOAD: ""` in its environment.
+
 ## Setting up the server
 
 A fresh Debian 13 server (netcup's "Debian 13 minimal" image) becomes the serve host with
@@ -327,10 +374,11 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
 - **What CI does** (`.github/workflows/ci.yml`, job `images`): for every commit on main that
   passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
-  `transit` and `gateway` (Caddy with the Caddyfile and the built web app in it), the gateway
-  image is checked with `scripts/ci/smoke-gateway.sh`, and all five are pushed as
-  `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like `latest`: what
-  runs is one known commit.
+  `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
+  memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
+  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are
+  pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
+  `latest`: what runs is one known commit.
 - **On the box** (`infra/compose.images.yml` on top of the other files). The settings live
   in `infra/.env`, which compose reads for every command (so a later `restart` or `up` uses
   the same ones). openwebmap.org's:
@@ -357,8 +405,13 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
   (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
   hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
-  instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust.
+  instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust. Every
+  service whose image changed is recreated; since PR #155 that includes Valhalla (our
+  image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
+  page cache).
 - **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
+  To a commit from before PR #155, check that commit out too: its compose files run the
+  upstream Valhalla, for which CI pushed no `valhalla` image.
 - **Access**: the packages follow the repository's visibility. Since the repository is public
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
   once with a token that may only read packages (`docker login ghcr.io -u <user>`, a classic

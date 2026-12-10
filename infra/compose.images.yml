@@ -1,6 +1,6 @@
 # Images from a registry instead of builds on this host (docs/hosting.md#deploying): our four
-# services and the gateway with the web app in it, as CI built and tested them for one
-# commit (scripts/ci/build-images.sh, .github/workflows/ci.yml).
+# services, Valhalla with jemalloc and the gateway with the web app in it, as CI built and
+# tested them for one commit (scripts/ci/build-images.sh, .github/workflows/ci.yml).
 #
 #   export OWM_IMAGES=ghcr.io/<owner>/openwebmap OWM_VERSION="$(git rev-parse HEAD)"
 #   docker compose -f infra/docker-compose.yml -f infra/compose.12gb.yml \
@@ -15,6 +15,8 @@ services:
     image: "${OWM_IMAGES:?set OWM_IMAGES, e.g. ghcr.io/owner/openwebmap}/geocoder:${OWM_VERSION:?set OWM_VERSION to the commit to run}"
   traffic:
     image: "${OWM_IMAGES}/traffic:${OWM_VERSION}"
+  valhalla:
+    image: "${OWM_IMAGES}/valhalla:${OWM_VERSION}"
   places:
     image: "${OWM_IMAGES}/places:${OWM_VERSION}"
   transit:
