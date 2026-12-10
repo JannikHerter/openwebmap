@@ -208,7 +208,7 @@ def report(now, before=None):
     row = f"{'all served data':28}{gb(total)} {total / pbf:14.2f}"
     if before:
         b = sum(before["components"].values())
-        row += f"  {gb(b)}{100 * (total - b) / b:+8.0f}%"
+        row += f"  {gb(b)}" + (f"{100 * (total - b) / b:+8.0f}%" if b else "")
     print(row)
     d = now["detail"]
     if c["routing tiles"] and c["offline: routing"]:
@@ -246,7 +246,9 @@ def report(now, before=None):
     if now.get("sample"):
         print("\npacked share of sampled chunks (1.00 = does not pack)")
         for path, s in now["sample"].items():
-            print(f"  {path:52} zstd -3 {s.get('zstd', 0):.2f}   lz4 {s.get('lz4', 0):.2f}")
+            # (a tool that isn't installed has no number: 0.00 would read as "packs to nothing")
+            share = {t: f"{s[t]:.2f}" if t in s else " n/a" for t in ("zstd", "lz4")}
+            print(f"  {path:52} zstd -3 {share['zstd']}   lz4 {share['lz4']}")
     if now.get("stack"):
         print(f"\n{'container':12}{'process MB':>12}{'cache MB':>10}{'peak MB':>9}{'limit MB':>10}")
         for name, m in sorted(now["stack"].items()):

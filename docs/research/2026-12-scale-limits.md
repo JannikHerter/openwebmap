@@ -174,8 +174,9 @@ applied, not a measurement on the box; nothing here is deployed yet)_:
 | Share of the 320 GB disk, before → after | 18 → 8 % | 23 → 11 % | 47 → 22 % | 96 → 42 % |
 
 (Timetables left out on both sides, 2.2 GB today.) After a monthly update the recipes keep
-the previous basemap and graph until the offline regions are listed again: 16 GB today, ~78 GB
-for Europe, for the length of that run. Even then Europe stays near 215 GB.
+the previous basemap, graph and packed graph until the offline regions are listed again:
+19 GB today, ~92 GB for Europe, for the length of that run. Even then Europe stays near
+230 GB.
 
 The other limits:
 

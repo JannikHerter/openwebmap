@@ -178,7 +178,7 @@ there is one (the area card already does).
 | `apps/places/src/reviews.ts:177` `REVIEW_BOUNDS` | Mangrove mirror, review writes | no reviews in the new country, writing one is refused |
 | `scripts/data/mosmix-stations.ts:11` `BBOX` → `mosmix-stations.json` | forecast stations | no forecast more than 40 km from the old area (Vienna, Lyon) |
 | `apps/places/src/radar.ts` `RADAR_BOUNDS` (1.5–18.5° E, 45.5–56° N) | rain radar frame | radar cut (it is DWD's composite: it ends a little beyond Germany anyway) |
-| `scripts/data/imagery-coverage.py:21` `CLIP` | coverage of imagery sources | a polygon not wholly inside 2–16° E, 47–56° N was dropped without a word: all of France's regions, most of Austria's (**fixed** in this branch: Europe's box, −25…45° E, 34…72° N; today's output is the same) |
+| `scripts/data/imagery-coverage.py:21` `CLIP` | coverage of imagery sources | a polygon not wholly inside 2–16° E, 47–56° N was dropped without a word: all of France's regions, most of Austria's (**fixed** in this branch: Europe's box with the Atlantic islands, −32…45° E, 27…72° N; today's output is the same) |
 | `scripts/data/offline-regions.tsv` | Android offline regions | the country can't be downloaded |
 | `apps/geocoder/eval/gen.ts`, `eval/common.ts` | eval query sets (finding 18) | the new country isn't evaluated |
 
@@ -415,7 +415,7 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
    admin_level=2 relation; e.g. AT 16239, CH 51701, LI 1155955, FR 2202162, MC 1124039,
    DK 50046, CZ 51684, PL 49715 _(verify on openstreetmap.org)_), `TILES_BBOX` (or a
    `TILES_REGION` outline).
-6. `scripts/valhalla-limits.sh`: `max_distance` if the region is wider than ~1 500 km.
+6. `scripts/data/valhalla-limits.sh`: `max_distance` if the region is wider than ~1 500 km.
 7. `scripts/data/offline-regions.tsv`: the country's offline regions.
 8. `scripts/data/mosmix-stations.ts` `BBOX`, then regenerate
    `apps/places/src/weather/mosmix-stations.json`.
@@ -492,10 +492,10 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 
 ## Bugs found on the way
 
-These exist today, with the current four countries:
+These existed when the audit was made, with the current four countries:
 
-1. **The area card says "No live speeds measured here" in Luxembourg, Flanders and
-   Hamburg.** `apps/web/src/ui/area.ts:116` `flowAt` keeps the measured flow only where the
+1. _(fixed on main since, PR #111)_ **The area card says "No live speeds measured here" in
+   Luxembourg, Flanders and Hamburg.** `apps/web/src/ui/area.ts:116` `flowAt` keeps the measured flow only where the
    country is `nl` ("only the Netherlands publishes live speeds"). PR #46 (merged
    2026-12-10) added live flow from CITA (all of Luxembourg's motorways), Meten-in-Vlaanderen
    and Verkehrslage Hamburg, but didn't change the area card; docs/architecture.md ("Where no
