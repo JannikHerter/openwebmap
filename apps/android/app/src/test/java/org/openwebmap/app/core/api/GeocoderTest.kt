@@ -307,9 +307,9 @@ class GeocoderTest {
         // the land use is a "locality" to Photon
         val global = listOf(taufkirchen, landuse.copy(kind = "locality"))
         val got = ids(mergeResults(textSearch, global, "ikea", 8, riedlingen, brand = listOf(ulm, sindelfingen, ludwigsburg)))
-        // the brand's other places (a farther store, its restaurant) are the chain list's; things
-        // that only carry the name are left out
-        assertEquals(listOf("W1", "W2", "W3"), got)
+        // a farther store the text search found is the chain list's; its restaurant (another
+        // class) stays after the stores; things beside them that only carry the name are left out
+        assertEquals(listOf("W1", "W2", "W3", "N8"), got)
         // without a chain the text search's order is kept
         val plain = ids(mergeResults(textSearch, emptyList(), "ikea", 8, riedlingen))
         assertTrue(plain.contains("W4"))
