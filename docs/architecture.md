@@ -10,7 +10,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
  Browser            │                                                                                   │
  apps/web  ───────► │  /            static web app (apps/web/dist)                                       │
  (React,            │  /tiles/*     basemap.pmtiles, terrain.pmtiles (HTTP range requests, CDN-cacheable) │
-  MapLibre)         │  /map-assets/* fonts       /map-sprites/* the style's sprite (part of the app)      │
+  MapLibre)         │  /tiles/offline/* the app's regions; map + routing assembled by places (ADR 0017)   │
+                    │  /map-assets/* fonts       /map-sprites/* the style's sprite (part of the app)      │
                     │  /api/search  ──► geocoder      (apps/geocoder: Rust + tantivy, Photon API)         │
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │

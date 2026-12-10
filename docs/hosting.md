@@ -491,7 +491,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
-| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/bin/pmtiles` (installed by the script if missing, the version `download.sh` uses), `data/tiles/basemap.pmtiles` and the routing tiles, which it reads from `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) when there is no loose tile directory, plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
+| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) on the file system of `data/tiles` (the map and routing files are recipes reading them through hard links in `data/tiles/offline/.sources`, served by the places service, [ADR 0017](decisions/0017-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead), plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
 
 **The daily transit refresh** has two modes, chosen with `TRANSIT_REFRESH` in `infra/.env`.
 `install-transit-timer.sh` reads it and writes it into the service, so the service and what
@@ -669,9 +669,10 @@ image has no realtime at all (MOTIS gets 404); the new image next to an older im
 as before (no `gtfsrt-feeds.json`: MOTIS fetches the feeds itself).
 
 `scripts/data/update-region.sh` runs all of these (except transit, unless listed in `STEPS`,
-and except the offline regions: they are optional, 1–2 GB per federal state, and built from
+and except the offline regions: they are optional, a search index per region and recipes
+for the rest (ADR 0017), and built from
 the finished map and graph, so run `build-offline.sh` on the serving box afterwards; it
-writes a build's three files and its record (`<id>.<build>.json`: name and box) first and
+writes a build's files and its record (`<id>.<build>.json`: name and box) first and
 `regions.json` last, so the list never names files
 that are not there yet. Phones with a region of the old graph keep using it until they
 update),
@@ -726,7 +727,8 @@ reachable from the serve host over ssh (except with `local`, below). With `TILES
 the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
 missing). **Disk on the serve host:** live data ~35–50 GB
 (Valhalla ~10, geocoder ~5.5, MOTIS ~2.1, tiles ~12, places caches up to ~4, feeds ~1, the
-offline regions ~20; the Photon fallback adds ~15 if kept); an update stages ~27 GB next
+offline regions ~5: their search indexes and the packed graph, plus the previous map and graph
+while the regions of before are still listed; the Photon fallback adds ~15 if kept); an update stages ~27 GB next
 to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
 downloads in `data/tiles/.next`, the fetched ones while `--delay-updates` holds both
 versions) and the previous graph stays until the new one is verified; the search phase

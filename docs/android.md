@@ -774,9 +774,13 @@ The server builds them with `scripts/data/build-offline.sh` (regions in
 `/tiles/offline/` with the map. It cuts the search index with the geocoder's image (Docker)
 from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-wiki-texts.py`,
 cached in `data/offline-wiki/`; the first run for a large region takes hours,
-`OFFLINE_WIKI=0` leaves them out). It takes the routing tiles from the loose tile directory of a
-build host or, where there is none, out of the archive Valhalla serves from
-(`valhalla_tiles.tar`): it runs on the serving box too. Run it again after the map or the
+`OFFLINE_WIKI=0` leaves them out). The map and routing files are not copies but recipes
+([ADR 0017](decisions/0017-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
+ranges of the basemap and of the archive Valhalla serves from (`valhalla_tiles.tar`, linked
+into `data/tiles/offline/.sources`) that make the file, and the places service assembles it
+when the gateway asks for it, byte for byte the file a cut would write, Range requests and all
+(`apps/places/src/offline-files.ts`). A region's map and routing files cost a few hundred kB
+and a second or two to build; it runs on the serving box. Run it again after the map or the
 routing graph was rebuilt:
 the app offers "Update" for a region whose build changed. On a development machine, set
 `GEOCODER_IMAGE` (e.g. build `docker build -t owm-geocoder-offline:dev -f
@@ -898,12 +902,15 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 Valhalla's tiles pack well (gzip: Bayern's 1,864 MB tar is 787 MB, 2.37×; the 17 regions'
 15 GB about 6.4 GB), the map and the search index don't (the PMTiles' tiles are packed
 already; a search index gets 13 % smaller, 20 MB for all regions: not worth a second file).
-`build-offline.sh` packs each build's tar beside it (`scripts/data/pack-routing.py`, in
-parallel, under 3 min for Bayern on 2 processes of a busy desktop) and lists it as `routingGzBytes`; the app
+`build-offline.sh` packs the routing graph once (every tile as gzip members, in
+`data/tiles/offline/.sources/<graph>.tar.packed`), and each build's `<files>.routing.tar.gz`
+is a recipe of its tiles' members (ADR 0017; builds from before were packed one by one,
+`scripts/data/pack-routing.py`). It lists it as `routingGzBytes`; the app
 downloads `<files>.routing.tar.gz` where the list names it, else the tar.
 
-- **Members of 4 MiB.** The packed file is gzip members one after the other, each of 4 MiB of
-  the tar (`zcat` reads it like any other; members cost 0.04 % against one stream). The app
+- **Members of up to 4 MiB.** The packed file is gzip members one after the other, each of up
+  to 4 MiB of the tar: of one tile (its header, bytes and padding; a larger tile has several),
+  and the tar's end (`zcat` reads it like any other). The app
   unpacks it as it arrives (`data/Unpack.kt`, `OkHttpApi.downloadPacked`), checking each
   member's CRC-32 and length, into the `.routing.tar.part` that becomes the region's
   `.routing.tar`: the same bytes as the server's tar (`UnpackTest` packs with the script and
@@ -921,13 +928,8 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
   whose part is gone.
 - **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
   bytes of the tar, so it moves faster than the network while the routing tiles come.
-- **Older apps** (0.1 to 0.3) ignore `routingGzBytes` and download the tar. The server keeps
-  both files of every build until the first app that reads them (the release after 0.3) has
-  been the newest release for three months (no app updates itself: the releases are
-  pre-releases installed by hand). That costs ~6.4 GB more on the box (15 GB of tars + 6.4 GB packed; 236 GB were
-  free on openwebmap.org in December 2026). After that, the script stops writing the tar
-  (it then needs the tar's size for `routingBytes` from the packed file or the build's
-  `.json`); an older app's downloads of a region then fail.
+- **Older apps** (0.1 to 0.3) ignore `routingGzBytes` and download the tar. Both are recipes
+  of the same graph (ADR 0017), so keeping the tar for them costs nothing: they keep working.
 - **Builds from before** have no packed file. `PACK_ONLY=1 scripts/data/build-offline.sh`
   packs the tar of each listed build without one and adds it to the list (nothing else
   changes; phones that have the region keep it, a begun download of its tar starts its
