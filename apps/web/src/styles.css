@@ -2125,6 +2125,12 @@ details[open] > summary:not(.plain)::after {
 
 /* --- popups ----------------------------------------------------------------------- */
 
+/* an open popup is over the map buttons (on a phone it is as wide as the map), still under the
+   panel and the bottom sheet (z-index 2, later in the page) */
+.maplibregl-popup {
+  z-index: 2;
+}
+
 .maplibregl-popup-content {
   background: var(--bg-elevated);
   color: var(--fg);
@@ -2158,7 +2164,8 @@ details[open] > summary:not(.plain)::after {
   flex-direction: column;
   gap: 4px;
   font-size: 14px;
-  max-height: 50vh;
+  /* the room on its side of the point (popupFit.ts), less the popup's padding */
+  max-height: min(50vh, var(--popup-room, 100vh) - 24px);
   overflow-y: auto;
 }
 
