@@ -62,13 +62,34 @@ import {
   matchesFilters,
   mediaQuery,
   photoCredit,
+  widenUntil,
 } from "./nearbyRank.ts";
 
 const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
-/** Wider and wider until the list has ENOUGH places (20 km: the next town or two). */
+/**
+ * Wider and wider until the list has ENOUGH places (20 km: the next town or two); with "open
+ * now", ENOUGH open ones.
+ */
 const RADIUS_STEPS_KM = [RADIUS_KM, 3, 8, 20];
 const ENOUGH = 20;
+
+/** Open or closed now, for the places with opening hours (the rows' line and "open now"). */
+function openStatesOf(places: Place[]): Promise<Map<string, OpenState>> {
+  return evaluateOpenStates(
+    places
+      .filter((p) => p.tags?.opening_hours)
+      .map((p) => ({
+        id: p.id,
+        value: p.tags?.opening_hours ?? "",
+        lngLat: p.lngLat,
+        region: {
+          ...(p.country ? { country: p.country } : {}),
+          ...(p.state ? { state: p.state } : {}),
+        },
+      })),
+  ).catch(() => new Map<string, OpenState>());
+}
 
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
 type Nearby = Place & { distance: number; def: CategoryDef | undefined };
@@ -617,32 +638,16 @@ export function CategoryPanel() {
     const tagToDef = new Map<string, CategoryDef>();
     for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
     // In a city 1 km has plenty; in a small town it has two supermarkets: go wider until
-    // the list has enough to choose from (each step is one fast lookup)
-    let radiusKm = RADIUS_KM;
-    // the geocoder filters by cuisine and tags (osm_extra); checked here too, for a server or
-    // offline index that doesn't know the parameter
+    // the list has enough to choose from (each step is one fast lookup). With "open now" the
+    // open ones count: on a Sunday the 20 nearest supermarkets can all be closed.
+    // The geocoder filters by cuisine and tags (osm_extra); checked here too, for a server or
+    // offline index that doesn't know the parameter.
     const extra = extraParams(wanted);
     const passes = (p: Place) => !extra.length || matchesIntent(p, wanted);
-    const find = async (): Promise<Place[]> => {
-      for (const km of RADIUS_STEPS_KM) {
-        radiusKm = km;
-        const found = (
-          await nearbyPlaces(center, [...tagToDef.keys()], {
-            radiusKm: km,
-            limit: 50,
-            signal: controller.signal,
-            extra,
-          })
-        ).filter(passes);
-        if (found.length >= ENOUGH || km === RADIUS_STEPS_KM[RADIUS_STEPS_KM.length - 1])
-          return found;
-      }
-      return [];
-    };
     // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another cuisine
     // ("italian"), which the geocoder's tag filter leaves out (matchesCuisine: which count)
     // (one lookup per name: "pizza" doesn't find "Pizzeria Roma")
-    const named = async (places: Place[]): Promise<Place[]> => {
+    const named = async (places: Place[], radiusKm: number): Promise<Place[]> => {
       const names = wanted.cuisine ? CUISINES[wanted.cuisine].names : [];
       const more = await Promise.all(
         names.map((word) =>
@@ -663,9 +668,27 @@ export function CategoryPanel() {
       });
       return [...places, ...near];
     };
-    find()
-      .then(named)
-      .then(async (places) => {
+    widenUntil(
+      RADIUS_STEPS_KM,
+      async (km) =>
+        (
+          await nearbyPlaces(center, [...tagToDef.keys()], {
+            radiusKm: km,
+            limit: 50,
+            signal: controller.signal,
+            extra,
+          })
+        ).filter(passes),
+      openOnly
+        ? async (found) => {
+            const states = await openStatesOf(found);
+            return found.filter((p) => states.get(p.id)?.state === "open").length;
+          }
+        : (found) => found.length,
+      ENOUGH,
+    )
+      .then(async ({ answer, km }) => ({ places: await named(answer, km), radiusKm: km }))
+      .then(async ({ places, radiusKm }) => {
         const list: Nearby[] = [];
         for (const p of places) {
           const def = tagToDef.get((p.category ?? "").replace("=", ":"));
@@ -760,27 +783,24 @@ export function CategoryPanel() {
         setResults(shown);
         setStatus("ready");
         // (not after the user moved the map meanwhile, or chose it to search: their view stays)
-        if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, shown);
-        const states = await evaluateOpenStates(
-          shown
-            .filter((p) => p.tags?.opening_hours)
-            .map((p) => ({
-              id: p.id,
-              value: p.tags?.opening_hours ?? "",
-              lngLat: p.lngLat,
-              region: {
-                ...(p.country ? { country: p.country } : {}),
-                ...(p.state ? { state: p.state } : {}),
-              },
-            })),
-        ).catch(() => new Map<string, OpenState>());
-        if (!controller.signal.aborted) setOpenStates(states);
+        const mayFit = () => fit && gestures.current === gesturesBefore;
+        if (map && mayFit() && !openOnly) showNearest(map, center, shown);
+        const states = await openStatesOf(shown);
+        if (controller.signal.aborted) return;
+        setOpenStates(states);
+        // with "open now": the open ones, perhaps a few km further than the closed ones
+        if (map && mayFit() && openOnly)
+          showNearest(
+            map,
+            center,
+            shown.filter((p) => states.get(p.id)?.state === "open"),
+          );
       })
       .catch((err: unknown) => {
         if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
       });
     return () => controller.abort();
-  }, [center, defs, map, brand, wanted]);
+  }, [center, defs, map, brand, wanted, openOnly]);
 
   const visible = useMemo(() => {
     const shown = results.filter(

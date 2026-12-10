@@ -55,6 +55,16 @@ class FakeHttp(private val context: Context) : Http {
             // car parks: the same places as car parks (a card opened from the list is one)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->
                 fixture("nearby-fuel.json").replace(Regex("\"osm_value\": *\"fuel\""), "\"osm_value\":\"parking\"")
+            // supermarkets: three without opening hours (never "open now") nearby, a 24/7 one
+            // only in the widest answer (25 km)
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "shop:supermarket") } -> {
+                fun shop(id: Int, name: String, lon: Double, hours: String?) =
+                    """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,50.9413]},"properties":{"osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"supermarket","name":"$name","countrycode":"DE","extra":{${hours?.let { "\"opening_hours\":\"$it\"" } ?: ""}}}}"""
+                val near = (1..3).map { shop(it, "Corner Shop $it", 6.9590 + it / 1000.0, null) }
+                val wide = (query.firstOrNull { it.first == "radius" }?.second?.toDoubleOrNull() ?: 0.0) >= 25.0
+                val all = if (wide) near + shop(99, "Night Shop", 7.05, "24/7") else near
+                """{"type":"FeatureCollection","features":[${all.joinToString(",")}]}"""
+            }
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""

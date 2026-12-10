@@ -273,3 +273,24 @@ export function photoCredit(photo: { author?: string; license?: string; source?:
   const parts = [photo.author, photo.license, photo.source].filter(Boolean).join(" · ");
   return FREE_LICENSE.test(photo.license ?? "") ? parts : `© ${parts}`;
 }
+
+/**
+ * The list's lookup, wider and wider (`stepsKm`) until `enough` of its places count, or the
+ * widest step's answer. `counted` is what the list will show of an answer: with "open now" on,
+ * only the open places, so a first step full of closed supermarkets on a Sunday doesn't end
+ * the search before the open one at the station.
+ */
+export async function widenUntil<T>(
+  stepsKm: readonly number[],
+  lookup: (km: number) => Promise<T>,
+  counted: (answer: T) => number | Promise<number>,
+  enough: number,
+): Promise<{ answer: T; km: number }> {
+  let last: { answer: T; km: number } | undefined;
+  for (const km of stepsKm) {
+    last = { answer: await lookup(km), km };
+    if ((await counted(last.answer)) >= enough) break;
+  }
+  if (!last) throw new Error("widenUntil: no radius");
+  return last;
+}

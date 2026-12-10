@@ -372,6 +372,25 @@ class AppFlowTest {
     }
 
     @Test
+    fun openNowLooksFurtherWhenTheNearbyPlacesAreAllClosed() {
+        launch()
+        // around a place: 3 km first (around the view it depends on the zoom)
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        compose.onAllNodesWithText(app.getString(R.string.supermarket)).onFirst().performScrollTo().performClick()
+        waitForTag("categoryResults")
+        val shown = { name: String -> compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { shown("Corner Shop 1") }
+        // three nearby are enough for the plain list: the 24/7 one further away isn't asked for
+        assertFalse(shown("Night Shop"))
+        // none of them is open now: the list looks further, up to 25 km, for an open one
+        compose.onNodeWithTag("openOnly").performClick()
+        compose.waitUntil(20_000) { shown("Night Shop") }
+        // (the closed ones' rows leave the list: after their animation)
+        compose.waitUntil(5_000) { !shown("Corner Shop 1") }
+    }
+
+    @Test
     fun aWordForACategoryInTheSearchOffersThosePlacesNearby() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }

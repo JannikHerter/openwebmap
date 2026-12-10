@@ -1645,6 +1645,54 @@ test("a category in a small town looks further than 1 km (Riedlingen)", async ({
   await expect.poll(() => page.locator(".result-name").count()).toBeGreaterThan(10);
 });
 
+test("open now: a list of closed shops looks further for an open one (Sunday)", async ({
+  page,
+}) => {
+  // Sunday noon in Cologne: the 20 supermarkets within 1 km are closed, the one at the station
+  // (2 km away, in the 3 km answer) is open
+  await page.clock.setFixedTime(new Date("2026-12-13T11:00:00Z"));
+  const shop = (id: number, name: string, km: number, hours: string) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [6.958 + km / 70, 50.941] },
+    properties: {
+      osm_type: "N",
+      osm_id: id,
+      osm_key: "shop",
+      osm_value: "supermarket",
+      name,
+      countrycode: "DE",
+      extra: { opening_hours: hours },
+    },
+  });
+  const closed = Array.from({ length: 20 }, (_, i) =>
+    shop(i + 1, `Closed ${i + 1}`, 0.04 * (i + 1), "Mo-Sa 08:00-20:00"),
+  );
+  const radii: string[] = [];
+  await page.route("**/api/search/reverse?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    // (the start screen's town lookup asks too: not a list's)
+    if (!params.has("osm_tag")) return route.fallback();
+    const radius = params.get("radius") ?? "";
+    radii.push(radius);
+    const features =
+      Number(radius) >= 3
+        ? [...closed, shop(99, "Station Market", 2, "Mo-Su 06:00-23:00")]
+        : closed;
+    return route.fulfill({ json: { type: "FeatureCollection", features } });
+  });
+  await page.goto("/#map=15/50.941/6.958");
+  await page.getByRole("button", { name: "Supermarkets" }).first().click();
+  const list = page.locator(".place-list");
+  await expect(list).toContainText("Closed 1", { timeout: 15_000 });
+  // 20 within 1 km: enough for the plain list
+  expect(radii).toEqual(["1"]);
+  await expect(list).not.toContainText("Station Market");
+  await page.getByRole("button", { name: "Open now", exact: true }).click();
+  await expect(list).toContainText("Station Market");
+  await expect(list).not.toContainText("Closed 1");
+  expect(radii).toEqual(["1", "1", "3"]);
+});
+
 test("nearby list: chips from the results' tags, notable sights first", async ({ page }) => {
   await page.goto("/#map=17/52.4934/13.3886");
   await page.getByRole("button", { name: "Restaurants" }).first().click();
