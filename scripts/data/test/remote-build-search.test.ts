@@ -227,6 +227,13 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
     expect(await needs(3)).toBe("100026");
   });
 
+  it("builds on a box whose index folder is still empty (no meta.json to read a format from)", async () => {
+    rmSync(join(serveData(), "geocoder/index/meta.json"));
+    const r = await remoteBuild({}, ["search"]);
+    expect(r.code, r.out).toBe(0);
+    expect(build("index.next")).toBe("new");
+  });
+
   it("keeps the live index when the import fails, and says so", async () => {
     // as in a full run: the import runs alongside the build, the swap waits for it
     const r = await remoteBuild({ STUB_BUILD: "fail" }, ["search", "build", "swap"]);

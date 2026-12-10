@@ -259,5 +259,9 @@ without changing the image. The order is: deploy the new image (it reads the liv
 index, checked with 0 differences above), then the next monthly search phase builds format
 3. Conflating the registers against the format 2 live index works with the new binary, so
 the OSM-only base build (+~18 min) isn't needed for that run. A rollback of the image after a
-format 3 index is live needs the index to be rebuilt or `index.old` put back: the old binary
-refuses format 3 at startup ("index version 3 (expected 2): rebuild the index").
+format 3 index is live needs a format 2 index again: the old binary refuses format 3 at
+startup ("index version 3 (expected 2): rebuild the index"), and the swap deletes `index.old`
+as soon as its health check has passed. So before the first search phase with the new image,
+keep a copy (`cp -a data/geocoder/index data/geocoder/index.v2`, 6 GB), and delete it once a
+rollback past this change is off the table; without the copy, search is down until the old
+image has built its index anew (docs/hosting.md, "Going back").

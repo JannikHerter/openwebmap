@@ -358,7 +358,12 @@ on the box (which would compile Rust and bundle the app next to the running serv
   (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
   hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
   instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust.
-- **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
+- **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`. One
+  exception: a geocoder from before search index format 3 (2026-12) can't read a format 3
+  index and won't start. Going back past that change needs a format 2 index with it: the copy
+  kept before the first format 3 import (`data/geocoder/index.v2`,
+  docs/research/2026-12-search-index-size.md#rollout), or a new search import with the old
+  image, with search down until it is swapped in.
 - **Access**: the packages follow the repository's visibility. Since the repository is public
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
   once with a token that may only read packages (`docker login ghcr.io -u <user>`, a classic
