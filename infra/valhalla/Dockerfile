@@ -2,10 +2,10 @@
 #   docker build infra/valhalla
 #
 # glibc keeps the memory a request freed inside the worker thread's arena: a long-running
-# Valhalla grew to 3.5 GB of anonymous memory on openwebmap.org, of which ~1.2 GB is live.
-# jemalloc gives freed pages back after a few seconds; its background thread does that
-# instead of the request threads, which keeps the tail latency at glibc's
-# (research/2026-12-valhalla-memory.md, measured with scripts/bench/valhalla-compare.sh).
+# Valhalla grew to 3.5 GB of anonymous memory on openwebmap.org, of which ~1.1 GB is data it
+# uses. jemalloc gives freed pages back after a few seconds; its background thread does that
+# instead of the request threads, which keeps the tail latency at glibc's (measured with
+# scripts/bench/valhalla-compare.sh, research/2026-12-server-limits.md).
 #
 # The upstream version lives here only: scripts/data/build-routing.sh and the benchmark read
 # BASE from this file.

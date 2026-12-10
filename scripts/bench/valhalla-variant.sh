@@ -17,7 +17,8 @@
 #                  by jemalloc's own thread instead of the request threads). jemalloc+bgthread
 #                  is the image infra/docker-compose.yml runs
 # The host-wide THP settings (enabled=madvise, khugepaged/max_ptes_none=0) need root on the
-# host: set them there before `start default` (docs/hosting.md#valhalla-memory).
+# host: set them there before `start default`. nothp made no difference on openwebmap.org
+# (docs/hosting.md#valhalla-memory).
 #
 # Environment: OWM_DATA (default: this checkout's data/), BENCH_NAME (default owm-vbench).
 # The container has no restart policy: it is gone after a reboot. Stop it when done.

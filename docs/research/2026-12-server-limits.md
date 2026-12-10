@@ -17,7 +17,8 @@ benchmark of uniformly random trips over all four countries. What actually limit
 1. **The daily timetable import runs on the box** and peaks at 8.2–8.7 GB against a 9 GB
    cap (`TRANSIT_IMPORT_MEM`). Any country with a sizeable GTFS feed breaks it, and DELFI's
    own growth may break it first.
-2. **~3 GB of Valhalla's memory is allocator waste**, not data.
+2. **~2.3 GB of Valhalla's memory was allocator waste**, not data: glibc kept freed memory
+   in the worker threads' arenas. Fixed with jemalloc (Finding 1).
 3. **The monthly build runs on a home PC** (31 GB RAM, already in swap; disk 90 % full)
    and pushes ~19–27 GB over a 40 Mbit/s uplink. For Europe that would be ~100 GB, 6 h or
    more _(estimate)_.
@@ -55,35 +56,72 @@ extract size.
 ## Finding 1: Valhalla's anonymous memory is allocator waste
 
 `2026-11-cost-reduction.md` measured 0.5–1 GB anonymous memory with
-`thor.clear_reserved_memory`. On the box it is 3.46 GB after four days:
+`thor.clear_reserved_memory`. On the box it is 3.46 GB after four days. Measured on
+2026-12-10 with `scripts/bench/` (fix: `hosting.md#valhalla-memory`):
 
-- `/proc/<pid>/smaps`: **53 glibc malloc arenas of 64 MB each, every one fully resident and
-  backed by huge pages** (53 × 64 MB = 3.4 GB). Valhalla has 20 threads. glibc creates up to
-  8 arenas per core when threads contend for a lock and never deletes one, and each arena
-  keeps its peak.
-- On the box THP is `always` with `khugepaged/max_ptes_none=511` (Debian 13's default).
-  glibc frees the top of an arena with `MADV_DONTNEED` but leaves the mapping read-write,
-  and khugepaged then turns those empty 2 MB ranges back into zero-filled huge pages. So the
-  memory `clear_reserved_memory` frees comes back over hours. The November runs lasted
-  minutes, so they couldn't see it.
-- On the dev machine (7 h up, other threads' tests): 58 arenas, 3.3 GB, only 1.1 GB of it
-  THP. So the arena count is the main cause, and THP makes it worse.
-- Smaller, same pattern: traffic 295 MB THP of 596 MB anonymous, MOTIS 256 of 323, places
-  131 of 326.
+- **14 glibc malloc arenas, not 53** (corrected; the first version of this note counted
+  the 64 MB heaps as arenas). glibc maps an arena in heaps of 64 MB; `scripts/bench/
+  valhalla-arenas.py` groups them by the arena each heap's header points to. Four arenas of
+  12–14 heaps each hold 3.2 GB, ~800 MB each; the other ten are small. `valhalla_service
+  … 4` runs 4 workers of each kind (20 threads), and a thread keeps using its arena: memory
+  a request frees in the middle of one stays there for that thread's next requests. So the
+  arena count is not the cause: `glibc.malloc.arena_max=4` only folds the small arenas
+  into the big ones (−0.2 GB after 2 h, below).
+- **THP is not the cause either.** On the dev machine the four big arenas were as large
+  with only a third of them in huge pages. In a 2 h soak, THP off for Valhalla alone
+  (`prctl(PR_SET_THP_DISABLE)`) ended at 1,689 MB against glibc's 1,765 MB.
+- **No single request explains it.** The heaviest single requests (60-minute car isochrone,
+  Rostock–Freiburg by car, 150 km by bike), 4 at a time on a fresh process, took it to
+  160–380 MB. The waste builds up over many requests.
+- **What is data:** jemalloc returns freed pages, and with it the process sits at
+  ~1.1 GB when idle after 2 h of load. That is what Valhalla holds (graph tile objects,
+  caches, per-thread state). The waste on the box was ~2.3 GB of the 3.46.
 
-Fix candidates. None is measured yet, and each needs a throughput check, because
-`MALLOC_ARENA_MAX=2` cost throughput with 4 parallel clients in November:
+A second Valhalla next to the live one (same tiles, read-only, `--cpus 4 --memory 5g`),
+600 requests in the production mix (the traffic service's map matching from a copy of its
+match cache: 20 % of the mix, 70 % of the requests in the live log, but mostly short; the
+transit service's trees and matrices; the app's routes with live speeds and alternatives,
+bike and walk with elevation, isochrones, `/height`). Memory over 2 h: 10-minute cycles of
+2 min at 8 clients, 3 min at 2, 5 min idle.
 
-| Option | Where | Expected | Risk |
+| Variant | Anonymous MB under load, avg (max) | Idle | Throughput, p95 |
 |---|---|---|---|
-| `GLIBC_TUNABLES=glibc.malloc.arena_max=8` (or 4) for `valhalla` | compose env, no image change | 3.4 → ~1 GB _(estimate)_ | less throughput if too low |
-| THP `madvise`, or keep `always` and set `max_ptes_none` to 0 | the box, at boot (kernel command line or tmpfiles) | stops the refilling for every service | change on the host; restart services afterwards |
-| jemalloc via `LD_PRELOAD` | own Valhalla image | returns memory over time by itself | one more image to maintain |
+| glibc (before) | 1,778 (1,891) | 1,752, never lower | |
+| THP off | 1,673 (1,789) | 1,650 | ≈ glibc |
+| `arena_max=4` | 1,557 (1,712) | 1,533 | ≈ glibc |
+| jemalloc | 1,362 (1,588) | 1,218 | p95 at 8 clients 5–8 % worse in most runs |
+| **jemalloc + `background_thread:true`** | **1,335 (1,552)** | **1,140** | **as glibc or better** |
+| `mmap_threshold=1 MiB` (fixed) | | | −60 % throughput |
 
-How to measure: a second Valhalla on spare RAM (not the busy dev machine: 23 GB in swap on
-2026-12-09) with 4 and 8 parallel clients, throughput and anonymous memory after several
-hours of load. The November benchmark scripts (`data/experiments/`, `data/verify/`) are
-gone and need rewriting. That is worth doing once and committing (see Open points).
+Speed in interleaved rounds: glibc, then jemalloc + background thread right after it,
+120 s per client count; glibc → jemalloc:
+
+| Round (UTC) | 1 client | 4 clients | 8 clients |
+|---|---|---|---|
+| 12:44 | 11.9 → 12.8 req/s, p95 325 → 295 ms | 37.3 → 44.8 req/s, 421 → 375 ms | 38.9 → 42.2 req/s, 598 → 564 ms |
+| 13:04 | 12.8 → 13.5 req/s, 295 → 294 ms | 41.8 → 45.2 req/s, 371 → 369 ms | 44.6 → 45.2 req/s, 517 → 540 ms |
+| 17:23 ¹ | 12.5 → 12.2 req/s, 294 → 321 ms | 40.3 → 32.7 req/s, 372 → 506 ms | 44.5 → 36.9 req/s, 532 → 674 ms |
+| 17:36 | 10.1 → 9.6 req/s, 361 → 383 ms | 32.5 → 36.2 req/s, 490 → 462 ms | 33.9 → 38.0 req/s, 657 → 643 ms |
+| 17:49 | 11.0 → 10.9 req/s, 321 → 353 ms | 31.2 → 35.6 req/s, 507 → 475 ms | 35.2 → 37.7 req/s, 640 → 662 ms |
+| Median change | −1 % req/s, p95 +6 % | +11 %, −6 % | +7 %, +3 % |
+
+¹ The live site got busier during this round: glibc's next run was as slow.
+
+No measurable loss: the changes are inside glibc's own spread between rounds (at 1 client
+10.1–12.8 req/s, p95 294–361 ms). The one pattern is the p95 at 1 client, 6–10 % higher
+in three of five rounds; at 4 and 8 clients jemalloc is ahead in four of five.
+
+Errors: one car route of the 600 finds no path since 2026-12-10, in every variant (most
+likely a closure in the live `traffic.tar`, which the benchmark reads).
+
+The soaks ran one after another on a box that serves the live site, so their latency
+depends on the hour; only the interleaved rounds compare speed. 2 h shows the difference
+but not the box's four-day state: re-measure the live process after a few days with
+jemalloc. On the dev machine (load ~100 on 12 cores, 29 of 31 GB swap on 2026-12-09) a
+benchmark wasn't possible.
+
+Not looked into: the other services' anonymous memory (traffic 596 MB, of it 295 MB THP;
+MOTIS 323 / 256; places 326 / 131).
 
 ## Finding 2: the hard limits don't divide the page cache the way the docs say
 
@@ -158,7 +196,7 @@ DK, CZ, PL ≈ 16.5 GB PBF (2.3×); Europe ≈ 31 GB (4.3×).
 |---|---|---|---|
 | Disk, live data | ~60 GB | ~110 GB | ~210 GB (~170 with compressed offline tars) |
 | Disk, peak during a monthly swap | ~80 GB | ~160 GB | ~310 GB: too much for 320 GB without the compression and clean-up |
-| Process memory (after the allocator fix) | ~3–4 GB | ~4–5 GB | ~5–6 GB |
+| Process memory (with jemalloc) | ~3–4 GB | ~4–5 GB | ~5–6 GB |
 | Page cache | resident set of real use: ~6 GB now | grows with users and where they go, not with area | same |
 | Daily transit import | 8.7 GB | well above 9 GB | well above 16 GB |
 
@@ -174,8 +212,9 @@ data.
 
 ## Open points
 
-1. Measure Finding 1 (arena count, THP) with a committed Valhalla benchmark, then apply
-   it on the box and re-measure anonymous memory after a few days.
+1. ~~Measure Finding 1 with a committed Valhalla benchmark~~ (`scripts/bench/`,
+   2026-12-10). Deploy the jemalloc image and re-measure the live process's anonymous
+   memory after a few days.
 2. Move the daily import off the box (Finding 3), or add swap for it first as a stopgap.
 3. `download.sh tiles`/`terrain` and the search import on the box as part of
    `monthly-update.sh` (Finding 4).
