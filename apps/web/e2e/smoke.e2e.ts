@@ -1,4 +1,4 @@
-import { expect, type Locator, mapIdle, type Request, test } from "./fixtures.ts";
+import { expect, type Locator, mapIdle, type Page, type Request, test } from "./fixtures.ts";
 
 test("map loads and shows the search box", async ({ page }) => {
   const errors: string[] = [];
@@ -621,4 +621,74 @@ test("a basemap that never answers says so after a while", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now", {
     timeout: 30_000,
   });
+});
+
+/**
+ * A position, then none: what Firefox on Android sends while the phone doesn't move (it asks
+ * Android for one every 0.5 m), and what a tunnel looks like.
+ */
+async function oneFixThenSilence(page: Page, speedMps: number) {
+  await page.clock.install();
+  await page.addInitScript((speed) => {
+    const geolocation = {
+      watchPosition(success: PositionCallback) {
+        setTimeout(() =>
+          success({
+            coords: { longitude: 6.9603, latitude: 50.9375, accuracy: 5, speed },
+            timestamp: Date.now(),
+          } as GeolocationPosition),
+        );
+        return 1;
+      },
+      clearWatch() {},
+      getCurrentPosition() {},
+    };
+    Object.defineProperty(navigator, "geolocation", { value: geolocation });
+  }, speedMps);
+  await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
+  await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
+  await expect(page.locator(".navigation")).toBeVisible();
+}
+
+test("standing still at a red light is no lost GPS signal", async ({ page }) => {
+  await oneFixThenSilence(page, 0);
+  const waiting = page.getByRole("alert").filter({ hasText: "Waiting for a GPS signal" });
+  await page.clock.fastForward(30_000);
+  // (the check runs at the jump: give the banner time to show, which it must not)
+  await page.waitForTimeout(1_000);
+  await expect(waiting).toBeHidden();
+  // … but after two minutes without a position the car may have driven off unseen
+  await page.clock.fastForward(95_000);
+  await expect(waiting).toBeVisible();
+});
+
+test("no position while driving (a tunnel) is told after 15 s", async ({ page }) => {
+  await oneFixThenSilence(page, 14);
+  const waiting = page.getByRole("alert").filter({ hasText: "Waiting for a GPS signal" });
+  await page.clock.fastForward(20_000);
+  await expect(waiting).toBeVisible();
+});
+
+test("time in the background is no lost GPS signal", async ({ page }) => {
+  // another app in front: the page is hidden and the browser sends no positions
+  await page.addInitScript(() => {
+    const w = window as unknown as { __hidden: boolean };
+    w.__hidden = false;
+    Object.defineProperty(document, "hidden", { get: () => w.__hidden });
+  });
+  await oneFixThenSilence(page, 14);
+  const waiting = page.getByRole("alert").filter({ hasText: "Waiting for a GPS signal" });
+  const setHidden = (hidden: boolean) =>
+    page.evaluate((h) => {
+      (window as unknown as { __hidden: boolean }).__hidden = h;
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await setHidden(true);
+  await page.clock.fastForward(60_000);
+  await setHidden(false);
+  await page.waitForTimeout(1_000);
+  await expect(waiting).toBeHidden();
+  // from coming back on, a gap is one again
+  await page.clock.fastForward(20_000);
+  await expect(waiting).toBeVisible();
 });
