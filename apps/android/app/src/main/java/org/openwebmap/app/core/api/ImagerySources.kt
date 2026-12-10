@@ -27,8 +27,13 @@ sealed interface ImageryNote {
     data class Credit(val attributions: List<String>) : ImageryNote
 }
 
+/** Below this map zoom the style has no imagery, the normal map shows (web: map/style.ts `IMAGERY_FROM`). */
+const val IMAGERY_FROM = 5.0
+
 /** The note for this view; null when the server has no answer. `tilted`: pitched, the map mixes tile zooms. */
 suspend fun imageryNote(http: Http, box: BBox, zoom: Double, tilted: Boolean = false): ImageryNote? {
+    // no aerial tiles this far out: nothing to credit, and no area to name to the service
+    if (zoom < IMAGERY_FROM) return ImageryNote.ZoomIn
     val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.2f", it) }
     val query = listOf("bbox" to bbox, "zoom" to floor(zoom).toInt().toString()) + if (tilted) listOf("tilted" to "1") else emptyList()
     val res = try {

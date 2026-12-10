@@ -4,6 +4,7 @@ import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
+import { IMAGERY_FROM } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
@@ -235,11 +236,16 @@ export function ImageryCredit() {
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const zoom = map.getZoom();
+        controller?.abort();
+        // no aerial tiles this far out: nothing to credit, and no area to name to the service
+        if (zoom < IMAGERY_FROM) {
+          setText(t("imageryZoomIn"));
+          return;
+        }
         const b = map.getBounds();
         const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
           .map((v) => v.toFixed(2))
           .join(",");
-        controller?.abort();
         controller = new AbortController();
         try {
           // pitched or on the globe, the map mixes tile zooms (places' sourcesInView); MapLibre's
