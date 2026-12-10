@@ -198,7 +198,7 @@ export function createApp(
   app.get("/health", (c) => c.json({ ok: true }));
 
   /**
-   * A region file of the Android app that is assembled from the main archives (ADR 0017): the
+   * A region file of the Android app that is assembled from the main archives (ADR 0018): the
    * gateway asks here for /tiles/offline/<file> when there is only its recipe. Written to the
    * response directly (Range, HEAD), as a file server would.
    */

@@ -1,4 +1,4 @@
-# 0017 — Offline regions as recipes: assembled from the main archives on request
+# 0018 — Offline regions as recipes: assembled from the main archives on request
 
 Status: accepted (2026-12-10)
 

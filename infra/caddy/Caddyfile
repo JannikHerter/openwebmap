@@ -181,7 +181,7 @@ http://:8080 {$OWM_SITE} {
 		header @regions Cache-Control "no-cache"
 		@tiles not path /offline/regions.json
 		header @tiles Cache-Control "public, max-age=86400"
-		# an offline region's file that is a recipe (<file>.virtual, ADR 0017): the places service
+		# an offline region's file that is a recipe (<file>.virtual, ADR 0018): the places service
 		# assembles it from the main archives, Range requests included
 		@virtual {
 			path /offline/*

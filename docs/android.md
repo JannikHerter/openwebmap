@@ -775,7 +775,7 @@ The server builds them with `scripts/data/build-offline.sh` (regions in
 from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-wiki-texts.py`,
 cached in `data/offline-wiki/`; the first run for a large region takes hours,
 `OFFLINE_WIKI=0` leaves them out). The map and routing files are not copies but recipes
-([ADR 0017](decisions/0017-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
+([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
 ranges of the basemap and of the archive Valhalla serves from (`valhalla_tiles.tar`, linked
 into `data/tiles/offline/.sources`) that make the file, and the places service assembles it
 when the gateway asks for it, byte for byte the file a cut would write, Range requests and all
@@ -904,7 +904,7 @@ Valhalla's tiles pack well (gzip: Bayern's 1,864 MB tar is 787 MB, 2.37×; the 1
 already; a search index gets 13 % smaller, 20 MB for all regions: not worth a second file).
 `build-offline.sh` packs the routing graph once (every tile as gzip members, in
 `data/tiles/offline/.sources/<graph>.tar.packed`), and each build's `<files>.routing.tar.gz`
-is a recipe of its tiles' members (ADR 0017; builds from before were packed one by one,
+is a recipe of its tiles' members (ADR 0018; builds from before were packed one by one,
 `scripts/data/pack-routing.py`). It lists it as `routingGzBytes`; the app
 downloads `<files>.routing.tar.gz` where the list names it, else the tar.
 
@@ -929,7 +929,7 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
 - **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
   bytes of the tar, so it moves faster than the network while the routing tiles come.
 - **Older apps** (0.1 to 0.3) ignore `routingGzBytes` and download the tar. Both are recipes
-  of the same graph (ADR 0017), so keeping the tar for them costs nothing: they keep working.
+  of the same graph (ADR 0018), so keeping the tar for them costs nothing: they keep working.
 - **Builds from before** have no packed file. `PACK_ONLY=1 scripts/data/build-offline.sh`
   packs the tar of each listed build without one and adds it to the list (nothing else
   changes; phones that have the region keep it, a begun download of its tar starts its

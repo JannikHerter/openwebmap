@@ -1,6 +1,6 @@
 # Offline regions as recipes: measurements (2026-12-10)
 
-What [ADR 0017](../decisions/0017-offline-regions-as-recipes.md) changes, measured on the
+What [ADR 0018](../decisions/0018-offline-regions-as-recipes.md) changes, measured on the
 development machine (12 cores, 31 GB, shared with ~20 other agent threads: load 20–70 during
 these runs, RAM in swap; timings are noisy, A and B were run back to back). The data is the
 same build as openwebmap.org's (graph of 2026-11-20, basemap 20261118). Scripts and logs:

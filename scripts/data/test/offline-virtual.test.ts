@@ -1,4 +1,4 @@
-// scripts/data/offline-virtual.py: the offline regions' files as recipes (ADR 0017). Against a
+// scripts/data/offline-virtual.py: the offline regions' files as recipes (ADR 0018). Against a
 // small routing archive and a small map made here: the recipe's file is byte for byte what
 // build-offline.sh wrote before (Python's tarfile, the tiles taken out of the archive), the
 // packed one unpacks into it, and the map has the tiles `pmtiles extract --bbox` takes (compared
@@ -120,7 +120,7 @@ describe("offline-virtual.py", () => {
     ).trim();
     tool("routing", src, BBOX, join(dir, "lu.routing.tar.virtual"));
     tool("write", join(dir, "lu.routing.tar.virtual"), join(dir, "lu.routing.tar"));
-    // build-offline.sh before ADR 0017: the wanted tiles out of the archive, in their order
+    // build-offline.sh before ADR 0018: the wanted tiles out of the archive, in their order
     py(
       `${LOAD}
 import tarfile

@@ -1,5 +1,5 @@
 /**
- * The Android app's offline region files, assembled on request from their recipes (ADR 0017):
+ * The Android app's offline region files, assembled on request from their recipes (ADR 0018):
  * `<id>.<build>.pmtiles`, `.routing.tar` and `.routing.tar.gz` are byte ranges of the main
  * archives (the basemap, Valhalla's tiles, the packed tiles) and a few bytes of their own,
  * written by scripts/data/offline-virtual.py beside the other files as `<file>.virtual`.

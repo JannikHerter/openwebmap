@@ -56,7 +56,7 @@ SCALES = {
     "offline: routing": "pbf",
     "offline: routing, packed": "pbf",
     "offline: search": "photon",
-    # (recipes, ADR 0017: the routing tiles packed once, and archives kept for older builds)
+    # (recipes, ADR 0018: the routing tiles packed once, and archives kept for older builds)
     "offline: packed store": "pbf",
     "offline: old archives": "pbf",
 }
@@ -241,7 +241,7 @@ def report(now, before=None):
             f"\n{d['offline regions']} offline regions; their routing tiles are "
             f"{c['offline: routing'] / c['routing tiles']:.1f}x the graph they are cut from, "
             f"their maps {c['offline: maps'] / max(1, c['basemap']):.1f}x the basemap"
-            + (f" ({d['offline recipes']} of their files are recipes, ADR 0017)" if d.get("offline recipes") else "")
+            + (f" ({d['offline recipes']} of their files are recipes, ADR 0018)" if d.get("offline recipes") else "")
         )
     if "routing tiles by level" in d:
         print("routing tiles by level: " + ", ".join(f"{k}: {v / GB:.2f} GB" for k, v in sorted(d["routing tiles by level"].items())))

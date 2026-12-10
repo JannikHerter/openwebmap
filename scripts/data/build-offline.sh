@@ -14,7 +14,7 @@
 # (Both routing files: apps up to 0.3 download the .routing.tar, newer ones the
 # .routing.tar.gz, docs/android.md#offline.)
 #
-# The map and the routing files are recipes, not copies (ADR 0017, scripts/data/offline-virtual.py):
+# The map and the routing files are recipes, not copies (ADR 0018, scripts/data/offline-virtual.py):
 # `<file>.virtual` says which bytes of the main archives make the file, and the gateway has the
 # places service assemble it on request, byte for byte the file. They cost a few hundred kB and
 # a second or two per region. The archives they read are hard links in data/tiles/offline/.sources

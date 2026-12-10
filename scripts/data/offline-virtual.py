@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Android app's offline region files as recipes ("virtual files", ADR 0017): which byte
+"""The Android app's offline region files as recipes ("virtual files", ADR 0018): which byte
 ranges of the main archives, and which few bytes of their own, make up each file. The gateway
 serves them assembled (apps/offline), byte for byte what build-offline.sh used to write:
 
