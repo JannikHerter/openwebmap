@@ -508,14 +508,18 @@ class OfflineStore(
         }
     }
 
-    /** Removes a region: its files, and what was begun of a download of it. */
-    fun delete(id: String) {
-        if (!isRegionId(id)) return
+    /**
+     * Removes a region: its files, and what was begun of a download of it. Returns the work on
+     * the files, which goes on another thread (a test waits for it); null for an id that is no
+     * region's.
+     */
+    fun delete(id: String): Job? {
+        if (!isRegionId(id)) return null
         wish(id)
         val stopped = if (_download.value?.region?.id == id) job.also { cancel() } else null
         // (what was begun of it from another server has its own row, and stays)
         val server = serverOf()
-        scope.launch(io) {
+        return scope.launch(io) {
             // a download of it that was just stopped: not one to finish beside the deletion
             stopped?.join()
             val gone = list.withLock {

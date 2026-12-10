@@ -2491,7 +2491,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelDownload() = c.offline.cancel()
-    fun deleteRegion(id: String) = c.offline.delete(id)
+    fun deleteRegion(id: String) {
+        c.offline.delete(id)
+    }
 
     /** Throws away what was begun of a download; a region that is on the phone stays. */
     fun discardDownload(id: String, elsewhere: Boolean = false) = c.offline.discard(id, elsewhere)
