@@ -507,9 +507,9 @@ fi
 # live one can't be read, the dumps and the registers. An index of format 3 (2026-12) is built
 # with ~0.3x its size of temporary files; format 2's build (a box still serving an image from
 # before it) needed ~2.8x (docs/research/2026-12-search-index-size.md). A box without an index
-# yet (no meta.json) counts as format 2. Sized from the live index: an import of many more
+# yet (no folder: 6 GB assumed; no meta.json) counts as format 2. Sized from the live index: an import of many more
 # countries than it holds needs more than this asks for
-idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1); [ -n "\$idx" ] || idx=\$((6 * G))
+idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1 || true); [ -n "\$idx" ] || idx=\$((6 * G))
 fmt=\$(sed -n 's/^  "version": \([0-9]*\),\$/\1/p' "\$D/geocoder/index/meta.json" 2>/dev/null | head -n 1 || true)
 if [ "\${fmt:-2}" -ge 3 ]; then
   need=\$((2 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))

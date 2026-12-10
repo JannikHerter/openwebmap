@@ -178,12 +178,16 @@ them, in the same way (a house number's district there or not).
 What needs memory, and whether it grows with the input (from the code, `build.rs`):
 
 - **Fixed by `GEOCODER_MEM_MB`**: the sort buffers, tantivy's indexing heap, the interners
-  (strings, parts, terms: each keeps at most `mem/16/128` entries in its map and stores
-  further strings again, which costs disk but no memory) and the set of streets whose address
-  was sent. Each merge reader of an external sort buffers ~1 MB per run.
+  of names and terms (parts, terms: each keeps at most `mem/16/128` entries in its map and
+  stores further ones again, which costs disk but no memory) and the set of streets whose
+  address was sent. Each merge reader of an external sort buffers ~1 MB per run.
 - **Fixed by constants**: the 100,000 dictionary samples (~40 MB) and the batches between
   the parser threads.
 - **Grows with the input**:
+  - the two interners behind 24-bit ids keep every entry to look it up (~100 bytes each):
+    the distinct postcodes and long house numbers (484,354 for the four countries, some
+    millions for Europe (estimate): a few hundred MB) and the distinct locality and district
+    pairs of house numbers (few).
   - tantivy's merge of the segments keeps a mapping of ~4 bytes per document (Europe,
     ~20 million documents (estimate): ~80 MB).
   - one group of the grouping step is held in memory at once. That is all records of one
@@ -191,8 +195,8 @@ What needs memory, and whether it grows with the input (from the code, `build.rs
     size: the largest was 1,132 records in BE + LU (Kortrijksesteenweg in Gent), 228 in LU.
   - the compression step holds 65,536 records at a time, a fixed amount.
 
-So Europe should need about the same memory as the four countries (4.3 GB measured; Europe
-an estimate: not built).
+So Europe should need about the same memory as the four countries plus that postcode table
+(4.3 GB measured; Europe an estimate: not built).
 
 Temporary disk:
 
