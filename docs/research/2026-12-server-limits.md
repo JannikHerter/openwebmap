@@ -116,8 +116,8 @@ likely a closure in the live `traffic.tar`, which the benchmark reads).
 
 The soaks ran one after another on a box that serves the live site, so their latency
 depends on the hour; only the interleaved rounds compare speed. 2 h shows the difference
-but not the box's four-day state: re-measure the live process after a few days with
-jemalloc. On the dev machine (load ~100 on 12 cores, 29 of 31 GB swap on 2026-12-09) a
+but not the box's four-day state: re-measure the live process once it has run for a few
+days with jemalloc (every deploy restarts it). On the dev machine (load ~100 on 12 cores, 29 of 31 GB swap on 2026-12-09) a
 benchmark wasn't possible.
 
 Not looked into: the other services' anonymous memory (traffic 596 MB, of it 295 MB THP;
@@ -214,7 +214,7 @@ data.
 
 1. ~~Measure Finding 1 with a committed Valhalla benchmark~~ (`scripts/bench/`,
    2026-12-10). Deploy the jemalloc image and re-measure the live process's anonymous
-   memory after a few days.
+   memory once it has run for a few days (every deploy restarts it).
 2. Move the daily import off the box (Finding 3), or add swap for it first as a stopgap.
 3. `download.sh tiles`/`terrain` and the search import on the box as part of
    `monthly-update.sh` (Finding 4).

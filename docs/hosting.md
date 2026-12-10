@@ -322,10 +322,11 @@ more there. Not worth it: THP off for Valhalla (1,689 MB after 2 h, no faster),
 `research/2026-12-server-limits.md#finding-1-valhallas-anonymous-memory-is-allocator-waste`.
 
 The memory limits stay as they are. Valhalla's (9.5 GB on 16 GB) is mostly page cache for
-the tiles (6.4 GB) and the elevation data (2.3 GB), and what the process no longer holds
+the tiles (6.9 GB) and the elevation data (2.3 GB), and what the process no longer holds
 goes to that cache under the same limit. The 16 GB limits add up to 15.2 GB: if the OS
-needs more room, Valhalla's is the one to lower, once the live process has stayed near
-1.5 GB for a week. The traffic service's limit (1,088 MB) is its own Node heap and doesn't
+needs more room, Valhalla's is the one to lower, once a process with a week of uptime has
+stayed near 1.5 GB. Every deploy restarts Valhalla (its image is tagged with the commit,
+see [Deploying](#deploying)), so that takes a week without a deploy. The traffic service's limit (1,088 MB) is its own Node heap and doesn't
 depend on Valhalla's allocator.
 
 To see it on the box, as the user the stack runs as:
@@ -404,8 +405,13 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
   (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
   hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
-  instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust.
+  instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust. Every
+  service whose image changed is recreated; since 2026-12-10 that includes Valhalla (our
+  image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
+  page cache).
 - **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
+  To a commit from before 2026-12-10, check that commit out too: its compose files run the
+  upstream Valhalla, for which CI pushed no `valhalla` image.
 - **Access**: the packages follow the repository's visibility. Since the repository is public
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
   once with a token that may only read packages (`docker login ghcr.io -u <user>`, a classic

@@ -8,7 +8,8 @@
 # scripts/bench/valhalla-compare.sh, research/2026-12-server-limits.md).
 #
 # The upstream version lives here only: scripts/data/build-routing.sh and the benchmark read
-# BASE from this file.
+# BASE from this file. After changing it, rebuild the local image too:
+# `docker compose -f infra/docker-compose.yml up -d --build valhalla`.
 ARG BASE=ghcr.io/valhalla/valhalla-scripted:3.9.3
 FROM ${BASE}
 
