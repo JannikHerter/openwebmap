@@ -53,7 +53,7 @@ export const config = {
   liveSharesPerHour: Number(env("LIVE_SHARES_PER_HOUR", "10")),
   /**
    * The Android app's offline region files (data/tiles/offline): those that are recipes are
-   * assembled here (offline-files.ts, ADR 0018). Empty: none.
+   * assembled here (offline-files.ts, ADR 0018).
    */
   offlineDir: env("PLACES_OFFLINE_DIR", resolve(repoRoot, "data/tiles/offline")),
   /** Path prefix under which the gateway exposes this service (for proxy URLs). */

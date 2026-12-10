@@ -87,8 +87,11 @@ and the box's ext4 has none.
   gateway serves files only, so every listed map and routing download answers 404 (the list
   still names them, and the build removed the older files). Before going back, build the
   regions as files with this version's script, `OFFLINE_FILES=1 scripts/data/build-offline.sh`
-  (it lists the new builds and removes the recipes and the links in `.sources`); the older
-  version serves those. Without that step the downloads fail until the older version's own
+  (it lists the new builds and removes the recipes and the links in `.sources`; a region
+  added with `REGION=…` is only built again when the run names it that way, so once more for
+  each of those); the older version serves those. The copies need their space again (28.5 GB
+  for today's 17 regions): with many more countries, take regions out of
+  `offline-regions.tsv` first. Without that step the downloads fail until the older version's own
   `build-offline.sh` has run, and the recipes (`*.virtual`) and `data/tiles/offline/.sources`
   (the hard links: the disk space of the previous archives) have to be deleted by hand.
 

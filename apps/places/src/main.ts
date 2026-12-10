@@ -94,8 +94,8 @@ const tiles = new TileCache({
 });
 void tiles.prune();
 const app = createApp({
-  // the offline region files that are recipes (PLACES_OFFLINE_DIR, empty: none)
-  ...(config.offlineDir ? { offline: new OfflineFiles(config.offlineDir) } : {}),
+  // the offline region files that are recipes (PLACES_OFFLINE_DIR)
+  offline: new OfflineFiles(config.offlineDir),
   charging,
   parking,
   fuel,
