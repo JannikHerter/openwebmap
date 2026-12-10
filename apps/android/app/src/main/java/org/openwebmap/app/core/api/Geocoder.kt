@@ -361,11 +361,23 @@ fun mergeResults(
     // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary
     val seen = HashSet<String>()
     val out = ArrayList<Place>()
-    // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
-    val airport = airports.filter { hasWord(it) }.take(1)
+    // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
+    // or first by its code ("FRA", "EDDF"): in capitals always; in small letters only where no
+    // place or well-known name found starts with it ("eddf", "cgn" beside "CGN Pharma GmbH"),
+    // not on the way to one ("ber" to Berlin, "bon" to Bonn, not Bonaire's airport)
+    val code = queryAsAirportCode(query)
+    val aName = code != null && query.trim() != code &&
+        (biased + global + native).any { (it.kind in SETTLEMENT_KINDS || wellKnown(it)) && normalize(it.name).startsWith(q) }
+    fun byCode(p: Place) =
+        code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
+    // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
+    // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+    val airport = airports.filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty())) }.take(1)
+    val codeFirst = airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
-    for (p in (lead + exact + airport + local + settlements).map(::asStation)) {
+    val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
+    for (p in order.map(::asStation)) {
         val looks = "${normalize(p.name)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id
@@ -374,6 +386,14 @@ fun mergeResults(
     }
     return addressFirst(out, query, ::near).take(limit)
 }
+
+private val AIRPORT_CODE = Regex("^(?=.*[a-z])[a-z0-9]{3,4}$", RegexOption.IGNORE_CASE)
+
+/**
+ * The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one: 3–4
+ * letters and digits, a letter among them ("1012" is a postcode).
+ */
+fun queryAsAirportCode(query: String): String? = query.trim().takeIf { AIRPORT_CODE.matches(it) }?.uppercase()
 
 private val HOUSE_NUMBER_QUERY = Regex("^(.*\\D)\\s+(\\d+\\s?[a-z]?)\\s*(?:,.*)?$", RegexOption.IGNORE_CASE)
 
@@ -464,7 +484,20 @@ class Geocoder(
         // across the regions already, with the names of all languages
         // about half the width of the view: what the user is looking at
         val radiusKm = max(10.0, 40_000 / 2.0.pow(zoom))
-        fun phoneMode(local: Found) = Found(mergeResults(local.places, emptyList(), q, limit, SearchView(near, radiusKm)), fromPhone = true)
+        val airportQuery = listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome")
+        suspend fun phoneMode(local: Found): Found {
+            // the phone's own airport lookup for a code: "eddf" in small letters, as phones type
+            // it, finds the airport there too (its codes count only in capitals or filtered)
+            val airports = if (queryAsAirportCode(query) == null) emptyList() else try {
+                search(airportQuery).takeIf { it.fromPhone }?.places.orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val view = SearchView(near, radiusKm)
+            return Found(mergeResults(local.places, emptyList(), q, limit, view, airports = airports), fromPhone = true)
+        }
         if (phoneAnswers()) {
             val local = search(base + bias)
             return if (local.fromPhone) phoneMode(local) else local
@@ -492,10 +525,11 @@ class Geocoder(
                 if (wide) bestEffort(listOf("q" to q, "limit" to limit.toString(), "lang" to "default") + bias)
                 else emptyList()
             }
-            // a word of an airport's name: one small filtered lookup
+            // a word of an airport's name or its code: one small filtered lookup; for every
+            // 3–4 letter word, so "Bonn" also offers Köln/Bonn Airport, as "Frankfurt" does
             val airports = async {
-                if (query.trim().length >= 5) {
-                    bestEffort(listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome"))
+                if (query.trim().length >= 5 || queryAsAirportCode(query) != null) {
+                    bestEffort(airportQuery)
                 } else {
                     emptyList()
                 }

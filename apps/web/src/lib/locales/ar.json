@@ -689,6 +689,7 @@
   "evRange": "سيارة كهربائية: المدى (كم)",
   "evRangeNone": "غير كهربائية",
   "ecoRoute": "موفّر للوقود (100 كم/س كحد أقصى)",
+  "terminals": "مباني الركاب",
   "parkingLive": "الأماكن الشاغرة الآن",
   "parkingFreeOf_zero": "{n} من {total} أماكن شاغرة",
   "parkingFreeOf_one": "مكان واحد شاغر من {total}",

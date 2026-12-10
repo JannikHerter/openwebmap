@@ -606,6 +606,87 @@ test("a restaurant's card links its menu and says how to reserve (OSM tags)", as
   await expect(card.getByRole("button", { name: "Add the menu" })).toHaveCount(0);
 });
 
+function airportFeatures(
+  places: Array<{
+    id: number;
+    name: string;
+    at: readonly [number, number];
+    value: string;
+    extra?: object;
+  }>,
+) {
+  return {
+    type: "FeatureCollection",
+    features: places.map((p) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: p.at },
+      properties: {
+        osm_type: "W",
+        osm_id: p.id,
+        osm_key: p.value === "city" ? "place" : "aeroway",
+        osm_value: p.value,
+        type: p.value === "city" ? "city" : "house",
+        name: p.name,
+        city: "Frankfurt am Main",
+        countrycode: "DE",
+        ...(p.value === "aerodrome" ? { extent: [8.4878, 50.0531, 8.6018, 49.9957] } : {}),
+        extra: p.extra ?? {},
+      },
+    })),
+  };
+}
+
+const FRA = {
+  id: 910001,
+  name: "Frankfurt Airport",
+  at: [8.5552, 50.0244] as [number, number],
+  value: "aerodrome",
+  extra: { iata: "FRA", icao: "EDDF" },
+};
+
+test("an airport is found by its code and lists its terminals (intercepted)", async ({ page }) => {
+  await page.route("**/api/search/api?*", (route) => {
+    const aerodromes = new URL(route.request().url()).searchParams.get("osm_tag");
+    const city = {
+      id: 910002,
+      name: "Frankfurt am Main",
+      at: [8.68, 50.11] as const,
+      value: "city",
+    };
+    return route.fulfill({ json: airportFeatures(aerodromes ? [FRA] : [city]) });
+  });
+  await page.route("**/api/search/reverse?*", (route) => {
+    const tag = new URL(route.request().url()).searchParams.get("osm_tag");
+    if (tag !== "aeroway:terminal") return route.fulfill({ json: airportFeatures([]) });
+    return route.fulfill({
+      json: airportFeatures([
+        { id: 910011, name: "AIRail Terminal", at: [8.5677, 50.0471], value: "terminal" },
+        // airside: no button
+        { id: 910015, name: "Flugsteig A", at: [8.5677, 50.0471], value: "terminal" },
+        { id: 910012, name: "Terminal 2", at: [8.5865, 50.0517], value: "terminal" },
+        { id: 910013, name: "Terminal 1", at: [8.5733, 50.0506], value: "terminal" },
+        // another airfield's, outside the airport
+        { id: 910014, name: "Terminal Egelsbach", at: [8.64, 49.96], value: "terminal" },
+      ]),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("FRA");
+  const options = page.getByRole("option");
+  await expect(options.first()).toContainText("Frankfurt Airport");
+  await expect(options.nth(1)).toContainText("Frankfurt am Main");
+  await options.first().click();
+  const card = page.locator(".place-card");
+  await expect(card.getByRole("heading", { name: "Frankfurt Airport" })).toBeVisible();
+  await expect(card).toContainText("Airport · FRA");
+  const terminals = card.getByRole("region", { name: "Terminals" }).getByRole("button");
+  await expect(terminals).toHaveText(["Terminal 1", "Terminal 2", "AIRail Terminal"]);
+  await terminals.first().click();
+  await expect(
+    page.locator(".place-card").getByRole("heading", { name: "Terminal 1" }),
+  ).toBeVisible();
+});
+
 test("a missing menu link goes to OpenStreetMap as a note (intercepted)", async ({ page }) => {
   await page.route("**/api/search/api?*", (route) =>
     route.fulfill({ json: restaurantFeature(900002, { website: "https://testlokal.example" }) }),

@@ -625,6 +625,7 @@
   "evRange": "Elektrische auto: bereik (km)",
   "evRangeNone": "geen EV",
   "ecoRoute": "Zuinig (maximaal 100 km/u)",
+  "terminals": "Terminals",
   "parkingLive": "Vrije plekken nu",
   "parkingFreeOf_one": "{n} van {total} plekken vrij",
   "parkingFreeOf_other": "{n} van {total} plekken vrij",

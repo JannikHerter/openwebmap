@@ -625,6 +625,7 @@
   "evRange": "Elektrikli araba: menzil (km)",
   "evRangeNone": "elektrikli değil",
   "ecoRoute": "Yakıt tasarruflu (en fazla 100 km/sa)",
+  "terminals": "Terminaller",
   "parkingLive": "Şu anda boş yerler",
   "parkingFreeOf_one": "{total} yerden {n} boş",
   "parkingFreeOf_other": "{total} yerden {n} boş",
