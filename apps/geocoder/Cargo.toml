@@ -27,6 +27,10 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # … with its documents' details compressed in blocks (~5x smaller download; Android inflates
 # them with java.util.zip); the pure-Rust backend
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# info.bin's records compressed one by one with a dictionary trained on the index itself (~4x
+# smaller than JSON; random access stays one small decompression), and the build's sort runs
+# (~6x less temporary disk); C libzstd, built by cc like the bundled SQLite
+zstd = { version = "0.13", default-features = false, features = ["zdict_builder"] }
 
 [profile.release]
 opt-level = 3
