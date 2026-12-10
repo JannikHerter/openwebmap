@@ -1230,6 +1230,18 @@ test("live location: the nearby list doesn't look around the sharer", async ({ p
     try {
       await viewer.goto(path);
       await expect(viewer.locator(".live-marker")).toBeVisible({ timeout: 20_000 });
+      // the map at the sharer (zoomed in to the street), as the list opens
+      await expect
+        .poll(() =>
+          viewer.evaluate(() => {
+            const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+            const c = map?.getCenter();
+            return map && c && map.getZoom() >= 14.9
+              ? Math.hypot(c.lng - 13.405, c.lat - 52.52)
+              : 99;
+          }),
+        )
+        .toBeLessThan(0.01);
       await viewer.getByRole("button", { name: "Restaurants" }).click();
       await check(viewer);
       return asked;

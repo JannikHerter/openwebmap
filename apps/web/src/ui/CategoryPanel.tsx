@@ -450,12 +450,15 @@ export function CategoryPanel() {
       // the view follows a watched live share: its middle is where the sharer is, which the
       // search server mustn't learn (ADR 0009). Around the user, however old their position
       // (as the typed search does), else no list: they can pick a place or search an area.
+      // (not the middle of the list before, a place's or an area's, while that's being found)
+      setCenter(undefined);
       let cancelled = false;
       const own = lastPosition()?.lngLat;
       (own ? Promise.resolve(own) : knownPosition()).then((pos) => {
         if (cancelled) return;
-        if (!pos) return setStatus("no-location");
-        setCenter(pos);
+        if (pos) return setCenter(pos);
+        setResults([]);
+        setStatus("no-location");
       });
       return () => {
         cancelled = true;
