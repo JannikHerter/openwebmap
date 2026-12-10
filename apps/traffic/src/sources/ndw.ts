@@ -35,6 +35,18 @@ const SITE_TABLE_TTL_MS = 24 * 3600_000;
 const MATCH_BUDGET_PER_POLL = 4000;
 /** Loop-detector speeds are applied to the road this far before/after the detector. */
 const DETECTOR_REACH_M = 400;
+/**
+ * Older measurements are dropped. On 2026-12-09 every value in both feeds was 1–3 minutes old
+ * (data/ndw-staleness), so this only cuts off a feed that keeps answering but stops updating:
+ * the state drops a source only after failed polls, so the last jam would stay in routing.
+ * Measured against our clock, not `publicationTime`, which freezes with the rest of the file.
+ */
+export const MAX_VALUE_AGE_MS = 15 * 60_000;
+
+/** False for a measurement older than MAX_VALUE_AGE_MS or with an unreadable time. */
+export function isFresh(measuredAt: string, now: number): boolean {
+  return now - Date.parse(measuredAt) <= MAX_VALUE_AGE_MS;
+}
 
 export interface PointSite {
   kind: "point";
@@ -270,10 +282,15 @@ export function createNdwSpeedSource(): TrafficSource {
       const sites = await loadSiteTable(ctx);
       const measurements: SpeedMeasurement[] = [];
       const stream = await fetchStream(`${BASE}/trafficspeed.xml.gz`, { userAgent: ctx.userAgent });
+      const now = ctx.now();
+      let stale = 0;
       await streamRecords(stream, "siteMeasurements", (node) => {
         const m = parseSpeedMeasurement(node);
-        if (m) measurements.push(m);
+        if (!m) return;
+        if (isFresh(m.measuredAt, now)) measurements.push(m);
+        else stale++;
       });
+      if (stale) ctx.log(`ndw-speed: ignored ${stale} measurements older than 15 min`);
 
       const snapshot = emptySnapshot();
       snapshot.itemCount = measurements.length;
@@ -344,10 +361,15 @@ export function createNdwTravelTimeSource(): TrafficSource {
       const sites = await loadSiteTable(ctx);
       const measurements: TravelTimeMeasurement[] = [];
       const stream = await fetchStream(`${BASE}/traveltime.xml.gz`, { userAgent: ctx.userAgent });
+      const now = ctx.now();
+      let stale = 0;
       await streamRecords(stream, "siteMeasurements", (node) => {
         const m = parseTravelTime(node);
-        if (m) measurements.push(m);
+        if (!m) return;
+        if (isFresh(m.measuredAt, now)) measurements.push(m);
+        else stale++;
       });
+      if (stale) ctx.log(`ndw-traveltime: ignored ${stale} measurements older than 15 min`);
 
       const snapshot = emptySnapshot();
       snapshot.itemCount = measurements.length;

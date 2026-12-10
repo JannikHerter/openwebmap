@@ -61,6 +61,17 @@ Mapping: the start/end coordinates of all sub-locations are matched as one trace
 times include waiting at junctions, which Valhalla models separately, so instead of writing
 the raw speed we scale Valhalla's own edge speed by `reference / current`.
 
+**Old values (both NDW flow sources).** A measurement whose `measurementTimeDefault` is more
+than 15 minutes older than our clock is dropped (`MAX_VALUE_AGE_MS` in
+`apps/traffic/src/sources/ndw.ts`), the same rule as the point-detector sources. In a snapshot
+of 2026-12-09 every value was 1–3 minutes old (trafficspeed: 17,410 sites with a speed, 42–162 s
+behind `publicationTime`; traveltime: 66,423 itineraries, 42–102 s; none older than 15 min):
+NDW re-stamps every site each minute and gives a broken detector `-1` instead of its last
+speed. So the rule guards against a file that keeps being served but stops updating; a
+successful poll of it would otherwise keep the last jam in routing, since a source only
+expires after failed polls. We compare with our own clock, not `publicationTime`, because that
+freezes along with the rest of the file. The log says how many values a poll dropped.
+
 ### NDW temporary closures (NL) — `ndw-closures`
 
 | | |

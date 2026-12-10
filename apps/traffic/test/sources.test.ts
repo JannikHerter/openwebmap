@@ -5,6 +5,8 @@ import { mergeEdgeSpeeds } from "../src/live-traffic.ts";
 import { germanTime, parseSchedule, scheduleActive } from "../src/schedule.ts";
 import { type AutobahnItem, parseAutobahnItem } from "../src/sources/autobahn.ts";
 import {
+  isFresh,
+  MAX_VALUE_AGE_MS,
   type NdwSite,
   parseSiteRecord,
   parseSpeedMeasurement,
@@ -139,6 +141,25 @@ describe("NDW parsers", () => {
     const parsed = (await records("ndw-traveltime.xml", "siteMeasurements")).map(parseTravelTime);
     expect(parsed[0]?.durationS).toBeGreaterThan(0);
     expect(parsed[0]?.referenceS).toBeGreaterThan(0);
+  });
+
+  it("keeps fresh measurements and drops ones older than 15 minutes", async () => {
+    const speed = (await records("ndw-trafficspeed.xml", "siteMeasurements")).map(
+      parseSpeedMeasurement,
+    )[0];
+    const travel = (await records("ndw-traveltime.xml", "siteMeasurements")).map(
+      parseTravelTime,
+    )[0];
+    for (const m of [speed, travel]) {
+      if (!m) throw new Error("fixture has no measurement");
+      const at = Date.parse(m.measuredAt);
+      expect(isFresh(m.measuredAt, at + 2 * 60_000)).toBe(true); // the feed's usual lag
+      expect(isFresh(m.measuredAt, at + MAX_VALUE_AGE_MS)).toBe(true);
+      expect(isFresh(m.measuredAt, at + MAX_VALUE_AGE_MS + 1)).toBe(false);
+      expect(isFresh(m.measuredAt, at + 3 * 3600_000)).toBe(false); // a jam from hours ago
+      expect(isFresh(m.measuredAt, at - 60_000)).toBe(true); // our clock a minute behind
+    }
+    expect(isFresh("not a time", Date.now())).toBe(false);
   });
 });
 
@@ -390,6 +411,53 @@ describe("Autobahn: a road whose request fails", () => {
       closureDown = true;
       const second = await source.poll(ctx);
       expect(second.events.filter((e) => e.kind === "closure").length).toBe(closures);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("NDW flow polls", () => {
+  it("drop measurements older than 15 minutes", async () => {
+    const { vi } = await import("vitest");
+    const { gzipSync } = await import("node:zlib");
+    const { createNdwSpeedSource, createNdwTravelTimeSource } = await import(
+      "../src/sources/ndw.ts"
+    );
+    const files: Record<string, string> = {
+      "measurement_current.xml.gz": "ndw-sites.xml",
+      "trafficspeed.xml.gz": "ndw-trafficspeed.xml",
+      "traveltime.xml.gz": "ndw-traveltime.xml",
+    };
+    vi.stubGlobal("fetch", async (url: string) => {
+      const file = files[url.slice(url.lastIndexOf("/") + 1)];
+      if (!file) return new Response("not found", { status: 404 });
+      return new Response(gzipSync(readFileSync(fixture(file))));
+    });
+    try {
+      // the fixtures were measured at 14:31 (speeds) and 14:32 (travel times)
+      const poll = async (source: ReturnType<typeof createNdwSpeedSource>, now: string) => {
+        const logs: string[] = [];
+        const ctx = {
+          userAgent: "test",
+          matcher: { cached: () => undefined, match: async () => undefined },
+          log: (msg: string) => logs.push(msg),
+          now: () => Date.parse(now),
+        } as never;
+        return { snapshot: await source.poll(ctx), logs };
+      };
+      const speed = createNdwSpeedSource();
+      expect((await poll(speed, "2026-11-19T14:33:00Z")).snapshot.itemCount).toBe(1);
+      const staleSpeed = await poll(speed, "2026-11-19T17:31:00Z");
+      expect(staleSpeed.snapshot.itemCount).toBe(0);
+      expect(staleSpeed.logs).toContain("ndw-speed: ignored 1 measurements older than 15 min");
+
+      const travel = createNdwTravelTimeSource();
+      expect((await poll(travel, "2026-11-19T14:34:00Z")).snapshot.itemCount).toBe(2);
+      const staleTravel = await poll(travel, "2026-11-19T14:47:01Z");
+      expect(staleTravel.snapshot.itemCount).toBe(0);
+      expect(staleTravel.snapshot.flow).toEqual([]);
+      expect(staleTravel.snapshot.edgeSpeeds.size).toBe(0);
     } finally {
       vi.unstubAllGlobals();
     }
