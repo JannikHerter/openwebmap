@@ -172,6 +172,39 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("reads header names and a frequency's trip as MOTIS does: without the blanks around them", () => {
+    const files = {
+      ...FILES,
+      "trips.txt": FILES["trips.txt"].replace(
+        "route_id,service_id,trip_id",
+        "route_id, service_id ,trip_id",
+      ),
+      "calendar.txt": FILES["calendar.txt"].replace("monday,tuesday", "monday , tuesday"),
+      "frequencies.txt":
+        "trip_id,start_time,end_time,headway_secs\n t1 ,06:00:00,07:00:00,600\nt3,06:00:00,07:00:00,600\n",
+    };
+    const log = run(feed(files), "--first-day", "2026-12-10", "--days", "10");
+    // (a padded service_id column kept no trip at all, without an error)
+    expect(log).toContain("trips.txt: 4 of 7 rows run in the imported days");
+    expect(log).toContain("stop_times.txt: 6 of 11 rows run in the imported days");
+    expect(out("frequencies.txt")).toBe(
+      "trip_id,start_time,end_time,headway_secs\n t1 ,06:00:00,07:00:00,600\n",
+    );
+  });
+
+  it("leaves a feed alone when none of its trips runs in the window (the zip is imported)", () => {
+    const zip = feed(FILES);
+    let status = 0;
+    try {
+      run(zip, "--first-day", "2030-06-01", "--days", "10");
+    } catch (e) {
+      status = (e as { status: number }).status;
+    }
+    expect(status).toBe(1);
+    expect(existsSync(join(dir, "out"))).toBe(false);
+    expect(existsSync(join(dir, "out.part"))).toBe(false);
+  });
+
   it("prepares a feed whose routes have long names only (no route_short_name column)", () => {
     const routes =
       "route_id,agency_id,route_long_name,route_type\nr1,A,ICE,2\nr2,A,Regio,2\nr3,A,Bus,3\n";

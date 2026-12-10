@@ -20,7 +20,13 @@ what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
    them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
    routes.txt rows get the class (CLASS) instead.
 
-Everything else is copied byte for byte. Exit status 1 when the feed can't be read.
+Everything else is copied byte for byte. Exit status 1 when the feed can't be read, or when
+none of its trips would be kept (expired, or read differently here than by MOTIS): the caller
+then imports the zip as it is.
+
+The files are read as MOTIS reads them (nigiri's GTFS loader at the commit MOTIS 2.11.4
+pins): a row is a line (a quote never joins lines), header names are trimmed, ids are
+compared as they stand, except a frequencies row's trip id, which MOTIS trims.
 
 MOTIS decides whether to import a folder again from its files' names, sizes and times. So
 every file gets the same time: the zip's, plus a few seconds that depend on this script and
@@ -61,12 +67,23 @@ def fields(line, encoding="utf-8"):
     return next(csv.reader([line.decode(encoding)]), [])
 
 
+def trim(s):
+    """Without the white space MOTIS skips around a header's names and a few values
+    (utl::cstr::trim: blanks, tabs, line breaks)."""
+    return s.strip(" \t\n")
+
+
+def header(line):
+    """A header line's column names, as MOTIS matches them: without a byte order mark, trimmed."""
+    return [trim(h) for h in fields(line, "utf-8-sig")]
+
+
 def read_rows(z, name):
     """A file of the zip row by row, as dicts by the header's names (a short row: without
     the missing ones)."""
     with z.open(name) as raw:
         src = io.BufferedReader(raw, 1 << 20)
-        head = fields(src.readline(), "utf-8-sig")
+        head = header(src.readline())
         for line in src:
             yield dict(zip(head, fields(line)))
 
@@ -103,9 +120,9 @@ def active_services(z, names, lo, hi):
 def filter_rows(src, dst, keep_trip):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte. Returns (rows, kept)."""
-    header = src.readline()
-    dst.write(header)
-    col = fields(header, "utf-8-sig").index("trip_id")
+    first = src.readline()
+    dst.write(first)
+    col = header(first).index("trip_id")
     rows = kept = 0
     for line in src:
         rows += 1
@@ -123,9 +140,9 @@ def filter_rows(src, dst, keep_trip):
 def classify_routes(src, dst):
     """routes.txt (binary files) with CLASS applied; returns the changed short names. Only a
     changed row is written anew, the others are copied byte for byte."""
-    header = src.readline()
-    dst.write(header)
-    head = fields(header, "utf-8-sig")
+    first = src.readline()
+    dst.write(first)
+    head = header(first)
     changed = []
     if "route_short_name" not in head:  # long names only: nothing to class
         shutil.copyfileobj(src, dst, 1 << 20)
@@ -156,11 +173,15 @@ def prepare(feed, out, first_day=None, days=None):
             hi = first_day + dt.timedelta(days=days + MARGIN_DAYS)
             services = active_services(z, names, lo, hi)
             # (the same rows as filter_rows sees, see fields)
-            keep = {
-                r["trip_id"]
-                for r in read_rows(z, "trips.txt")
-                if r.get("service_id") in services and "trip_id" in r
-            }
+            trips, keep = 0, set()
+            for r in read_rows(z, "trips.txt"):
+                trips += bool(r)
+                if r.get("service_id") in services and "trip_id" in r:
+                    keep.add(r["trip_id"])
+            if trips and not keep:
+                # an expired feed, or one this script reads differently than MOTIS does:
+                # either way MOTIS gets the feed as it is (the caller imports the zip)
+                raise ValueError(f"none of the {trips} trips runs in the imported days")
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
@@ -175,7 +196,9 @@ def prepare(feed, out, first_day=None, days=None):
             elif keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     src = io.BufferedReader(raw, 1 << 20)
-                    rows, kept = filter_rows(src, dst, keep.__contains__)
+                    # (MOTIS trims the trip id of a frequencies row, of the others not)
+                    trimmed = name == "frequencies.txt"
+                    rows, kept = filter_rows(src, dst, lambda t: (trim(t) if trimmed else t) in keep)
                 if name != "frequencies.txt" or rows:
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
             else:
