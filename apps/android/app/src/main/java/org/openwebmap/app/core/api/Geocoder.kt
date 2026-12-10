@@ -627,7 +627,14 @@ class Geocoder(
      * do, restaurants, cafés and hotels together): several questions, nearest of all first
      * (web: photon.ts `nearbyPlaces`).
      */
-    suspend fun findNearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): Found {
+    suspend fun findNearby(
+        center: LngLat,
+        osmTags: List<String>,
+        radiusKm: Double = 5.0,
+        limit: Int = 30,
+        /** Filters on extra tags (`osm_extra`, our geocoder's addition): "cuisine:pizza". */
+        extra: List<String> = emptyList(),
+    ): Found {
         val chunks = osmTags.distinct().chunked(MAX_OSM_TAGS).ifEmpty { listOf(emptyList()) }
         // (at the same time, as the web app)
         val answers = coroutineScope {
@@ -639,7 +646,7 @@ class Geocoder(
                         "radius" to radiusKm.toString(),
                         "limit" to limit.toString(),
                         "lang" to lang,
-                    ) + tags.map { "osm_tag" to it }
+                    ) + tags.map { "osm_tag" to it } + extra.map { "osm_extra" to it }
                     search(params, "/api/search/reverse")
                 }
             }.awaitAll()
@@ -686,6 +693,23 @@ class Geocoder(
         val language = language()
         val places = data.features.mapNotNull { placeFromPhoton(it, language) }.filter { it.name.isNotEmpty() }
         return if (places.isEmpty()) null else Inside(BBox(b[0], b[1], b[2], b[3]), places)
+    }
+
+    /**
+     * Places of given OSM tags with a word in their name ("Pizzeria Roma" for pizza), near a
+     * point: a search's cuisine finds places without a cuisine tag too (web: `namedNearby`).
+     */
+    suspend fun namedNearby(center: LngLat, word: String, osmTags: List<String>): Found {
+        val params = listOf(
+            "q" to word,
+            "limit" to "50",
+            "lang" to lang,
+            "lon" to "%.5f".format(Locale.ROOT, center.lon),
+            "lat" to "%.5f".format(Locale.ROOT, center.lat),
+            "zoom" to "16",
+            "location_bias_scale" to "1",
+        ) + osmTags.map { "osm_tag" to it }
+        return search(params)
     }
 
     /**

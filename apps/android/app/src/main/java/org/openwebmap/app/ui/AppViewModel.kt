@@ -67,6 +67,13 @@ import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.mediaQuery
 import org.openwebmap.app.core.model.movedAway
+import org.openwebmap.app.core.model.Cuisine
+import org.openwebmap.app.core.model.Filter
+import org.openwebmap.app.core.model.Note
+import org.openwebmap.app.core.model.QueryIntent
+import org.openwebmap.app.core.model.extraParams
+import org.openwebmap.app.core.model.matchesIntent
+import org.openwebmap.app.core.model.parseQuery
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_RECENT
 import org.openwebmap.app.core.model.Place
@@ -223,6 +230,22 @@ enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSID
 fun keepsRoutesShown(load: RouteLoad, routes: Int, transit: Boolean): Boolean =
     !transit && routes > 0 && (load == RouteLoad.LOADING || load == RouteLoad.LOCATING)
 
+/**
+ * Cuisine, filters and notes a search asked of the nearby list (core/model/QueryIntent.kt; web:
+ * `nearbyIntent`). `cuisineLabel`: the word typed for it ("Pizza", "Döner"). OPEN is `openOnly`.
+ */
+data class NearbyAsk(
+    val cuisine: Cuisine? = null,
+    val cuisineLabel: String = "",
+    val filters: List<Filter> = emptyList(),
+    val notes: List<Note> = emptyList(),
+    val cuisineOn: Boolean = true,
+    val off: Set<Filter> = emptySet(),
+) {
+    val activeCuisine: Cuisine? get() = cuisine.takeIf { cuisineOn }
+    val activeFilters: List<Filter> get() = filters.filter { it != Filter.OPEN && it !in off }
+}
+
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
     val stack: List<Panel> = listOf(Panel.HOME),
@@ -258,6 +281,8 @@ data class UiState(
     val chargerFilters: Set<ChargerFilter> = emptySet(),
     /** Only what is open now (where the opening hours are simple enough to tell). */
     val openOnly: Boolean = false,
+    /** What a search asked of the list ("vegan pizza with a terrace"): chips, each on or off. */
+    val nearbyAsk: NearbyAsk? = null,
     /** The map was moved by hand since the list was searched around the view: "Search this area". */
     val categoryMoved: Boolean = false,
     /** Where the list looked (for the relevance order's distances). */
@@ -554,7 +579,7 @@ private const val PROVISIONAL_WAIT_MS = 400L
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -759,7 +784,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
-                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false)
+                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
@@ -782,9 +807,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (left == Panel.MEASURE) setSketch("measure", emptyList())
         if (left == Panel.TIMELINE) leaveTimeline()
         // back from what was looked for around a place (whose card a result of it replaced):
-        // that place again, not the bare map (as the web app)
+        // that place again, not the bare map (as the web app); "pizza near me": no place
         val near = s.near
-        if ((left == Panel.CATEGORY || left == Panel.SEARCH) && near != null && _ui.value.panel == Panel.HOME) {
+        if ((left == Panel.CATEGORY || left == Panel.SEARCH) && near != null && !near.isMyLocation && _ui.value.panel == Panel.HOME) {
             showPlace(near)
             return true
         }
@@ -1119,6 +1144,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun liveSearchBias(): Pair<LngLat?, Double>? =
         if (_ui.value.liveView != null) c.location.anyFix()?.lngLat to 12.0 else null
 
+    /** Where a search looks around: `near`, else not a watched live share's position. */
+    private fun searchBias(near: Place?): Pair<LngLat?, Double> =
+        (if (near == null) liveSearchBias() else null) ?: searchCenter(near)
+
     fun onQueryChange(text: String) {
         val query = text.take(200)
         _ui.update { it.copy(query = query) }
@@ -1148,10 +1177,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(searchLoad = Load.LOADING) }
             try {
                 val near = _ui.value.near
-                val (center, zoom) = (if (near == null) liveSearchBias() else null) ?: searchCenter(near)
-                // a chain ("IKEA"): its nearest stores first (the "all locations" list is the web's so far);
-                // a short plus code's town is a place, not a chain
-                val found = c.geocoder.find(town ?: query, center, zoom, brands = town == null)
+                val (center, zoom) = searchBias(near)
+                // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea; one naming a place
+                // ("Café am Markt", "pizza in Köln") as typed: it may be a name. A chain ("IKEA"): its
+                // nearest stores first (the "all locations" list is the web's so far); a short plus
+                // code's town is a place, not a chain
+                val parsed = parseQuery(query)
+                val found = c.geocoder.find(town ?: if (parsed.intent?.location != null) query else parsed.searchText, center, zoom, brands = town == null)
                 val first = firstSettlement(found.places)
                 val places = if (plus == null || town == null) found.places
                 else listOfNotNull(first?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
@@ -1508,7 +1540,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** `near`: around that place (from its card or a search around it), not around the view. */
-    fun openCategory(category: Category, near: Place? = null) {
+    fun openCategory(
+        category: Category,
+        near: Place? = null,
+        ask: NearbyAsk? = null,
+        also: List<Category> = emptyList(),
+        /** The search said "nearest" ("nächste Apotheke"): nearest first, not notable first. */
+        nearest: Boolean = false,
+    ) {
         // watching someone's live location: the view is where they are, which the search isn't
         // told (web: CategoryPanel's `isViewingLive`); around the own position, however old, or
         // no list
@@ -1520,9 +1559,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         categoryCenter = center to zoom
         areaFrom = null
-        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }
+        val categories = (listOf(category) + also).distinct()
+        _ui.update {
+            it.copy(
+                categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near,
+                categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = nearest,
+                nearbyAsk = ask, openOnly = if (ask != null) Filter.OPEN in ask.filters else it.openOnly,
+            )
+        }
         push(Panel.CATEGORY)
-        loadCategory(listOf(category), near, center, zoom, fit = true)
+        loadCategory(categories, near, center, zoom, fit = true)
+    }
+
+    /**
+     * A search understood as a nearby list ("pizza near me", "Apotheke in Köln geöffnet"; web:
+     * PlaceInput's intent option): around the place it named, the user for "near me", else as
+     * a category word is.
+     */
+    fun openIntent(intent: QueryIntent, title: String) {
+        val category = intent.categories.firstOrNull() ?: return
+        val ask = NearbyAsk(intent.cuisine, title, intent.filters, intent.notes)
+            .takeIf { intent.cuisine != null || intent.filters.isNotEmpty() || intent.notes.isNotEmpty() }
+        val near = _ui.value.near
+        val location = intent.location
+        if (location == null) {
+            val here = if (intent.nearMe) c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) } else null
+            openCategory(category, here ?: near, ask, intent.categories.drop(1), intent.nearest)
+            return
+        }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            val (center, zoom) = searchBias(near)
+            val place = runCatching { c.geocoder.find(location, center, zoom, limit = 1).places.firstOrNull() }
+                .getOrElse { if (it is CancellationException) throw it else null }
+            // ("pizza in Kölm": said, not a tap that does nothing)
+            if (place != null) openCategory(category, place, ask, intent.categories.drop(1), intent.nearest)
+            else _notices.trySend(Notice.PLACE_NOT_FOUND)
+        }
+    }
+
+    /** One of the search's filters (or its cuisine) on or off: the list asked again. */
+    fun toggleAsk(filter: Filter?) {
+        val ask = _ui.value.nearbyAsk ?: return
+        val next = if (filter == null) ask.copy(cuisineOn = !ask.cuisineOn)
+        else ask.copy(off = if (filter in ask.off) ask.off - filter else ask.off + filter)
+        _ui.update { it.copy(nearbyAsk = next) }
+        retryCategory()
     }
 
     /** Where the list looks (kept for adding or removing a category: the same spot). */
@@ -1588,16 +1670,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // town): wider, up to those 25 km, rather than "nothing found"
                 var answer = Found(emptyList())
                 var usedKm = radiusKm
+                // a search's cuisine and filters: asked of the geocoder (osm_extra) and checked
+                // here too, for the phone's own index and servers without the parameter
+                val ask = _ui.value.nearbyAsk
+                val cuisine = ask?.activeCuisine
+                val filters = ask?.activeFilters.orEmpty()
+                val extra = extraParams(cuisine, filters)
                 for (r in listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct()) {
                     usedKm = r
                     // as many as the web app asks for: the order (notable first) and the tag
                     // chips are made from them
-                    answer = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = 50)
+                    answer = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = 50, extra = extra)
+                    if (extra.isNotEmpty()) answer = Found(answer.places.filter { matchesIntent(it.name, it.tags, cuisine, filters) }, answer.fromPhone)
                     if (answer.places.size >= 3) break
+                }
+                // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another
+                // cuisine ("italian"), which the geocoder's tag filter leaves out (matchesCuisine);
+                // one lookup per name: "pizza" doesn't find "Pizzeria Roma"
+                val names = cuisine?.names.orEmpty()
+                if (names.isNotEmpty()) {
+                    val more = names.flatMap { word ->
+                        runCatching { c.geocoder.namedNearby(center, word, categories.flatMap { it.osmTags }.distinct()).places }
+                            .getOrElse { if (it is CancellationException) throw it else emptyList() }
+                    }.distinctBy { it.id }
+                    val ids = answer.places.map { it.id }.toSet()
+                    val near = more.filter { it.id !in ids && matchesIntent(it.name, it.tags, cuisine, filters) && distanceM(center, it.lngLat) <= usedKm * 1000 }
+                    answer = Found((answer.places + near).sortedBy { distanceM(center, it.lngLat) }, answer.fromPhone)
                 }
                 // stations and car parks of the live feeds the search index doesn't know (not
                 // from the phone's own index: offline there are no feeds)
-                val found = if (answer.fromPhone) answer.places else withFeedPlaces(categories, answer.places, center, usedKm)
+                // (the feeds' places have no OSM tags: they can't pass a filter)
+                val found = if (answer.fromPhone || extra.isNotEmpty()) answer.places else withFeedPlaces(categories, answer.places, center, usedKm)
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
                 if (fit && found.isNotEmpty() && userGestures == gesturesBefore) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))

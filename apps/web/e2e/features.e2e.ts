@@ -387,6 +387,62 @@ test("typing a chain's name offers all its stores, nearest first (IKEA)", async 
   await expect(page.getByRole("option").filter({ hasText: "All locations" })).toHaveCount(0);
 });
 
+test("natural-language search: pizza near me lists pizza places around the user", async ({
+  page,
+}) => {
+  // the user is in Berlin (playwright.config.ts), the map elsewhere
+  await page.goto("/#map=14/50.9413/6.9583");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("pizza near me");
+  const option = page.getByRole("option").first();
+  await expect(option).toContainText("Pizza");
+  await expect(option).toContainText("Nearby");
+  await option.click();
+  await expect(page.locator(".category")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pizza", pressed: true })).toBeVisible();
+  const items = page.locator(".category .list-item");
+  await expect(items.first()).toBeVisible({ timeout: 20_000 });
+  // around Berlin's centre, each one a pizza place (by cuisine or name)
+  for (const text of await items.allTextContents()) expect(text).toMatch(/pizz/i);
+  // (once the map has flown there from Köln)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const m = /map=[\d.]+\/([\d.]+)\//.exec(window.location.hash);
+        return m ? Number(m[1]) : 0;
+      }),
+    )
+    .toBeGreaterThan(52);
+});
+
+test("natural-language search: modifiers become filters, words OSM can't answer a note", async ({
+  page,
+}) => {
+  await page.goto("/#map=15/50.9413/6.9583");
+  const search = page.getByRole("combobox", { name: "Search places and addresses" });
+  await search.fill("günstiges Café mit Terrasse jetzt geöffnet");
+  const option = page.getByRole("option").first();
+  await expect(option).toContainText("Cafés");
+  await expect(option).toContainText("Outdoor seating");
+  await expect(option).toContainText("Open now");
+  await option.click();
+  await expect(page.getByRole("button", { name: "Open now", pressed: true })).toBeVisible();
+  const terrace = page.getByRole("button", { name: "Outdoor seating", pressed: true });
+  await expect(terrace).toBeVisible();
+  await expect(page.locator(".intent-note")).toContainText("Prices aren't in OpenStreetMap");
+  // a filter can be switched off again
+  await terrace.click();
+  await expect(page.getByRole("button", { name: "Outdoor seating", pressed: false })).toBeVisible();
+});
+
+test("natural-language search: a name with a category word stays a name search", async ({
+  page,
+}) => {
+  await page.goto("/#map=15/50.9413/6.9583");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Pizza Hut");
+  await expect(page.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("option", { name: /Nearby/ })).toHaveCount(0);
+});
+
 test("route: send to phone (QR), GPX export and print", async ({ page, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.addInitScript(() => {

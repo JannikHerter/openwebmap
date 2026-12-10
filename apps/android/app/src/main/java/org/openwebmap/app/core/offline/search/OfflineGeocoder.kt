@@ -160,6 +160,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             limit = (p.int("limit") ?: 1).coerceIn(1, 50),
             tags = tags(p),
             layers = layers(p),
+            extra = p.list("osm_extra").map { ExtraFilter.parse(it) ?: throw BadRequest("Invalid format for osm_extra parameter.") },
         )
         // nearest first: a hit's score is minus its distance. Places of some kinds: a place the
         // index has under two of them (a café that is a bakery) once for each, as on the server

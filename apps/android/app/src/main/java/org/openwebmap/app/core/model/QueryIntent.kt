@@ -1,0 +1,367 @@
+package org.openwebmap.app.core.model
+
+import java.text.Normalizer
+import java.util.Locale
+
+/**
+ * Query understanding: "pizza near me", "Apotheke mit Notdienst", "vegan restaurant open now",
+ * "café met terras in Utrecht" → a nearby category, filters on its places' OSM tags and where to
+ * look; everything else falls back to the normal search. The web app's search/intent.ts, rule
+ * for rule (its word lists in QueryIntentWords.kt); both are tested against the same eval set,
+ * apps/web/src/search/intent-cases.json.
+ */
+
+/** Filters on a place's OSM tags (the search index has them in `extra`); `id` as on the web. */
+enum class Filter(val id: String) {
+    OPEN("open"),
+    ALL_DAY("allDay"),
+    VEGAN("vegan"),
+    VEGETARIAN("vegetarian"),
+    GLUTEN_FREE("glutenFree"),
+    OUTDOOR("outdoor"),
+    WHEELCHAIR("wheelchair"),
+    TAKEAWAY("takeaway"),
+    DELIVERY("delivery"),
+    WIFI("wifi"),
+    CARDS("cards");
+}
+
+/** Words we understand but OpenStreetMap has no data for: said so instead of ignored silently. */
+enum class Note(val id: String) {
+    PRICE("price"),
+    RATING("rating"),
+    DUTY("duty");
+}
+
+/** OSM `cuisine` values of each cuisine, and how places serving it tend to be named. */
+enum class Cuisine(val id: String, val values: List<String>, val names: List<String>) {
+    PIZZA("pizza", listOf("pizza"), listOf("pizza", "pizzeria")),
+    ITALIAN("italian", listOf("italian", "pizza", "italian_pizza"), listOf("pizzeria", "trattoria", "osteria", "ristorante")),
+    CHINESE("chinese", listOf("chinese", "cantonese", "sichuan"), listOf("china")),
+    JAPANESE("japanese", listOf("japanese", "sushi", "ramen"), listOf("sushi", "ramen")),
+    SUSHI("sushi", listOf("sushi"), listOf("sushi")),
+    INDIAN("indian", listOf("indian"), listOf("india")),
+    THAI("thai", listOf("thai"), listOf("thai")),
+    VIETNAMESE("vietnamese", listOf("vietnamese"), listOf("vietnam")),
+    TURKISH("turkish", listOf("turkish", "kebab"), emptyList()),
+    KEBAB("kebab", listOf("kebab", "doner", "shawarma"), listOf("kebab", "kebap", "döner", "doner", "shoarma")),
+    GREEK("greek", listOf("greek"), listOf("gyros", "taverna")),
+    MEXICAN("mexican", listOf("mexican", "tex-mex", "burrito", "tacos"), listOf("taco", "tacos", "burrito")),
+    BURGER("burger", listOf("burger"), listOf("burger")),
+    ASIAN("asian", listOf("asian", "chinese", "japanese", "thai", "vietnamese", "korean", "sushi"), listOf("asia", "wok")),
+    FRENCH("french", listOf("french"), listOf("brasserie")),
+    SPANISH("spanish", listOf("spanish", "tapas"), listOf("tapas", "bodega")),
+    GERMAN("german", listOf("german", "regional"), emptyList()),
+    KOREAN("korean", listOf("korean"), emptyList()),
+    LEBANESE("lebanese", listOf("lebanese"), emptyList()),
+    SEAFOOD("seafood", listOf("seafood", "fish", "fish_and_chips"), listOf("fisch", "vis")),
+    STEAK_HOUSE("steak_house", listOf("steak_house"), listOf("steak"));
+}
+
+data class QueryIntent(
+    /** Usually one; "Bäckerei oder Café" asks for two. */
+    val categories: List<Category>,
+    val cuisine: Cuisine? = null,
+    val filters: List<Filter> = emptyList(),
+    /** "near me", "in der Nähe": around the user rather than the map. */
+    val nearMe: Boolean = false,
+    /** "nearest", "nächste": the list nearest first, not notable places first. */
+    val nearest: Boolean = false,
+    /** "in Köln", "bij het Vondelpark": a place to look around, as typed. */
+    val location: String? = null,
+    val notes: List<Note> = emptyList(),
+)
+
+data class ParsedQuery(
+    /** Only when the whole query was understood and names a category. */
+    val intent: QueryIntent?,
+    /** What to send to the name search ("pizza" for "pizza near me", "Ikea" for "Ikea in der Nähe"). */
+    val searchText: String,
+)
+
+private sealed interface Meaning {
+    data class Cat(val id: Category) : Meaning
+    data class Cuis(val id: Cuisine) : Meaning
+    data class Filt(val id: Filter, val note: Note? = null) : Meaning
+    data class Near(val nearest: Boolean = false) : Meaning
+    /** A preposition before a place ("in", "bei", "près de"); `near`: alone it means near me. */
+    data class Loc(val near: Boolean) : Meaning
+    data class Remark(val id: Note) : Meaning
+    data object Stop : Meaning
+}
+
+private val MARKS = Regex("\\p{Mn}+")
+private val SPACES = Regex("\\s+")
+private val DASHES = Regex("[-–]")
+
+fun normalizeQuery(text: String): String =
+    Normalizer.normalize(text.lowercase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFD)
+        .replace(MARKS, "")
+        .replace(DASHES, " ")
+        .replace(SPACES, " ")
+        .trim()
+
+/** Normalized phrase → meaning; the first meaning wins (specific lists before generic ones). */
+private val PHRASES: Map<String, Meaning> = LinkedHashMap<String, Meaning>().apply {
+    fun add(words: List<String>, m: Meaning) {
+        for (w in words) putIfAbsent(normalizeQuery(w), m)
+    }
+    add(DUTY_WORDS, Meaning.Filt(Filter.OPEN, Note.DUTY))
+    add(NEAREST_WORDS, Meaning.Near(nearest = true))
+    add(NEAR_WORDS, Meaning.Near())
+    for ((id, words) in FILTER_WORDS) add(words, Meaning.Filt(id))
+    for ((id, words) in CUISINE_WORDS) add(words, Meaning.Cuis(id))
+    for ((id, words) in CATEGORY_TERMS) add(words, Meaning.Cat(id))
+    for ((id, words) in NOTE_WORDS) add(words, Meaning.Remark(id))
+    for (w in LOC_WORDS) add(listOf(w), Meaning.Loc(w in LOC_ALSO_NEAR))
+    add(STOP_WORDS, Meaning.Stop)
+}
+
+/** Words of the longest phrase ("bij mij in de buurt"). */
+private val MAX_WORDS = PHRASES.keys.maxOf { it.split(' ').size }
+
+private val STEMS: List<Pair<String, Meaning>> =
+    FILTER_STEMS.map { (s, id) -> s to Meaning.Filt(id) } + CUISINE_STEMS.map { (s, id) -> s to Meaning.Cuis(id) }
+
+/** `norm`: normalized, without punctuation around it; `raw`: as typed, in lower case. */
+private class Token(val norm: String, val raw: String, val start: Int, val end: Int)
+
+private class Item(val from: Int, val to: Int, val meaning: Meaning?)
+
+private val WORD = Regex("[^\\s,;!?()–-]+")
+private val EDGES = Regex("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$")
+
+/** Words of the query with their place in it, so parts of it can be cut out as typed. */
+private fun tokenize(query: String): List<Token> =
+    WORD.findAll(query).mapNotNull { m ->
+        val norm = normalizeQuery(m.value).replace(EDGES, "")
+        if (norm.isEmpty()) null else Token(norm, m.value.lowercase(Locale.ROOT), m.range.first, m.range.last + 1)
+    }.toList()
+
+/** Longest known phrase at each position, left to right; unknown words get no meaning. */
+private fun scan(tokens: List<Token>): List<Item> {
+    val items = mutableListOf<Item>()
+    var i = 0
+    outer@ while (i < tokens.size) {
+        for (len in minOf(MAX_WORDS, tokens.size - i) downTo 1) {
+            val key = tokens.subList(i, i + len).joinToString(" ") { it.norm }
+            // the French "à" is a place's preposition ("pizza à Lyon"), the English "a" an article
+            // ("café with a view"): the same once normalized
+            val meaning = if (key == "a" && tokens[i].raw != "à") Meaning.Stop else PHRASES[key]
+            if (meaning != null) {
+                items += Item(i, i + len, meaning)
+                i += len
+                continue@outer
+            }
+        }
+        val word = tokens[i].norm
+        val stem = STEMS.firstOrNull { word.startsWith(it.first) }
+        items += Item(i, i + 1, stem?.second)
+        i++
+    }
+    return items
+}
+
+/**
+ * While typing: the last word(s) begun ("pizza near m", "café geöf", "tanks") count as the phrase
+ * they begin. From 3 letters, and 5 for a category word (with 4 the town of Metz was a butcher).
+ */
+private fun complete(tokens: List<Token>, items: List<Item>): List<Item> {
+    val last = items.lastOrNull() ?: return items
+    if (last.meaning != null) return items
+    for (n in minOf(3, tokens.size) downTo 1) {
+        val from = tokens.size - n
+        val firstItem = items.indexOfFirst { it.from == from }
+        if (firstItem < 0) continue
+        // after "in", "bei" … it is a place being typed ("laadpaal bij het station")
+        if (items.subList(0, firstItem).any { it.meaning is Meaning.Loc }) break
+        val tail = tokens.subList(from, tokens.size).joinToString(" ") { it.norm }
+        if (tail.length < 3) continue
+        for ((key, meaning) in PHRASES) {
+            if (key.length <= tail.length || !key.startsWith(tail)) continue
+            if (meaning is Meaning.Stop || meaning is Meaning.Loc) continue
+            if ((meaning is Meaning.Cat || meaning is Meaning.Cuis) && tail.length < 5) continue
+            return items.subList(0, firstItem) + Item(from, tokens.size, meaning)
+        }
+    }
+    return items
+}
+
+private val DIET = setOf(Filter.VEGAN, Filter.VEGETARIAN, Filter.GLUTEN_FREE)
+
+private fun related(a: Cuisine, b: Cuisine) = a == b || b.id in a.values || a.id in b.values
+
+/** Understands a search query; see `QueryIntent`. Pure. */
+fun parseQuery(query: String): ParsedQuery {
+    val tokens = tokenize(query)
+    val items = complete(tokens, scan(tokens))
+    fun text(a: Int, b: Int) = if (a < b) query.substring(tokens[a].start, tokens[b - 1].end).trim() else ""
+    fun capitalized(item: Item) = query.getOrNull(tokens[item.from].start)?.isUpperCase() == true
+    fun isThing(m: Meaning?) = m is Meaning.Cat || m is Meaning.Cuis
+
+    val categories = mutableListOf<Category>()
+    val filters = mutableListOf<Filter>()
+    val notes = mutableListOf<Note>()
+    var cuisine: Cuisine? = null
+    var nearMe = false
+    var nearest = false
+    var location: String? = null
+    var unknown = false
+    val naming = mutableListOf<String>()
+
+    // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
+    fun implied(): Category? = when {
+        cuisine != null || filters.any { it in DIET } -> Category.RESTAURANT
+        Note.DUTY in notes -> Category.PHARMACY
+        else -> null
+    }
+
+    fun apply(it: Item) {
+        when (val m = it.meaning) {
+            is Meaning.Cat -> {
+                if (m.id !in categories) categories += m.id
+                naming += text(it.from, it.to)
+            }
+            is Meaning.Cuis -> {
+                // "pizza or kebab": two cuisines can't be asked for at once, a name search instead
+                // (but "italian pizza": one is a kind of the other)
+                cuisine?.let { c -> if (!related(c, m.id)) unknown = true }
+                // "pizza or Italian": the wider of the two
+                if (cuisine.let { c -> c == null || c.id in m.id.values }) cuisine = m.id
+                naming += text(it.from, it.to)
+            }
+            is Meaning.Filt -> {
+                if (m.id !in filters) filters += m.id
+                if (m.note != null && m.note !in notes) notes += m.note
+            }
+            is Meaning.Remark -> if (m.id !in notes) notes += m.id
+            is Meaning.Near -> {
+                nearMe = true
+                if (m.nearest) nearest = true
+            }
+            else -> {}
+        }
+    }
+
+    for ((k, it) in items.withIndex()) {
+        val m = it.meaning
+        if (m == null) {
+            unknown = true
+            continue
+        }
+        if (m !is Meaning.Loc) {
+            apply(it)
+            continue
+        }
+        val after = items.subList(k + 1, items.size)
+        var first = 0
+        while (first < after.size && after[first].meaning is Meaning.Stop && !capitalized(after[first])) first++
+        // a word we know, written as a name right after the preposition, is one ("in Essen", "in Best")
+        fun named(i: Int): Boolean {
+            val a = after.getOrNull(i) ?: return false
+            return a.meaning == null || (i == first && capitalized(a) && a.meaning !is Meaning.Near)
+        }
+        val thing = categories.isNotEmpty() || implied() != null
+        if (after.indices.none { named(it) } || !thing) {
+            // nothing unknown follows ("pizza near", "café met terras"), or nothing asked for yet
+            if (m.near && after.isEmpty()) nearMe = true
+            continue
+        }
+        // "in Köln", "in der Altstadt geöffnet": the place up to the last unknown word, the
+        // modifiers after it still count; a category word after it is the name's ("near Van Gogh
+        // Museum"), and so is an article written as a name ("in Den Haag", not "bij het station")
+        var last = after.size - 1
+        while (!named(last)) last--
+        while (isThing(after.getOrNull(last + 1)?.meaning)) last++
+        location = text(after[first].from, after[last].to)
+        for (a in after.subList(last + 1, after.size)) apply(a)
+        break
+    }
+
+    implied()?.let { if (categories.isEmpty()) categories += it }
+    // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
+    if (cuisine != null && categories == listOf(Category.BAR)) categories[0] = Category.RESTAURANT
+
+    if (!unknown && categories.isNotEmpty()) {
+        val intent = QueryIntent(categories, cuisine, filters, nearMe, nearest, location, notes)
+        return ParsedQuery(intent, naming.joinToString(" ").ifEmpty { query.trim() })
+    }
+    return ParsedQuery(null, withoutTrailingModifiers(query, tokens, items))
+}
+
+/** "Ikea in der Nähe" → "Ikea", "Starbucks open now" → "Starbucks": the rest is a name. */
+private fun withoutTrailingModifiers(query: String, tokens: List<Token>, items: List<Item>): String {
+    var end = items.size
+    fun trailing(m: Meaning?) = m is Meaning.Near || (m is Meaning.Loc && m.near) ||
+        (m is Meaning.Filt && (m.id == Filter.OPEN || m.id == Filter.ALL_DAY) && m.note == null)
+    while (end > 0 && trailing(items[end - 1].meaning)) end--
+    // "jetzt geöffnet": the stop word before it too, but keep at least one word
+    while (end > 1 && items[end - 1].meaning is Meaning.Stop && end < items.size) end--
+    if (end == 0 || end == items.size) return query.trim()
+    return query.substring(0, tokens[items[end - 1].to - 1].end).trim()
+}
+
+/** The category a search query asks for ("Apotheke", "cafés in der Nähe", "tanks…"), if any. */
+fun matchCategory(query: String): Category? = parseQuery(query).intent?.categories?.firstOrNull()
+
+private val YES = listOf("yes", "only")
+
+/**
+ * Each filter as alternatives of (OSM key, accepted values) (an OSM `;` list matches if one of its
+ * values does). The same test runs in the geocoder (`osm_extra`) and on what comes back.
+ */
+private val FILTER_TAGS: Map<Filter, List<Pair<String, List<String>>>> = mapOf(
+    Filter.ALL_DAY to listOf("opening_hours" to listOf("24/7")),
+    Filter.VEGAN to listOf("diet:vegan" to YES, "cuisine" to listOf("vegan")),
+    Filter.VEGETARIAN to listOf("diet:vegetarian" to YES, "diet:vegan" to YES, "cuisine" to listOf("vegetarian", "vegan")),
+    Filter.GLUTEN_FREE to listOf("diet:gluten_free" to YES),
+    // where the seats are says yes too ("terrace", "sidewalk" …; NearbyRank.kt takes all but "no")
+    Filter.OUTDOOR to listOf(
+        "outdoor_seating" to listOf("yes", "terrace", "garden", "sidewalk", "pedestrian_zone", "veranda", "patio", "street", "roof"),
+    ),
+    Filter.WHEELCHAIR to listOf("wheelchair" to listOf("yes", "designated")),
+    Filter.TAKEAWAY to listOf("takeaway" to YES),
+    Filter.DELIVERY to listOf("delivery" to YES),
+    Filter.WIFI to listOf("internet_access" to listOf("wlan", "yes", "wifi")),
+    Filter.CARDS to listOf(
+        "payment:credit_cards" to listOf("yes"),
+        "payment:debit_cards" to listOf("yes"),
+        "payment:contactless" to listOf("yes"),
+    ),
+)
+
+private fun alternatives(cuisine: Cuisine?, filters: List<Filter>): List<List<Pair<String, List<String>>>> =
+    listOfNotNull(cuisine?.let { listOf("cuisine" to it.values) }) + filters.mapNotNull { FILTER_TAGS[it] }
+
+/** The geocoder's `osm_extra` parameters ("cuisine:pizza", …). */
+fun extraParams(cuisine: Cuisine?, filters: List<Filter>): List<String> =
+    alternatives(cuisine, filters).map { alts -> alts.joinToString("|") { (k, v) -> "$k:${v.joinToString(",")}" } }
+
+private fun listHas(value: String?, wanted: List<String>): Boolean =
+    value != null && value.split(';').any { it.trim().lowercase(Locale.ROOT) in wanted }
+
+/** Whether a place's OSM tags satisfy one filter. OPEN is checked by the caller (needs the time). */
+fun matchesFilter(tags: Map<String, String>, filter: Filter): Boolean = when (filter) {
+    // the whole value: "24/7; Dec 25 off" is not always open
+    Filter.ALL_DAY -> tags["opening_hours"]?.trim() == "24/7"
+    else -> filter == Filter.OPEN || FILTER_TAGS.getValue(filter).any { (k, v) -> listHas(tags[k], v) }
+}
+
+private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
+/**
+ * Whether a place serves the cuisine: by its `cuisine` tag, or by a word of its name, as written
+ * with umlauts ("Bürgerhof" is no burger place). Tagged with another cuisine, the whole word
+ * ("Pizza Licata" tagged italian, not "Gasthaus Fischer" tagged german); untagged, a word may
+ * begin with it ("Pizzahaus"), except one of three letters ("vis", not "Visconti").
+ */
+fun matchesCuisine(name: String, tags: Map<String, String>, cuisine: Cuisine): Boolean {
+    if (listHas(tags["cuisine"], cuisine.values)) return true
+    val whole = !tags["cuisine"].isNullOrEmpty()
+    val words = name.lowercase(Locale.ROOT).split(NOT_WORD)
+    return cuisine.names.any { n -> words.any { if (whole || n.length < 4) it == n else it.startsWith(n) } }
+}
+
+/** Whether a found place passes the cuisine and tag filters (not OPEN). */
+fun matchesIntent(name: String, tags: Map<String, String>, cuisine: Cuisine?, filters: List<Filter>): Boolean =
+    (cuisine == null || matchesCuisine(name, tags, cuisine)) && filters.all { matchesFilter(tags, it) }

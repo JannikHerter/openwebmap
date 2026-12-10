@@ -182,6 +182,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.TRANSFER_NONE -> R.string.transferNone
                         Notice.LOOKUP_FAILED -> R.string.timelineLookUpFailed
                         Notice.LOOKUP_NOTHING -> R.string.timelineLookUpNothing
+                        Notice.PLACE_NOT_FOUND -> R.string.placeNotFound
                     },
                 ),
             )

@@ -181,7 +181,8 @@ function SearchBar() {
               onClick={() =>
                 // nearby/reach view opened from a place: back goes to that place; an area
                 // searched from its list: back to that list (as on Android)
-                view === "category" && anchor
+                // ("pizza near me": around the user, no place to go back to)
+                view === "category" && anchor && !anchor.isMyLocation
                   ? dispatch({ type: "showPlace", place: anchor })
                   : view === "category" && areaFrom
                     ? dispatch({ type: "backFromArea" })
@@ -215,14 +216,30 @@ function SearchBar() {
           setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
           dispatch({ type: "showPlace", place: p });
         }}
-        // around the selected place if one is open, else the map centre
-        onCategory={(category) =>
+        // around the place the query named ("in Köln") or the user ("near me"), else the
+        // selected place if one is open, else the map centre
+        onCategory={(intent, anchor) => {
+          const [category, ...also] = intent.categories;
+          if (!category) return;
+          const around = anchor ?? (view === "place" ? place : undefined);
+          const { filters, notes, cuisine, nearest } = intent;
           dispatch({
             type: "showCategory",
             category,
-            ...(view === "place" && place ? { anchor: place } : {}),
-          })
-        }
+            also,
+            ...(around ? { anchor: around } : {}),
+            ...(filters.length || notes.length || cuisine || nearest
+              ? {
+                  intent: {
+                    filters,
+                    notes,
+                    ...(cuisine ? { cuisine } : {}),
+                    ...(nearest ? { nearest } : {}),
+                  },
+                }
+              : {}),
+          });
+        }}
         onBrand={(brand) =>
           dispatch({
             type: "showBrand",
