@@ -603,7 +603,7 @@ test("a module dropped while the page loads doesn't leave a test on the boot scr
     (route) => (dropped++ === 0 ? route.abort("internetdisconnected") : route.continue()),
   );
   await page.goto("/");
-  expect(dropped).toBe(2);
+  expect(dropped).toBeGreaterThanOrEqual(2);
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
 });
 

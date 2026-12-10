@@ -127,7 +127,7 @@ async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<v
       if (entryRan) return;
       if (attempt === 3)
         throw new Error(
-          "src/main.tsx did not run in 3 page loads: a module it imports failed to load",
+          "src/main.tsx did not run in 3 page loads: a module it imports failed to load, or it threw",
         );
       again = reload;
     } catch (err) {
