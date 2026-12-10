@@ -406,8 +406,8 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 }
             }
         }
-        // another street's names: not this street's, but still found with the address (as the
-        // name Photon replaced is, in the context)
+        // another street's names: no longer this street's, but kept as search terms of the
+        // place (context), as the name Photon replaced is
         if parts[0].len() > 1
             && let Some(street) = parts[0].get("default")
             && translations_of_another_street(street, &street_names, &other)
@@ -518,7 +518,7 @@ mod tests {
             "Weilerswister Straße",
         );
         assert_eq!(street, names(&[("default", "Vor dem Buschtor")]));
-        assert!(found, "still found with the street it is next to");
+        assert!(found, "kept as a search term (context)");
         // every language goes, and reaches the context
         let (street, found) = street_of(
             r#""street":"Kerkstraat","street:fr":"Rue d'Avelgem","street:nl":"Avelgemstraat","other":["BE-VLG","Avelgemstraat","Vlaanderen"]"#,

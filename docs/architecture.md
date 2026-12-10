@@ -262,11 +262,15 @@ are Nominatim's:
 - An address in the dump has the street name of its own `addr:street`, but the translated
   names (`street:de` …) of the street Nominatim put it under: another street when none nearby
   has that name (Photon shows the house on that street then). The name Photon replaced is in
-  the address's context; when it is one of the translations and the address's street name is
-  not, the translations go to the context too (`dump.rs`, `translations_of_another_street`:
+  the address's context. When it, or one half of it ("Rue de la Gare - Stationstraat"), is one
+  of the translations, and the address's street name is neither among them nor a half of it,
+  the translations become context too: search terms of a place at that address, no longer
+  shown, no longer a hidden street's names (`dump.rs`, `translations_of_another_street`:
   1,650 hidden streets and 2,100 places with an address in DE/NL/BE/LU). Real translations
-  stay: the streets of Luxembourg, East Belgium and Brussels ("Rue du Noyer -
-  Notelaarsstraat").
+  stay, those of the streets of Luxembourg, East Belgium and Brussels ("Rue du Noyer -
+  Notelaarsstraat"), with two exceptions: 17 of 354,000 such addresses, and an address whose
+  street name is spelt unlike its street's ("Dorpstraat" on "Dorpsstraat"), which looks like
+  another street.
 - Document ids are ranks by importance; besides tantivy everything is a fixed-size or offset
   table: `docs.bin` (32 bytes per document), `info.bin` (output fields as JSON), `rev.bin`
   (16-byte points sorted by z16 cell, for reverse geocoding), interned address parts.
