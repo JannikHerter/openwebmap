@@ -1487,8 +1487,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** `near`: around that place (from its card or a search around it), not around the view. */
     fun openCategory(category: Category, near: Place? = null) {
-        val (at, zoom) = searchCenter(near)
-        val center = at ?: return
+        // watching someone's live location: the view is where they are, which the search isn't
+        // told (web: CategoryPanel's `isViewingLive`); around the own position, however old, or
+        // no list
+        val watching = _ui.value.liveView != null && near == null
+        val (at, zoom) = if (watching) c.location.anyFix()?.lngLat to viewZoom else searchCenter(near)
+        val center = at ?: run {
+            if (watching) _notices.trySend(Notice.NO_LOCATION)
+            return
+        }
         categoryCenter = center to zoom
         areaFrom = null
         _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }

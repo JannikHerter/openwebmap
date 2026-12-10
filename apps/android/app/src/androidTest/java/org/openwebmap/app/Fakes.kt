@@ -41,6 +41,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
+        if (path == "/api/search/reverse" && query.any { it.first == "osm_tag" }) nearbyAsked += query.toMap()
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
@@ -75,6 +76,9 @@ class FakeHttp(private val context: Context) : Http {
         }
         return HttpResponse(200, body)
     }
+
+    /** The parameters of each nearby lookup (a category list) asked for, in order. */
+    val nearbyAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
@@ -132,13 +136,13 @@ class FakeHttp(private val context: Context) : Http {
     }
 }
 
-/** A phone that stands still at one spot, with location access. */
-class FakeLocation(at: LngLat) : LocationProvider {
-    private val fix = Fix(at, speedMps = 0.0, accuracyM = 5.0)
-    private val flow = MutableSharedFlow<Fix>(replay = 1).apply { tryEmit(fix) }
+/** A phone that stands still at one spot, with location access; `null`: one without a fix. */
+class FakeLocation(at: LngLat?) : LocationProvider {
+    private val fix = at?.let { Fix(it, speedMps = 0.0, accuracyM = 5.0) }
+    private val flow = MutableSharedFlow<Fix>(replay = 1).apply { fix?.let { tryEmit(it) } }
     override val fixes: SharedFlow<Fix> = flow
     override val hasPermission = true
     override val isEnabled = true
     override fun onPermissionChanged() = Unit
-    override fun lastKnown(): Fix = fix
+    override fun lastKnown(): Fix? = fix
 }

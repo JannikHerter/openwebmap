@@ -433,6 +433,51 @@ class AppFlowTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.stopLive() }
     }
 
+    /** Watches a live share while the map shows the sharer in Berlin, and opens "Restaurants". */
+    private fun restaurantsWhileWatchingBerlin(vm: AppViewModel) {
+        val berlin = LngLat(13.405, 52.52)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // (the fake relay has no such share: it has ended, and the banner stays)
+            vm.watchLive(org.openwebmap.app.core.live.LiveLink("LiveShareTest0001", "key"))
+            // the view follows the sharer
+            vm.onViewChanged(berlin, 15.0, org.openwebmap.app.core.geo.BBox(13.39, 52.51, 13.42, 52.53))
+            vm.openCategory(org.openwebmap.app.core.model.Category.RESTAURANT)
+        }
+    }
+
+    @Test
+    fun aWatchedLiveShareIsNotWhereTheNearbyListLooks() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        launch()
+        restaurantsWhileWatchingBerlin(vm())
+        // around the phone (in Cologne), not the sharer: the server isn't told where they are
+        compose.waitUntil(10_000) { fakeHttp().nearbyAsked.isNotEmpty() }
+        for (asked in fakeHttp().nearbyAsked) {
+            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
+            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+        }
+    }
+
+    @Test
+    fun withoutAPositionAWatchedLiveShareGetsNoNearbyList() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app,
+                httpOverride = FakeHttp(InstrumentationRegistry.getInstrumentation().context),
+                locationOverride = FakeLocation(null),
+                onlineOverride = true,
+                offlineDirOverride = File(app.cacheDir, "offline-test"),
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        val vm = vm()
+        restaurantsWhileWatchingBerlin(vm)
+        waitForText(app.getString(R.string.locationUnavailable))
+        assertTrue(fakeHttp().nearbyAsked.isEmpty())
+        assertTrue(vm.ui.value.categories.isEmpty())
+    }
+
     @Test
     fun settingsRefuseABadServerAddressAndSaveAGoodOne() {
         launch()

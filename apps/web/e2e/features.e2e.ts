@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { expect, type Page, test } from "./fixtures.ts";
+import { expect, type Page, type Route, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
@@ -1283,6 +1283,96 @@ test("live location: the link shows the sharer's position, then the end", async 
     expect(aboutTheArea.filter((url) => card.some((p) => url.includes(p)))).toEqual([]);
   } finally {
     await viewer.close();
+  }
+});
+
+test("live location: the nearby list doesn't look around the sharer", async ({ page, browser }) => {
+  // a relay of the test's own: the stack's allows 10 new shares an hour, for all the test runs
+  // on the machine together (the link test above uses the real one)
+  let blob: { iv?: string; data?: string } = {};
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const relay = async (route: Route) => {
+    const method = route.request().method();
+    if (method === "POST") {
+      return route.fulfill({
+        status: 201,
+        json: { id: "e2eNearbyLive001", token: "t", expiresAt },
+      });
+    }
+    if (method === "PUT") blob = route.request().postDataJSON();
+    if (method !== "GET") return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { expiresAt, ...blob } });
+  };
+  await page.context().route("**/api/places/v1/live**", relay);
+  // the sharer in Berlin (the config's position)
+  await page.goto("/#map=12/52.52/13.405");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".live-share")?.dataset.url ?? "",
+  );
+  const path = link.replace(/^https?:\/\/[^/]+/, "");
+  /** Opens the link as a viewer, taps "Restaurants" and returns the nearby lookups' middles. */
+  const watch = async (
+    options: Parameters<typeof browser.newContext>[0],
+    check: (viewer: Page) => Promise<void>,
+  ) => {
+    const context = await browser.newContext(options);
+    await context.route("**/api/places/v1/live**", relay);
+    const viewer = await context.newPage();
+    const asked: Array<[number, number]> = [];
+    viewer.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.endsWith("/api/search/reverse") && url.searchParams.has("osm_tag")) {
+        asked.push([Number(url.searchParams.get("lon")), Number(url.searchParams.get("lat"))]);
+      }
+    });
+    try {
+      await viewer.goto(path);
+      await expect(viewer.locator(".live-marker")).toBeVisible({ timeout: 20_000 });
+      // the map at the sharer (zoomed in to the street), as the list opens
+      await expect
+        .poll(() =>
+          viewer.evaluate(() => {
+            const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+            const c = map?.getCenter();
+            return map && c && map.getZoom() >= 14.9
+              ? Math.hypot(c.lng - 13.405, c.lat - 52.52)
+              : 99;
+          }),
+        )
+        .toBeLessThan(0.01);
+      await viewer.getByRole("button", { name: "Restaurants" }).click();
+      await check(viewer);
+      return asked;
+    } finally {
+      await context.close();
+    }
+  };
+  try {
+    // no position of the viewer's own: no list (the map's middle is the sharer's position)
+    const blind = await watch({ permissions: [] }, async (viewer) => {
+      // (shown once the list has found no position: it asks nothing after)
+      await expect(viewer.getByText("Your location isn't available")).toBeVisible();
+    });
+    expect(blind).toEqual([]);
+    // a viewer in Cologne: around them, not around the sharer
+    const own = await watch(
+      { permissions: ["geolocation"], geolocation: { latitude: 50.9413, longitude: 6.9583 } },
+      async (viewer) => {
+        await expect(viewer.locator(".category .list-item").first()).toBeVisible({
+          timeout: 15_000,
+        });
+      },
+    );
+    expect(own.length).toBeGreaterThan(0);
+    for (const [lon, lat] of own) {
+      expect(lon).toBeCloseTo(6.9583, 3);
+      expect(lat).toBeCloseTo(50.9413, 3);
+    }
+  } finally {
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
   }
 });
 
