@@ -354,7 +354,7 @@ export function MapInteractions() {
           // not surely any place of the index: the card (and a bookmark) stay as they are, and
           // its photos are asked for now: no tags will follow (PlaceMedia waits for them)
           if (poi.named && enriched === tapped) {
-            dispatch({ type: "enrichPlace", place: { ...card, tags: {} } });
+            dispatch({ type: "lookedUp", id: card.id });
             return;
           }
           // saved while the lookup ran (or before, offline): the bookmark goes where the card goes

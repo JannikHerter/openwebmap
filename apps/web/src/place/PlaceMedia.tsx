@@ -3,14 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
+import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { mediaNames } from "./mediaNames.ts";
 import { panoramaxTag } from "./panoramax.ts";
 
 /**
- * The longest a card waits for its tags before it asks for photos: the lookup that brings them
- * failed or hangs (each lookup ends the wait as it ends, with or without tags).
+ * The longest a card waits for its tags before it asks for photos, for a lookup that hangs (each
+ * lookup ends the wait as it ends: with tags, without, or failed).
  */
 const PROVISIONAL_WAIT_MS = 800;
 
@@ -32,6 +33,7 @@ function smallPhotos(): boolean {
  * browsers don't contact third parties.
  */
 export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
+  const { lookedUp } = useAppState();
   const [media, setMedia] = useState<PlaceMediaResponse | undefined>();
   /** The request of a card still waiting for its tags (PROVISIONAL_WAIT_MS). */
   const waiting = useRef<(() => void) | undefined>(undefined);
@@ -86,11 +88,12 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
       controller.abort();
     };
   }, [key]);
-  // its tags came, and none of them changed the request (a place the index has without any,
-  // a label the index doesn't surely have): no reason to wait any longer
+  // its tags came and none of them changed the request (a place the index has without any), or
+  // its lookup ended without any (a label the index doesn't surely have, a failed lookup): no
+  // reason to wait any longer
   useEffect(() => {
-    if (place.tags) waiting.current?.();
-  }, [place.tags]);
+    if (place.tags || lookedUp === place.id) waiting.current?.();
+  }, [place.tags, lookedUp, place.id]);
 
   return media;
 }

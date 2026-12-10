@@ -65,6 +65,11 @@ export interface Report {
 export interface AppState {
   view: View;
   place?: Place;
+  /**
+   * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceCard's lookupPlace)
+   * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
+   */
+  lookedUp?: string;
   /** Categories shown in the "nearby" view (several can be active at once). */
   categories: CategoryId[];
   /** A chain's stores shown in the "nearby" view instead of categories ("IKEA · All locations"). */
@@ -180,6 +185,7 @@ export type Action =
   | { type: "routesLoading" }
   /** More about the place being shown (looked up after it came from a link). */
   | { type: "enrichPlace"; place: Place }
+  | { type: "lookedUp"; id: string }
   /** While navigating: a new trip from here, keeping the current route until the new one is in. */
   | { type: "reroute"; waypoints: Array<Place | null> }
   /** While navigating: switch to a route already looked up (from here, with the traffic of now). */
@@ -343,8 +349,12 @@ export function reducer(state: AppState, action: Action): AppState {
       } = state;
       return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
     }
-    case "showPlace":
-      return { ...state, view: "place", place: action.place };
+    case "showPlace": {
+      const { lookedUp: _lookedUp, ...rest } = state;
+      return { ...rest, view: "place", place: action.place };
+    }
+    case "lookedUp":
+      return state.place?.id === action.id ? { ...state, lookedUp: action.id } : state;
     case "enrichPlace":
       // only if the card still shows that place
       return state.place?.id === action.place.id

@@ -123,17 +123,19 @@ export function PlaceCard({ place }: { place: Place }) {
     if (place.tags || !place.osm || place.isPin) return;
     const controller = new AbortController();
     lookupPlace(place, controller.signal)
-      .then((full) =>
-        dispatch({
-          type: "enrichPlace",
-          // not found: no tags to wait for (PlaceMedia)
-          place: full
-            ? { ...full, id: place.id, lngLat: place.lngLat, name: place.name }
-            : { ...place, tags: {} },
-        }),
-      )
+      .then((full) => {
+        if (full)
+          dispatch({
+            type: "enrichPlace",
+            place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
+          });
+        // not found: no tags to wait for (PlaceMedia)
+        else dispatch({ type: "lookedUp", id: place.id });
+      })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setLookupFailed(true);
+        if ((err as Error).name === "AbortError") return;
+        setLookupFailed(true);
+        dispatch({ type: "lookedUp", id: place.id });
       });
     return () => controller.abort();
   }, [place, dispatch]);

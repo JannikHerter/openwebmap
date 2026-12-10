@@ -436,7 +436,10 @@ test("a map label the index doesn't know asks for its photos as soon as the sear
   await page.mouse.click(target.x, target.y);
   await expect(page.getByRole("article", { name: target.name })).toBeVisible();
   await expect.poll(() => asked).toBeGreaterThan(0);
-  // not after the fallback wait for tags that don't come (PROVISIONAL_WAIT_MS, 0.8 s)
+  // after the search (a request before it would be the throwaway one)…
+  expect(answered).toBeGreaterThan(0);
+  expect(asked).toBeGreaterThanOrEqual(answered);
+  // …and not after the fallback wait for tags that don't come (PROVISIONAL_WAIT_MS, 0.8 s)
   expect(asked - answered).toBeLessThan(600);
 });
 
