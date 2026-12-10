@@ -3,6 +3,8 @@ package org.openwebmap.app.car
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,10 +75,11 @@ class OfflineMapChangesTest {
         // the region is deleted while offline
         container.settings.update { it.copy(offline = true) }
         idle()
-        container.offline.delete("koeln")
-        // the files go on another thread
-        val until = System.currentTimeMillis() + 5_000
-        while (container.offline.installed.value.isNotEmpty() && System.currentTimeMillis() < until) Thread.sleep(10)
+        val deletion = container.offline.delete("koeln")!!
+        // the files go on another thread: once that work is done, the list on the phone has
+        // changed and the car's map has been told (seeing the list empty is not enough: the
+        // list changes a moment before the map is told)
+        runBlocking { withTimeout(30_000) { deletion.join() } }
         idle()
         assertEquals(listOf(null, map, null, map, null), seen)
         job.cancel()
