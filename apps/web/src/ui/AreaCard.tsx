@@ -21,6 +21,7 @@ import {
   forecastPoint,
   nameLevel,
   namePoint,
+  nearby,
   reportCounts,
   summaryBBox,
   trafficLevel,
@@ -132,13 +133,8 @@ interface ShownName {
 function useAreaName(view: View | undefined): ShownName | undefined {
   const at = view ? namePoint(view.center, view.zoom) : undefined;
   const level = view ? nameLevel(view.zoom) : "city";
-  // from the cache on the first render: back on the start screen, the card is there at once
-  const [shown, setShown] = useState<{ key: string; address: AreaAddress | null } | undefined>(
-    () => {
-      const known = at && names.get(at.key);
-      return at && known !== undefined ? { key: at.key, address: known } : undefined;
-    },
-  );
+  // the last name looked up and where: it stands in while a view nearby loads its own
+  const [last, setLast] = useState<{ key: string; point: LngLat; address: AreaAddress | null }>();
   // after a failed lookup (the card hides) ask again now and then, not only after a move to
   // another cell; a known name is answered from the cache
   const tick = useRefresh(WARNINGS_REFRESH_MS);
@@ -146,30 +142,43 @@ function useAreaName(view: View | undefined): ShownName | undefined {
   useEffect(() => {
     if (!at) return;
     const known = names.get(at.key);
-    if (known !== undefined) return setShown({ key: at.key, address: known });
+    if (known !== undefined) return setLast({ ...at, address: known });
     const controller = new AbortController();
     reverseArea(at.point, controller.signal)
       .then((a) => {
         names.set(at.key, a ?? null);
         if (names.size > MAX_NAMES) names.delete(names.keys().next().value as string);
-        setShown({ key: at.key, address: a ?? null });
+        setLast({ ...at, address: a ?? null });
       })
       // failed or timed out: no name rather than the last town's (the card hides); a move to
       // another cell, the next refresh or coming back to the tab asks again
-      .catch((err: Error) => err.name !== "AbortError" && setShown(undefined));
+      .catch((err: Error) => err.name !== "AbortError" && setLast(undefined));
     return () => controller.abort();
   }, [at?.key, tick]);
+  // a known name from the cache while rendering: back on the start screen or in a town seen
+  // before, the card is there at once, without a frame of the last town's name (or of none)
+  const known = at ? names.get(at.key) : undefined;
+  const own = at && known !== undefined ? { key: at.key, address: known } : undefined;
+  // while a name loads, the last one only close by (`nearby`): far off the card hides until it
+  // is there, as on the first view, so that the new view's weather and traffic never stand
+  // under the last town's name
+  const shown =
+    own ?? (view && at && last && nearby(last.point, at.point, view.zoom) ? last : undefined);
   const name = shown?.address ? areaName(shown.address, level) : undefined;
   return shown && name
     ? { key: shown.key, name, countrycode: shown.address?.countrycode }
     : undefined;
 }
 
-/** The forecast for the view (from the next full hour); the same request for the whole grid cell. */
+/**
+ * The forecast for the view (from the next full hour); the same request for the whole grid
+ * cell. While a new view's forecast loads, the last one only close by (`nearby`): Hamburg's
+ * weather never stands under Schwerin's name.
+ */
 function useForecast(view: View | undefined): ForecastResponse | undefined {
   const point = view ? forecastPoint(view.center, view.zoom) : undefined;
   const key = point?.join(",");
-  const [forecast, setForecast] = useState<ForecastResponse>();
+  const [fetched, setFetched] = useState<{ point: LngLat; forecast: ForecastResponse }>();
   const tick = useRefresh(FORECAST_REFRESH_MS);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
   useEffect(() => {
@@ -179,11 +188,13 @@ function useForecast(view: View | undefined): ForecastResponse | undefined {
       signal: withTimeout(controller.signal),
     })
       .then((r) => (r.ok ? (r.json() as Promise<ForecastResponse>) : undefined))
-      .then(setForecast)
-      .catch((err: Error) => err.name !== "AbortError" && setForecast(undefined));
+      .then((forecast) => setFetched(forecast && { point, forecast }))
+      .catch((err: Error) => err.name !== "AbortError" && setFetched(undefined));
     return () => controller.abort();
   }, [key, tick]);
-  return forecast;
+  return view && point && fetched && nearby(fetched.point, point, view.zoom)
+    ? fetched.forecast
+    : undefined;
 }
 
 const SEVERITY_RANK: Record<WeatherWarning["severity"], number> = {

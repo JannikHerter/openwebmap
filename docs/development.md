@@ -122,7 +122,11 @@ I/O wasn't a limit. So:
   job never takes a slot an earlier waiting job could have (with plain `flock` a late job could
   take every freed slot while an early one timed out; two slots freed at once start the two
   earliest jobs, in either order). While waiting it says which jobs hold the slots and how many wait
-  ahead. Exit status is the job's, 75 when no slot was free within `--timeout` (1800 s). Stop
+  ahead. Exit status is the job's, 75 when no slot was free within `--timeout` (3600 s). A job
+  that left the queue without a slot, by that timeout or killed while it waited (a coding
+  agent's harness stops a background command at its own time limit, Claude Code's default is
+  30 min), keeps its place for 15 min (`OWM_HEAVY_KEEP`): started again from the same checkout
+  in that time, it queues where the first one stood instead of at the back. Stop
   a job with Ctrl-C or SIGTERM: it goes to everything the job started (Ctrl-Z is ignored).
   Never take a lock of your own with `flock` (an old brief said
   `flock ~/.cache/openwebmap/heavy.lock`): a second lock doesn't limit anything. Where that
@@ -138,7 +142,7 @@ I/O wasn't a limit. So:
   #!/usr/bin/env bash
   set -e
   pnpm --filter @openwebmap/web exec playwright test e2e/features.e2e.ts -g "search"
-  (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)
+  apps/android/scripts/connected-test.sh emulator-5554
   EOF
   chmod +x data/verify.sh
   scripts/dev/heavy-lock.sh -- data/verify.sh > data/verify.log 2>&1
@@ -152,6 +156,15 @@ I/O wasn't a limit. So:
   `core/` unit tests through `apps/android/scripts/core-test.sh` (~30 s, 1–2 cores; Gradle
   stays a heavy job, docs/android.md#core-tests-without-gradle). Compare an e2e run: 7–9.5
   cores for 4–5 min.
+- **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
+  :app:assembleDebug` is CI's `android` job, on every PR: push (a draft PR when the change
+  isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
+  waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
+  then only that task or test class (`--tests`).
+- **The web e2e suite runs only here** (it needs the stack and its data, CI has neither), so
+  run what your change touches: while you work and between review rounds the specs of the
+  feature (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min), the whole suite
+  (desktop + mobile, ~8 min under load) once, on the head you hand off.
 - **Gradle daemons belong to every worktree**: `./gradlew --stop` stops the builds of all of
   them ("Gradle build daemon disappeared unexpectedly" elsewhere), so does `pkill java`. Stop
   only a daemon you started, by its PID, or leave it: an idle one exits after 30 min
@@ -292,6 +305,10 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --en
 
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
+
+A geocoder of your own (a test index served next to the stack, on its own port) can answer
+the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
+(the Vite proxy sends `/api/search/*` there, without the prefix).
 
 ### Public transport
 
