@@ -478,21 +478,26 @@ class AppFlowTest {
         assertTrue(vm.ui.value.categories.isEmpty())
     }
 
-    /** Where the map looks now (its camera's target); null until the map is there. */
-    private fun mapCenter(): LngLat? {
-        var at: LngLat? = null
-        scenario!!.onActivity { activity ->
-            fun find(v: android.view.View): org.maplibre.android.maps.MapView? = when (v) {
-                is org.maplibre.android.maps.MapView -> v
-                is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
-                else -> null
+    /** Where the map came to rest, each time it does (after the app's own listeners have heard of it). */
+    private fun watchRests(): java.util.concurrent.atomic.AtomicReference<LngLat?> {
+        val rested = java.util.concurrent.atomic.AtomicReference<LngLat?>(null)
+        var map: org.maplibre.android.maps.MapLibreMap? = null
+        compose.waitUntil(20_000) {
+            scenario!!.onActivity { activity ->
+                fun find(v: android.view.View): org.maplibre.android.maps.MapView? = when (v) {
+                    is org.maplibre.android.maps.MapView -> v
+                    is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
+                    else -> null
+                }
+                // (called at once once the map is there)
+                find(activity.window.decorView)?.getMapAsync { m ->
+                    if (map == null) m.addOnCameraIdleListener { rested.set(m.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) }) }
+                    map = m
+                }
             }
-            // (called at once: the map is there by the time a test asks)
-            find(activity.window.decorView)?.getMapAsync { map ->
-                at = map.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) }
-            }
+            map != null
         }
-        return at
+        return rested
     }
 
     @Test
@@ -506,16 +511,20 @@ class AppFlowTest {
             key.first,
             org.openwebmap.app.core.live.LivePosition(munich.lat, munich.lon, 10.0, System.currentTimeMillis()),
         )
+        // (the sharer's position waits until the test watches the map)
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().liveHeld = held
         // the link starts the app: it is read before the map has a view
-        val link = "${app.container.settings.serverUrl}/?live=LiveShareTest0001#k=${key.second}"
+        val link = "${app.container.settings.serverUrl}/?live=LiveShareTest001#k=${key.second}"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        val rested = watchRests()
+        held.complete(Unit)
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
         fun near(a: LngLat?, b: LngLat) = a != null && abs(a.lon - b.lon) < 0.01 && abs(a.lat - b.lat) < 0.01
         compose.waitUntil(20_000) { vm.ui.value.liveView?.status == org.openwebmap.app.ui.LiveViewStatus.LIVE }
-        compose.waitUntil(20_000) { near(mapCenter(), munich) }
-        // nothing about the sharer's area: not to the traffic overlay, not into the saved camera
-        compose.waitForIdle()
+        compose.waitUntil(20_000) { near(rested.get(), munich) }
+        // the map rests at the sharer: nothing of that view to the traffic overlay or into the saved camera
         val inMunich = { box: String ->
             val (w, s, e, n) = box.split(',').map(String::toDouble)
             munich.lon in w..e && munich.lat in s..n
@@ -525,7 +534,7 @@ class AppFlowTest {
 
         compose.onNodeWithTag("liveClose").performClick()
         // back to where the app opened, and the traffic of that view (asked once the map rests)
-        compose.waitUntil(20_000) { near(mapCenter(), COLOGNE) }
+        compose.waitUntil(20_000) { near(rested.get(), COLOGNE) }
         compose.waitUntil(20_000) { fakeHttp().trafficBoxes.isNotEmpty() }
         assertTrue(fakeHttp().trafficBoxes.toList().toString(), fakeHttp().trafficBoxes.none(inMunich))
     }

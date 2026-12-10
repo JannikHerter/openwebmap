@@ -499,7 +499,9 @@ private const val MEASURE_COLOR = "#111827"
 
 sealed interface CameraCommand {
     data class FlyTo(val at: LngLat, val zoom: Double?) : CameraCommand
-    data class Fit(val box: BBox) : CameraCommand
+    /** There at once: no views on the way (leaving a watched sharer's area). */
+    data class JumpTo(val at: LngLat, val zoom: Double) : CameraCommand
+    data class Fit(val box: BBox, val animate: Boolean = true) : CameraCommand
     data object ResetNorth : CameraCommand
     data class ZoomBy(val delta: Double) : CameraCommand
     /** Into the part of the map the panels leave free, if it isn't (a place tapped on the map). */
@@ -1018,12 +1020,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         liveJob?.cancel()
         // a live link opens on the bare map, as the web does: the panels would cover the dot
         if (c.navigation.state.value == null && _ui.value.liveView == null) home()
-        // a link that started the app comes before the map's first view: it opens where OwmScreen
-        // puts it, the saved camera or all the countries
+        // a link that started the app comes before the map's first view: it opens (about) where
+        // OwmScreen puts it, the saved camera or all the countries
         if (_ui.value.liveView == null) {
-            beforeLive = viewCenter?.let { CameraCommand.FlyTo(it, viewZoom) }
-                ?: prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.FlyTo(LngLat(lon, lat), zoom) }
-                ?: CameraCommand.Fit(COUNTRIES_BOUNDS)
+            beforeLive = viewCenter?.let { CameraCommand.JumpTo(it, viewZoom) }
+                ?: prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.JumpTo(LngLat(lon, lat), zoom) }
+                ?: CameraCommand.Fit(COUNTRIES_BOUNDS, animate = false)
         }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
         trafficFeed.setEnabled(false)
@@ -1068,7 +1070,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun closeLive() {
         liveJob?.cancel()
         _ui.update { it.copy(liveView = null) }
-        // leave the sharer's area before the overlays (traffic) ask about the view again
+        // leave the sharer's area before the overlays (traffic) ask about the view again, at once
+        // as the web does: a flight could stop on the way (a touch), with the sharer still in view
         beforeLive?.let { _camera.trySend(it) }
         beforeLive = null
         trafficFeed.setEnabled(prefs.value.showTraffic)

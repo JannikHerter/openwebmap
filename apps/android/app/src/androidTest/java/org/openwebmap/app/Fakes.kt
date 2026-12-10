@@ -41,6 +41,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
+        if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
         if (path == "/api/search/reverse" && query.any { it.first == "osm_tag" }) nearbyAsked += query.toMap()
         if (path.startsWith("/api/traffic/v1/")) query.firstOrNull { it.first == "bbox" }?.let { trafficBoxes += it.second }
@@ -93,6 +94,10 @@ class FakeHttp(private val context: Context) : Http {
     /** The latest position of every share the relay is asked about (sealed with its link's key). */
     @Volatile
     var liveShared: org.openwebmap.app.core.live.LiveBlob? = null
+
+    /** While set, the relay's answers to viewers wait for it. */
+    @Volatile
+    var liveHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
