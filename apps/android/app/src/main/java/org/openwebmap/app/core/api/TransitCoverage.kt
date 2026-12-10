@@ -4,8 +4,10 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.countryAt
 
 /*
- * Port of apps/web/src/transit/coverage.ts: no Belgian timetables are imported yet (the feeds
- * need a registration, docs/data-sources/transit.md), so a trip that starts or ends there gets
- * an explanation instead of a bare "no route".
+ * Port of apps/web/src/transit/coverage.ts: the country of a trip that has no timetables of its
+ * own yet ("be": Belgium's feeds need a registration, "at": Austria's an account,
+ * docs/data-sources/transit.md). A trip that starts or ends there gets an explanation instead
+ * of a bare "no route".
  */
-fun outsideTransitCoverage(points: List<LngLat>): Boolean = points.any { countryAt(it) == "be" }
+fun outsideTransitCoverage(points: List<LngLat>): String? =
+    points.firstNotNullOfOrNull { p -> countryAt(p).takeIf { it == "be" || it == "at" } }

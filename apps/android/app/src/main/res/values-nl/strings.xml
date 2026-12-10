@@ -715,6 +715,8 @@
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
     <string name="transitNotInBelgium">Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
+    <string name="transitNotInAustria">Openbaar vervoer in Oostenrijk is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
+    <string name="transitPartlyAustria">Oostenrijkse bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>

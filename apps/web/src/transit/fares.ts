@@ -50,8 +50,8 @@ const LONG_DISTANCE_MODES: ReadonlySet<MotisMode> = new Set([
  * ("de:05315:11201", "pl:…"; MOTIS puts the feed's tag in front: "de_de:…"). ATP's ids start
  * with a country number: 0001, 0002 and 0009 Luxembourg, 0003 Belgium, 0004 France, 0005 Germany
  * (only Luxembourg's are of use: its outline is too rough for the Moselle villages). Otherwise
- * the rough outlines of region.ts, which call everything outside NL, BE and LU Germany: a stop
- * of the Dutch feed there (Emmerich) is left unknown. (OpenOV's station ids are IFOPT ids too:
+ * the rough outlines of region.ts, which call everything outside NL, BE, LU, AT, CH and LI
+ * Germany: a stop of the Dutch feed there (Emmerich) is left unknown. (OpenOV's station ids are IFOPT ids too:
  * "nl_DE:S:…" is Aachen Hbf.)
  */
 export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Country | undefined {

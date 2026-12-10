@@ -717,6 +717,8 @@
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotInBelgium">Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>
+    <string name="transitNotInAustria">Public transport in Austria is not available yet: its timetables are not in OpenWebMap.</string>
+    <string name="transitPartlyAustria">Austrian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>

@@ -56,6 +56,14 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
+/** The dumps regions.sh lists ("europe/luxemburg" → "luxemburg"): the script wants each one. */
+const PHOTON_DUMPS = [
+  ...(
+    /^PHOTON_COUNTRIES=\(([^)]*)\)/m.exec(readFileSync(join(SCRIPTS, "regions.sh"), "utf8"))?.[1] ??
+    ""
+  ).matchAll(/"[^"]*\/([^"/]+)"/g),
+].map((m) => m[1]);
+
 const stub = (path: string, body: string) => {
   writeFileSync(path, `#!/bin/sh\n${body}`);
   chmodSync(path, 0o755);
@@ -69,9 +77,7 @@ beforeEach(() => {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   }
   mkdirSync(join(root, "data/photon"), { recursive: true });
-  for (const c of ["germany", "netherlands", "belgium", "luxemburg"]) {
-    writeFileSync(join(root, `data/photon/${c}.jsonl.zst`), "");
-  }
+  for (const c of PHOTON_DUMPS) writeFileSync(join(root, `data/photon/${c}.jsonl.zst`), "");
   // the live index: format 1, served by the image that reads format 1
   mkdirSync(join(G(), "index"), { recursive: true });
   writeFileSync(

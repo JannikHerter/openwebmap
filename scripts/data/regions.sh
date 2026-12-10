@@ -13,13 +13,19 @@ GEOFABRIK_EXTRACTS=(
   "europe/netherlands"
   "europe/belgium"
   "europe/luxembourg"
+  "europe/austria"
+  "europe/switzerland"
+  "europe/liechtenstein"
 )
-# GraphHopper's download folder spells it "luxemburg"
+# GraphHopper's download folder spells it "luxemburg", and has one dump for Switzerland and
+# Liechtenstein together
 PHOTON_COUNTRIES=(
   "europe/germany"
   "europe/netherlands"
   "europe/belgium"
   "europe/luxemburg"
+  "europe/austria"
+  "europe/switzerland-liechtenstein"
 )
 # OSM relation ids of the countries' boundaries (admin_level=2), fetched complete for
 # Valhalla's admins.sqlite (see download_boundaries in download.sh). Look them up on
@@ -30,11 +36,14 @@ COUNTRY_RELATIONS=(
   2323309 # Nederland (Koninkrijk der Nederlanden; 47796 is only the European part, level 3)
   52411   # België / Belgique / Belgien
   2171347 # Lëtzebuerg
+  16239   # Österreich
+  51701   # Schweiz / Suisse / Svizzera / Svizra
+  1155955 # Liechtenstein
 )
 # west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts and
-# apps/android/.../core/geo/Region.kt (Android refuses routes outside its copy), then
-# export-native-style (the Android styles carry the box)
-TILES_BBOX="2.5,47.2,15.1,55.1"
+# apps/android/.../core/geo/Region.kt (Android refuses routes outside its copy), REGION in
+# apps/places/src/street-tiles.ts, then export-native-style (the Android styles carry the box)
+TILES_BBOX="2.5,45.8,17.2,55.1"
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
 # of the bbox, e.g. the four countries + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.

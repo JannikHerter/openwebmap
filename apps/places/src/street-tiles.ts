@@ -17,7 +17,7 @@ const TTL_MS = 6 * 3600_000;
 const MAX_CACHED = 4000;
 const PARALLEL = 4;
 /** Our region (TILES_BBOX in scripts/data/regions.sh): no proxying the rest of the world. */
-const REGION = { west: 2.5, south: 47.2, east: 15.1, north: 55.1 };
+const REGION = { west: 2.5, south: 45.8, east: 17.2, north: 55.1 };
 
 const lon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
 const lat = (y: number, z: number) =>

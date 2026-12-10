@@ -13,7 +13,7 @@ WANTED = {
     "DE-BW": 62611, "DE-BY": 2145268, "DE-BE": 62422, "DE-BB": 62504, "DE-HB": 62718,
     "DE-HH": 62782, "DE-HE": 62650, "DE-MV": 28322, "DE-NI": 62771, "DE-NW": 62761,
     "DE-RP": 62341, "DE-SL": 62372, "DE-SN": 62467, "DE-ST": 62607, "DE-SH": 51529,
-    "DE-TH": 62366,
+    "DE-TH": 62366, "AT": 16239, "CH": 51701, "LI": 1155955,
 }
 TOLERANCE = 0.003  # degrees (~200–330 m here)
 MIN_AREA = 0.0005  # deg² (~4 km²)

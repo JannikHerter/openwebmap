@@ -37,9 +37,10 @@ straight from MOTIS.
 | `de` | [DELFI e.V.](https://www.opendata-oepnv.de) — "Deutschlandweite Sollfahrplandaten (GTFS)" | All of Germany: DB long-distance + regional, all transport associations, buses, trams, ferries | CC BY 4.0 | weekly | **service alerts only** (community mirror, see below), CC BY-SA 4.0 — no delays |
 | `nl` | [OpenOV](https://gtfs.openov.nl) (formerly OVapi) | All Dutch public transport incl. NS, Arriva, Keolis, GVB, RET, HTM, ferries; international trains | CC0 1.0 | daily | GTFS-RT `tripUpdates`, `trainUpdates`, `alerts` (CC0), every 60 s |
 | `lu` | [Administration des transports publics](https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/) (ATP, via data.public.lu) | All of Luxembourg: RGTR, AVL, TICE buses, CFL trains, Luxtram | CC BY 4.0 | weekly | none published openly |
+| `ch` | [opentransportdata.swiss](https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | daily | GTFS-RT needs a free API key (see "Not included") |
 
 Attribution: the app shows "Timetables: DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP
-Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every departures list
+Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" under every transit result and every departures list
 (`apps/web/src/transit/sources.ts` and, for the Android app, `TRANSIT_SOURCES` in
 `apps/android/.../core/api/Transit.kt` — keep both in sync with the feed list).
 
@@ -92,6 +93,20 @@ Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every depa
 - mobiliteit.lu has realtime departure boards, but only through an API that needs a key
   (see "Not included").
 
+### opentransportdata.swiss (CH)
+
+- One dataset per timetable year (`timetable-2026-gtfs2020`, `timetable-2027-gtfs2020`, …),
+  each file only that year: 2026 runs until Saturday 12 December 2026, 2027 from Sunday 13
+  December (the day after the second Saturday of December). The next year's file is
+  published weeks ahead, still incomplete. MOTIS imports from today on, so
+  `download-transit.sh` takes the year that runs today (`opentransportdata.swiss:` URLs with
+  `{year}`, through the dataset's `permalink`). Trips after the change aren't planned in
+  the year's last 60 days (the import window).
+- ~290 MB zipped, 3.7 GB of `stop_times.txt`: with DE, NL and LU the import's peak memory
+  went from 8.2 to _(measured in the PR's import run)_.
+- Its stop ids are SLOIDs/UIC numbers, not IFOPT ids: fares (`transit/fares.ts`) take the
+  country from the outlines and have no rule for Switzerland, so no fare is shown.
+
 ## Not included (owner must register / sign)
 
 | Source | What | Why not | What to do |
@@ -103,6 +118,8 @@ Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every depa
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB realtime** (Berlin/Brandenburg) | GTFS-RT | Needs a key (requested from VBB) | VBB timetables are already in DELFI |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
+| **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has the trains of the DE and CH feeds |
+| **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 
 Without SNCB, De Lijn, STIB and TEC, **Belgium only has the international/cross-border
 trains contained in the DE and NL feeds** (ICE/Eurostar to Brussels, IC Amsterdam–Brussels,

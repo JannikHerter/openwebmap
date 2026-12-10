@@ -9,11 +9,23 @@ class TransitCoverageTest {
     @Test
     fun `knows Belgian cities and not the neighbours`() {
         val belgian = listOf(LngLat(4.3517, 50.8503), LngLat(4.4025, 51.2194), LngLat(5.5797, 50.6326), LngLat(2.9186, 51.2154), LngLat(5.8167, 49.6833))
-        for (p in belgian) assertEquals("$p", true, outsideTransitCoverage(listOf(p)))
-        // Aachen, Maastricht, Luxembourg, Lille, Breda
-        val others = listOf(LngLat(6.0839, 50.7753), LngLat(5.6913, 50.8514), LngLat(6.1296, 49.6116), LngLat(3.0573, 50.6292), LngLat(4.7762, 51.5719))
-        for (p in others) assertEquals("$p", false, outsideTransitCoverage(listOf(p)))
+        for (p in belgian) assertEquals("$p", "be", outsideTransitCoverage(listOf(p)))
+        // Aachen, Maastricht, Luxembourg, Lille, Breda, Zürich, Vaduz, Lindau, Freilassing
+        val others = listOf(
+            LngLat(6.0839, 50.7753), LngLat(5.6913, 50.8514), LngLat(6.1296, 49.6116), LngLat(3.0573, 50.6292), LngLat(4.7762, 51.5719),
+            LngLat(8.5417, 47.3769), LngLat(9.5215, 47.141), LngLat(9.7471, 47.5503), LngLat(12.9, 47.72),
+        )
+        for (p in others) assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
         // a trip from Aachen to Brussels starts outside, ends inside
-        assertEquals(true, outsideTransitCoverage(listOf(others[0], belgian[0])))
+        assertEquals("be", outsideTransitCoverage(listOf(others[0], belgian[0])))
+    }
+
+    @Test
+    fun `knows Austrian cities`() {
+        // Wien, Salzburg, Innsbruck, Bregenz, Graz
+        val austrian = listOf(LngLat(16.3725, 48.2083), LngLat(13.055, 47.8095), LngLat(11.3933, 47.2692), LngLat(9.7471, 47.5031), LngLat(15.4395, 47.0707))
+        for (p in austrian) assertEquals("$p", "at", outsideTransitCoverage(listOf(p)))
+        // a trip from München to Salzburg: the Austrian end counts
+        assertEquals("at", outsideTransitCoverage(listOf(LngLat(11.5583, 48.1402), austrian[1])))
     }
 }

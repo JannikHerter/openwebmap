@@ -157,6 +157,12 @@ Germany itself lacks measured flow and transit delays until Mobilithek approves 
 organisation. Each new country adds such a list. It's worth asking whether finishing
 DE/BE gives users more than a new country does.
 
+## Status (2026-12-10)
+
+Step 2 below is done in code (regions.sh, the app's region and country outlines, Swiss
+timetables, imagery `at` and `ch`, forecast stations, offline regions). It goes live with the
+next data rebuild (`monthly-update.sh`), which needs ~20 % more disk and build memory.
+
 ## Suggested order
 
 1. **Start the free sign-ups now** (they take weeks, cost nothing): Mobilitätsverbünde

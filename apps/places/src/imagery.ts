@@ -121,6 +121,38 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     },
   },
   {
+    id: "ch",
+    // SWISSIMAGE covers Liechtenstein too (basemap.at's tiles there are empty)
+    regions: ["CH", "LI"],
+    name: "swisstopo",
+    attribution: "© Data: swisstopo (SWISSIMAGE)",
+    license: "swisstopo OGD",
+    licenseUrl: "https://www.geo.admin.ch/en/general-terms-of-use-fsdi",
+    url: "https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10",
+    upstream: {
+      kind: "wmts",
+      template:
+        "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg",
+      contentType: "image/jpeg",
+    },
+  },
+  {
+    id: "at",
+    regions: ["AT"],
+    name: "basemap.at",
+    attribution: "Datenquelle: basemap.at (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://basemap.at/en/orthofoto/",
+    upstream: {
+      kind: "wmts",
+      // REST tile path of the capabilities' google3857 matrix set: row ({y}) before column
+      template:
+        "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg",
+      contentType: "image/jpeg",
+    },
+  },
+  {
     id: "de-be",
     regions: ["DE-BE"],
     name: "Geoportal Berlin",

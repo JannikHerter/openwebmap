@@ -240,10 +240,11 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         when {
             reloading -> RouteResults(vm, ui, prefs, strings, locale, enabled = false)
             ui.routeLoad == RouteLoad.READY && prefs.transit -> {
-                // some trains of the Dutch feed may show: Belgium's own lines are missing
-                if (outsideTransitCoverage(vm.tripPoints())) {
+                // some trains of the neighbours' feeds may show: the country's own lines are missing
+                val uncovered = outsideTransitCoverage(vm.tripPoints())
+                if (uncovered != null) {
                     Text(
-                        stringResource(R.string.transitPartlyBelgium),
+                        stringResource(if (uncovered == "at") R.string.transitPartlyAustria else R.string.transitPartlyBelgium),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitPartlyBelgium"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -259,8 +260,9 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             ui.routeLoad == RouteLoad.NO_ROUTE -> StatusRow(
                 stringResource(
                     when {
-                        // (web: transit/coverage.ts: no Belgian timetables yet)
-                        prefs.transit && outsideTransitCoverage(vm.tripPoints()) -> R.string.transitNotInBelgium
+                        // (web: transit/coverage.ts: no Belgian or Austrian timetables yet)
+                        prefs.transit && outsideTransitCoverage(vm.tripPoints()) == "at" -> R.string.transitNotInAustria
+                        prefs.transit && outsideTransitCoverage(vm.tripPoints()) != null -> R.string.transitNotInBelgium
                         prefs.transit -> R.string.transitNone
                         else -> R.string.noRoute
                     },

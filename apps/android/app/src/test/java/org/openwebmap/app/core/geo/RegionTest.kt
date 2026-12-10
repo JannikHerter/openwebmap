@@ -20,6 +20,22 @@ class RegionTest {
             Triple(7.0379, 52.2136, "de"), // Gronau
             Triple(6.6441, 49.7499, "de"), // Trier
             Triple(13.405, 52.52, "de"), // Berlin
+            Triple(16.3725, 48.2083, "at"), // Wien
+            Triple(13.055, 47.8095, "at"), // Salzburg
+            Triple(11.3933, 47.2692, "at"), // Innsbruck
+            Triple(9.7471, 47.5031, "at"), // Bregenz
+            Triple(8.5417, 47.3769, "ch"), // Zürich
+            Triple(6.1432, 46.2044, "ch"), // Genève
+            Triple(7.5886, 47.5596, "ch"), // Basel
+            Triple(8.9511, 46.0037, "ch"), // Lugano
+            Triple(9.5215, 47.141, "li"), // Vaduz
+            Triple(9.5022, 47.0667, "li"), // Balzers
+            Triple(7.6614, 47.6143, "de"), // Lörrach
+            Triple(8.7323, 47.6603, "ch"), // Schaffhausen (north of the Rhine)
+            Triple(12.9, 47.72, "de"), // Freilassing
+            Triple(9.7471, 47.5503, "de"), // Lindau
+            Triple(10.2283, 47.4049, "de"), // Oberstdorf
+            Triple(10.62, 47.57, "de"), // Füssen
         )
         for ((lon, lat, country) in cities) assertEquals("$lon,$lat", country, countryAt(LngLat(lon, lat)))
     }
