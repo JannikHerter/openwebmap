@@ -223,14 +223,11 @@ print(max(sizes), len(sizes))
     ).toThrow(/changed/);
   });
 
-  it("cuts the map as pmtiles extract does: the box's tiles and their parents, same bytes", () => {
-    const box = "5.7,47.4,16.6,55.2";
-    tool("map", join(dir, "basemap.pmtiles"), box, "6", join(dir, "de.pmtiles.virtual"));
-    tool("write", join(dir, "de.pmtiles.virtual"), join(dir, "de.pmtiles"));
-    const entries = (path: string) =>
-      JSON.parse(
-        py(
-          `${LOAD}
+  const MAP_BOX = "5.7,47.4,16.6,55.2";
+  const entries = (path: string) =>
+    JSON.parse(
+      py(
+        `${LOAD}
 import json
 f = open(sys.argv[1], "rb"); h = ov.read_header(f.read(127))
 def rd(o, n):
@@ -242,29 +239,36 @@ for e in ov.decode_entries(rd(h["root_offset"], h["root_length"]), h["internal"]
 h = {k: v for k, v in h.items() if k not in ("root_length", "leaf_offset", "leaf_length", "data_offset", "metadata_offset")}
 print(json.dumps({"header": h, "tiles": out}))
 `,
-          path,
-        ),
-      ) as { header: Record<string, number>; tiles: Array<[number, number, string]> };
+        path,
+      ),
+    ) as { header: Record<string, number>; tiles: Array<[number, number, string]> };
+
+  it("cuts the map: the box's tiles and their parents", () => {
+    tool("map", join(dir, "basemap.pmtiles"), MAP_BOX, "6", join(dir, "de.pmtiles.virtual"));
+    tool("write", join(dir, "de.pmtiles.virtual"), join(dir, "de.pmtiles"));
     const ours = entries(join(dir, "de.pmtiles"));
     // zoom 6: x 33-38, y 20-22 (the box's tiles); every tile up to zoom 6 there, and its parents
     expect(ours.header.max_zoom).toBe(6);
     expect(ours.tiles.some(([, , t]) => t === "tile 6/33/20".repeat(3))).toBe(true);
     expect(ours.tiles.some(([, , t]) => t === "tile 6/39/20".repeat(3))).toBe(false);
     expect(ours.tiles.some(([, , t]) => t === "tile 1/1/0".repeat(3))).toBe(true);
-    if (!existsSync(PMTILES)) return;
+  });
+
+  // (shown as skipped where the pmtiles tool isn't installed, as in CI)
+  it.skipIf(!existsSync(PMTILES))("cuts the map as pmtiles extract does, same bytes", () => {
     execFileSync(
       PMTILES,
       [
         "extract",
         join(dir, "basemap.pmtiles"),
         join(dir, "de-go.pmtiles"),
-        `--bbox=${box}`,
+        `--bbox=${MAP_BOX}`,
         "--maxzoom=6",
       ],
       {
         stdio: "ignore",
       },
     );
-    expect(ours).toEqual(entries(join(dir, "de-go.pmtiles")));
+    expect(entries(join(dir, "de.pmtiles"))).toEqual(entries(join(dir, "de-go.pmtiles")));
   });
 });
