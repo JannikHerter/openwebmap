@@ -361,6 +361,9 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   `?simulate=offroute` leaves the route once to test rerouting.
 - Right-click (long-press on touch) on the map — directions from/to here, what's here.
 - `TRAFFIC_SOURCES=autobahn pnpm dev:traffic` — only run some sources.
+- `TRAFFIC_PORT=18090 TRAFFIC_TAR=off pnpm dev:traffic`, then
+  `OWM_TRAFFIC=http://127.0.0.1:18090 pnpm dev:web` — try a traffic service change in the web
+  app next to the stack's own service (in a worktree: no lock, nothing written to the router).
 
 ## Tests
 

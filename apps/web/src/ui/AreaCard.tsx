@@ -24,6 +24,7 @@ import {
   nearby,
   reportCounts,
   summaryBBox,
+  summaryCenter,
   summaryCovers,
   trafficLevel,
   warningsPoint,
@@ -246,22 +247,23 @@ function useWarnings(view: View | undefined, shownKey: string | undefined): Weat
  */
 export function useTrafficSummary(view: View | undefined): TrafficSummaryResponse | undefined {
   const bbox = view ? summaryBBox(view.bounds, view.zoom, view.center) : undefined;
-  const key = bbox?.join(",");
+  const center = view ? summaryCenter(view.center, view.zoom) : undefined;
+  const key = bbox && center ? [...bbox, ...center].join(",") : undefined;
   const [counted, setCounted] = useState<{
     bbox: [number, number, number, number];
     zoom: number;
     summary: TrafficSummaryResponse;
   }>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the bbox
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the bbox and centre
   useEffect(() => {
-    if (!bbox || !view) return;
+    if (!bbox || !center || !view) return;
     const { zoom } = view;
     let controller: AbortController | undefined;
     const load = () => {
       if (document.hidden) return;
       controller?.abort();
       controller = new AbortController();
-      fetchSummary(bbox, controller.signal)
+      fetchSummary(bbox, center, controller.signal)
         .then((summary) => setCounted({ bbox, zoom, summary }))
         // a service without /v1/summary (older version) or down: no traffic row
         .catch((err: Error) => err.name !== "AbortError" && setCounted(undefined));
@@ -297,11 +299,11 @@ function TrafficRow({
   countrycode?: string;
 }) {
   const dispatch = useDispatch();
-  const flow = flowAt(summary.flow, center, countrycode);
+  const flow = flowAt(summary, center, countrycode);
   const level = trafficLevel(flow);
   const reports = reportCounts(summary);
   // measured speeds say how busy it is; without them only what was reported, and that it is
-  // only reports (Germany, Belgium, Luxembourg have no open speed data)
+  // only reports (most of Germany and Wallonia have no open speed data)
   // the facts in the headline (phones show only that line), the basis in the detail
   const headline = level
     ? [t(LEVEL_TEXT[level]), reports].filter(Boolean).join(" · ")

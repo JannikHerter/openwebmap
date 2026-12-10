@@ -19,6 +19,7 @@ interface DevMap {
 
 const summary = (over: Partial<TrafficSummaryResponse> = {}): TrafficSummaryResponse => ({
   flow: { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 },
+  flowAtCenter: {},
   jams: 1,
   accidents: 0,
   closures: 2,
@@ -124,11 +125,14 @@ test("names the town in view with its weather, warnings and traffic", async ({
     .toBeGreaterThanOrEqual(13.9);
 });
 
+const measured = { segments: 900, moderate: 40, slow: 10, jam: 2, closed: 0 };
+
 test("says how busy it is where speeds are measured (Netherlands)", async ({ page }) => {
   await stub(
     page,
     summary({
-      flow: { segments: 900, moderate: 40, slow: 10, jam: 2, closed: 0 },
+      flow: measured,
+      flowAtCenter: { nl: measured },
       jams: 0,
       closures: 0,
       top: [],
@@ -137,6 +141,30 @@ test("says how busy it is where speeds are measured (Netherlands)", async ({ pag
   await page.goto("/#map=13/52.3731/4.8926");
   await expect(page.locator(".area-name")).toHaveText(/Amsterdam/, { timeout: 20_000 });
   await expect(page.locator(".area-traffic")).toContainText("Traffic flowing");
+});
+
+test("counts the speeds of the place's own country: Hamburg, not Aachen", async ({
+  page,
+  isMobile,
+}) => {
+  // Hamburg's own feed measures its roads
+  const quiet = { jams: 0, closures: 0, top: [] };
+  await stub(page, summary({ ...quiet, flow: measured, flowAtCenter: { de: measured } }));
+  await page.goto("/#map=12/53.5503/9.9937");
+  await expect(page.locator(".area-name")).toHaveText(/Hamburg/, { timeout: 20_000 });
+  await expect(page.locator(".area-traffic")).toContainText("Traffic flowing");
+
+  // Aachen with Dutch roads in view, some of them right at the centre: not its own
+  await page.unroute("**/api/traffic/v1/summary?*");
+  await page.route("**/api/traffic/v1/summary?*", (route) =>
+    route.fulfill({
+      json: summary({ ...quiet, flow: measured, flowAtCenter: { nl: measured } }),
+    }),
+  );
+  await page.goto("/#map=12/50.7753/6.0839");
+  await expect(page.locator(".area-name")).toHaveText(/Aachen/, { timeout: 20_000 });
+  await expect(page.locator(".area-traffic")).toContainText("No jams, accidents or closures");
+  if (!isMobile) await expect(page.locator(".area-traffic")).toContainText("No live speeds");
 });
 
 test("asks once per area: panning within a town reuses the name", async ({ page }) => {
