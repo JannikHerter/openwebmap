@@ -78,9 +78,11 @@ function UrlSync() {
             .filter((_, i, all) => i === 0 || i === all.length - 1)
             .join(" → ") || t("directions")
         : state.view === "category"
-          ? state.anchor
-            ? nearbyTitle(state.anchor)
-            : t("nearby")
+          ? state.brand
+            ? state.brand.name
+            : state.anchor
+              ? nearbyTitle(state.anchor)
+              : t("nearby")
           : "";
   useEffect(() => {
     const url = urlFromState(state);
@@ -218,6 +220,13 @@ function SearchBar() {
           dispatch({
             type: "showCategory",
             category,
+            ...(view === "place" && place ? { anchor: place } : {}),
+          })
+        }
+        onBrand={(brand) =>
+          dispatch({
+            type: "showBrand",
+            brand,
             ...(view === "place" && place ? { anchor: place } : {}),
           })
         }

@@ -172,6 +172,98 @@ fun expandAbbreviations(query: String): String = query
 /** The map view: results within `radiusKm` of `center` count as near. */
 data class SearchView(val center: LngLat, val radiusKm: Double)
 
+/** Nearest stores of a chain among the suggestions (web: `BRAND_STORES`). */
+private const val BRAND_STORES = 4
+
+/** Words of a brand or query as the geocoder keys them: "McDonald's" = "mcdonalds". */
+fun brandWords(s: String): List<String> =
+    normalize(s).replace(Regex("['’`´.]"), "").split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+
+/** Places whose `brand` begins with the query's words: "aldi" → Aldi Süd and Aldi Nord. */
+private fun brandMatcher(q: String): (Place) -> Boolean {
+    val words = brandWords(q)
+    return { p ->
+        val brand = p.tags["brand"]
+        brand != null && words.isNotEmpty() && brand.split(";").any { b ->
+            val bw = brandWords(b)
+            words.withIndex().all { (i, w) -> bw.getOrNull(i) == w }
+        }
+    }
+}
+
+/** A chain the query names ("IKEA", "Aldi"): its name as its stores spell it, and the query. */
+data class BrandMatch(val name: String, val query: String, val category: String? = null)
+
+/**
+ * The chain's name as its stores spell it: those branded with exactly the typed name if any
+ * ("ok": OK, though OK express stations are nearer), else all of them ("aldi": Aldi Süd); the
+ * more common spelling ("ALDI SÜD" and "Aldi Süd"), the nearest on a tie. Null without stores.
+ */
+fun brandMatch(query: String, stores: List<Place>): BrandMatch? {
+    val first = stores.firstOrNull() ?: return null
+    val typed = brandWords(query).joinToString(" ")
+    fun nameOf(p: Place) = p.tags["brand"]?.split(";")?.first()?.trim()?.takeIf { it.isNotEmpty() } ?: p.name
+    val exact = stores.filter { brandWords(nameOf(it)).joinToString(" ") == typed }
+    val counts = exact.ifEmpty { stores }.groupingBy(::nameOf).eachCount()
+    var name = nameOf(exact.firstOrNull() ?: first)
+    for ((n, c) in counts) if (c > (counts[name] ?: 0)) name = n
+    return BrandMatch(name, query.trim(), first.category)
+}
+
+/** Car parks and stops called after the store they serve ("IKEA Parkplatz", "Lidl"). */
+private val BESIDE_VALUES = setOf("parking", "parking_entrance", "bicycle_parking", "car_sharing", "bus_station", "bus_stop")
+/** Buildings, land use, towers, platforms: beside a store when named just like the chain. */
+private val BESIDE_KEYS = setOf("building", "landuse", "man_made", "public_transport")
+
+/**
+ * What stands beside a chain's store and carries its name: its car park or bus stop, and the
+ * building, land use or tower named just like the chain (the geocoder's `is_beside`, without
+ * settlements: a hamlet called "Wolf" is a place of its own; and "BMW Headquarters" is a
+ * building to go to, not one beside a BMW dealer). Web: `besideStore`.
+ */
+private fun besideStore(p: Place, chain: List<String>): Boolean {
+    val key = p.category?.substringBefore('=') ?: ""
+    val value = p.category?.substringAfter('=', "") ?: ""
+    return value in BESIDE_VALUES || (key in BESIDE_KEYS && brandWords(p.name) == chain)
+}
+
+/** Stores beyond this many times the nearest one's distance (+ 30 km, at most + 100 km) aren't suggested. */
+private const val STORE_SPREAD = 3.0
+
+/** A store this near (and in the view) leads whatever else is called so, at any zoom. */
+private const val NEAR_STORE_KM = 15.0
+
+/**
+ * Whether a chain's nearest stores lead the suggestions (else they aren't shown, as without a
+ * chain): when the nearest is in the view and within 15 km, or nothing in the view carries the
+ * word but the chain's own places. "praxis" in Cologne: the doctors' practices, not Dutch DIY
+ * stores 70 km away, however far the map is zoomed out; "ikea" in Riedlingen: the stores
+ * (nothing there is called "IKEA"). Web: `chainLeads`.
+ */
+fun chainLeads(stores: List<Place>, local: List<Place>, query: String, view: SearchView): Boolean {
+    val nearest = stores.firstOrNull() ?: return false
+    fun inView(p: Place) = distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
+    if (distanceM(nearest.lngLat, view.center) <= minOf(view.radiusKm, NEAR_STORE_KM) * 1000) return true
+    val words = brandWords(query)
+    val keys = stores.map { brandWords(it.tags["brand"] ?: it.name) }.toSet()
+    fun theirs(p: Place) = (p.tags["brand"] ?: "").split(";").any { brandWords(it) in keys }
+    return local.none { p ->
+        inView(p) && words.all { wholeWord(normalize(p.name), it) } && !theirs(p) && !besideStore(p, words)
+    }
+}
+
+/**
+ * The stores worth suggesting: not far beyond the nearest one ("quick" in Hamburg: the one 9 km
+ * away, not the next at 114 and 419 km; IKEA's 46–107 km near Riedlingen all; ING's office in
+ * Nürnberg 150 km from Munich, not those in Frankfurt and Luxembourg). Web: `nearStores`.
+ */
+fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
+    val first = stores.firstOrNull() ?: return emptyList()
+    val d0 = distanceM(first.lngLat, center)
+    val max = minOf(maxOf(STORE_SPREAD * d0, d0 + 30_000.0), d0 + 100_000)
+    return stores.filter { distanceM(it.lngLat, center) <= max }
+}
+
 /**
  * Combines location-biased results (what's near the map view) with results of the same query
  * without bias. The bias is strong when zoomed in, so typing "Amsterdam" in Berlin would
@@ -188,6 +280,8 @@ fun mergeResults(
     native: List<Place> = emptyList(),
     /** An airport for the query (a query filtered to aerodromes). */
     airports: List<Place> = emptyList(),
+    /** The nearest stores of the chain the query names (the geocoder's `/brand`, nearest first). */
+    brand: List<Place> = emptyList(),
 ): List<Place> {
     val q = normalize(query.trim())
     val lead = listOfNotNull(global.firstOrNull()?.takeIf { it.kind in MAJOR_KINDS })
@@ -206,6 +300,14 @@ fun mergeResults(
     fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     // parts of a station (platforms, entrances, the railway "site") come after the station
     val aboutParking = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE).containsMatchIn(q)
+    // a chain's name on what stands beside its stores (the IKEA tower, the bus stop, its car
+    // park and land use): left out ("ikea parkplatz" is no chain and still finds the car park).
+    // Everything else with the word stays, after the stores: "Wolf Apotheke", "Bäckerei Müller".
+    val storeClasses = brand.map { it.category }.toSet()
+    val chainWords = brandWords(q)
+    fun notAStore(p: Place) =
+        brand.isNotEmpty() && hasWord(p) && p.tags["brand"] == null && p.category !in storeClasses &&
+            besideStore(p, chainWords)
     fun part(p: Place) =
         if (p.category in PART_OF_STATION || (!aboutParking && p.category in BESIDE_PLACES)) 1 else 0
     fun score(p: Place) = (if (hasWord(p)) 2 else 0) + (if (hasWord(p) && wellKnown(p)) 1 else 0)
@@ -235,10 +337,18 @@ fun mergeResults(
         else -> null
     }
     val fallback = if (landmark != null) null else nativeLandmark ?: exactFar
+    // a chain: its nearest stores instead of the stores the text search found (a store with a
+    // Wikidata entry is no landmark here)
+    // the chain's other places stay: ING's cash machines near by, when its stores are its offices
+    val isOfBrand = brandMatcher(q)
+    fun ofBrand(p: Place?) = p != null && brand.isNotEmpty() && p.category in storeClasses && isOfBrand(p)
+    val chain = if (brand.isNotEmpty()) brand.take(BRAND_STORES) + ranked.filterNot { ofBrand(it) || notAStore(it) } else ranked
+    val first = landmark?.takeUnless(::ofBrand)
+    val after = fallback?.takeUnless(::ofBrand)
     val local = when {
-        landmark != null -> listOf(landmark) + ranked
-        fallback != null -> ranked + fallback
-        else -> ranked
+        first != null -> listOf(first) + chain
+        after != null -> chain + after
+        else -> chain
     }
     // the station itself instead of its building or a single stop of the same name; a landmark
     // beside the station it named stays itself
@@ -253,7 +363,9 @@ fun mergeResults(
     val out = ArrayList<Place>()
     // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
     val airport = airports.filter { hasWord(it) }.take(1)
-    for (p in (lead + exact + airport + local + others).map(::asStation)) {
+    // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
+    val settlements = others.filterNot(::notAStore)
+    for (p in (lead + exact + airport + local + settlements).map(::asStation)) {
         val looks = "${normalize(p.name)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id
@@ -285,7 +397,7 @@ private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Bo
 private const val OPTIONAL_DEADLINE_MS = 1200L
 
 /** Places found, and whether the phone found them (its downloaded regions: no server asked). */
-class Found(val places: List<Place>, val fromPhone: Boolean = false)
+class Found(val places: List<Place>, val fromPhone: Boolean = false, val brand: BrandMatch? = null)
 
 /** Most `osm_tag` values one nearby question takes (geocoder server.rs / OfflineGeocoder `MAX_LIST`). */
 const val MAX_OSM_TAGS = 16
@@ -326,8 +438,17 @@ class Geocoder(
     suspend fun searchPlaces(query: String, near: LngLat? = null, zoom: Double = 12.0, limit: Int = 8): List<Place> =
         find(query, near, zoom, limit).places
 
-    /** `searchPlaces`, saying whether the phone answered. */
-    suspend fun find(query: String, near: LngLat? = null, zoom: Double = 12.0, limit: Int = 8): Found {
+    /**
+     * `searchPlaces`, saying whether the phone answered; with `brands` also the chain the query
+     * names ("IKEA": its nearest stores among the suggestions, and `Found.brand`).
+     */
+    suspend fun find(
+        query: String,
+        near: LngLat? = null,
+        zoom: Double = 12.0,
+        limit: Int = 8,
+        brands: Boolean = false,
+    ): Found {
         val q = expandAbbreviations(query)
         val base = listOf("q" to q, "limit" to limit.toString(), "lang" to lang)
         if (near == null) return search(base)
@@ -379,21 +500,67 @@ class Geocoder(
                     emptyList()
                 }
             }
+            // a chain's nearest stores: an empty answer for anything that isn't one (two letters
+            // already name one: "dm")
+            val stores = async {
+                if (brands && query.trim().length >= 2) {
+                    withTimeoutOrNull(OPTIONAL_DEADLINE_MS) {
+                        try {
+                            brandStores(q, near, BRAND_STORES)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    } ?: emptyList()
+                } else {
+                    emptyList()
+                }
+            }
             val mine = local.await()
             // the server gave no answer and the phone did: its one query is the whole answer
             if (mine.fromPhone) {
                 global.cancel()
                 native.cancel()
                 airports.cancel()
+                stores.cancel()
                 return@coroutineScope phoneMode(mine)
             }
-            Found(
-                mergeResults(
-                    mine.places, global.await(), q, limit, SearchView(near, radiusKm),
-                    native.await(), airports.await(),
-                ),
+            val all = global.await()
+            // no chain when a city of that name is what the search found first ("Essen" the city,
+            // whatever a chain is called): its stores would push the city's other places out
+            val city = all.firstOrNull()
+            val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
+            val view = SearchView(near, radiusKm)
+            val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await()
+            val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
+            val places = mergeResults(
+                mine.places, all, q, limit, view,
+                native.await(), airports.await(), chain,
             )
+            Found(places, brand = brandMatch(q, chain))
         }
+    }
+
+    /**
+     * The nearest stores of the chain `query` names, nearest first (the geocoder's `/brand`,
+     * one per site). Empty when it names no chain, or the server doesn't know `/brand` (Photon).
+     */
+    suspend fun brandStores(query: String, near: LngLat?, limit: Int = 10): List<Place> {
+        val params = listOf("q" to query, "limit" to limit.toString(), "lang" to lang) +
+            (near?.let {
+                listOf("lon" to "%.5f".format(Locale.ROOT, it.lon), "lat" to "%.5f".format(Locale.ROOT, it.lat))
+            } ?: emptyList())
+        val res = serverOnly.get("/api/search/brand", params)
+        if (res.status == 404) return emptyList()
+        if (!res.ok) throw ApiException("brand search failed: HTTP ${res.status}")
+        val data = try {
+            lenientJson.decodeFromString<PhotonResponse>(res.body)
+        } catch (e: IllegalArgumentException) {
+            throw ApiException("brand search: unreadable answer", e)
+        }
+        val language = language()
+        return data.features.mapNotNull { placeFromPhoton(it, language) }
     }
 
     /** The address or place at a point (a long press on the map); null if nothing is near. */

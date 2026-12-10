@@ -370,6 +370,8 @@
   "detailsUnavailable": "L'adresse et les horaires ne peuvent pas être chargés pour le moment.",
   "nearby": "À proximité",
   "nearbyPlace": "Près de {place}",
+  "allLocations": "Tous les établissements",
+  "brandNearest": "Les plus proches d’abord",
   "nearbyPin": "Près du repère",
   "searchThisArea": "Rechercher dans cette zone",
   "nearbyZoomIn": "Zoomez là où vous voulez chercher, puis recherchez dans cette zone.",

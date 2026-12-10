@@ -406,6 +406,8 @@
   "detailsUnavailable": "لا يمكن تحميل العنوان وساعات العمل حاليًا.",
   "nearby": "الأماكن القريبة",
   "nearbyPlace": "بالقرب من {place}",
+  "allLocations": "جميع الفروع",
+  "brandNearest": "الأقرب أولاً",
   "nearbyPin": "بالقرب من الدبوس المُسقط",
   "searchThisArea": "ابحث في هذه المنطقة",
   "nearbyZoomIn": "كبّر إلى حيث تريد البحث، ثم ابحث في هذه المنطقة.",

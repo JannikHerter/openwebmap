@@ -370,6 +370,8 @@
   "detailsUnavailable": "Adres ve açılış saatleri şu anda yüklenemiyor.",
   "nearby": "Yakındakiler",
   "nearbyPlace": "{place} yakınında",
+  "allLocations": "Tüm şubeler",
+  "brandNearest": "Önce en yakınlar",
   "nearbyPin": "Bırakılan iğnenin yakınında",
   "searchThisArea": "Bu alanda ara",
   "nearbyZoomIn": "Bakmak istediğiniz yere yakınlaştırın, sonra bu alanda arayın.",

@@ -293,6 +293,10 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --en
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 
+A geocoder of your own (a test index served next to the stack, on its own port) can answer
+the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
+(the Vite proxy sends `/api/search/*` there, without the prefix).
+
 ### Public transport
 
 `scripts/data/download-transit.sh` fetches the timetables listed in
