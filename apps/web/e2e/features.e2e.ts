@@ -1087,7 +1087,15 @@ test("place card asks for photos by the place's name and shows where they come f
   await expect(credit).toContainText("A. Author · CC BY-SA 4.0 · Wikimedia Commons");
   // found by its title near the place, not linked to it: the card says so
   await expect(credit).toContainText("Taken nearby · ");
-  await expect(credit).toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:Dom.jpg");
+  // the photo's page and its licence, each a link
+  await expect(credit.getByRole("link", { name: "Wikimedia Commons" })).toHaveAttribute(
+    "href",
+    "https://commons.wikimedia.org/wiki/File:Dom.jpg",
+  );
+  await expect(credit.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
   expect(asked?.searchParams.get("name")).toBe("Kölner Dom");
 });
 

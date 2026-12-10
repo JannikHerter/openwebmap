@@ -5,6 +5,7 @@ import { formatAgo } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { FuelComplaintDialog } from "./FuelComplaintDialog.tsx";
 import {
   assignStations,
@@ -125,10 +126,7 @@ export function FuelInfo({ place }: { place: Place }) {
           {t(max.country === "be" ? "fuelMaxNoteBe" : "fuelMaxNoteLu", {
             date: formatDay(max.validFrom),
           })}{" "}
-          {t("chargingSource")}:{" "}
-          <a href={source.url} target="_blank" rel="noopener noreferrer">
-            {source.name}
-          </a>
+          {t("chargingSource")}: <LicensedText text={source.name} href={source.url} />
         </p>
       </section>
     );

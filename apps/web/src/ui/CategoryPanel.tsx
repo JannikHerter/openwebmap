@@ -1048,7 +1048,9 @@ export function CategoryPanel() {
       {fuelSources.length ? (
         // every price in the list names its source; the card adds the station's master data
         <p className="muted small fuel-source">
-          {t("fuelPrices")} · {t("chargingSource")}: {fuelSources.join(", ")}
+          <LicensedText
+            text={`${t("fuelPrices")} · ${t("chargingSource")}: ${fuelSources.join(", ")}`}
+          />
         </p>
       ) : null}
       <PhotoCredits places={visible} media={media} />
