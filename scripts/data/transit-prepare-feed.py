@@ -83,15 +83,40 @@ def active_services(z, names, lo, hi):
     return {k for k, v in days.items() if v}
 
 
+class RecordLines:
+    """What csv.reader reads one record from: the line given, then on from the file for as
+    long as csv asks for more (a quoted field is still open). `raw` collects its bytes."""
+
+    def __init__(self, src):
+        self.src, self.given, self.raw = src, None, []
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self.given is None:
+            line = next(self.src)
+        else:
+            line, self.given = self.given, None
+        self.raw.append(line)
+        return line.decode("utf-8")
+
+
 def records(src):
-    """The lines of a CSV (bytes), a quoted field with line breaks joined into its record."""
+    """The records of a CSV (binary file): (bytes, fields). A line with an even number of
+    quotes is its record (in a well-formed file no quoted field is open at its end), fields is
+    None: not parsed. For an odd number csv says where the record ends: a quoted field's line
+    breaks stay in it, and a stray quote inside an unquoted field is a character like any
+    other (joining lines until the quotes were even made the rest of a file one record)."""
+    lines = RecordLines(src)
+    reader = csv.reader(lines)
     for line in src:
-        while line.count(b'"') % 2:
-            more = next(src, None)
-            if more is None:
-                break
-            line += more
-        yield line
+        if line.count(b'"') % 2 == 0:
+            yield line, None
+            continue
+        lines.given, lines.raw = line, []
+        fields = next(reader, [])
+        yield (line if len(lines.raw) == 1 else b"".join(lines.raw)), fields
 
 
 def filter_rows(src, dst, keep_trip):
@@ -100,23 +125,16 @@ def filter_rows(src, dst, keep_trip):
     header = src.readline()
     dst.write(header)
     col = next(csv.reader([header.decode("utf-8-sig")])).index("trip_id")
-
-    def trip(line):
-        if col == 0 and not line.startswith(b'"'):  # the usual layout: no CSV parsing
-            return line.split(b",", 1)[0].decode("utf-8")
-        r = next(csv.reader([line.decode("utf-8")]), [])
-        return r[col] if len(r) > col else None
-
     rows = kept = 0
-    for record in records(src):
+    for record, fields in records(src):
         rows += 1
-        first, more = record, ()
-        if record.find(b"\n", 0, -1) != -1:
-            # Several lines: a quoted field with line breaks, or a stray quote that joined the
-            # rows of other trips to this one. Kept too when one of those lines is a kept trip's
-            first, *more = record.splitlines(keepends=True)
-        tid = trip(first)
-        if tid is None or keep_trip(tid) or any(t is not None and keep_trip(t) for t in map(trip, more)):
+        if fields is None and col == 0 and not record.startswith(b'"'):
+            tid = record.split(b",", 1)[0].decode("utf-8")  # the usual layout: no CSV parsing
+        else:
+            if fields is None:
+                fields = next(csv.reader([record.decode("utf-8")]), [])
+            tid = fields[col] if len(fields) > col else None
+        if tid is None or keep_trip(tid):
             dst.write(record)
             kept += 1
     return rows, kept
@@ -199,7 +217,7 @@ def main(argv):
         return 2
     try:
         prepare(args[0], args[1], first_day, days)
-    except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration) as e:
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)
         return 1
