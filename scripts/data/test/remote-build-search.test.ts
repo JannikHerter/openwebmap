@@ -69,7 +69,7 @@ esac
 [[ $1 == run ]] || exit 0
 case "$*" in
   # like the real one: the usage text, exit code 2
-  *--help*) echo "usage:"; [[ -n $STUB_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
+  *--help*) echo "usage:"; [[ -z $STUB_NO_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
   *download-addresses.sh*)
     a=$(mount /addresses); mkdir -p "$a/jsonl"; echo '{"housenumber":"1"}' >"$a/jsonl/lu.jsonl" ;;
   *"geocoder build"*)
@@ -134,7 +134,7 @@ function remoteBuild(
 
 describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
   it("builds the index on the serve host with its geocoder's image and swaps it in", async () => {
-    const r = await remoteBuild({ STUB_CONFLATE: "1" });
+    const r = await remoteBuild({});
     expect(r.code, r.out).toBe(0);
     expect([build("index"), build("index.next"), build("index.old")]).toEqual([
       "new",
@@ -164,7 +164,7 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
   });
 
   it("starts a transit refresh that the lock made skip its run", async () => {
-    const r = await remoteBuild({ STUB_CONFLATE: "1", STUB_TRIGGER: "later" }, ["search"]);
+    const r = await remoteBuild({ STUB_TRIGGER: "later" }, ["search"]);
     expect(r.code, r.out).toBe(0);
     expect(calls()).toContain("systemctl --user start --no-block owm-transit-refresh.service");
     expect(build("index.next")).toBe("new");
@@ -177,15 +177,24 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
     const holder = execFile("flock", [lock, "sleep", "3"]);
     await new Promise((r) => setTimeout(r, 300));
     const started = Date.now();
-    const r = await remoteBuild({ STUB_CONFLATE: "1" }, ["search"]);
+    const r = await remoteBuild({}, ["search"]);
     holder.kill();
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("waiting for a transit data job");
     expect(Date.now() - started).toBeGreaterThan(2000);
   });
 
-  it("builds OSM's house numbers only when the served geocoder can't compare registers", async () => {
-    const r = await remoteBuild({}, ["search"]);
+  it("refuses to build when the served geocoder can't add the registers", async () => {
+    const r = await remoteBuild({ STUB_NO_CONFLATE: "1" }, ["search"]);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("can't add the address registers");
+    expect(calls()).not.toContain("download-addresses.sh");
+    expect(calls()).not.toContain("geocoder build");
+    expect(existsSync(join(serveData(), "geocoder/index.next"))).toBe(false);
+  });
+
+  it("builds OSM's house numbers only with SEARCH_OSM_ONLY=1", async () => {
+    const r = await remoteBuild({ STUB_NO_CONFLATE: "1", SEARCH_OSM_ONLY: "1" }, ["search"]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("OSM house numbers only");
     expect(calls()).not.toContain("download-addresses.sh");
@@ -212,9 +221,9 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
   });
 
   it("a swap run again doesn't import again when the last import is live", async () => {
-    expect((await remoteBuild({ STUB_CONFLATE: "1" })).code).toBe(0);
+    expect((await remoteBuild({})).code).toBe(0);
     writeFileSync(join(root, "calls.log"), "");
-    const r = await remoteBuild({ STUB_CONFLATE: "1" }, ["swap"]);
+    const r = await remoteBuild({}, ["swap"]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("live on serve-box already");
     expect(calls()).not.toContain("geocoder build");
@@ -238,13 +247,13 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
   });
 
   it("doesn't take a rolled-back index for a live one when the swap runs again", async () => {
-    const r = await remoteBuild({ STUB_CONFLATE: "1", STUB_HEALTH: "fail" });
+    const r = await remoteBuild({ STUB_HEALTH: "fail" });
     expect(r.code).not.toBe(0);
     expect([build("index"), build("index.failed")]).toEqual(["old", "new"]);
     // (the stub's check fails for the previous index too: say its restart passed)
     rmSync(join(serveData(), "geocoder/index.restore"));
     writeFileSync(join(root, "calls.log"), "");
-    const again = await remoteBuild({ STUB_CONFLATE: "1" }, ["swap"]);
+    const again = await remoteBuild({}, ["swap"]);
     expect(again.code).not.toBe(0);
     expect(again.out).toContain("failed its check after the swap");
     expect(calls()).not.toContain("geocoder build");
@@ -252,14 +261,14 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
   });
 
   it("finishes a swap that was cut off after its renames", async () => {
-    expect((await remoteBuild({ STUB_CONFLATE: "1" }, ["search"])).code).toBe(0);
+    expect((await remoteBuild({}, ["search"])).code).toBe(0);
     // swap-staged.sh stopped after index → index.old and index.next → index (a reboot)
     const g = join(serveData(), "geocoder");
     execFileSync("mv", ["-T", join(g, "index"), join(g, "index.old")]);
     writeFileSync(join(g, "index.swapping"), ".next\n");
     execFileSync("mv", ["-T", join(g, "index.next"), join(g, "index")]);
     writeFileSync(join(root, "calls.log"), "");
-    const r = await remoteBuild({ STUB_CONFLATE: "1" }, ["swap"]);
+    const r = await remoteBuild({}, ["swap"]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).not.toContain("live on serve-box already");
     expect([build("index"), build("index.old"), existsSync(join(g, "index.swapping"))]).toEqual([
@@ -285,12 +294,12 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
   });
 
   it("repairs a rollback that was cut off before the previous index was back", async () => {
-    expect((await remoteBuild({ STUB_CONFLATE: "1", STUB_HEALTH: "fail" })).code).not.toBe(0);
+    expect((await remoteBuild({ STUB_HEALTH: "fail" })).code).not.toBe(0);
     // the rollback stopped after the new index went to index.failed (a reboot)
     const g = join(serveData(), "geocoder");
     execFileSync("mv", ["-T", join(g, "index"), join(g, "index.old")]);
     rmSync(join(g, "index.restore"));
-    const r = await remoteBuild({ STUB_CONFLATE: "1" }, ["swap"]);
+    const r = await remoteBuild({}, ["swap"]);
     expect(r.out).toContain("swap-staged.sh repairs it");
     expect([build("index"), build("index.old"), build("index.failed")]).toEqual([
       "old",

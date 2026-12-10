@@ -88,6 +88,9 @@
 #                geocoder runs, else OWM_IMAGES/geocoder:OWM_VERSION from its infra/.env)
 #   ADDRESSES_IMAGE  the image download-addresses.sh runs in there (node:24-bookworm: Node,
 #                curl, unzip)
+#   SEARCH_OSM_ONLY=1  build the index without the address registers, OSM's house numbers
+#                only (the phase refuses to start when the served geocoder can't add the
+#                registers, `geocoder conflate`, unless this is set)
 #   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home;
 #                with "local": this checkout)
 #   SERVE_DIR    checkout on the serve host (default: openwebmap, relative to its home)
@@ -492,6 +495,14 @@ if [ -z "\$image" ] && [ -f infra/.env ]; then
 fi
 [ -n "\$image" ] || { echo 'no geocoder runs and infra/.env names no image: set SEARCH_IMAGE' >&2; exit 1; }
 echo "==> search: the index is built with \$image"
+# the registers' house numbers need \`geocoder conflate\` (the usage text lists the
+# commands; --help exits with 2). Without it the index would silently lose them on the swap
+osm_only=$(q1 "${SEARCH_OSM_ONLY:-0}")
+if [ "\$osm_only" != 1 ] && [[ "\$(docker run --rm --entrypoint geocoder "\$image" --help 2>&1 || true)" != *conflate* ]]; then
+  echo "the served geocoder (\$image) can't add the address registers (no geocoder conflate):" >&2
+  echo 'deploy a newer version first, or set SEARCH_OSM_ONLY=1 for OSM house numbers only' >&2
+  exit 1
+fi
 # disk: temporary files ~2.8x the index, the new index, an OSM-only one to compare the
 # registers with when the live one is of an older format, the dumps and the registers
 idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1); [ -n "\$idx" ] || idx=\$((6 * G))
@@ -514,10 +525,8 @@ avail=\$(awk '/MemAvailable/ { print int(\$2 / 1024 / 1024) }' /proc/meminfo)
 echo "==> memory: \$avail GB available"
 [ "\$avail" -ge ${SEARCH_MIN_MEM_GB:-7} ] || { echo "only \$avail GB of RAM available on the serve host, the import needs up to 6 (SEARCH_MIN_MEM_GB=${SEARCH_MIN_MEM_GB:-7})" >&2; exit 1; }
 addresses=()
-# (the usage text lists the commands; --help exits with 2)
-if [[ "\$(docker run --rm --entrypoint geocoder "\$image" --help 2>&1 || true)" != *conflate* ]]; then
-  # a geocoder from before the register house numbers: OSM's only, until a newer one is deployed
-  echo 'WARNING: the served geocoder has no conflate command (older than the register house numbers): OSM house numbers only' >&2
+if [ "\$osm_only" = 1 ]; then
+  echo '==> SEARCH_OSM_ONLY=1: OSM house numbers only, no address registers'
   addresses=(GEOCODER_ADDRESSES=)
 else
   # Node and unzip in a container (the box has neither); a register that fails keeps its

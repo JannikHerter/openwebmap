@@ -635,8 +635,11 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   `data/jobs/search-scripts`; the index is built with the image the box's geocoder runs (the
   running container's image, else `OWM_IMAGES`/`OWM_VERSION` from its `infra/.env`;
   `SEARCH_IMAGE` overrides), so the restarted geocoder reads its format. A served geocoder
-  from before the register house numbers (no `geocoder conflate`, e.g. ec4292f) gets OSM's
-  house numbers only, with a warning, until a newer version is deployed.
+  from before the register house numbers (no `geocoder conflate`, e.g. ec4292f) can't add
+  the registers: the phase then refuses to start, before any download, since the swap would
+  quietly replace a live index that has them (its check counts documents, not house
+  numbers). Deploy a newer version first, or set `SEARCH_OSM_ONLY=1` for OSM's house
+  numbers only.
 - **No Node on the box:** `download-addresses.sh` runs in a `node:24-bookworm` container
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
   (Node's heap 2.5 GB: the converter keeps a set of the addresses it has seen).
