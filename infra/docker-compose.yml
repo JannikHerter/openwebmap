@@ -157,7 +157,7 @@ services:
       # the ground height of a place, for its forecast station (apps/places/src/terrain/height.ts):
       # the terrain archive the map's hillshade uses (a directory mount, so that a terrain
       # update's new file is seen); Valhalla's /height only where it has no height
-      PLACES_TERRAIN_FILE: "/data/tiles/terrain.pmtiles"
+      PLACES_TERRAIN_FILE: "/srv/tiles/terrain.pmtiles"
       PLACES_VALHALLA_URL: "http://valhalla:8002"
       # German live charging (docs/data-sources/charging.md#germany-live); 0 turns it off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
@@ -166,7 +166,8 @@ services:
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"
     volumes:
       - ../data/places-cache:/data/places-cache
-      - ../data/tiles:/data/tiles:ro
+      # the map data, read-only, at the path the gateway has it
+      - ../data/tiles:/srv/tiles:ro
     ports:
       - "127.0.0.1:8091:8091"
     restart: unless-stopped
