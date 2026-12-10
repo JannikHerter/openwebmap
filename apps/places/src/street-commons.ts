@@ -80,7 +80,8 @@ export function parseCommonsPanorama(
       info.descriptionurl ??
       `https://commons.wikimedia.org/wiki/${encodeURIComponent((page.title ?? "").replaceAll(" ", "_"))}`,
   };
-  const author = stripHtml(meta.Artist?.value);
+  // the first line, as for place photos: some uploaders add reuse notes below their name
+  const author = stripHtml(meta.Artist?.value?.split(/<br\s*\/?>/i)[0]);
   const date = takenAt(meta.DateTimeOriginal?.value);
   if (author) picture.author = author.slice(0, 120);
   if (license) picture.license = license;

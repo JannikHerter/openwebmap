@@ -252,6 +252,15 @@ describe("Commons 360° pictures", () => {
     });
   });
 
+  it("credits the first line of the author field", () => {
+    const page = commonsPage(3, 52.5, 13.4);
+    const meta = page.imageinfo[0]?.extmetadata as Record<string, { value: string }>;
+    meta.Artist = {
+      value: '<a href="//commons">A. Author</a>.<br>(<a href="x">Want to use this image?</a>)',
+    };
+    expect(parseCommonsPanorama(page, proxied)?.author).toBe("A. Author.");
+  });
+
   it("skips partial panoramas and files without a position", () => {
     const wide = commonsPage(1, 52.5, 13.4);
     wide.imageinfo[0] = { ...wide.imageinfo[0], height: 1000 } as never;
