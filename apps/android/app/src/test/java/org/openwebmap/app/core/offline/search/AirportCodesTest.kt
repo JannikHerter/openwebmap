@@ -21,6 +21,13 @@ class AirportCodesTest {
     }
 
     @Test
+    fun `an exact alternative name before the start of another (rerank)`() {
+        val v = View(others = mutableListOf("berlin brandenburg airport", "ber"))
+        assertEquals(0.95, rerank(RerankQuery("BER"), v), 0.0)
+        assertEquals(0.75, rerank(RerankQuery("BERL"), v), 0.0)
+    }
+
+    @Test
     fun `an airport without its codes keeps its other names`() {
         val names = mapOf("default" to "Flughafen Berlin Brandenburg", "iata" to "BER", "icao" to "EDDB")
         val info = DocInfo("W1", names, null, null, IntArray(5), null, "DE", emptyMap(), null, 0, DoubleArray(0))
