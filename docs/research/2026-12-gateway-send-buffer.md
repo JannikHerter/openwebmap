@@ -26,15 +26,24 @@ HTTP/3). Nothing on openwebmap.org was changed; its settings were read.
 - It only works with `GODEBUG=multipathtcp=0`: Caddy's Go listens with Multipath TCP by
   default, and the kernel ignores `tcp_notsent_lowat` for connections of such a listener
   (measured: 4.2 MB not sent with the setting, 0.12 MB with MPTCP off as well).
-- A smaller `tcp_wmem` maximum bounds memory too, but costs speed in proportion: 60–68
+- A smaller `tcp_wmem` maximum bounds both parts, but costs speed in proportion: 60–68
   Mbit/s per MB of buffer at 100 ms round trip, twice that at 50 ms. 1 MB limits a
-  400 Mbit/s phone at 50 ms to 131–139 Mbit/s. So `tcp_wmem` is only pinned to Linux'
-  default (4 MB), for hosts that raise it: openwebmap.org has 32 MB
-  (`/etc/sysctl.d`), and its gateway container had inherited that.
-- With both settings a gateway at 128 MB holds 200 slow downloads at once (at its limit)
-  and 100 comfortably; at 64 MB (the 8 GB file) 50. Before, it was killed by 16 phones
-  downloading at 50 Mbit/s each over HTTP/2 (with the box's 32 MB maximum), and by 10–15
-  slow readers over HTTP/1.1. The limits in the three override files stay.
+  400 Mbit/s phone at 50 ms to 131–139 Mbit/s. So `tcp_wmem` is pinned to Linux' default,
+  4 MB, which a 400 Mbit/s phone only feels from ~70 ms. openwebmap.org has 32 MB
+  (`/etc/sysctl.d`), and its gateway container had inherited that: there the pin costs a
+  400 Mbit/s client 100 ms away 350 → 206 Mbit/s, and nothing at 50 ms.
+- The pin is what bounds the data on its way. That part is small on a line with a short
+  queue (1.1 MB for a phone at 50 Mbit/s), but mobile networks can queue for a second or
+  more _(from the literature, not measured)_, and the sender fills the queue: 16 phones at
+  50 Mbit/s behind a 1 s queue held 6.1 MB each with the 32 MB maximum (98 MB of sockets,
+  the gateway at its 128 MB limit) and 3.7 MB each with 4 MB.
+- So with the settings a download costs 0.2 MB of socket memory on a slow line, 1.1 MB at
+  50 Mbit/s and up to 3.7 MB behind a deep queue, plus 0.2–0.4 MB of Caddy's own. A
+  gateway at 128 MB holds 100 slow downloads comfortably and 200 at its limit (64 MB, the
+  8 GB file: 50), and about 25 of the worst kind _(estimate: 128 MB less Caddy, by
+  3.7 + 0.4 MB)_. Before, it was killed by 16 phones at 50 Mbit/s each over HTTP/2 (short
+  queue, the box's 32 MB maximum) and by 10–15 slow readers over HTTP/1.1. The limits in
+  the three override files stay; for more downloads at once, raise `GATEWAY_MEMORY`.
 
 ## Memory per download
 
@@ -61,11 +70,25 @@ in Caddy's network namespace shows where the memory is: with the defaults a slow
 socket had `tb4194304` (the buffer at its maximum), 3.5 MB queued, of which
 `notsent:3193080`.
 
-What is on its way cannot be saved, and grows with the client's speed and distance: 16
-phones at 50 Mbit/s each (60 ms, h2) held 5.2 MB each with a 32 MB maximum, 3.2 MB with
-Linux' defaults and 1.1 MB with the two settings. Those downloads are short (2 GB in
-5 minutes), and all of them together cannot have more on the way than the box's uplink
-carries in one round trip.
+## What is on its way
+
+`tcp_notsent_lowat` does not count the data that is sent and not yet acknowledged, and
+that part grows with the client's speed and with how long the path holds data: the round
+trip plus the queue in front of the slowest link, which the sender (CUBIC) fills until
+packets are dropped or the buffer is full. 16 downloads over h2, one starting a second,
+60 ms round trip, Caddy at 128 MB. MB of socket memory per download:
+
+| | Linux' defaults | 32 MB maximum | MPTCP off, lowat 128 KB, 32 MB | **MPTCP off, lowat 128 KB, 4 MB** |
+| --- | --- | --- | --- | --- |
+| 50 Mbit/s each, 100 ms queue | 3.2 (at 256 MB) | killed (OOM) after 17 s, at 103 MB of sockets | 1.1 | **1.1** |
+| 50 Mbit/s each, 1 s queue | | | 6.1 (98 MB: at the limit) | **3.7** |
+| 10 Mbit/s each, 2 s queue | | | 3.4 | **2.9** |
+
+So the maximum is the bound for this part, and 4 MB keeps it at 3.7 MB a download. Below
+the maximum no setting helps: with every download behind a deep queue, the sockets together
+hold up to what the box's uplink sends in that queue's time. The test client took any window (its receive buffer could grow to 32 MB); a phone's
+is smaller, so these are upper values. Not measured: other congestion control (BBR does
+not fill queues).
 
 Caddy's own memory comes on top: its heap grew by 0.2–0.4 MB per download (h2 more than
 h1). With the socket memory bounded, that is now the bigger part.
@@ -104,7 +127,7 @@ the override files. "Sockets" is `sock`, "Caddy" is `anon` in the cgroup's `memo
 | | 32 MB maximum (openwebmap.org) | Linux' defaults | MPTCP off, lowat 128 KB, max 4 MB |
 | --- | --- | --- | --- |
 | 128 MB, slow readers over h1 | killed (OOM) after 2–3 s, with 10–15 downloads | killed after 7 s, with ~35 | 200 run: 31 MB sockets, 54 MB Caddy |
-| 128 MB, 16 phones at 50 Mbit/s each, h2 | killed after 17 s, 103 MB sockets | not run at this limit (3.2 MB each, above) | run: 18 MB sockets, 22 MB Caddy |
+| 128 MB, 16 phones at 50 Mbit/s each, h2, 100 ms queue | killed after 17 s, 103 MB sockets | not run at this limit (3.2 MB each, above) | run: 18 MB sockets, 22 MB Caddy |
 | 128 MB, slow links over h2, 2 Mbit/s each | 100 run at the limit: 74 MB sockets, 47 MB Caddy | 100 at the limit: 72 MB + 45 MB | 100 run: 19 MB + 52 MB; 200 at the limit: 37 MB + 85 MB |
 | 64 MB, 50 downloads | killed after 2 s (h1) | | all four kinds run: ≤ 9 MB sockets, ≤ 35 MB Caddy |
 | 256 MB, 200 downloads | | | all four kinds run: ≤ 37 MB sockets, ≤ 87 MB Caddy |
@@ -149,8 +172,13 @@ CADDY_ENV=GODEBUG=multipathtcp=0 scripts/bench/gateway-send-buffer.sh memory fix
 CADDY_MEMORY=128m CLIENTS=100 STAGGER=0.2 CLIENT_RATE=500k SLOW_LINK_MBIT=200 \
   scripts/bench/gateway-send-buffer.sh memory box "net.ipv4.tcp_wmem=4096 65536 33554432"
 scripts/bench/gateway-send-buffer.sh throughput wmem1m "net.ipv4.tcp_wmem=4096 16384 1048576"
+# 16 phones at 50 Mbit/s each behind a 1 s queue
+CADDY_MEMORY=128m CLIENTS=16 STAGGER=1 SLOW_LINK_MBIT=800 QUEUE_MS=1000 SCENARIOS=slow-link \
+  PROTOCOLS=h2 CADDY_ENV=GODEBUG=multipathtcp=0 scripts/bench/gateway-send-buffer.sh memory deep \
+  net.ipv4.tcp_notsent_lowat=131072 "net.ipv4.tcp_wmem=4096 16384 4194304"
 ```
 
-It needs Docker, `data/tiles/offline/*.routing.tar` (or `FILE=`), and the kernel's
-`sch_netem` and `sch_tbf` modules. It starts and removes containers and networks named
+It needs Docker with cgroup v2 and the systemd cgroup driver (it reads Caddy's
+`memory.stat` under `/sys/fs/cgroup/system.slice/`), `data/tiles/offline/*.routing.tar` (or
+`FILE=`, big enough to last a run), and the kernel's `sch_netem` and `sch_tbf` modules. It starts and removes containers and networks named
 `owm-sendbuf-<pid>-…`, and never touches the stack's.

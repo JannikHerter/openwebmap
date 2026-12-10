@@ -20,7 +20,7 @@
 #   memory:          CLIENTS (32), STAGGER (seconds between their starts, 0), SCENARIOS
 #                    ("slow-reader slow-link"), CLIENT_RATE (the slow readers' curl
 #                    --limit-rate, 2M), SLOW_LINK_MBIT (what the slow-link clients share, 64),
-#                    SLOW_LINK_RTT (60 ms), SS=1 (two sockets' ss -tmi lines on stderr)
+#                    SLOW_LINK_RTT (60 ms), QUEUE_MS (the link's queue, 100), SS=1 (two sockets' ss -tmi lines on stderr)
 #   throughput:      RATES ("100 400", Mbit/s), RTTS ("20 50 100", ms)
 #   SECONDS_PER_RUN  15
 # Output: tab-separated lines on stdout. Leaves the image owm-sendbuf-tools:1 (9 MB).
@@ -38,6 +38,7 @@ CLIENT_RATE="${CLIENT_RATE:-2M}"
 STAGGER="${STAGGER:-0}"
 SLOW_LINK_MBIT="${SLOW_LINK_MBIT:-64}"
 SLOW_LINK_RTT="${SLOW_LINK_RTT:-60}"
+QUEUE_MS="${QUEUE_MS:-100}"
 SCENARIOS="${SCENARIOS:-slow-reader slow-link}"
 RATES="${RATES:-100 400}"
 RTTS="${RTTS:-20 50 100}"
@@ -115,12 +116,12 @@ if_to() { docker exec "$p-router" sh -c "ip -o -4 addr show | awk -v ip='$1' '\$
 if_c="$(if_to "$router_c")"
 if_s="$(if_to "$router_s")"
 
-# shape <Mbit/s or 0> <round trip ms>: the bandwidth limit with a 100 ms queue on the data,
+# shape <Mbit/s or 0> <round trip ms>: the bandwidth limit with its queue on the data,
 # the whole round trip's delay on the ACKs (the sender only sees their sum)
 shape() {
 	docker exec "$p-router" sh -c "tc qdisc del dev $if_c root 2>/dev/null; tc qdisc del dev $if_s root 2>/dev/null; true"
 	if [ "$1" != 0 ]; then
-		docker exec "$p-router" tc qdisc add dev "$if_c" root tbf rate "${1}mbit" burst 256kb latency 100ms
+		docker exec "$p-router" tc qdisc add dev "$if_c" root tbf rate "${1}mbit" burst 256kb latency "${QUEUE_MS}ms"
 	fi
 	if [ "$2" != 0 ]; then
 		docker exec "$p-router" tc qdisc add dev "$if_s" root netem delay "${2}ms" limit 200000
@@ -167,6 +168,13 @@ measure_memory() { # <scenario> <protocol> <curl arguments…>
 			"$(docker inspect --format '{{.State.OOMKilled}}' "$p-caddy")" \
 			"$(mb "$(printf '%s\n' 0 "${samples[@]}" | tail -1)")" "$(mb "$(printf '%s\n' 0 "${anon[@]}" | grep . | tail -1)")"
 		exit 0
+	fi
+	# a file too small for the run would leave fewer downloads than the result is divided by
+	local running
+	running="$(docker exec "$p-client" sh -c "pgrep -x curl | wc -l")"
+	if [ "$running" != "$CLIENTS" ]; then
+		echo "only $running of $CLIENTS downloads still run after $t s: FILE too small?" >&2
+		exit 1
 	fi
 	samples=("${samples[@]: -$SECONDS_PER_RUN}")
 	anon=("${anon[@]: -$SECONDS_PER_RUN}")

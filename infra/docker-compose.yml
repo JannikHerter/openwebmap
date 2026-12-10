@@ -279,12 +279,14 @@ services:
       - "host.docker.internal:host-gateway"
     # What the gateway's sockets may hold of what they send (this container's own network
     # namespace). Linux lets a send buffer grow to tcp_wmem's maximum and Caddy fills it: a
-    # slow download (an offline region, hundreds of MB) held 3.4 MB that way, and 32 of them
-    # got a gateway at its 128 MB limit killed. tcp_notsent_lowat stops Caddy at 128 KB of
+    # slow download (an offline region, hundreds of MB) held 3.4 MB that way, and ~35 of them
+    # got a gateway at its 128 MB limit killed (10-15 with a 32 MB maximum). tcp_notsent_lowat stops Caddy at 128 KB of
     # data not sent yet: 0.3 MB a download, at the same speed (what is on its way to a fast
-    # phone is not counted). tcp_wmem is Linux' default, for hosts tuned higher (ours: 32 MB):
-    # a lower maximum costs speed, 1 MB e.g. ~135 instead of 370 Mbit/s at 50 ms
-    # (docs/research/2026-12-gateway-send-buffer.md)
+    # phone is not counted). tcp_wmem's maximum bounds that part too: Linux' default, for
+    # hosts tuned higher (ours: 32 MB, where a fast phone behind a deep queue held 6.1 MB
+    # instead of 3.7 MB). It is a speed limit as well, buffer / round trip time: 4 MB carry
+    # 400 Mbit/s up to ~70 ms and ~205 Mbit/s at 100 ms (32 MB: 350), 1 MB only ~135 Mbit/s
+    # at 50 ms (docs/research/2026-12-gateway-send-buffer.md)
     sysctls:
       net.ipv4.tcp_notsent_lowat: "131072"
       net.ipv4.tcp_wmem: "4096 16384 4194304"

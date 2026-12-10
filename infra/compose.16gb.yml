@@ -39,8 +39,8 @@ services:
   transit:
     mem_limit: "${TRANSIT_MEMORY:-512m}"
     memswap_limit: "${TRANSIT_MEMORY:-512m}"
-  # Caddy ~22 MB, its page cache, its sockets: enough for 100 offline region downloads at
-  # once (docs/hosting.md#a-16-gb-box)
+  # Caddy ~22 MB, its page cache and its sockets: 0.5-4 MB per offline region download in
+  # progress (docs/hosting.md#a-16-gb-box)
   gateway:
     mem_limit: "${GATEWAY_MEMORY:-128m}"
     memswap_limit: "${GATEWAY_MEMORY:-128m}"

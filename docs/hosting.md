@@ -202,12 +202,16 @@ sets two sysctls for its own network namespace and one variable
 (`infra/docker-compose.yml`): `net.ipv4.tcp_notsent_lowat=131072` (Caddy may queue 128 KB
 that are not sent yet; what is on its way to a fast phone is not counted, so nothing gets
 slower), `GODEBUG=multipathtcp=0` (without it the kernel ignores that sysctl for Caddy's
-connections) and `net.ipv4.tcp_wmem` with Linux' default maximum of 4 MB. A slow download
-then costs ~0.2 MB of socket memory plus 0.2–0.4 MB of Caddy's own: 128 MB hold 100
-downloads at once comfortably and 200 at the limit, the 8 GB file's 64 MB hold 50
-(`research/2026-12-gateway-send-buffer.md`, `scripts/bench/gateway-send-buffer.sh`). For
-more, raise `GATEWAY_MEMORY`. Don't lower `tcp_wmem` instead: 1 MB limits a 400 Mbit/s phone
-50 ms away to ~135 Mbit/s. A serve host gets the settings with the next
+connections) and `net.ipv4.tcp_wmem` with Linux' default maximum of 4 MB, which bounds
+what is on its way: a fast phone behind a deep queue (mobile networks) held 3.7 MB instead
+of 6.1 MB. A download then costs 0.2 MB of socket memory on a slow line, 1.1 MB at
+50 Mbit/s and up to 3.7 MB behind a deep queue, plus 0.2–0.4 MB of Caddy's own: 128 MB hold
+100 slow downloads at once comfortably and 200 at the limit (the 8 GB file's 64 MB: 50),
+and about 25 of the worst kind _(estimate)_ (`research/2026-12-gateway-send-buffer.md`,
+`scripts/bench/gateway-send-buffer.sh`). For more, raise `GATEWAY_MEMORY`. The maximum is
+also a speed limit, buffer ÷ round trip time: 4 MB carry 400 Mbit/s up to ~70 ms and
+~205 Mbit/s at 100 ms (a host with 32 MB, like openwebmap.org before: 350), 1 MB only
+~135 Mbit/s at 50 ms, so don't go lower. A serve host gets the settings with the next
 `docker compose … up -d` (it recreates the gateway); check with
 `docker exec openwebmap-gateway-1 cat /proc/sys/net/ipv4/tcp_notsent_lowat`. What the
 sockets hold right now is `sock` in the container's `memory.stat`
@@ -987,6 +991,8 @@ set it to private ranges on a Docker host: Docker's userland proxy (used for IPv
 example) connects from a private address, and anyone could then pick their own identity.
 
 That same proxy means that, without a CDN in front, **all IPv6 clients look like one** (the
-Docker bridge address) and share one limit. Serve IPv6 straight to the gateway instead: run
-it with `network_mode: host`, or enable IPv6 in Docker with `"userland-proxy": false` (and
-`ip6tables`) in `/etc/docker/daemon.json`, so the real client address reaches Caddy.
+Docker bridge address) and share one limit. Serve IPv6 straight to the gateway instead:
+enable IPv6 in Docker with `"userland-proxy": false` (and `ip6tables`) in
+`/etc/docker/daemon.json`, so the real client address reaches Caddy. (`network_mode: host`
+does that too, but Docker then refuses the gateway's `sysctls`: the override would have to
+clear them with `sysctls: !reset {}` and the host set them for everything on it.)
