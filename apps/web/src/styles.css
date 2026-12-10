@@ -4208,6 +4208,11 @@ body:has(.measure-bar) .offline-notice {
     left: calc(50% + var(--panel-width) / 2);
     max-width: calc(100vw - var(--panel-width) - 32px);
   }
+
+  /* a live location is watched: under its banner (one line here) */
+  body:has(.live-banner) .measure-bar {
+    top: 128px;
+  }
 }
 
 @media (max-width: 767px) {
@@ -4216,10 +4221,16 @@ body:has(.measure-bar) .offline-notice {
        buttons, the radar bar and the traffic alert) */
     top: calc(env(safe-area-inset-top) + 136px);
     bottom: auto;
-    inset-inline: 12px;
+    /* clear of the map buttons, which reach up here on a landscape phone */
+    inset-inline: 12px 64px;
     width: auto;
     max-width: none;
     transform: none;
+  }
+
+  /* a live location is watched: under its banner (up to two lines here) */
+  body:has(.live-banner) .measure-bar {
+    top: calc(env(safe-area-inset-top) + 208px);
   }
 }
 
