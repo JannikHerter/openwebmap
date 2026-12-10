@@ -406,11 +406,11 @@ on the box (which would compile Rust and bundle the app next to the running serv
   (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
   hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
   instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust. Every
-  service whose image changed is recreated; since 2026-12-10 that includes Valhalla (our
+  service whose image changed is recreated; since PR #155 that includes Valhalla (our
   image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
   page cache).
 - **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
-  To a commit from before 2026-12-10, check that commit out too: its compose files run the
+  To a commit from before PR #155, check that commit out too: its compose files run the
   upstream Valhalla, for which CI pushed no `valhalla` image.
 - **Access**: the packages follow the repository's visibility. Since the repository is public
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
