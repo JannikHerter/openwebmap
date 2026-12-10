@@ -93,10 +93,17 @@ export function decodeList(json: string): SharedList | undefined {
   const keys = new Set<string>();
   for (const row of p.slice(0, MAX_SHARED_PLACES)) {
     if (!Array.isArray(row)) continue;
-    const [rawName, lon, lat, osm, category, address, note] = row as unknown[];
-    if (typeof lon !== "number" || typeof lat !== "number") continue;
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)
+    const [rawName, rawLon, rawLat, osm, category, address, note] = row as unknown[];
+    if (typeof rawLon !== "number" || typeof rawLat !== "number") continue;
+    if (
+      !Number.isFinite(rawLon) ||
+      !Number.isFinite(rawLat) ||
+      Math.abs(rawLon) > 180 ||
+      Math.abs(rawLat) > 90
+    )
       continue;
+    // as the link's own: so a pin's id and its place key agree (a hand-made link may say more)
+    const [lon, lat] = [round(rawLon), round(rawLat)];
     const osmMatch = typeof osm === "string" ? /^([nwr])([1-9]\d{0,14})$/.exec(osm) : null;
     // (the ids search gives: places saved from a shared list are like the others)
     const id = osmMatch ? osmMatch[0].toUpperCase() : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`;

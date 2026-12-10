@@ -102,6 +102,16 @@ describe("shared lists", () => {
     expect(decodeList("[1,2]")).toBeUndefined();
   });
 
+  it("read coordinates as the link's own 5 decimals, so ids and place keys agree", () => {
+    const list = decodeList(
+      '{"v":1,"n":"x","p":[["a",6.0000049,50],["b",6.0000051,50],["c",6.0000001,50]]}',
+    );
+    expect(list?.places.map((p) => p.id)).toEqual([
+      "pin:6.000000,50.000000",
+      "pin:6.000010,50.000000",
+    ]);
+  });
+
   it("take only valid places from a list made elsewhere", () => {
     const list = decodeList(
       JSON.stringify({

@@ -176,7 +176,7 @@ export function HomePanel() {
     <div className="home">
       <SharedListSection />
       {/* (not under a shared list: it would grow the panel over the list's fitted dots) */}
-      {sharedList ? null : <AreaCard />}
+      {sharedList?.status === "ready" ? null : <AreaCard />}
       <Shortcuts saved={saved} />
       <ParkedCar />
       {groups.map((g) => (

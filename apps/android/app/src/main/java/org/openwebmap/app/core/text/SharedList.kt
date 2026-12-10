@@ -106,9 +106,12 @@ fun decodeList(json: String): SharedList? {
     val keys = mutableSetOf<String>()
     for (row in rows.take(MAX_SHARED_PLACES)) {
         if (row !is JsonArray) continue
-        val lon = (row.getOrNull(1) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: continue
-        val lat = (row.getOrNull(2) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: continue
-        if (!lon.isFinite() || !lat.isFinite() || abs(lon) > 180 || abs(lat) > 90) continue
+        val rawLon = (row.getOrNull(1) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: continue
+        val rawLat = (row.getOrNull(2) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: continue
+        if (!rawLon.isFinite() || !rawLat.isFinite() || abs(rawLon) > 180 || abs(rawLat) > 90) continue
+        // as the link's own: so a pin's id and its place key agree (a hand-made link may say more)
+        val lon = round(rawLon)
+        val lat = round(rawLat)
         val osm = (row.getOrNull(3) as? JsonPrimitive)?.takeIf { it.isString }?.content?.let(OSM_REF::matchEntire)
         // (the ids search gives: places saved from a shared list are like the others)
         val id = osm?.value?.uppercase(Locale.ROOT) ?: "pin:${fixed(lon, 6)},${fixed(lat, 6)}"

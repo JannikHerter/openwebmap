@@ -105,6 +105,12 @@ class SharedListTest {
     }
 
     @Test
+    fun `reads coordinates as the link's own 5 decimals, so ids and place keys agree`() {
+        val list = decodeList("""{"v":1,"n":"x","p":[["a",6.0000049,50],["b",6.0000051,50],["c",6.0000001,50]]}""")!!
+        assertEquals(listOf("pin:6.000000,50.000000", "pin:6.000010,50.000000"), list.places.map { it.place.id })
+    }
+
+    @Test
     fun `takes only valid places from a list made elsewhere`() {
         val list = decodeList(
             """{"v":1,"n":"  ${"a".repeat(100)}  ","p":[["far away",200,10],["no coordinates"],"not a row",""" +
