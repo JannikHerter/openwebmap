@@ -227,7 +227,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 bearing = controller.map.cameraPosition.bearing
                 tilted = controller.tilted
                 zoom = controller.zoom
-                vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds)
+                vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds, controller.map.cameraPosition.tilt > 0)
             }
         }
     }

@@ -8,6 +8,45 @@ publisher whose area contains the tile, fetches it from their WMTS/WMS and cache
 Code: `apps/places/src/imagery.ts` (source list, tile → source, URL building),
 `apps/places/src/imagery-cache.ts` (disk cache + rate limits),
 `apps/web/src/map/style.ts` (hybrid style), `apps/web/src/ui/LayersPanel.tsx` (picker, credit line).
+Zoom 11–19 shows the orthophotos (see Sources), zoom 5–10 a Sentinel-2 mosaic of Europe
+(next section).
+
+## Further out: Sentinel-2 (zoom 5–10)
+
+Below zoom 11 the tiles come from one source for the whole region: the **Federal Agency for
+Cartography and Geodesy's (BKG) Sen2Europe**, a cloud-free mosaic of Europe from Copernicus
+Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-s2`).
+
+- Service: WMS `sgx.geodatenzentrum.de/wms_sen2europe`, layer `rgb`, EPSG:3857, JPEG
+  ([product page](https://gdz.bkg.bund.de/index.php/default/wms-europamosaik-aus-sentinel-2-daten-wms-sen2europe.html)).
+- Licence: free of charge under the
+  [Copernicus Sentinel data legal notice](https://sgx.geodatenzentrum.de/web_public/gdz/lizenz/deu/sentinel_data_legal_notice_deu.pdf)
+  (EU law: free, full and open access, reproduction and distribution included), checked
+  2026-12-10 on the capabilities (`Fees`, no access constraints) and the
+  [product documentation](https://sgx.geodatenzentrum.de/web_public/gdz/dokumentation/eng/sen2europe_eng.pdf).
+  The capabilities link the notice with a capital `S` (404); the lowercase file works.
+  Required source note: "European Union, contains modified Copernicus Sentinel data (current
+  year)" ("Europäische Union, enthält veränderte Copernicus Sentinel-Daten (aktuelles Jahr)").
+- Beyond its data (the open sea away from the coast) the service answers with
+  `BGCOLOR=0x1C404E`, the colour of the mosaic's own sea at its edge, instead of white.
+- Tile zooms 6–11 (map zoom 5 to 10.5; 256 px tiles are drawn a zoom further in), inside the
+  box around all coverage polygons plus 1° (the desktop camera's range, `CAMERA_BOUNDS`).
+  Below map zoom 5 the satellite map shows the normal map (the credit line says "zoom in").
+- Credit: the apps send `tilted=1` with `/v1/imagery/sources` when the map is pitched or a
+  globe below zoom 12 (MapLibre's globe is flat from there). MapLibre then draws lower-zoom tiles towards the horizon and higher ones towards
+  the camera, so the overview is named at any zoom and the photos from a few zooms further
+  out. Flat views name only what their tile zoom shows (and nothing over Saarland, so the
+  app can say there are no photos). The map's attribution carries the source note with the year at all
+  times (`attrImagery`; on Android in the map credits), for moments the credit line misses: tiles still loading from a zoom
+  before, a followed live location (no credit lookup then), older app builds.
+- Why not the orthophotos further out: a zoom-8 tile spans several states, so every border
+  would show white where one state's photos end, and some services draw nothing that far
+  out (Mecklenburg-Vorpommern below zoom 11, Thüringen below 9, Bayern below 7).
+- With a past year picked (NL history), the tiles further out are this overview as well,
+  everywhere it covers.
+- Tile zoom 11 showed photos before this overview: the apps' tile URLs carry `?v=2`, so
+  browsers don't keep showing photos they cached (for up to 7 days, history 30). Bump it
+  whenever what a tile URL returns changes.
 
 ## Sources
 
@@ -83,13 +122,6 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   capabilities (`AccessConstraints: noLimitations`, `Fees: None`) nor a page we found state a
   licence. LVGL publishes its other open data (e.g. DGM1) under dl-de/by-2-0. Enable with
   `IMAGERY_ENABLE=de-sl` once confirmed.
-- **Low zooms (< 11)**: no source. State WMS tiles at country scale are expensive for the
-  publishers and would show white gaps at every border. The satellite style then shows the
-  dark vector basemap and the credit line says "zoom in". A seamless low-zoom mosaic would be
-  Sentinel-2 based: EOX's Sentinel-2 cloudless is CC BY-NC-SA after 2016 (not usable) and its
-  hosting terms for the 2016 edition are unclear; ESA WorldCover's S2 RGB composite (CC BY 4.0)
-  via Terrascope was unreachable when tested. Candidate for later: render our own low-zoom
-  PMTiles from the WorldCover composite.
 - Outside the region and over sea: no imagery (an empty transparent tile, so the basemap shows; not a 404, which MapLibre would log as an error).
 
 ## Proxy behaviour (`apps/places`)
@@ -113,7 +145,7 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   for a minute. Concurrent requests for the same tile share one upstream fetch.
 - **Privacy**: only our User-Agent (`PLACES_USER_AGENT`) is sent upstream — no client IP,
   cookies, referrer or other headers.
-- **Attribution**: `GET /v1/imagery/sources?bbox=w,s,e,n&zoom=z` lists the publishers in a
+- **Attribution**: `GET /v1/imagery/sources?bbox=w,s,e,n&zoom=z[&tilted=1]` lists the publishers in a
   view (sampled grid + coverage borders in view); the web app shows them in a credit line
   while the satellite layer is on. Without `bbox` it lists all sources.
 - Responses carry `x-imagery-source: <id>` (debugging, e2e tests).

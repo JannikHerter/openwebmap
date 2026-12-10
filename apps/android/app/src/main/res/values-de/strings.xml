@@ -13,7 +13,7 @@
     <string name="arrived">Sie haben Ihr Ziel erreicht</string>
     <string name="arriveLabel">Ankunft bis…</string>
     <string name="atm">Geldautomaten</string>
-    <string name="attrImagery">Luftbilder: staatliche Vermessungsverwaltungen</string>
+    <string name="attrImagery">Luftbilder: staatliche Vermessungsverwaltungen; Satellitenbilder: Europäische Union, enthält veränderte Copernicus-Sentinel-Daten</string>
     <string name="attrImagerySources">Die Herausgeber und ihre Lizenzen: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Kartendaten © OpenStreetMap-Mitwirkende</string>
     <string name="avoidFerries">Fähren vermeiden</string>
@@ -688,7 +688,7 @@
     <string name="networkLocal">Lokale Route</string>
     <string name="routesHere">Routen hier</string>
     <string name="imageryCredit">Luftbild</string>
-    <string name="imageryZoomIn">Für Luftbilder hineinzoomen</string>
+    <string name="imageryZoomIn">Für Satellitenbilder hineinzoomen</string>
     <string name="imageryNoneHere">Für dieses Gebiet gibt es noch keine offenen Luftbilder.</string>
     <string name="activeNow">Aktuell</string>
     <string name="scheduled">Geplant</string>

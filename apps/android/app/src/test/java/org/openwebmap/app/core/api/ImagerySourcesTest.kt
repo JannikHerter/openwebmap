@@ -22,6 +22,14 @@ class ImagerySourcesTest {
         val asked = http.to("/api/places/v1/imagery/sources").single()
         assertEquals("6.91,50.90,7.05,50.98", asked.param("bbox"))
         assertEquals("14", asked.param("zoom"))
+        assertNull(asked.param("tilted"))
+    }
+
+    @Test
+    fun `a tilted view says so, it mixes tile zooms`() = runTest {
+        http.on("/api/places/v1/imagery/sources") { ok("""{"sources":[{"id":"eu-s2","attribution":"Copernicus"}],"minZoom":5,"maxZoom":19}""") }
+        assertEquals(ImageryNote.Credit(listOf("Copernicus")), imageryNote(http, box, 14.7, tilted = true))
+        assertEquals("1", http.to("/api/places/v1/imagery/sources").single().param("tilted"))
     }
 
     @Test
