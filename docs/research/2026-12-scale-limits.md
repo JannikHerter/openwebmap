@@ -78,7 +78,7 @@ they grow per feed):
 | Routing tiles, traffic archive, elevation | 10.0 | 12.9 | 29.5 | 67.2 |
 | Search index | 6.2 | 7.3 | 12.4 | 24.3 |
 | Offline regions | 30.5 | 36.4 | 73.3 | 152.0 |
-| **All** | **60.9** | **73.1** | **152.0** | **308.0** |
+| **All** | **58.6** | **73.1** | **152.0** | **308.0** |
 
 So on the 320 GB disk Europe doesn't fit even before an update stages its new versions
 next to the live ones, and ten countries leave no room for a staged update of everything
