@@ -663,6 +663,9 @@
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">bei %1$s</string>
     <string name="landmarkSpoken">Bei %1$s.</string>
+    <string name="nearStreet">Nähe %1$s</string>
+    <string name="copied">Kopiert</string>
+    <string name="copyPhone">Telefonnummer kopieren</string>
     <string name="trafficSources">Verkehrsdatenquellen</string>
     <string name="trafficSourcesIntro">Verkehrsinformationen stammen aus öffentlichen Open-Data-Quellen. Die Abdeckung hängt davon ab, was Straßenbetreiber veröffentlichen.</string>
     <string name="trafficUnavailable">Die Verkehrslage kann gerade nicht geladen werden.</string>

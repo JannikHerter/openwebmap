@@ -21,6 +21,7 @@ import {
   parseCommonsSearch,
   parsePanoramaxTagged,
   parseWikidata,
+  parseWikidataContact,
   parseWikipediaSummary,
   parseWikipediaTag,
   selectPanoramax,
@@ -42,6 +43,42 @@ beforeEach(() => clearSearchCache());
 afterEach(() => vi.restoreAllMocks());
 
 describe("source parsers (real API responses)", () => {
+  it("reads address, postcode and phone of a Wikidata item", () => {
+    // the Rijksmuseum (Q190804): OSM's museum area has no addr:* (the geocoder answers the
+    // nearest street, Paulus Potterstraat)
+    expect(parseWikidataContact(fixture("wikidata-rijksmuseum.json"), "en")).toEqual({
+      address: "Museumstraat 1",
+      postcode: "1071XX",
+      phone: "+31-20-674-7352",
+    });
+  });
+
+  it("picks the address in the user's language, best rank first, as plain text", () => {
+    const claim = (text: string, language: string, rank = "normal") => ({
+      rank,
+      mainsnak: { datavalue: { value: { text, language } } },
+    });
+    const item = (claims: object) => ({ entities: { Q1: { claims } } }) as never;
+    const schaerbeek = item({
+      P6375: [claim("Place Princesse Élisabeth", "fr"), claim("Prinses Elisabethplein", "nl")],
+    });
+    expect(parseWikidataContact(schaerbeek, "nl").address).toBe("Prinses Elisabethplein");
+    expect(parseWikidataContact(schaerbeek, "de").address).toBe("Place Princesse Élisabeth");
+    expect(
+      parseWikidataContact(
+        item({
+          P6375: [
+            claim("Old Street 1", "en", "deprecated"),
+            claim("Stationsplein", "nl"),
+            claim("Stationsplein 41<br />2515BV Den Haag", "nl", "preferred"),
+          ],
+          P1329: [{ mainsnak: { datavalue: { value: "call us!" } } }],
+        }),
+        "en",
+      ),
+    ).toEqual({ address: "Stationsplein 41, 2515BV Den Haag" });
+  });
+
   it("reads Commons titles from OSM image / wikimedia_commons tags", () => {
     expect(
       commonsTitlesFromTags({
@@ -101,6 +138,8 @@ describe("source parsers (real API responses)", () => {
     expect(wd.images[0]).toMatch(/^File:Früh Brauhaus/);
     expect(wd.description).toEqual({ text: "deutsche Bierbrauerei", lang: "de" });
     expect(wd.wikipedia?.lang).toBe("de");
+    // Früh's item has no address or phone
+    expect(parseWikidataContact(fixture("wikidata-entity.json"), "de")).toEqual({});
     const summary = parseWikipediaSummary(fixture("wikipedia-summary.json"));
     expect(summary?.text).toMatch(/Kölner Bierbrauerei/);
     expect(summary?.text.length).toBeLessThanOrEqual(330);
@@ -1185,6 +1224,35 @@ describe("getMedia", () => {
     ).toEqual(own);
     // the place's own (within ~200 m): its depicts files too
     expect(await run(0.0025, () => {})).toHaveLength(2);
+  });
+
+  it("takes address and phone only from the place's own item, not a brand's", async () => {
+    const RIJKS: [number, number] = [4.8852, 52.36];
+    const run = async (dLat: number, at?: [number, number]) => {
+      const item = fixture("wikidata-rijksmuseum.json") as {
+        entities: Record<string, { claims: Record<string, unknown> }>;
+      };
+      if (at)
+        for (const e of Object.values(item.entities))
+          e.claims.P625 = [
+            { mainsnak: { datavalue: { value: { latitude: at[1], longitude: at[0] } } } },
+          ];
+      const media = await getMedia(
+        // (a position of its own: not the cached answer of another test)
+        { lat: RIJKS[1] + dLat, lon: RIJKS[0], wikidata: "Q190804", lang: "en", brief: true },
+        {
+          userAgent: "t",
+          secret: "s",
+          publicPrefix: "/p",
+          fetchJson: async (url) => (url.includes("wikidata.org") ? item : {}),
+        },
+      );
+      return media.contact?.address;
+    };
+    expect(await run(0.001, RIJKS)).toBe("Museumstraat 1");
+    // a head office 300 km away, or an item without coordinates (a chain's)
+    expect(await run(0.002, [9.9, 53.6])).toBeUndefined();
+    expect(await run(0.003)).toBeUndefined();
   });
 
   it("uses a nearby Commons file only if its title names the place", async () => {

@@ -237,16 +237,25 @@ function nameParts(name: string): string[][] {
 
 // --- Wikidata / Wikipedia ----------------------------------------------------------------
 
+interface WikidataClaim<T> {
+  rank?: "preferred" | "normal" | "deprecated";
+  mainsnak?: { datavalue?: { value?: T } };
+}
+
 interface WikidataEntityResponse {
   entities?: Record<
     string,
     {
       descriptions?: Record<string, { value: string }>;
       claims?: {
-        P18?: Array<{ mainsnak?: { datavalue?: { value?: string } } }>;
-        P625?: Array<{
-          mainsnak?: { datavalue?: { value?: { latitude?: number; longitude?: number } } };
-        }>;
+        P18?: Array<WikidataClaim<string>>;
+        P625?: Array<WikidataClaim<{ latitude?: number; longitude?: number }>>;
+        /** street address (monolingual text) */
+        P6375?: Array<WikidataClaim<{ text?: string; language?: string }>>;
+        /** postal code */
+        P281?: Array<WikidataClaim<string>>;
+        /** phone number */
+        P1329?: Array<WikidataClaim<string>>;
       };
       sitelinks?: Record<string, { title: string }>;
     }
@@ -282,6 +291,48 @@ export function wikiLanguageTag(code: string): string {
  */
 export function textLanguages(lang: string, tagLang?: string): string[] {
   return [...new Set([lang, "en", ...(tagLang ? [tagLang] : []), "de", "nl", "fr"])];
+}
+
+/** A property's values, best rank first, without deprecated ones. */
+function claimValues<T>(claims: Array<WikidataClaim<T>> | undefined): T[] {
+  const rank = (c: WikidataClaim<T>) => (c.rank === "preferred" ? 0 : 1);
+  return (claims ?? [])
+    .filter((c) => c.rank !== "deprecated")
+    .sort((a, b) => rank(a) - rank(b))
+    .map((c) => c.mainsnak?.datavalue?.value)
+    .filter((v): v is T => v !== undefined && v !== null);
+}
+
+/** Wikidata's free-text values as one plain line: "Stationsplein 41<br />2515BV Den Haag" → "Stationsplein 41, 2515BV Den Haag". */
+function plainLine(text: string): string {
+  return text
+    .replace(/<br\s*\/?>/gi, ", ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s*,\s*(,\s*)*/g, ", ")
+    .trim()
+    .slice(0, 160);
+}
+
+/** Address and phone of a Wikidata item (CC0), for places whose OSM data lacks them. */
+export function parseWikidataContact(
+  json: WikidataEntityResponse,
+  lang: string,
+): { address?: string; postcode?: string; phone?: string } {
+  const claims = Object.values(json.entities ?? {})[0]?.claims;
+  if (!claims) return {};
+  const out: { address?: string; postcode?: string; phone?: string } = {};
+  // Brussels has one per language: the user's, else the first (best ranked)
+  const addresses = claimValues(claims.P6375).filter((v) => v.text?.trim());
+  const address = addresses.find((v) => v.language === lang) ?? addresses[0];
+  if (address?.text) out.address = plainLine(address.text);
+  const postcode = claimValues(claims.P281).find((v) =>
+    /^[A-Z0-9][A-Z0-9 -]{2,9}$/i.test(v.trim()),
+  );
+  if (postcode) out.postcode = postcode.trim();
+  const phone = claimValues(claims.P1329).find((v) => /^\+?[0-9][0-9 ()./-]{5,24}$/.test(v.trim()));
+  if (phone) out.phone = phone.trim();
+  return out;
 }
 
 export function parseWikidata(

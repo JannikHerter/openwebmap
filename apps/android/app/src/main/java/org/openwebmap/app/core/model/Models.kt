@@ -31,10 +31,21 @@ data class Place(
     val country: String? = null,
     /** The town it is in, as the search named it (open reviews often name it: "Rijksmuseum Amsterdam"). */
     val city: String? = null,
+    /** The geocoder's address in parts (the card puts a better one in its place: core/place/CardAddress.kt). */
+    val addr: PlaceAddr? = null,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
 }
+
+/** The geocoder's address of a place in parts (web: `Place.addr`). */
+@Serializable
+data class PlaceAddr(
+    val street: String? = null,
+    val housenumber: String? = null,
+    val postcode: String? = null,
+    val city: String? = null,
+)
 
 enum class PlaceLabel { HOME, WORK }
 

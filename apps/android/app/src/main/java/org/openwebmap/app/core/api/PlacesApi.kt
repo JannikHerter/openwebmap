@@ -42,6 +42,18 @@ data class PlacePhoto(
 @Serializable
 data class PlaceDescription(val text: String = "", val source: String = "", val url: String = "", val license: String = "", val lang: String? = null)
 
+/** Address and phone of the place's Wikidata item (CC0), for what OSM lacks (shared: `PlaceContact`). */
+@Serializable
+data class PlaceContact(
+    /** As Wikidata writes it (P6375): "Museumstraat 1", "Hachmannplatz 16, 20099 Hamburg". */
+    val address: String? = null,
+    val postcode: String? = null,
+    val phone: String? = null,
+    val source: String = "",
+    /** The item: https://www.wikidata.org/wiki/Q190804 */
+    val url: String = "",
+)
+
 @Serializable
 data class PlaceMedia(
     val photos: List<PlacePhoto> = emptyList(),
@@ -52,6 +64,8 @@ data class PlaceMedia(
     val summary: String? = null,
     /** A source didn't answer: what's missing may come next time (not to be cached). */
     val incomplete: Boolean = false,
+    /** Address and phone from Wikidata, when its item has them. */
+    val contact: PlaceContact? = null,
 )
 
 /**
@@ -329,6 +343,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             photos = media.photos.filter { isProxiedImage(it.url) && (it.smallUrl == null || isProxiedImage(it.smallUrl)) && it.sourceUrl.startsWith("https://") },
             description = media.description?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
             travel = media.travel?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
+            contact = media.contact?.takeIf { it.url.startsWith("https://www.wikidata.org/") },
         )
     }
 

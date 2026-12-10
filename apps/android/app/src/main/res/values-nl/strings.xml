@@ -663,6 +663,9 @@
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">bij %1$s</string>
     <string name="landmarkSpoken">Bij %1$s.</string>
+    <string name="nearStreet">nabij %1$s</string>
+    <string name="copied">Gekopieerd</string>
+    <string name="copyPhone">Telefoonnummer kopiëren</string>
     <string name="trafficSources">Bronnen van verkeersgegevens</string>
     <string name="trafficSourcesIntro">Verkeersinformatie komt uit openbare open-databronnen. De dekking hangt af van wat wegbeheerders publiceren.</string>
     <string name="trafficUnavailable">De actuele verkeersinformatie kan nu niet worden geladen.</string>
