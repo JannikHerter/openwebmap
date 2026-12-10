@@ -5322,6 +5322,14 @@ fieldset.indoor-levels {
   margin: 0 0 10px 10px;
 }
 
+/* the × of a popup in its top end corner, where the popups keep room for it
+   (.traffic-popup strong: padding-inline-end) */
+[dir="rtl"] .maplibregl-popup-close-button {
+  right: auto;
+  left: 0;
+  border-radius: 3px 0 0 0;
+}
+
 /* "500 m", not "m 500" (MapLibre writes the unit in Latin letters) */
 [dir="rtl"] .maplibregl-ctrl-scale {
   direction: ltr;
