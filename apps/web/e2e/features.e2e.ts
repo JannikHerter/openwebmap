@@ -1623,6 +1623,37 @@ test("navigation keeps its route when a reroute fails, and retries", async ({ pa
   expect(attempts).toBeGreaterThan(0);
 });
 
+test("a turn toward slash-joined destinations stays inside the banner, also right-to-left", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"ar"'));
+  // Valhalla joins a sign's destinations without spaces: one long "word"
+  const long =
+    "Turn left to take the A 100 ramp toward Magdeburg/Leipzig/Wilmersdorf/Flughafen/Schönefeld/Dreieck-Funkturm/Charlottenburg.";
+  await page.route("**/api/route/route", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      trip?: { legs: Array<{ maneuvers: Array<{ instruction: string }> }> };
+    };
+    for (const leg of json.trip?.legs ?? []) for (const m of leg.maneuvers) m.instruction = long;
+    return route.fulfill({ response, json });
+  });
+  await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=1&")}`);
+  await page.locator(".start-button").click({ timeout: 20_000 });
+  const main = page.locator(".nav-instruction .nav-main");
+  await expect(main).toContainText("Charlottenburg", { timeout: 20_000 });
+  const banner = await page.locator(".nav-banner").boundingBox();
+  const text = await main.boundingBox();
+  expect(banner && text).toBeTruthy();
+  if (!banner || !text) return;
+  expect(text.x).toBeGreaterThanOrEqual(banner.x);
+  expect(text.x + text.width).toBeLessThanOrEqual(banner.x + banner.width);
+  // nothing sticks out of the page (right-to-left, it would push the page sideways)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+});
+
 type RotatableMap = {
   loaded: () => boolean;
   setBearing: (b: number) => void;
