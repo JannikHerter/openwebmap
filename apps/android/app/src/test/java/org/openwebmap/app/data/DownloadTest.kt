@@ -342,7 +342,7 @@ class DownloadTest {
         assertEquals(listOf<String?>(null), ranges.toList())
         // the bytes as the server has them: nobody on the way unpacks them
         assertEquals("identity", encodings.single())
-        assertFalse(resumeNote(to).exists())
+        assertEquals(Unpacked(size, packedSize), readResume(resumeNote(to)))
     }
 
     @Test
@@ -358,7 +358,24 @@ class DownloadTest {
         assertTrue(api.downloadPacked(packedPath, to, size, packedSize) {})
         assertEquals("bytes=$third-", ranges.last())
         assertArrayEquals(content, to.readBytes())
-        assertFalse(resumeNote(to).exists())
+        assertEquals(Unpacked(size, packedSize), readResume(resumeNote(to)))
+    }
+
+    @Test
+    fun `a packed download cut in its last checksum is not taken for complete`() = runBlocking {
+        behaviour = "cut"
+        // all of the tar's bytes arrive, not the last member's CRC and length
+        cutAt = packedSize.toInt() - 4
+        val to = part()
+        assertFalse(api.downloadPacked(packedPath, to, size, packedSize) {})
+        assertEquals(Unpacked((members.size - 1) * 65_536L, members.last().toLong()), readResume(resumeNote(to)))
+        // the last member comes again, checked; after that nothing is asked again
+        assertTrue(api.downloadPacked(packedPath, to, size, packedSize) {})
+        assertEquals("bytes=${members.last()}-", ranges.last())
+        assertArrayEquals(content, to.readBytes())
+        val asked = ranges.size
+        assertTrue(api.downloadPacked(packedPath, to, size, packedSize) {})
+        assertEquals(asked, ranges.size)
     }
 
     @Test

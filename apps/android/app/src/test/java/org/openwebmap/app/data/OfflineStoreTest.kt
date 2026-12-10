@@ -1181,6 +1181,22 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a packed part of full length is not taken for complete without its note`() = runTest {
+        // cut in the last member's checksum: all of the tar's bytes, the note of the member before
+        val part = File(dir, "koeln.20261128T130623Z.routing.tar.part").apply { writeText("routing") }
+        writeResume(resumeNote(part), Unpacked(4, 2))
+        val packed = koeln.copy(routingGzBytes = 3)
+        files.served["/tiles/offline/koeln.20261128T130623Z.routing.tar.gz"] = "routing".toByteArray()
+        val store = store()
+        store.start(packed)
+        advanceUntilIdle()
+        // asked of the server (which checks it), not installed as it was
+        assertTrue("/tiles/offline/koeln.20261128T130623Z.routing.tar.gz" to 7L in files.asked)
+        assertEquals(listOf(packed), store.installed.value)
+        assertFalse(resumeNote(part).exists())
+    }
+
+    @Test
     fun `the note of a packed part goes with the part`() = runTest {
         // a begun packed download of a build the server no longer has, and a note whose part is gone
         val part = File(dir, "koeln.20261101T000000Z.routing.tar.part").apply { writeText("rout") }

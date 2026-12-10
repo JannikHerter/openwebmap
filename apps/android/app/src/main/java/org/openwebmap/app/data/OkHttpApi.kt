@@ -223,17 +223,25 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
     override suspend fun downloadPacked(path: String, to: java.io.File, bytes: Long, packedBytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean {
         val url = offlineUrl(path, server) ?: return false
         val note = resumeNote(to)
+        val whole = Unpacked(bytes, packedBytes)
+        // checked to its last member's CRC before: nothing to do (a part of full length without
+        // that note may have been cut in the last member's trailer: it comes again)
+        if (readResume(note) == whole && to.length() == bytes) return true
         // on from the end of the last whole member, if the part has all of it; else from the start
         val at = readResume(note)?.takeIf { it.bytes in 1..bytes && it.packed in 1..packedBytes && to.length() >= it.bytes } ?: Unpacked(0, 0)
         // (what is behind it is of a member that didn't arrive whole: it comes again)
-        cutTo(to, at.bytes)
+        try {
+            cutTo(to, at.bytes)
+        } catch (_: IOException) {
+            return false
+        }
         if (at.bytes == 0L) note.delete()
         val request = Request.Builder().url(url)
             // the bytes as they are on the server: nobody on the way packs or unpacks them
             .header("Accept-Encoding", "identity")
             .apply { if (at.packed > 0) header("Range", "bytes=${at.packed}-") }
             .build()
-        return transferring(request) { unpack(it, to, note, at, Unpacked(bytes, packedBytes), onProgress) }
+        return transferring(request) { unpack(it, to, note, at, whole, onProgress) }
     }
 
     /** Not the file the list named (another size): nothing of it is kept, the next try starts anew. */
@@ -325,7 +333,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
                 )
             }
             if (end != whole) return refusePacked(to, note)
-            note.delete()
+            // (the note now says "complete, checked": it goes when the part becomes the file)
             onProgress(end.bytes)
             true
         }

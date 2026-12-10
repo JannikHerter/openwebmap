@@ -396,7 +396,8 @@ class OfflineStore(
                     // another server set meanwhile: not one file from each
                     if (serverOf() != server) return@launch stop(before, OfflineDownload.Problem.FAILED)
                     val part = part(file)
-                    if (!have(file, bytes) && part.length() < bytes) {
+                    // (a packed part is complete only once its note says so: downloadPacked knows)
+                    if (!have(file, bytes) && (packed > 0 || part.length() < bytes)) {
                         val base = before
                         val progress = { done: Long -> say { it?.copy(doneBytes = base + done) } }
                         val ok = if (packed > 0) downloads.downloadPacked(path, part, bytes, packed, server, progress)

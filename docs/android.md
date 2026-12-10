@@ -913,8 +913,10 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
   (`<part>.resume`: bytes of the tar, bytes of the packed file; written after the bytes,
   renamed into place). A download that was cut off cuts the part back to the note and asks
   for the rest of the packed file from there (`Range`): at most one member (~1.7 MB of
-  download) comes again. A part without a note, or longer notes than the part has, starts
-  over; so does a part of the tar begun by an app before this (once, after the update).
+  download) comes again. The last note says the part is complete and checked; a part of
+  full length without it (cut in the last member's checksum) gets its last member again. A
+  part without a note, or longer notes than the part has, starts over; so does a part of
+  the tar begun by an app before this (once, after the update).
   Notes go with their parts (deleted, pruned or completed); a start of the app removes notes
   whose part is gone.
 - **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
@@ -929,7 +931,8 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
 - **Builds from before** have no packed file. `PACK_ONLY=1 scripts/data/build-offline.sh`
   packs the tar of each listed build without one and adds it to the list (nothing else
   changes; phones that have the region keep it, a begun download of its tar starts its
-  routing file over); a packed file once listed is never packed again under its name.
+  routing file over); a packed file once listed is never packed again under its name (one
+  that is gone: the list names the tar again, until a new build).
 
 What it saves, measured on a phone-sized emulator (Pixel 9, API 31, on a busy desktop;
 `PackedRoutingTest` with `-e owmPacked <server>`, Bayern: 1864 MB of tar, 787 MB packed):

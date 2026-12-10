@@ -83,13 +83,14 @@ if [[ $PACK_ONLY != 0 ]]; then
   exec 9>"$OUT/.build.lock"
   flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for it" >&2; flock 9; }
   rm -f "$OUT"/*.routing.tar.gz.part
-  # each listed build (of the regions asked for) with its tar and without a packed one
+  # each listed build (of the regions asked for) with its tar and without a packed one, that
+  # never had one listed (a listed one's bytes are on phones and in their notes under its name)
   python3 - "$OUT" "$@" <<'PY' >"$OUT/.pack-only.part"
 import json, os, sys
 out, wanted = sys.argv[1], set(sys.argv[2:])
 for r in json.load(open(f"{out}/regions.json", encoding="utf-8"))["regions"]:
     files = f"{out}/{r['id']}.{r['built']}"
-    if (not wanted or r["id"] in wanted) and os.path.isfile(f"{files}.routing.tar") and not os.path.isfile(f"{files}.routing.tar.gz"):
+    if (not wanted or r["id"] in wanted) and "routingGzBytes" not in r and os.path.isfile(f"{files}.routing.tar") and not os.path.isfile(f"{files}.routing.tar.gz"):
         print(f"{r['id']}\t{r['built']}")
 PY
   while IFS=$'\t' read -r id build; do
