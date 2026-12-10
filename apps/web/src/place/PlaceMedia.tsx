@@ -72,7 +72,11 @@ function Attribution({ photo }: { photo: PlacePhoto }) {
       target="_blank"
       rel="noopener noreferrer"
     >
-      {photo.kind === "street" ? `${t("streetView")} · ` : ""}
+      {photo.kind === "street"
+        ? `${t("streetView")} · `
+        : photo.via === "nearby"
+          ? `${t("photoNearby")} · `
+          : ""}
       {parts ? `© ${parts} · ` : ""}
       {photo.source}
     </a>

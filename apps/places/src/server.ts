@@ -212,7 +212,16 @@ export function createApp(
       return c.json({ photos: [] }, 503);
     }
     // (one that lacks a source that didn't answer: not kept anywhere, asked again)
-    c.header("cache-control", media.incomplete ? "no-store" : "public, max-age=3600");
+    // (one whose search was skipped: the browser keeps it a few minutes, not the hour the
+    // service keeps it on top)
+    c.header(
+      "cache-control",
+      media.incomplete
+        ? "no-store"
+        : media.skipped
+          ? "public, max-age=300"
+          : "public, max-age=3600",
+    );
     return c.json(media);
   });
 

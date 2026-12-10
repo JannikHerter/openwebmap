@@ -853,6 +853,8 @@ test("place card asks for photos by the place's name and shows where they come f
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
   const credit = page.locator(".photo-attribution");
   await expect(credit).toContainText("A. Author · CC BY-SA 4.0 · Wikimedia Commons");
+  // found by its title near the place, not linked to it: the card says so
+  await expect(credit).toContainText("Taken nearby · ");
   await expect(credit).toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:Dom.jpg");
   expect(asked?.searchParams.get("name")).toBe("Kölner Dom");
 });

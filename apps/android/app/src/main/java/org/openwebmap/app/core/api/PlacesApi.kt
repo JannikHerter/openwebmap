@@ -29,6 +29,8 @@ data class PlacePhoto(
     val height: Int? = null,
     /** "photo" = picture of the place (Commons), "street" = street-level view (Panoramax). */
     val kind: String = "photo",
+    /** How it was found ("osm", "wikidata", … "nearby": a file taken nearby whose title names the place). */
+    val via: String? = null,
     val author: String? = null,
     val license: String? = null,
     /** Page of the photo at its source (for attribution and "more"). */

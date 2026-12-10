@@ -284,7 +284,7 @@ export interface PlacePhoto {
   sourceUrl: string;
   source: "Wikimedia Commons" | "Panoramax";
   takenAt?: string;
-  /** How it was found (for checks; the card doesn't show it, a "nearby" one included). */
+  /** How it was found. The card labels a "nearby" one ("Taken nearby"): its title only names the place. */
   via?: PhotoVia;
 }
 
@@ -326,6 +326,8 @@ export interface PlaceMediaResponse {
   travel?: PlaceDescription;
   /** A source didn't answer (timeout, 5xx): what's missing may come later; kept minutes, not a day. */
   incomplete?: boolean;
+  /** A search for more photos was left out (Commons busy): kept an hour, not a day. */
+  skipped?: boolean;
 }
 
 // --- Reviews (apps/places /v1/reviews) -----------------------------------------------------
