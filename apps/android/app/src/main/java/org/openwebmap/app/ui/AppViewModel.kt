@@ -1127,7 +1127,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // watching someone's live location: the view is where they are, which the search
                 // isn't told (web: `isViewingLive`); the own position or nothing instead
                 val (center, zoom) = if (_ui.value.liveView != null && near == null) c.location.anyFix()?.lngLat to 12.0 else searchCenter(near)
-                val found = c.geocoder.find(town ?: query, center, zoom)
+                // a chain ("IKEA"): its nearest stores first (the "all locations" list is the web's so far);
+                // a short plus code's town is a place, not a chain
+                val found = c.geocoder.find(town ?: query, center, zoom, brands = town == null)
                 val first = firstSettlement(found.places)
                 val places = if (plus == null || town == null) found.places
                 else listOfNotNull(first?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })

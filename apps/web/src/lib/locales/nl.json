@@ -370,6 +370,8 @@
   "detailsUnavailable": "Adres en openingstijden kunnen nu niet worden geladen.",
   "nearby": "In de buurt",
   "nearbyPlace": "In de buurt van {place}",
+  "allLocations": "Alle locaties",
+  "brandNearest": "Dichtstbijzijnde eerst",
   "nearbyPin": "In de buurt van de gemarkeerde locatie",
   "searchThisArea": "In dit gebied zoeken",
   "nearbyZoomIn": "Zoom in op waar je wilt zoeken en zoek dan in dit gebied.",

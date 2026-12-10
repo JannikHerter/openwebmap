@@ -198,6 +198,161 @@ export function expandAbbreviations(query: string): string {
     .replace(/\bCS\b/g, "Centraal");
 }
 
+/** Nearest stores of a chain among the suggestions (Google shows about as many). */
+const BRAND_STORES = 4;
+
+/** Words of a brand or query as the geocoder keys them: "McDonald's" = "mcdonalds". */
+export function brandWords(s: string): string[] {
+  return normalize(s)
+    .replace(/['’`´.]/g, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** Places whose `brand` begins with the query's words: "aldi" → Aldi Süd and Aldi Nord. */
+function brandMatcher(q: string): (p: Place) => boolean {
+  const words = brandWords(q);
+  return (p) => {
+    const brand = p.tags?.brand;
+    if (!brand || !words.length) return false;
+    return brand.split(";").some((b) => {
+      const bw = brandWords(b);
+      return words.every((w, i) => bw[i] === w);
+    });
+  };
+}
+
+/** A chain the query names ("IKEA", "Aldi"): its name as its stores spell it, and the query. */
+export interface BrandMatch {
+  name: string;
+  query: string;
+  /** OSM main tag of its stores (the icon). */
+  category?: string;
+}
+
+/**
+ * The chain's name as its stores spell it: those branded with exactly the typed name if any
+ * ("ok": OK, though OK express stations are nearer), else all of them ("aldi": Aldi Süd); the
+ * more common spelling ("ALDI SÜD" and "Aldi Süd"), the nearest on a tie. Undefined without
+ * stores.
+ */
+export function brandMatch(query: string, stores: Place[]): BrandMatch | undefined {
+  const first = stores[0];
+  if (!first) return undefined;
+  const typed = brandWords(query).join(" ");
+  const brandOf = (p: Place) => p.tags?.brand?.split(";")[0]?.trim() || p.name;
+  const exact = stores.filter((p) => brandWords(brandOf(p)).join(" ") === typed);
+  const counts = new Map<string, number>();
+  for (const p of exact.length ? exact : stores) {
+    counts.set(brandOf(p), (counts.get(brandOf(p)) ?? 0) + 1);
+  }
+  let name = brandOf(exact[0] ?? first);
+  for (const [n, c] of counts) if (c > (counts.get(name) ?? 0)) name = n;
+  return { name, query: query.trim(), ...(first.category ? { category: first.category } : {}) };
+}
+
+/** Car parks and stops called after the store they serve ("IKEA Parkplatz", "Lidl"). */
+const BESIDE_VALUES = new Set([
+  "parking",
+  "parking_entrance",
+  "bicycle_parking",
+  "car_sharing",
+  "bus_station",
+  "bus_stop",
+]);
+/** Buildings, land use, towers, platforms: beside a store when named just like the chain. */
+const BESIDE_KEYS = new Set(["building", "landuse", "man_made", "public_transport"]);
+
+/**
+ * What stands beside a chain's store and carries its name: its car park or bus stop, and the
+ * building, land use or tower named just like the chain (the geocoder's `is_beside`, without
+ * settlements: a hamlet called "Wolf" is a place of its own; and "BMW Headquarters" is a
+ * building to go to, not one beside a BMW dealer).
+ */
+function besideStore(p: Place, chain: string[]): boolean {
+  const [key = "", value = ""] = (p.category ?? "").split("=");
+  return (
+    BESIDE_VALUES.has(value) ||
+    (BESIDE_KEYS.has(key) && brandWords(p.name).join(" ") === chain.join(" "))
+  );
+}
+
+/** Stores beyond this many times the nearest one's distance (+ 30 km, at most + 100 km) aren't suggested. */
+const STORE_SPREAD = 3;
+
+/** A store this near (and in the view) leads whatever else is called so, at any zoom. */
+const NEAR_STORE_KM = 15;
+
+/**
+ * Whether a chain's nearest stores lead the suggestions (else they aren't shown, as without a
+ * chain): when the nearest is in the view and within 15 km, or nothing in the view carries the
+ * word but the chain's own places. "praxis" in Cologne: the doctors' practices, not Dutch DIY
+ * stores 70 km away, however far the map is zoomed out; "ikea" in Riedlingen: the stores
+ * (nothing there is called "IKEA").
+ */
+export function chainLeads(
+  stores: Place[],
+  local: Place[],
+  query: string,
+  view: { center: LngLat; radiusKm: number },
+): boolean {
+  const nearest = stores[0];
+  if (!nearest) return false;
+  const inView = (p: Place) => distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
+  const nearKm = Math.min(view.radiusKm, NEAR_STORE_KM);
+  if (distanceM(nearest.lngLat, view.center) <= nearKm * 1000) return true;
+  const words = brandWords(query);
+  const keys = new Set(stores.map((p) => brandWords(p.tags?.brand ?? p.name).join(" ")));
+  const theirs = (p: Place) =>
+    (p.tags?.brand ?? "").split(";").some((b) => keys.has(brandWords(b).join(" ")));
+  return !local.some(
+    (p) =>
+      inView(p) &&
+      words.every((w) => wholeWord(normalize(p.name), w)) &&
+      !theirs(p) &&
+      !besideStore(p, words),
+  );
+}
+
+/**
+ * The stores worth suggesting: not far beyond the nearest one ("quick" in Hamburg: the one 9 km
+ * away, not the next at 114 and 419 km; IKEA's 46–107 km near Riedlingen all; ING's office in
+ * Nürnberg 150 km from Munich, not those in Frankfurt and Luxembourg).
+ */
+export function nearStores(stores: Place[], center: LngLat): Place[] {
+  const first = stores[0];
+  if (!first) return [];
+  const d0 = distanceM(first.lngLat, center);
+  const max = Math.min(Math.max(STORE_SPREAD * d0, d0 + 30_000), d0 + 100_000);
+  return stores.filter((p) => distanceM(p.lngLat, center) <= max);
+}
+
+/**
+ * The nearest stores of the chain `query` names, nearest first (the geocoder's `/brand`,
+ * one per site, only things with that brand: no bus stops or towers called "IKEA"). Empty
+ * when the query names no chain, or when the search server doesn't know `/brand` (Photon).
+ */
+export async function brandStores(
+  query: string,
+  near: LngLat | undefined,
+  opts: { limit?: number; signal?: AbortSignal } = {},
+): Promise<Place[]> {
+  const params = new URLSearchParams({
+    q: query,
+    limit: String(opts.limit ?? 10),
+    lang: photonLang,
+  });
+  if (near) {
+    params.set("lon", near[0].toFixed(5));
+    params.set("lat", near[1].toFixed(5));
+  }
+  const res = await fetch(`/api/search/brand?${params}`, { signal: withTimeout(opts.signal) });
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`brand search failed: ${res.status}`);
+  const data = (await res.json()) as PhotonResponse;
+  return data.features.map(placeFromPhoton);
+}
+
 export function mergeResults(
   biased: Place[],
   global: Place[],
@@ -215,6 +370,11 @@ export function mergeResults(
    * Airport Schiphol, which Photon ranks below the hamlet, station and tunnels of that name.
    */
   airports: Place[] = [],
+  /**
+   * The nearest stores of the chain the query names (geocoder `/brand`, nearest first): "IKEA"
+   * means the IKEA stores near the map, not the tower or bus stop called "IKEA".
+   */
+  brand: Place[] = [],
 ): Place[] {
   const q = normalize(query.trim());
   const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
@@ -241,6 +401,17 @@ export function mergeResults(
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
   // the station itself and everything else with that name
   const aboutParking = /park|halte|stop|bus/i.test(q);
+  // a chain's name on what stands beside its stores (the IKEA tower, the bus stop, its car
+  // park and land use): left out ("ikea parkplatz" is no chain and still finds the car park).
+  // Everything else with the word stays, after the stores: "Wolf Apotheke", "Bäckerei Müller".
+  const storeClasses = new Set(brand.map((p) => p.category));
+  const chainWords = brandWords(q);
+  const notAStore = (p: Place) =>
+    brand.length > 0 &&
+    hasWord(p) &&
+    !p.tags?.brand &&
+    !storeClasses.has(p.category) &&
+    besideStore(p, chainWords);
   const part = (p: Place) =>
     PART_OF_STATION.has(p.category ?? "") || (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
       ? 1
@@ -272,7 +443,18 @@ export function mergeResults(
         ? exactFar
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
-  const local = landmark ? [landmark, ...ranked] : fallback ? [...ranked, fallback] : ranked;
+  // a chain: its nearest stores (after a city of that name), instead of the stores the text
+  // search found, which are any of them (the best known, not the nearest; a store with a
+  // Wikidata entry is no landmark here). The chain's other places stay: ING's cash machines
+  // near by, when its stores are its offices.
+  const ofBrand = (p: Place | undefined) =>
+    !!p && brand.length > 0 && storeClasses.has(p.category) && brandMatcher(q)(p);
+  const chain = brand.length
+    ? [...brand.slice(0, BRAND_STORES), ...ranked.filter((p) => !ofBrand(p) && !notAStore(p))]
+    : ranked;
+  const first = ofBrand(landmark) ? undefined : landmark;
+  const after = ofBrand(fallback) ? undefined : fallback;
+  const local = first ? [first, ...chain] : after ? [...chain, after] : chain;
   // The station itself instead of its building, heritage listing or a single stop of the same
   // name (Hamburg Hauptbahnhof, Utrecht Centraal, Rotterdam Centraal): its card has the
   // departures, and it is what people searching a station name mean. A landmark beside the
@@ -290,7 +472,9 @@ export function mergeResults(
   const out: Place[] = [];
   // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
   const airport = airports.filter((p) => hasWord(p)).slice(0, 1);
-  for (const p of [...lead, ...exact, ...airport, ...local, ...others].map(asStation)) {
+  // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
+  const settlements = others.filter((p) => !notAStore(p));
+  for (const p of [...lead, ...exact, ...airport, ...local, ...settlements].map(asStation)) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);
@@ -387,10 +571,27 @@ export async function searchPlaces(
   query: string,
   opts: { near?: LngLat; zoom?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<Place[]> {
+  return (await search(query, opts)).places;
+}
+
+/**
+ * Search suggestions, and with `brands` the chain the query names ("IKEA": its nearest
+ * stores among the suggestions, and the chain for an "all locations" entry).
+ */
+export async function search(
+  query: string,
+  opts: {
+    near?: LngLat;
+    zoom?: number;
+    limit?: number;
+    signal?: AbortSignal;
+    brands?: boolean;
+  } = {},
+): Promise<{ places: Place[]; brand?: BrandMatch; stores?: Place[] }> {
   const limit = opts.limit ?? 8;
   const q = expandAbbreviations(query);
   const base = { q, limit: String(limit), lang: photonLang };
-  if (!opts.near) return photonSearch(new URLSearchParams(base), opts.signal);
+  if (!opts.near) return { places: await photonSearch(new URLSearchParams(base), opts.signal) };
 
   const biased = new URLSearchParams(base);
   biased.set("lon", opts.near[0].toFixed(5));
@@ -414,7 +615,8 @@ export async function searchPlaces(
   // until then (typing on a phone makes a round per key)
   const wide = query.trim().length >= 3;
   const none = Promise.resolve([] as Place[]);
-  const [near, global, native, airports] = await Promise.all([
+  const near = opts.near;
+  const [local, global, native, airports, found] = await Promise.all([
     photonSearch(biased, opts.signal),
     wide ? bestEffort(new URLSearchParams({ ...base, limit: "5" })) : none,
     // biased like the local query: far landmarks still come first by their exact name
@@ -426,10 +628,34 @@ export async function searchPlaces(
     query.trim().length >= 5
       ? bestEffort(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
       : none,
+    // a chain's nearest stores: an empty answer for anything that isn't one (cheap; two
+    // letters already name one: "dm")
+    opts.brands && query.trim().length >= 2
+      ? Promise.race([
+          brandStores(q, near, {
+            limit: BRAND_STORES,
+            ...(opts.signal ? { signal: opts.signal } : {}),
+          }).catch((err) => {
+            if ((err as Error).name === "AbortError") throw err;
+            return [] as Place[];
+          }),
+          new Promise<Place[]>((resolve) => setTimeout(() => resolve([]), OPTIONAL_DEADLINE_MS)),
+        ])
+      : none,
   ]);
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
-  return mergeResults(near, global, q, limit, { center: opts.near, radiusKm }, native, airports);
+  // no chain when a city of that name is what the search found first ("Essen" the city,
+  // whatever a chain is called): its stores would push the city's other places out
+  const city = global[0];
+  const cityNamed =
+    !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
+  const view = { center: near, radiusKm };
+  const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
+  const places = mergeResults(local, global, q, limit, view, native, airports, stores);
+  const brand = brandMatch(q, stores);
+  const shown = new Set(stores.map((p) => p.id));
+  return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };
 }
 
 export async function reverseGeocode(
