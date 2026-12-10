@@ -22,6 +22,21 @@
   { "q": "pharmacy nearby", "intent": { "categories": ["pharmacy"], "nearMe": true } },
   { "q": "vegan restaurant", "intent": { "categories": ["restaurant"], "filters": ["vegan"] } },
   { "q": "vegan", "intent": { "categories": ["restaurant"], "filters": ["vegan"] } },
+  {
+    "q": "vegan in Berlin",
+    "intent": { "categories": ["restaurant"], "filters": ["vegan"], "location": "Berlin" }
+  },
+  {
+    "q": "Notdienst in Köln",
+    "intent": {
+      "categories": ["pharmacy"],
+      "filters": ["open"],
+      "notes": ["duty"],
+      "location": "Köln"
+    }
+  },
+  { "q": "italian pizza", "intent": { "categories": ["restaurant"], "cuisine": "italian" } },
+  { "q": "pizza or kebab near me", "intent": null, "search": "pizza or kebab" },
   { "q": "coffee with wifi", "intent": { "categories": ["cafe"], "filters": ["wifi"] } },
   {
     "q": "wheelchair accessible restaurant",

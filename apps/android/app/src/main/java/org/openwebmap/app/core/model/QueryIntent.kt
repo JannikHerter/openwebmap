@@ -189,6 +189,8 @@ private fun complete(tokens: List<Token>, items: List<Item>): List<Item> {
 
 private val DIET = setOf(Filter.VEGAN, Filter.VEGETARIAN, Filter.GLUTEN_FREE)
 
+private fun related(a: Cuisine, b: Cuisine) = a == b || b.id in a.values || a.id in b.values
+
 /** Understands a search query; see `QueryIntent`. Pure. */
 fun parseQuery(query: String): ParsedQuery {
     val tokens = tokenize(query)
@@ -207,6 +209,13 @@ fun parseQuery(query: String): ParsedQuery {
     var unknown = false
     val naming = mutableListOf<String>()
 
+    // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
+    fun implied(): Category? = when {
+        cuisine != null || filters.any { it in DIET } -> Category.RESTAURANT
+        Note.DUTY in notes -> Category.PHARMACY
+        else -> null
+    }
+
     fun apply(it: Item) {
         when (val m = it.meaning) {
             is Meaning.Cat -> {
@@ -214,6 +223,9 @@ fun parseQuery(query: String): ParsedQuery {
                 naming += text(it.from, it.to)
             }
             is Meaning.Cuis -> {
+                // "pizza or kebab": two cuisines can't be asked for at once, a name search instead
+                // (but "italian pizza": one is a kind of the other)
+                cuisine?.let { c -> if (!related(c, m.id)) unknown = true }
                 if (cuisine == null) cuisine = m.id
                 naming += text(it.from, it.to)
             }
@@ -241,7 +253,7 @@ fun parseQuery(query: String): ParsedQuery {
             continue
         }
         val after = items.subList(k + 1, items.size)
-        val thing = categories.isNotEmpty() || cuisine != null
+        val thing = categories.isNotEmpty() || implied() != null
         if (after.none { a -> a.meaning == null } || !thing) {
             // nothing unknown follows ("pizza near", "café met terras"), or nothing asked for yet
             if (m.near && after.isEmpty()) nearMe = true
@@ -260,9 +272,7 @@ fun parseQuery(query: String): ParsedQuery {
         break
     }
 
-    // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
-    if (categories.isEmpty() && (cuisine != null || filters.any { it in DIET })) categories += Category.RESTAURANT
-    if (categories.isEmpty() && Note.DUTY in notes) categories += Category.PHARMACY
+    implied()?.let { if (categories.isEmpty()) categories += it }
     // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
     if (cuisine != null && categories == listOf(Category.BAR)) categories[0] = Category.RESTAURANT
 

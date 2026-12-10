@@ -703,6 +703,9 @@ function complete(tokens: Token[], items: Item[]): Item[] {
 
 const DIET: ReadonlySet<FilterId> = new Set(["vegan", "vegetarian", "glutenFree"]);
 
+const related = (a: CuisineId, b: CuisineId) =>
+  a === b || CUISINES[a].values.includes(b) || CUISINES[b].values.includes(a);
+
 /** Understands a search query; see `QueryIntent`. Pure. */
 export function parseQuery(query: string): ParsedQuery {
   const tokens = tokenize(query);
@@ -722,6 +725,14 @@ export function parseQuery(query: string): ParsedQuery {
   let unknown = false;
   const naming: string[] = [];
 
+  // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
+  const implied = (): CategoryId | undefined =>
+    cuisine || filters.some((f) => DIET.has(f))
+      ? "restaurant"
+      : notes.includes("duty")
+        ? "pharmacy"
+        : undefined;
+
   const apply = (it: Item) => {
     const m = it.meaning;
     if (!m) return;
@@ -729,6 +740,9 @@ export function parseQuery(query: string): ParsedQuery {
       if (!categories.includes(m.id)) categories.push(m.id);
       naming.push(text(it.from, it.to));
     } else if (m.kind === "cuisine") {
+      // "pizza or kebab": two cuisines can't be asked for at once, a name search instead (but
+      // "italian pizza": one is a kind of the other)
+      if (cuisine && !related(cuisine, m.id)) unknown = true;
       cuisine ??= m.id;
       naming.push(text(it.from, it.to));
     } else if (m.kind === "filter") {
@@ -754,7 +768,7 @@ export function parseQuery(query: string): ParsedQuery {
       continue;
     }
     const after = items.slice(k + 1);
-    const thing = categories.length > 0 || cuisine !== undefined;
+    const thing = categories.length > 0 || implied() !== undefined;
     if (!after.some((a) => !a.meaning) || !thing) {
       // nothing unknown follows ("pizza near", "café met terras"), or nothing asked for yet
       // ("in Köln …"): no place given
@@ -776,10 +790,8 @@ export function parseQuery(query: string): ParsedQuery {
     break;
   }
 
-  // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
-  if (!categories.length && (cuisine || filters.some((f) => DIET.has(f))))
-    categories.push("restaurant");
-  if (!categories.length && notes.includes("duty")) categories.push("pharmacy");
+  const fallback = implied();
+  if (!categories.length && fallback) categories.push(fallback);
   // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
   if (cuisine && categories.length === 1 && categories[0] === "bar") categories[0] = "restaurant";
 
