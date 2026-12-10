@@ -10,6 +10,7 @@ import {
   nearbyPlaces,
   nearStores,
   type Place,
+  queryAsAirportCode,
   search,
 } from "./photon.ts";
 
@@ -381,6 +382,29 @@ describe("station names", () => {
     expect(ids("fra")).toEqual(["R4", "W5"]);
     // not its code: the filtered lookup's best aerodrome stays out
     expect(ids("FRB")).toEqual(["R4"]);
+    // a short word of its name only where a place is called just that: "Den" is the start of
+    // "Den Haag", not Den Helder Airport; "Bonn" is the city, then Köln/Bonn Airport
+    const denHaag = { ...at("R6", "Den Haag", [4.3, 52.08]), kind: "city" };
+    const helder = at("W7", "Den Helder Airport", [4.78, 52.92], { category: "aeroway=aerodrome" });
+    expect(mergeResults([], [denHaag], "Den", 8, amsterdam, [], [helder]).map((p) => p.id)).toEqual(
+      ["R6"],
+    );
+    const bonn = { ...at("R8", "Bonn", [7.1, 50.73]), kind: "city" };
+    const cgn = at("W9", "Köln/Bonn Airport", [7.14, 50.87], { category: "aeroway=aerodrome" });
+    expect(mergeResults([], [bonn], "Bonn", 8, amsterdam, [], [cgn]).map((p) => p.id)).toEqual([
+      "R8",
+      "W9",
+    ]);
+  });
+});
+
+describe("queryAsAirportCode", () => {
+  it("takes 3–4 letters and digits with a letter, in capitals", () => {
+    expect(queryAsAirportCode(" fra ")).toBe("FRA");
+    expect(queryAsAirportCode("EDDF")).toBe("EDDF");
+    expect(queryAsAirportCode("1012")).toBeUndefined();
+    expect(queryAsAirportCode("Köln")).toBeUndefined();
+    expect(queryAsAirportCode("Frankfurt")).toBeUndefined();
   });
 });
 

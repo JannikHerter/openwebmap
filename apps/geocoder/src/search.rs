@@ -1637,7 +1637,7 @@ fn score(
 }
 
 /// Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for
-/// a query in capitals or one for aerodromes (the apps' airport lookup). In small letters "ber"
+/// a query in capitals or a tag-filtered one (the apps' airport lookup, `aeroway:aerodrome`). In small letters "ber"
 /// and "ams" are the start of "Berlin" and "Amsterdam", which an exact code match would beat.
 fn airport_codes_count(p: &SearchParams) -> bool {
     let q = p.q.trim();

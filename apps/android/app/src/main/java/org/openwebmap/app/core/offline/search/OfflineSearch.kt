@@ -105,7 +105,7 @@ class SearchParams(
 
 /**
  * Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for a
- * query in capitals or one for aerodromes (the app's airport lookup). In small letters "ber" and
+ * query in capitals or a tag-filtered one (the app's airport lookup, `aeroway:aerodrome`). In small letters "ber" and
  * "ams" are the start of "Berlin" and "Amsterdam", which an exact code match would beat.
  * search.rs `airport_codes_count`.
  */

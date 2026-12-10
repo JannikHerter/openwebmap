@@ -367,7 +367,9 @@ fun mergeResults(
     val code = queryAsAirportCode(query)
     fun byCode(p: Place) =
         code != null && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
-    val airport = airports.filter { hasWord(it) || byCode(it) }.take(1)
+    // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
+    // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+    val airport = airports.filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty())) }.take(1)
     val codeFirst = code != null && query.trim() == code && airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
@@ -382,9 +384,12 @@ fun mergeResults(
     return addressFirst(out, query, ::near).take(limit)
 }
 
-private val AIRPORT_CODE = Regex("^[a-z0-9]{3,4}$", RegexOption.IGNORE_CASE)
+private val AIRPORT_CODE = Regex("^(?=.*[a-z])[a-z0-9]{3,4}$", RegexOption.IGNORE_CASE)
 
-/** The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one. */
+/**
+ * The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one: 3–4
+ * letters and digits, a letter among them ("1012" is a postcode).
+ */
 fun queryAsAirportCode(query: String): String? = query.trim().takeIf { AIRPORT_CODE.matches(it) }?.uppercase()
 
 private val HOUSE_NUMBER_QUERY = Regex("^(.*\\D)\\s+(\\d+\\s?[a-z]?)\\s*(?:,.*)?$", RegexOption.IGNORE_CASE)

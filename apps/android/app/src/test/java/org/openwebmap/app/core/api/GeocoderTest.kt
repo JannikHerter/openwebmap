@@ -285,6 +285,15 @@ class GeocoderTest {
         assertEquals(listOf("R4", "W5"), ids("fra"))
         // not its code: the filtered lookup's best aerodrome stays out
         assertEquals(listOf("R4"), ids("FRB"))
+        // a short word of its name only where a place is called just that
+        val denHaag = at("R6", "Den Haag", 4.3, 52.08, kind = "city")
+        val helder = at("W7", "Den Helder Airport", 4.78, 52.92, "aeroway=aerodrome")
+        assertEquals(listOf("R6"), ids(mergeResults(emptyList(), listOf(denHaag), "Den", 8, amsterdam, emptyList(), listOf(helder))))
+        val bonn = at("R8", "Bonn", 7.1, 50.73, kind = "city")
+        val cgn = at("W9", "Köln/Bonn Airport", 7.14, 50.87, "aeroway=aerodrome")
+        assertEquals(listOf("R8", "W9"), ids(mergeResults(emptyList(), listOf(bonn), "Bonn", 8, amsterdam, emptyList(), listOf(cgn))))
+        assertEquals("FRA", queryAsAirportCode(" fra "))
+        assertNull(queryAsAirportCode("1012"))
     }
 
     @Test

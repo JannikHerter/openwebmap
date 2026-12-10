@@ -476,7 +476,11 @@ export function mergeResults(
   const code = queryAsAirportCode(query);
   const byCode = (p: Place) =>
     !!code && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
-  const airport = airports.filter((p) => hasWord(p) || byCode(p)).slice(0, 1);
+  // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
+  // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+  const airport = airports
+    .filter((p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0)))
+    .slice(0, 1);
   const codeFirst = !!code && query.trim() === code && airport.some(byCode);
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
   const settlements = others.filter((p) => !notAStore(p));
@@ -493,10 +497,13 @@ export function mergeResults(
   return addressFirst(out, query, near).slice(0, limit);
 }
 
-/** The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one. */
+/**
+ * The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one: 3–4
+ * letters and digits, a letter among them ("1012" is a postcode).
+ */
 export function queryAsAirportCode(query: string): string | undefined {
   const q = query.trim();
-  return /^[a-z0-9]{3,4}$/i.test(q) ? q.toUpperCase() : undefined;
+  return /^(?=.*[a-z])[a-z0-9]{3,4}$/i.test(q) ? q.toUpperCase() : undefined;
 }
 
 /**
