@@ -104,8 +104,8 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   the year's last 60 days (the import window).
 - ~290 MB zipped, 3.7 GB of `stop_times.txt`: with DE, NL and LU the import's peak memory
   went from 8.2 to _(measured in the PR's import run)_.
-- Its stop ids are SLOIDs/UIC numbers, not IFOPT ids: fares (`transit/fares.ts`) take the
-  country from the outlines and have no rule for Switzerland, so no fare is shown.
+- Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
+  ids look like IFOPT ids, so their country stays unknown).
 
 ## Not included (owner must register / sign)
 
@@ -598,7 +598,7 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   `pl:…`). ATP's ids start with a country number (`0001`, `0002`, `0009` Luxembourg, `0003`
   Belgium, `0004` France, `0005` Germany): only Luxembourg's count, the outline is too rough
   along the Moselle (Oberbillig, across from Grevenmacher, lies inside it). Other stops by the
-  outlines in `lib/region.ts`. Those call everything outside NL, BE and LU Germany, so a Dutch
+  outlines in `lib/region.ts`. Those call everything outside NL, BE, LU, AT, CH and LI Germany, so a Dutch
   feed stop there (Emmerich) stays unknown: no label rather than a wrong one. The outlines are
   1–3 km off: 40 of OpenOV's 313 stops abroad lie inside the Dutch one (Wyler near Nijmegen,
   Tüddern and Gangelt in the Selfkant, Kanne and Meersel-Dreef in Belgium), so a bus there gets
