@@ -800,9 +800,10 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
   (Node's heap 2.5 GB: the converter keeps a set of the addresses it has seen).
 - **The live services first:** detached (log in `data/jobs/search.log`). Before the import it
-  checks the disk (5× the live index + 6 GB + `DISK_MARGIN_GB`: temporary files, the new
-  index, an OSM-only index to compare the registers with when the live one is of an older
-  format, dumps and registers) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
+  checks the disk (2× the live index + 6 GB + `DISK_MARGIN_GB` when it is of format 3, 5×
+  for format 2, whose build needed ~2.8× its index of temporary files: the temporary files,
+  the new index, an OSM-only index to compare the registers with when the live one can't be
+  read, dumps and registers) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
   containers run with `--cpu-shares 128` (the live services have the default 1024) and in the
   idle I/O class (`ionice -c 3` inside: `nice`/`ionice` on the script wouldn't reach them,
   Docker starts their processes; the box's disk uses mq-deadline, which serves idle I/O last

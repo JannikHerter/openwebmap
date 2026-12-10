@@ -503,10 +503,17 @@ if [ "\$osm_only" != 1 ] && [[ "\$(docker run --rm --entrypoint geocoder "\$imag
   echo 'deploy a newer version first, or set SEARCH_OSM_ONLY=1 for OSM house numbers only' >&2
   exit 1
 fi
-# disk: temporary files ~2.8x the index, the new index, an OSM-only one to compare the
-# registers with when the live one is of an older format, the dumps and the registers
+# disk: temporary files, the new index, an OSM-only one to compare the registers with when the
+# live one can't be read, the dumps and the registers. An index of format 3 (2026-12) is built
+# with ~0.3x its size of temporary files; format 2's build (a box still serving an image from
+# before it) needed ~2.8x (docs/research/2026-12-search-index-size.md)
 idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1); [ -n "\$idx" ] || idx=\$((6 * G))
-need=\$((5 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+fmt=\$(sed -n 's/^  "version": \([0-9]*\),\$/\1/p' "\$D/geocoder/index/meta.json" 2>/dev/null | head -n 1)
+if [ "\${fmt:-2}" -ge 3 ]; then
+  need=\$((2 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+else
+  need=\$((5 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+fi
 mkdir -p "\$D/geocoder" "\$D/addresses" "\$D/transit"
 avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
 echo "==> disk: the import needs \$((need / G)) GB (margin included), \$((avail / G)) GB free"
