@@ -176,8 +176,12 @@ private fun OfflineOffer(offer: OfflineRegion?, onDownload: () -> Unit, onClose:
 
 /** "Near Nordsee" (a pin: "near the dropped pin"), as the web app's nearbyTitle. */
 @Composable
-fun nearbyTitle(place: Place): String =
-    if (place.isPin) stringResource(R.string.nearbyPin) else stringResource(R.string.nearbyPlace, place.name)
+fun nearbyTitle(place: Place): String = when {
+    // "pizza near me": around the user
+    place.isMyLocation -> stringResource(R.string.nearby)
+    place.isPin -> stringResource(R.string.nearbyPin)
+    else -> stringResource(R.string.nearbyPlace, place.name)
+}
 
 /**
  * Home, work and the nearby categories, in one row that scrolls sideways. `near`: the

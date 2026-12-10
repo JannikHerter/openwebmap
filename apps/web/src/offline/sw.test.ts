@@ -50,7 +50,10 @@ async function network(request: RequestInfo | URL): Promise<Response> {
 }
 
 /** A fresh service worker with these caches: its install step, and a fetch of `url`. */
-function worker(caches: Map<string, MemoryCache>) {
+function worker(
+  caches: Map<string, MemoryCache>,
+  onRequest?: (request: RequestInfo | URL) => void,
+) {
   const handlers: Record<string, (event: unknown) => void> = {};
   const self = {
     location: { origin: ORIGIN },
@@ -75,7 +78,11 @@ function worker(caches: Map<string, MemoryCache>) {
       return undefined;
     },
   };
-  new Function("self", "caches", "fetch", SOURCE)(self, cacheStorage, network);
+  const fetch = (request: RequestInfo | URL) => {
+    onRequest?.(request);
+    return network(request);
+  };
+  new Function("self", "caches", "fetch", SOURCE)(self, cacheStorage, fetch);
   const install = async () => {
     let done: Promise<unknown> = Promise.resolve();
     handlers.install?.({ waitUntil: (p: Promise<unknown>) => (done = p) });
@@ -280,5 +287,24 @@ describe("the service worker's install", () => {
     expect(caches.has("owm-shell-v1")).toBe(false);
     expect(await caches.get(SHELL)?.match("/")).toBeDefined();
     expect(await (await caches.get(SHELL)?.match("/assets/index-new.js"))?.text()).toBe("");
+  });
+});
+
+describe("the service worker's share target", () => {
+  it("moves a share into the fragment without a request: its text may hold a private key", async () => {
+    files = { "/": page("new") };
+    const requested: string[] = [];
+    const caches = new Map<string, MemoryCache>();
+    const sw = worker(caches, (request) => requested.push(String(request)));
+    const text = encodeURIComponent("https://owm.test/?live=abc#k=secret");
+    const response = await sw.fetch(`/?share_title=&share_text=${text}&share_url=`, [], true);
+    expect(response?.status).toBe(303);
+    expect(response?.headers.get("location")).toBe(
+      `${ORIGIN}/#share_title=&share_text=${text}&share_url=`,
+    );
+    expect(requested).toEqual([]);
+    // the app's own links are fetched as before
+    await sw.fetch("/?place=6.9,50.9", [], true);
+    expect(requested).toHaveLength(1);
   });
 });

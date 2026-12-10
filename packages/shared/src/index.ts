@@ -205,11 +205,16 @@ export type SummaryEvent = Pick<
  * hundred bytes instead of the view's events and speeds.
  */
 export interface TrafficSummaryResponse {
-  /**
-   * Measured road segments in view by level. `segments: 0` means no live speeds here (all of
-   * Germany, Belgium and Luxembourg today): only reports.
-   */
+  /** Measured road segments in view by level. `segments: 0`: no live speeds, only reports. */
   flow: { segments: number; moderate: number; slow: number; jam: number; closed: number };
+  /**
+   * Those of them at the centre of the view, per country of the feed that measures them
+   * ("nl", "be" …): in the box 10 km around the centre (`?center=`), or in the middle half
+   * of a wider view. Speeds from across a border or from the far edge of the view say nothing about the
+   * place in the middle: Aachen's roads aren't measured, the Dutch ones next to it are;
+   * Hamburg's are, Munich's aren't.
+   */
+  flowAtCenter: Record<string, TrafficSummaryResponse["flow"]>;
   /** Active reports in view: jams and slow traffic, accidents, closed roads, roadworks. */
   jams: number;
   accidents: number;

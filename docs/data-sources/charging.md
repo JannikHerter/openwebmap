@@ -146,7 +146,7 @@ the Belgian access point; none of its charging datasets states a licence, `isope
 
 | Dataset | Who | Access | Live | Coverage |
 |---|---|---|---|---|
-| "Public charging infrastructure static and dynamic dataset selected CPOs (DATEX II)" | Eco-Movement | Bearer token by e-mail (`support@eco-movement.com`); no terms published | per EVSE only: `GET /datex2/v1/status/{evse_id}`, 2 requests/min per EVSE, 1 request/10 s per IP | "selected CPOs" (Allego among them) |
+| "Public charging infrastructure static and dynamic dataset selected CPOs (DATEX II)" | Eco-Movement | Bearer token by e-mail (`support@eco-movement.com`; we have one since 2026-12-10); no terms published, asked ([licence-requests.md](licence-requests.md)) | per EVSE only: `GET /datex2/v1/status/{evse_id}`, 2 requests/min per EVSE, 1 request/10 s per IP | "selected CPOs" (Allego among them) |
 | Road Public Charging Network (OCPI locations file) | Road (E-Flux) | open URL (`roaming.road.io/files/…/locations.json`, 5.5 MB), no licence | ✅ EVSE `status` in the file | 3,580 locations, 8,500 EVSEs (E-Flux, Pluq, Smart-E-Grid, …) |
 | Public charging infrastructure Monta | Monta | OAuth app in the Monta portal; no terms published | ✅ `/api/v1/afir/charge-points/status` with a change cursor | BE and DK |
 | Tesla-API | Tesla | OCPI credentials (401 without) | ✅ | Tesla |

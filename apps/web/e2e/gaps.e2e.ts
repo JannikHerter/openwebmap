@@ -34,6 +34,12 @@ test("geo: links and shared map links open the place", async ({ page }) => {
   const text = "Kölner Dom\nhttps://www.google.com/maps/place/K/@50.9413,6.9583,17z";
   await page.goto(`/?share_title=&share_text=${encodeURIComponent(text)}&share_url=`);
   await expect(page.locator(".place-card h2")).toHaveText("Kölner Dom");
+  await expect(page).not.toHaveURL(/share_/);
+  // as the service worker hands it over: in the fragment, which no request carries
+  await page.goto("about:blank");
+  await page.goto(`/#share_title=&share_text=${encodeURIComponent(text)}&share_url=`);
+  await expect(page.locator(".place-card h2")).toHaveText("Kölner Dom");
+  await expect(page).not.toHaveURL(/share_/);
 });
 
 test("shared words are searched for", async ({ page }) => {

@@ -182,6 +182,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.TRANSFER_NONE -> R.string.transferNone
                         Notice.LOOKUP_FAILED -> R.string.timelineLookUpFailed
                         Notice.LOOKUP_NOTHING -> R.string.timelineLookUpNothing
+                        Notice.PLACE_NOT_FOUND -> R.string.placeNotFound
                     },
                 ),
             )
@@ -673,7 +674,8 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
         vm.camera.collect { command ->
             when (command) {
                 is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
-                is CameraCommand.Fit -> c.fit(command.box, margin)
+                is CameraCommand.JumpTo -> c.jumpTo(command.at, command.zoom)
+                is CameraCommand.Fit -> c.fit(command.box, margin, command.animate)
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)
                 is CameraCommand.Reveal -> c.reveal(command.at)

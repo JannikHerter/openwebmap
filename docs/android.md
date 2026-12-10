@@ -315,9 +315,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   a place card is open, and look around that place ("Search near Nordsee", supermarkets
   there); a wide screen has the chips in the card. Back from a result goes to the list, back
   from the list to the place. A word for a kind of place in the search ("Metzger",
-  "Apotheke", `matchCategory` in `core/model/Categories.kt`, the web app's word lists) puts
-  "Butchers nearby" first. Butchers, bakeries, hairdressers, doctors and banks are such
-  search-only categories (no chip). A category list with fewer than three places widens its
+  "Apotheke") or a question for one ("pizza near me"; `parseQuery` in
+  `core/model/QueryIntent.kt`, the web app's word lists) puts "Butchers nearby" first.
+  Butchers, bakeries, hairdressers, doctors, banks, museums and bars are such search-only
+  categories (no chip). A category list with fewer than three places widens its
   radius up to 25 km.
 - **What a route says about traffic and coverage** (`core/model/TrafficSummary.kt`,
   `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Region.kt`; the web app's
