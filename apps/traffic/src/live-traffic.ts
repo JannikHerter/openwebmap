@@ -135,14 +135,14 @@ export class LiveTrafficWriter {
   }
 
   /**
-   * Builds the shortcut index of the graph that belongs to the archive just opened. Without
+   * Opens the shortcut index of the graph that belongs to the archive just opened. Without
    * it only regular edges get live data.
    *
-   * Takes ~6 s for DE+NL+BE+LU and blocks the event loop meanwhile (the API answers late):
-   * once at startup, and once after each graph rebuild. Peak memory ~130 MB on top of the
-   * service, ~56 MB kept.
+   * Opening reads the tar's headers and the level 0/1 tile headers (~1 s for DE+NL+BE+LU);
+   * the shortcuts over an edge are looked up when it first has live data (`ShortcutIndex`).
    */
   private loadShortcuts(archive: TrafficArchive): void {
+    this.shortcuts?.close();
     this.shortcuts = undefined;
     delete this.status.shortcutIndex;
     delete this.status.shortcutIndexError;
@@ -161,6 +161,7 @@ export class LiveTrafficWriter {
         const inArchive = archive.tileFor(tileKey)?.edgeCount;
         if (inArchive !== edgeCount) {
           this.status.shortcutIndexError = `tile extract and traffic archive are from different graph builds (tile ${tileKey}: ${edgeCount} edges, ${inArchive ?? "none"} in the archive)`;
+          index.close();
           return;
         }
       }
@@ -206,6 +207,7 @@ export class LiveTrafficWriter {
     this.archive = undefined;
     this.file = undefined;
     this.written = EdgeValues.empty;
+    this.shortcuts?.close();
     this.shortcuts = undefined;
     this.shortcutsFrom = undefined;
     this.status.edgesWithTraffic = 0;
@@ -318,6 +320,8 @@ export class LiveTrafficWriter {
   }
 
   close(): void {
+    this.shortcuts?.close();
+    this.shortcuts = undefined;
     this.archive?.close();
     this.archive = undefined;
     this.file = undefined;

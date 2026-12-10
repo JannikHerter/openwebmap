@@ -45,8 +45,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
 - **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.55 GB (peak ~0.7 GB during the
-  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results and the 56 MB shortcut
-  index outside it, `/v1/sources` → `shortcutIndex.bytes`; measured before the flow sources of
+  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results outside it, and ~15 MB
+  of shortcut lookups, `/v1/sources` → `shortcutIndex.bytes`, which grow with the edges the
+  feeds cover, not with the graph; measured before the flow sources of
   2026-12-09: Verkehrslage Hamburg adds an estimated ~70 MB of live heap, ~20k segments and
   their flow, and ~80 MB more while it parses its full download every 30 min; MIV and CITA
   ~5 MB), places
@@ -381,7 +382,7 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
   answered), and the gateway a route Caddy answers itself (`/.well-known/assetlinks.json`).
   Every 30 s; `unhealthy` after 3 failures in a row. Failures right after a start don't count
   while the container starts up (`start_period`: a few times the start times measured on
-  openwebmap.org, e.g. traffic ~20 s to build its shortcut index, so 2 min).
+  openwebmap.org, e.g. traffic ~20 s to build its shortcut index before 2026-12-10, so 2 min).
 - The daily timetable refresh reports its start and exit status
   (`scripts/monitor/ping-transit.sh`, hooked into `owm-transit-refresh`), so a failed run, a
   run that hangs, and a day without one alert as well.

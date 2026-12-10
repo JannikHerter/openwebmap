@@ -178,9 +178,13 @@ A small Node process, designed to run as a **single instance per routing graph**
    otherwise it gets the speed that keeps the travel time of its edges (live speed where
    there is one, the edge's default speed elsewhere). Which edges a shortcut stands for comes
    from Valhalla's tile extract (`ShortcutIndex`, a port of Valhalla's shortcut recovery that
-   reads the frozen tile format: 724 k shortcuts over 6.7 M edges for DE+NL+BE+LU, 56 MB,
-   rebuilt with the graph). Building it takes ~6 s and blocks the event loop, at startup and
-   after a graph rebuild; as a sanity check it is skipped when the tile extract and
+   reads the frozen tile format). It is looked up per edge, the first time the edge has live
+   data: a walk back along its road to where the shortcut over it begins (as Valhalla's
+   `GetShortcut`), then that shortcut's recovery. So it costs what the feeds cover, not what
+   the graph has: ~15 MB for the ~120 k edges with live data in DE+NL+BE+LU (a full index of
+   all 724 k shortcuts over 6.7 M edges was 56 MB and 10–20 s at every start, and would grow
+   with every country). The first write after a start looks up all edges (~5 s, blocking);
+   later writes only new ones. As a sanity check it is skipped when the tile extract and
    `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
    On startup the writer resets what a crashed predecessor left in the archive. It reads only
    the tiles that may hold speeds: a tile's `last_update` is set before its first speed and

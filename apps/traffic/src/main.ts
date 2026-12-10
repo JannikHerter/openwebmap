@@ -65,9 +65,7 @@ try {
 }
 if (live.status.shortcutIndex) {
   const s = live.status.shortcutIndex;
-  log(
-    `live traffic: ${s.shortcuts} shortcuts indexed in ${s.buildMs} ms (${s.unrecovered} not recoverable, ${Math.round(s.bytes / 1e6)} MB)`,
-  );
+  log(`live traffic: shortcut lookup on ${s.tiles} level 0/1 tiles, opened in ${s.openMs} ms`);
 } else if (live.status.shortcutIndexError) {
   log(`live traffic: no shortcuts, ${live.status.shortcutIndexError}`);
 }

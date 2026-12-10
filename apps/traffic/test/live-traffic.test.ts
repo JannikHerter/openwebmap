@@ -303,7 +303,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
   it("closes the shortcut over a closed edge and opens it again with the edge", () => {
     const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
     writer.init();
-    expect(writer.status.shortcutIndex).toMatchObject({ shortcuts: 2, unrecovered: 0 });
+    expect(writer.status.shortcutIndex).toMatchObject({ tiles: 1, shortcuts: 0 });
 
     writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
     expect(read(id(1))?.closed).toBe(true); // A⇒C over the closed B→C
@@ -314,6 +314,8 @@ describe("LiveTrafficWriter and shortcuts", () => {
       shortcutsWithTraffic: 1,
       closedShortcuts: 1,
     });
+    // looked up for the edge with live data only
+    expect(writer.status.shortcutIndex).toMatchObject({ edgesLookedUp: 1, shortcuts: 1 });
 
     writer.apply(new Map());
     expect(read(id(1))?.valid).toBe(false);
@@ -340,7 +342,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     expect(read(id(1))?.valid).toBe(false);
     writeFileSync(later, buildTar([["0/003/106.gph", tile]]));
     writer.apply(closure);
-    expect(writer.status.shortcutIndex).toMatchObject({ shortcuts: 2 });
+    expect(writer.status.shortcutIndex).toMatchObject({ tiles: 1, shortcuts: 1 });
     expect(read(id(1))?.closed).toBe(true);
     expect(read(id(3))?.closed).toBe(true);
     // the same extract: not indexed again
