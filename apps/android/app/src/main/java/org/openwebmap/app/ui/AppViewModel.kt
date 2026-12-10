@@ -177,6 +177,11 @@ import org.openwebmap.app.core.text.MergedPlaces
 import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.parsePlaces
 import org.openwebmap.app.core.text.readTransfer
+import org.openwebmap.app.core.text.SavedCopy
+import org.openwebmap.app.core.text.SharedList
+import org.openwebmap.app.core.text.placeKey
+import org.openwebmap.app.core.text.readSharedList
+import org.openwebmap.app.core.text.withSavedCopy
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.withDetails
@@ -199,7 +204,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST }
 
 /**
  * The street photo viewer (web: street/StreetViewer.tsx): near `at` (a place's name, or null
@@ -1980,6 +1985,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * A list someone shared by link (web: place/SharedList.tsx): its panel, and its places as
+     * dots on the map, while the panel is open (Back closes it). `list` null: the link was cut
+     * short or damaged.
+     */
+    data class OpenedList(val list: SharedList?)
+
+    private val _sharedList = MutableStateFlow<OpenedList?>(null)
+    val sharedList: StateFlow<OpenedList?> = _sharedList.asStateFlow()
+
+    private fun openSharedList(value: String) {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.Default) { readSharedList(value) }
+            _sharedList.value = OpenedList(list)
+            push(Panel.SHARED_LIST)
+            // the list, not where the phone is: no longer following it
+            if (list != null) _ui.update { it.copy(following = false) }
+            // the whole list once, when it is opened
+            if (list != null) _camera.trySend(CameraCommand.Fit(bboxOf(list.places.map { it.place.lngLat })))
+        }
+    }
+
+    /** "Save a copy" of the opened list (`fallbackName` for a list without a name); null without one. */
+    fun saveSharedCopy(fallbackName: String): SavedCopy? {
+        val list = _sharedList.value?.list ?: return null
+        var copy: SavedCopy? = null
+        c.places.update { places -> withSavedCopy(places.saved, list, fallbackName).also { copy = it }.let { places.copy(saved = it.saved) } }
+        return copy
+    }
+
+    /** The user's own saved place for one of a shared list's, if any: its card then shows it saved. */
+    fun ownOr(place: Place): Place =
+        c.places.places.value.saved.firstOrNull { placeKey(it.place) == placeKey(place) }?.place ?: place
+
     fun openSaved() = push(Panel.SAVED)
     fun openSettings() = push(Panel.SETTINGS)
 
@@ -3253,6 +3292,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         home()
         when (incoming) {
             is Incoming.Live, is Incoming.Import -> Unit
+            is Incoming.PlaceList -> openSharedList(incoming.value)
             is Incoming.Open -> showPlace(incoming.place)
             is Incoming.Directions -> openTrip(incoming)
             is Incoming.Spot -> {

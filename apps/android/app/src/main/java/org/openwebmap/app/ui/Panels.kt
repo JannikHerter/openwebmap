@@ -115,6 +115,7 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.categoryOf
 import org.openwebmap.app.core.model.filterOptions
+import org.openwebmap.app.core.model.SavedGroup
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
@@ -155,7 +156,7 @@ fun PanelContent(
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
-        Panel.SAVED -> SavedPanel(vm, saved)
+        Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
@@ -163,6 +164,7 @@ fun PanelContent(
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
         Panel.TIMELINE -> ui.timeline?.let { TimelinePanel(vm, it, prefs) }
+        Panel.SHARED_LIST -> SharedListPanel(vm, saved)
     }
 }
 
@@ -1101,15 +1103,34 @@ private fun sourceName(id: String): String = when (id) {
 }
 
 @Composable
-private fun SavedPanel(vm: AppViewModel, saved: Places) {
+private fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
+    // the list being shared (web: HomePanel's share buttons); a group of no list: the general one
+    var sharing by remember { mutableStateOf<SavedGroup?>(null) }
+    // the general list first, then the user's own lists, each under its name (web: groupByList)
+    val groups = groupByList(saved.saved)
+    // (home and work alone: nothing to share)
+    val shareable = { g: SavedGroup -> g.places.any { it.label == null } }
     Column {
-        PanelHeader(stringResource(R.string.savedPlaces), onBack = { vm.back() })
+        PanelHeader(stringResource(R.string.savedPlaces), onBack = { vm.back() }, actions = {
+            groups.firstOrNull { it.list == null }?.takeIf(shareable)?.let { general ->
+                IconButton(onClick = { sharing = general }, Modifier.testTag("shareGeneralList")) {
+                    OwmIcon(R.drawable.ic_share, stringResource(R.string.shareList))
+                }
+            }
+        })
         LazyColumn(Modifier.testTag("savedList")) {
             if (saved.saved.isEmpty()) item { StatusRow(stringResource(R.string.noSavedPlaces)) }
-            // the general list first, then the user's own lists, each under its name (web: groupByList)
-            val groups = groupByList(saved.saved)
             for (group in groups) {
-                if (group.list != null) item(key = "list-${group.list}") { SectionTitle(group.list) }
+                if (group.list != null) item(key = "list-${group.list}") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SectionTitle(group.list) }
+                        if (shareable(group)) {
+                            IconButton(onClick = { sharing = group }, Modifier.padding(end = 4.dp)) {
+                                OwmIcon(R.drawable.ic_share, stringResource(R.string.shareListNamed, group.list), size = 20.dp)
+                            }
+                        }
+                    }
+                }
                 items(group.places.sortedBy { it.label?.ordinal ?: 9 }, key = { "saved-${it.place.id}" }) { s ->
                     // (a removed one fades out, the others close up)
                     Box(Modifier.animateItem()) {
@@ -1136,6 +1157,7 @@ private fun SavedPanel(vm: AppViewModel, saved: Places) {
             }
         }
     }
+    sharing?.let { group -> ShareListDialog(group.list, group.places, saved.saved, serverUrl, onDismiss = { sharing = null }) }
 }
 
 /**
