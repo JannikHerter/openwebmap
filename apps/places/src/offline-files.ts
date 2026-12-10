@@ -235,7 +235,7 @@ export class OfflineFiles {
       "Accept-Ranges": "bytes",
       ETag: etag,
       "Last-Modified": lastModified,
-      "Cache-Control": "public, max-age=86400",
+      // (Cache-Control: the gateway's, as for the files beside them)
     };
     const inm = req.headers["if-none-match"];
     if (inm?.split(",").some((t) => t.trim() === etag || t.trim() === "*")) {
