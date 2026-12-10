@@ -1,0 +1,172 @@
+{
+  "facts": [
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Gasoline",
+      "Product": "Euro Super 95 E5 (€/L)",
+      "Price incl. VAT": 1.8010000000000064
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Gasoline",
+      "Product": "Euro Super 95 E10 (€/L)",
+      "Price incl. VAT": 1.7820000000000065
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Gasoline",
+      "Product": "Super Plus 98 E5 (€/L)",
+      "Price incl. VAT": 1.8740000000000068
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Gasoline",
+      "Product": "Super Plus 98 E10 (€/L)",
+      "Price incl. VAT": 1.8670000000000067
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel B7 (€/L)",
+      "Price incl. VAT": 2.223000000000008
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel B10 (€/L)",
+      "Price incl. VAT": 2.220000000000008
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel B20 (€/L)",
+      "Price incl. VAT": 2.250000000000008
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel B30 (€/L)",
+      "Price incl. VAT": 2.3240000000000083
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel XTL (€/L)",
+      "Price incl. VAT": 3.138000000000011
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Butane + LPG",
+      "Product": "Autogas LPG (at the pump) (€/L)",
+      "Price incl. VAT": 1.0030000000000034
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Butane + LPG",
+      "Product": "Autogas LPG (<2000L) (€/L)",
+      "Price incl. VAT": 1.0560000000000038
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "04DEC26",
+      "Product group": "Butane + LPG",
+      "Product": "Autogas LPG (>=2000L) (€/L)",
+      "Price incl. VAT": 0.9624000000000035
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Gasoline",
+      "Product": "Euro Super 95 E5 (€/L)",
+      "Price incl. VAT": 1.8400000000000065
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Gasoline",
+      "Product": "Euro Super 95 E10 (€/L)",
+      "Price incl. VAT": 1.8250000000000064
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Gasoline",
+      "Product": "Super Plus 98 E5 (€/L)",
+      "Price incl. VAT": 1.8780000000000066
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Gasoline",
+      "Product": "Super Plus 98 E10 (€/L)",
+      "Price incl. VAT": 1.8730000000000067
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel B7 (€/L)",
+      "Price incl. VAT": 2.223000000000008
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel B10 (€/L)",
+      "Price incl. VAT": 2.220000000000008
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel B20 (€/L)",
+      "Price incl. VAT": 2.250000000000008
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel B30 (€/L)",
+      "Price incl. VAT": 2.3240000000000083
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Road transport diesel",
+      "Product": "Road Diesel XTL (€/L)",
+      "Price incl. VAT": 3.138000000000011
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Butane + LPG",
+      "Product": "Autogas LPG (at the pump) (€/L)",
+      "Price incl. VAT": 1.0030000000000034
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Butane + LPG",
+      "Product": "Autogas LPG (<2000L) (€/L)",
+      "Price incl. VAT": 1.0560000000000038
+    },
+    {
+      "Month/Year": "DEC26",
+      "Day": "05DEC26",
+      "Product group": "Butane + LPG",
+      "Product": "Autogas LPG (>=2000L) (€/L)",
+      "Price incl. VAT": 0.9624000000000035
+    }
+  ]
+}

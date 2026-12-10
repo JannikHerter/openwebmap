@@ -95,6 +95,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
 import org.openwebmap.app.core.geo.LngLat
@@ -638,7 +639,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             TransitAttribution()
         }
         // a charging station's live state, a car park's free spaces, asked for again while the card is looked at
-        if (extras != null && (isChargingStation(place) || isCarPark(place))) {
+        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place))) {
             val owner = LocalLifecycleOwner.current
             LaunchedEffect(place.id, owner) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -657,6 +658,10 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         extras?.live?.parking?.takeIf { freeLabel(it) != null }?.let { site ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
             ParkingInfo(site, boardNow, extras.live.parkingTypical)
+        }
+        extras?.live?.takeIf { it.fuel?.prices.orEmpty().isNotEmpty() || it.fuelMax != null }?.let { live ->
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            FuelInfo(vm, live.fuel, live.fuelMax, boardNow, locale)
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -756,6 +761,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
                             ResultRating(ui.categoryRatings[place.id])
+                            ui.categoryFuel[place.id]?.let { FuelPriceBadge(it, locale) }
                         },
                     )
                 }
@@ -763,6 +769,9 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             // the thumbnails' source, and each one's author and licence a tap away
             val credited = shown.mapNotNull { p -> media[p.id]?.takeIf { it.thumb != null && it.credit != null }?.let { p to it } }
             if (credited.isNotEmpty()) item(key = "photoCredit") { PhotoCredits(credited) }
+            // every price in the list names its source (§ 7 MTSKraftV); the card adds the station's
+            val fuelSources = shown.mapNotNull { ui.categoryFuel[it.id]?.source }.distinct()
+            if (fuelSources.isNotEmpty()) item(key = "fuelSource") { FuelListSource(fuelSources) }
         }
     }
 }

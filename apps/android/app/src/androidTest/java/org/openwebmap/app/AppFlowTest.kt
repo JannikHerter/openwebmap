@@ -326,6 +326,34 @@ class AppFlowTest {
     }
 
     @Test
+    fun gasStationsShowTheirPricesAndTakeAReport() {
+        launch()
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        compose.onAllNodesWithText(app.getString(R.string.fuel)).onFirst().performScrollTo().performClick()
+        waitForTag("categoryResults")
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("fuelPrice", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        val price = { p: Double -> org.openwebmap.app.core.api.formatFuelPrice(p, locale) }
+        compose.onAllNodesWithText("Super E10 ${price(1.729)}", useUnmergedTree = true).onFirst().assertExists()
+        compose.onNodeWithTag("categoryResults").performScrollToNode(hasText("Markttransparenzstelle", substring = true))
+        compose.onAllNodesWithText("Total").onFirst().performClick()
+        waitForTag("fuelInfo")
+        compose.onNodeWithText(app.getString(R.string.fuelExample)).assertExists()
+        compose.onNodeWithText(price(1.659)).assertExists()
+        // wrong data goes to the complaints office (§ 7 MTSKraftV)
+        compose.onNodeWithTag("fuelReport").performScrollTo().performClick()
+        waitForTag("fuelReportDialog")
+        compose.onNodeWithTag("fuelReportValue").performTextInput("1,709")
+        compose.onNodeWithTag("fuelReportSend").performClick()
+        waitForTag("fuelReportSent")
+        val sent = fakeHttp().fuelReports.single()
+        assertEquals(
+            """{"station":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","type":"wrongPriceE10","price":1.709}""",
+            sent,
+        )
+    }
+
+    @Test
     fun aWordForACategoryInTheSearchOffersThosePlacesNearby() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }

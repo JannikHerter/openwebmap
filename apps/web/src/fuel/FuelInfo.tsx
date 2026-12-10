@@ -1,0 +1,137 @@
+import type { FuelMaxPrices, FuelPrices, FuelStation } from "@openwebmap/shared";
+import { useEffect, useState } from "react";
+import { boxAround } from "../charging/charging.ts";
+import { formatAgo } from "../lib/format.ts";
+import { locale, t } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { FuelComplaintDialog } from "./FuelComplaintDialog.tsx";
+import {
+  assignStations,
+  FUEL_KINDS,
+  FUEL_LABELS,
+  fetchFuel,
+  formatFuelPrice,
+  maxPricesAt,
+} from "./fuel.ts";
+
+/** Who publishes the maximum prices, named as their licences ask. */
+export const MAX_SOURCES: Record<FuelMaxPrices["source"], { name: string; url: string }> = {
+  statbel: {
+    name: "FPS Economy / Statbel (CC BY 4.0)",
+    url: "https://economie.fgov.be/en/themes/energy/energy-prices/maximum-prices-petroleum/official-rate-petroleum",
+  },
+  statec: {
+    name: "STATEC (CC0)",
+    url: "https://lustat.statec.lu/vis?df[ds]=ds-release&df[id]=DSD_PRIX_ESSENCE@DF_E5301&df[ag]=LU1",
+  },
+};
+
+/** The name § 7 MTSKraftV asks us to mark the German stations' prices with. */
+export const MTSK_SOURCE = "Markttransparenzstelle für Kraftstoffe (MTS-K)";
+
+const dayFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
+
+/** "2026-12-05" → "5 Dec" / "5. Dez." */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return dayFmt.format(new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1));
+}
+
+function PriceRows({ prices }: { prices: FuelPrices }) {
+  return (
+    <ul>
+      {FUEL_KINDS.filter((k) => prices[k] !== undefined).map((kind) => (
+        <li key={kind}>
+          <span>{FUEL_LABELS[kind]}</span>
+          <strong>{formatFuelPrice(prices[kind] as number)}</strong>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * A fuel station's prices (DE: MTS-K, once approved) or, in Belgium and Luxembourg, the
+ * official maximum prices. Refreshed every 2 minutes while the card is open.
+ */
+export function FuelInfo({ place }: { place: Place }) {
+  const [station, setStation] = useState<FuelStation>();
+  const [max, setMax] = useState<FuelMaxPrices>();
+  const [reporting, setReporting] = useState(false);
+  useEffect(() => {
+    setStation(undefined);
+    setMax(undefined);
+    const controller = new AbortController();
+    const load = () =>
+      fetchFuel(boxAround(place.lngLat, 200), controller.signal)
+        .then((res) => {
+          setStation(
+            place.id.startsWith("mtsk:")
+              ? res.stations.find((s) => s.id === place.id)
+              : assignStations([place], res.stations).get(place.id),
+          );
+          setMax(maxPricesAt(place, res.max));
+        })
+        .catch(() => {});
+    void load();
+    const timer = setInterval(() => !document.hidden && load(), 120_000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [place]);
+
+  if (station && Object.keys(station.prices).length) {
+    return (
+      <section className="charging-info fuel-info" aria-label={t("fuelPrices")}>
+        <h3>
+          <Icon name="fuel" size={16} /> {t("fuelPrices")}
+        </h3>
+        {station.source === "example" ? <p className="fuel-example">{t("fuelExample")}</p> : null}
+        <PriceRows prices={station.prices} />
+        <p className="muted small">
+          {[
+            // the station's master data, as § 7 MTSKraftV asks: prices go with their station
+            t("fuelReportedFor", {
+              station: [station.name, station.address].filter(Boolean).join(", "),
+            }),
+            station.updated
+              ? t("chargingReported", { ago: formatAgo(station.updated) })
+              : undefined,
+            `${t("chargingSource")}: ${MTSK_SOURCE}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+        <button type="button" className="link-button" onClick={() => setReporting(true)}>
+          {t("fuelReport")}
+        </button>
+        {reporting ? (
+          <FuelComplaintDialog station={station} onClose={() => setReporting(false)} />
+        ) : null}
+      </section>
+    );
+  }
+  if (max) {
+    const source = MAX_SOURCES[max.source];
+    return (
+      <section className="charging-info fuel-info" aria-label={t("fuelMaxPrices")}>
+        <h3>
+          <Icon name="fuel" size={16} /> {t("fuelMaxPrices")}
+        </h3>
+        <PriceRows prices={max.prices} />
+        <p className="muted small">
+          {t(max.country === "be" ? "fuelMaxNoteBe" : "fuelMaxNoteLu", {
+            date: formatDay(max.validFrom),
+          })}{" "}
+          {t("chargingSource")}:{" "}
+          <a href={source.url} target="_blank" rel="noopener noreferrer">
+            {source.name}
+          </a>
+        </p>
+      </section>
+    );
+  }
+  return null;
+}

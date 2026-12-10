@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-written example in the structure of the MTS-K data model 01-01-00
+     (FuelPricePublication). Made-up prices, not real ones: see mtsk-stations.xml. -->
+<d2LogicalModel xmlns="http://mtskInformation/schema/01-01-00"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ modelBaseVersion="2" extensionName="FuelPricePublication" extensionVersion="01-01-00">
+    <payloadPublication xsi:type="FuelPricePublication" lang="de" id="P-2026-1">
+        <publicationCreator>
+            <country>de</country>
+            <nationalIdentifier>DE-MDM-EXAMPLE</nationalIdentifier>
+        </publicationCreator>
+        <genericPublicationName>FuelPricePublication</genericPublicationName>
+        <petrolStationInformation>
+            <petrolStationReference targetClass="PetrolStation" id="0E2A1C3B-0000-4000-8000-000000000001" version="3"/>
+            <fuelPriceE5>
+                <price>1.789</price>
+                <dateOfPrice>2026-12-06T08:41:00+01:00</dateOfPrice>
+            </fuelPriceE5>
+            <fuelPriceE10>
+                <price>1.729</price>
+                <dateOfPrice>2026-12-06T08:41:00+01:00</dateOfPrice>
+            </fuelPriceE10>
+            <fuelPriceDiesel>
+                <price>1.659</price>
+                <dateOfPrice>2026-12-06T07:12:00+01:00</dateOfPrice>
+            </fuelPriceDiesel>
+        </petrolStationInformation>
+        <petrolStationInformation>
+            <petrolStationReference targetClass="PetrolStation" id="0E2A1C3B-0000-4000-8000-000000000002" version="1"/>
+            <fuelPriceE5>
+                <price>1.749</price>
+            </fuelPriceE5>
+            <fuelPriceE10>
+                <price>1.689</price>
+            </fuelPriceE10>
+            <fuelPriceDiesel>
+                <price>1.619</price>
+            </fuelPriceDiesel>
+        </petrolStationInformation>
+        <petrolStationInformation>
+            <petrolStationReference targetClass="PetrolStation" id="0E2A1C3B-0000-4000-8000-000000000003" version="2"/>
+            <fuelPriceE5>
+                <price>1.819</price>
+                <dateOfPrice>2026-12-06T09:02:00+01:00</dateOfPrice>
+            </fuelPriceE5>
+            <fuelPriceE10>
+                <price>1.759</price>
+                <dateOfPrice>2026-12-06T09:02:00+01:00</dateOfPrice>
+            </fuelPriceE10>
+            <fuelPriceDiesel>
+                <price>1.689</price>
+                <dateOfPrice>2026-12-06T09:02:00+01:00</dateOfPrice>
+            </fuelPriceDiesel>
+        </petrolStationInformation>
+        <petrolStationInformation>
+            <petrolStationReference targetClass="PetrolStation" id="0E2A1C3B-0000-4000-8000-000000000004" version="1"/>
+            <fuelPriceDiesel>
+                <price>1.599</price>
+                <dateOfPrice>2026-12-05T18:30:00+01:00</dateOfPrice>
+            </fuelPriceDiesel>
+        </petrolStationInformation>
+        <petrolStationInformation>
+            <petrolStationReference targetClass="PetrolStation" id="0E2A1C3B-0000-4000-8000-0000000000FF" version="1"/>
+            <fuelPriceE10>
+                <price>1.699</price>
+            </fuelPriceE10>
+        </petrolStationInformation>
+    </payloadPublication>
+</d2LogicalModel>

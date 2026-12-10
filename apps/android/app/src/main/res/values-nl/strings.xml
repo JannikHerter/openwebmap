@@ -745,4 +745,28 @@
         <item quantity="one">%d plaats</item>
         <item quantity="other">%d plaatsen</item>
     </plurals>
+    <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelPrices">Brandstofprijzen</string>
+    <string name="fuelMaxPrices">Maximumprijzen</string>
+    <string name="fuelMaxNoteBe">Officiële maximumprijzen in België vanaf %1$s. Tankstations mogen minder vragen.</string>
+    <string name="fuelMaxNoteLu">Officiële maximumprijzen in Luxemburg vanaf %1$s. Tankstations mogen minder vragen.</string>
+    <string name="fuelMaxBadge">%1$s maximumprijs %2$s</string>
+    <string name="fuelExample">Voorbeeldgegevens, geen echte prijzen</string>
+    <string name="fuelReportedFor">Gemeld voor %1$s</string>
+    <string name="fuelReport">Onjuiste gegevens melden</string>
+    <string name="fuelReportWhat">Wat klopt er niet?</string>
+    <string name="fuelReportPrice">Prijs van %1$s</string>
+    <string name="fuelReportName">Naam</string>
+    <string name="fuelReportBrand">Merk</string>
+    <string name="fuelReportStreet">Straat</string>
+    <string name="fuelReportHouseNumber">Huisnummer</string>
+    <string name="fuelReportPostcode">Postcode</string>
+    <string name="fuelReportPlace">Plaats</string>
+    <string name="fuelReportPriceSeen">Prijs aan de pomp (€/l)</string>
+    <string name="fuelReportCorrect">De juiste waarde</string>
+    <string name="fuelReportHint">We sturen de melding door naar de Markttransparenzstelle für Kraftstoffe (MTS-K), die het tankstation laat controleren. Over jou wordt niets opgeslagen.</string>
+    <string name="fuelReportSend">Melding versturen</string>
+    <string name="fuelReportSent">Bedankt! Je melding is opgeslagen.</string>
+    <string name="fuelReportFailed">De melding kon niet worden verstuurd. Probeer het later opnieuw.</string>
+    <string name="fuelReportTooMany">Te veel meldingen in korte tijd. Probeer het later opnieuw.</string>
 </resources>

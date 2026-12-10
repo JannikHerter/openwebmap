@@ -35,6 +35,9 @@
 - Public transport: Dutch delays no longer drop out (realtime fetched by the transit service,
   one feed at a time; timetables refreshed daily), "local and regional transport only"
   (Deutschlandticket) on the web and Android (2026-12-04)
+- Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
+  gas station list; German station prices prepared for the MTS-K feed
+  ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 

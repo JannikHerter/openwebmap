@@ -8,6 +8,8 @@ import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
+import { type ComplaintLog, validateComplaint } from "./fuel/complaints.ts";
+import type { FuelStore } from "./fuel/store.ts";
 import {
   IMAGERY_MAX_ZOOM,
   IMAGERY_MIN_ZOOM,
@@ -80,6 +82,10 @@ export function createApp(
     imagery?: ImageryDeps;
     charging?: ChargingStore;
     parking?: ParkingStore;
+    /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
+    fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
+    /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
+    fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
     warnings?: WarningStore;
     /** Point forecasts (DWD MOSMIX); without it /v1/forecast answers 404. */
     forecast?: Pick<ForecastService, "at">;
@@ -117,7 +123,14 @@ export function createApp(
   // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
   // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
   // no-cors fetch can't send.
-  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*"])
+  for (const path of [
+    "/v1/notes",
+    "/v1/reviews",
+    "/v1/reviews/summary",
+    "/v1/live",
+    "/v1/live/*",
+    "/v1/fuel/complaints",
+  ])
     app.use(path, async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD") return next();
       const site = c.req.header("sec-fetch-site");
@@ -129,7 +142,14 @@ export function createApp(
       await next();
     });
   // bodies are read before they're checked: cap them first (the gateway does too)
-  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*"])
+  for (const path of [
+    "/v1/notes",
+    "/v1/reviews",
+    "/v1/reviews/summary",
+    "/v1/live",
+    "/v1/live/*",
+    "/v1/fuel/complaints",
+  ])
     app.use(
       path,
       bodyLimit({
@@ -159,6 +179,7 @@ export function createApp(
   app.use("/v1/charging", compress());
   app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
+  app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/forecast", compress());
   app.use("/v1/imagery/sources", compress());
@@ -297,6 +318,43 @@ export function createApp(
     if (!typical) return c.json({ error: "not enough counts yet" }, 404);
     c.header("cache-control", "public, max-age=3600");
     return c.json(typical);
+  });
+
+  /**
+   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K) and every
+   * country's official maximum prices (BE, LU). Answered from memory: no outside request.
+   */
+  app.get("/v1/fuel", (c) => {
+    const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
+    if ([w, s, e, n].some((v) => v === undefined || !Number.isFinite(v)))
+      return c.json({ error: "bbox=w,s,e,n required" }, 400);
+    const [W, S, E, N] = [w, s, e, n] as [number, number, number, number];
+    if (E <= W || N <= S || (E - W) * (N - S) > 0.25)
+      return c.json({ error: "bbox too large" }, 400);
+    if (!deps.fuel) return c.json({ stations: [], max: [] });
+    c.header("cache-control", "public, max-age=120");
+    return c.json(deps.fuel.inBbox(W, S, E, N));
+  });
+
+  /** "Wrong data" at a station: kept for MTS-K's weekly complaints upload (fuel/complaints.ts). */
+  app.post("/v1/fuel/complaints", async (c) => {
+    const { fuel, fuelComplaints } = deps;
+    if (!fuel || !fuelComplaints) return c.json({ error: "complaints disabled" }, 503);
+    let source: ReturnType<typeof fuel.sourceOf>;
+    const input = validateComplaint(await c.req.json().catch(() => undefined), (id) => {
+      source = fuel.sourceOf(id);
+      return source !== undefined;
+    });
+    if (typeof input === "string" || !source) return c.json({ error: input }, 400);
+    if (!fuelComplaints.limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+      return c.json({ error: "too many reports, try later" }, 429);
+    try {
+      await fuelComplaints.log.add(input, source);
+    } catch (err) {
+      console.warn(`${new Date().toISOString()} fuel complaint not saved: ${String(err)}`);
+      return c.json({ error: "not saved" }, 500);
+    }
+    return c.json({ ok: true });
   });
 
   /**

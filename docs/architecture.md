@@ -14,7 +14,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
                     │  /api/search  ──► geocoder      (apps/geocoder: Rust + tantivy, Photon API)         │
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
-                    │  /api/places  ──► places svc    (media, reviews, imagery, radar, EV, air, live)     │
+                    │  /api/places  ──► places svc   (media, reviews, imagery, radar, EV, fuel, air, live)│
                     │  /api/transit/v6/plan ──► transit svc (walks, sharing: Valhalla) ──► MOTIS 2        │
                     │  /api/transit ──► MOTIS 2       (public transport: departures, trips, stops)       │
                     └───────────────────────────────────────────────────────────────────────────────────┘

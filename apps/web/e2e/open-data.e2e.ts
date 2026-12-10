@@ -453,3 +453,128 @@ test("nearby lists show open-review ratings where there are any (intercepted)", 
   // one request for the whole list
   expect(asked).toBe(1);
 });
+
+/** The places service's fuel answer with the hand-written MTS-K example (not real prices). */
+const fuelAnswer = {
+  stations: [
+    {
+      id: "mtsk:0e2a1c3b-0000-4000-8000-000000000001",
+      name: "Esso Gneisenaustraße",
+      brand: "ESSO",
+      address: "Gneisenaustraße 106, 10961 Berlin",
+      lngLat: [13.39012, 52.49287],
+      prices: { e5: 1.789, e10: 1.729, diesel: 1.659 },
+      updated: new Date(Date.now() - 20 * 60_000).toISOString(),
+      source: "example",
+    },
+    {
+      id: "mtsk:0e2a1c3b-0000-4000-8000-000000000002",
+      name: "JET BERLIN KREUZBERGSTR. 41",
+      brand: "JET",
+      address: "Kreuzbergstr. 41, 10965 Berlin",
+      lngLat: [13.37462, 52.48941],
+      prices: { e5: 1.749, e10: 1.689, diesel: 1.619 },
+      source: "example",
+    },
+    {
+      id: "mtsk:0e2a1c3b-0000-4000-8000-000000000004",
+      name: "Freie Tankstelle Hornstraße",
+      address: "Hornstraße 3, 10963 Berlin",
+      lngLat: [13.38072, 52.49668],
+      prices: { diesel: 1.599 },
+      source: "example",
+    },
+  ],
+  max: [
+    {
+      country: "be",
+      prices: { e10: 1.825, e5: 1.84, super98: 1.878, diesel: 2.223, lpg: 1.003 },
+      validFrom: "2026-12-05",
+      source: "statbel",
+    },
+    {
+      country: "lu",
+      prices: { e10: 1.604, super98: 1.698, diesel: 1.831, lpg: 0.877 },
+      validFrom: "2026-12-04",
+      source: "statec",
+    },
+  ],
+};
+
+test("gas stations show their prices and sort by the cheapest", async ({ page }) => {
+  await page.route("**/api/places/v1/fuel?*", (route) => {
+    const [w, s, e, n] = (new URL(route.request().url()).searchParams.get("bbox") ?? "")
+      .split(",")
+      .map(Number) as [number, number, number, number];
+    const stations = fuelAnswer.stations.filter(({ lngLat: [x = 0, y = 0] }) => {
+      return x >= w && x <= e && y >= s && y <= n;
+    });
+    return route.fulfill({ json: { ...fuelAnswer, stations } });
+  });
+  await page.goto("/#map=15/52.4925/13.3850"); // Berlin-Kreuzberg, Mehringdamm
+  await page.getByRole("button", { name: "Gas stations" }).first().click();
+  const list = page.locator(".category .place-list");
+  await expect(list.getByText("Super E10 1.729 €")).toBeVisible({ timeout: 20_000 });
+  // a station only the feed knows is listed too
+  await expect(list.getByText("Freie Tankstelle Hornstraße")).toBeVisible();
+  await expect(page.locator(".category .fuel-source")).toContainText(
+    "Markttransparenzstelle für Kraftstoffe (MTS-K)",
+  );
+
+  await page.getByRole("button", { name: "Cheapest first" }).click();
+  await expect(list.locator(".fuel-price").first()).toHaveText("Super E10 1.689 €");
+  await page.getByRole("button", { name: "Diesel", exact: true }).click();
+  await expect(list.locator(".fuel-price").first()).toHaveText("Diesel 1.599 €");
+
+  await list.getByText("Esso", { exact: false }).first().click();
+  const card = page.locator(".fuel-info");
+  await expect(card).toContainText("Fuel prices");
+  await expect(card).toContainText("Example data, not real prices");
+  await expect(card).toContainText("Reported for Esso Gneisenaustraße, Gneisenaustraße 106");
+  await expect(card).toContainText("Markttransparenzstelle für Kraftstoffe (MTS-K)");
+
+  // wrong data goes to the complaints office (§ 7 MTSKraftV)
+  let sent: unknown;
+  await page.route("**/api/places/v1/fuel/complaints", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { ok: true } });
+  });
+  await card.getByRole("button", { name: "Report wrong data" }).click();
+  const dialog = page.getByRole("dialog", { name: "Report wrong data" });
+  await dialog.getByLabel("What is wrong?").selectOption({ label: "Price of Diesel" });
+  await dialog.getByLabel("Price at the pump (€/l)").fill("1,639");
+  await dialog.getByRole("button", { name: "Send report" }).click();
+  await expect(dialog).toContainText("Thank you! Your report has been saved.");
+  expect(sent).toEqual({
+    station: "mtsk:0e2a1c3b-0000-4000-8000-000000000001",
+    type: "wrongPriceDiesel",
+    price: 1.639,
+  });
+});
+
+test("Belgian gas stations show the official maximum prices", async ({ page }) => {
+  await page.route("**/api/places/v1/fuel?*", (route) =>
+    route.fulfill({ json: { ...fuelAnswer, stations: [] } }),
+  );
+  await page.goto("/#map=15/50.8466/4.3528"); // Brussels centre
+  await page.getByRole("button", { name: "Gas stations" }).first().click();
+  const list = page.locator(".category .place-list");
+  const badge = list.locator(".fuel-max").first();
+  test.skip(
+    !(await badge
+      .waitFor({ timeout: 20_000 })
+      .then(() => true)
+      .catch(() => false)),
+    "no gas station near Brussels centre in the search index",
+  );
+  await expect(badge).toHaveText("Super E10 max. price 1.825 €");
+  await expect(page.locator(".category .fuel-source")).toContainText("Statbel");
+  // no station prices: no sorting by them
+  await expect(page.getByRole("button", { name: "Cheapest first" })).toHaveCount(0);
+  await list.locator(".list-item").first().click();
+  const card = page.locator(".fuel-info");
+  await expect(card).toContainText("Maximum prices");
+  await expect(card).toContainText("Official maximum prices in Belgium from Dec 5");
+  await expect(card).toContainText("Diesel");
+  await expect(card).toContainText("2.223 €");
+});
