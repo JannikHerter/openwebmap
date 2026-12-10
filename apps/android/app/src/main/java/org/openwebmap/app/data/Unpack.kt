@@ -85,6 +85,11 @@ private class Blocks(private val input: InputStream) {
     fun le32(): Long = (le16().toLong()) or (le16().toLong() shl 16)
 }
 
+/** A name or comment of the header: up to its zero byte. */
+private fun skipName(blocks: Blocks) {
+    while (true) if (blocks.byte() == 0) return
+}
+
 private const val FHCRC = 2
 private const val FEXTRA = 4
 private const val FNAME = 8
@@ -122,8 +127,8 @@ fun unpackMembers(
             if (flags and 0xe0 != 0) throw BadPack("unknown gzip flags")
             blocks.skip(6)
             if (flags and FEXTRA != 0) blocks.skip(blocks.le16())
-            if (flags and FNAME != 0) while (blocks.byte() != 0) Unit
-            if (flags and FCOMMENT != 0) while (blocks.byte() != 0) Unit
+            if (flags and FNAME != 0) skipName(blocks)
+            if (flags and FCOMMENT != 0) skipName(blocks)
             if (flags and FHCRC != 0) blocks.skip(2)
             inflater.reset()
             crc.reset()

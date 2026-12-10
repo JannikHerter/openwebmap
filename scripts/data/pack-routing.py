@@ -11,7 +11,7 @@ member the phone has whole (it notes where that is in both files), losing at mos
 `gunzip` and `zcat` read such a file like any other (RFC 1952: members may follow each other).
 
 The members are packed in parallel (PACK_JOBS processes, default half the processors), at
-zlib's level 6 (9 makes the file < 1 % smaller and takes much longer). The output of one zlib
+zlib's level 6 (9: 0.4 % smaller, 7 times as long). The output of one zlib
 is the same for the same tar, but nothing relies on that: a packed file, once listed, is never
 written again under its name (scripts/data/build-offline.sh).
 """

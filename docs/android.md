@@ -931,7 +931,19 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
   changes; phones that have the region keep it, a begun download of its tar starts its
   routing file over); a packed file once listed is never packed again under its name.
 
-What it saves, measured on a phone-sized emulator (`PackedRoutingTest`, Bayern): MEASUREMENT.
+What it saves, measured on a phone-sized emulator (Pixel 9, API 31, on a busy desktop;
+`PackedRoutingTest` with `-e owmPacked <server>`, Bayern: 1864 MB of tar, 787 MB packed):
+
+| | time |
+| --- | --- |
+| unpacking the packed file from the phone's storage, alone | 14.3 s (131 MB/s of tar, 55 MB/s ≈ 440 Mbit/s of packed input) |
+| the tar downloaded as it is (emulator → local server) | 56.6 s |
+| the packed file downloaded and unpacked on the way | 22.4 s |
+
+Unpacking keeps up with ~440 Mbit/s, more than a phone's network, so on a real network it
+hides behind the download, and what counts is the 1077 MB not downloaded: 7.2 min at
+20 Mbit/s, 2.9 min at 50 Mbit/s, 1.4 min at 100 Mbit/s for Bayern (all regions: about 9 GB less,
+of 15 GB). Both downloads gave the same file (same SHA-256).
 
 ## Not in the app yet
 
