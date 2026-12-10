@@ -610,17 +610,6 @@ class NavigationSessionTest {
     }
 
     @Test
-    fun `a car standing at the last position is given two minutes before the warning`() = navTest {
-        session.start(route, trip, RouteOptions())
-        // a red light: the location source may send nothing while the phone doesn't move
-        session.onFix(fix(onRoute(200.0)).copy(speedMps = 0.0))
-        advance(60_000)
-        assertNull(state.gps)
-        advance(60_000)
-        assertEquals(GpsProblem.WAITING, state.gps)
-    }
-
-    @Test
     fun `the device's own location problem is shown until a position comes`() = navTest {
         session.start(route, trip, RouteOptions())
         session.setGpsProblem(GpsProblem.DENIED)

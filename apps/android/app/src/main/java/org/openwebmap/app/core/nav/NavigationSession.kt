@@ -128,17 +128,8 @@ private const val FASTER_NOTICE_MS = 15_000L
 /** The lanes of the next maneuver are shown from this far before it (web: Navigation.tsx). */
 private const val LANES_SHOWN_M = 2_000.0
 
-/** No fix for this long (tunnel, indoors, no satellites yet) is told to the driver (web: nav/gps.ts). */
+/** No fix for this long (tunnel, indoors, no satellites yet) is told to the driver. */
 private const val GPS_WAITING_MS = 15_000L
-
-/**
- * … and while the car stood at the last fix: a red light or a jam (some location sources send
- * nothing while the phone doesn't move). Beyond this, though, the car may have driven off unseen.
- */
-private const val GPS_WAITING_STANDING_MS = 120_000L
-
-/** Slower than this at the last fix, the car stands (or is just stopping). */
-private const val STANDING_MPS = 2.0
 
 /** What speaks the instructions (Android: TextToSpeech with audio focus). */
 interface Voice {
@@ -1070,9 +1061,7 @@ class NavigationSession(
                 continue
             }
             quietMs += 5_000
-            val speed = _state.value?.fix?.speedMps
-            val standing = speed != null && speed >= 0 && speed < STANDING_MPS
-            if (quietMs >= if (standing) GPS_WAITING_STANDING_MS else GPS_WAITING_MS) _state.update { if (it?.gps == null && it?.arrived == false) it.copy(gps = GpsProblem.WAITING) else it }
+            if (quietMs >= GPS_WAITING_MS) _state.update { if (it?.gps == null && it?.arrived == false) it.copy(gps = GpsProblem.WAITING) else it }
         }
     }
 
