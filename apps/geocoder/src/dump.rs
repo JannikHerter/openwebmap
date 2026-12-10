@@ -8,6 +8,8 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::text;
+
 #[derive(Deserialize)]
 struct PlaceLine {
     content: OneOrMany<PlaceJson>,
@@ -259,6 +261,52 @@ fn repaired_importance(importance: f64, linked: bool, languages: usize) -> f64 {
     }
 }
 
+/// The names a street name is made of: both halves of "Rue du Noyer - Notelaarsstraat" (how
+/// the bilingual streets of Brussels and Belgium's facility municipalities are named), the
+/// entries of an "a / b" or "a;b" list. Folded and without spaces, as `conflate` compares
+/// street names ("Ketteniserstrasse" = "Ketteniser Straße").
+fn street_name_parts(name: &str) -> impl Iterator<Item = String> + '_ {
+    name.split(" - ")
+        .flat_map(|s| s.split(" / "))
+        .flat_map(|s| s.split(';'))
+        .map(|s| text::norm_phrase(s).replace(' ', ""))
+        .filter(|s| !s.is_empty())
+}
+
+/// Whether an address's translated street names are those of another street.
+///
+/// Photon takes the street name from the address's own `addr:street` tag, but keeps the
+/// translations (`street:de` …) of the street Nominatim put the address under: the nearest
+/// one when no street nearby has that name (PhotonDoc.addAddresses merges per language). The
+/// name it replaced goes to the context ("other"), next to the names of villages and regions.
+/// So "Vor dem Buschtor" in Erftstadt comes with `street:de` "Weilerswister Straße", and a
+/// German user saw the house on that street.
+///
+/// The replaced name can be told from a village's when it is one of the translations, or a
+/// bilingual name made of them. Then the translations are another street's, unless the
+/// address's street name is among them or a half of the replaced name ("Kerkstraat" under
+/// "Kerkstraat - Rue de l'Église": the same street). `translations` are the names in every
+/// language of the dump, not only the configured ones ("Juddegaass" is its street's `name:lb`).
+///
+/// Checked against the streets of the dumps (DE, NL, BE, LU of 2026-11; the addresses with a
+/// translation unlike their street name): of 16,174 addresses under another street 16,064 are
+/// found (3,143 street names; about 7 % are misspellings of the street they are under,
+/// "Dorpstraat" under "Dorpsstraat", which lose its right translations too: no telling them
+/// from "Enge Gasse" under "Lange Gasse"). 110 are missed (18 street names: the replaced name
+/// is not among the translations, "Katarinalaan" under "Langeweg" with `street:fr` "Chemin
+/// Long"). Of 353,989 addresses under their own street 17 lose their translations.
+fn translations_of_another_street(street: &str, translations: &[String], other: &[String]) -> bool {
+    let translated: HashSet<String> = translations.iter().flat_map(|t| street_name_parts(t)).collect();
+    let own: HashSet<String> = street_name_parts(street).collect();
+    if own.iter().any(|p| translated.contains(p)) {
+        return false;
+    }
+    other.iter().any(|name| {
+        let parts: Vec<String> = street_name_parts(name).collect();
+        parts.iter().any(|p| translated.contains(p)) && !parts.iter().any(|p| own.contains(p))
+    })
+}
+
 fn convert(d: PlaceJson, cfg: &Config) -> Place {
     let linked = d
         .extra
@@ -306,6 +354,9 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
     }
     if let Some(addr) = d.address {
         let mut parts: [Names; 6] = Default::default();
+        // the street's names in every language, and the "other" names (see
+        // `translations_of_another_street`)
+        let (mut street_names, mut other): (Vec<String>, Vec<String>) = Default::default();
         // deterministic order: plain keys before language variants
         let mut entries: Vec<(String, String)> = Vec::new();
         for (k, v) in addr {
@@ -329,6 +380,9 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 None => (key.as_str(), None),
             };
             if let Some(i) = part_index(base) {
+                if i == 0 && lang.is_some() {
+                    street_names.push(value.clone());
+                }
                 match lang {
                     None => {
                         if parts[i].contains_key("default") {
@@ -343,9 +397,26 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                     _ => {}
                 }
             } else if is_context_key(base) {
+                if key == "other" {
+                    other.push(value.clone());
+                }
                 // ContextMap.addNameFromPrefix: default and configured languages only
                 if lang.is_none_or(|l| cfg.languages.iter().any(|x| x == l)) {
                     p.context.push(value);
+                }
+            }
+        }
+        // another street's names: not this street's, but still found with the address (as the
+        // name Photon replaced is, in the context)
+        if parts[0].len() > 1
+            && let Some(street) = parts[0].get("default")
+            && translations_of_another_street(street, &street_names, &other)
+        {
+            for (lang, name) in std::mem::take(&mut parts[0]) {
+                if lang == "default" {
+                    parts[0].insert(lang, name);
+                } else {
+                    p.context.push(name);
                 }
             }
         }
@@ -422,6 +493,89 @@ mod tests {
         assert_eq!(p.extra.len(), 2);
         assert!(p.extent.is_none());
         assert_eq!(p.country, "de");
+    }
+
+    /// The street names of an address line of the dump, and whether its context has `name`.
+    fn street_of(address: &str, name: &str) -> (Vec<(String, String)>, bool) {
+        let line = format!(
+            r#"{{"type":"Place","content":[{{"object_type":"W","object_id":1,"osm_key":"shop","osm_value":"supermarket","address_type":"house","name":{{"name":"Netto"}},"housenumber":"1","address":{{{address}}},"country_code":"de","centroid":[6.8,50.8]}}]}}"#
+        );
+        let Item::Place(p) = &parse_line(&line, &cfg()).unwrap()[0] else { panic!() };
+        let street = p.parts[0].clone().unwrap_or_default().into_iter().collect();
+        (street, p.context.iter().any(|c| c == name))
+    }
+
+    fn names(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn drops_the_translated_names_of_another_street() {
+        // addr:street names a street without a way nearby: Nominatim put the house under
+        // "Weilerswister Straße", whose name:de Photon kept (real dump lines, trimmed)
+        let (street, found) = street_of(
+            r#""street":"Vor dem Buschtor","street:de":"Weilerswister Straße","city":"Erftstadt","other":["Erftstadt","Friesheim","Weilerswister Straße","DE-NW"]"#,
+            "Weilerswister Straße",
+        );
+        assert_eq!(street, names(&[("default", "Vor dem Buschtor")]));
+        assert!(found, "still found with the street it is next to");
+        // every language goes, and reaches the context
+        let (street, found) = street_of(
+            r#""street":"Kerkstraat","street:fr":"Rue d'Avelgem","street:nl":"Avelgemstraat","other":["BE-VLG","Avelgemstraat","Vlaanderen"]"#,
+            "Rue d'Avelgem",
+        );
+        assert_eq!(street, names(&[("default", "Kerkstraat")]));
+        assert!(found);
+        // the replaced name is a bilingual one made of the translations
+        let (street, _) = street_of(
+            r#""street":"Hess de Lilezstraat","street:fr":"Avenue Hess de Lilez","street:nl":"Hess de Lilezslaan","other":["BE-VLG","Hess de Lilezslaan - Avenue Hess de Lilez","Linkebeek"]"#,
+            "",
+        );
+        assert_eq!(street, names(&[("default", "Hess de Lilezstraat")]));
+    }
+
+    #[test]
+    fn keeps_the_translated_names_of_the_same_street() {
+        // no addr:street override: the street's own name:de
+        let (street, _) =
+            street_of(r#""street":"Rue de Neudorf","street:de":"Neudorferstraße","other":"LU-LU""#, "");
+        assert_eq!(street, names(&[("de", "Neudorferstraße"), ("default", "Rue de Neudorf")]));
+        // addr:street is the street's name in a language that isn't configured (name:lb)
+        let (street, _) = street_of(
+            r#""street":"Scheierhaffstrooss","street:lb":"Scheierhaffstrooss","street:fr":"Rue Scheierhaff","other":["LU-ES","Sanem","Rue Scheierhaff"]"#,
+            "",
+        );
+        assert_eq!(street, names(&[("default", "Scheierhaffstrooss"), ("fr", "Rue Scheierhaff")]));
+        // … one half of the street's bilingual name, which is among the translations
+        let (street, _) = street_of(
+            r#""street":"Boomkwekerijlaan","street:fr":"Avenue de la Pépinière","street:nl":"Boomkwekerijlaan","other":["Boomkwekerijlaan - Avenue de la Pépinière","BE-VLG"]"#,
+            "",
+        );
+        assert_eq!(street.len(), 3);
+        // … or isn't (the street has no name:nl)
+        let (street, _) = street_of(
+            r#""street":"Kerkstraat","street:fr":"Rue de l'Église","other":["Spiere-Helkijn - Espierres-Helchin","Kerkstraat - Rue de l'Église","BE-VLG"]"#,
+            "",
+        );
+        assert_eq!(street, names(&[("default", "Kerkstraat"), ("fr", "Rue de l'Église")]));
+        // … or the bilingual name itself, with translations that are its halves
+        let (street, _) = street_of(
+            r#""street":"Rue du Noyer - Notelaarstraat","street:fr":"Rue du Noyer","street:nl":"Notelaarsstraat / Notelaarstraat","other":["Rue du Noyer - Notelaarsstraat / Rue du Noyer - Notelaarstraat","BE-BRU"]"#,
+            "",
+        );
+        assert_eq!(street.len(), 3);
+        // … or the same name written apart
+        let (street, _) = street_of(
+            r#""street":"Ketteniserstrasse","street:de":"Ketteniser Straße","street:fr":"Rue de Kettenis","other":["Lontzen","Ketteniser Straße","BE-WLG"]"#,
+            "",
+        );
+        assert_eq!(street.len(), 3);
+        // a village of the context that is named like the street's translation
+        let (street, _) = street_of(
+            r#""street":"Eschbaach","street:lb":"Eschbaach","street:fr":"Eschbach","other":["Eschbach","Bourscheid","LU-DI"]"#,
+            "",
+        );
+        assert_eq!(street, names(&[("default", "Eschbaach"), ("fr", "Eschbach")]));
     }
 
     #[test]
