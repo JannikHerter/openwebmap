@@ -77,6 +77,22 @@ export function summaryBBox(
   return snapToGrid(clamped, Math.min(zoom + 2, 20));
 }
 
+/**
+ * Whether counts made for `bbox` at `zoom` still speak for a view: its centre (the place the
+ * card names) lies in what was counted, at about the same scale (a zoom level: four times the
+ * area). So while the next answer loads, a pan within a town keeps the town's counts and the
+ * card doesn't jump; another town doesn't get the last one's, nor a town the whole state's.
+ */
+export function summaryCovers(
+  counted: { bbox: [number, number, number, number]; zoom: number },
+  center: LngLat,
+  zoom: number,
+): boolean {
+  const [w, s, e, n] = counted.bbox;
+  const [lon, lat] = center;
+  return lon >= w && lon <= e && lat >= s && lat <= n && Math.abs(zoom - counted.zoom) <= 1;
+}
+
 /** Address parts of a reverse geocoding result (Photon's properties). */
 export interface AreaAddress {
   name?: string;

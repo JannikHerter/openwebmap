@@ -7,6 +7,7 @@ import {
   namePoint,
   reportCounts,
   summaryBBox,
+  summaryCovers,
   trafficLevel,
   warningsPoint,
 } from "./area.ts";
@@ -68,6 +69,27 @@ describe("area card requests", () => {
     expect(n).toBeGreaterThanOrEqual(52);
     // what the server takes (MAX_SUMMARY_AREA)
     expect((e - w) * (n - s)).toBeLessThanOrEqual(16);
+  });
+
+  it("keeps the last counts for a pan or a zoom step, not for another place", () => {
+    // Hamburg at zoom 12
+    const view: [number, number, number, number] = [9.85, 53.47, 10.14, 53.63];
+    const counted = { bbox: summaryBBox(view, 12), zoom: 12 };
+    // the view itself, wherever its centre is (a side panel pads the map)
+    expect(summaryCovers(counted, [9.9937, 53.5503], 12)).toBe(true);
+    expect(summaryCovers(counted, [9.86, 53.62], 12)).toBe(true);
+    // a pan by a third of the view, one zoom step in or out
+    expect(summaryCovers(counted, [10.09, 53.5503], 12)).toBe(true);
+    expect(summaryCovers(counted, [9.9937, 53.5503], 13)).toBe(true);
+    expect(summaryCovers(counted, [9.9937, 53.5503], 11)).toBe(true);
+    // Schwerin, 95 km east: Hamburg's jams don't stand under its name
+    expect(summaryCovers(counted, [11.4012, 53.6355], 12)).toBe(false);
+    // a district picked out of the town, or the state around it: other counts
+    expect(summaryCovers(counted, [9.9937, 53.5503], 15)).toBe(false);
+    expect(summaryCovers(counted, [9.9937, 53.5503], 9)).toBe(false);
+    // Schwerin out of a view of the whole north (3° around Hamburg)
+    const north = { bbox: summaryBBox([7, 52, 13, 55], 9, [9.9937, 53.5503]), zoom: 9 };
+    expect(summaryCovers(north, [11.4012, 53.6355], 12)).toBe(false);
   });
 });
 
