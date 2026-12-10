@@ -1,0 +1,159 @@
+// scripts/data/transit-prepare-feed.py: unpacks a GTFS zip into a folder for the MOTIS import,
+// keeps only the trips that run in the imported days, classes long-distance trains.
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const SCRIPT = resolve(import.meta.dirname, "../transit-prepare-feed.py");
+
+let dir = "";
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "owm-prepare-feed-"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+/** A zip of these files (written with python's zipfile, like the feeds are read). */
+function feed(files: Record<string, string>): string {
+  const src = join(dir, "src");
+  mkdirSync(src);
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(src, name), text);
+  const zip = join(dir, "feed.gtfs.zip");
+  execFileSync("python3", [
+    "-I",
+    "-c",
+    "import os, sys, zipfile\n" +
+      "with zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as z:\n" +
+      "    for f in sorted(os.listdir(sys.argv[1])): z.write(os.path.join(sys.argv[1], f), f)",
+    src,
+    zip,
+  ]);
+  return zip;
+}
+
+const run = (zip: string, ...args: string[]) =>
+  execFileSync("python3", ["-I", SCRIPT, zip, join(dir, "out"), ...args], { encoding: "utf8" });
+const out = (name: string) => readFileSync(join(dir, "out", name), "utf8");
+
+// window: 2026-12-10 + 10 days (kept: 2026-12-03 … 2026-12-27 with the 7-day margin)
+const FILES = {
+  "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\nA,A,https://a,Europe/Berlin\n",
+  "routes.txt":
+    "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+    "r1,A,ICE,,2\nr2,A,RE 1,,2\nr3,A,ICE,,3\n",
+  "calendar.txt":
+    "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+    "now,1,1,1,1,1,0,0,20261201,20270301\n" + // runs in the window
+    "past,1,1,1,1,1,1,1,20260101,20261130\n" + // ended before the window
+    "later,1,1,1,1,1,1,1,20270101,20270301\n" + // starts after it
+    "margin,0,0,0,0,0,0,1,20261201,20261206\n" + // only a Sunday in the margin (12-06)
+    "cancelled,0,0,0,1,0,0,0,20261210,20261216\n", // one Thursday, removed below
+  "calendar_dates.txt":
+    "service_id,date,exception_type\n" +
+    "extra,20261224,1\n" + // only an added day
+    "cancelled,20261210,2\n" +
+    "past,20261215,1\n", // an added day brings it back
+  "trips.txt":
+    "route_id,service_id,trip_id,trip_headsign\n" +
+    'r1,now,t1,"Köln, Hbf"\nr1,past,t2,x\nr2,later,t3,x\nr2,margin,t4,x\nr2,extra,"t,5",x\n' +
+    "r2,cancelled,t6,x\nr3,later,t7,x\n",
+  "stop_times.txt":
+    "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n" +
+    't1,08:00:00,08:00:00,s1,1,"two\nlines"\nt1,08:10:00,08:10:00,s2,2,\n' +
+    't2,08:00:00,08:00:00,s1,1,"also\ntwo, lines"\nt2,08:10:00,08:10:00,s2,2,\n' +
+    "t3,08:00:00,08:00:00,s1,1,\nt4,25:00:00,25:00:00,s1,1,\n" +
+    '"t,5",08:00:00,08:00:00,s1,1,\nt6,08:00:00,08:00:00,s1,1,\nt7,08:00:00,08:00:00,s1,1,\n',
+  "frequencies.txt":
+    "trip_id,start_time,end_time,headway_secs\nt1,06:00:00,07:00:00,600\nt3,06:00:00,07:00:00,600\n",
+  "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\ns1,One,50,7\ns2,Two,50.1,7.1\n",
+  "transfers.txt": "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\ns1,s2,4,t1,t2\n",
+};
+
+describe("transit-prepare-feed.py", () => {
+  it("unpacks everything unchanged without a window, but classes plain-rail ICEs", () => {
+    const zip = feed(FILES);
+    const log = run(zip);
+    expect(log).toContain("1 routes classed as long-distance: ICE");
+    expect(out("routes.txt")).toBe(
+      "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1,A,ICE,,101\nr2,A,RE 1,,2\nr3,A,ICE,,3\n",
+    );
+    for (const f of [
+      "stop_times.txt",
+      "trips.txt",
+      "frequencies.txt",
+      "calendar.txt",
+      "transfers.txt",
+    ])
+      expect(out(f)).toBe(FILES[f as keyof typeof FILES]);
+    expect(existsSync(join(dir, "out.part"))).toBe(false);
+  });
+
+  it("keeps only the trips with a day in the window (± 7 days), their rows byte for byte", () => {
+    const zip = feed(FILES);
+    const log = run(zip, "--first-day", "2026-12-10", "--days", "10");
+    expect(log).toContain("trips.txt: 4 of 7 rows run in the imported days");
+    expect(log).toContain("stop_times.txt: 6 of 9 rows run in the imported days");
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_headsign\n" +
+        'r1,now,t1,"Köln, Hbf"\nr1,past,t2,x\nr2,margin,t4,x\nr2,extra,"t,5",x\n',
+    );
+    expect(out("stop_times.txt")).toBe(
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n" +
+        't1,08:00:00,08:00:00,s1,1,"two\nlines"\nt1,08:10:00,08:10:00,s2,2,\n' +
+        't2,08:00:00,08:00:00,s1,1,"also\ntwo, lines"\nt2,08:10:00,08:10:00,s2,2,\n' +
+        't4,25:00:00,25:00:00,s1,1,\n"t,5",08:00:00,08:00:00,s1,1,\n',
+    );
+    expect(out("frequencies.txt")).toBe(
+      "trip_id,start_time,end_time,headway_secs\nt1,06:00:00,07:00:00,600\n",
+    );
+    // the rest stays complete
+    for (const f of ["calendar.txt", "calendar_dates.txt", "stops.txt", "transfers.txt"])
+      expect(out(f)).toBe(FILES[f as keyof typeof FILES]);
+  });
+
+  it("gives the files the same times again for the same download and window (MOTIS hashes them)", () => {
+    const zip = feed(FILES);
+    const times = () =>
+      readdirSync(join(dir, "out"))
+        .sort()
+        .map((f) => statSync(join(dir, "out", f)).mtimeMs);
+    run(zip, "--first-day", "2026-12-10", "--days", "10");
+    const first = times();
+    expect(new Set(first).size).toBe(1);
+    run(zip, "--first-day", "2026-12-10", "--days", "10");
+    expect(times()).toEqual(first);
+    run(zip, "--first-day", "2026-12-11", "--days", "10");
+    expect(times()).not.toEqual(first);
+    utimesSync(zip, new Date("2026-12-12T00:00:00Z"), new Date("2026-12-12T00:00:00Z"));
+    run(zip, "--first-day", "2026-12-10", "--days", "10");
+    expect(times()).not.toEqual(first);
+  });
+
+  it("replaces an older folder, and fails on a broken zip without leaving one", () => {
+    const zip = feed(FILES);
+    mkdirSync(join(dir, "out"));
+    writeFileSync(join(dir, "out", "stale.txt"), "x");
+    run(zip);
+    expect(existsSync(join(dir, "out", "stale.txt"))).toBe(false);
+    writeFileSync(join(dir, "broken.zip"), "not a zip");
+    expect(() =>
+      execFileSync("python3", ["-I", SCRIPT, join(dir, "broken.zip"), join(dir, "o2")], {
+        stdio: "pipe",
+      }),
+    ).toThrow();
+    expect(existsSync(join(dir, "o2"))).toBe(false);
+    expect(existsSync(join(dir, "o2.part"))).toBe(false);
+  });
+});

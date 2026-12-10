@@ -113,14 +113,22 @@ registers.
 
 `scripts/data/import-transit.sh` runs `motis import` in the pinned Docker image:
 
-1. **MOTIS import** (timetable) into `data/transit/build/data`. MOTIS stores hashes of each
-   step's inputs, so a re-run only redoes what changed. No street graph: `street_routing:
+1. **Feeds unpacked** (`scripts/data/transit-prepare-feed.py`) into
+   `data/transit/build/feeds/<id>/`: MOTIS reads a folder with far less memory than a zip,
+   only the trips that run in the imported days are kept, and long-distance trains coded as
+   plain rail get their class ([Import memory](#import-memory),
+   [Local and regional transport only](#local-and-regional-transport-only)). The folders
+   are deleted after a successful import.
+2. **MOTIS import** (timetable) into `data/transit/build/data`. MOTIS stores hashes of each
+   step's inputs, so a re-run only redoes what changed. The unpacked files get their times from
+   the download (`transit-prepare-feed.py`), so unpacking the same feed again on the same
+   day doesn't count as a change. No street graph: `street_routing:
    false`, no `osm:` (see [Streets](#streets)).
-2. **Sharing feeds:** `gbfs-feeds.json` (from `TRANSIT_GBFS_FEEDS`) for the transit service.
-3. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
+3. **Sharing feeds:** `gbfs-feeds.json` (from `TRANSIT_GBFS_FEEDS`) for the transit service.
+4. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
 
 Where it runs: daily on GitHub Actions (`.github/workflows/transit-import.yml`), which uploads
-the result to the box (`upload-transit.sh`); the box checks it and does step 3
+the result to the box (`upload-transit.sh`); the box checks it and does step 4
 (`TRANSIT_REFRESH=upload`). Or on the box itself, the fallback
 (`refresh-transit.sh`, [hosting.md#updating-data](../hosting.md#updating-data)).
 
@@ -142,6 +150,62 @@ graph (osr) from a filtered copy of `data/valhalla/region.osm.pbf` (`osmium time
 against duplicate border objects, `tags-filter` to highways, platforms, entrances, elevators,
 turn restrictions: 7.2 → 1.7 GB, ~4 min, then osr ~2 min), with GBFS in MOTIS. Then route
 plans to MOTIS (`TRANSIT_PLAN_UPSTREAM=motis:8080`) and give it 7 GB.
+
+### Import memory
+
+MOTIS (nigiri) reads a zipped feed by unpacking each file into its heap, the whole
+`stop_times.txt` at once (DELFI: 4.5 GB), while it builds the trips from it. From a folder
+it maps the files instead, so they are page cache the kernel can drop and read again. So
+`import-transit.sh` unpacks each feed first (`transit-prepare-feed.py`). The script also
+leaves out the trips that run on none of the imported days (from the first day − 7 to
+the last + 7). MOTIS would read them into memory and keep their ids in `tt.bin`, but never
+use them: a quarter of DELFI's trips on 2026-12-10, 12 % of OpenOV's
+(`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes, shapes and `transfers.txt`
+stay complete, and the rows that are kept are copied byte for byte.
+
+Measured 2026-12-10 with the feeds of that day (DE 636 MB zip, NL 274 MB, LU 20 MB; 60 days)
+and the upstream image, 4 cores like the GitHub runner. Each import ran in a container with
+a memory limit and no swap. The heap is the cgroup's anonymous memory, sampled every
+0.5 s:
+
+| Feeds | zip (before) | folder | folder, window |
+|---|---|---|---|
+| LU | 0.13 GB | 0.08 GB | |
+| NL | 2.68 GB | 1.94 GB | 1.77 GB |
+| LU + NL | 2.69 GB | 2.02 GB | 1.84 GB |
+| DE + NL + LU | **7.79 GB** | **5.17 GB** | **4.56 GB** |
+
+- **Proof at a limit:** DE + NL + LU at a 5.67 GB limit: from folders it finished in 72 s
+  (98 s at 11 GB on this busy machine), from zips the kernel killed it after 20 s. With the
+  window it finished at 5.06 GB in 66 s (63 s at 11 GB; zips: 109 s at 11 GB). NL at
+  2.24 GB: folder finished in 13 s, zip killed after 6 s.
+- **Same answers:** zip vs folder, each import served by the patched image: 403 identical
+  answers for DE + NL + LU, 248 for LU + NL, 120 for LU, 117 for NL (`bench-transit.py
+  direct`: 40 stop-to-stop plans and 40 departures per feed, the plans' trips, plans across
+  feeds; `compare --ignore-source`). Folder vs folder with the window: 117 for NL, and
+  1,367 for DE + NL + LU (150 plans and 150 departures per feed: 480 plans, 450 departures,
+  437 trips), at the same speed (plan p50 347 vs 326 ms, then 410 vs 476 ms: noise on this
+  machine). Only the legs' `source` differs, the GTFS file and line numbers that the
+  trip was read from (a debug field no client reads). `tt.bin` from the folders is the same
+  size. With the window it is smaller (DE + NL + LU 1.43 → 1.33 GB, NL 305 → 287 MB),
+  because trips that never run are no longer in it (DE: 2.77 of 3.41 M trips kept).
+- `memory.peak`, which `import-transit.sh` printed so far, includes page cache. From folders
+  it is *higher* (8.9 GB at 11 GB for DE + NL + LU) though the import needs less. The
+  script now also prints the heap.
+- Where the peak is: from zips during `Read Stop Times` of the largest feed (DELFI's
+  4.5 GB text next to its trips). From folders at the end of that feed (`Write Trips`): the
+  trips read from `trips.txt` take ~2.3 GB of heap for DELFI's 3.4 M trips, its stop times
+  ~1 GB more. The finished timetable is ~1.5 GB of heap after DE and ~3.3 GB in
+  `Finalizing`.
+- No effect: 2, 4 or 8 cores (NL: 1.94 / 1.94 / 1.97 GB). Hardly any: mimalloc returning
+  freed memory at once (`MIMALLOC_PURGE_DELAY=0`, the release image links mimalloc):
+  1.86–1.92 GB vs 1.94–1.97 GB in three pairs, −4 %, not worth a setting. Without shapes
+  (`with_shapes: false`) NL needs 0.4 GB less, but plans then have no line geometry.
+- Unpacking takes time and disk: 68 s for DE (381 MB peak RSS), 55–70 s for NL on this
+  busy machine, the import itself got faster by about as much. ~7 GB of disk until the
+  import is done (the runner has ~84 GB free).
+
+How this grows with more countries: [2026-12-transit-import-scaling.md](../research/2026-12-transit-import-scaling.md).
 
 ### Measurements (12 cores, 32 GB RAM, Valhalla + Photon running; 2026-11-20)
 
@@ -357,8 +421,9 @@ patched image at 7 GB. Not one of these runs hit the out-of-memory killer.
 **Settings that don't help** (measured): `n_threads: 4` instead of one per core (12) saves
 ~100 MB (~10 MB per thread) and caps parallel requests, so it stays `0`. A shorter
 `num_days` doesn't shrink `tt.bin`: each trip's operating days are a fixed 512-day bit set
-(Luxembourg: 8,605 KB for 60 days, 8,604 KB for 14). Dropping shapes only saves disk
-(0.7 GB).
+(Luxembourg: 8,605 KB for 60 days, 8,604 KB for 14). What a shorter window does shrink is
+the number of trips, once those that never run in it are left out before the import
+([Import memory](#import-memory)). Dropping shapes only saves disk (0.7 GB).
 
 ## Streets
 
@@ -461,13 +526,12 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
   A few regional lines are coded as long-distance and are left out wrongly (SÜWEX RE 1
   as 102, RE 25 as 101; 2026-11-21 feed).
 - **NL (OpenOV), LU (ATP):** every train is plain rail (2), which MOTIS treats as regional.
-  For the long-distance ones `import-transit.sh` imports a copy of the feed whose
-  `routes.txt` names their class by `route_short_name` (`classify_routes`): NS
+  For the long-distance ones `import-transit.sh` imports the unpacked feed with a
+  `routes.txt` that names their class by `route_short_name` (`transit-prepare-feed.py`): NS
   International's ICE and Eurostar (101), EuroCity, Eurocity Direct and GoVolta (102),
   Nightjet (105); CFL's TGV (101). Without that, the ICE Amsterdam–Frankfurt was kept
   between Köln and Düsseldorf: MOTIS merges it with the DE feed's copy and the plan showed
-  the Dutch one. The copy is made once per download (~45 s for NL, in
-  `data/transit/build/feeds/`). Domestic trains stay regional, the Intercity direct (with its
+  the Dutch one. Domestic trains stay regional, the Intercity direct (with its
   supplement) too: the option is about German tickets.
 
 The app says this next to the option and asks to check the ticket's conditions.

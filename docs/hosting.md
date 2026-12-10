@@ -513,7 +513,10 @@ owm-transit-refresh`. The import itself peaked at 7.8–8.5 GB (four runs on 202
 `TRANSIT_IMPORT_MEM=11g` plus up to 12 GB swap) next to the running stack on a 32 GB machine;
 on the 16 GB box (openwebmap.org, no swap; measured 2026-12-05 with every service running)
 it peaked at 8.4 GB in 3 min, with 2.1 GB still available at the lowest point, and was
-killed at a 6 GB limit. The timer there runs with `TRANSIT_IMPORT_MEM=9g` (drop-in
+killed at a 6 GB limit. Those numbers are from zipped feeds: imported from unpacked
+folders with only the trips of the imported days (since 2026-12-10), the same import needs
+4.6 GB of heap and finishes at a 5 GB limit ([data-sources/transit.md#import-memory](data-sources/transit.md#import-memory)).
+The timer there runs with `TRANSIT_IMPORT_MEM=9g` (drop-in
 `~/.config/systemd/user/owm-transit-refresh.service.d/memory.conf`): an import that needs
 more is killed in its own container, and the live data stays as it was. Each import restarts `motis` and `transit`
 (a few seconds, then a minute or two without Dutch delays while the transit service fetches
@@ -544,7 +547,7 @@ timetable and after the monitor's 05:00 slot (a run before it would count for th
 before, and the check would alert at 07:00). GitHub starts schedules late under load
 (sometimes not at all) and turns them off in a public repository after 60 days without
 activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runner (2026-12-09, nothing cached): downloads 51 s, import
-1.5 min with an 8.2 GB peak, 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
+1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
 1. It restores the feed files of the last run from the Actions cache, with the publishers'
    file times, so `download-transit.sh` asks with `If-Modified-Since` as the box did: DELFI's
@@ -648,9 +651,11 @@ the box pulls it with a read-only GitHub token, choosing only runs on `main`. Sa
 GitHub, more code on the box (the API and the artifact's zip), and a token that expires.
 
 **When the import outgrows the runner.** A public repository's standard Linux runner has
-4 vCPU, 16 GB RAM and 14 GB of SSD (checked 2026-12-09); the import peaks at 8.7 GB for DE +
-NL + LU, so `TRANSIT_IMPORT_MEM=13g` leaves room for some growth. Austria, Switzerland or
-France each add their timetable to the same import. Beyond ~13 GB: run the same three steps
+4 vCPU, 16 GB RAM and 14 GB of SSD (checked 2026-12-09; 84 GB were free); the import needs
+4.6 GB of heap for DE + NL + LU (7.8 GB before the feeds were unpacked into folders), so
+`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria, Switzerland or France each add
+their timetable to the same import. How far that goes:
+[research/2026-12-transit-import-scaling.md](research/2026-12-transit-import-scaling.md). Beyond ~13 GB: run the same three steps
 (`download-transit.sh`, `import-transit.sh build`, `upload-transit.sh`) on an hourly cloud
 server (`hcloud-build-server.sh`; a few cents a day, an estimate) with the same
 restricted key, or a larger GitHub runner (paid).
