@@ -178,7 +178,7 @@ test("historic aerial photos (NL) load the chosen year through our proxy", async
   await openLayers(page);
   await page.getByRole("button", { name: "Satellite", exact: true }).click();
   const year = page.waitForResponse((r) =>
-    /\/api\/places\/v1\/imagery\/history\/2018\/\d+\/\d+\/\d+$/.test(r.url()),
+    /\/api\/places\/v1\/imagery\/history\/2018\/\d+\/\d+\/\d+(\?v=\d+)?$/.test(r.url()),
   );
   await page.getByLabel("Year (Netherlands)").selectOption("2018");
   const tile = await year;
