@@ -145,6 +145,13 @@ build, update-region) only there: through the links they change what the Docker 
 - Web app: `pnpm dev:web` and open http://localhost:5173 (in a worktree: the URL `dev-url`
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 
+## Merging
+
+Main requires the `check`, `geocoder`, `android` and `images` jobs of `ci.yml` to pass, not
+an up-to-date branch. If main changed the code your PR builds on since its CI ran,
+`gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
+but its fix. Never `--admin` (docs/development.md#merging).
+
 ## Adding a traffic source
 
 1. Add a fixture of the real feed to `apps/traffic/test/fixtures/` (hand-written if the licence
