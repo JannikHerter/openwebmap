@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { coordinatesInLink, incomingFromSearch, parseGeoUri, parseShared } from "./incoming.ts";
+import {
+  addressForShare,
+  coordinatesInLink,
+  incomingFromSearch,
+  parseGeoUri,
+  parseShared,
+} from "./incoming.ts";
 
 describe("parseGeoUri", () => {
   it("reads coordinates, labels and addresses", () => {
@@ -102,14 +108,50 @@ describe("parseShared", () => {
 });
 
 describe("incomingFromSearch", () => {
-  it("reads the protocol handler, the share target and ?q=", () => {
+  it("reads the protocol handler and ?q=", () => {
     expect(incomingFromSearch(`?geo=${encodeURIComponent("geo:52.37,4.89")}`)).toEqual({
       lngLat: [4.89, 52.37],
     });
-    expect(incomingFromSearch("?share_title=&share_text=Dom%20K%C3%B6ln&share_url=")).toEqual({
-      query: "Dom Köln",
-    });
     expect(incomingFromSearch("?q=Apotheke")).toEqual({ query: "Apotheke" });
     expect(incomingFromSearch("?place=6.9,50.9")).toBeUndefined();
+  });
+});
+
+describe("addressForShare", () => {
+  const app = "https://owm.test";
+  const address = (href: string) => addressForShare(href)?.address;
+  const share = (text: string, link = "") =>
+    `share_title=&share_text=${encodeURIComponent(text)}&share_url=${encodeURIComponent(link)}`;
+
+  it("leaves a start URL without a share alone", () => {
+    expect(addressForShare(`${app}/?place=6.9,50.9#map=12/50.9/6.9`)).toBeUndefined();
+    expect(addressForShare(`${app}/#k=secret`)).toBeUndefined();
+  });
+
+  it("makes a shared spot ?place= and shared words ?q=, from the fragment or the query", () => {
+    const dom = "Kölner Dom\nhttps://www.google.com/maps/place/K/@50.9413,6.9583,17z";
+    const place = "/?place=6.958300%2C50.941300&name=K%C3%B6lner+Dom";
+    // the service worker moved the share into the fragment
+    expect(addressForShare(`${app}/#${share(dom)}`)).toEqual({ address: place, own: false });
+    // no service worker answered: still in the query
+    expect(address(`${app}/?${share(dom)}`)).toBe(place);
+    expect(address(`${app}/#${share("Kölner Dom\nhttps://maps.app.goo.gl/x")}`)).toBe(
+      "/?q=K%C3%B6lner+Dom",
+    );
+    expect(address(`${app}/#${share("")}`)).toBe("/");
+  });
+
+  it("opens a shared link of this app as that link, its fragment kept out of the query", () => {
+    const live = `${app}/?live=abc123#k=the-secret-key`;
+    expect(addressForShare(`${app}/#${share(`Follow my location: ${live}`)}`)).toEqual({
+      address: "/?live=abc123#k=the-secret-key",
+      own: true,
+    });
+    expect(address(`${app}/#${share("", `${app}/#import=places`)}`)).toBe("/#import=places");
+    // another site's link, or a page of ours that isn't the app: an ordinary share
+    expect(address(`${app}/#${share("Look https://other.test/?live=a#k=b")}`)).toBe("/?q=Look");
+    expect(address(`${app}/#${share(`${app}/embed?place=6.9,50.9`)}`)).toBe(
+      `/?q=${encodeURIComponent(`${app}/embed?place=6.9,50.9`)}`,
+    );
   });
 });

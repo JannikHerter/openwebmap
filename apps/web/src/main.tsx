@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { direction, language, loadLanguage } from "./lib/i18n.ts";
 import { loadAllViews } from "./lib/lazy.ts";
+import { takeShare } from "./lib/shareTarget.ts";
 import { isDark } from "./lib/theme.ts";
 import { stateFromUrl } from "./lib/url.ts";
 import { loadGl } from "./map/gl.ts";
@@ -36,14 +37,18 @@ if (import.meta.env.DEV) {
     Promise.all([loadAllViews(), loadGl()]);
 }
 
+// a share from another app becomes the address read below (or the page reloads with it)
+const reloading = takeShare();
+
 // the UI language's dictionary (its own small file, English is in the bundle) before the first
 // render: `t` answers in English until then
-void loadLanguage().then(() =>
-  createRoot(root).render(
-    <StrictMode>
-      <AppStateProvider initial={withTrack(stateFromUrl(window.location.search))}>
-        <App />
-      </AppStateProvider>
-    </StrictMode>,
-  ),
-);
+if (!reloading)
+  void loadLanguage().then(() =>
+    createRoot(root).render(
+      <StrictMode>
+        <AppStateProvider initial={withTrack(stateFromUrl(window.location.search))}>
+          <App />
+        </AppStateProvider>
+      </StrictMode>,
+    ),
+  );

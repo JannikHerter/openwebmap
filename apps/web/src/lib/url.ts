@@ -18,8 +18,9 @@ import { incomingFromSearch } from "./incoming.ts";
  *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
  *   ?reach=lon,lat&name=...&mode=bicycle&min=15     ("reachable within")
- * From other apps (read once, then replaced by the above): ?geo=<geo: URI>, the share
- * target's ?share_title=&share_text=&share_url=, ?q=<search>, and ?view=directions|traffic.
+ * From other apps (read once, then replaced by the above): ?geo=<geo: URI>, ?q=<search>, and
+ * ?view=directions|traffic. A share target's share is made one of these at startup
+ * (`addressForShare` in incoming.ts).
  */
 
 const MODES: TravelMode[] = ["auto", "bicycle", "pedestrian", "transit"];

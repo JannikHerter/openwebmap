@@ -1179,6 +1179,29 @@ test("saved places move to another device with a link", async ({ page, browser }
   }
 });
 
+test("a transfer link shared to the installed app opens as that link", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "owm:saved",
+      JSON.stringify([{ id: "n1", name: "Kölner Dom", lngLat: [6.958, 50.941] }]),
+    ),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Send to another device" }).click();
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".qr-dialog")?.dataset.url ?? "",
+  );
+  expect(link).toContain("#import=");
+  // the share target's text, moved into the fragment by the service worker
+  await page.goto("about:blank");
+  await page.goto(`/#share_text=${encodeURIComponent(`My places: ${link}`)}`);
+  const ask = page.getByRole("dialog", { name: "Places from another device" });
+  await expect(ask).toContainText("Add 1 place to your saved places");
+  await expect(page.locator(".search-bar input")).toHaveValue("");
+  expect(page.url()).not.toContain("share_");
+});
+
 test("a transfer link into a full list says what doesn't fit", async ({ page, browser }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
