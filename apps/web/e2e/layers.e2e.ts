@@ -395,6 +395,10 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
     "Carriageway closed – Gemeente Amsterdam",
   );
   await expect(page.locator(".traffic-popup .source")).toContainText("NDW");
+  // the feed's lines in their own direction (a German "gültig:" in an Arabic popup)
+  await expect(page.locator(".traffic-popup .description p > bdi")).toHaveText(
+    "Gemeente Amsterdam",
+  );
 });
 
 test("light/dark switch keeps satellite, terrain and traffic layers", async ({ page }) => {

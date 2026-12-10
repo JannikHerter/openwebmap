@@ -270,11 +270,22 @@ function el(tag: string, className?: string, text?: string): HTMLElement {
   return node;
 }
 
+/**
+ * An element holding the feed's own text (German, Dutch, French) isolated in its own
+ * direction: in an Arabic popup "gültig:" would otherwise show as ":gültig" and a date jump to
+ * the line's end. The line keeps the popup's alignment.
+ */
+function feedEl(tag: string, className: string | undefined, text: string): HTMLElement {
+  const node = el(tag, className);
+  node.append(el("bdi", undefined, text));
+  return node;
+}
+
 /** Builds the popup DOM with textContent only (feed texts are untrusted). */
 function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { description: string }) {
   const root = el("div", "traffic-popup");
   root.append(el("strong", undefined, eventTitle(p)));
-  if (p.direction) root.append(el("div", "muted", p.direction));
+  if (p.direction) root.append(feedEl("div", "muted", p.direction));
   const facts = el("div", "facts");
   facts.append(
     el("span", `chip ${p.active ? "active" : ""}`, p.active ? t("activeNow") : t("scheduled")),
@@ -296,7 +307,7 @@ function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { descri
     // ignore
   }
   const desc = el("div", "description");
-  for (const line of lines.slice(0, 8)) desc.append(el("p", undefined, line));
+  for (const line of lines.slice(0, 8)) desc.append(feedEl("p", undefined, line));
   root.append(desc);
   if (p.startsAt || p.endsAt) {
     root.append(
