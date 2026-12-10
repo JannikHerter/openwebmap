@@ -784,12 +784,12 @@ export function CategoryPanel() {
         // live-feed places carry no OSM tags: they can't show they pass a filter
         const shown = extra.length ? list.filter(passes) : list;
         shown.sort((a, b) => a.distance - b.distance);
-        // the rows with their open states: with "open now", new rows without them would read as
-        // "none open" for a moment
-        const states = await openStatesOf(shown);
+        // with "open now" the rows come with their open states (without, new rows would read as
+        // "none open" for a moment); else at once, the states (perhaps a parser to load) after
+        const known = openOnly ? await openStatesOf(shown) : undefined;
         if (controller.signal.aborted) return;
         setResults(shown);
-        setOpenStates(states);
+        if (known) setOpenStates(known);
         setStatus("ready");
         // (not after the user moved the map meanwhile, or chose it to search: their view stays;
         // with "open now" the open ones, perhaps a few km further than the closed ones)
@@ -797,8 +797,11 @@ export function CategoryPanel() {
           showNearest(
             map,
             center,
-            openOnly ? shown.filter((p) => states.get(p.id)?.state === "open") : shown,
+            known ? shown.filter((p) => known.get(p.id)?.state === "open") : shown,
           );
+        if (known) return;
+        const states = await openStatesOf(shown);
+        if (!controller.signal.aborted) setOpenStates(states);
       })
       .catch((err: unknown) => {
         if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
