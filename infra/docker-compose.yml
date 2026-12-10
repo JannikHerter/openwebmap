@@ -291,10 +291,11 @@ services:
     # for one round trip). Measured: 4 MB carry 400 Mbit/s at 50 ms and ~205 Mbit/s at
     # 100 ms (32 MB: 350), 1 MB only ~135 Mbit/s at 50 ms
     # (docs/research/2026-12-gateway-send-buffer.md)
-    # And what they may hold of what they receive: Linux lets a receive buffer grow to tcp_rmem's maximum (6–32 MB), and a
-    # proxied download to a slow phone (the offline regions' recipes, ADR 0018) held that much
-    # from the places service each, 14 MB against 3.5 MB of a file Caddy sends itself; 1 MB is
-    # 4 MB a download, at full speed (docs/research/2026-12-offline-recipes.md)
+    # And what they may hold of what they receive: Linux lets a receive buffer grow to
+    # tcp_rmem's maximum (6–32 MB), and a proxied download to a slow phone (the offline
+    # regions' recipes, ADR 0018) held that much of what the places service had sent, each;
+    # 1 MB is enough for full speed from a service next door
+    # (docs/research/2026-12-offline-recipes.md)
     sysctls:
       net.ipv4.tcp_notsent_lowat: "131072"
       net.ipv4.tcp_wmem: "4096 16384 4194304"
