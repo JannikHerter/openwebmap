@@ -1021,7 +1021,7 @@ export function Navigation() {
           <div className="nav-eta">{simulate ? t("simulation") : t("locate")}</div>
         )}
         {!following ? (
-          <button type="button" className="action" onClick={() => setFollowing(true)}>
+          <button type="button" className="action nav-recenter" onClick={() => setFollowing(true)}>
             <Icon name="locate" size={16} />
             <span>{t("recenter")}</span>
           </button>

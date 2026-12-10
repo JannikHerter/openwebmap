@@ -1763,6 +1763,12 @@ details[open] > summary:not(.plain)::after {
   margin-top: 1px;
 }
 
+/* a long sign ("Magdeburg/Leipzig/Wilmersdorf/Flughafen") wraps instead of sticking out */
+.maneuvers li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* --- settings panel --------------------------------------------------------- */
 
 /* every panel's title: Settings, Traffic, Nearby, Reachable in … */
@@ -1922,6 +1928,10 @@ details[open] > summary:not(.plain)::after {
   bottom: 0;
   z-index: 3;
   width: 316px;
+  /* a short window: the picker scrolls instead of its title leaving the screen (it ends at
+     the map buttons' bottom, 40px up) */
+  max-height: calc(100dvh - 52px);
+  overflow-y: auto;
   padding: 12px 14px 14px;
   border-radius: var(--radius);
   background: var(--bg-elevated);
@@ -1955,20 +1965,21 @@ details[open] > summary:not(.plain)::after {
   gap: 8px;
 }
 
+/* columns at least as wide as the long German words ("Straßenfotos", bold when on): three
+   in the desktop panel, four on most phones */
 .layers-overlays {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-/* narrow phones: three columns, so the labels fit (Dutch is long) */
-@media (max-width: 359px) {
-  .layers-overlays {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
 }
 
 .layer-toggle {
   min-width: 0;
-  /* whole words; only a word longer than the column breaks (no "Regenra-dar") */
+}
+
+/* whole words; only a word longer than the column breaks, hyphenated where the browser
+   knows the language ("Binnen-kaarten"), else anywhere: never past the tile */
+.layer-label {
+  max-width: 100%;
+  hyphens: auto;
   overflow-wrap: break-word;
 }
 
@@ -2340,6 +2351,13 @@ details[open] > summary:not(.plain)::after {
   font-weight: 700;
 }
 
+/* a long sign wraps instead of pushing the banner past the screen */
+.nav-instruction > div {
+  min-width: 0;
+  /* anywhere, not break-word: the sign line's items are flex items that must shrink too */
+  overflow-wrap: anywhere;
+}
+
 .nav-main {
   font-size: 1.15em;
   font-weight: 500;
@@ -2522,8 +2540,28 @@ details[open] > summary:not(.plain)::after {
   color: var(--ok);
 }
 
+/* narrow phones (and the narrow footer of a landscape phone): "Re-centre" as an icon only, so
+   arrival time, mute and end keep their room (the label stays for screen readers) */
+@media (max-width: 419px), (max-height: 480px) and (orientation: landscape) {
+  .nav-recenter span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .view-navigating .map-controls {
   bottom: 110px;
+}
+
+/* the picker ends at the map buttons' bottom, higher while navigating (phones: a sheet) */
+@media (min-width: 768px) {
+  .view-navigating .layers-panel {
+    max-height: calc(100dvh - 122px);
+  }
 }
 
 /* --- mobile: bottom sheet --------------------------------------------------- */
@@ -3217,6 +3255,8 @@ details[open] > summary:not(.plain)::after {
   z-index: 30;
   top: 72px;
   left: 50%;
+  /* centred with left: 50%, an auto width would end at the screen's middle */
+  width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   transform: translateX(-50%);
   padding: 8px 14px;
@@ -3253,7 +3293,7 @@ details[open] > summary:not(.plain)::after {
 .radar-scale {
   display: flex;
   flex: 1;
-  min-width: 0;
+  min-width: 80px;
   flex-direction: column;
   gap: 2px;
 }
@@ -3293,19 +3333,28 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+/* when the bar is narrow, the time wraps ("11:00 · prévision · / chargement") instead of
+   squeezing the slider away or running into the legend */
 .radar-time {
   min-width: 7.5em;
   font-size: 0.85em;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .radar-time.forecast {
   color: var(--fg-muted);
 }
 
+/* centred between the side panel and the map buttons; from 1220px, when there is room,
+   between the panel and the layer picker on the right */
 @media (min-width: 768px) {
-  /* centred between the side panel and the layer picker on the right */
+  .radar-bar {
+    left: calc(var(--panel-width) + (100vw - var(--panel-width) - 64px) / 2);
+    width: min(420px, calc(100vw - var(--panel-width) - 96px));
+  }
+}
+
+@media (min-width: 1220px) {
   .radar-bar {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - 360px) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - 400px));
@@ -3568,9 +3617,12 @@ details[open] > summary:not(.plain)::after {
 
 .forecast-hours li {
   display: grid;
+  flex: none;
   justify-items: center;
   gap: 2px;
   min-width: 44px;
+  /* "11:00 م" on one line; the row scrolls */
+  white-space: nowrap;
 }
 
 .forecast-days {
@@ -3665,6 +3717,8 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* centred with left: 50%, an auto width would end at the screen's middle */
+  width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   padding-block: 6px;
   padding-inline: 14px 6px;
@@ -3702,6 +3756,7 @@ details[open] > summary:not(.plain)::after {
   .offline-notice,
   .live-banner {
     left: calc(50% + var(--panel-width) / 2);
+    max-width: min(520px, calc(100vw - var(--panel-width) - 32px));
   }
 }
 
@@ -4120,17 +4175,30 @@ details[open] > summary:not(.plain)::after {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
+  /* buttons wrapped to their own row stay at the end */
+  justify-content: flex-end;
   gap: 12px;
   background: var(--bg-elevated);
   color: var(--fg);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 10px 14px;
+  /* centred with left: 50%, an auto width would end at the screen's middle; when narrow, the
+     buttons go to their own row and leave the hint the width */
+  width: max-content;
   max-width: calc(100vw - 32px);
+  flex-wrap: wrap;
+}
+
+/* the measure bar takes the offline notice's place: measuring works offline, the notice is
+   about search, routes and traffic */
+body:has(.measure-bar) .offline-notice {
+  display: none;
 }
 
 .measure-bar > div {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
 }
 
@@ -4138,10 +4206,38 @@ details[open] > summary:not(.plain)::after {
   font-size: 1.2em;
 }
 
+/* beside the side panel, under the category chips: the bottom of the map has the radar bar,
+   the traffic alert, the scale and the imagery credit */
+@media (min-width: 768px) {
+  .measure-bar {
+    top: 72px;
+    bottom: auto;
+    left: calc(50% + var(--panel-width) / 2);
+    max-width: calc(100vw - var(--panel-width) - 32px);
+  }
+
+  /* a live location is watched: under its banner (one line here) */
+  body:has(.live-banner) .measure-bar {
+    top: 128px;
+  }
+}
+
 @media (max-width: 767px) {
   .measure-bar {
-    /* above the bottom sheet */
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 16px);
+    /* under the search box and chips, the width of the screen (the bottom has the map
+       buttons, the radar bar and the traffic alert) */
+    top: calc(env(safe-area-inset-top) + 136px);
+    bottom: auto;
+    /* clear of the map buttons, which reach up here on a landscape phone */
+    inset-inline: 12px 64px;
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+
+  /* a live location is watched: under its banner (up to two lines here) */
+  body:has(.live-banner) .measure-bar {
+    top: calc(env(safe-area-inset-top) + 208px);
   }
 }
 
@@ -4429,6 +4525,8 @@ details[open] > summary:not(.plain)::after {
 
 .report-actions {
   display: flex;
+  /* "Abbrechen" and the send button side by side don't fit a narrow phone */
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: 12px;
@@ -5091,6 +5189,11 @@ details[open] > summary:not(.plain)::after {
   }
   .navigation > .nav-footer {
     align-self: flex-end;
+    /* too narrow for the arrival time beside the buttons: the buttons go below it */
+    flex-wrap: wrap;
+  }
+  .navigation .nav-eta {
+    flex: 1 1 auto;
   }
   .navigation .nav-banner {
     padding: 10px 12px;
@@ -5337,14 +5440,23 @@ fieldset.indoor-levels {
   text-align: start;
 }
 
+/* on a phone both columns wrap ("Menütaste / Umschalt + F10", "Verkehrsmeldung"), a key
+   never: the table stays inside the dialog */
 .shortcuts th {
   padding-inline-end: 16px;
   font-weight: normal;
-  white-space: nowrap;
+}
+
+.shortcuts td {
+  hyphens: auto;
+  /* only long words ("Verkehrsmel-dung"), not "sa-gen" */
+  hyphenate-limit-chars: 12 5 5;
+  overflow-wrap: anywhere;
 }
 
 .shortcuts kbd {
   display: inline-block;
+  white-space: nowrap;
   padding: 1px 6px;
   border: 1px solid var(--fg-muted);
   border-bottom-width: 2px;
@@ -5376,11 +5488,20 @@ fieldset.indoor-levels {
    the compass and the map itself never mirror: a right turn is a right turn. */
 @media (min-width: 768px) {
   [dir="rtl"] .radar-bar {
+    left: calc(50vw - var(--panel-width) / 2 + 32px);
+  }
+}
+
+@media (min-width: 1220px) {
+  [dir="rtl"] .radar-bar {
     left: calc(50vw - var(--panel-width) / 2 + 180px);
   }
+}
 
+@media (min-width: 768px) {
   [dir="rtl"] .offline-notice,
-  [dir="rtl"] .live-banner {
+  [dir="rtl"] .live-banner,
+  [dir="rtl"] .measure-bar {
     left: calc(50% - var(--panel-width) / 2);
   }
 }
