@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { expect, type Page, test } from "./fixtures.ts";
+import { expect, type Page, type Route, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
@@ -1204,6 +1204,23 @@ test("live location: the link shows the sharer's position, then the end", async 
 });
 
 test("live location: the nearby list doesn't look around the sharer", async ({ page, browser }) => {
+  // a relay of the test's own: the stack's allows 10 new shares an hour, for all the test runs
+  // on the machine together (the link test above uses the real one)
+  let blob: { iv?: string; data?: string } = {};
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const relay = async (route: Route) => {
+    const method = route.request().method();
+    if (method === "POST") {
+      return route.fulfill({
+        status: 201,
+        json: { id: "e2eNearbyLive001", token: "t", expiresAt },
+      });
+    }
+    if (method === "PUT") blob = route.request().postDataJSON();
+    if (method !== "GET") return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { expiresAt, ...blob } });
+  };
+  await page.context().route("**/api/places/v1/live**", relay);
   // the sharer in Berlin (the config's position)
   await page.goto("/#map=12/52.52/13.405");
   await page.getByRole("button", { name: "Settings" }).click();
@@ -1216,9 +1233,10 @@ test("live location: the nearby list doesn't look around the sharer", async ({ p
   /** Opens the link as a viewer, taps "Restaurants" and returns the nearby lookups' middles. */
   const watch = async (
     options: Parameters<typeof browser.newContext>[0],
-    check: (viewer: import("@playwright/test").Page) => Promise<void>,
+    check: (viewer: Page) => Promise<void>,
   ) => {
     const context = await browser.newContext(options);
+    await context.route("**/api/places/v1/live**", relay);
     const viewer = await context.newPage();
     const asked: Array<[number, number]> = [];
     viewer.on("request", (r) => {
@@ -1252,8 +1270,8 @@ test("live location: the nearby list doesn't look around the sharer", async ({ p
   try {
     // no position of the viewer's own: no list (the map's middle is the sharer's position)
     const blind = await watch({ permissions: [] }, async (viewer) => {
+      // (shown once the list has found no position: it asks nothing after)
       await expect(viewer.getByText("Your location isn't available")).toBeVisible();
-      await viewer.waitForTimeout(1500);
     });
     expect(blind).toEqual([]);
     // a viewer in Cologne: around them, not around the sharer

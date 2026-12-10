@@ -1,6 +1,6 @@
 import { test as base, type Page } from "@playwright/test";
 
-export { expect, type Locator, type Page, type Request } from "@playwright/test";
+export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
  * The test runner the e2e suites use: Playwright's, with four additions.
