@@ -9,8 +9,10 @@
 # VmHWM counts mapped index files too), ~16 GB temporary disk, index 5.7 GB (index format 2;
 # format 3 is ~43 % of that and needs ~0.3x its size of temporary files, measured on BE + LU:
 # docs/research/2026-12-search-index-size.md; docs/architecture.md, "Geocoding"). The buffers
-# are fractions of GEOCODER_MEM_MB, so memory should stay there for bigger regions too; the
-# planet has not been built yet.
+# are fractions of GEOCODER_MEM_MB, so memory should stay there for bigger regions too, but
+# for one table that grows with the region: every distinct postcode and long house number is
+# kept to look it up (~100 bytes each; 0.5 million for these four countries, some millions
+# for Europe). The planet has not been built yet.
 #
 # House numbers OSM lacks come from the official address registers (data/addresses/jsonl,
 # made by download-addresses.sh; docs/data-sources/addresses.md): `geocoder conflate` compares

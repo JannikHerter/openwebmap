@@ -1,5 +1,7 @@
 //! Index builder: streams a Photon dump (stdin), memory bounded by `--mem-mb` (external sorts),
 //! so the planet can be built on a machine with a few GB of RAM and enough temporary disk.
+//! (Outside that bound: the distinct postcodes and long house numbers, ~100 bytes each, see
+//! `strings` in step 2.)
 //!
 //! 1. parse: named places → sorter A (streets keyed by country/city/name, the rest by a serial);
 //!    house numbers → sorter A under their street's key
