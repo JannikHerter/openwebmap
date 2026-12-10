@@ -231,17 +231,17 @@ def report(now, before=None):
     base = SCENARIOS[BASE]
     for k, v in c.items():
         scale = SCALES[k]
+        if scale == "feeds":  # per feed, not per scenario: named below the table
+            continue
         cells = []
         for i, n in enumerate(names):
-            if scale == "feeds":
-                cells.append("  (per feed)" if i else gb(v))
-                totals[i] += v if not i else 0
-                continue
             f = 1 if scale is None else SCENARIOS[n][scale] / base[scale]
             totals[i] += v * f
             cells.append(gb(v * f))
         print(f"{k:28}" + "".join(f"{x:>15}" for x in cells))
     print(f"{'all (without timetables)':28}" + "".join(f"{gb(t):>15}" for t in totals))
+    feeds = sum(v for k, v in c.items() if SCALES[k] == "feeds")
+    print(f"timetables (per feed, not projected): {feeds / GB:.2f} GB today")
 
     if now.get("sample"):
         print("\npacked share of sampled chunks (1.00 = does not pack)")
