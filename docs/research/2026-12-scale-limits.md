@@ -142,11 +142,11 @@ it, so a note named here is in the repository once that change is merged.
 
 | Part | Change | Measured | Same answers? | Note |
 |---|---|---|---|---|
-| Offline regions | a region's map and routing files are recipes: byte ranges of the basemap and the routing tar, put together by the places service when the app downloads (ADR 0018) | maps and routing of 17 regions 22.1 GB → 5.4 MB of recipes and one packed graph of 2.85 GB; a region builds in ~1.5 s instead of 261 s | routing tars SHA-256 identical, maps the same tiles, entries and metadata | `2026-12-offline-recipes.md` |
+| Offline regions | a region's map and routing files are recipes: byte ranges of the basemap and the routing tar, put together by the places service when the app downloads (ADR 0018) | maps and routing of 17 regions 22.1 GB → 5.4 MB of recipes and one packed graph of 2.85 GB; a region builds in ~1.5 s instead of 261 s | routing tars SHA-256 identical, maps the same tiles, entries and metadata; with the app on an emulator: downloaded (also over a slow connection cut six times), the files' SHA-256 the server's, map, search and routes working offline | `2026-12-offline-recipes.md` |
 | Search index | index format 3: every record zstd-packed with a trained dictionary, house numbers delta-coded, reverse grid in 8 bytes a point | the four countries 6.11 → 2.77 GB (45 %), Belgium + Luxembourg 43 %; the build's files on disk peak at 4.2 GB for the four countries, index included | 61,495 requests on Belgium + Luxembourg, 0 differences; the offline `search.sqlite` identical. The four countries against the live index: 10 of 37,255 differ, one street, from the build's run-to-run difference with several threads (it is in the old format too) | `2026-12-search-index-size.md` |
 | Elevation | no elevation tiles on the serve host: Valhalla's graph already holds what routes need, the weather card reads the terrain archive (ADR 0017) | 2.44 GB → 0 | route profiles byte-identical (93 routes, 76,264 samples); the weather station the same at 1,516 of 1,529 points | `2026-12-elevation.md` |
 | Routing graph | 200 MB tile cache per build thread instead of Valhalla's 1 GB; `rsync -z` for the upload | Belgium, 8 threads: build peak 3.5 → 2.4 GB at the same CPU time; the graph travels at 41 % | 0 of 1,200 routes differ | `2026-12-routing-build-scale.md` |
-| Timetables | MOTIS imports unpacked feeds, without the trips outside the import window | DE + NL + LU: import heap 7.79 → 4.56 GB; runs in a 5.06 GB limit where the old import is killed | 403 answers (zip against folder) and 1,367 (with against without the window) identical | `2026-12-transit-import-scaling.md` |
+| Timetables | MOTIS imports unpacked feeds, without the trips outside the import window | DE + NL + LU: import heap 7.79 → 4.56 GB; runs in a 5.06 GB limit where the old import is killed; on a GitHub runner: peak 5.3 GB instead of 8.2–8.7 | 403 answers (zip against folder) and 1,367 (with against without the window) identical | `2026-12-transit-import-scaling.md` |
 | Traffic service | shortcuts looked up when an edge gets live data instead of an index of all of them; the archive reset reads only tiles that may hold speeds | start 10–22 s → 13–64 ms; 56 → ~16 MB; a reset after a clean stop reads 0 tiles; in an 832 MB limit 3,401 reclaims → 0 | all 15 `/v1` answers and the archive byte-identical; the lookup checked for all 8.7 million edges (`packages/valhalla-traffic/scripts/verify-shortcuts.ts`) | `2026-12-traffic-scaling.md` |
 | Everything else | audit of what assumes four countries | 28 steps to add a country; the Android app refuses routes outside its compiled-in box, so that has to ship a release before the first new country | | `2026-12-expansion-audit.md` |
 
@@ -199,6 +199,6 @@ The other limits:
   than the build machine has. A rented machine by the hour is the way (`docs/hosting.md`).
 - **The basemap** is what remains biggest: 43 GB for Europe as one box, less with a box per
   country group (`2026-12-expansion-audit.md`).
-- **Not verified on the serve host.** Every number above is from the development machine or
-  projected from the box's baseline. The first deployment should run `footprint.py --stack`
+- **Not verified on the serve host.** Every number above is from the development machine
+  (the timetable import also from a GitHub runner) or projected from the box's baseline. The first deployment should run `footprint.py --stack`
   before and after.
