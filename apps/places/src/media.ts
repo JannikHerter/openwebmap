@@ -476,7 +476,8 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
       item.json as Parameters<typeof parseWikidataContact>[0],
       q.lang,
     );
-    if (found.address || found.phone)
+    // only the place's own item: a wikidata tag naming the brand gives the head office's
+    if (located && (found.address || found.phone))
       contact = { ...found, source: "Wikidata", url: `https://www.wikidata.org/wiki/${item.id}` };
   }
 

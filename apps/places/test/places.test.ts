@@ -1226,6 +1226,35 @@ describe("getMedia", () => {
     expect(await run(0.0025, () => {})).toHaveLength(2);
   });
 
+  it("takes address and phone only from the place's own item, not a brand's", async () => {
+    const RIJKS: [number, number] = [4.8852, 52.36];
+    const run = async (dLat: number, at?: [number, number]) => {
+      const item = fixture("wikidata-rijksmuseum.json") as {
+        entities: Record<string, { claims: Record<string, unknown> }>;
+      };
+      if (at)
+        for (const e of Object.values(item.entities))
+          e.claims.P625 = [
+            { mainsnak: { datavalue: { value: { latitude: at[1], longitude: at[0] } } } },
+          ];
+      const media = await getMedia(
+        // (a position of its own: not the cached answer of another test)
+        { lat: RIJKS[1] + dLat, lon: RIJKS[0], wikidata: "Q190804", lang: "en", brief: true },
+        {
+          userAgent: "t",
+          secret: "s",
+          publicPrefix: "/p",
+          fetchJson: async (url) => (url.includes("wikidata.org") ? item : {}),
+        },
+      );
+      return media.contact?.address;
+    };
+    expect(await run(0.001, RIJKS)).toBe("Museumstraat 1");
+    // a head office 300 km away, or an item without coordinates (a chain's)
+    expect(await run(0.002, [9.9, 53.6])).toBeUndefined();
+    expect(await run(0.003)).toBeUndefined();
+  });
+
   it("uses a nearby Commons file only if its title names the place", async () => {
     const run = async (name: string) => {
       const fetched: string[] = [];
