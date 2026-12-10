@@ -417,6 +417,8 @@
   "avgSpeed": "Durchschnittlich {speed} km/h",
   "delay": "Verzögerung {min} Min.",
   "maxSpeed": "Max. {speed} km/h",
+  "flowSpeed": "{speed} km/h",
+  "freeFlowSpeed": "≈ {speed} km/h bei freier Fahrt",
   "activeNow": "Aktuell",
   "scheduled": "Geplant",
   "blocksRoute": "Gesperrt – wird bei der Routenplanung umfahren",

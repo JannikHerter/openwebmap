@@ -417,6 +417,8 @@
   "avgSpeed": "Average speed {speed} km/h",
   "delay": "Delay {min} min",
   "maxSpeed": "Max. {speed} km/h",
+  "flowSpeed": "{speed} km/h",
+  "freeFlowSpeed": "≈ {speed} km/h free flow",
   "activeNow": "Now",
   "scheduled": "Scheduled",
   "blocksRoute": "Road closed – avoided by routing",

@@ -473,6 +473,8 @@
   "avgSpeed": "متوسط السرعة {speed} كم/س",
   "delay": "تأخير {min} د",
   "maxSpeed": "الحد الأقصى {speed} كم/س",
+  "flowSpeed": "{speed} كم/س",
+  "freeFlowSpeed": "≈ {speed} كم/س عند انسياب حركة المرور",
   "activeNow": "الآن",
   "scheduled": "مجدول",
   "blocksRoute": "الطريق مغلق – يتجنّبه حساب المسارات",
