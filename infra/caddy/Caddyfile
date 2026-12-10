@@ -81,8 +81,11 @@ http://:8080 {$OWM_SITE} {
 		}
 	}
 
-	# Geocoding (apps/geocoder, Photon API): search and reverse only (not e.g. debug output)
-	@search path /api/search/api /api/search/reverse
+	# Geocoding (apps/geocoder, Photon API): search and reverse only (not e.g. debug output),
+	# and the places inside a venue ("At this place" on the place card; Photon has no /inside:
+	# while it stands in, the card just leaves the section out), and our nearest stores of a
+	# chain (/brand; Photon answers it with a 404)
+	@search path /api/search/api /api/search/reverse /api/search/inside /api/search/brand
 	handle @search {
 		uri strip_prefix /api/search
 		# no raw index data for anyone

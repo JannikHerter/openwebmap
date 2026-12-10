@@ -1,5 +1,5 @@
 import type { TrafficSummaryResponse, WarningsResponse } from "@openwebmap/shared";
-import { expect, type Page, test } from "./fixtures.ts";
+import { expect, type Page, type Request, test } from "./fixtures.ts";
 
 /**
  * The start screen's area card: the town in view (real reverse geocoding), the weather and
@@ -49,25 +49,23 @@ const summary = (over: Partial<TrafficSummaryResponse> = {}): TrafficSummaryResp
   ...over,
 });
 
+const forecast = (tempC = -3.2) => ({
+  station: { name: "TEST", distanceKm: 5 },
+  issued: new Date().toISOString(),
+  // as the service sends them: the hours ahead, from the next full one
+  hours: [
+    {
+      time: new Date(Math.ceil(Date.now() / 3600_000) * 3600_000 + 1000).toISOString(),
+      tempC,
+      sky: "partly",
+    },
+  ],
+  days: [],
+});
+
 async function stub(page: Page, traffic: TrafficSummaryResponse) {
   await page.route("**/api/traffic/v1/summary?*", (route) => route.fulfill({ json: traffic }));
-  await page.route("**/api/places/v1/forecast?*", (route) =>
-    route.fulfill({
-      json: {
-        station: { name: "TEST", distanceKm: 5 },
-        issued: new Date().toISOString(),
-        // as the service sends them: the hours ahead, from the next full one
-        hours: [
-          {
-            time: new Date(Math.ceil(Date.now() / 3600_000) * 3600_000 + 1000).toISOString(),
-            tempC: -3.2,
-            sky: "partly",
-          },
-        ],
-        days: [],
-      },
-    }),
-  );
+  await page.route("**/api/places/v1/forecast?*", (route) => route.fulfill({ json: forecast() }));
   const warnings: WarningsResponse = {
     warnings: [
       {
@@ -206,6 +204,119 @@ test("a failed name lookup hides the card instead of showing the last town", asy
     }),
   );
   await expect(page.locator(".area-card")).toHaveCount(0);
+});
+
+const HAMBURG: [number, number] = [9.9937, 53.5503];
+const SCHWERIN: [number, number] = [11.4012, 53.6355];
+const east = (request: Request) => Number(new URL(request.url()).searchParams.get("lon")) > 10.7;
+
+/**
+ * Hamburg (-3°) and Schwerin (7°), 95 km apart, each with its own name and weather. On a slow
+ * connection: the answers of `slow` wait from `hold()` until `release()`.
+ */
+async function twoTowns(page: Page, slow: "forecast" | "name") {
+  await stub(page, summary());
+  let held: Promise<void> | undefined;
+  let release = () => {};
+  const answer = (which: typeof slow, json: (schwerin: boolean) => unknown) =>
+    page.route(
+      which === "name" ? "**/api/search/reverse?*" : "**/api/places/v1/forecast?*",
+      async (route) => {
+        if (which === slow) await held;
+        // a request the app gave up meanwhile (the view moved on) can't be answered
+        await route.fulfill({ json: json(east(route.request())) }).catch(() => {});
+      },
+    );
+  await answer("name", (schwerin) => ({
+    type: "FeatureCollection",
+    features: [{ properties: { city: schwerin ? "Schwerin" : "Hamburg", type: "house" } }],
+  }));
+  await answer("forecast", (schwerin) => forecast(schwerin ? 7 : -3.2));
+  return {
+    hold: () => {
+      held = new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+    release: () => release(),
+  };
+}
+
+const moveMap = (page: Page, center: [number, number], zoom = 12) =>
+  page.evaluate(
+    ([c, z]) => (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: c, zoom: z }),
+    [center, zoom] as const,
+  );
+
+test("while a new place's weather loads, the last place's is not shown under its name", async ({
+  page,
+}) => {
+  test.slow(); // five settled moves
+  const { hold, release } = await twoTowns(page, "forecast");
+  const asked = () => page.waitForRequest("**/api/places/v1/forecast?*");
+  await page.goto(`/#map=12/${HAMBURG[1]}/${HAMBURG[0]}`);
+  await mapReady(page);
+  const card = page.locator(".area-card");
+  await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
+  await expect(card.locator(".area-weather")).toContainText("-3°");
+  // both names known from here on: the card names a place as soon as the map settles there
+  await moveMap(page, SCHWERIN);
+  await expect(card.locator(".area-name")).toHaveText("Schwerin", { timeout: 20_000 });
+  await expect(card.locator(".area-weather")).toContainText("7°");
+  await moveMap(page, HAMBURG);
+  await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
+  await expect(card.locator(".area-weather")).toContainText("-3°");
+
+  // a pan within the town keeps its weather while the next forecast loads: no gap in the card
+  hold();
+  let request = asked();
+  await moveMap(page, [HAMBURG[0] + 0.015, HAMBURG[1]]);
+  await request;
+  await expect(card.locator(".area-weather")).toContainText("-3°");
+
+  // another town: its name at once (known), but not Hamburg's weather under it
+  request = asked();
+  await moveMap(page, SCHWERIN);
+  await request;
+  await expect(card.locator(".area-name")).toHaveText("Schwerin");
+  await expect(card.locator(".area-weather")).toHaveCount(0);
+  release();
+  await expect(card.locator(".area-weather")).toContainText("7°");
+});
+
+test("while a far place's name loads, the last place's doesn't stand over its weather", async ({
+  page,
+}) => {
+  test.slow(); // three settled moves
+  const { hold, release } = await twoTowns(page, "name");
+  const asked = () => page.waitForRequest("**/api/search/reverse?*");
+  await page.goto(`/#map=12/${HAMBURG[1]}/${HAMBURG[0]}`);
+  await mapReady(page);
+  const card = page.locator(".area-card");
+  await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
+  await expect(card.locator(".area-weather")).toContainText("-3°");
+
+  // a pan within the town, to a part not named yet: the card stays while that name loads
+  hold();
+  let request = asked();
+  await moveMap(page, [HAMBURG[0] + 0.02, HAMBURG[1]]);
+  await request;
+  await expect(card.locator(".area-name")).toHaveText("Hamburg");
+  await expect(card.locator(".area-weather")).toContainText("-3°");
+  release();
+
+  // a town not named yet: its weather answers first, and doesn't stand under "Hamburg"
+  hold();
+  request = asked();
+  const weather = page.waitForResponse(
+    (r) => r.url().includes("/api/places/v1/forecast?") && east(r.request()),
+  );
+  await moveMap(page, SCHWERIN);
+  await Promise.all([request, weather]);
+  await expect(card).toHaveCount(0);
+  release();
+  await expect(card.locator(".area-name")).toHaveText("Schwerin");
+  await expect(card.locator(".area-weather")).toContainText("7°");
 });
 
 test("a state's name without a district's warning, no card for a whole country", async ({

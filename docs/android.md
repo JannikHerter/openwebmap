@@ -531,9 +531,10 @@ packages (`ui`, `data`, …) are left out, and the script names them: those run 
 Gradle. Versions come from `gradle/libs.versions.toml` and the jars from `~/.gradle/caches`;
 after a dependency update, run a Gradle build once so the new ones are there.
 
-It is not the check before a commit: `./gradlew :app:lintDebug :app:testDebugUnitTest
+It doesn't replace the full check: `./gradlew :app:lintDebug :app:testDebugUnitTest
 :app:assembleDebug` stays that (it also builds against Android's classes, runs lint, and the
-tests above).
+tests above). CI's `android` job runs it on every PR; on the shared machine don't queue it
+yourself (docs/development.md#shared-machine).
 
 The device tests answer the server from recorded files, so they need no stack. One test,
 the basemap's landmark at a turn, needs the gateway's map tiles and runs only with `live`.

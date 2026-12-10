@@ -25,6 +25,7 @@ use tantivy::schema::{Field, IndexRecordOption, NumericOptions, Schema, TextFiel
 use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
 use tantivy::{Index, IndexSettings, IndexSortByField, Order, TantivyDocument};
 
+use crate::brand::{self, BrandClasses, BrandStats};
 use crate::dump::{self, Config, Item, Names, Place};
 use crate::extsort::Sorter;
 use crate::store::{self, DocRec, Hn, Info, Meta, Rev};
@@ -115,6 +116,8 @@ enum Parsed {
         addr: String,
         /// sort key (None: a serial) and "P…" record of a named place
         place: Option<(Option<String>, String)>,
+        /// a document's brand keys and its class, for `BrandStats`
+        brands: Vec<(String, String)>,
         dropped: bool,
         /// dump line and item number: a deterministic order (the parser threads finish in any)
         line: u64,
@@ -183,9 +186,15 @@ fn parse_for_sort(line: &str, cfg: &Config, line_no: u64) -> Vec<Parsed> {
                         dropped = true;
                     }
                 }
+                let brands = if is_doc {
+                    let kv = format!("{}={}", p.key, p.value);
+                    brand::of_place(&p).into_iter().map(|b| (b, kv.clone())).collect()
+                } else {
+                    Vec::new()
+                };
                 let place = is_doc
                     .then(|| (Some(doc_key), format!("P{}", serde_json::to_string(&p).unwrap_or_default())));
-                Some(Parsed::Place { hn_key, hns, addr, place, dropped, line: line_no, item: k })
+                Some(Parsed::Place { hn_key, hns, addr, place, brands, dropped, line: line_no, item: k })
             }
         })
         .collect()
@@ -289,8 +298,8 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     let (work_tx, work_rx) = mpsc::sync_channel::<(u64, Vec<String>)>(workers * 2);
     let work_rx = Arc::new(Mutex::new(work_rx));
     let (res_tx, res_rx) = mpsc::sync_channel::<Vec<Parsed>>(workers * 2);
-    type ParseOut = (Sorter, [u64; 5], BTreeMap<String, Names>, String);
-    let (sa, stats, countries, data_timestamp) = thread::scope(|scope| -> io::Result<ParseOut> {
+    type ParseOut = (Sorter, [u64; 5], BTreeMap<String, Names>, String, BrandStats);
+    let (sa, stats, countries, data_timestamp, brands) = thread::scope(|scope| -> io::Result<ParseOut> {
         for _ in 0..workers {
             let (rx, tx, cfg) = (work_rx.clone(), res_tx.clone(), &cfg);
             scope.spawn(move || {
@@ -313,8 +322,9 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
         drop(res_tx);
         // the consumer owns the sorter; this thread reads the input
         let consumer =
-            scope.spawn(move || -> io::Result<(Sorter, [u64; 5], BTreeMap<String, Names>, String)> {
+            scope.spawn(move || -> io::Result<ParseOut> {
                 let mut sa = sa;
+                let mut brand_stats = BrandStats::default();
                 // streets whose address was already sent (bounded)
                 let mut addr_sent: HashMap<String, ()> = HashMap::new();
                 let addr_cap = (mem / 16 / 128).max(10_000);
@@ -347,7 +357,10 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                                     countries.entry(cc).or_insert_with(Names::new).extend(names);
                                 }
                             }
-                            Parsed::Place { hn_key, hns, addr, place, dropped, line, item } => {
+                            Parsed::Place { hn_key, hns, addr, place, brands, dropped, line, item } => {
+                                for (b, kv) in brands {
+                                    brand_stats.add(&b, &kv);
+                                }
                                 if dropped {
                                     st[2] += 1;
                                 }
@@ -373,7 +386,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                         }
                     }
                 }
-                Ok((sa, st, countries, ts))
+                Ok((sa, st, countries, ts, brand_stats))
             });
         let mut n_lines = 0u64;
         let mut n_invalid = 0u64;
@@ -409,9 +422,9 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             let _ = work_tx.send((n_lines - batch.len() as u64, batch));
         }
         drop(work_tx);
-        let (sorter, st, c, ts) =
+        let (sorter, st, c, ts, b) =
             consumer.join().map_err(|_| io::Error::other("parser thread panicked"))??;
-        Ok((sorter, [n_lines, st[0], st[1], st[2], st[3] + n_invalid], c, ts))
+        Ok((sorter, [n_lines, st[0], st[1], st[2], st[3] + n_invalid], c, ts, b))
     })?;
     let [n_lines, n_places, n_hn, n_dropped, n_bad] = stats;
     log(
@@ -426,6 +439,9 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             opts.max_bad_ratio
         )));
     }
+
+    let brand_classes = brands.classes();
+    log(&start, &format!("{} brands with classes of their own", brand_classes.len()));
 
     // ---- 2. group streets, write house numbers ----
     let mut sb = Sorter::new(&opts.tmp, "b", mem / 2);
@@ -579,7 +595,9 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
         buf.clear();
         rec.write(&mut buf);
         docs_out.write_all(&buf)?;
-        writer.add_document(index_doc(&fields, p, d.f, id, &countries)).map_err(io::Error::other)?;
+        writer
+            .add_document(index_doc(&fields, p, d.f, id, &countries, &brand_classes))
+            .map_err(io::Error::other)?;
         // reverse points: the document itself (not hidden streets) and its house numbers
         if d.f & store::F_HIDDEN == 0 {
             for (lon, lat) in std::iter::once((p.lon, p.lat)).chain(d.pts.iter().copied()) {
@@ -977,6 +995,7 @@ fn index_doc(
     flags: u8,
     id: u32,
     countries: &BTreeMap<String, Names>,
+    brands: &BrandClasses,
 ) -> TantivyDocument {
     let (mut nf, mut n) = (Vec::new(), Vec::new());
     for v in p.names.values() {
@@ -1033,6 +1052,7 @@ fn index_doc(
     if !p.country.is_empty() {
         tags.push(format!("cc:{}", p.country));
     }
+    tags.extend(brand::terms(p, brands));
     let mut cells = Vec::new();
     for z in store::CELL_LEVELS {
         let (x, y) = store::tile(p.lon, p.lat, z);

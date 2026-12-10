@@ -7,7 +7,7 @@ import {
 } from "./directions/valhalla.ts";
 import type { LngLat } from "./lib/geo.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
-import type { Place } from "./search/photon.ts";
+import type { BrandMatch, Place } from "./search/photon.ts";
 import type { TransitItinerary } from "./transit/motis.ts";
 
 export type CategoryId =
@@ -59,6 +59,8 @@ export interface AppState {
   place?: Place;
   /** Categories shown in the "nearby" view (several can be active at once). */
   categories: CategoryId[];
+  /** A chain's stores shown in the "nearby" view instead of categories ("IKEA · All locations"). */
+  brand?: BrandMatch;
   /**
    * Point the nearby search is centred on: the selected place / dropped pin. Undefined = the
    * map centre (opened from the home screen).
@@ -128,6 +130,8 @@ export type Action =
   | { type: "backFromArea" }
   /** Add/remove a category in the nearby view. */
   | { type: "toggleCategory"; category: CategoryId }
+  /** Open the nearby view with a chain's stores, nearest first, optionally around a place. */
+  | { type: "showBrand"; brand: BrandMatch; anchor?: Place }
   | { type: "showTraffic" }
   | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
@@ -316,6 +320,7 @@ export function reducer(state: AppState, action: Action): AppState {
         areaCenter: _area,
         areaFrom: _from,
         picking: _picking,
+        brand: _brand,
         ...rest
       } = state;
       return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
@@ -328,7 +333,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...state, place: { ...action.place, ...state.place, tags: action.place.tags ?? {} } }
         : state;
     case "showCategory": {
-      const { anchor: _anchor, areaCenter: _area, areaFrom: _from, ...rest } = state;
+      const { anchor: _anchor, areaCenter: _area, areaFrom: _from, brand: _brand, ...rest } = state;
       return {
         ...rest,
         view: "category",
@@ -356,11 +361,22 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "toggleCategory": {
+      const { brand: _brand, ...rest } = state;
       const has = state.categories.includes(action.category);
       const categories = has
         ? state.categories.filter((c) => c !== action.category)
         : [...state.categories, action.category];
-      return { ...state, view: "category", categories };
+      return { ...rest, view: "category", categories };
+    }
+    case "showBrand": {
+      const { anchor: _anchor, areaCenter: _area, areaFrom: _from, ...rest } = state;
+      return {
+        ...rest,
+        view: "category",
+        categories: [],
+        brand: action.brand,
+        ...(action.anchor ? { anchor: action.anchor } : {}),
+      };
     }
     case "showTraffic":
       return { ...state, view: "traffic" };
@@ -580,6 +596,7 @@ export function reducer(state: AppState, action: Action): AppState {
         areaCenter: _area,
         areaFrom: _from,
         picking: _picking,
+        brand: _brand,
         ...rest
       } = state;
       // Same route inputs (e.g. back from navigation to directions): keep the routes, the
@@ -607,6 +624,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.anchor) next.anchor = action.snapshot.anchor;
       if (action.snapshot.areaCenter) next.areaCenter = action.snapshot.areaCenter;
       if (action.snapshot.areaFrom) next.areaFrom = action.snapshot.areaFrom;
+      if (action.snapshot.brand) next.brand = action.snapshot.brand;
       return next;
     }
   }
