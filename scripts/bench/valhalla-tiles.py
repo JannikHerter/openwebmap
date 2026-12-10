@@ -15,10 +15,12 @@ the build rather than the graph (dataset_id: the highest OSM changeset id read; 
 in checksum_'s high bits: a hash of the input file names; date_created). Lists the tiles
 that differ and in which section. "identical" means every route, name, shape and attribute
 read from the tiles is the same; GraphIds included, so the traffic service's match cache and
-the app's offline regions would not notice the change. Valhalla 3.9 writes the complex
-restrictions of a tile in an order that varies from build to build (the same input and
-threads give a different order), and the tile hash in the header follows: such tiles are
-listed as "same records, other order"; nothing reads that order.
+the app's offline regions would not notice the change. But two builds of Valhalla 3.9.3
+with the same input and settings are not identical either: the complex restrictions of
+levels 0 and 1 and a few flags differ from run to run (its stages shuffle their tiles with
+std::random_device; docs/research/2026-12-routing-build-scale.md lists what to expect).
+Compare a change against that noise, and its answers with valhalla-compare.py. Restriction
+sections that hold the same records in another order are marked as such.
 
 Only reads. Needs numpy (for the directed edges); the tar is read once, front to back.
 """
