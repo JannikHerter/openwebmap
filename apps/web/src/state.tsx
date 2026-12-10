@@ -648,6 +648,9 @@ export function reducer(state: AppState, action: Action): AppState {
         picking: _picking,
         brand: _brand,
         nearbyIntent: _intent,
+        // the lookups of the card of then: a restored card waits only for PlaceCard's own
+        lookingUp: _lookingUp,
+        lookedUp: _lookedUp,
         ...rest
       } = state;
       // Same route inputs (e.g. back from navigation to directions): keep the routes, the
