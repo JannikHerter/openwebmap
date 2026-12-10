@@ -673,7 +673,8 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
         vm.camera.collect { command ->
             when (command) {
                 is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
-                is CameraCommand.Fit -> c.fit(command.box, margin)
+                is CameraCommand.JumpTo -> c.jumpTo(command.at, command.zoom)
+                is CameraCommand.Fit -> c.fit(command.box, margin, command.animate)
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)
                 is CameraCommand.Reveal -> c.reveal(command.at)
