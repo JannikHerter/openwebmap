@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures.ts";
 
 /** Pariser Platz, Berlin: named places around the centre at zoom 17. */
 const BERLIN = "/#map=17/52.5163/13.3777";
@@ -137,6 +137,16 @@ const jam = {
 };
 
 async function mockJam(page: Page, delayMs = 0) {
+  // no live flow either: the test is about the keys, not about the traffic service (whose
+  // per-client limit all tests share)
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/shapes",
+    (route) => route.fulfill({ json: { epoch: "e2e", precision: 5, sources: [], features: [] } }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
+    (route) => route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
+  );
   await page.route("**/api/traffic/v1/events?*", (route) =>
     route.fulfill({ json: { type: "FeatureCollection", features: [jam] } }),
   );

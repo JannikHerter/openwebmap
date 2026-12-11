@@ -519,15 +519,22 @@ type TrafficEventMock = {
  * One traffic event on the map, no live flow: the tests are about the popup, not about what the
  * live feeds have right now. Returns the URLs the map asked the event list from.
  */
-async function mockTrafficEvent(page: Page, { id, geometry, brief, details }: TrafficEventMock) {
-  // the map sets the events together with the flow lines: no live flow needed for them either
+async function mockTrafficEvent(
+  page: Page,
+  { id, geometry, brief, details }: TrafficEventMock,
+  { flowDown = false } = {},
+) {
+  // no live flow either (or, with `flowDown`, a traffic service that can't give the flow lines)
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/flow/shapes",
     (route) => route.fulfill({ json: { epoch: "e2e", precision: 5, sources: [], features: [] } }),
   );
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/flow/speeds",
-    (route) => route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
+    (route) =>
+      flowDown
+        ? route.fulfill({ status: 503, json: { error: "e2e: no flow" } })
+        : route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
   );
   const asked: URL[] = [];
   await page.route(
@@ -611,6 +618,33 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
   await expect(page.locator(".traffic-popup .description p > bdi")).toHaveText(
     "Gemeente Amsterdam",
   );
+});
+
+test("a traffic report shows when the flow lines can't be loaded, which the map says", async ({
+  page,
+}) => {
+  // a closure is worth showing on its own: the flow lines failing took it off the map with them
+  await mockTrafficEvent(
+    page,
+    {
+      id: "autobahn:e2e-flow-down",
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [4.8895, 52.3765],
+          [4.8905, 52.3755],
+        ],
+      },
+      brief: { source: "autobahn", kind: "closure", active: true, blocking: true },
+      details: { title: "E2E closure", description: [] },
+    },
+    { flowDown: true },
+  );
+  await page.goto("/#map=13/52.3730/4.8900");
+  await eventDrawn(page);
+  await expect(
+    page.getByRole("status").filter({ hasText: "Live traffic can't be loaded" }),
+  ).toBeVisible();
 });
 
 test("on a phone, popups stay on the screen and above the map buttons", async ({
