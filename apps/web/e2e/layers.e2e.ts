@@ -244,7 +244,10 @@ test("rain radar shows one DWD image per frame with a time slider", async ({ pag
   await mapReady(page);
   await openLayers(page);
   const image = page.waitForResponse(
-    (r) => /\/api\/places\/v1\/radar\/\d{12}\/image$/.test(r.url()) && r.status() === 200,
+    // (naming the national products it credits: they're drawn in only then)
+    (r) =>
+      /\/api\/places\/v1\/radar\/\d{12}\/image\?sources=meteoswiss,geosphere$/.test(r.url()) &&
+      r.status() === 200,
     { timeout: 40_000 },
   );
   await page.getByRole("button", { name: "Rain radar", exact: true }).click();

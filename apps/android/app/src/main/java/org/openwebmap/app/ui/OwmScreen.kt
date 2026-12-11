@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
@@ -649,7 +650,7 @@ private fun MapEffects(
         c.setRadar(
             if (!prefs.radar || radarFrame == null || frames == null) null
             else RadarImage(
-                "${prefs.serverUrl}/api/places/v1/radar/${radarFrame.id}/image",
+                radarImageUrl(prefs.serverUrl, radarFrame.id),
                 BBox(frames.bounds[0], frames.bounds[1], frames.bounds[2], frames.bounds[3]),
                 frames.minZoom.toFloat(),
             ),

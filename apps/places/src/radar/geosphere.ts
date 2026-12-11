@@ -51,8 +51,10 @@ export function nowcastCell(x: number, y: number): number {
 
 /**
  * The steps of a nowcast file: valid time → rain rate in mm/h per cell. `rr` is the sum of the
- * 15 minutes before, int16 in units of its scale_factor (0.01 kg m⁻², i.e. 0.01 mm; checked
- * against the API's point series: 35 ↔ 0.35 kg m⁻²).
+ * 15 minutes before, int16 in units of 0.01 kg m⁻² (0.01 mm; checked against the API's point
+ * series: 35 ↔ 0.35 kg m⁻²), negative where there is no value. The file says so in rr's
+ * scale_factor and missing_value, but jsfive shows no attributes of it (2026-12): the values
+ * are assumed, a scale_factor it does show is used.
  */
 export function parseNowcast(nc: Uint8Array): Map<number, Float32Array> {
   const file = new File(
@@ -69,7 +71,7 @@ export function parseNowcast(nc: Uint8Array): Map<number, Float32Array> {
   if (!units?.[1]) throw new Error(`nowcast: time units ${String(time.attrs.units)}`);
   const origin = Date.parse(`${units[2]}T${units[3]}Z`);
   const unit = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[units[1]] ?? 60_000;
-  // 0.01 kg m⁻² per unit (the file's scale_factor), 15 minutes → an hour
+  // 0.01 kg m⁻² per unit, 15 minutes → an hour
   const sf = rr.attrs.scale_factor;
   const perHour = (Number(Array.isArray(sf) ? sf[0] : (sf ?? 0.01)) || 0.01) * 4;
   const cells = NOWCAST_ROWS * NOWCAST_COLS;

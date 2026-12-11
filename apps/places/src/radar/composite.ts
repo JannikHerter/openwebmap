@@ -1,6 +1,6 @@
+import type { Rgba } from "../png.ts";
 import { nowcastCell } from "./geosphere.ts";
 import { rzcCell } from "./meteoswiss.ts";
-import type { Rgba } from "./png.ts";
 import { wgs84ToAustriaLambert, wgs84ToLv95 } from "./projections.ts";
 
 /**
@@ -43,12 +43,18 @@ export function paintRain(out: Uint8Array, o: number, mmh: number): void {
   out[o + 3] = 255;
 }
 
-/** DWD's "no data" pixel: grey at 30 % (126, 126, 126, 77). */
-function noData(d: Uint8Array, o: number): boolean {
+/**
+ * DWD's "no data" pixel: grey at 30 % (126, 126, 126, 77), and the magenta line DWD draws
+ * along the edge of its coverage (251, 0, 255, antialiased into the grey: r ≈ b, less green,
+ * down to the grey's alpha). None of the rain colours (all opaque) has r ≈ b with little green.
+ */
+export function noData(d: Uint8Array, o: number): boolean {
+  const r = d[o] ?? 0;
+  const g = d[o + 1] ?? 0;
+  const b = d[o + 2] ?? 0;
   const a = d[o + 3] ?? 0;
-  return (
-    a > 60 && a < 95 && Math.abs((d[o] ?? 0) - 126) < 4 && d[o] === d[o + 1] && d[o] === d[o + 2]
-  );
+  if (a > 60 && a < 95 && Math.abs(r - 126) < 4 && r === g && r === b) return true;
+  return a > 0 && r > 120 && Math.abs(r - b) < 12 && (g < r - 25 || (a < 95 && g <= r));
 }
 
 /** Where a map pixel is: elsewhere, Switzerland or Liechtenstein, Austria. */
@@ -91,8 +97,9 @@ function fillCountry(
       }
     xs.sort((a, b) => a - b);
     for (let k = 0; k + 1 < xs.length; k += 2) {
-      const from = Math.max(0, Math.ceil(((xs[k] as number) - west) / perPx - 0.5));
-      const to = Math.min(width - 1, Math.floor(((xs[k + 1] as number) - west) / perPx - 0.5));
+      // (`west` is the centre of column 0: a column is inside when its centre is)
+      const from = Math.max(0, Math.ceil(((xs[k] as number) - west) / perPx));
+      const to = Math.min(width - 1, Math.floor(((xs[k + 1] as number) - west) / perPx));
       for (let x = from; x <= to; x++) country[y * width + x] = value;
     }
   });
@@ -156,6 +163,11 @@ export interface ForeignLayers {
   ch?: Float32Array;
   /** GeoSphere's nowcast step. */
   at?: Float32Array;
+  /**
+   * `at` is a forecast for a measured frame (GeoSphere's analysis of its time isn't out yet):
+   * only drawn where DWD has no data, never over DWD's measurement.
+   */
+  atGapsOnly?: boolean;
 }
 
 /**
@@ -163,7 +175,9 @@ export interface ForeignLayers {
  * - in Switzerland and Liechtenstein MeteoSwiss's radar (the country's own, better than DWD's
  *   far edge), else GeoSphere's nowcast where its grid reaches (eastern Switzerland), else DWD;
  * - in Austria GeoSphere's nowcast, else DWD;
- * - elsewhere DWD, and where it has no data (its grey), MeteoSwiss's or GeoSphere's.
+ * - elsewhere DWD, and where it has no data (its grey, its coverage line), MeteoSwiss's or
+ *   GeoSphere's;
+ * - GeoSphere's forecast in a measured frame (`atGapsOnly`) only where DWD has no data.
  * Returns the pixels changed (0: the frame stays DWD's image).
  */
 export function composite(dwd: Rgba, lookup: Lookup, layers: ForeignLayers): number {
@@ -177,11 +191,13 @@ export function composite(dwd: Rgba, lookup: Lookup, layers: ForeignLayers): num
     if (ci < 0 && ai < 0) continue;
     const o = i * 4;
     const where = lookup.country[i];
-    if (where === ELSEWHERE && !noData(d, o)) continue;
+    const gap = noData(d, o);
+    if (where === ELSEWHERE && !gap) continue;
     const chv = layers.ch && ci >= 0 ? (layers.ch[ci] as number) : Number.NaN;
     const atv = layers.at && ai >= 0 ? (layers.at[ai] as number) : Number.NaN;
-    const v = where === AUSTRIA ? atv : Number.isFinite(chv) ? chv : atv;
-    if (!Number.isFinite(v)) continue;
+    const fromAt = where === AUSTRIA || !Number.isFinite(chv);
+    const v = fromAt ? atv : chv;
+    if (!Number.isFinite(v) || (fromAt && layers.atGapsOnly && !gap)) continue;
     paintRain(d, o, v);
     changed++;
   }

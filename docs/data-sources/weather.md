@@ -111,17 +111,29 @@ DWD's colours, so the map stays one image per frame:
 - **Where which:** in Switzerland and Liechtenstein MeteoSwiss's measurement, else (forecast
   frames, cells it has no value for) GeoSphere's nowcast where its grid reaches (eastern
   Switzerland); in Austria GeoSphere's; elsewhere DWD, and where DWD has no data (its grey,
-  126/126/126 at 30 %) MeteoSwiss's or GeoSphere's. Country areas come from the coverage
-  outlines (`coverage.ts`). A past frame gets the analysis of the GeoSphere run of its time;
-  frames more than 75 minutes before the newest run have none (six runs are kept). Asked
-  without a `start`, the API leaves out a run's steps that are already past (the newest run's
-  analysis too), so every request names its times.
-  Forecast frames beyond MeteoSwiss's measurement show GeoSphere's nowcast in Austria and its
-  grid's part of Switzerland, and DWD's grey elsewhere in Switzerland.
+  126/126/126 at 30 %, and its magenta coverage line) MeteoSwiss's or GeoSphere's. Country
+  areas come from the imagery coverage outlines (`apps/places/src/imagery-coverage.json`).
+  A measured frame gets the analysis of the GeoSphere run of its time, never a forecast in
+  place of DWD's measurement: a frame newer than GeoSphere's newest run (the "now" frame,
+  mostly: GeoSphere's analysis comes ~15 minutes after DWD's) keeps DWD's data in Austria and
+  gets the newest run's forecast only where DWD has none, until the analysis is out (it is
+  made again every 5 minutes until then). Frames more
+  than 75 minutes before the newest run have none (six runs are kept). Asked without a
+  `start`, the API leaves out a run's steps that are already past (the newest run's analysis
+  too), so every request names its times.
+  Forecast frames have no MeteoSwiss (it measures only): they show GeoSphere's nowcast in
+  Austria and its grid's part of Switzerland (east of 8.1° E), DWD's own forecast in the rest
+  of northern Switzerland, and DWD's grey south of the Alps west of 8.1° E.
+- **Credit:** the frames with the two drawn in are only for clients that name them in the
+  credit line: `GET /v1/radar/<frame>/image?sources=meteoswiss,geosphere` (the web app and
+  the Android app from this version). Without it (older Android builds, which credit DWD
+  alone) the image is DWD's as it is.
 - **Reading the files:** [jsfive](https://github.com/usnistgov/jsfive) (pure JavaScript HDF5
-  reader, no native code; 1.5 MB in node_modules, the places service only), for both formats. GeoSphere's `rr` is int16 in units of its
-  `scale_factor` (0.01 kg m⁻² = 0.01 mm) per 15 minutes, ×4 for mm/h; negative values
-  (`missing_value` −999) are no data. jsfive logs "Attribute REFERENCE_LIST type not
+  reader, no native code; 1.5 MB in node_modules, the places service only), for both
+  formats. GeoSphere's `rr` is int16 in units of 0.01 kg m⁻² (0.01 mm) per 15 minutes, ×4
+  for mm/h; negative values (−999) are no data. The file says so in `scale_factor` and
+  `missing_value`, but jsfive doesn't show rr's attributes, so both are assumed (checked
+  against the API's point series). jsfive logs "Attribute REFERENCE_LIST type not
   implemented" for NetCDF's dimension scales: harmless.
 - **Coordinates:** LV95 by swisstopo's approximate formulas (about a metre), Austria Lambert
   through MGI (EPSG:1618's Helmert, inverted) and LCC on Bessel; checked against the cell
@@ -131,10 +143,18 @@ DWD's colours, so the map stays one image per frame:
   MeteoSwiss file per measured frame (the one 5 minutes before or after where it is missing:
   the composite has gaps, 3 of 8 files between 17:00 and 17:35 on 2026-12-11; the storage
   answers 403 for a missing file), GeoSphere's newest run once per run (its metadata every
-  5 minutes), one step for a past frame; each file once, a failed one again after 2 minutes.
-  A frame a source was missing in is made again with the forecast frames (5 minutes), not
-  kept for good. Measured on 2026-12-11: a frame composited in ~1.7 s once its files are
-  there; RSS 112 → 260 MB in a test process that made two frames with and without them.
+  5 minutes), one step for a past frame; each file once, a failed one again after 2 minutes
+  (60 s timeout: GeoSphere answered in up to 47 s on 2026-12-11, and no frame waits for it). When the metadata is behind a new run (the offsets then name other runs),
+  it is read again once.
+- **Never slower than DWD:** a frame waits at most 6 s (or DWD's own download) for the two;
+  without them in time it is DWD's alone, and made again as soon as they are there. A frame a
+  source was missing in is made again after 5 minutes, not kept for good; until then (and a
+  forecast frame until its new version is made) the one made before is served at once. DWD's
+  images are kept apart from the composites, so making a frame again doesn't download DWD's.
+  Measured on 2026-12-11: a frame composited in ~1.7 s once its files are there.
+- **Memory:** at most 4 MeteoSwiss grids (1.8 MB each) and 18 GeoSphere steps (1.2 MB each:
+  a run and the past hour's analyses), the pixel lookup (~13 MB) and 40 composites (~0.1 MB
+  each): ~45 MB.
 - **Off switch:** `PLACES_RADAR_FOREIGN=0` serves DWD's frames as they are.
 
 ## Air quality

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
+import type { Rgba } from "../src/png.ts";
 import {
   AUSTRIA,
   buildLookup,
@@ -23,62 +24,11 @@ import {
   parseNowcastRef,
 } from "../src/radar/geosphere.ts";
 import { parseRzc, RZC_COLS, rzcCell, rzcUrl } from "../src/radar/meteoswiss.ts";
-import { decodePng, encodePng, type Rgba } from "../src/radar/png.ts";
 import { wgs84ToAustriaLambert, wgs84ToLv95 } from "../src/radar/projections.ts";
 
 // hand-made in the structure of the real files (fixtures/radar/make.py)
 const read = (name: string) =>
   new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures", "radar", name)));
-
-describe("PNG", () => {
-  it("decodes what it encodes", () => {
-    const img: Rgba = { width: 3, height: 2, data: new Uint8Array(24).map((_, i) => i * 10) };
-    expect(decodePng(encodePng(img))).toEqual(img);
-  });
-
-  it("decodes RGB and palette images, and rows with a filter", () => {
-    const png = (type: number, raw: number[], extra: Buffer[] = []) => {
-      const chunk = (kind: string, body: Buffer) => {
-        const head = Buffer.alloc(8);
-        head.writeUInt32BE(body.length);
-        head.write(kind, 4, "ascii");
-        return Buffer.concat([head, body, Buffer.alloc(4)]); // the decoder doesn't check CRCs
-      };
-      const ihdr = Buffer.alloc(13);
-      ihdr.writeUInt32BE(2, 0);
-      ihdr.writeUInt32BE(1, 4);
-      ihdr.set([8, type, 0, 0, 0], 8);
-      return Buffer.concat([
-        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-        chunk("IHDR", ihdr),
-        ...extra,
-        chunk("IDAT", deflateSync(Buffer.from(raw))),
-        chunk("IEND", Buffer.alloc(0)),
-      ]);
-    };
-    // RGB, filter 1 (Sub): the second pixel is the first plus (1, 2, 3)
-    expect([...decodePng(png(2, [1, 10, 20, 30, 1, 2, 3])).data]).toEqual([
-      10, 20, 30, 255, 11, 22, 33, 255,
-    ]);
-    // a palette with transparency for its first colour
-    const plte = Buffer.concat([
-      Buffer.from([0, 0, 0, 6]),
-      Buffer.from("PLTE"),
-      Buffer.from([1, 2, 3, 4, 5, 6]),
-      Buffer.alloc(4),
-    ]);
-    const trns = Buffer.concat([
-      Buffer.from([0, 0, 0, 1]),
-      Buffer.from("tRNS"),
-      Buffer.from([0]),
-      Buffer.alloc(4),
-    ]);
-    expect([...decodePng(png(3, [0, 0, 1], [plte, trns])).data]).toEqual([
-      1, 2, 3, 0, 4, 5, 6, 255,
-    ]);
-    expect(() => decodePng(new Uint8Array([1, 2, 3]))).toThrow(/not a PNG/);
-  });
-});
 
 describe("projections", () => {
   it("converts swisstopo's worked example to LV95", () => {
@@ -189,13 +139,15 @@ describe("composite", () => {
   });
 
   it("uses MeteoSwiss in Switzerland, GeoSphere in Austria, and either only where DWD has no data elsewhere", () => {
-    const img = frame([RAIN, RAIN, RAIN, GREY, RAIN, GREY]);
+    const LINE = [204, 47, 206, 136]; // DWD's magenta coverage line, antialiased
+    const PURPLE = [0xcc, 0x00, 0x98, 255]; // DWD's colour from 75 mm/h
+    const img = frame([RAIN, RAIN, RAIN, GREY, RAIN, GREY, LINE, PURPLE]);
     const changed = composite(
       img,
       lookup(
-        [SWISS, SWISS, AUSTRIA, ELSEWHERE, ELSEWHERE, ELSEWHERE],
-        [0, 1, 0, 0, 0, -1],
-        [0, 0, 1, 1, 1, -1],
+        [SWISS, SWISS, AUSTRIA, ELSEWHERE, ELSEWHERE, ELSEWHERE, ELSEWHERE, ELSEWHERE],
+        [0, 1, 0, 0, 0, -1, 0, 0],
+        [0, 0, 1, 1, 1, -1, 1, 1],
       ),
       { ch: Float32Array.from([0, Number.NaN]), at: Float32Array.from([6, 0]) },
     );
@@ -212,8 +164,21 @@ describe("composite", () => {
       ...RAIN,
       // outside both grids: as it was
       ...GREY,
+      // DWD's coverage line is no data either; its heavy rain is
+      ...[0, 0, 0, 0],
+      ...PURPLE,
     ]);
-    expect(changed).toBe(4);
+    expect(changed).toBe(5);
+  });
+
+  it("draws GeoSphere's forecast into a measured frame only where DWD has no data", () => {
+    const img = frame([RAIN, GREY, RAIN]);
+    composite(img, lookup([AUSTRIA, AUSTRIA, SWISS], [-1, -1, 0], [0, 0, 0]), {
+      ch: Float32Array.from([Number.NaN]),
+      at: Float32Array.from([6]),
+      atGapsOnly: true,
+    });
+    expect([...img.data]).toEqual([...RAIN, ...[0xff, 0xff, 0x01, 255], ...RAIN]);
   });
 
   it("finds a Bern pixel's cells and country", () => {
@@ -304,6 +269,41 @@ describe("ForeignRadar", () => {
     // a gap is no failure worth a warning
     expect(warn).not.toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+
+  it("gives a measured frame newer than GeoSphere's newest run its forecast only for DWD's gaps", async () => {
+    const { radar } = fake("2026-12-11T17:15+00:00");
+    // 17:20: measured by DWD; GeoSphere's analysis of 17:30 isn't out yet, the run of 17:15
+    // has a forecast for 17:30
+    const m = await radar.layers(Date.UTC(2026, 11, 11, 17, 20), false);
+    expect(m.complete).toBe(false);
+    expect(m.atGapsOnly).toBe(true);
+    expect(m.at?.[nowcastCell(330_000, 300_000)]).toBeCloseTo(4);
+    expect(m.ch).toBeDefined();
+    // once it's a forecast frame, the same step counts in full
+    const f = await radar.layers(Date.UTC(2026, 11, 11, 17, 30), true);
+    expect(f).toMatchObject({ complete: true });
+    expect(f.atGapsOnly).toBeUndefined();
+  });
+
+  it("asks for the run again when the API's runs moved on since the metadata was read", async () => {
+    const urls: string[] = [];
+    let newest = "2026-12-11T17:00+00:00";
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      if (url.endsWith("/metadata")) return Response.json({ last_forecast_reftime: newest });
+      if (url.includes("meteoschweiz")) return new Response(files.rzc);
+      // offset 0 is the run of 17:15 now (its steps from 17:15), offset 1 the run of 17:00
+      return new Response(url.includes("forecast_offset=1") ? files.step : files.run);
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    await radar.layers(Date.UTC(2026, 11, 11, 17, 15), true);
+    newest = "2026-12-11T17:15+00:00";
+    // the metadata read a minute ago still says 17:00: "offset 0 from 17:00" has no 17:00
+    const a = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(a.at?.[nowcastCell(330_000, 300_000)]).toBeCloseTo(2);
+    expect(urls.filter((u) => u.endsWith("/metadata"))).toHaveLength(2);
+    expect(urls.filter((u) => u.includes("forecast_offset=1"))).toHaveLength(1);
   });
 
   it("gives a forecast frame the newest run's step, and no MeteoSwiss", async () => {

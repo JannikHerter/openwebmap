@@ -32,10 +32,9 @@ def nowcast(path, units, steps):
         for s, value in enumerate(steps):
             rr[s, 100:120, 300:320] = value  # Austria Lambert x 320–339 km, y 290–309 km
         rr[:, 0, 0] = -999
-        d = f.create_dataset("rr", data=rr, compression="gzip")
-        d.attrs["scale_factor"] = np.array([0.01])
-        d.attrs["missing_value"] = np.array([-999], dtype=np.int16)
-        d.attrs["units"] = np.bytes_(b"kg m-2")
+        # (the real file's rr has scale_factor 0.01 and missing_value -999, but jsfive shows no
+        # attributes of it: parseNowcast assumes them, and so does this file, without any)
+        f.create_dataset("rr", data=rr, compression="gzip")
         t = f.create_dataset("time", data=np.array([i * (15 if "minutes" in units else 0) for i in range(len(steps))], dtype=np.int64))
         t.attrs["units"] = np.bytes_(units.encode())
 

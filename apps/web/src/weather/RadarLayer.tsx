@@ -26,8 +26,12 @@ const attribution = (): string => {
   return `${t("attrRadar")} Deutscher Wetterdienst (${cc}), MeteoSwiss, GeoSphere Austria (${cc})`;
 };
 
-/** One image per frame, covering the whole radar area (apps/places/src/radar.ts). */
-const imageOf = (frame: string) => `${window.location.origin}/api/places/v1/radar/${frame}/image`;
+/**
+ * One image per frame, covering the whole radar area (apps/places/src/radar.ts). `sources`:
+ * the national products this client credits (`attribution`), drawn in only then.
+ */
+const imageOf = (frame: string) =>
+  `${window.location.origin}/api/places/v1/radar/${frame}/image?sources=meteoswiss,geosphere`;
 
 /** Image corners: top left, top right, bottom right, bottom left. */
 const cornersOf = ([w, s, e, n]: [number, number, number, number]) =>

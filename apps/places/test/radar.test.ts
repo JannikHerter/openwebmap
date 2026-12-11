@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { decodePng, encodePng } from "../src/png.ts";
 import type { ForeignRadar } from "../src/radar/foreign.ts";
 import { RZC_COLS, RZC_ROWS } from "../src/radar/meteoswiss.ts";
-import { decodePng, encodePng } from "../src/radar/png.ts";
 import {
   frameId,
   frameInWindow,
@@ -110,7 +110,9 @@ describe("RadarService", () => {
     const service = new RadarService("test", fetchImpl, foreign);
     const { frames } = await service.frames();
     const [first, second] = frames.filter((f) => !f.forecast);
-    const out = await service.image(first?.id ?? "");
+    // a client that doesn't credit MeteoSwiss and GeoSphere: DWD's frame as it is
+    expect(await service.image(first?.id ?? "")).toEqual({ status: "ok", body: dwd });
+    const out = await service.image(first?.id ?? "", true, true);
     if (out.status !== "ok") throw new Error(out.status);
     const img = decodePng(out.body);
     // DWD's 5–7.5 mm/h yellow wherever MeteoSwiss's grid reaches (outside the countries: DWD has no data)
@@ -122,9 +124,79 @@ describe("RadarService", () => {
     // not a PNG it can read: DWD's body unchanged
     vi.spyOn(console, "warn").mockImplementation(() => {});
     dwd = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-    const raw = await service.image(second?.id ?? "");
+    const raw = await service.image(second?.id ?? "", true, true);
     expect(raw).toEqual({ status: "ok", body: dwd });
     vi.restoreAllMocks();
+  });
+
+  it("doesn't let a slow national source hold up DWD's frame, and draws it in once it's there", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
+    for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
+    const dwd = encodePng(grey);
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      return url.includes("GetCapabilities")
+        ? new Response(CAPS.replace("2026-11-24T17:15", end))
+        : new Response(new Uint8Array(dwd), { headers: { "content-type": "image/png" } });
+    }) as unknown as typeof fetch;
+    const rain = new Float32Array(RZC_ROWS * RZC_COLS).fill(6);
+    let arrive: (() => void) | undefined;
+    const slow = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    let asked = 0;
+    const foreign = {
+      radar: {
+        layers: async () => {
+          asked++;
+          await slow;
+          return { complete: true, ch: rain };
+        },
+      } as unknown as ForeignRadar,
+      outlines: {},
+    };
+    const service = new RadarService("test", fetchImpl, foreign);
+    const { now } = await service.frames();
+    const pending = service.image(now, true, true);
+    await vi.advanceTimersByTimeAsync(6_000);
+    // after 6 s: DWD's frame alone
+    expect(await pending).toEqual({ status: "ok", body: dwd });
+    // MeteoSwiss answers: the frame is made again (DWD's image from memory) and kept
+    arrive?.();
+    await expect.poll(() => asked).toBe(2);
+    const yellow = async () => {
+      const out = await service.image(now, true, true);
+      if (out.status !== "ok") return 0;
+      const img = decodePng(out.body);
+      let n = 0;
+      for (let i = 0; i < img.data.length; i += 4) if (img.data[i + 2] === 0x01) n++;
+      return n;
+    };
+    await expect.poll(yellow).toBeGreaterThan(0);
+    expect(calls.filter((u) => u.includes("GetMap"))).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it("draws the national products in only for a client that credits them", async () => {
+    const { createApp } = await import("../src/server.ts");
+    const asked: boolean[] = [];
+    const radar = {
+      image: async (_id: string, _used: boolean, foreign: boolean) => {
+        asked.push(foreign);
+        return { status: "ok", body: Buffer.from([1]) };
+      },
+    };
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+      radar,
+    } as never);
+    for (const q of ["", "?sources=meteoswiss", "?sources=meteoswiss,geosphere"])
+      expect((await app.request(`/v1/radar/202612111500/image${q}`)).status).toBe(200);
+    expect(asked).toEqual([false, false, true]);
   });
 
   it("fetches all frames ahead while the radar is in use", async () => {

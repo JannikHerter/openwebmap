@@ -1,7 +1,7 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
+import { decodePng, encodePng } from "./png.ts";
 import { buildLookup, composite, type Lookup } from "./radar/composite.ts";
 import type { ForeignRadar } from "./radar/foreign.ts";
-import { decodePng, encodePng } from "./radar/png.ts";
 
 /**
  * Rain radar from DWD Open Data: the German radar composite with its two-hour nowcast
@@ -11,7 +11,8 @@ import { decodePng, encodePng } from "./radar/png.ts";
  * Switzerland's and Austria's own products are drawn into DWD's images (`radar/`): DWD's
  * composite has no data south of the Alps and east of ~14° E. MeteoSwiss's radar (OGD) in
  * Switzerland and Liechtenstein, GeoSphere Austria's nowcast (CC BY 4.0) in Austria, and both
- * where DWD has none.
+ * where DWD has none. Only for clients that credit them (`?sources=meteoswiss,geosphere`, see
+ * `RADAR_FOREIGN_SOURCES`): older ones credit DWD alone and get DWD's image as it is.
  *
  * Browsers only see our frames, each one image of the whole radar area (DWD takes seconds
  * per request, tile by tile the overlay took ~20 s to appear). Only frames in the product's
@@ -36,6 +37,13 @@ const MAX_IMAGES = 40;
 /** DWD answers one image at a time in seconds; two at once is plenty. */
 const PARALLEL = 2;
 const FORECAST_TTL_MS = 5 * 60_000;
+/** A frame made this recently is answered at once while it is made again (a forecast). */
+const STALE_MS = 15 * 60_000;
+/**
+ * The national products don't hold up DWD's frame longer than this (or DWD's own download):
+ * without them in time, the frame is DWD's alone and made again once they are there.
+ */
+const FOREIGN_DEADLINE_MS = 6_000;
 /** While someone looked at the radar this recently, new frames are fetched ahead. */
 const WARM_WHILE_USED_MS = 10 * 60_000;
 /** ~1 km per pixel over the area: the radar's own resolution. */
@@ -129,16 +137,34 @@ export function radarImageUrl(time: string): string {
 
 export type RadarImage = { status: "ok"; body: Buffer } | { status: "unknown-frame" | "error" };
 
+/**
+ * The national products' ids in `?sources=` (the credits a client shows): the frames with them
+ * drawn in are only for clients that name both.
+ */
+export const RADAR_FOREIGN_SOURCES = ["meteoswiss", "geosphere"];
+
+/** `final`: kept for good (a measured frame with every source); else made again after a while. */
+interface CachedImage {
+  body: Buffer;
+  at: number;
+  forecast: boolean;
+  final: boolean;
+}
+
+type Made = { image: RadarImage; final: boolean };
+
 /** Country outlines (rings of lon/lat) for the national products' areas. */
 export type RadarOutlines = Partial<Record<"CH" | "LI" | "AT", Array<Array<[number, number]>>>>;
 
 export class RadarService {
   private capabilities: { at: number; frames: RadarFramesResponse } | undefined;
-  /** `forecast`: asked again after FORECAST_TTL_MS (also a frame a national source was missing in). */
-  private readonly images = new Map<string, { body: Buffer; at: number; forecast: boolean }>();
+  /** DWD's frames as DWD sends them. */
+  private readonly images = new Map<string, CachedImage>();
+  /** The frames with the national products drawn in. */
+  private readonly composites = new Map<string, CachedImage>();
   private end = 0;
   private usedAt = 0;
-  private readonly inflight = new Map<string, Promise<{ image: RadarImage; complete: boolean }>>();
+  private readonly inflight = new Map<string, Promise<RadarImage>>();
   private active = 0;
   private readonly waiting: Array<() => void> = [];
   private readonly fetchImpl: typeof fetch;
@@ -209,63 +235,111 @@ export class RadarService {
   warm(): void {
     this.usedAt = Date.now();
     const frames = this.capabilities?.frames.frames ?? [];
-    for (const f of [...frames].reverse()) void this.image(f.id, false).catch(() => {});
+    for (const f of [...frames].reverse())
+      void this.image(f.id, false, this.foreign !== undefined).catch(() => {});
   }
 
-  async image(id: string, used = true): Promise<RadarImage> {
+  /** `foreign`: with the national products drawn in (for a client that credits them). */
+  async image(id: string, used = true, foreign = false): Promise<RadarImage> {
     if (used) this.usedAt = Date.now();
     await this.frames();
     const frame = frameInWindow(id, this.end);
     if (!frame) return { status: "unknown-frame" };
-    const cached = this.images.get(id);
-    // a forecast is recomputed every 5 minutes, a measurement never changes
-    if (cached && (!cached.forecast || Date.now() - cached.at < FORECAST_TTL_MS))
-      return { status: "ok", body: cached.body };
-    if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS) return { status: "error" };
-    let pending = this.inflight.get(id);
-    if (!pending) {
-      pending = this.render(frame).finally(() => this.inflight.delete(id));
-      this.inflight.set(id, pending);
-    }
-    const { image: result, complete } = await pending;
-    if (result.status === "ok") {
-      this.images.delete(id);
-      if (this.images.size >= MAX_IMAGES) {
-        const oldest = this.images.keys().next().value;
-        if (oldest !== undefined) this.images.delete(oldest);
-      }
-      this.images.set(id, {
-        body: result.body,
-        at: Date.now(),
-        forecast: frame.forecast || !complete,
-      });
-    }
-    return result;
+    if (!foreign || !this.foreign) return this.dwd(id, frame, used);
+    return this.cached(this.composites, `all:${id}`, id, frame, used, () => this.render(id, frame));
+  }
+
+  private dwd(id: string, frame: { time: string; forecast: boolean }, used: boolean) {
+    return this.cached(this.images, `dwd:${id}`, id, frame, used, async () => {
+      const image = await this.download(frame.time);
+      return { image, final: !frame.forecast };
+    });
   }
 
   /**
-   * DWD's image of the frame with the national products drawn in. `complete`: false when one
-   * of them didn't answer (the frame is made again in a few minutes, not kept for good). A
-   * failed composite serves DWD's image as it is.
+   * A frame from `cache`, else made (once at a time). A measured frame with every source is
+   * kept for good, others are made again after FORECAST_TTL_MS: until then, one made in the
+   * last STALE_MS is answered at once (unless it was a forecast and the time is measured now).
    */
-  private async render(frame: {
-    time: string;
-    forecast: boolean;
-  }): Promise<{ image: RadarImage; complete: boolean }> {
-    const [image, layers] = await Promise.all([
-      this.download(frame.time),
-      this.foreign?.radar.layers(Date.parse(frame.time), frame.forecast),
-    ]);
-    if (image.status !== "ok" || !this.foreign || !layers) return { image, complete: true };
+  private async cached(
+    cache: Map<string, CachedImage>,
+    key: string,
+    id: string,
+    frame: { forecast: boolean },
+    used: boolean,
+    make: () => Promise<Made>,
+  ): Promise<RadarImage> {
+    const hit = cache.get(id);
+    const age = hit ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
+    const same = hit?.forecast === frame.forecast;
+    if (hit && same && (hit.final || age < FORECAST_TTL_MS))
+      return { status: "ok", body: hit.body };
+    if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS)
+      return hit && same ? { status: "ok", body: hit.body } : { status: "error" };
+    let pending = this.inflight.get(key);
+    if (!pending) {
+      pending = make()
+        .then(({ image, final }) => {
+          if (image.status === "ok") {
+            cache.delete(id);
+            if (cache.size >= MAX_IMAGES) {
+              const oldest = cache.keys().next().value;
+              if (oldest !== undefined) cache.delete(oldest);
+            }
+            cache.set(id, { body: image.body, at: Date.now(), forecast: frame.forecast, final });
+          }
+          return image;
+        })
+        .finally(() => this.inflight.delete(key));
+      this.inflight.set(key, pending);
+    }
+    if (hit && same && age < STALE_MS) {
+      pending.catch(() => {});
+      return { status: "ok", body: hit.body };
+    }
+    return pending;
+  }
+
+  /**
+   * DWD's image of the frame with the national products drawn in. Not final when one of them
+   * didn't answer, or not within FOREIGN_DEADLINE_MS (then the frame is made again as soon as
+   * they are there). A failed composite serves DWD's image as it is.
+   */
+  private async render(id: string, frame: { time: string; forecast: boolean }): Promise<Made> {
+    const foreign = this.foreign;
+    const deadline = Date.now() + FOREIGN_DEADLINE_MS;
+    const pending = foreign?.radar.layers(Date.parse(frame.time), frame.forecast);
+    pending?.catch(() => {});
+    const image = await this.dwd(id, frame, true);
+    if (image.status !== "ok" || !foreign || !pending) return { image, final: false };
+    let timer: NodeJS.Timeout | undefined;
+    const layers = await Promise.race([
+      pending,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), Math.max(0, deadline - Date.now()));
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (!layers) {
+      // too slow: DWD's frame now, the composite once the national products are there
+      void pending
+        .then(() => {
+          const stale = this.composites.get(id);
+          if (stale && !stale.final) this.composites.delete(id);
+          return this.image(id, false, true);
+        })
+        .catch(() => {});
+      return { image, final: false };
+    }
+    const final = !frame.forecast && layers.complete;
     try {
       const rgba = decodePng(image.body);
       if (this.lookup?.width !== rgba.width || this.lookup.height !== rgba.height)
-        this.lookup = buildLookup(rgba.width, rgba.height, RADAR_BOUNDS, this.foreign.outlines);
-      if (!composite(rgba, this.lookup, layers)) return { image, complete: layers.complete };
-      return { image: { status: "ok", body: encodePng(rgba) }, complete: layers.complete };
+        this.lookup = buildLookup(rgba.width, rgba.height, RADAR_BOUNDS, foreign.outlines);
+      if (!composite(rgba, this.lookup, layers)) return { image, final };
+      return { image: { status: "ok", body: encodePng(rgba) }, final };
     } catch (err) {
       console.warn(`radar: composite ${frame.time}: ${(err as Error).message}`);
-      return { image, complete: false };
+      return { image, final: false };
     }
   }
 

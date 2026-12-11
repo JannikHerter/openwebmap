@@ -39,7 +39,7 @@ import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { ParkingStore } from "./parking.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
-import type { RadarService } from "./radar.ts";
+import { RADAR_FOREIGN_SOURCES, type RadarService } from "./radar.ts";
 import {
   type ReviewMirror,
   type ReviewQuery,
@@ -604,8 +604,11 @@ export function createApp(
 
   app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
+    // the national products only for clients that credit them (older ones show DWD alone)
+    const sources = new Set((c.req.query("sources") ?? "").split(","));
+    const foreign = RADAR_FOREIGN_SOURCES.every((s) => sources.has(s));
     const result = await deps.radar
-      .image(c.req.param("frame"))
+      .image(c.req.param("frame"), true, foreign)
       .catch((err: unknown) => logUpstream("radar image", err));
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
