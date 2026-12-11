@@ -707,8 +707,8 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   large answer ends with the connection, as MOTIS' do: no Content-Length), and its stops are
   parsed one by one as they arrive, keeping only id, name and position.
 - **Memory.** With the routes the service needs `TRANSIT_MEMORY=768m` (the compose files' box
-  sizes): its heap is capped at 256 MB, the routes' arrays are ~70 MB outside it, and a
-  discovery takes it to ~500 MB in all.
+  sizes): its heap is capped at 256 MB, the routes' arrays are ~70 MB outside it. It starts at
+  344 MB; three 2–3 h discoveries at once took it to 430 MB.
 - **Web** (`outing/HikesPanel.tsx`, the "Hikes" chip; a hiking route's popup has "Stages by
   train and bus"): the Stage's length (2–4, 3–6, 5–8 h) and the trip there (up to 1 h, 1–2 h,
   2–3 h), the Stages on the map. Choosing one makes it the Tour of an Outing by public

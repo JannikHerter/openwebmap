@@ -310,11 +310,16 @@ export class HikingRoutes {
     }));
   }
 
-  static async load(file: string): Promise<HikingRoutes> {
+  /** The routes in `file`, none when it is missing; a file that can't be read is logged. */
+  static async load(
+    file: string,
+    log: (message: string) => void = console.error,
+  ): Promise<HikingRoutes> {
     try {
       const data = JSON.parse(await readFile(file, "utf8")) as { routes?: HikingRouteRow[] };
       return new HikingRoutes(Array.isArray(data.routes) ? data.routes : []);
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") log(`hikes: ${file}: ${e}`);
       return new HikingRoutes([]);
     }
   }

@@ -19,7 +19,7 @@ car parks the transit service drives to (1.2 MB; also served at `/tiles/carparks
 like the tiles): [transit.md#park-and-ride](transit.md#park-and-ride).
 
 **Hiking routes.** And `data/tiles/hiking-routes.json`, the hiking route relations as one
-line each for hikes by public transport (13.7 MB; `scripts/data/hiking-routes.ts`):
+line each for hikes by public transport (14.1 MB; `scripts/data/hiking-routes.ts`):
 [transit.md#hikes](transit.md#hikes).
 
 **Junction routes.** The same build writes `data/tiles/junctions-cycling.json` and

@@ -46,7 +46,7 @@ log(
 );
 
 // Hikes by public transport: the waymarked hiking routes (scripts/data/build-overlays.sh)
-const hikingRoutes = await HikingRoutes.load(config.hikingRoutes);
+const hikingRoutes = await HikingRoutes.load(config.hikingRoutes, log);
 log(
   hikingRoutes.size
     ? `hikes: ${hikingRoutes.size} hiking routes`
@@ -94,7 +94,7 @@ watchFile(config.carParks, { interval: 10 * 60_000, persistent: false }, async (
   log(`park and ride: reloaded, ${next.size} car parks`);
 });
 watchFile(config.hikingRoutes, { interval: 10 * 60_000, persistent: false }, async () => {
-  const next = await HikingRoutes.load(config.hikingRoutes);
+  const next = await HikingRoutes.load(config.hikingRoutes, log);
   deps.hikingRoutes = next.size ? next : undefined;
   log(`hikes: reloaded, ${next.size} hiking routes`);
 });
