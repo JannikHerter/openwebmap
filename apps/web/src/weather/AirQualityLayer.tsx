@@ -10,6 +10,7 @@ import { isDark } from "../lib/theme.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
+import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
 import { AIR_COLORS, AIR_LEVELS, isOldReading, newestReading, stationsToGeoJson } from "./air.ts";
@@ -189,7 +190,8 @@ export function AirQualityLayer() {
   // a click on a dot: what was measured there
   useEffect(() => {
     if (!map || !on) return;
-    const popup = new gl.Popup({ closeButton: true, maxWidth: "280px" });
+    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
+    keepPopupInView(popup, map);
     const onClick = (e: MapLayerMouseEvent) => {
       // a click there measures, or nothing happens while navigating (MapInteractions, RoutePopups)
       if (stateRef.current.measure || stateRef.current.view === "navigating") return;
