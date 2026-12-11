@@ -166,7 +166,11 @@ rebuild (`monthly-update.sh`), which needs ~20 % more disk and build memory.
 The Swiss timetables are not in it: with DE + NL + LU the CI import of the national GTFS took
 87 min instead of 1, hit its 13 GB limit and wrote 6.9 GB instead of 2.1 GB, far more than
 the ~10.9 GB estimated above. The feed (2.6 M trips, 1.05 M trip-to-trip transfers, 9.4 M
-`calendar_dates` rows) needs trimming first (data-sources/transit.md, "Not included").
+`calendar_dates` rows) needed trimming first (data-sources/transit.md, "Not included").
+That run imported the zip. Since then the import unpacks each feed and leaves out trips
+outside its 60 days (PR #127): measured that way, CH + DE + NL + LU finished at 5.80 GB in
+124 s (docs/research/2026-12-transit-import-scaling.md), so the feed is worth another try in
+a PR of its own.
 
 ## Suggested order
 

@@ -72,9 +72,9 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
 - **Public transport for Austria**: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
-- **Public transport for Switzerland and Liechtenstein**: the national GTFS is open, but our
-  import blew up with it (87 min, 13 GB, a 6.9 GB timetable): trim it first
-  (data-sources/transit.md, "Not included")
+- **Public transport for Switzerland and Liechtenstein**: the national GTFS is open. The zip
+  import blew up with it (87 min, 13 GB); unpacked, with the 60-day window, it took 124 s at
+  5.8 GB: try again, then check the box's MOTIS memory (data-sources/transit.md, "Not included")
 - Offline routing and search for saved areas
 - E2E tests (Playwright) in CI against a tiny test region
 
