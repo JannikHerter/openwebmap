@@ -2,7 +2,8 @@
 """Writes the radar test files, hand-made in the structure of the real ones (2026-12-11):
 MeteoSwiss's ODIM HDF5 radar composite (rzc.h5) and GeoSphere's NetCDF nowcast, one step
 (nowcast-step.nc: an older run's analysis, as one step comes, its time in days) and the newest
-run from its analysis (nowcast-run.nc: two steps, in minutes).
+run from its analysis (nowcast-run.nc: two steps, in minutes), each with its leadtime, and a
+forecast step where an analysis was asked for (nowcast-lead.nc).
 Needs h5py and numpy:  python3 make.py  (in this folder)."""
 import h5py
 import numpy as np
@@ -25,7 +26,7 @@ with h5py.File("rzc.h5", "w") as f:
     w.attrs["unit"] = np.bytes_(b"mm/h")
 
 
-def nowcast(path, units, steps):
+def nowcast(path, units, steps, leads):
     """rr: precipitation sum of the 15 minutes before, int16 in 0.01 kg m-2, rows from the south."""
     with h5py.File(path, "w") as f:
         rr = np.zeros((len(steps), 431, 701), dtype=np.int16)
@@ -37,7 +38,12 @@ def nowcast(path, units, steps):
         f.create_dataset("rr", data=rr, compression="gzip")
         t = f.create_dataset("time", data=np.array([i * (15 if "minutes" in units else 0) for i in range(len(steps))], dtype=np.int64))
         t.attrs["units"] = np.bytes_(units.encode())
+        # hours since the run's start: 0 for its analysis
+        lead = f.create_dataset("leadtime", data=np.array(leads, dtype=np.float64))
+        lead.attrs["units"] = np.bytes_(b"hours")
 
 
-nowcast("nowcast-step.nc", "days since 2026-12-11 17:00:00", [50])
-nowcast("nowcast-run.nc", "minutes since 2026-12-11 17:15:00", [25, 100])
+nowcast("nowcast-step.nc", "days since 2026-12-11 17:00:00", [50], [0])
+nowcast("nowcast-run.nc", "minutes since 2026-12-11 17:15:00", [25, 100], [0, 0.25])
+# what an offset one run too far back gives (a run the API skipped): 16:45's forecast for 17:00
+nowcast("nowcast-lead.nc", "days since 2026-12-11 17:00:00", [75], [0.25])

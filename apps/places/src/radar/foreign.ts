@@ -32,11 +32,20 @@ const GEOSPHERE_PARALLEL = 2;
 const REQUEST_TIMEOUT_MS = 60_000;
 /** A missing file (not yet published, or a gap) is asked again after this. */
 const RETRY_MS = 2 * 60_000;
+/** Far more than a file has (MeteoSwiss ~90 kB, a GeoSphere run ~1.3 MB). */
+const MAX_BYTES = 8 * 1024 * 1024;
 
-/** The national layers of a frame, and whether all sources answered (else ask again soon). */
+/**
+ * The national layers of a frame, and whether all sources answered (else ask again soon).
+ * `late`: a source missed the deadline; true once it brought a grid after all.
+ */
 export interface ForeignResult extends ForeignLayers {
   complete: boolean;
+  late?: Promise<boolean>;
 }
+
+/** An error that was already logged (a remembered failure): not logged again per frame. */
+class Quiet extends Error {}
 
 /**
  * MeteoSwiss's radar and GeoSphere's nowcast for the radar frames (radar.ts draws them into
@@ -46,7 +55,7 @@ export interface ForeignResult extends ForeignLayers {
 export class ForeignRadar {
   private readonly fetchImpl: typeof fetch;
   private readonly userAgent: string;
-  private readonly rzc = new Map<number, RainClasses | { failedAt: number }>();
+  private readonly rzc = new Map<number, RainClasses | { failedAt: number; gap: boolean }>();
   /** Valid time → the step and the run it is from (a newer run replaces a forecast step). */
   private readonly steps = new Map<number, { run: number; grid: RainClasses }>();
   private readonly failedSteps = new Map<number, number>();
@@ -58,12 +67,43 @@ export class ForeignRadar {
     this.fetchImpl = fetchImpl;
   }
 
-  /** A frame's layers: measured frames get MeteoSwiss, all get GeoSphere's step for the time. */
-  async layers(time: number, forecast: boolean): Promise<ForeignResult> {
+  /**
+   * A frame's layers: measured frames get MeteoSwiss, all get GeoSphere's step for the time.
+   * With a `deadline` (ms since the epoch) each source that isn't there by then is left out
+   * (`late` says when it came): MeteoSwiss's file comes in a second, GeoSphere's run in up to
+   * a minute (its first answer for a run: 20–47 s on 2026-12-11).
+   */
+  async layers(time: number, forecast: boolean, deadline?: number): Promise<ForeignResult> {
+    const swissP = forecast ? Promise.resolve(undefined) : this.swiss(time);
+    const atP = this.austria(time);
+    if (deadline === undefined) return this.result(forecast, await swissP, await atP);
+    let timer: NodeJS.Timeout | undefined;
+    const cutoff = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), Math.max(0, deadline - Date.now()));
+    });
     const [swiss, at] = await Promise.all([
-      forecast ? Promise.resolve(undefined) : this.swiss(time),
-      this.austria(time),
-    ]);
+      Promise.race([swissP, cutoff]),
+      Promise.race([atP, cutoff]),
+    ]).finally(() => clearTimeout(timer));
+    const out = this.result(
+      forecast,
+      swiss === "late" ? undefined : swiss,
+      at === "late" ? undefined : at,
+    );
+    if (swiss === "late" || at === "late") {
+      out.complete = false;
+      out.late = Promise.all([swissP, atP]).then(
+        ([s, a]) => (swiss === "late" && s !== undefined) || (at === "late" && Boolean(a)),
+      );
+    }
+    return out;
+  }
+
+  private result(
+    forecast: boolean,
+    swiss: { grid: RainClasses; final: boolean } | undefined,
+    at: { grid: RainClasses; analysis: boolean } | null | undefined,
+  ): ForeignResult {
     const ch = swiss?.grid;
     // a measured frame newer than GeoSphere's newest run: the run's step for its time is a
     // forecast, only for where DWD measured nothing (made again once the analysis is out)
@@ -112,21 +152,28 @@ export class ForeignRadar {
     // a missing file: 404, or 403 from data.geo.admin.ch's storage
     if (res.status === 404 || res.status === 403) return undefined;
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return new Uint8Array(await res.arrayBuffer());
+    if (Number(res.headers.get("content-length")) > MAX_BYTES) throw new Error("file too big");
+    const body = new Uint8Array(await res.arrayBuffer());
+    if (body.byteLength > MAX_BYTES) throw new Error("file too big");
+    return body;
   }
 
   /**
    * MeteoSwiss's file of the frame's 5 minutes (a frame between two: the one before), else the
-   * one 5 minutes before or after: the composite has gaps (2026-12-11 17:00–17:35: 17:05, 17:15
-   * and 17:20 missing), and frames are on quarter hours.
+   * one 5 minutes before or after: the composite has gaps (2026-12-11 16:40–19:20: 9 files
+   * missing, 16:40 and 16:45 in a row), and frames are on quarter hours.
    */
   private async swiss(time: number): Promise<{ grid: RainClasses; final: boolean } | undefined> {
     const t = Math.floor(time / RZC_STEP_MS) * RZC_STEP_MS;
+    let ownFailed = false;
     for (const c of [t, t - RZC_STEP_MS, t + RZC_STEP_MS]) {
       if (c > Date.now()) continue;
-      const grid = await this.swissAt(c);
-      // final: the frame's own file, or its own is long overdue (a gap in the composite)
-      if (grid) return { grid, final: c === t || Date.now() - t > RZC_LATE_MS };
+      const got = await this.swissAt(c);
+      if (got === "error" && c === t) ownFailed = true;
+      // final: the frame's own file, or its own is long overdue (a gap in the composite: the
+      // storage said it's missing, not an error that may pass)
+      if (got instanceof Uint8Array)
+        return { grid: got, final: c === t || (!ownFailed && Date.now() - t > RZC_LATE_MS) };
     }
     return undefined;
   }
@@ -138,25 +185,26 @@ export class ForeignRadar {
     this.failedSteps.clear();
   }
 
-  private async swissAt(t: number): Promise<RainClasses | undefined> {
+  /** The file of a time, "gap" when the storage says it's missing, "error" when it failed. */
+  private async swissAt(t: number): Promise<RainClasses | "gap" | "error"> {
     const cached = this.rzc.get(t);
     if (cached instanceof Uint8Array) return cached;
-    if (cached && Date.now() - cached.failedAt < RETRY_MS) return undefined;
+    if (cached && Date.now() - cached.failedAt < RETRY_MS) return cached.gap ? "gap" : "error";
     return this.once(`rzc:${t}`, async () => {
       try {
         const body = await this.get(rzcUrl(t));
         if (!body) {
           // a gap or not published yet: no warning, the neighbours are tried
-          this.keep(this.rzc, t, { failedAt: Date.now() }, MAX_RZC);
-          return undefined;
+          this.keep(this.rzc, t, { failedAt: Date.now(), gap: true }, MAX_RZC);
+          return "gap";
         }
         const grid = rainClasses(parseRzc(body));
         this.keep(this.rzc, t, grid, MAX_RZC);
         return grid;
       } catch (err) {
         console.warn(`radar: MeteoSwiss ${new Date(t).toISOString()}: ${(err as Error).message}`);
-        this.keep(this.rzc, t, { failedAt: Date.now() }, MAX_RZC);
-        return undefined;
+        this.keep(this.rzc, t, { failedAt: Date.now(), gap: false }, MAX_RZC);
+        return "error";
       }
     });
   }
@@ -175,7 +223,7 @@ export class ForeignRadar {
   private async newestRun(): Promise<number> {
     if (this.meta && Date.now() - this.meta.at < META_TTL_MS) return this.meta.ref;
     // (a failure is remembered: frames made again don't each ask while GeoSphere is down)
-    if (Date.now() - this.metaFailedAt < RETRY_MS) throw new Error("metadata failed recently");
+    if (Date.now() - this.metaFailedAt < RETRY_MS) throw new Quiet("metadata failed recently");
     return this.once("meta", async () => {
       try {
         const res = await this.geosphere(() =>
@@ -226,13 +274,21 @@ export class ForeignRadar {
             this.get(offset ? nowcastUrl(offset, t) : nowcastUrl(0, run, run + RUN_LENGTH_MS)),
           );
           if (!body) throw new Error("no such run");
-          return new Map([...parseNowcast(body)].map(([k, g]) => [k, rainClasses(g)]));
+          // the run each step says it is from (its leadtime): the offsets count the runs the
+          // API has, so a run it skipped would make "the run of 17:00" a forecast of 16:45's
+          return new Map(
+            [...parseNowcast(body)].map(([k, s]) => [
+              k,
+              { grid: rainClasses(s.rain), run: s.run ?? run },
+            ]),
+          );
         });
         const step = steps.get(t);
         if (step) {
-          for (const [k, grid] of steps) this.keep(this.steps, k, { run, grid }, MAX_STEPS);
+          for (const [k, s] of steps) this.keep(this.steps, k, s, MAX_STEPS);
           this.failedSteps.delete(t);
-          return { grid: step, analysis };
+          // (not the analysis it was asked for: a forecast, used only where DWD has no data)
+          return { grid: step.grid, analysis: analysis && step.run === t };
         }
         // an answer that starts after this step: a new run came out since the metadata was read,
         // the offsets name other runs now. One that holds earlier steps won't change by asking.
@@ -241,7 +297,8 @@ export class ForeignRadar {
         this.meta = undefined;
       }
     } catch (err) {
-      console.warn(`radar: GeoSphere ${new Date(t).toISOString()}: ${(err as Error).message}`);
+      if (!(err instanceof Quiet))
+        console.warn(`radar: GeoSphere ${new Date(t).toISOString()}: ${(err as Error).message}`);
       this.keep(this.failedSteps, t, Date.now(), MAX_STEPS);
       return undefined;
     }

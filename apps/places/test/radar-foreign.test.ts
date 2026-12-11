@@ -84,7 +84,9 @@ describe("GeoSphere nowcast", () => {
     const step = parseNowcast(read("nowcast-step.nc"));
     // 0.50 mm in 15 minutes: 2 mm/h; a file of one step counts in days
     expect([...step.keys()]).toEqual([Date.UTC(2026, 11, 11, 17, 0)]);
-    const grid = step.get(Date.UTC(2026, 11, 11, 17, 0)) as Float32Array;
+    const grid = step.get(Date.UTC(2026, 11, 11, 17, 0))?.rain as Float32Array;
+    // the run each step is from, by its leadtime: an analysis, then the run's forecast
+    expect(step.get(Date.UTC(2026, 11, 11, 17, 0))?.run).toBe(Date.UTC(2026, 11, 11, 17, 0));
     const cell = nowcastCell(330_000, 300_000);
     expect(grid[cell]).toBeCloseTo(2);
     expect(grid[nowcastCell(20_000, 190_000)]).toBeNaN(); // missing_value
@@ -94,7 +96,14 @@ describe("GeoSphere nowcast", () => {
       Date.UTC(2026, 11, 11, 17, 15),
       Date.UTC(2026, 11, 11, 17, 30),
     ]);
-    expect(run.get(Date.UTC(2026, 11, 11, 17, 30))?.[cell]).toBeCloseTo(4);
+    expect(run.get(Date.UTC(2026, 11, 11, 17, 30))?.rain[cell]).toBeCloseTo(4);
+    expect([...run.values()].map((s) => s.run)).toEqual([
+      Date.UTC(2026, 11, 11, 17, 15),
+      Date.UTC(2026, 11, 11, 17, 15),
+    ]);
+    expect(parseNowcast(read("nowcast-lead.nc")).get(Date.UTC(2026, 11, 11, 17, 0))?.run).toBe(
+      Date.UTC(2026, 11, 11, 16, 45),
+    );
     expect(grid.length).toBe(NOWCAST_ROWS * NOWCAST_COLS);
   });
 
@@ -230,7 +239,12 @@ describe("composite", () => {
 });
 
 describe("ForeignRadar", () => {
-  const files = { rzc: read("rzc.h5"), step: read("nowcast-step.nc"), run: read("nowcast-run.nc") };
+  const files = {
+    rzc: read("rzc.h5"),
+    step: read("nowcast-step.nc"),
+    run: read("nowcast-run.nc"),
+    lead: read("nowcast-lead.nc"),
+  };
 
   function fake(newest: string, fail: { rzc?: boolean; geo?: boolean } = {}) {
     const urls: string[] = [];
@@ -326,6 +340,71 @@ describe("ForeignRadar", () => {
     expect(a.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(2));
     expect(urls.filter((u) => u.endsWith("/metadata"))).toHaveLength(2);
     expect(urls.filter((u) => u.includes("forecast_offset=1"))).toHaveLength(1);
+  });
+
+  it("takes a step that isn't the run's analysis (a run the API skipped) only for DWD's gaps", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith("/metadata"))
+        return Response.json({ last_forecast_reftime: "2026-12-11T17:15+00:00" });
+      if (url.includes("meteoschweiz")) return new Response(files.rzc);
+      // offset 1 should be the run of 17:00, but its leadtime says 16:45's
+      return new Response(url.includes("forecast_offset=0") ? files.run : files.lead);
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    const a = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(a.atGapsOnly).toBe(true);
+    expect(a.complete).toBe(false);
+    expect(a.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(3));
+    vi.restoreAllMocks();
+  });
+
+  it("gives each source its own deadline, and says when the late one came", async () => {
+    let release: (() => void) | undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith("/metadata"))
+        return Response.json({ last_forecast_reftime: "2026-12-11T17:15+00:00" });
+      if (url.includes("meteoschweiz")) return new Response(files.rzc);
+      await slow; // GeoSphere's first answer for a run: 20–47 s
+      return new Response(url.includes("forecast_offset=0") ? files.run : files.step);
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    const t = Date.UTC(2026, 11, 11, 17, 0);
+    const a = await radar.layers(t, false, Date.now() + 50);
+    expect(a.ch?.[rzcCell(2_600_500, 1_189_500)]).toBe(rainClass(5));
+    expect(a.at).toBeUndefined();
+    expect(a.complete).toBe(false);
+    release?.();
+    expect(await a.late).toBe(true);
+    // asked again (the frame made again): both from memory, complete
+    const b = await radar.layers(t, false, Date.now() + 50);
+    expect(b.complete).toBe(true);
+    expect(b.late).toBeUndefined();
+  });
+
+  it("doesn't take a neighbour's MeteoSwiss file for good when the frame's own failed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 23));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith("/metadata"))
+        return Response.json({ last_forecast_reftime: "2026-12-11T17:00+00:00" });
+      // 17:00 fails (an error, not a gap), 16:55 is there
+      if (url.includes("meteoschweiz"))
+        return url.includes("rzc263451700")
+          ? new Response("", { status: 503 })
+          : new Response(files.rzc);
+      return new Response(files.step);
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    const a = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(a.ch).toBeDefined();
+    expect(a.complete).toBe(false);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("doesn't ask for the metadata again when the run's answer holds earlier steps", async () => {

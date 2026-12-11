@@ -149,6 +149,9 @@ export function RadarLayer() {
   // a slow frame, while it stays on screen: once more a little later (see SLOW_MS)
   useEffect(() => {
     if (!map || !frames || !frame || playing) return;
+    // already there (the frame list refreshed with the same frame): nothing to time
+    const shown = map.getSource(SOURCE) as ImageSource | undefined;
+    if (shown?.url?.startsWith(imageOf(frame)) && map.isSourceLoaded(SOURCE)) return;
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {

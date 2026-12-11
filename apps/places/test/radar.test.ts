@@ -165,8 +165,9 @@ describe("RadarService", () => {
     const service = new RadarService("test", fetchImpl, foreign);
     const { now } = await service.frames();
     const pending = service.image(now, true, true);
-    await vi.advanceTimersByTimeAsync(6_000);
-    // after 6 s: DWD's frame alone
+    // (layers() not answering by the deadline at all: the safety net, half a second later)
+    await vi.advanceTimersByTimeAsync(6_500);
+    // DWD's frame alone
     expect(await pending).toEqual({ status: "ok", body: dwd, partial: true });
     // MeteoSwiss answers: the frame is made again (DWD's image from memory) and kept
     arrive?.();
@@ -226,8 +227,12 @@ describe("RadarService", () => {
     // 5 minutes on: made again, MeteoSwiss too slow, DWD's frame alone doesn't replace it
     vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
     expect(await yellow()).toBe(before);
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(6_500);
+    expect(asked).toBe(2);
+    // and not tried again for a minute
     expect(await yellow()).toBe(before);
+    expect(await yellow()).toBe(before);
+    expect(asked).toBe(2);
     arrive?.();
     await vi.advanceTimersByTimeAsync(0);
     expect(await yellow()).toBe(before);
@@ -260,13 +265,59 @@ describe("RadarService", () => {
     const service = new RadarService("test", fetchImpl, foreign);
     const { now } = await service.frames();
     const pending = service.image(now, true, true);
-    await vi.advanceTimersByTimeAsync(6_000);
+    // (layers() not answering by the deadline at all: the safety net, half a second later)
+    await vi.advanceTimersByTimeAsync(6_500);
     expect(await pending).toMatchObject({ status: "ok", partial: true });
     arrive?.();
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(0);
     expect(asked).toBe(1);
     vi.useRealTimers();
+  });
+
+  it("draws in the product that came in time, and makes the frame again when the late one comes", async () => {
+    const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
+    for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
+    const dwd = encodePng(grey);
+    const fetchImpl = (async (url: string) =>
+      url.includes("GetCapabilities")
+        ? new Response(CAPS.replace("2026-11-24T17:15", end))
+        : new Response(new Uint8Array(dwd), {
+            headers: { "content-type": "image/png" },
+          })) as unknown as typeof fetch;
+    const rain = new Uint8Array(RZC_ROWS * RZC_COLS).fill(rainClass(6));
+    let arrive: ((b: boolean) => void) | undefined;
+    const late = new Promise<boolean>((resolve) => {
+      arrive = resolve;
+    });
+    const deadlines: Array<number | undefined> = [];
+    const foreign = {
+      radar: {
+        layers: async (_t: number, _f: boolean, deadline?: number) => {
+          deadlines.push(deadline);
+          // MeteoSwiss in time, GeoSphere late the first time
+          return deadlines.length === 1
+            ? { complete: false, ch: rain, late }
+            : { complete: true, ch: rain };
+        },
+      } as unknown as ForeignRadar,
+      outlines: {},
+    };
+    const service = new RadarService("test", fetchImpl, foreign);
+    const { now } = await service.frames();
+    const first = await service.image(now, true, true);
+    if (first.status !== "ok") throw new Error(first.status);
+    expect(first.partial).toBe(true);
+    expect(first.body).not.toEqual(dwd); // MeteoSwiss drawn in already
+    expect(deadlines[0]).toBeGreaterThan(Date.now());
+    arrive?.(true);
+    await expect.poll(() => deadlines.length).toBe(2);
+    await expect
+      .poll(async () => {
+        const out = await service.image(now, true, true);
+        return out.status === "ok" && out.partial;
+      })
+      .toBe(false);
   });
 
   it("draws the national products in only for a client that credits them", async () => {

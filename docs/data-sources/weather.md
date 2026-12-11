@@ -141,27 +141,38 @@ DWD's colours, so the map stays one image per frame:
   built once per image size (~1.4 M pixels, well under a second).
 - **Requests:** only while someone has the radar open (the frames are made then): one
   MeteoSwiss file per measured frame (the one 5 minutes before or after where it is missing:
-  the composite has gaps, 3 of 8 files between 17:00 and 17:35 on 2026-12-11; the storage
-  answers 403 for a missing file; a frame with a neighbour's file is made again until its
-  own is 10 minutes overdue, it may just be late), GeoSphere two requests at a time (its
-  limit is 5 a second), GeoSphere's newest run once per run (its metadata every
+  the composite has gaps, 9 of the files from 16:40 to 19:20 on 2026-12-11, two of them in a
+  row; the storage answers 403 for a missing file; a frame with a neighbour's file is made
+  again until its own is 10 minutes overdue, it may just be late, and for as long as asking
+  for its own failed otherwise; a frame whose file and both neighbours are missing stays
+  incomplete, made again every 5 minutes while watched), GeoSphere two requests at a time
+  (its limit is 5 a second), GeoSphere's newest run once per run (its metadata every
   5 minutes), one step for a past frame; each file once, a failed one again after 2 minutes
-  (60 s timeout: GeoSphere answered in up to 47 s on 2026-12-11, and no frame waits for it).
+  (60 s timeout; no frame waits for it, below). GeoSphere's first answer for a run took
+  20–47 s on 2026-12-11 (the same address again: under a second, it caches by address; one
+  step: under a second); the service asks for each run once, so it always waits that long.
   When the metadata is behind a new run (the run's answer then starts after the frame), it is
-  read again once; a measured frame whose analysis is kept needs no metadata.
-- **Never slower than DWD:** a frame waits at most 6 s (or DWD's own download) for the two;
-  without them in time it is DWD's alone, and made again as soon as they are there (if they
-  brought a grid). A frame made before with both isn't replaced by one without them for
-  15 minutes: it is served (with the short `max-age`) while the new one is tried again. Such a
-  frame (or one a source failed for) goes out with `max-age=15` instead of 300, and the web
-  app asks once more 15 s after a frame that took over 5 s (`&again=1`, a new address for
-  the browser's cache). The Android app gets the full frame the next time it shows it. A frame a
-  source was missing in is made again after 5 minutes, not kept for good; until then (and a
-  forecast frame until its new version is made) the one made before is served at once. DWD's
-  images are kept apart from the composites, so making a frame again doesn't download DWD's.
+  read again once; a measured frame whose analysis is kept needs no metadata. A step counts
+  as a run's analysis only if its `leadtime` says 0: the offsets count the runs the API has,
+  so a run it skipped would make the step asked for a forecast of the run before (then used
+  only where DWD has no data, like the "now" frame's).
+- **Never slower than DWD:** each of the two gets at most 6 s (or DWD's own download); the one
+  not there in time is left out (MeteoSwiss's file comes in about a second, so a frame that
+  needs GeoSphere's new run has Switzerland at once), and the frame is made again as soon as
+  it is there (if it brought a grid). A frame made before with both isn't replaced by one
+  without them for 15 minutes: it is served (with the short `max-age`) while the new one is
+  tried again, at most once a minute. Such a frame (or one a source failed for) goes out with
+  `max-age=15` instead of 300, and the web app asks once more 15 s after a frame that took
+  over 5 s (`&again=1`, a new address for the browser's cache); a GeoSphere run that takes
+  longer than that shows up when the frame is next shown. The Android app gets the full frame
+  the next time it shows it. A frame a source was missing in is made again after 5 minutes,
+  not kept for good; until then (and a forecast frame until its new version is made) the one
+  made before is served at once. DWD's images are kept apart from the composites, so a frame
+  made again once a late product came doesn't download DWD's (one made again after 5 minutes
+  does: a forecast frame's DWD image may have changed).
   Measured on 2026-12-11: a frame composited in ~1.7 s once its files are there, nearly all
-  of it waiting for the network: ~70 ms of CPU per frame, ~0.2 s once for the pixel lookup
-  and per GeoSphere run parsed.
+  of it waiting for the network: ~70 ms of CPU per frame, ~0.2 s once for the pixel lookup,
+  0.2–0.45 s per GeoSphere run parsed.
 - **Memory:** the grids are kept as one byte per cell (the colour it gets): at most 12
   MeteoSwiss grids (0.45 MB each) and 24 GeoSphere steps (0.3 MB each: a run and the past
   hour's analyses), the pixel lookup (~13 MB) and 40 composites (~0.1 MB each): ~30 MB,

@@ -40,10 +40,12 @@ const FORECAST_TTL_MS = 5 * 60_000;
 /** A frame made this recently is answered at once while it is made again (a forecast). */
 const STALE_MS = 15 * 60_000;
 /**
- * The national products don't hold up DWD's frame longer than this (or DWD's own download):
- * without them in time, the frame is DWD's alone and made again once they are there.
+ * Each national product doesn't hold up DWD's frame longer than this (or DWD's own download):
+ * one that isn't there in time is left out, and the frame made again once it is.
  */
 const FOREIGN_DEADLINE_MS = 6_000;
+/** A frame without all products that didn't replace an older one is tried again after this. */
+const RETRY_PARTIAL_MS = 60_000;
 /** While someone looked at the radar this recently, new frames are fetched ahead. */
 const WARM_WHILE_USED_MS = 10 * 60_000;
 /** ~1 km per pixel over the area: the radar's own resolution. */
@@ -156,6 +158,8 @@ interface CachedImage {
   forecast: boolean;
   final: boolean;
   partial: boolean;
+  /** Not made again before (a new one without all products was dropped for it). */
+  keepUntil?: number;
 }
 
 type Made = { image: RadarImage; final: boolean; partial?: boolean };
@@ -251,6 +255,8 @@ export class RadarService {
   warm(): void {
     this.usedAt = Date.now();
     const frames = this.capabilities?.frames.frames ?? [];
+    // (with the national products whenever they are on: older Android builds that don't ask
+    // for them get DWD's frames, made on the way anyway)
     for (const f of [...frames].reverse())
       void this.image(f.id, false, this.foreign !== undefined).catch(() => {});
   }
@@ -315,7 +321,13 @@ export class RadarService {
       body: h.body,
       partial: h.partial,
     });
-    if (!fresh && hit && same && (hit.final || age < FORECAST_TTL_MS)) return answer(hit);
+    if (
+      !fresh &&
+      hit &&
+      same &&
+      (hit.final || age < FORECAST_TTL_MS || Date.now() < (hit.keepUntil ?? 0))
+    )
+      return answer(hit);
     if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS)
       return hit && same ? answer(hit) : { status: "error" };
     let pending = this.inflight.get(key);
@@ -332,8 +344,10 @@ export class RadarService {
             !prev.partial &&
             prev.forecast === frame.forecast &&
             Date.now() - prev.at < STALE_MS
-          )
+          ) {
+            prev.keepUntil = Date.now() + RETRY_PARTIAL_MS;
             return { status: "ok", body: prev.body, partial: true };
+          }
           cache.delete(id);
           if (cache.size >= MAX_IMAGES) {
             const oldest = cache.keys().next().value;
@@ -367,7 +381,9 @@ export class RadarService {
   private async render(id: string, frame: { time: string; forecast: boolean }): Promise<Made> {
     const foreign = this.foreign;
     const deadline = Date.now() + FOREIGN_DEADLINE_MS;
-    const pending = foreign?.radar.layers(Date.parse(frame.time), frame.forecast);
+    // each product left out at the deadline (ForeignRadar.layers), or all of them if layers()
+    // itself doesn't answer by then (a safety net)
+    const pending = foreign?.radar.layers(Date.parse(frame.time), frame.forecast, deadline);
     pending?.catch(() => {});
     // (not a stale DWD forecast: the composite is kept as new for 5 minutes)
     const image = await this.dwd(id, frame, true, false);
@@ -376,7 +392,7 @@ export class RadarService {
     const layers = await Promise.race([
       pending,
       new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), Math.max(0, deadline - Date.now()));
+        timer = setTimeout(() => resolve(undefined), Math.max(0, deadline + 500 - Date.now()));
       }),
     ]).finally(() => clearTimeout(timer));
     if (!layers) {
@@ -390,6 +406,13 @@ export class RadarService {
         .catch(() => {});
       return { image, final: false, partial: true };
     }
+    // a product that came after the deadline: the frame made again with it
+    if (layers.late)
+      void layers.late
+        .then((brought) => {
+          if (brought) return this.composite(id, frame, false, true);
+        })
+        .catch(() => {});
     const final = !frame.forecast && layers.complete;
     const partial = !layers.complete;
     try {

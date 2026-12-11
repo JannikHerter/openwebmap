@@ -56,7 +56,9 @@ export function nowcastCell(x: number, y: number): number {
  * scale_factor and missing_value, but jsfive shows no attributes of it (2026-12): the values
  * are assumed, a scale_factor it does show is used.
  */
-export function parseNowcast(nc: Uint8Array): Map<number, Float32Array> {
+export function parseNowcast(
+  nc: Uint8Array,
+): Map<number, { rain: Float32Array; run: number | undefined }> {
   const file = new File(
     nc.buffer.slice(nc.byteOffset, nc.byteOffset + nc.byteLength) as ArrayBuffer,
   );
@@ -75,18 +77,23 @@ export function parseNowcast(nc: Uint8Array): Map<number, Float32Array> {
   const sf = rr.attrs.scale_factor;
   const perHour = (Number(Array.isArray(sf) ? sf[0] : (sf ?? 0.01)) || 0.01) * 4;
   const cells = NOWCAST_ROWS * NOWCAST_COLS;
+  // the run a step is from: its time less its leadtime (hours; 0 for a run's analysis)
+  const lead = file.get("leadtime") as Dataset | undefined;
+  const leadUnit = /^hours/.test(String(lead?.attrs.units ?? "")) ? 3_600_000 : undefined;
   const v = rr.value;
-  const out = new Map<number, Float32Array>();
+  const out = new Map<number, { rain: Float32Array; run: number | undefined }>();
   for (let s = 0; s < (rr.shape[0] ?? 0); s++) {
     const t = origin + Number(time.value[s]) * unit;
     if (!Number.isFinite(t) || t % STEP_MS !== 0) continue;
+    const l = leadUnit && lead ? Math.round(Number(lead.value[s]) * leadUnit) : Number.NaN;
+    const run = Number.isFinite(l) ? t - l : undefined;
     const step = new Float32Array(cells);
     for (let i = 0; i < cells; i++) {
       const x = v[s * cells + i] ?? Number.NaN;
       // negative: no value (missing_value -999)
       step[i] = x >= 0 ? x * perHour : Number.NaN;
     }
-    out.set(t, step);
+    out.set(t, { rain: step, run });
   }
   return out;
 }
