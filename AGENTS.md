@@ -30,10 +30,10 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript).
-apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks,
-                         shared bikes/scooters/cars (GBFS) and drives to park-and-ride car parks
-                         to and from the stops via Valhalla, handed to MOTIS as offsets; MOTIS
-                         has no street graph (ADR 0012).
+apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
+                         shared bikes/scooters/cars (GBFS) to and from the stops, and drives to
+                         park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
+                         offsets; MOTIS has no street graph (ADR 0012).
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.

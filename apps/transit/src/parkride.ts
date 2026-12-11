@@ -10,7 +10,7 @@ import type { Valhalla } from "./valhalla.ts";
  * Park and ride: drive to a car park tagged `park_ride` in OSM, walk to the stops near it,
  * and go on by public transport. Handed to MOTIS as offsets like the walks (ADR 0012), with
  * the drive and the walk put back into its answer. Only at the start of a trip: the car stays
- * at the car park. The car parks come from scripts/data/import-transit.sh
+ * at the car park. The car parks come from scripts/data/build-overlays.sh
  * (docs/data-sources/transit.md#park-and-ride).
  */
 

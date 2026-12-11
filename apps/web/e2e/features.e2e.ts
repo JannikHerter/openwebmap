@@ -603,7 +603,7 @@ test("an outing starts from the trip tools and goes by car", async ({ page }) =>
   await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBeNull();
 });
 
-test("an outing by park and ride drives there only and comes back to the car", async ({ page }) => {
+test("an outing by park and ride asks for a drive on the way there only", async ({ page }) => {
   const plans: URL[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/transit/v6/plan")) plans.push(new URL(r.url()));

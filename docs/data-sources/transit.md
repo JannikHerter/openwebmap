@@ -586,12 +586,12 @@ and ride" uses it there and comes back to that car park (GLOSSARY.md). Only at t
 car stays at the car park, so the destination side and a plan's way back don't drive.
 
 **Data.** OSM car parks (`amenity=parking`) tagged `park_ride=*` (anything but `no`) or
-`hiking=yes`. `import-transit.sh` extracts them from `region.osm.pbf` with osmium
-(`transit-carparks.py`, ~75 s for the 8.5 GB region) into `data/transit/carparks/carparks.json`
-and copies that into each build, so the transit service reads it from `live/` (redone only
-when the region file is newer). A timetable built without the region file (the daily import
-on a GitHub runner, a box without one) has none: the swap keeps the live one
-(`swap-staged.sh`). On 2026-12-11: 12,033 car parks, 9,612 for park and ride
+`hiking=yes`. They come from OSM, not from the timetables: `build-overlays.sh` extracts them
+from `region.osm.pbf` with osmium (`transit-carparks.py`, ~75 s for the 8.5 GB region) into
+`data/tiles/carparks.json`, with the overlays, so they arrive wherever those are built
+(`update-region.sh`; on openwebmap.org the monthly `remote-build.sh`, whose daily timetables
+come from a GitHub runner without the region file). The transit service reads the file at
+start and again when it changes (checked every 10 min). On 2026-12-11: 12,033 car parks, 9,612 for park and ride
 (6,355 without a name: the app shows "P+R") and 2,432 for hikers. A "Kiss+Ride" (14 of them,
 for dropping off) isn't one. Names with "P+R" and ParkAPI's P+R type were not used: the tags
 are the most complete source.

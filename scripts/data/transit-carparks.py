@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Park-and-ride and hiking car parks for the transit service (scripts/data/import-transit.sh).
+"""Park-and-ride and hiking car parks for the transit service (scripts/data/build-overlays.sh).
 
     transit-carparks.py IN.geojsonseq OUT.json
 
 IN is `osmium export -f geojsonseq` of the OSM objects tagged `park_ride=*` or `hiking=yes`
-(osmium's tags filter, run by import-transit.sh). Of those, the car parks
+(osmium's tags filter, run by build-overlays.sh). Of those, the car parks
 (`amenity=parking`) are written as one JSON array, ordered by id:
 
     [{"id": "w123", "name": "P+R Hürth", "lat": 50.87, "lon": 6.87, "parkRide": true,

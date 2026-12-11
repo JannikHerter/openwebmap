@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, watchFile } from "node:fs";
 import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { config } from "./config.ts";
@@ -8,7 +8,7 @@ import { Motis } from "./motis.ts";
 import { CarParks } from "./parkride.ts";
 import { loadRtFeedList, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
-import { createApp } from "./server.ts";
+import { type AppDeps, createApp } from "./server.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
@@ -36,7 +36,7 @@ if (config.gbfsSnapshot) {
   log(`GBFS: polling ${feeds.length} feeds`);
 } else log(`GBFS: no feed list at ${config.gbfsFeeds}, no shared vehicles`);
 
-// Park and ride: car parks from OSM (scripts/data/import-transit.sh)
+// Park and ride: car parks from OSM (scripts/data/build-overlays.sh)
 const carParks = await CarParks.load(config.carParks);
 log(
   carParks.size
@@ -62,7 +62,7 @@ if (config.rtFeeds && existsSync(config.rtFeeds)) {
   log(`GTFS-RT: no feed list at ${config.rtFeeds}, MOTIS fetches realtime itself`);
 else log("GTFS-RT: no relay (TRANSIT_RT_FEEDS_FILE not set)");
 
-const app = createApp({
+const deps: AppDeps = {
   motis,
   valhalla,
   ...(store
@@ -76,7 +76,14 @@ const app = createApp({
   },
   maxPrePostS: config.maxPrePostS,
   maxDirectS: config.maxDirectS,
+};
+// a region build replaces the car parks with the overlays (data/tiles): taken in without a restart
+watchFile(config.carParks, { interval: 10 * 60_000, persistent: false }, async () => {
+  const next = await CarParks.load(config.carParks);
+  deps.carParks = next.size ? next : undefined;
+  log(`park and ride: reloaded, ${next.size} car parks`);
 });
+const app = createApp(deps);
 
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>
   log(

@@ -723,7 +723,7 @@ async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number)
 
 /**
  * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's
- * car parks (scripts/data/import-transit.sh); search doesn't know the tag.
+ * car parks (scripts/data/build-overlays.sh); search doesn't know the tag.
  */
 export async function hikersCarParks(
   near: LngLat,
