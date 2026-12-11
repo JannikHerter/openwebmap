@@ -63,6 +63,15 @@ describe("isOccluded", () => {
     expect(asked).toEqual([19.5]);
     // its own building is never asked
     expect(blockedAt).toEqual([19.5]);
+    // a tower's roof above the camera: the highest spot below it
+    const tall = box(7, 0, 0, 10, 10, 300);
+    const heights: number[] = [];
+    const candidates = (h: number) => {
+      heights.push(h);
+      return [tall];
+    };
+    isOccluded(anchor, [tall], candidates, nothing, 99);
+    expect(heights).toEqual([99]);
     // a roof spot that can't be projected: the buildings at the anchor
     expect(isOccluded(anchor, [tower, own], () => undefined, everything)).toBe(true);
   });

@@ -64,10 +64,12 @@ export function isOccluded(
   ground: Hit[],
   candidatesAt: (height: number) => Hit[] | undefined,
   blocks: (building: Hit, height: number) => boolean,
+  /** Below the camera (a tower's roof above it has no screen point to look at). */
+  ceiling = Number.POSITIVE_INFINITY,
 ): boolean {
   const own = ground.filter((b) => contains(b, anchor));
   // just under the roof, so the line ends in this building and doesn't graze past its edge
-  const height = Math.max(0, ...own.map((b) => b.height - 0.5));
+  const height = Math.min(ceiling, Math.max(0, ...own.map((b) => b.height - 0.5)));
   const candidates = height > 0 ? (candidatesAt(height) ?? ground) : ground;
   const same = sameBuilding(anchor, ground);
   return candidates.some((b) => !same(b) && blocks(b, height));
@@ -239,7 +241,9 @@ export function trackLabelOcclusion(map: MapLibreMap): { invalidate: () => void 
     const flat =
       !map.getLayer(BUILDINGS_3D_LAYER) ||
       map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== "visible";
-    if (flat || !map.getLayer("pois")) {
+    // on 3D terrain the buildings stand on slopes, and the line from the camera here assumes
+    // level ground: the labels stay drawn as MapLibre draws them
+    if (flat || map.getTerrain() || !map.getLayer("pois")) {
       if (anyHidden) map.removeFeatureState({ source: BASEMAP_SOURCE, sourceLayer: "pois" });
       anyHidden = false;
       return;
@@ -293,6 +297,7 @@ export function trackLabelOcclusion(map: MapLibreMap): { invalidate: () => void 
             return at && hitsAt(map, at);
           },
           blocks(anchor),
+          frame.camera.u - 1,
         );
         set(f, hidden);
       }
