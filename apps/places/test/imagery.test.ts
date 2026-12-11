@@ -220,6 +220,11 @@ describe("attribution in view", () => {
       "de-bw",
       "de-by",
     ]);
+    // in Berlin near its edge: Brandenburg's photos are stacked in below (its outline has
+    // no hole for Berlin, so no border of its runs there)
+    expect(
+      sourcesInView(sources, [13.3861, 52.6271, 13.4041, 52.6371], 15).map((s) => s.id),
+    ).toEqual(["de-be", "de-bb"]);
     // Berlin centre: Berlin's own imagery, not Brandenburg's
     expect(sourcesInView(sources, [13.38, 52.51, 13.42, 52.53], 15).map((s) => s.id)).toEqual([
       "de-be",

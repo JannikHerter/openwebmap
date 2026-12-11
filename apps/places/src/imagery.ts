@@ -766,18 +766,16 @@ function photosInView(
   // close to it as the view's tiles stack a neighbour's photos in (tileLayers)
   const m = tileWidth + BORDER_MARGIN_DEG;
   const mLon = m / Math.cos((((s + n) / 2) * Math.PI) / 180);
+  // (the same rule as there: every source there, down to one that has the whole box, such
+  // as Brandenburg around Berlin)
   const near: Box = [w - mLon, s - m, e + mLon, n + m];
+  const there: ResolvedSource[] = [];
   for (const src of sources) {
-    const border = src.rings.some(
-      ({ ring, bbox: b }) =>
-        b[0] <= near[2] &&
-        b[2] >= near[0] &&
-        b[1] <= near[3] &&
-        b[3] >= near[1] &&
-        crossesBox(ring, near),
-    );
-    if (border) found.add(src);
+    if (!src.rings.some((r) => touchesBox(r, near))) continue;
+    there.push(src);
+    if (src.rings.some((r) => containsBox(r, near))) break;
   }
+  if (there.length > 1) for (const src of there) found.add(src);
   return sources.filter((src) => found.has(src)).map((r) => r.source);
 }
 
