@@ -40,11 +40,16 @@ test("a saved area opens and draws without a connection, and can be deleted", as
     await expect(canvas).toBeVisible({ timeout: 20_000 });
     expect(await page.evaluate(() => navigator.onLine)).toBe(false);
     await expect(page.locator(".offline-notice")).toContainText("You're offline");
-    const status = await page.evaluate(
-      async () =>
-        (await fetch("/tiles/basemap.pmtiles", { headers: { range: "bytes=0-16383" } })).status,
+    // the basemap and the road shields' own tiles (style.ts shieldsFromTiles)
+    const status = await page.evaluate(async () =>
+      Promise.all(
+        ["basemap", "shields"].map(
+          async (name) =>
+            (await fetch(`/tiles/${name}.pmtiles`, { headers: { range: "bytes=0-16383" } })).status,
+        ),
+      ),
     );
-    expect(status).toBe(206);
+    expect(status).toEqual([206, 206]);
     // a blank canvas compresses to almost nothing, a drawn map doesn't
     await expect
       .poll(async () => (await canvas.screenshot()).length, { timeout: 20_000 })

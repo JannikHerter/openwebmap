@@ -18,7 +18,7 @@ import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
 import { IndoorLevels } from "./map/IndoorLevels.tsx";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
-import { MapView } from "./map/MapView.tsx";
+import { MapView, useMap } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { RoutePopups } from "./map/RoutePopups.tsx";
@@ -63,6 +63,31 @@ const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation")
  * "page" (place, directions, category, …) so the back button works inside the app, the URL
  * stays shareable, and back/forward restore the exact view from history.state.
  */
+/**
+ * Fetches the views most visits open soon (a place's card, directions) once the map has drawn
+ * and the browser is idle, so the first search pick or map click doesn't wait for their code.
+ */
+function PreloadViews() {
+  const map = useMap();
+  useEffect(() => {
+    if (!map) return;
+    let idleId: number | undefined;
+    const preload = () => {
+      const whenIdle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 200));
+      idleId = whenIdle(() => {
+        void PlaceCard.preload();
+        void DirectionsPanel.preload();
+      });
+    };
+    map.once("idle", preload);
+    return () => {
+      map.off("idle", preload);
+      if (idleId !== undefined) (window.cancelIdleCallback ?? clearTimeout)(idleId);
+    };
+  }, [map]);
+  return null;
+}
+
 function UrlSync() {
   const state = useAppState();
   const dispatch = useDispatch();
@@ -456,6 +481,7 @@ export function App() {
           <Panel expanded={expanded} setExpanded={setExpanded} />
           <RouteController />
           <UrlSync />
+          <PreloadViews />
         </SheetExpanded.Provider>
       </MapView>
     </div>

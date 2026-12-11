@@ -1,7 +1,9 @@
 // scripts/data/remote-build.sh with TILES_ON=serve: the serve host downloads the basemap, the
-// world overview and the terrain itself (tiles phase) and swap-staged.sh renames them into
-// data/tiles. Runs against a stub ssh (the "serve host" is a temporary home directory on this
-// machine), a stub pmtiles (writes what it was asked for) and a stub curl (the build list).
+// world overview and the terrain itself (tiles phase), builds the road shields' tiles from the
+// basemap (build-shields.sh), and swap-staged.sh renames them into data/tiles. Runs against a
+// stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
+// (writes what it was asked for), a stub docker (the shield builder's container) and a stub
+// curl (the build list).
 import { execFile } from "node:child_process";
 import {
   chmodSync,
@@ -63,12 +65,14 @@ cd "$HOME" && exec bash -c "$*"
 case "$1 $*" in
   *--dry-run*) echo "Extract transferred 2.0 MB (overfetch 0.05) for an archive size of 2.0 MB" ;;
   extract*) echo "new from $2" >"$3" ;;
+  convert*) echo "converted $(basename "$2")" >"$3" ;;
   show*) echo "version 4.4.0" ;;
 esac
 `,
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
-  for (const f of ["basemap", "world-low", "terrain", "overlays"]) {
+  stub(join(bin, "docker"), `echo "docker $*" >>"${join(root, "docker.log")}"`);
+  for (const f of ["basemap", "shields", "world-low", "terrain", "overlays"]) {
     writeFileSync(join(serveData(), `tiles/${f}.pmtiles`), `old ${f}\n`);
   }
 });
@@ -114,6 +118,15 @@ describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
     expect(tile("world-low.pmtiles")).toBe("new from https://build.protomaps.com/20261208.pmtiles");
     expect(tile("terrain.pmtiles")).toBe("new from https://download.mapterhorn.com/planet.pmtiles");
     expect(tile("overlays.pmtiles")).toBe("old overlays");
+    // the road shields from the new basemap, by the builder sent along, in a Node container
+    expect(tile("shields.pmtiles")).toBe("converted shields.mbtiles");
+    const docker = readFileSync(join(root, "docker.log"), "utf8");
+    expect(docker).toMatch(
+      /-v \S+\/tiles\/\.next\/basemap\.pmtiles\.tmp:\/in\/basemap\.pmtiles:ro/,
+    );
+    expect(docker).toMatch(
+      /-v \S+\/build-shield-tiles\.bundle\.mjs:\/owm\/build-shield-tiles\.mjs:ro/,
+    );
     const buf = Buffer.alloc(64);
     expect(buf.toString("utf8", 0, readSync(open, buf))).toBe("old basemap\n");
     closeSync(open);

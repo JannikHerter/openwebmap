@@ -128,6 +128,32 @@ and gets no shield.
   and zoom steps only move those strings around. The filter only checks that a road has enough
   numbers for the slot; whether a shield shows at the zoom is up to the layout (an empty text
   without an icon draws nothing).
+- **Worked out ahead of time** (web app): the expressions above and the outlines in the
+  filters were 525 of the style's 687 kB. Every MapLibre worker parsed them before it laid out
+  the first tile (~500–600 ms on a laptop, several times that on a phone), and evaluated them
+  for every road of every tile in 13 layers. `scripts/data/build-shields.sh` (run by
+  `download.sh tiles` on each new basemap, before it is swapped in) evaluates them once instead,
+  with MapLibre's own evaluator (`shield-values.ts`, `apps/web/scripts/build-shield-tiles.ts`),
+  and writes `data/tiles/shields.pmtiles` (layer `shields`): per basemap tile the road pieces
+  that show a shield at its zoom, with the basemap's geometry, and per slot `text1`–`text3`,
+  `color1`–`color3` and `offset1`–`offset3` (ems, left out when 0); `alone` marks the
+  neutral shields. The web map's layers (`shieldTileLayers`, source `owm-shields`) only read
+  them: one per slot for all four countries, and one for the neutral shields (more room on
+  their sides, placed first as before). The style is 131 kB, and the shields come with the
+  map. The same road pieces give the same anchors; within a country the shields are placed in
+  the same order; at a border all slot-1 shields now come before any slot 2, and between the
+  countries the tile's order decides, not DE before NL before BE before LU. A unit test
+  checks that the tile layers show what the expression layers show for every road of the
+  shield tests, and that the build takes each road's country as `within` does. Outside the
+  region the neutral shields still come from the world overview by expressions
+  (`backdrop-roads_shields`), without the outlines: every road there is outside our countries.
+  For DE + NL + BE + LU the tiles are ~190 MB (z7–15, 777k tiles), about 14 CPU minutes and
+  ~2.4 GB RAM with 8 threads (2026-12-10); the style is 131 kB instead of 671 kB.
+- **The Android app keeps the expressions** (`export-native-style.ts`, `shields:
+  "expressions"`, so its styles stay as they were): its offline regions are basemap extracts
+  (`build-offline.sh`) without the shields' tiles. Switching it means a shields extract per
+  region and a second file in the app's offline map; whether that pays off there isn't
+  measured.
 
 ## Close zoom
 
@@ -154,6 +180,10 @@ their look. The Android app ships `satellite.json` and `satellite-dark.json`.
    build-sprites` (writes `public/map-sprites/<version>/`, the version being the files' hash,
    `sprite-version.ts`, and the Android sprite).
 3. `pnpm --filter @openwebmap/web export-native-style` (Android; a test fails while stale).
+   After a change to `shields.ts` (which number at which zoom, colours, texts, slots): rebuild
+   the shields' tiles, `scripts/data/build-shields.sh` (main checkout; in a worktree
+   `node apps/web/scripts/build-shield-tiles.ts <basemap> <out.mbtiles>` + `OWM_TILES`): the
+   web map reads the values from them, the tests only compare the two layer sets.
 4. `pnpm check`, then compare the reference views with a run from before the change:
 
    ```bash
@@ -167,7 +197,8 @@ their look. The Android app ships `satellite.json` and `satellite-dark.json`.
    They go to `data/style-reference/<label>/` (13 views + live traffic, light/dark,
    desktop/mobile).
 5. `pnpm --filter @openwebmap/web perf` against the old style for anything that adds layers or
-   large expressions. It measures frame times, not how long the workers take to lay out a
+   large expressions, and `bench` (`--only=load,jump`, development.md#measuring-speed) for
+   how long the first view takes. It measures frame times, not how long the workers take to lay out a
    tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
    the map finishes loading.
 

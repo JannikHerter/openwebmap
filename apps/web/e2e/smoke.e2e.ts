@@ -660,8 +660,11 @@ test("a module dropped while the page loads doesn't leave a test on the boot scr
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
 });
 
+// the basemap's requests carry their byte range in the URL (src/map/pmtiles.ts)
+const BASEMAP = /\/tiles\/basemap\.pmtiles(\?|$)/;
+
 test("a failing basemap says so instead of a blank map", async ({ page }) => {
-  await page.route("**/tiles/basemap.pmtiles", (route) => route.fulfill({ status: 503, body: "" }));
+  await page.route(BASEMAP, (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto("/#map=12/50.94/6.96");
   await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now");
 });
@@ -669,7 +672,7 @@ test("a failing basemap says so instead of a blank map", async ({ page }) => {
 test("a basemap that never answers says so after a while", async ({ page }) => {
   test.setTimeout(60_000);
   // the tile server hangs: no error event ever comes
-  await page.route("**/tiles/basemap.pmtiles", () => new Promise(() => {}));
+  await page.route(BASEMAP, () => new Promise(() => {}));
   await page.goto("/#map=12/50.94/6.96");
   await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now", {
     timeout: 30_000,

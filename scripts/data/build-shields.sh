@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Builds the road number shields' own tiles (shields.pmtiles) from a basemap extract: per tile,
+# the basemap's road pieces that show a shield, with each shield's text, colour and offset
+# worked out once here instead of by every MapLibre worker in the browser
+# (apps/web/scripts/build-shield-tiles.ts, docs/map-style.md#road-shields). download.sh tiles
+# runs it on every new basemap, before swapping it in: the shields sit on the basemap's road
+# pieces and must come from the same extract. ~190 MB; ~14 CPU minutes, ~2.4 GB RAM with 8
+# threads (2026-12-10: 13 min with 8 threads on a busy 12-core machine).
+#
+#   scripts/data/build-shields.sh [basemap.pmtiles] [shields.pmtiles]
+#     default: data/tiles/basemap.pmtiles → shields.pmtiles next to it
+#   scripts/data/build-shields.sh --check   # only whether it can run here
+#
+# With this checkout's Node and dependencies (pnpm install) it runs the script directly;
+# without (the serve host has no Node) the bundled script (apps/web/scripts/
+# build-shield-tiles.bundle.mjs: apps/web/scripts/bundle-shield-builder.ts, which
+# remote-build.sh sends along) in a Node container (SHIELDS_IMAGE, default node:24-bookworm-slim).
+# SHIELDS_THREADS: worker threads (default: the cores less two, at most 8). SHIELDS_MEMORY: the
+# container's memory cap (default 1 GB + 320 MB per thread). SHIELDS_LOCK: see below.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DATA="${OWM_DATA:-$ROOT/data}"
+threads="${SHIELDS_THREADS:-$(($(nproc) > 10 ? 8 : $(nproc) > 2 ? $(nproc) - 2 : 1))}"
+image="${SHIELDS_IMAGE:-node:24-bookworm-slim}"
+script="$ROOT/apps/web/scripts/build-shield-tiles.ts"
+bundle="$ROOT/apps/web/scripts/build-shield-tiles.bundle.mjs"
+
+# How it runs here: this checkout's Node with the script's packages resolvable, else the bundle
+# in a container. `--check` (download.sh, before the ~20 min extract) only checks that one of
+# them will work: a missing `pnpm install` shows up before the extract, not after it.
+native() {
+  command -v node >/dev/null && (cd "$ROOT/apps/web" && node --input-type=module -e '
+    if (+process.versions.node.split(".")[0] < 24) process.exit(1);
+    for (const p of ["@maplibre/maplibre-gl-style-spec", "@maplibre/vt-pbf", "@mapbox/vector-tile", "pbf"])
+      import.meta.resolve(p);' 2>/dev/null)
+}
+if native; then runner=native
+elif [[ -f $bundle ]] && command -v docker >/dev/null; then runner=docker
+else
+  echo "build-shields: neither Node >= 24 with this checkout's dependencies (pnpm install) nor $bundle and Docker" >&2
+  exit 1
+fi
+[[ -x $DATA/bin/pmtiles ]] || { echo "no $DATA/bin/pmtiles (scripts/data/download.sh tiles installs it)" >&2; exit 1; }
+if [[ ${1:-} == --check ]]; then
+  [[ $runner == native ]] || docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
+  exit 0
+fi
+
+in="$(realpath "${1:-$DATA/tiles/basemap.pmtiles}")"
+out="$(realpath -m "${2:-$(dirname "$in")/shields.pmtiles}")"
+[[ -s $in ]] || { echo "no basemap $in" >&2; exit 1; }
+
+# SHIELDS_LOCK: a lock file held while building (remote-build.sh: the serve host's
+# memory-heavy imports take it too)
+if [[ -n ${SHIELDS_LOCK:-} ]]; then
+  exec 8>"$SHIELDS_LOCK"
+  if ! flock -n 8; then
+    echo "==> road shields: waiting for $SHIELDS_LOCK (a memory-heavy job)"
+    flock -w 7200 8 || { echo "$SHIELDS_LOCK still held after 2 h" >&2; exit 1; }
+  fi
+fi
+
+# next to the result (same file system: renamed in at the end); a dot folder, which the
+# gateway doesn't serve. One of a build that was killed goes first (~0.5 GB).
+rm -rf "$(dirname "$out")"/.shields.*
+work="$(mktemp -d "$(dirname "$out")/.shields.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+if [[ $runner == native ]]; then
+  node "$script" "$in" "$work/shields.mbtiles" --threads="$threads"
+else
+  # named, so that a killed build stops it too; a low CPU weight and a memory cap: on the
+  # serve host the live services come first. It needs ~0.5 GB + ~0.25 GB per thread (2.4 GB
+  # with 8, measured 2026-12-10); over the cap the build stops, not a service.
+  container="owm-shields-$$"
+  trap 'docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+  docker run --rm --name "$container" --cpu-shares 128 \
+    --memory "${SHIELDS_MEMORY:-$((1024 + 320 * threads))m}" --user "$(id -u):$(id -g)" \
+    -v "$bundle:/owm/build-shield-tiles.mjs:ro" -v "$in:/in/basemap.pmtiles:ro" -v "$work:/out" \
+    "$image" node /owm/build-shield-tiles.mjs /in/basemap.pmtiles /out/shields.mbtiles --threads="$threads"
+fi
+"$DATA/bin/pmtiles" convert "$work/shields.mbtiles" "$work/shields.pmtiles"
+mv "$work/shields.pmtiles" "$out"
+ls -la "$out"

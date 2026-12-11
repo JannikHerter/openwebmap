@@ -110,6 +110,15 @@ computes; it would be the next step if the simple order looks too tangled somewh
 - Try tiles built elsewhere without replacing data/tiles: `OWM_TILES=<folder> pnpm dev:web`
   serves `/tiles/<file>` from that folder when it has the file.
 
+## Road shields
+
+`data/tiles/shields.pmtiles` (layer `shields`, z7–15) holds the basemap's road pieces that
+show a road number shield, with each shield's text, colour and offset worked out at build
+time from the basemap extract (`scripts/data/build-shields.sh`, run by `download.sh tiles`;
+~190 MB, ~14 CPU minutes). It is derived from the basemap, same licence (© OpenStreetMap
+contributors, ODbL), and must be rebuilt with every new basemap: see
+[map-style.md](../map-style.md#road-shields).
+
 ## World overview beyond the region
 
 The basemap is an extract of our region (full detail, 9.4 GB). Beyond it, and on the globe,

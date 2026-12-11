@@ -15,6 +15,8 @@ pnpm install
 
 # 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU).
 #    ~20 GB (incl. 1.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
+#    The road shields' own tiles are built from the basemap right after it (build-shields.sh,
+#    ~14 CPU minutes); a data/tiles from before 2026-12-10 gets them with scripts/data/build-shields.sh.
 scripts/data/download.sh
 
 # 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps, plus the
@@ -230,6 +232,7 @@ all steps in parallel (2026-11-20):
 | --- | --- | --- |
 | downloads | 0 min | skipped, younger than 7 days (fresh: ~10 min, ~4 GB) |
 | basemap tiles | 20 min | 9.4 GB PMTiles extract, network-bound |
+| road shields | 13 min | ~190 MB from the basemap (`build-shields.sh`, 8 threads, ~14 CPU minutes, ~2.4 GB RAM); measured 2026-12-10 on a busy machine (load ~55), not with the other steps |
 | terrain | 19 min | 1.5 GB Mapterhorn extract z0–12, network-bound; kept for 90 days |
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
 | routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |
@@ -366,6 +369,39 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 - `TRAFFIC_PORT=18090 TRAFFIC_TAR=off pnpm dev:traffic`, then
   `OWM_TRAFFIC=http://127.0.0.1:18090 pnpm dev:web` — try a traffic service change in the web
   app next to the stack's own service (in a worktree: no lock, nothing written to the router).
+
+## Measuring speed
+
+`pnpm --filter @openwebmap/web bench <url> [<url> …]` measures what a user waits for, in
+Chromium on the GPU: the first load (cold and warm: map drawn, long tasks, bytes), panning
+and wheel zooming (frame times, time until the view is sharp), a jump to another city,
+typing a search (first suggestion, wait after the last key, card, map there) and a click on
+a POI (card, photo). It answers in medians per URL and writes the runs to `--out=<file>.json`.
+
+Compare builds, not dev servers (a dev build is several times slower), and give two or more
+URLs: the runs alternate between them, so a busy machine slows each one alike. Load times
+vary by a second from run to run here; trust only a difference that shows in the medians of
+6 or more runs.
+
+```bash
+# the old build: a second worktree at the commit to compare with, `pnpm build` there
+scripts/dev/bench-gateway.sh start --dist ../old/apps/web/dist --port 17790
+# this checkout's build, on its own port (its dev port + 2000)
+pnpm --filter @openwebmap/web build && scripts/dev/bench-gateway.sh start
+pnpm --filter @openwebmap/web bench https://localhost:17790 https://localhost:<port> \
+  --runs=6 --rtt=30 --only=load,zoom,jump,search,click --out=.bench/results/mine.json
+# a mid-range phone on a mobile network:  --mobile --cpu=4 --rtt=150
+scripts/dev/bench-gateway.sh stop --port 17790; scripts/dev/bench-gateway.sh stop
+```
+
+`bench-gateway.sh` runs the production Caddyfile (HTTP/2, compression, cache headers) in a
+container next to the stack's gateway, with the services of the running stack behind it and
+a build of your choice in front: the stack's gateway on :8080 serves the main checkout's
+build. The bench trusts its local certificate (Chrome caches nothing and runs no service
+worker for an untrusted one). `--rtt` adds latency to every request; the service worker is
+off then, as Chrome can't slow down its requests. The URL can be the live site
+(`https://openwebmap.org`), its numbers are the ones users see. Results go to
+`apps/web/.bench/` (git-ignored).
 
 ## Tests
 

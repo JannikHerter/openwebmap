@@ -550,7 +550,7 @@ const ALL_INNER = rectangles(BOXES.flatMap((b) => b.inner));
  * box says no first, and a few rectangles inside the outline say yes (country-boxes.ts);
  * only roads near a border get to the outline.
  */
-function where(country: ShieldCountry): FilterSpecification {
+export function where(country: ShieldCountry): FilterSpecification {
   if (country === "other")
     return [
       "any",
@@ -566,6 +566,10 @@ function where(country: ShieldCountry): FilterSpecification {
 }
 
 export const SHIELD_COUNTRIES: readonly ShieldCountry[] = ["DE", "NL", "BE", "LU", "other"];
+
+/** The layer of the shields' own tiles (scripts/build-shield-tiles.ts), and its first zoom. */
+export const SHIELD_TILE_LAYER = "shields";
+export const SHIELD_TILE_MIN_ZOOM = 6;
 
 /** Layer id of a country's shield slot; the neutral ones are plain `roads_shields`. */
 export function shieldLayerId(country: ShieldCountry, slot: number): string {
@@ -610,9 +614,61 @@ function spacing(slot: "alone" | "first" | "middle" | "last"): ExpressionSpecifi
   ] as unknown as E;
 }
 
-export function shieldLayers(source: string): LayerSpecification[] {
+/**
+ * A shield layer's layout: the road's `text`, `offset` (none for a single slot) and `icon`
+ * around what is the same for every road.
+ */
+function shieldLayout(
+  side: "alone" | "first" | "middle" | "last",
+  text: E,
+  offset: E | undefined,
+  icon: E,
+) {
+  return {
+    // one group in the middle of each piece of road, the same point in every slot's layer.
+    // Not "line": MapLibre joins touching pieces with the same text per layer, so where
+    // "B 10" becomes "B 10;B 14" the slots would join different pieces and drift apart.
+    "symbol-placement": "line-center",
+    // the colour inside the text, not as a data-driven `text-color`: MapLibre sends a paint
+    // expression along with every tile, and the shields' one was large
+    "text-field": text,
+    "text-font": ["Noto Sans Medium"],
+    "text-size": ["interpolate", ["linear"], ["zoom"], 6, TEXT_SIZE, 16, TEXT_SIZE + 1],
+    "text-rotation-alignment": "viewport",
+    ...(offset ? { "text-offset": offset } : {}),
+    // no image without a shield: an empty text and no icon draw nothing
+    "icon-image": icon,
+    "icon-rotation-alignment": "viewport",
+    "icon-text-fit": "both",
+    "icon-text-fit-padding": [0, PAD_X, 0, PAD_X],
+    "icon-padding": spacing(side),
+  };
+}
+
+/** Where a slot sits in its group, for `spacing`. */
+const groupSide = (country: ShieldCountry, slot: number) =>
+  shieldSlots(country).length === 1
+    ? "alone"
+    : slot === 0
+      ? "first"
+      : slot === 2
+        ? "last"
+        : "middle";
+
+/**
+ * The shield layers that work everything out from the basemap's roads (`within` for the
+ * country, expressions for the numbers): one per country and slot. The Android app's style
+ * uses them; the web map reads the same shields from their own tiles (`shieldTileLayers`),
+ * which scripts/build-shield-tiles.ts makes by evaluating these. `countries: false` leaves
+ * out the outline filter, for the neutral layer drawn from the world overview outside the
+ * region (style.ts `withBackdrop`), where every road is outside our countries.
+ */
+export function shieldLayers(
+  source: string,
+  { only, countries = true }: { only?: ShieldCountry; countries?: boolean } = {},
+): LayerSpecification[] {
   const out: LayerSpecification[] = [];
-  for (const country of SHIELD_COUNTRIES) {
+  for (const country of only ? [only] : SHIELD_COUNTRIES) {
     const single = shieldSlots(country).length === 1;
     // the first shield on top: higher layers are placed first and win collisions
     for (const slot of shieldSlots(country).toReversed()) {
@@ -634,16 +690,11 @@ export function shieldLayers(source: string): LayerSpecification[] {
           ["in", ["get", "kind"], ["literal", ["highway", "major_road", "minor_road"]]],
           ["any", ["has", "ref"], ["has", "shield_text"]],
           ["<", slot, NUMBER_COUNT],
-          where(country),
+          ...(countries ? [where(country)] : []),
         ] as FilterSpecification,
-        layout: {
-          // one group in the middle of each piece of road, the same point in every slot's layer.
-          // Not "line": MapLibre joins touching pieces with the same text per layer, so where
-          // "B 10" becomes "B 10;B 14" the slots would join different pieces and drift apart.
-          "symbol-placement": "line-center",
-          // the colour inside the text, not as a data-driven `text-color`: MapLibre sends a
-          // paint expression along with every tile, and this one is large
-          "text-field": shield(
+        layout: shieldLayout(
+          groupSide(country, slot),
+          shield(
             (shown) =>
               [
                 "format",
@@ -657,23 +708,68 @@ export function shieldLayers(source: string): LayerSpecification[] {
                 },
               ] as unknown as E,
           ),
-          "text-font": ["Noto Sans Medium"],
-          "text-size": ["interpolate", ["linear"], ["zoom"], 6, TEXT_SIZE, 16, TEXT_SIZE + 1],
-          "text-rotation-alignment": "viewport",
-          ...(single ? {} : { "text-offset": shield((_, list) => offset(list, slot)) }),
-          // no image without a shield: an empty text and no icon draw nothing
-          "icon-image": shield((shown) => byColor(shown, (color) => `shield-${color}`, "")),
-          "icon-rotation-alignment": "viewport",
-          "icon-text-fit": "both",
-          "icon-text-fit-padding": [0, PAD_X, 0, PAD_X],
-          "icon-padding": spacing(
-            single ? "alone" : slot === 0 ? "first" : slot === 2 ? "last" : "middle",
-          ),
-        },
-      });
+          single ? undefined : shield((_, list) => offset(list, slot)),
+          shield((shown) => byColor(shown, (color) => `shield-${color}`, "")),
+        ),
+      } as LayerSpecification);
     }
   }
   return out;
+}
+
+/**
+ * The same shields from their own tiles (data/tiles/shields.pmtiles, built from the basemap
+ * by scripts/build-shield-tiles.ts): the basemap's road pieces that show a shield at the
+ * tile's zoom, with each slot's text, colour and offset worked out at build time by
+ * evaluating `shieldLayers`. Here only lookups: one layer per slot for all four countries
+ * (a road is in one), and one for the neutral shields outside them, which keep more room on
+ * their sides. Same order of placement within a country as `shieldLayers`: the neutral
+ * shields first, then slot 1, 2, 3.
+ */
+export function shieldTileLayers(source: string): LayerSpecification[] {
+  const textColor = (color: E): E =>
+    [
+      "match",
+      color,
+      ...Object.entries(SHIELD_COLORS)
+        .filter(([, c]) => c.text !== SHIELD_COLORS.white.text)
+        .flatMap(([name, c]) => [name, c.text]),
+      SHIELD_COLORS.white.text,
+    ] as unknown as E;
+  const layer = (id: string, slot: number, side: Parameters<typeof shieldLayout>[0]) => {
+    const n = slot + 1;
+    const color: E = ["get", `color${n}`];
+    return {
+      id,
+      type: "symbol",
+      source,
+      "source-layer": SHIELD_TILE_LAYER,
+      minzoom: SHIELD_TILE_MIN_ZOOM,
+      filter:
+        side === "alone"
+          ? ["has", "alone"]
+          : slot === 0
+            ? ["all", ["has", "text1"], ["!", ["has", "alone"]]]
+            : ["has", `text${n}`],
+      layout: shieldLayout(
+        side,
+        ["format", ["get", `text${n}`], { "text-color": textColor(color) }],
+        side === "alone" ? undefined : xOffset(["coalesce", ["get", `offset${n}`], 0]),
+        ["concat", "shield-", color],
+      ),
+    } as LayerSpecification;
+  };
+  return [
+    layer(shieldTileLayerId(2), 2, "last"),
+    layer(shieldTileLayerId(1), 1, "middle"),
+    layer(shieldTileLayerId(0), 0, "first"),
+    layer(shieldTileLayerId("alone"), 0, "alone"),
+  ];
+}
+
+/** Layer id of a slot of `shieldTileLayers`; the neutral one is plain `roads_shields`. */
+export function shieldTileLayerId(slot: number | "alone"): string {
+  return slot === "alone" ? "roads_shields" : `roads_shields_${slot + 1}`;
 }
 
 /** The shield images the sprite builder draws (stretchable, one per colour). */

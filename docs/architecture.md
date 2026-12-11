@@ -30,13 +30,26 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 ### Web app (`apps/web`)
 
 - **MapLibre GL JS** renders the vector basemap. Tiles come from a single
-  [PMTiles](https://docs.protomaps.com/pmtiles/) file via HTTP range requests; the style is
+  [PMTiles](https://docs.protomaps.com/pmtiles/) file via HTTP range requests (and the road
+  shields from `shields.pmtiles`, worked out from it ahead of time); the style is
   our own (`src/map/basemap/`, [map-style.md](map-style.md), ADR 0015), with its own sprite of
   POI icons and road shields (light/dark follow the OS setting, or the choice in the
   settings, `src/lib/theme.ts`). MapLibre (~300 kB
   gzipped) is its own chunk, loaded next to the app (`src/map/gl.ts`): search, panels and
   chips work while it downloads; the views behind a click (directions, place card, settings,
-  navigation …) are lazy chunks too (`src/lib/lazy.ts`).
+  navigation …) are lazy chunks too (`src/lib/lazy.ts`); the place card and directions load
+  in idle time after the map has drawn, so the first click doesn't wait for them.
+- **Tile loading** (`src/map/pmtiles.ts`): every range request gets its byte range in the
+  URL (`?r=<from>-<to>`). Chrome lets one request per URL at a time through its HTTP cache,
+  so with one URL for all of the archive the tiles of a view loaded one after another. Above
+  the archive's maxzoom MapLibre asks for the same tile once per zoom level it shows; tiles
+  are shared while loading and kept (24 MB) so each is downloaded and decompressed once.
+  `validateStyle: false`: the style is validated in the unit tests, not on every
+  `addLayer` (a copy of the whole style each time).
+- **Search as you type** (`src/search/PlaceInput.tsx`, `asYouType.ts`): a search starts on the
+  first key and then at least every 300 ms while typing (120 ms after a pause), without
+  cancelling the one before; an older answer never replaces a newer one, and the results
+  shown are filtered by the letters typed since. Answers are kept for 5 minutes.
 - **State** is a single reducer (`src/state.tsx`): which panel is shown, the selected place,
   waypoints, routes. URL ⇄ state sync in `src/lib/url.ts` makes every view shareable.
 - **Search** calls the geocoder (Photon's API) with a location bias towards the user's

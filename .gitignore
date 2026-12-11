@@ -9,8 +9,11 @@ coverage/
 # Playwright
 test-results/
 playwright-report/
+# scripts/dev/bench-gateway.sh builds to compare, benchmark results
+.bench/
 .DS_Store
 __pycache__/
 # Claude Code: agent worktrees and personal settings
 .claude/worktrees/
 .claude/settings.local.json
+apps/web/scripts/build-shield-tiles.bundle.mjs

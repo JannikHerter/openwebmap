@@ -3,8 +3,9 @@ import { readStored, writeStored } from "../lib/storage.ts";
 import { SPRITE_VERSION } from "../map/basemap/sprite-version.ts";
 
 /**
- * Saving a map area for offline use. Every tile range of the basemap archive goes into a
- * Cache of its own for the area; public/sw.js answers from it while offline.
+ * Saving a map area for offline use. Every tile range of the basemap archive and of the road
+ * shields' goes into a Cache of its own for the area; public/sw.js answers from it while
+ * offline.
  */
 
 export type Bbox = [west: number, south: number, east: number, north: number];
@@ -28,6 +29,8 @@ export interface AreaPlan {
 
 const AREAS_KEY = "offline-areas";
 const BASEMAP_URL = "/tiles/basemap.pmtiles";
+/** The road number shields' own tiles (style.ts `SHIELD_TILES_SOURCE`). */
+const SHIELDS_URL = "/tiles/shields.pmtiles";
 const BASEMAP_MAX_ZOOM = 15;
 /** How far out a saved area stays usable, and what one area may hold. */
 const ZOOM_OUT_LEVELS = 5;
@@ -189,6 +192,10 @@ export async function saveArea(
     const source = new SavingSource(BASEMAP_URL, cache);
     const archive = new PMTiles(source);
     await archive.getHeader();
+    // the road shields' tiles of the same area (the map draws its shields from them)
+    const shieldSource = new SavingSource(SHIELDS_URL, cache);
+    const shields = new PMTiles(shieldSource);
+    const shieldZooms = await shields.getHeader();
     await saveStyleAssets(cache);
 
     const queue: Array<[number, number, number]> = [];
@@ -202,7 +209,10 @@ export async function saveArea(
     const worker = async () => {
       for (let next = queue.pop(); next; next = queue.pop()) {
         signal.throwIfAborted();
-        await archive.getZxy(next[0], next[1], next[2], signal);
+        const [z, x, y] = next;
+        await archive.getZxy(z, x, y, signal);
+        if (z >= shieldZooms.minZoom && z <= shieldZooms.maxZoom)
+          await shields.getZxy(z, x, y, signal);
         done += 1;
         onProgress(done, total);
       }
@@ -216,7 +226,7 @@ export async function saveArea(
       minZoom: plan.minZoom,
       maxZoom: plan.maxZoom,
       tiles: total,
-      bytes: source.bytes,
+      bytes: source.bytes + shieldSource.bytes,
       savedAt: new Date().toISOString(),
     };
     writeStored(AREAS_KEY, [area, ...readAreas()]);
