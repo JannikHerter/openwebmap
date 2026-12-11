@@ -13,7 +13,7 @@ re-architecting.
 | Valhalla | C++ service | ~3 GB RAM: 1–1.5 GB process ([with jemalloc](#valhalla-memory)) + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.3–0.6 GB RAM (heap cap 512 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
-| Public transport | MOTIS 2 (timetables, no street graph) | 1.5 GB limit for full speed with realtime; 2.1 GB disk | more replicas |
+| Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
@@ -41,7 +41,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
-  cache: full speed from a 1.5 GB limit, slower at 1 GB. The transit service ~0.2 GB, up to
+  cache: 2 GB is fine with the Swiss timetable, 1.5 GB works a little slower (departures;
+  measured 2026-12-11, data-sources/transit.md), 1 GB is slow. The transit service ~0.2 GB, up to
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
@@ -650,8 +651,9 @@ owm-transit-refresh`. The import itself peaked at 7.8–8.5 GB (four runs on 202
 on the 16 GB box (openwebmap.org, no swap; measured 2026-12-05 with every service running)
 it peaked at 8.4 GB in 3 min, with 2.1 GB still available at the lowest point, and was
 killed at a 6 GB limit. Those numbers are from zipped feeds: imported from unpacked
-folders with only the trips of the imported days (since 2026-12-10), the same import needs
-4.6 GB of heap and finishes at a 5 GB limit ([data-sources/transit.md#import-memory](data-sources/transit.md#import-memory)).
+folders with only the trips of the imported days (since 2026-12-10), the same import needed
+4.6 GB of heap and finished at a 5 GB limit; with the Swiss timetable (2026-12-11) 5.2 GB of
+heap, at a peak of 5.9 GB ([data-sources/transit.md#import-memory](data-sources/transit.md#import-memory)).
 The timer there runs with `TRANSIT_IMPORT_MEM=9g` (drop-in
 `~/.config/systemd/user/owm-transit-refresh.service.d/memory.conf`): an import that needs
 more is killed in its own container, and the live data stays as it was. Each import restarts `motis` and `transit`
@@ -717,7 +719,7 @@ data to `data/transit/live.upload`, accepts it only if the copy holds exactly th
 manifest lists with those contents (regular files only), and only if its MOTIS config and
 feed lists name no address that the box's own `transit-feeds.sh` doesn't list (or the
 transit service's realtime relay), and only if it is newer than the live data; then it
-swaps it in like its own import. The copy (2.1 GB; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
+swaps it in like its own import. The copy (2.4 GB with the Swiss timetable; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
 harmless. In this mode there is no timer: a day without an upload is a day without a run, and
 the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do a failed
 import (the workflow fails and uploads nothing), a rejected upload and a failed swap (the
@@ -801,8 +803,9 @@ GitHub, more code on the box (the API and the artifact's zip), and a token that 
 
 **When the import outgrows the runner.** A public repository's standard Linux runner has
 4 vCPU, 16 GB RAM and 14 GB of SSD (checked 2026-12-09; 84 GB were free); the import needs
-4.6 GB of heap for DE + NL + LU (7.8 GB before the feeds were unpacked into folders), so
-`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria, Switzerland or France each add
+5.2 GB of heap for DE + NL + LU + CH (4.7 GB without CH on 2026-12-11; 7.8 GB before the feeds were
+unpacked into folders), so
+`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria or France each add
 their timetable to the same import. How far that goes:
 [research/2026-12-transit-import-scaling.md](research/2026-12-transit-import-scaling.md). Beyond ~13 GB: run the same three steps
 (`download-transit.sh`, `import-transit.sh build`, `upload-transit.sh`) on an hourly cloud

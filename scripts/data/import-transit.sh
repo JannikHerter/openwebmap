@@ -135,8 +135,28 @@ print()' >"$out"
 # and long-distance trains coded as plain rail get their class (NS International's ICE,
 # Eurostar …, CFL's TGV: "local and regional transport only" kept them otherwise).
 # docs/data-sources/transit.md#import-memory. Prints the path to import (the zip itself if the
-# feed can't be unpacked: that import needs more memory, but works).
+# feed can't be unpacked: that import needs more memory, but works). Fails when a feed with
+# stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it can't unroll
+# too (the Swiss feed: an hour and 10 GB instead of a minute), so the import stops and the
+# live data stays the last day's.
 FIRST_DAY="$(date -u +%F)"
+# Whether a feed's zip has stay-seated transfers (transfer_type 4 in transfers.txt).
+seated_transfers() { # zip
+  python3 -I - "$1" <<'PY'
+import csv, io, sys, zipfile
+try:
+    with zipfile.ZipFile(sys.argv[1]) as z, z.open("transfers.txt") as f:
+        # (a byte it can't read doesn't end the search: that would import the zip)
+        rows = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+        head = [h.strip() for h in next(rows, [])]
+        ty = head.index("transfer_type") if "transfer_type" in head else -1
+        seated = lambda v: v.isascii() and v.isdigit() and int(v) == 4  # "04" too, as MOTIS
+        sys.exit(0 if ty >= 0 and any(len(r) > ty and seated(r[ty].strip()) for r in rows) else 1)
+except (KeyError, OSError, zipfile.BadZipFile, UnicodeDecodeError, csv.Error):
+    # no transfers.txt (none to fear), or one this can't read: imported from the zip, as before
+    sys.exit(1)
+PY
+}
 DAYS="${TRANSIT_DAYS:-60}"
 prepare_feed() { # feed id
   local id=$1 src="$T/feeds/$1.gtfs.zip" out="$T/build/feeds/$1" stamp
@@ -158,6 +178,12 @@ prepare_feed() { # feed id
   if python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${window[@]}" >&2; then
     echo "$stamp" >"$out.from"
     echo "/transit/build/feeds/$id"
+  elif seated_transfers "$src"; then
+    echo "    could not unpack $id, and its stay-seated transfers must not be imported from the zip: import stopped" >&2
+    if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+      echo "::error::timetable feed $id could not be unpacked (stay-seated transfers: not imported from the zip)" >&2
+    fi
+    return 1
   else
     echo "    could not unpack $id: imported from the zip as it is" >&2
     # (on the import workflow's page too: from the zip the import needs more memory)
@@ -221,14 +247,16 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url licence publisher rt rt_id rt_url rt_licence n
+    local line id url licence publisher rt rt_id rt_url rt_licence n path
     CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
       IFS='|' read -r id url licence publisher <<<"$line"
       [[ -s "$T/feeds/$id.gtfs.zip" ]] || { echo "    (feed $id not downloaded, left out)" >&2; continue; }
       CONFIG_DATASETS+=("$id")
       echo "    $id:"
-      echo "      path: $(prepare_feed "$id")"
+      # (a failure exits: errexit doesn't reach into "$(…)" in an echo)
+      path="$(prepare_feed "$id")" || exit 1
+      echo "      path: $path"
       rt=()
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
@@ -380,7 +408,7 @@ build() {
     rm -rf "$T/build/data/osr" "$T/build/data/way_matches.bin" "$T/build/data/way_matches_idx.bin" \
       "$T/build/data/meta/osr.json" "$T/build/data/meta/matches.json"
   fi
-  # the unpacked feeds (7 GB for DE + NL + LU) aren't needed after the import: the server
+  # the unpacked feeds (~6 GB for DE + NL + LU, 1.6–2.6 GB more for CH) aren't needed after the import: the server
   # doesn't read them, and tomorrow's window differs
   rm -rf "$T/build/feeds"
   date -Is >"$T/build/data/.import-done"

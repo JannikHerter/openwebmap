@@ -225,6 +225,82 @@ describe("transit-prepare-feed.py", () => {
     expect(out("transfers.txt")).toBe(transfers);
   });
 
+  it("leaves out the stay-seated transfers of a group that chains in more than 10,000 ways", () => {
+    // 15 levels of two trips (a trip listed twice, as in the Swiss feed), each linked to both
+    // trips of the next level: 2^15 chains. nigiri stops unrolling after 10,000 steps
+    // (motis-project/nigiri#433, after MOTIS 2.11.4); before that it ran for an hour.
+    let big = "";
+    for (let i = 0; i < 14; i++)
+      for (const a of ["a", "b"])
+        for (const b of ["a", "b"]) big += `s1,s2,4,x${i}${a},x${i + 1}${b}\n`;
+    const head = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
+    // a small chain (one row quoted, with CRLF, as in the Swiss feed), and a timed transfer
+    const kept = 's1,s2,4,t1,t3\n"s1","s2","4","t4","t1"\r\ns1,s2,1,x0a,x1a\n';
+    const cycle = "s1,s2,4,c1,c2\ns1,s2,4,c2,c1\n"; // can't be unrolled at all
+    // a trip of the big group outside the imported days: no longer kept for its transfers
+    const trips = `${FILES["trips.txt"]}r2,later,x5a,x\n`;
+    const log = run(
+      feed({ ...FILES, "trips.txt": trips, "transfers.txt": head + kept + big + cycle }),
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(log).toContain(
+      "58 stay-seated transfers left out: their 32 trips chain in more than 10,000 ways or in a circle",
+    );
+    // (none of the big group's trips is imported: MOTIS ignores their rows, none is lost)
+    expect(log).toContain(" 0 of them are lost");
+    expect(out("transfers.txt")).toBe(head + kept);
+    // the small chain's trip is still kept outside the imported days, the big group's not
+    expect(out("trips.txt")).toContain("r2,later,t3,x\n");
+    expect(out("trips.txt")).not.toContain("x5a");
+    expect(log).toContain("1 trips outside the imported days kept");
+  });
+
+  it("counts a left-out link as lost unless MOTIS joins its trips by block or doesn't import them", () => {
+    const head = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
+    // circles, left out: c in one block (joined by MOTIS), d in a block that keeps a stay-seated
+    // transfer ("04" is 4 too: nigiri leaves that block to its transfers), f across blocks
+    const transfers =
+      head +
+      "s1,s2,4,c1,c2\ns1,s2,4,c2,c1\ns1,s2,4,d1,d2\ns1,s2,4,d2,d1\ns1,s2,4,f1,f2\ns1,s2,4,f2,f1\n" +
+      "s1,s2,04,e1,e2\n" +
+      // g: a circle across blocks whose trips don't run in the imported days
+      "s1,s2,4,g1,g2\ns1,s2,4,g2,g1\n";
+    const trips =
+      "route_id,service_id,trip_id,trip_headsign,block_id\n" +
+      ["c1,B1", "c2,B1", "d1,B2", "d2,B2", "e1,B2", "e2,B4", "f1,B3", "f2,"]
+        .map((t) => `r1,now,${t.split(",")[0]},x,${t.split(",")[1]}\n`)
+        .join("") +
+      "r1,later,g1,x,B5\nr1,later,g2,x,B6\n";
+    const log = run(
+      feed({ ...FILES, "trips.txt": trips, "transfers.txt": transfers }),
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(log).toContain("8 stay-seated transfers left out: their 8 trips");
+    expect(log).toContain(" 4 of them are lost");
+    expect(out("transfers.txt")).toBe(`${head}s1,s2,04,e1,e2\n`);
+  });
+
+  // one trip running on as any of n others: n + 1 chains (the first trip alone, then each)
+  it.each([
+    [9_999, false],
+    [10_000, true],
+  ])(
+    "counts chains and their beginnings as nigiri does: one trip and %i next ones, left out: %s",
+    (n, left) => {
+      const head = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
+      const star = head + Array.from({ length: n }, (_, i) => `s1,s2,4,t1,y${i}\n`).join("");
+      const log = run(feed({ ...FILES, "transfers.txt": star }));
+      expect(log.includes("stay-seated transfers left out")).toBe(left);
+      expect(out("transfers.txt")).toBe(left ? head : star);
+    },
+  );
+
   it("prepares a feed whose routes have long names only (no route_short_name column)", () => {
     const routes =
       "route_id,agency_id,route_long_name,route_type\nr1,A,ICE,2\nr2,A,Regio,2\nr3,A,Bus,3\n";

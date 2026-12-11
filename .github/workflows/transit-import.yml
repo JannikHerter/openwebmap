@@ -102,9 +102,9 @@ jobs:
       # The box serves with its patched build; its import format is the same (an upstream
       # import gave identical answers there, docs/data-sources/transit.md#import)
       MOTIS_IMAGE: ghcr.io/motis-project/motis:2.11.4@sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9
-      # the runner has 16 GB; the import's heap peaks at 4.6 GB for DE + NL + LU (2026-12-10,
-      # feeds unpacked: docs/data-sources/transit.md#import-memory); the rest is headroom for
-      # more countries and page cache
+      # the runner has 16 GB; the import's heap peaks at 5.2 GB for DE + NL + LU + CH
+      # (2026-12-11, feeds unpacked: docs/data-sources/transit.md#import-memory); the rest is
+      # headroom for more countries and page cache
       TRANSIT_IMPORT_MEM: 13g
     steps:
       # (actions pinned by commit in this job: it holds the key to the box)

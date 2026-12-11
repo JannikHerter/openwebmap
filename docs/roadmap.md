@@ -43,13 +43,17 @@
   motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
   Luxembourg (CITA) (2026-12-09)
 - Austria, Switzerland and Liechtenstein: map, search, routing, offline regions, aerial
-  photos (basemap.at, swisstopo), forecasts; no public transport or live traffic there yet
+  photos (basemap.at, swisstopo), forecasts; no live traffic there yet, Austrian timetables
+  need an account
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-10, live after the next data rebuild)
 - Rain radar in Switzerland, Liechtenstein and Austria: MeteoSwiss's radar composite and
   GeoSphere Austria's nowcast drawn into DWD's frames
   ([data-sources/weather.md](data-sources/weather.md#switzerland-liechtenstein-and-austria))
   (2026-12-11)
+- Public transport in Switzerland and Liechtenstein: the national timetable
+  (opentransportdata.swiss), with the timetable year chosen by date
+  ([data-sources/transit.md](data-sources/transit.md#opentransportdataswiss-ch)) (2026-12-11)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -76,9 +80,9 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
 - **Public transport for Austria**: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
-- **Public transport for Switzerland and Liechtenstein**: the national GTFS is open. The zip
-  import blew up with it (87 min, 13 GB); unpacked, with the 60-day window, it took 124 s at
-  5.8 GB: try again, then check the box's MOTIS memory (data-sources/transit.md, "Not included")
+- **Swiss timetable across the year change**: merge the old and the new year's file into one
+  feed once the new year's file is out (until the change, days after the old file's end have
+  no Swiss trips: from mid-October in the 60-day window; data-sources/transit.md#opentransportdataswiss-ch)
 - Offline routing and search for saved areas
 - E2E tests (Playwright) in CI against a tiny test region
 
