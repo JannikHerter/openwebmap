@@ -72,13 +72,17 @@ jobs:
       # downloaded dependencies and Gradle itself instead: main saves once per change of
       # those, and other pushes restore that entry exactly and save nothing. Dependencies are
       # declared in the version catalog, so app/build.gradle.kts (version bumps) stays out.
-      # android-ui.yml uses the same key and only reads it. Keep the two in step.
+      # android-ui.yml uses the same key and only reads it. Keep the two in step. An entry is
+      # saved only under a new key: when this job starts downloading more without a change of
+      # those files (a new task below), raise the number in front (ui1: the UI tests' downloads).
       - uses: gradle/actions/setup-gradle@v5
         env:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
-          GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
-      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
+      # resolveUiTestDependencies: what android-ui.yml would otherwise fetch from Maven Central
+      # on every run (app/build.gradle.kts)
+      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:resolveUiTestDependencies
         working-directory: apps/android
 
   # The images of our services and of the gateway with the web app in it. Every run builds
