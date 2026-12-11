@@ -1,5 +1,5 @@
 import type { GeoJSONSource } from "maplibre-gl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Route, RouteOptions, StreetMode } from "../directions/valhalla.ts";
 import { formatDuration, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
@@ -14,6 +14,7 @@ import { LegChips } from "../transit/TransitPanel.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   type ApproachMode,
+  OutingError,
   type OutingLeg,
   type OutingPlan,
   type OutingSettings,
@@ -167,15 +168,30 @@ export function OutingCard({
   const dispatch = useDispatch();
   const home = useOutingHome(outing);
   const [plan, setPlan] = useState<OutingPlan | undefined>();
-  const [status, setStatus] = useState<"busy" | "done" | "noApproach" | "failed">("busy");
+  const [status, setStatus] = useState<"busy" | "done" | "noApproach" | "noReturn" | "failed">(
+    "busy",
+  );
   const homeAt = home.place?.lngLat;
+  // the route object is replaced when its labels and alternatives arrive: the same Tour,
+  // planned once (its ends, length and time say which it is)
+  const tourKey = [route.shape[0], route.shape.at(-1), route.lengthM, route.timeS].join();
+  const tour = useRef(route);
+  tour.current = route;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the Tour by its key (see tourKey)
   useEffect(() => {
     if (!homeAt) return;
     const controller = new AbortController();
     setPlan(undefined);
     setStatus("busy");
     planOuting(
-      { home: homeAt, tour: route, tourMode: mode, approach: outing.approach, time: when, options },
+      {
+        home: homeAt,
+        tour: tour.current,
+        tourMode: mode,
+        approach: outing.approach,
+        time: when,
+        options,
+      },
       controller.signal,
     )
       .then((p) => {
@@ -184,10 +200,16 @@ export function OutingCard({
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setStatus(err instanceof Error && err.name === "OutingError" ? "noApproach" : "failed");
+        setStatus(
+          err instanceof OutingError
+            ? err.part === "approach"
+              ? "noApproach"
+              : "noReturn"
+            : "failed",
+        );
       });
     return () => controller.abort();
-  }, [homeAt?.[0], homeAt?.[1], route, mode, outing.approach, when, options]);
+  }, [homeAt?.[0], homeAt?.[1], tourKey, mode, outing.approach, when, options]);
   useOutingLines(plan);
   const set = (approach: ApproachMode) =>
     dispatch({ type: "setOuting", outing: { ...outing, approach } });
@@ -224,6 +246,7 @@ export function OutingCard({
       {home.failed ? <p className="status error">{t("outingNoStart")}</p> : null}
       {status === "busy" && !home.failed ? <p className="status">{t("outingPlanning")}</p> : null}
       {status === "noApproach" ? <p className="status error">{t("outingNoApproach")}</p> : null}
+      {status === "noReturn" ? <p className="status error">{t("outingNoReturn")}</p> : null}
       {status === "failed" ? <p className="status error">{t("outingFailed")}</p> : null}
       {plan && status === "done" ? (
         <Timeline plan={plan} approach={outing.approach} homeName={homeName} />

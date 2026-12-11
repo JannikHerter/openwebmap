@@ -362,8 +362,6 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
   );
 }
 
-/** Round trips, a fair place to meet and following a GPX file, for street modes. */
-/** `shown`: false while the card is closed (it stays mounted so its state survives). */
 /** Starts an Outing around this walk or bike trip (it is the Tour): ways there and back. */
 function PlanOuting({ mode }: { mode: StreetMode }) {
   const { outing } = useAppState();
@@ -390,6 +388,8 @@ function PlanOuting({ mode }: { mode: StreetMode }) {
   );
 }
 
+/** Outings, round trips, a fair place to meet and following a GPX file, for street modes. */
+/** `shown`: false while the card is closed (it stays mounted so its state survives). */
 export function TripTools({
   mode,
   options,

@@ -561,10 +561,18 @@ test("a hike that turns round below its summit stop says so", async ({ page }) =
   });
 });
 
+/** Next Saturday at 08:00 (local), inside the imported timetable's days. */
+function nextSaturdayMorning(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T08:00:00`;
+}
+
 // Schierke → Brocken on foot, as an Outing from Hannover on a Saturday morning
 const OUTING =
   "/?dir=10.6630,51.7656;10.6157,51.7991&names=Schierke|Brocken&mode=pedestrian" +
-  "&ofrom=9.7409,52.3766&oname=Hannover&at=2026-12-12T08:00:00";
+  `&ofrom=9.7409,52.3766&oname=Hannover&at=${nextSaturdayMorning()}`;
 
 test("an outing by public transport plans the way there and back", async ({ page }) => {
   await page.goto(`${OUTING}&outing=transit`);
