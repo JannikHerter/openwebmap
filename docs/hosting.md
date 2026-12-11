@@ -13,7 +13,7 @@ re-architecting.
 | Valhalla | C++ service | ~3 GB RAM: 1–1.5 GB process ([with jemalloc](#valhalla-memory)) + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.3–0.6 GB RAM (heap cap 512 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
-| Public transport | MOTIS 2 (timetables, no street graph) | 1.5 GB limit for full speed with realtime; 2.1 GB disk | more replicas |
+| Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
@@ -41,7 +41,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
-  cache: full speed from a 1.5 GB limit, slower at 1 GB. The transit service ~0.2 GB, up to
+  cache: full speed from a 2 GB limit with the Swiss timetable (1.5 GB without it; with it
+  1.5 GB still runs, departures a little slower), slower at 1 GB. The transit service ~0.2 GB, up to
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).

@@ -134,11 +134,25 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   MOTIS ships a nigiri with the fix, the step can go.
 - **Cost with DE + NL + LU** (2026-12-11): the CI import took 1 min at a peak of 5.9 GB (heap
   5.2 GB; without CH 4.7 GB) and wrote 2.4 GB (without CH 2.0 GB; `tt.bin` 1.7 instead of
-  1.3 GB). Served by the patched image without realtime (`bench-transit.py direct`, 220 plans,
-  160 departures, 207 trips, page cache warm): at the box's 2 GB limit plan p50 629 ms / p95
-  2.6 s, at 4 GB 719 ms / 2.9 s, no OOM kill; the cgroup fills its 2 GB with page cache (1.3 GB
-  at 4 GB). Realtime adds ~0.4 GB of heap (hosting.md): not measured with CH, watch the MOTIS
-  container's memory after the deploy and raise `MOTIS_MEMORY` to 2.5g if it gets slow.
+  1.3 GB; the 2027 file is smaller, 301 instead of 384 MB of CH). Served by the patched image
+  **with realtime** (NL's three GTFS-RT feeds and DE's, applied every minute), the page cache
+  evicted before each run, 3 minutes of updates, then `bench-transit.py direct` (stop to stop,
+  no street legs; 220 plans, 160 departures, 207 trips with CH, 150 / 120 / 139 without):
+
+  | Limit | with CH: plan p50 / p95 | departures p95 | heap | without CH: plan p50 / p95 | departures p95 |
+  |---|---|---|---|---|---|
+  | 1.5 GB | 867 ms / 3.7 s | 12 ms | 0.22 → 0.38 GB | 979 ms / 3.2 s | 7.7 ms |
+  | 2 GB | 1,010 ms / 2.9 s | 8.5 ms | 0.29 → 0.40 GB | 612 ms / 3.1 s | 0.9 ms |
+  | 2.5 GB | 630 ms / 2.3 s | 1.0 ms | 0.29 → 0.48 GB | 1,025 ms / 3.4 s | 5.9 ms |
+
+  (heap: after 3 minutes of realtime → after the benchmark.) No OOM kill at any limit; every
+  run filled its limit with page cache. Plan times vary ±40 % from run to run on this shared
+  host (see the baseline's non-monotonic column), so CH costs no measurable plan time; what
+  the smaller limits show is departures and trips getting slower (p95 12 and 34 ms at 1.5 GB
+  against 1 and 2 ms at 2.5 GB) as the timetable no longer stays cached. 2 GB (the 16 GB
+  box) is fine; 1.5 GB (8 and 12 GB boxes) works, a little slower. More on the 16 GB box
+  needs the memory from elsewhere (its limits add up to 15.2 of 16 GB): lower
+  `VALHALLA_MEMORY` by as much as `MOTIS_MEMORY` goes up.
 - Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
   ids look like IFOPT ids, so their country stays unknown).
 - The 2026-12-10 attempt (PR #131) imported the zip as it was: 87 min instead of 1, the 13 GB
