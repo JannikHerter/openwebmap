@@ -75,10 +75,13 @@ fun din33466S(distanceM: Double, ascentM: Double, descentM: Double): Double {
     return Math.round((max(flat, vertical) + min(flat, vertical) / 2) * 3600).toDouble()
 }
 
-/** The Tour's time: DIN 33466 on foot when the route has heights, the router's otherwise. */
-fun tourDuration(route: Route): Pair<Double, Boolean> {
+/**
+ * The Tour's time: DIN 33466 on foot when the route has heights, the router's otherwise (by
+ * bike, and in a wheelchair: DIN is for hikers).
+ */
+fun tourDuration(route: Route, wheelchair: Boolean = false): Pair<Double, Boolean> {
     val elevation = route.elevation
-    if (route.mode == TravelMode.WALK && elevation != null) {
+    if (route.mode == TravelMode.WALK && !wheelchair && elevation != null) {
         return din33466S(route.lengthM, elevation.ascentM.toDouble(), elevation.descentM.toDouble()) to true
     }
     return route.timeS to false
@@ -91,7 +94,6 @@ const val PARKING_RADIUS_KM = 1.0
 /** A car route ending this close to the Tour's start needs no walk from the car. */
 private const val NO_WALK_M = 50.0
 
-private val GERMANY = ZoneId.of("Europe/Berlin")
 
 /** The itinerary that arrives first (leaving at a time) or leaves last (arriving by one). */
 fun bestItinerary(itineraries: List<TransitItinerary>, arriveBy: Boolean): TransitItinerary? {
@@ -99,9 +101,9 @@ fun bestItinerary(itineraries: List<TransitItinerary>, arriveBy: Boolean): Trans
     return if (arriveBy) usable.maxByOrNull { it.start } else usable.minByOrNull { it.end }
 }
 
-/** The end of the day `ms` falls on (23:59 in our countries' zone): "the last connection home that day". */
-fun endOfDay(ms: Long): Long =
-    Instant.ofEpochMilli(ms).atZone(GERMANY).withHour(23).withMinute(59).withSecond(0).withNano(0).toInstant().toEpochMilli()
+/** The end of the local day `ms` falls on (23:59): "the last connection home that day" (web: the same). */
+fun endOfDay(ms: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
+    Instant.ofEpochMilli(ms).atZone(zone).withHour(23).withMinute(59).withSecond(0).withNano(0).toInstant().toEpochMilli()
 
 /** The requests an Outing needs (AppViewModel: the transit service, the router, the geocoder). */
 interface OutingDeps {
@@ -123,18 +125,28 @@ data class OutingInput(
     val regionalOnly: Boolean = false,
 )
 
-/** No Approach (or Return) was found: `part` says which. */
+/** No Approach (or Return) was found: `part` says which ("approach" or "return"). */
 class OutingException(val part: String) : Exception("no $part")
+
+/** A request that may fail without failing the Outing (a cancelled one still cancels it). */
+private suspend fun <T> orNull(block: suspend () -> T): T? = try {
+    block()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
 
 private fun leg(it: TransitItinerary) = OutingLeg(it.start, it.end, itinerary = it)
 
 private fun hasRide(leg: OutingLeg?) = leg?.itinerary?.legs?.any { it.kind == LegKind.TRANSIT } == true
 
-private suspend fun transitLeg(deps: OutingDeps, input: OutingInput, from: LngLat, to: LngLat, time: Long, arriveBy: Boolean): OutingLeg? {
+/** `latestStart`: leaving later is no way back that day. */
+private suspend fun transitLeg(deps: OutingDeps, input: OutingInput, from: LngLat, to: LngLat, time: Long, arriveBy: Boolean, latestStart: Long = Long.MAX_VALUE): OutingLeg? {
     val plan = deps.plan(
         TransitQuery(from, to, time, arriveBy, wheelchair = input.options.wheelchair, regionalOnly = input.regionalOnly),
     )
-    return (bestItinerary(plan.itineraries, arriveBy) ?: plan.walk)?.let(::leg)
+    return (bestItinerary(plan.itineraries.filter { it.start <= latestStart }, arriveBy) ?: plan.walk)?.let(::leg)
 }
 
 private suspend fun firstRoute(deps: OutingDeps, waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime? = null): Route =
@@ -149,7 +161,7 @@ private suspend fun firstRoute(deps: OutingDeps, waypoints: List<LngLat>, mode: 
 suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.currentTimeMillis()): OutingPlan = coroutineScope {
     val tourFrom = input.tour.shape.firstOrNull() ?: throw IllegalStateException("empty tour")
     val tourTo = input.tour.shape.last()
-    val (tourS, tourDin) = tourDuration(input.tour)
+    val (tourS, tourDin) = tourDuration(input.tour, input.options.wheelchair)
     val tourMs = (tourS * 1000).roundToLong()
     val time = input.timeMs ?: now
     val arriveBy = input.arriveBy && input.timeMs != null
@@ -159,8 +171,10 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
         val approach = transitLeg(deps, input, input.home, tourFrom, time, arriveBy) ?: throw OutingException("approach")
         val tourStart = approach.end
         val tourEnd = tourStart + tourMs
-        val ret = async { transitLeg(deps, input, tourTo, input.home, tourEnd, false) }
-        val lastReturn = async { transitLeg(deps, input, tourTo, input.home, endOfDay(tourEnd), true) }
+        // the day of the Outing is the day it starts: a connection the next morning is no way back
+        val dayEnd = endOfDay(approach.start)
+        val ret = async { transitLeg(deps, input, tourTo, input.home, tourEnd, false, dayEnd) }
+        val lastReturn = async { transitLeg(deps, input, tourTo, input.home, dayEnd, true) }
         val back = ret.await()
         // the last one that day: a walk home (no connection at all) is no "last connection"
         val last = lastReturn.await().takeIf(::hasRide)
@@ -177,7 +191,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     }
 
     // by car: to a named car park near the start, else as close as the roads go
-    val parking = runCatching { deps.parkings(tourFrom) }.getOrNull()?.minByOrNull { distanceM(tourFrom, it.lngLat) }
+    val parking = orNull { deps.parkings(tourFrom) }?.minByOrNull { distanceM(tourFrom, it.lngLat) }
     val driveTo = parking?.lngLat ?: tourFrom
     var drive = firstRoute(deps, listOf(input.home, driveTo), TravelMode.CAR, input.options, PlannedTime(time))
     val car = drive.shape.lastOrNull() ?: driveTo
@@ -187,23 +201,27 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
         // arriving by a time: leave as much earlier as the drive and the walk take
         start = time - ((drive.timeS + (walkIn?.timeS ?: 0.0)) * 1000).roundToLong()
         drive = firstRoute(deps, listOf(input.home, driveTo), TravelMode.CAR, input.options, PlannedTime(start))
+        // the drive at that time may take longer or less long: still there by the time asked for
+        start = time - ((drive.timeS + (walkIn?.timeS ?: 0.0)) * 1000).roundToLong()
     }
     val tourStart = start + ((drive.timeS + (walkIn?.timeS ?: 0.0)) * 1000).roundToLong()
     val approach = OutingLeg(start, tourStart, drive = drive, walk = walkIn)
     val tourEnd = tourStart + tourMs
 
     // back to the car: walk when it is close or quicker, else public transport
+    val dayEnd = endOfDay(start)
     val toCar = distanceM(tourTo, car)
     var lastBack: OutingLeg? = null
     val back: OutingLeg? = when {
         toCar > BACK_TO_CAR_WALK_M -> {
-            val walkBack = async { runCatching { firstRoute(deps, listOf(tourTo, car), TravelMode.WALK, walking) }.getOrNull() }
-            val transit = async { runCatching { transitLeg(deps, input, tourTo, car, tourEnd, false) }.getOrNull() }
-            val last = async { runCatching { transitLeg(deps, input, tourTo, car, endOfDay(tourEnd), true) }.getOrNull() }
+            val walkBack = async { orNull { firstRoute(deps, listOf(tourTo, car), TravelMode.WALK, walking) } }
+            val transit = async { orNull { transitLeg(deps, input, tourTo, car, tourEnd, false, dayEnd) } }
+            val last = async { orNull { transitLeg(deps, input, tourTo, car, dayEnd, true) } }
             val walked = walkBack.await()?.let { OutingLeg(tourEnd, tourEnd + (it.timeS * 1000).roundToLong(), walk = it) }
             val ride = transit.await()
             val chosen = if (walked != null && (ride == null || walked.end <= ride.end)) walked else ride ?: walked
-            if (chosen?.itinerary != null) lastBack = last.await().takeIf(::hasRide)
+            // also when the walk was chosen: after the last bus it is a long one, and the hiker should know
+            lastBack = last.await().takeIf(::hasRide)
             chosen
         }
         toCar > NO_WALK_M -> {

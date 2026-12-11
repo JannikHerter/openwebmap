@@ -842,6 +842,7 @@
     <string name="outingByTransit">En transports en commun</string>
     <string name="outingByCar">En voiture</string>
     <string name="outingEnd">Terminer la sortie</string>
+    <string name="outingYourLocation">votre position</string>
     <string name="outingFromPlace">depuis %1$s</string>
     <string name="outingNoStart">Votre position est inconnue. Enregistrez un lieu comme Domicile pour planifier le trajet.</string>
     <string name="outingPlanning">Planification de l’aller et du retour…</string>

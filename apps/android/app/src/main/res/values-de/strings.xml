@@ -840,6 +840,7 @@
     <string name="outingByTransit">Mit Öffis</string>
     <string name="outingByCar">Mit dem Auto</string>
     <string name="outingEnd">Ausflug beenden</string>
+    <string name="outingYourLocation">deinem Standort</string>
     <string name="outingFromPlace">ab %1$s</string>
     <string name="outingNoStart">Dein Standort ist unbekannt. Speichere einen Ort als Zuhause, um den Weg hin zu planen.</string>
     <string name="outingPlanning">Hin- und Rückweg werden geplant…</string>

@@ -1039,8 +1039,10 @@ class Router(
         id: String,
         /** The car's direction of travel at the first waypoint, if it is moving. */
         headingDeg: Double? = null,
+        /** A drive planned for a time (an Outing's): no live traffic, the usual one then. */
+        planned: PlannedTime? = null,
     ): Route {
-        var data = request(waypoints, mode, options, live = true, alternates = 0, headingDeg = headingDeg)
+        var data = request(waypoints, mode, options, live = planned == null, alternates = 0, headingDeg = headingDeg, planned = planned)
         // a reroute in a wheelchair goes round steps as the first route did
         if (mode == TravelMode.WALK && options.wheelchair) data = withoutSteps(data, waypoints, mode, options)
         return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)

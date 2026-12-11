@@ -60,8 +60,12 @@ internal fun OutingCard(vm: AppViewModel, ui: UiState) {
                 OutingStatus.BUSY -> Status(stringResource(R.string.outingPlanning))
                 OutingStatus.NO_START -> Status(stringResource(R.string.outingNoStart), error = true)
                 OutingStatus.NO_APPROACH -> Status(stringResource(R.string.outingNoApproach), error = true)
+                OutingStatus.NO_RETURN -> Status(stringResource(R.string.outingNoReturn), error = true)
                 OutingStatus.FAILED -> Status(stringResource(R.string.outingFailed), error = true)
-                OutingStatus.DONE -> if (plan != null) Timeline(vm, plan, outing.approach, outing.from?.name)
+                OutingStatus.DONE -> if (plan != null) {
+                    val start = ui.outingStart
+                    Timeline(vm, plan, outing.approach, if (start?.isMyLocation == true) stringResource(R.string.outingYourLocation) else start?.name)
+                }
                 OutingStatus.IDLE -> Unit
             }
         }

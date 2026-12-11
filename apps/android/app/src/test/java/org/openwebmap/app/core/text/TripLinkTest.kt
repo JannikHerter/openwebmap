@@ -118,7 +118,7 @@ class TripLinkTest {
     }
 
     @Test
-    fun `an Outing keeps how it goes and its time, and a start of its own, never Home`() {
+    fun `an Outing keeps how it goes and its time, and a start of its own only when one was chosen`() {
         val schierke = Place("a", "Schierke", LngLat(10.663, 51.7656))
         val brocken = Place("b", "Brocken", LngLat(10.6157, 51.7991))
         val at = Instant.parse("2026-12-12T07:00:00Z").toEpochMilli()

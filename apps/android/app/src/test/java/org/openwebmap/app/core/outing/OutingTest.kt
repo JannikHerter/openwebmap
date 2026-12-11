@@ -67,8 +67,12 @@ class OutingTest {
         assertEquals(t0 + 2 * h, bestItinerary(its, false)?.end)
         assertEquals(t0 + 2 * h, bestItinerary(its, true)?.start)
         assertNull(bestItinerary(listOf(itinerary(t0, t0 + h).copy(cancelled = true)), false))
-        val endOfDay = Instant.ofEpochMilli(endOfDay(t0)).atZone(ZoneId.of("Europe/Berlin"))
+        val berlin = ZoneId.of("Europe/Berlin")
+        val endOfDay = Instant.ofEpochMilli(endOfDay(t0, berlin)).atZone(berlin)
         assertEquals(listOf(23, 59, 12), listOf(endOfDay.hour, endOfDay.minute, endOfDay.dayOfMonth))
+        // 23:30 UTC is already the 13th in Berlin: that day ends then
+        val lateNight = Instant.parse("2026-12-12T23:30:00Z").toEpochMilli()
+        assertEquals(13, Instant.ofEpochMilli(endOfDay(lateNight, berlin)).atZone(berlin).dayOfMonth)
     }
 
     /** Fakes: public transport answers by question, the router by the mode and its ends. */
@@ -118,6 +122,25 @@ class OutingTest {
         assertTrue(plan.late)
     }
 
+    @Test
+    fun `no connection the next morning is the way back`() = runTest {
+        val fakes = Fakes({ q ->
+            when {
+                q.to == start -> listOf(itinerary(t0, t0 + 2 * h))
+                !q.arriveBy -> listOf(itinerary(t0 + 24 * h, t0 + 26 * h))
+                else -> listOf(itinerary(t0 + 9 * h, t0 + 10 * h))
+            }
+        }, emptyMap())
+        val plan = planOuting(input(ApproachMode.TRANSIT, t0), fakes)
+        assertNull(plan.ret)
+        assertTrue(plan.late)
+    }
+
+    @Test
+    fun `in a wheelchair the Tour takes the router's time, not a hiker's`() {
+        assertEquals(3 * 3600.0 to false, tourDuration(tour, wheelchair = true))
+    }
+
     private val carRoutes = mapOf(
         TravelMode.CAR to route(emptyList(), 3600.0, TravelMode.CAR),
         TravelMode.WALK to route(emptyList(), 600.0),
@@ -149,5 +172,29 @@ class OutingTest {
         assertEquals(at, plan.tourStart)
         // a round Tour ends at the car: drive home at once
         assertEquals(plan.tourEnd + h, plan.ret?.end)
+    }
+
+    @Test
+    fun `by car the bus back to the car when it is quicker, and the last one is known`() = runTest {
+        val fakes = Fakes(
+            { q -> if (q.arriveBy) listOf(itinerary(t0 + 12 * h, t0 + 25 * h / 2)) else listOf(itinerary(q.time!! + h / 10, q.time!! + h / 5)) },
+            carRoutes + (TravelMode.WALK to route(emptyList(), 2 * 3600.0)),
+        )
+        val plan = planOuting(input(ApproachMode.CAR, t0), fakes)
+        assertNotNull(plan.ret?.itinerary)
+        assertNull(plan.ret?.walk)
+        assertEquals(t0 + 12 * h, plan.lastReturn?.start)
+        assertFalse(plan.late)
+    }
+
+    @Test
+    fun `warns of a long walk back to the car after the last bus`() = runTest {
+        val fakes = Fakes(
+            { q -> if (q.arriveBy) listOf(itinerary(t0 + 3 * h, t0 + 7 * h / 2)) else emptyList() },
+            carRoutes + (TravelMode.WALK to route(emptyList(), 4 * 3600.0)),
+        )
+        val plan = planOuting(input(ApproachMode.CAR, t0), fakes)
+        assertNotNull(plan.ret?.walk)
+        assertTrue(plan.late)
     }
 }

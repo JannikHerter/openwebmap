@@ -242,7 +242,7 @@ enum class SearchTarget { EXPLORE, FROM, TO, VIA }
 enum class Load { IDLE, LOADING, DONE, ERROR }
 
 /** An Outing's plan: being asked, there, or why not (no start known, no way there, failed). */
-enum class OutingStatus { IDLE, BUSY, DONE, NO_START, NO_APPROACH, FAILED }
+enum class OutingStatus { IDLE, BUSY, DONE, NO_START, NO_APPROACH, NO_RETURN, FAILED }
 
 enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
 
@@ -360,6 +360,8 @@ data class UiState(
     /** The way there and back for the selected route, and how asking for it went. */
     val outingPlan: OutingPlan? = null,
     val outingStatus: OutingStatus = OutingStatus.IDLE,
+    /** Where the Outing being planned starts: the chosen place, Home, or the device's position. */
+    val outingStart: Place? = null,
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
     /** Official weather warnings along the selected route. */
@@ -2598,18 +2600,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val outingDeps = object : OutingDeps {
         override suspend fun plan(q: TransitQuery) = c.transit.plan(q)
+        // one route, no alternatives or labels: only the first is used
         override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?) =
-            c.router.routes(waypoints, mode, options, planned)
+            listOf(c.router.liveRoute(waypoints, mode, options, id = "outing", planned = planned))
         override suspend fun parkings(near: LngLat) = c.geocoder.nearby(near, listOf("amenity:parking"), PARKING_RADIUS_KM, 20)
     }
 
     // (after the fields above) the Outing is planned again when its Tour, its time or how it goes changes
     init {
         viewModelScope.launch {
-            combine(_ui, prefs) { u, p ->
+            combine(_ui, prefs, c.places.places) { u, p, places ->
                 val tour = u.routes.getOrNull(u.selectedRoute)
                 if (u.outing == null || tour == null || p.transit || p.mode == TravelMode.CAR || u.routeLoad != RouteLoad.READY) null
-                else listOf(u.outing, tour, u.tripTime, u.arriveBy)
+                // the Tour by its ends, length and time (the route is replaced when its labels arrive)
+                else listOf(
+                    u.outing, tour.shape.firstOrNull(), tour.shape.lastOrNull(), tour.lengthM, tour.timeS, u.tripTime, u.arriveBy,
+                    places.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat, p.regionalOnly, u.linkOptions ?: p.routing,
+                )
             }.distinctUntilChanged().collectLatest { key ->
                 if (key == null) {
                     _ui.update { it.copy(outingPlan = null, outingStatus = OutingStatus.IDLE) }
@@ -2620,9 +2627,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val tour = s.routes.getOrNull(s.selectedRoute) ?: return@collectLatest
                 _ui.update { it.copy(outingPlan = null, outingStatus = OutingStatus.BUSY) }
                 // from the chosen place, else Home, else where the device is
-                val home = outing.from?.lngLat
-                    ?: c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
-                    ?: c.location.awaitRecentFix(15_000)?.lngLat
+                val start = outing.from
+                    ?: c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place
+                    ?: c.location.awaitRecentFix(15_000)?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
+                _ui.update { it.copy(outingStart = start) }
+                val home = start?.lngLat
                 if (home == null) {
                     _ui.update { it.copy(outingPlan = null, outingStatus = OutingStatus.NO_START) }
                     return@collectLatest
@@ -2633,7 +2642,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update { it.copy(outingPlan = plan) }
                     OutingStatus.DONE
                 } catch (e: OutingException) {
-                    OutingStatus.NO_APPROACH
+                    if (e.part == "approach") OutingStatus.NO_APPROACH else OutingStatus.NO_RETURN
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {

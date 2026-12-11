@@ -840,6 +840,7 @@
     <string name="outingByTransit">Met het ov</string>
     <string name="outingByCar">Met de auto</string>
     <string name="outingEnd">Uitstapje beëindigen</string>
+    <string name="outingYourLocation">je locatie</string>
     <string name="outingFromPlace">vanaf %1$s</string>
     <string name="outingNoStart">Je locatie is onbekend. Sla een plek op als Thuis om de weg erheen te plannen.</string>
     <string name="outingPlanning">Heen- en terugweg worden gepland…</string>
