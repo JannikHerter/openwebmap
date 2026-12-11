@@ -184,6 +184,91 @@ describe("RadarService", () => {
     vi.useRealTimers();
   });
 
+  it("keeps a forecast frame with the national products when a re-make misses the deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
+    for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
+    const dwd = encodePng(grey);
+    const fetchImpl = (async (url: string) =>
+      url.includes("GetCapabilities")
+        ? new Response(CAPS.replace("2026-11-24T17:15", end))
+        : new Response(new Uint8Array(dwd), {
+            headers: { "content-type": "image/png" },
+          })) as unknown as typeof fetch;
+    const rain = new Uint8Array(RZC_ROWS * RZC_COLS).fill(rainClass(6));
+    let arrive: (() => void) | undefined;
+    const slow = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    let asked = 0;
+    const foreign = {
+      radar: {
+        layers: async () => {
+          if (asked++ > 0) await slow;
+          return { complete: true, ch: rain };
+        },
+      } as unknown as ForeignRadar,
+      outlines: {},
+    };
+    const service = new RadarService("test", fetchImpl, foreign);
+    const { frames } = await service.frames();
+    const id = frames.find((f) => f.forecast)?.id ?? "";
+    const yellow = async () => {
+      const out = await service.image(id, true, true);
+      if (out.status !== "ok") return -1;
+      const img = decodePng(out.body);
+      let n = 0;
+      for (let i = 0; i < img.data.length; i += 4) if (img.data[i + 2] === 0x01) n++;
+      return n;
+    };
+    const before = await yellow();
+    expect(before).toBeGreaterThan(0);
+    // 5 minutes on: made again, MeteoSwiss too slow, DWD's frame alone doesn't replace it
+    vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
+    expect(await yellow()).toBe(before);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(await yellow()).toBe(before);
+    arrive?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await yellow()).toBe(before);
+    vi.useRealTimers();
+  });
+
+  it("doesn't make a frame again when the late national products brought nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let arrive: (() => void) | undefined;
+    const slow = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    let asked = 0;
+    const foreign = {
+      radar: {
+        layers: async () => {
+          asked++;
+          await slow;
+          return { complete: false };
+        },
+      } as unknown as ForeignRadar,
+      outlines: {},
+    };
+    const fetchImpl = (async (url: string) =>
+      url.includes("GetCapabilities")
+        ? new Response(CAPS.replace("2026-11-24T17:15", end))
+        : new Response(png, {
+            headers: { "content-type": "image/png" },
+          })) as unknown as typeof fetch;
+    const service = new RadarService("test", fetchImpl, foreign);
+    const { now } = await service.frames();
+    const pending = service.image(now, true, true);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(await pending).toMatchObject({ status: "ok", partial: true });
+    arrive?.();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toBe(1);
+    vi.useRealTimers();
+  });
+
   it("draws the national products in only for a client that credits them", async () => {
     const { createApp } = await import("../src/server.ts");
     const asked: boolean[] = [];

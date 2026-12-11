@@ -262,7 +262,18 @@ export class RadarService {
     const frame = frameInWindow(id, this.end);
     if (!frame) return { status: "unknown-frame" };
     if (!foreign || !this.foreign) return this.dwd(id, frame, used);
-    return this.cached(this.composites, `all:${id}`, id, frame, used, () => this.render(id, frame));
+    return this.composite(id, frame, used);
+  }
+
+  /** `fresh`: made again now, whatever is cached (once the national products came in late). */
+  private composite(
+    id: string,
+    frame: { time: string; forecast: boolean },
+    used: boolean,
+    fresh = false,
+  ) {
+    const make = () => this.render(id, frame);
+    return this.cached(this.composites, `all:${id}`, id, frame, used, make, true, fresh);
   }
 
   /** `stale`: a forecast frame made a few minutes ago may be answered while it is made again. */
@@ -294,6 +305,7 @@ export class RadarService {
     used: boolean,
     make: () => Promise<Made>,
     stale = true,
+    fresh = false,
   ): Promise<RadarImage> {
     const hit = cache.get(id);
     const age = hit ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
@@ -303,14 +315,25 @@ export class RadarService {
       body: h.body,
       partial: h.partial,
     });
-    if (hit && same && (hit.final || age < FORECAST_TTL_MS)) return answer(hit);
+    if (!fresh && hit && same && (hit.final || age < FORECAST_TTL_MS)) return answer(hit);
     if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS)
       return hit && same ? answer(hit) : { status: "error" };
     let pending = this.inflight.get(key);
     if (!pending) {
       pending = make()
-        .then(({ image, final, partial = false }) => {
+        .then(({ image, final, partial = false }): RadarImage => {
           if (image.status !== "ok") return image;
+          // a frame without all national products doesn't replace one with them made in the
+          // last STALE_MS: the old one is answered (and asked for again soon) meanwhile
+          const prev = cache.get(id);
+          if (
+            partial &&
+            prev &&
+            !prev.partial &&
+            prev.forecast === frame.forecast &&
+            Date.now() - prev.at < STALE_MS
+          )
+            return { status: "ok", body: prev.body, partial: true };
           cache.delete(id);
           if (cache.size >= MAX_IMAGES) {
             const oldest = cache.keys().next().value;
@@ -329,7 +352,7 @@ export class RadarService {
         .finally(() => this.inflight.delete(key));
       this.inflight.set(key, pending);
     }
-    if (stale && hit && same && age < STALE_MS) {
+    if (stale && !fresh && hit && same && age < STALE_MS) {
       pending.catch(() => {});
       return answer(hit);
     }
@@ -358,11 +381,11 @@ export class RadarService {
     ]).finally(() => clearTimeout(timer));
     if (!layers) {
       // too slow: DWD's frame now, the composite once the national products are there
+      // (only when they brought something: else the next request tries, not a loop)
       void pending
-        .then(() => {
-          const stale = this.composites.get(id);
-          if (stale && !stale.final) this.composites.delete(id);
-          return this.image(id, false, true);
+        .then((late) => {
+          if (!late.ch && !late.at) return;
+          return this.composite(id, frame, false, true);
         })
         .catch(() => {});
       return { image, final: false, partial: true };

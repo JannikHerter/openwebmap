@@ -129,7 +129,7 @@ DWD's colours, so the map stays one image per frame:
   the Android app from this version). Without it (older Android builds, which credit DWD
   alone) the image is DWD's as it is.
 - **Reading the files:** [jsfive](https://github.com/usnistgov/jsfive) (pure JavaScript HDF5
-  reader, no native code; 1.5 MB in node_modules, the places service only), for both
+  reader, no native code; 1.7 MB in node_modules and pako's 1.7 MB, the places service only), for both
   formats. GeoSphere's `rr` is int16 in units of 0.01 kg m⁻² (0.01 mm) per 15 minutes, ×4
   for mm/h; negative values (−999) are no data. The file says so in `scale_factor` and
   `missing_value`, but jsfive doesn't show rr's attributes, so both are assumed (checked
@@ -137,19 +137,22 @@ DWD's colours, so the map stays one image per frame:
   implemented" for NetCDF's dimension scales: harmless.
 - **Coordinates:** LV95 by swisstopo's approximate formulas (about a metre), Austria Lambert
   through MGI (EPSG:1618's Helmert, inverted) and LCC on Bessel; checked against the cell
-  centres GeoSphere's file gives (within 150 m of a 1 km cell). The pixel → cell lookup is
+  centres GeoSphere's file gives (within half a metre). The pixel → cell lookup is
   built once per image size (~1.4 M pixels, well under a second).
 - **Requests:** only while someone has the radar open (the frames are made then): one
   MeteoSwiss file per measured frame (the one 5 minutes before or after where it is missing:
   the composite has gaps, 3 of 8 files between 17:00 and 17:35 on 2026-12-11; the storage
   answers 403 for a missing file; a frame with a neighbour's file is made again until its
-  own is 15 minutes overdue, it may just be late), GeoSphere two requests at a time (its
+  own is 10 minutes overdue, it may just be late), GeoSphere two requests at a time (its
   limit is 5 a second), GeoSphere's newest run once per run (its metadata every
   5 minutes), one step for a past frame; each file once, a failed one again after 2 minutes
-  (60 s timeout: GeoSphere answered in up to 47 s on 2026-12-11, and no frame waits for it). When the metadata is behind a new run (the offsets then name other runs),
-  it is read again once.
+  (60 s timeout: GeoSphere answered in up to 47 s on 2026-12-11, and no frame waits for it).
+  When the metadata is behind a new run (the run's answer then starts after the frame), it is
+  read again once; a measured frame whose analysis is kept needs no metadata.
 - **Never slower than DWD:** a frame waits at most 6 s (or DWD's own download) for the two;
-  without them in time it is DWD's alone, and made again as soon as they are there. Such a
+  without them in time it is DWD's alone, and made again as soon as they are there (if they
+  brought a grid). A frame made before with both isn't replaced by one without them for
+  15 minutes: it is served (with the short `max-age`) while the new one is tried again. Such a
   frame (or one a source failed for) goes out with `max-age=15` instead of 300, and the web
   app asks once more 15 s after a frame that took over 5 s (`&again=1`, a new address for
   the browser's cache). The Android app gets the full frame the next time it shows it. A frame a
@@ -165,7 +168,9 @@ DWD's colours, so the map stays one image per frame:
   dropped (but the composites) when nobody has looked at the radar for 10 minutes. Measured
   2026-12-11 against the real publishers (`--max-old-space-size=384`, 25 minutes of all 13
   frames every minute, then 11 idle): RSS 87 → at most 200 MB, 143 MB at the end; the V8
-  heap stayed at 11–12 MB (the grids and images are outside it). Off in `compose.8gb.yml`.
+  heap stayed at 11–12 MB between parses (the grids and images are outside it); parsing a
+  GeoSphere run takes ~33 MB of heap and ~23 MB of buffers for a moment (measured on two real
+  runs of 1.2 MB). Off in `compose.8gb.yml`.
 - **Off switch:** `PLACES_RADAR_FOREIGN=0` (in the shell or `infra/.env`, compose passes it to
   the places container) serves DWD's frames as they are. The apps still credit MeteoSwiss and
   GeoSphere then (they don't ask the server what it draws in): more credit than needed,

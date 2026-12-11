@@ -51,9 +51,9 @@ describe("projections", () => {
       [9.55993, 48.247894, 120000, 490000],
     ] as const) {
       const [ax, ay] = wgs84ToAustriaLambert(lon, lat);
-      // a cell is 1 km: well inside it
-      expect(Math.abs(ax - x)).toBeLessThan(150);
-      expect(Math.abs(ay - y)).toBeLessThan(150);
+      // the file's coordinates have 6 decimals (~0.1 m)
+      expect(Math.abs(ax - x)).toBeLessThan(1);
+      expect(Math.abs(ay - y)).toBeLessThan(1);
       expect(nowcastCell(ax, ay)).toBe(((y - 190000) / 1000) * NOWCAST_COLS + (x - 20000) / 1000);
     }
   });
@@ -326,6 +326,44 @@ describe("ForeignRadar", () => {
     expect(a.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(2));
     expect(urls.filter((u) => u.endsWith("/metadata"))).toHaveLength(2);
     expect(urls.filter((u) => u.includes("forecast_offset=1"))).toHaveLength(1);
+  });
+
+  it("doesn't ask for the metadata again when the run's answer holds earlier steps", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { urls, radar } = fake("2026-12-11T17:15+00:00");
+    // the run of 17:15 has 17:15 and 17:30, not 17:45: a newer run wouldn't change that
+    const f = await radar.layers(Date.UTC(2026, 11, 11, 17, 45), true);
+    expect(f).toEqual({ complete: false });
+    expect(urls.filter((u) => u.endsWith("/metadata"))).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
+  it("answers an analysis it has without the metadata", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 20));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let metaDown = false;
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      if (url.endsWith("/metadata"))
+        return metaDown
+          ? new Response("", { status: 503 })
+          : Response.json({ last_forecast_reftime: "2026-12-11T17:15+00:00" });
+      if (url.includes("meteoschweiz")) return new Response(files.rzc);
+      return new Response(url.includes("forecast_offset=0") ? files.run : files.step);
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    // 10 minutes on the metadata has expired and its API is down: the analysis never changes
+    metaDown = true;
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 30));
+    const again = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(again.complete).toBe(true);
+    expect(again.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(2));
+    expect(urls.filter((u) => u.endsWith("/metadata"))).toHaveLength(1);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("makes a frame again while MeteoSwiss's own file may still come, not once it's overdue", async () => {

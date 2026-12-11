@@ -22,7 +22,7 @@ const META_TTL_MS = 5 * 60_000;
 const MAX_RZC = 12;
 const MAX_STEPS = 24;
 /** A MeteoSwiss file this much older than now that is still missing is a gap, not late. */
-const RZC_LATE_MS = 15 * 60_000;
+const RZC_LATE_MS = 10 * 60_000;
 /** GeoSphere allows 5 requests a second: two at a time. */
 const GEOSPHERE_PARALLEL = 2;
 /**
@@ -208,6 +208,9 @@ export class ForeignRadar {
   ): Promise<{ grid: RainClasses; analysis: boolean } | null | undefined> {
     const t = Math.ceil(time / STEP_MS) * STEP_MS;
     try {
+      // an analysis never changes: no need to know the newest run for it
+      const known = this.steps.get(t);
+      if (known?.run === t) return { grid: known.grid, analysis: true };
       for (let attempt = 0; ; attempt++) {
         const newest = await this.newestRun();
         const run = t > newest ? newest : t;
@@ -231,8 +234,10 @@ export class ForeignRadar {
           this.failedSteps.delete(t);
           return { grid: step, analysis };
         }
-        if (attempt > 0) throw new Error(`no step for ${new Date(t).toISOString()}`);
-        // a new run came out since the metadata was read: the offsets name other runs now
+        // an answer that starts after this step: a new run came out since the metadata was read,
+        // the offsets name other runs now. One that holds earlier steps won't change by asking.
+        const first = Math.min(...steps.keys());
+        if (attempt > 0 || first <= t) throw new Error(`no step for ${new Date(t).toISOString()}`);
         this.meta = undefined;
       }
     } catch (err) {
