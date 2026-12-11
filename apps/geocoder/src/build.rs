@@ -1,14 +1,19 @@
 //! Index builder: streams a Photon dump (stdin), memory bounded by `--mem-mb` (external sorts),
 //! so the planet can be built on a machine with a few GB of RAM and enough temporary disk.
+//! (Outside that bound: the distinct postcodes and long house numbers, ~100 bytes each, see
+//! `strings` in step 2.)
 //!
 //! 1. parse: named places → sorter A (streets keyed by country/city/name, the rest by a serial);
 //!    house numbers → sorter A under their street's key
 //! 2. group by key: ways of a street that touch are merged into one document, house numbers are
 //!    attached to the nearest of them (or to a hidden street made from their addr:street);
 //!    house numbers are written to hn.bin; documents → sorter B by descending importance
-//! 3. documents in importance order get ids 0, 1, 2 …: docs.bin, info.bin, the tantivy index;
-//!    their points and their house numbers → sorter C by z16 cell
-//! 4. rev.bin from sorter C
+//! 3. documents in importance order get ids 0, 1, 2 …: docs.bin, info.bin (first uncompressed in
+//!    the temporary directory), the tantivy index; their points and their house numbers →
+//!    sorter C by z16 cell
+//! 4. info.bin compressed with a dictionary trained on a sample of its records
+//! 5. hn.bin packed in blocks
+//! 6. rev.bin from sorter C
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
@@ -28,7 +33,7 @@ use tantivy::{Index, IndexSettings, IndexSortByField, Order, TantivyDocument};
 use crate::brand::{self, BrandClasses, BrandStats};
 use crate::dump::{self, Config, Item, Names, Place};
 use crate::extsort::Sorter;
-use crate::store::{self, DocRec, Hn, Info, Meta, Rev};
+use crate::store::{self, DocRec, HnRec, Info, Meta, Rev};
 use crate::text;
 
 pub struct Options {
@@ -214,6 +219,9 @@ struct DocTmp {
     /// sort key of a named place with a house number: its house number records point to it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<String>,
+    /// its record in hnstreets.bin (a street with house numbers)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hs: Option<u64>,
 }
 
 fn street_name(p: &Place) -> Option<&str> {
@@ -445,13 +453,20 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
 
     // ---- 2. group streets, write house numbers ----
     let mut sb = Sorter::new(&opts.tmp, "b", mem / 2);
-    let hn_path = opts.out.join("hn.bin");
+    // fixed-size records first (patched below), packed into hn.bin at the end
+    let hn_path = opts.tmp.join("hn.tmp");
     let mut hn_out = BufWriter::with_capacity(1 << 20, File::create(&hn_path)?);
     let mut hn_count = 0u64;
-    let mut strings = Interner::create(&opts.out, "strings", mem)?;
+    // Every postcode and long house number once, however many there are (no cap on the
+    // lookups, ~100 bytes of memory each): a house number record has 24 bits for the id, which
+    // is room for the distinct ones, not for one per house number
+    let mut strings = Interner::create(&opts.out, "strings", usize::MAX)?;
     // per house number: id + 1 of its own [locality, district] in hnparts.bin/idx, 0 = none
-    let mut hn_parts = Interner::create(&opts.out, "hnparts", mem)?;
-    let mut hn_parts_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("hnparts.ids"))?);
+    // (24 bits as well: every pair once)
+    let mut hn_parts = Interner::create(&opts.out, "hnparts", usize::MAX)?;
+    // per street with house numbers: its first house number (and, from step 3, its document)
+    let hs_path = opts.out.join("hnstreets.bin");
+    let mut hn_streets = (BufWriter::with_capacity(1 << 20, File::create(&hs_path)?), 0u64);
     // house number index of named places (by the place's sort key), and the places' ids (step 3)
     let mut links = Sorter::new(&opts.tmp, "d", mem / 16);
     let mut merged = sa.finish()?;
@@ -459,11 +474,17 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     let mut group: Vec<String> = Vec::new();
     let mut serial2 = 0u64;
     let (mut n_streets, mut n_hidden, mut n_register_dupes) = (0u64, 0u64, 0u64);
+    // the largest group is held in memory at once (its size doesn't depend on --mem-mb)
+    let mut largest = (0usize, 0usize, String::new());
     loop {
         let next = merged.next_pair()?;
         let done = next.is_none();
         let same = next.as_ref().is_some_and(|(k, _)| *k == group_key);
         if !same && !group.is_empty() {
+            let bytes: usize = group.iter().map(String::len).sum();
+            if bytes > largest.1 {
+                largest = (group.len(), bytes, group_key.replace('\x1f', "/"));
+            }
             let docs = finish_group(
                 &group_key,
                 std::mem::take(&mut group),
@@ -471,7 +492,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                 &mut hn_count,
                 &mut strings,
                 &mut hn_parts,
-                &mut hn_parts_out,
+                &mut hn_streets,
                 &mut links,
                 &mut n_register_dupes,
             )?;
@@ -497,13 +518,18 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     }
     drop(merged);
     hn_out.flush()?;
-    hn_parts_out.flush()?;
+    hn_streets.0.flush()?;
+    let n_hn_streets = hn_streets.1;
+    drop(hn_streets);
     hn_parts.finish()?;
     drop(hn_out);
     log(
         &start,
         &format!(
-            "grouped: {serial2} documents ({n_streets} streets, {n_hidden} hidden), {hn_count} house numbers ({n_register_dupes} register duplicates dropped)"
+            "grouped: {serial2} documents ({n_streets} streets, {n_hidden} hidden), {hn_count} house numbers ({n_register_dupes} register duplicates dropped); largest group {} records, {} MB ({})",
+            largest.0,
+            largest.1 >> 20,
+            largest.2
         ),
     );
 
@@ -529,10 +555,21 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     writer.set_merge_policy(Box::new(tantivy::indexer::NoMergePolicy));
 
     let hn_file = OpenOptions::new().read(true).write(true).open(&hn_path)?;
+    let hs_file = OpenOptions::new().write(true).open(&hs_path)?;
     let mut docs_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("docs.bin"))?);
-    let mut info_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("info.bin"))?);
+    // info.bin's records, each to be compressed on its own (step 4; until then one zstd stream),
+    // and a sample of them for its dictionary
+    let info_raw = opts.tmp.join("info.raw.zst");
+    let mut info_out =
+        BufWriter::with_capacity(1 << 20, zstd::stream::write::Encoder::new(File::create(&info_raw)?, 1)?);
+    let sample_every = (serial2 / INFO_SAMPLES).max(1);
+    let mut samples: Vec<Vec<u8>> = Vec::new();
     let mut info_off = 0u64;
-    let mut parts = Interner::create(&opts.out, "parts", mem)?;
+    // names and address terms: 1/16 of the memory budget for looking them up (about 128 bytes
+    // each); one that comes again beyond that only costs disk
+    let lookups = (mem / 16 / 128).max(10_000);
+    let mut parts = Interner::create(&opts.out, "parts", lookups)?;
+    let mut terms = Interner::create(&opts.out, "terms", lookups)?;
     let mut kv_ids: HashMap<String, u32> = HashMap::new();
     let mut meta = Meta { version: store::VERSION, languages: opts.languages.clone(), ..Default::default() };
     let mut cc_ids: HashMap<String, u16> = HashMap::new();
@@ -562,6 +599,8 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                 *slot = parts.intern(&serde_json::to_string(names)?)? + 1;
             }
         }
+        let address = address_terms(p, &countries);
+        let t = if address.is_empty() { 0 } else { terms.intern(&serde_json::to_string(&address)?)? + 1 };
         let info = Info {
             o: p.osm.clone(),
             k: p.key.clone(),
@@ -575,11 +614,15 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             x: p.extra.clone(),
             e: p.extent,
             h: d.h,
-            r: rescoring_terms(p, &countries),
+            r: Vec::new(),
+            t,
             pts: d.pts.iter().take(64).map(|&(lon, lat)| [lon as f32, lat as f32]).collect(),
         };
         let json = serde_json::to_vec(&info)?;
         info_out.write_all(&json)?;
+        if id as u64 % sample_every == 0 && (samples.len() as u64) < INFO_SAMPLES {
+            samples.push(json.clone());
+        }
         let rec = DocRec {
             lon: store::enc_coord(p.lon),
             lat: store::enc_coord(p.lat),
@@ -610,9 +653,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             hn_buf.resize(count as usize * store::HN_SIZE, 0);
             hn_file.read_exact_at(&mut hn_buf, first * store::HN_SIZE as u64)?;
             for i in 0..count as usize {
-                let at = i * store::HN_SIZE;
-                hn_buf[at + 28..at + 32].copy_from_slice(&id.to_le_bytes());
-                let h = Hn::read(&hn_buf[at..at + store::HN_SIZE]);
+                let h = HnRec::read(&hn_buf[i * store::HN_SIZE..(i + 1) * store::HN_SIZE]);
                 if h.osm == store::HN_DOC_UNLINKED {
                     continue; // a named place's: the place has its own point
                 }
@@ -620,7 +661,9 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                 let r = store::REV_HN | (first as u32 + i as u32);
                 sc.push(format!("{:08x}", store::rev_cell(x, y)), format!("{},{},{r}", h.lon, h.lat))?;
             }
-            hn_file.write_all_at(&hn_buf, first * store::HN_SIZE as u64)?;
+        }
+        if let Some(k) = d.hs {
+            hs_file.write_all_at(&id.to_le_bytes(), k * store::HN_STREET_SIZE as u64 + 4)?;
         }
         if let Some(k) = &d.key {
             place_ids.push(k.clone(), id.to_string())?;
@@ -635,8 +678,10 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     }
     drop(merged);
     docs_out.flush()?;
-    info_out.flush()?;
+    drop(docs_out);
+    info_out.into_inner().map_err(|e| e.into_error())?.finish()?;
     parts.finish()?;
+    terms.finish()?;
     strings.finish()?;
     log(&start, &format!("indexed {id} documents; committing"));
     writer.commit().map_err(io::Error::other)?;
@@ -658,8 +703,8 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             std::cmp::Ordering::Equal => {
                 let (i, doc) = (va.parse::<u64>().unwrap_or(u64::MAX), vb.parse::<u64>().unwrap_or(0));
                 if i < hn_count {
-                    hn_file
-                        .write_all_at(&(store::HN_DOC | doc).to_le_bytes(), i * store::HN_SIZE as u64 + 8)?;
+                    let at = i * store::HN_SIZE as u64 + store::HN_OSM_AT as u64;
+                    hn_file.write_all_at(&store::osm40(store::HN_DOC | doc)?, at)?;
                     n_links += 1;
                 }
                 x = a.next_pair()?; // a place can have several numbers ("1;3"): keep y
@@ -669,30 +714,63 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     drop((a, b));
     log(&start, &format!("{n_links} house numbers point to their named place"));
 
-    // ---- 4. reverse grid ----
+    // ---- 4. info.bin compressed ----
+    let (raw_len, info_len) = compress_info(&opts.out, &info_raw, &samples, opts.threads, id as u64)?;
+    drop(samples);
+    fs::remove_file(&info_raw)?;
+    log(&start, &format!("info.bin: {raw_len} bytes compressed to {info_len}"));
+
+    // ---- 5. house numbers packed ----
+    drop(hn_file);
+    let hn_bytes = pack_hn(&hn_path, &opts.out, hn_count)?;
+    fs::remove_file(&hn_path)?;
+    log(&start, &format!("hn.bin: {hn_count} house numbers in {hn_bytes} bytes"));
+
+    // ---- 6. reverse grid ----
     let mut rev_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("rev.bin"))?);
+    let mut cells_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("revcells.bin"))?);
     let mut merged = sc.finish()?;
-    let mut n_rev = 0u64;
-    while let Some((k, v)) = merged.next_pair()? {
-        let mut it = v.split(',');
-        let mut num = || it.next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
-        let rec = Rev {
-            cell: u32::from_str_radix(&k, 16).unwrap_or(0),
-            lon: num() as i32,
-            lat: num() as i32,
-            r: num() as u32,
-        };
-        buf.clear();
-        rec.write(&mut buf);
-        rev_out.write_all(&buf)?;
-        n_rev += 1;
+    let (mut n_rev, mut n_cells) = (0u64, 0u64);
+    let mut cell: Vec<Rev> = Vec::new();
+    let mut cells_buf = Vec::new();
+    loop {
+        let next = merged.next_pair()?.map(|(k, v)| {
+            let mut it = v.split(',');
+            let mut num = || it.next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+            Rev {
+                cell: u32::from_str_radix(&k, 16).unwrap_or(0),
+                lon: num() as i32,
+                lat: num() as i32,
+                r: num() as u32,
+            }
+        });
+        if cell.first().is_some_and(|c| next.is_none_or(|n| n.cell != c.cell)) {
+            buf.clear();
+            cells_buf.clear();
+            store::write_rev_cell(&cell, n_rev, &mut buf, &mut cells_buf)?;
+            rev_out.write_all(&buf)?;
+            cells_out.write_all(&cells_buf)?;
+            n_rev += cell.len() as u64;
+            n_cells += 1;
+            cell.clear();
+        }
+        match next {
+            Some(r) => cell.push(r),
+            None => break,
+        }
     }
+    cells_buf.clear();
+    store::write_rev_end(n_rev, &mut cells_buf)?;
+    cells_out.write_all(&cells_buf)?;
     rev_out.flush()?;
+    cells_out.flush()?;
     drop(merged);
 
     meta.docs = id as u64;
     meta.housenumbers = hn_count;
     meta.rev_points = n_rev;
+    meta.rev_cells = n_cells;
+    meta.hn_streets = n_hn_streets;
     meta.parts = parts.count;
     meta.strings = strings.count;
     meta.countries = countries;
@@ -722,7 +800,7 @@ fn finish_group(
     hn_count: &mut u64,
     strings: &mut Interner,
     hn_parts: &mut Interner,
-    hn_parts_out: &mut BufWriter<File>,
+    hn_streets: &mut (BufWriter<File>, u64),
     links: &mut Sorter,
     n_register_dupes: &mut u64,
 ) -> io::Result<Vec<DocTmp>> {
@@ -759,6 +837,7 @@ fn finish_group(
                 p,
                 h: None,
                 pts: Vec::new(),
+                hs: None,
             })
             .collect());
     }
@@ -821,7 +900,7 @@ fn finish_group(
         }
         gbox.push(bb);
         let pts = members.iter().filter(|&&m| m != best).map(|&m| (places[m].lon, places[m].lat)).collect();
-        docs.push(DocTmp { f: flags_of(&p), p, h: None, pts, key: None });
+        docs.push(DocTmp { f: flags_of(&p), p, h: None, pts, key: None, hs: None });
     }
     // house numbers → nearest cluster within ~1.5 km, else a hidden street
     let dist = |b: &[f64; 4], lon: f64, lat: f64| {
@@ -869,6 +948,7 @@ fn finish_group(
                 f: store::F_STREET | store::F_HIDDEN,
                 pts: Vec::new(),
                 key: None,
+                hs: None,
             });
             assigned.push(list);
         }
@@ -881,16 +961,23 @@ fn finish_group(
         let first = *hn_count;
         let mut list = dedupe_register(list, n_register_dupes);
         list.sort_by(|a, b| text::norm_housenumber(&a.hn).cmp(&text::norm_housenumber(&b.hn)));
+        if first >= 1 << 32 {
+            return Err(io::Error::other("more than 2^32 house numbers"));
+        }
+        hn_streets.0.write_all(&(first as u32).to_le_bytes())?;
+        hn_streets.0.write_all(&u32::MAX.to_le_bytes())?;
+        doc.hs = Some(hn_streets.1);
+        hn_streets.1 += 1;
         for h in &list {
-            let mut hb = [0u8; 8];
-            if h.hn.len() <= 8 {
+            let mut hb = [0u8; 4];
+            if h.hn.len() <= 4 {
                 hb[..h.hn.len()].copy_from_slice(h.hn.as_bytes());
             } else {
                 hb[0] = 0xFF;
-                hb[1..5].copy_from_slice(&strings.intern(&h.hn)?.to_le_bytes());
+                hb[1..4].copy_from_slice(&string_id(strings, &h.hn)?.to_le_bytes()[..3]);
             }
             let pc = match &h.pc {
-                Some(pc) => strings.intern(pc)?,
+                Some(pc) => string_id(strings, pc)?,
                 None => u32::MAX,
             };
             if *hn_count >= store::REV_HN as u64 {
@@ -902,22 +989,21 @@ fn finish_group(
             if let Some(pk) = &h.pk {
                 links.push(pk.clone(), hn_count.to_string())?;
             }
-            let rec = Hn {
+            let parts_id = match &h.ld {
+                Some(ld) => hn_parts.intern(&serde_json::to_string(ld)?)? + 1,
+                None => 0,
+            };
+            let rec = HnRec {
                 lon: store::enc_coord(h.lon),
                 lat: store::enc_coord(h.lat),
                 osm: if h.pk.is_some() { store::HN_DOC_UNLINKED } else { store::enc_osm(&h.o) },
                 hn: hb,
                 postcode: pc,
-                street: u32::MAX,
+                parts: parts_id,
             };
             buf.clear();
-            rec.write(&mut buf);
+            rec.write(&mut buf)?;
             hn_out.write_all(&buf)?;
-            let parts_id = match &h.ld {
-                Some(ld) => hn_parts.intern(&serde_json::to_string(ld)?)? + 1,
-                None => 0,
-            };
-            hn_parts_out.write_all(&parts_id.to_le_bytes())?;
             *hn_count += 1;
         }
         doc.h = Some((first, list.len() as u32));
@@ -961,16 +1047,151 @@ fn dedupe_register(list: Vec<HnTmp>, dropped: &mut u64) -> Vec<HnTmp> {
     list.into_iter().zip(keep).filter_map(|(h, k)| k.then_some(h)).collect()
 }
 
-/// What the rescoring compares query words with, besides names: address parts in all
-/// languages, the postcode (also without its space), the country.
-fn rescoring_terms(p: &Place, countries: &BTreeMap<String, Names>) -> Vec<String> {
+/// A strings id that fits a house number record.
+fn string_id(strings: &mut Interner, s: &str) -> io::Result<u32> {
+    let id = strings.intern(s)?;
+    if id > store::HN_MAX_ID {
+        return Err(io::Error::other("more than 2^24 postcodes and long house numbers"));
+    }
+    Ok(id)
+}
+
+/// Records sampled from info.bin to train its dictionary, its size and the compression level
+/// (measured on DE + NL + BE + LU: level 19 is ~10 % smaller than 3; a larger dictionary
+/// gains little).
+const INFO_SAMPLES: u64 = 100_000;
+const INFO_DICT_SIZE: usize = 112_640;
+const INFO_LEVEL: i32 = 19;
+
+/// Writes info.bin: the records of `raw` (a zstd stream of them in docs.bin's order) each
+/// compressed on its own with a dictionary trained on `samples` (none for a tiny index), without
+/// the frame's magic number; docs.bin's offsets and lengths are rewritten. Returns the raw and
+/// compressed sizes.
+fn compress_info(
+    out: &Path,
+    raw: &Path,
+    samples: &[Vec<u8>],
+    threads: usize,
+    n_docs: u64,
+) -> io::Result<(u64, u64)> {
+    use zstd::zstd_safe::{CCtx, CDict, CParameter};
+    let dict =
+        if samples.len() >= 100 { zstd::dict::from_samples(samples, INFO_DICT_SIZE).ok() } else { None };
+    let dict = dict.unwrap_or_default();
+    fs::write(out.join("info.dict"), &dict)?;
+    let cdict = (!dict.is_empty()).then(|| CDict::create(&dict, INFO_LEVEL));
+    let docs = OpenOptions::new().read(true).write(true).open(out.join("docs.bin"))?;
+    let mut raw = zstd::stream::read::Decoder::new(File::open(raw)?)?;
+    let mut info_out = BufWriter::with_capacity(1 << 20, File::create(out.join("info.bin"))?);
+    let (mut raw_len, mut off) = (0u64, 0u64);
+    let threads = threads.clamp(1, 16);
+    let zerr = |c: usize| io::Error::other(format!("zstd: {}", zstd::zstd_safe::get_error_name(c)));
+    let mut first = 0u64;
+    let mut buf = Vec::new();
+    let mut data = Vec::new();
+    while first < n_docs {
+        let n = (n_docs - first).min(1 << 16) as usize;
+        buf.resize(n * store::DOC_SIZE, 0);
+        docs.read_exact_at(&mut buf, first * store::DOC_SIZE as u64)?;
+        let mut recs: Vec<DocRec> = buf.chunks(store::DOC_SIZE).map(DocRec::read).collect();
+        let start = recs[0].info_off;
+        let end = recs[n - 1].info_off + recs[n - 1].info_len as u64;
+        if start != raw_len {
+            return Err(io::Error::other("docs.bin's records are not in info order"));
+        }
+        data.resize((end - start) as usize, 0);
+        io::Read::read_exact(&mut raw, &mut data)?;
+        raw_len += end - start;
+        let (data, cdict) = (&data, &cdict);
+        let packed: Vec<Vec<u8>> = thread::scope(|scope| {
+            let jobs: Vec<_> = recs
+                .chunks(n.div_ceil(threads))
+                .map(|chunk| {
+                    scope.spawn(move || -> io::Result<Vec<Vec<u8>>> {
+                        let mut c = CCtx::create();
+                        for p in [
+                            CParameter::ChecksumFlag(false),
+                            CParameter::DictIdFlag(false),
+                            CParameter::ContentSizeFlag(true),
+                            CParameter::CompressionLevel(INFO_LEVEL),
+                        ] {
+                            c.set_parameter(p).map_err(zerr)?;
+                        }
+                        if let Some(d) = cdict {
+                            c.ref_cdict(d).map_err(zerr)?;
+                        }
+                        let mut dst = Vec::new();
+                        chunk
+                            .iter()
+                            .map(|r| {
+                                let at = (r.info_off - start) as usize;
+                                let src = &data[at..at + r.info_len as usize];
+                                dst.clear();
+                                dst.reserve(zstd::zstd_safe::compress_bound(src.len()));
+                                c.compress2(&mut dst, src).map_err(zerr)?;
+                                if dst.get(..4) != Some(&crate::engine::ZSTD_MAGIC[..]) {
+                                    return Err(io::Error::other("zstd frame without magic number"));
+                                }
+                                Ok(dst[4..].to_vec())
+                            })
+                            .collect()
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| j.join().map_err(|_| io::Error::other("compression thread panicked"))?)
+                .collect::<io::Result<Vec<_>>>()
+                .map(|v| v.into_iter().flatten().collect())
+        })?;
+        buf.clear();
+        for (r, z) in recs.iter_mut().zip(&packed) {
+            info_out.write_all(z)?;
+            r.info_off = off;
+            r.info_len = z.len() as u32;
+            off += z.len() as u64;
+            r.write(&mut buf);
+        }
+        docs.write_all_at(&buf, first * store::DOC_SIZE as u64)?;
+        first += n as u64;
+    }
+    info_out.flush()?;
+    Ok((raw_len, off))
+}
+
+/// Packs the fixed-size house number records of `tmp` into hn.bin and hnblocks.bin; returns
+/// hn.bin's size.
+fn pack_hn(tmp: &Path, out: &Path, n: u64) -> io::Result<u64> {
+    let mut input = io::BufReader::with_capacity(1 << 20, File::open(tmp)?);
+    let mut hn_out = BufWriter::with_capacity(1 << 20, File::create(out.join("hn.bin"))?);
+    let mut blocks_out = BufWriter::with_capacity(1 << 20, File::create(out.join("hnblocks.bin"))?);
+    let mut rec = [0u8; store::HN_SIZE];
+    let mut block: Vec<HnRec> = Vec::with_capacity(store::HN_BLOCK);
+    let mut buf = Vec::new();
+    let mut off = 0u64;
+    for i in 0..n {
+        io::Read::read_exact(&mut input, &mut rec)?;
+        block.push(HnRec::read(&rec));
+        if block.len() == store::HN_BLOCK || i + 1 == n {
+            buf.clear();
+            store::pack_hn_block(&block, &mut buf)?;
+            blocks_out.write_all(&off.to_le_bytes())?;
+            hn_out.write_all(&buf)?;
+            off += buf.len() as u64;
+            block.clear();
+        }
+    }
+    blocks_out.write_all(&off.to_le_bytes())?;
+    hn_out.flush()?;
+    blocks_out.flush()?;
+    Ok(off)
+}
+
+/// What the rescoring compares query words with, besides names and the postcode (added when
+/// read: Info.t): address parts in all languages, the country. Sorted, without duplicates.
+fn address_terms(p: &Place, countries: &BTreeMap<String, Names>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for names in p.parts[1..].iter().flatten() {
         out.extend(names.values().map(|v| text::norm_phrase(v)));
-    }
-    if let Some(pc) = &p.postcode {
-        out.push(text::norm_phrase(pc));
-        out.push(text::norm_postcode(pc));
     }
     if let Some(c) = countries.get(&p.country) {
         out.extend(c.values().map(|v| text::norm_phrase(v)));
@@ -1069,20 +1290,20 @@ fn index_doc(
     doc
 }
 
-/// Variable-length strings, each stored once (up to a memory cap; beyond it, new strings are
-/// stored again instead of looked up).
+/// Variable-length strings, each stored once while the lookups have room (`cap` strings;
+/// beyond it, a new string is stored again each time it comes, under a new id).
 pub struct Interner {
     data: BufWriter<File>,
     idx: BufWriter<File>,
     off: u64,
     map: HashMap<String, u32>,
-    /// strings kept in `map`: about 128 bytes each, 1/16 of the memory budget
+    /// strings kept in `map` for looking up
     cap: usize,
     pub count: u64,
 }
 
 impl Interner {
-    fn create(dir: &Path, name: &str, mem: usize) -> io::Result<Interner> {
+    fn create(dir: &Path, name: &str, cap: usize) -> io::Result<Interner> {
         let mut idx = BufWriter::new(File::create(dir.join(format!("{name}.idx")))?);
         idx.write_all(&0u64.to_le_bytes())?;
         Ok(Interner {
@@ -1090,7 +1311,7 @@ impl Interner {
             idx,
             off: 0,
             map: HashMap::new(),
-            cap: (mem / 16 / 128).max(10_000),
+            cap,
             count: 0,
         })
     }
@@ -1115,5 +1336,30 @@ impl Interner {
         self.idx.flush()?;
         self.map = HashMap::new();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_interner_without_a_cap_gives_a_string_one_id() {
+        let dir = std::env::temp_dir().join(format!("owm-interner-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // room to look up 3 strings: the fourth and fifth get a new id each time they come
+        let mut capped = Interner::create(&dir, "capped", 3).unwrap();
+        let mut all = Interner::create(&dir, "all", usize::MAX).unwrap();
+        for round in 0..3u32 {
+            for i in 0..5u32 {
+                let s = format!("postcode {i}");
+                assert_eq!(all.intern(&s).unwrap(), i);
+                let id = capped.intern(&s).unwrap();
+                assert_eq!(id, if i < 3 || round == 0 { i } else { 3 + 2 * round + (i - 3) });
+            }
+        }
+        assert_eq!(all.count, 5);
+        assert_eq!(capped.count, 9);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

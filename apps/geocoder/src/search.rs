@@ -1702,8 +1702,7 @@ pub fn find_hn(e: &Engine, first: u64, count: u32, want: &str) -> Option<u64> {
     let (mut lo, mut hi) = (0u64, count as u64);
     while lo < hi {
         let mid = (lo + hi) / 2;
-        let h = e.hn(first + mid)?;
-        let t = text::norm_housenumber(&e.hn_text(&h));
+        let t = e.hn_norm(first + mid)?;
         match t.as_str().cmp(want) {
             std::cmp::Ordering::Less => lo = mid + 1,
             std::cmp::Ordering::Greater => hi = mid,
@@ -1967,17 +1966,6 @@ pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
     if p.tags.iter().any(|t| t.kind != TagKind::Exclude && t.key.as_deref() != Some("place")) || !houses {
         return reverse_by_tags(e, p, radius);
     }
-    let Some(rev) = e.rev.as_ref() else { return Vec::new() };
-    let n = rev.len() / store::REV_SIZE;
-    let rec = |i: usize| store::Rev::read(&rev[i * store::REV_SIZE..(i + 1) * store::REV_SIZE]);
-    let lower = |cell: u32| {
-        let (mut lo, mut hi) = (0usize, n);
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            if rec(mid).cell < cell { lo = mid + 1 } else { hi = mid }
-        }
-        lo
-    };
     let z = store::REV_ZOOM;
     let (cx, cy) = store::tile(p.lon, p.lat, z);
     // cell size at this latitude (km), for the nearest-first ring order
@@ -2004,14 +1992,7 @@ pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
                 if ya > yb {
                     continue;
                 }
-                let mut i = lower(store::rev_cell(x as u32, ya as u32));
-                let end_cell = store::rev_cell(x as u32, yb as u32);
-                while i < n {
-                    let r = rec(i);
-                    if r.cell > end_cell {
-                        break;
-                    }
-                    i += 1;
+                for r in e.rev_column(x as u32, ya as u32, yb as u32) {
                     scanned += 1;
                     let (lon, lat) = (store::dec_coord(r.lon), store::dec_coord(r.lat));
                     let d = dist_km(p.lon, p.lat, lon, lat);

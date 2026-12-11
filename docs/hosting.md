@@ -285,8 +285,10 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   places 640 MB, gateway 128 MB; 10.75 GB): as fast or faster everywhere.
 - **8 GB** (measured with Valhalla 3.5 GB, MOTIS 1.5 GB, geocoder 1 GB, transit 448 MB,
   traffic 704 MB, places 448 MB, gateway 64 MB, on a bigger host): works, search and transit
-  as on 12 GB, but routing is ~25 % slower at p95 and elevation profiles ~10×, because
-  Valhalla's tiles (6.9 GB) and elevation data (2.3 GB) don't stay cached in 3.5 GB. The
+  as on 12 GB, but routing is ~25 % slower at p95 and `/height` ~10×, because
+  Valhalla's tiles (6.9 GB) and elevation data (2.3 GB) don't stay cached in 3.5 GB. (Route
+  elevation profiles come from the graph, not from the elevation tiles; since ADR 0017 the
+  box has none and nothing asks `/height`.) The
   file now gives Valhalla 3.19 GB, transit 512 MB and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
@@ -415,7 +417,11 @@ on the box (which would compile Rust and bundle the app next to the running serv
   page cache).
 - **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
   To a commit from before PR #155, check that commit out too: its compose files run the
-  upstream Valhalla, for which CI pushed no `valhalla` image.
+  upstream Valhalla, for which CI pushed no `valhalla` image. And a geocoder from before
+  search index format 3 (2026-12) can't read a format 3 index and won't start. Going back
+  past that change needs a format 2 index with it: the copy kept before the first format 3
+  import (`data/geocoder/index.v2`, docs/research/2026-12-search-index-size.md#rollout), or
+  a new search import with the old image, with search down until it is swapped in.
 - **Access**: the packages follow the repository's visibility. Since the repository is public
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
   once with a token that may only read packages (`docker login ghcr.io -u <user>`, a classic
@@ -782,9 +788,13 @@ scripts/data/hcloud-build-server.sh delete
 
 1. **push** copies this checkout to the build host: the files git would commit (tracked and
    untracked, not ignored), never `.env` files or `data/`.
-2. **seed**: the serve host gives the build host its elevation tiles, so that they aren't
-   downloaded again (kept for good; with `TILES_ON=build` also its terrain extract, kept
-   for 90 days).
+2. **seed**: with `TILES_ON=build` the serve host gives the build host its terrain extract
+   (kept for 90 days), so that it isn't downloaded again; and elevation tiles, if the serve
+   host still has some. Since ADR 0017 the serve host needs none (the graph has its heights
+   built in) and fetch no longer copies them there; a build host without them downloads
+   them (~1 GB, ~9 min for DE + NL + BE + LU). Once ADR 0017 is deployed, the serve host's
+   `data/valhalla-elevation` (2.4 GB) can be deleted; as long as it is there, seed still
+   saves a fresh build host that download.
 3. **tiles** (`TILES_ON=serve`, the default): the serve host downloads the basemap, the
    world overview and the terrain itself ([below](#the-tiles-phase)), detached, while the
    build runs; fetch waits for it.
@@ -823,7 +833,9 @@ while the regions of before are still listed; the Photon fallback adds ~15 if ke
 to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
 downloads in `data/tiles/.next`, the fetched ones while `--delay-updates` holds both
 versions) and the previous graph stays until the new one is verified; the search phase
-needs ~16 GB of temporary files while it builds and keeps the Photon dumps (~3.3 GB) and
+needs ~16 GB of temporary files while it builds (index format 2; format 3's index is less
+than half the size and its build needs ~1 GB, an estimate from BE + LU:
+[research](research/2026-12-search-index-size.md)) and keeps the Photon dumps (~3.3 GB) and
 the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
@@ -893,9 +905,10 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
   (Node's heap 2.5 GB: the converter keeps a set of the addresses it has seen).
 - **The live services first:** detached (log in `data/jobs/search.log`). Before the import it
-  checks the disk (5× the live index + 6 GB + `DISK_MARGIN_GB`: temporary files, the new
-  index, an OSM-only index to compare the registers with when the live one is of an older
-  format, dumps and registers) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
+  checks the disk (2× the live index + 6 GB + `DISK_MARGIN_GB` when it is of format 3, 5×
+  for format 2, whose build needed ~2.8× its index of temporary files: the temporary files,
+  the new index, an OSM-only index to compare the registers with when the live one can't be
+  read, dumps and registers) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
   containers run with `--cpu-shares 128` (the live services have the default 1024) and in the
   idle I/O class (`ionice -c 3` inside: `nice`/`ionice` on the script wouldn't reach them,
   Docker starts their processes; the box's disk uses mq-deadline, which serves idle I/O last

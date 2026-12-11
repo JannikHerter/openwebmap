@@ -8,9 +8,10 @@
 # order (default: all seven):
 #   push    rsync this checkout to the build host (tracked and untracked files that git
 #           doesn't ignore; never .env files or data/)
-#   seed    the serve host copies its elevation tiles (and with TILES_ON=build its terrain
-#           extract) to the build host, so that they are not downloaded again (they are kept
-#           for good / for 90 days)
+#   seed    the serve host copies its elevation tiles, if it still has some (from before
+#           ADR 0017; else the build downloads them, ~1 GB for DE + NL + BE + LU), and with
+#           TILES_ON=build its terrain extract (kept for 90 days) to the build host, so that
+#           they are not downloaded again
 #   tiles   (TILES_ON=serve, the default) the serve host downloads the basemap, the world
 #           overview and the terrain itself (pure downloads: Protomaps and Mapterhorn
 #           extracts) with this checkout's download.sh, download-terrain.sh and regions.sh,
@@ -356,7 +357,8 @@ seed() {
     what="terrain + elevation"
   fi
   script="$(pull_header)
-# terrain is kept for 90 days, elevation tiles for good: give the build host ours
+# terrain is kept for 90 days: give the build host ours (and elevation tiles of a serve host
+# from before ADR 0017, which needs none)
 $terrain
 if [ -d \$D/valhalla-elevation ]; then \"\${RS[@]}\" --size-only \$D/valhalla-elevation/ \"\$B:valhalla-elevation/\"; fi
 echo seeded"
@@ -510,10 +512,19 @@ if [ "\$osm_only" != 1 ] && [[ "\$(docker run --rm --entrypoint geocoder "\$imag
   echo 'deploy a newer version first, or set SEARCH_OSM_ONLY=1 for OSM house numbers only' >&2
   exit 1
 fi
-# disk: temporary files ~2.8x the index, the new index, an OSM-only one to compare the
-# registers with when the live one is of an older format, the dumps and the registers
-idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1); [ -n "\$idx" ] || idx=\$((6 * G))
-need=\$((5 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+# disk: temporary files, the new index, an OSM-only one to compare the registers with when the
+# live one can't be read, the dumps and the registers. An index of format 3 (2026-12) is built
+# with ~0.3x its size of temporary files; format 2's build (a box still serving an image from
+# before it) needed ~2.8x (docs/research/2026-12-search-index-size.md). A box without an index
+# yet (no folder: 6 GB assumed; no meta.json) counts as format 2. Sized from the live index: an import of many more
+# countries than it holds needs more than this asks for
+idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1 || true); [ -n "\$idx" ] || idx=\$((6 * G))
+fmt=\$(sed -n 's/^  "version": \([0-9]*\),\$/\1/p' "\$D/geocoder/index/meta.json" 2>/dev/null | head -n 1 || true)
+if [ "\${fmt:-2}" -ge 3 ]; then
+  need=\$((2 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+else
+  need=\$((5 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+fi
 mkdir -p "\$D/geocoder" "\$D/addresses" "\$D/transit"
 avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
 echo "==> disk: the import needs \$((need / G)) GB (margin included), \$((avail / G)) GB free"
@@ -658,10 +669,8 @@ build() {
 #   files rarely changed files, updated in place at the end of their transfer (rsync
 #         --delay-updates); a running service keeps reading its open copies
 transfers() {
-  if has routing; then
-    echo "files valhalla-elevation valhalla-elevation"
-    echo "dir valhalla-next valhalla-next"
-  fi
+  # (not the elevation tiles: the graph has its heights built in, ADR 0017)
+  if has routing; then echo "dir valhalla-next valhalla-next"; fi
   if built search; then echo "dir $SEARCH_DATA $SEARCH_DATA.next"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
@@ -735,14 +744,11 @@ at_target 'mkdir -p tiles .incoming-tiles'
         [[ $src == valhalla-next ]] && extra=(--exclude=/region.osm.pbf --exclude=/valhalla_tiles/ --exclude=/file_hashes.txt)
         script+="
 pull_dir $(q "$src" "$dst" "${extra[@]}")" ;;
-      # no --delete: a build without elevation must not remove the serve host's tiles
+      # no --delete: files the build doesn't have stay
       files)
-        # elevation tiles never change: sizes only (a re-download has new mtimes, same content)
-        local cmp=""
-        [[ $src == valhalla-elevation ]] && cmp=--size-only
         script+="
 echo '==> $src/ → data/$dst/'
-at_target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates $cmp \"\$(from $src)/\" \"\$(to $dst)/\"" ;;
+at_target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates \"\$(from $src)/\" \"\$(to $dst)/\"" ;;
     esac
   done < <(transfers)
   script+="

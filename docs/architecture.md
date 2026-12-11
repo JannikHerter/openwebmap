@@ -265,13 +265,21 @@ are Nominatim's:
   words of all names (default, de/nl/en/fr, alt/old/…) and of the address (street for POIs,
   district, city, county, state, postcode, country), tags (`kv:amenity=cafe`, type, flags)
   and map cells at z4/7/10/12/14. Unnamed shops, ATMs … with an address are documents too.
-- House numbers are no text documents (in Photon they are 80 % of the index): each is 32
-  bytes in `hn.bin`, grouped under its street and looked up by number once the street
+- House numbers are no text documents (in Photon they are 80 % of the index): they are
+  records in `hn.bin`, grouped under their street and looked up by number once the street
   matched. A street whose houses name it but that has no named way of its own becomes a
   hidden street document. The OSM ways of a street (same name and city, touching) are merged.
 - Document ids are ranks by importance; besides tantivy everything is a fixed-size or offset
-  table: `docs.bin` (32 bytes per document), `info.bin` (output fields as JSON), `rev.bin`
-  (16-byte points sorted by z16 cell, for reverse geocoding), interned address parts.
+  table, all memory-mapped: `docs.bin` (32 bytes per document), `info.bin` (output fields as
+  JSON, each record compressed on its own with zstd and a dictionary trained on the index's
+  records, `info.dict`), `hn.bin` (house numbers in blocks of 16, each coded as the
+  difference to the one before: ~11 bytes a house; their streets in `hnstreets.bin`),
+  `rev.bin` (8-byte points sorted by z16 cell, coordinates relative to their cell's, for
+  reverse geocoding; the cells in `revcells.bin`), interned address parts and the
+  rescoring terms of an address (`terms.*`, shared by every place with that address).
+  Format version 3 (2026-12): 43 % of version 2's size with the same answers
+  ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
+  geocoder still reads version 2 indexes.
 - House numbers OSM lacks can come from the official address registers (LU, BE, German
   states; `docs/data-sources/addresses.md`): `geocoder conflate` skips what the index already
   has and writes the rest as dump lines under the address of the OSM street they belong to;
@@ -410,12 +418,12 @@ limit, Photon 1.3 with 4 GB heap and no limit):
 
 | | Photon | geocoder |
 |---|---|---|
-| index on disk | 14.7 GB (+ 3.3 GB dumps) | 5.7 GB |
+| index on disk | 14.7 GB (+ 3.3 GB dumps) | 5.7 GB (format 2; format 3: ~43 % of it, measured on BE + LU) |
 | memory | 2.6–3.8 GB process + 5–6 GB page cache for good latency | ~10–130 MB process, the rest of the limit is page cache |
 | typing round (up to 4 parallel requests), 1 client, p50 / p95 / p99 | 12.6 / 32.1 / 48.3 ms | 3.9 / 15.1 / 33.9 ms |
 | `/reverse` and nearby (`osm_tag`), 1 client, p95 | 9.8 / 9.4 ms | 4.6 / 6.0 ms |
 | throughput, 8 clients | 413 req/s | 1,905 req/s (2,450–2,630 when its index stays in the page cache) |
-| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk |
+| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk (format 2; format 3: ~0.3× its index, measured on BE + LU) |
 
 Recall (R@1 / R@5, %), same queries and hit rules, tuning set | holdout:
 
@@ -440,7 +448,9 @@ Where the geocoder is behind (a few variants), it is by one or two queries, most
 between distinct objects of the same name (which of two equal "Pizza Hut"s comes first) and
 one bilingual street ("Malmedyer Straße" answered with its French name "Route de Malmedy"). Photon was warm for hours; the geocoder ran a
 warm-up pass after a cold start. **Planet** (not built yet; extrapolated from Photon's 95 GB
-planet index, ×6.5): ~36 GB index, ~2.5 h build on 5 threads, ~140 GB disk while building.
+planet index, ×6.5, for format 2): ~36 GB index, ~2.5 h build on 5 threads, ~140 GB disk while
+building; format 3 should take less than half of the index and a fifth of that disk
+([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)).
 Its memory should stay near the measured ~1.5× `GEOCODER_MEM_MB` (the sort buffers, the
 indexing heap and the string tables are fractions of it; what isn't — one street's houses at a
 time, the country names — is small), but that is a design bound, not a measurement.
@@ -452,7 +462,9 @@ time, the country names — is small), but that is a design bound, not a measure
   The web app draws them under translucent roads and light labels (hybrid style).
 - **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.5 GB):
   hillshade, 3D relief while tilted, and contour lines computed in the browser
-  (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`.
+  (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`. The places service reads
+  ground heights from it too (the weather card's station), so the serve host keeps no
+  elevation tiles: route elevation profiles come from the routing graph (ADR 0017).
 - **Rain radar**: the DWD composite with its two-hour nowcast, proxied and cached by the
   places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
