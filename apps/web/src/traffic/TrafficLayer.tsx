@@ -490,8 +490,9 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
           );
         }
         // traffic is optional: keep the last data of what failed, but tell the user it isn't
-        // live (and ask again on the next move instead of taking this view as loaded)
+        // live. What's drawn is no longer one view's: the next move asks again.
         if (flow.status === "rejected" || events.status === "rejected") {
+          loaded = undefined;
           setFailed(true);
           return;
         }
@@ -504,6 +505,8 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
           ...(flow.value.shapes ? { shapes: flow.value.shapes } : {}),
         };
         setFailed(false);
+      } catch {
+        if (!signal.aborted) setFailed(true);
       } finally {
         if (pending === asked) pending = undefined;
       }
