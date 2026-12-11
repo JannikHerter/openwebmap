@@ -121,7 +121,9 @@ function powerOf(r: BfeRecord, plug: PlugType): { kw: number; dc: boolean } {
     else if (f.powertype?.startsWith("AC")) ac = Math.max(ac, p);
     else any = Math.max(any, p);
   }
-  const dc = plug === "ccs" || plug === "chademo" || (plug === "other" && dcKw > 0 && !ac);
+  // a plug of its own (Tesla) on a facility without a type: DC when it is faster than AC goes
+  const dc =
+    plug === "ccs" || plug === "chademo" || (plug === "other" && !ac && (dcKw > 0 || any > 43));
   const kw = dc ? dcKw || any : ac || any;
   return { kw: Math.round(kw * 10) / 10, dc };
 }
@@ -133,10 +135,11 @@ const inBox = (lon: number, lat: number) =>
 
 /**
  * The street with OICP's separate house number (2,182 of 20,194 records in December 2026),
- * where it is one ("5", "12a"; not "n/a", ".", "nan", "A9") and the street doesn't end in it.
+ * where it is one ("5", "12a"; not "0", "n/a", ".", "nan", "A9") and the street doesn't end
+ * in it.
  */
 export function bfeStreet(street?: string, number?: string): string | undefined {
-  if (!street || !number || !/^\d/.test(number) || street.endsWith(number)) return street;
+  if (!street || !number || !/^0*[1-9]/.test(number) || street.endsWith(number)) return street;
   return `${street} ${number}`;
 }
 
@@ -415,6 +418,8 @@ export class BfeFeed {
   /** When the charge points and the states were fetched (ms). */
   private dataAt = 0;
   private statesAt = 0;
+  /** The states went stale while the file still answers: said once in the log. */
+  private staleSaid = false;
 
   private readonly store: ChargingStore;
   private readonly userAgent: string;
@@ -444,6 +449,12 @@ export class BfeFeed {
   publish(now = Date.now()): void {
     if (!this.sites.length) return;
     const fresh = this.statesAt > 0 && now - this.statesAt <= BFE_STATES_MAX_AGE_MS;
+    if (!fresh && this.statesAt > 0 && !this.staleSaid)
+      console.warn(
+        `bfe: charge point states from ${new Date(this.statesAt).toISOString()}, older than 15 min: counts left out`,
+      );
+    else if (fresh && this.staleSaid) console.log("bfe: charge point states fresh again");
+    this.staleSaid = !fresh && this.statesAt > 0;
     const states = fresh ? this.states : new Map<string, string>();
     this.store.set(
       "bfe",
@@ -555,8 +566,9 @@ export class BfeFeed {
         this.publish();
       });
     };
-    // a cached file younger than the interval: the next download when it is due, not at each
-    // restart (nor with the other feeds' work at the start: the parse peaks at ~40 MB of heap)
+    // a cached file younger than the interval: parsed now (loadCached), downloaded again when
+    // it is due, not at each restart (nor with the other feeds' work at the start: a parse of
+    // the downloaded file peaks at ~40 MB of heap, on top of the body)
     const due = cached ? Math.max(0, this.dataAt + DATA_EVERY_S * 1000 - Date.now()) : 0;
     const every = () => setInterval(data, DATA_EVERY_S * 1000).unref();
     if (due) {

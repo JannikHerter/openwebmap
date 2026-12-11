@@ -56,7 +56,8 @@ export function berlinToIso(local: string): string | undefined {
   if (!m) return undefined;
   const [, y, mo, d, h, mi] = m.map(Number) as [number, number, number, number, number, number];
   // UBA ends a day at 24:00
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 24 || mi > 59) return undefined;
+  if (mo < 1 || mo > 12 || d < 1 || h > 24 || mi > 59) return undefined;
+  if (new Date(Date.UTC(y, mo - 1, d)).getUTCDate() !== d) return undefined; // 31 April
   // Germany is UTC+1 in winter, +2 in summer: find the offset that formats back to this time
   for (const offset of [1, 2]) {
     const t = Date.UTC(y, mo - 1, d, h - offset, mi);

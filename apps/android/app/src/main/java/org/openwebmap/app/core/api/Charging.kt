@@ -14,8 +14,8 @@ import kotlin.math.cos
 import kotlin.math.max
 
 /*
- * Live charging locations from our places service (`/v1/charging`): the NL, LU and German
- * (MobiData BW) feeds with live availability, and the German register. A port of the web app's charging/charging.ts
+ * Live charging locations from our places service (`/v1/charging`): the NL, LU, German
+ * (MobiData BW) and Swiss (BFE) feeds with live availability, and the German register. A port of the web app's charging/charging.ts
  * and the types of packages/shared ("ChargeLocation").
  */
 

@@ -176,15 +176,19 @@ map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/char
   with its OperatorID), which gives ~170 more sites a count (4,800 of 5,200). In the charge
   points' file the same copies (548 ids) are dropped: the owner's record is kept (also a
   "Restricted access" one: a company charger isn't public because a partner lists it) unless
-  it has no position, else the first public one with a position. A record of an unexpected
+  it has no position, else the first public one with a position. The owner rule decides few
+  of them (86 of 548 in December 2026): operators publish under other prefixes than their
+  OperatorID (Move as `CH*CCI` and `CH*SOC`, Tesla as `CH*TSL`), so mostly the first public
+  copy wins, e.g. 179 `CH*CCI` points Move lists as public and Energie 360° as restricted. A record of an unexpected
   shape is skipped (logged), not the file. Power from amperage × voltage: three phases at
-  400 V count √3 × U × I (32 A: 22 kW; from 10 kW on rounded to whole kW, as the operators that give a power write it). When the polls fail for **15 minutes** the counts go (the sites stay): old
+  400 V count √3 × U × I (32 A: 22 kW; from 10 kW on rounded to whole kW, as the operators that give a power write it). A plug of its own (Tesla) on a facility without a type counts as DC above 43 kW when the point has no AC facility (36 sites in December 2026: Tesla's 150 and 250 kW). When the polls fail for **15 minutes** the counts go (the sites stay): old
   counts would look live, also after the next download of the charge points.
 - Without charge points (a first start whose download failed, no cache) the states aren't
   fetched; the charge points are tried again every 10 minutes instead of in 6 hours.
 - Both files are kept on disk (`charging-bfe-*.json`): after a restart the charge points
   (up to a week old) and states (up to 15 minutes) are served until the next poll. The charge
-  points are downloaded again 6 hours after the cached file was, not at each restart.
+  points are downloaded again 6 hours after the cached file was, not at each restart (the
+  cached file is parsed at each start).
   `PLACES_CHARGING_BFE=0` leaves the source out.
 - **Terms.** geocat.ch's metadata says "Opendata BY ASK: free use, the source must be named,
   commercial use only with the data provider's permission"; BFE's own guide

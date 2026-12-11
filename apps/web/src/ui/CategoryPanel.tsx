@@ -735,7 +735,7 @@ export function CategoryPanel() {
         }
         const chargingDef = defs.find((d) => d.id === "charging");
         if (chargingDef) {
-          // stations of the live feeds (NL, LU, DE) that the search index doesn't know
+          // stations of the live feeds (NL, LU, DE, CH) that the search index doesn't know
           // a little more than the radius: the availability lookup for the list (its places'
           // box, padded) then lies inside this answer and is served from it
           const dLat = radiusKm / 111 + 0.003;

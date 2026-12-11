@@ -141,6 +141,18 @@ describe("Swiss charging points (BFE, OICP)", () => {
       dc: false,
       total: 1,
     });
+    // Tesla's own plug on a facility without a type: DC above AC's 43 kW
+    const tesla = parse([
+      op("CH*TSL", [
+        rec("CH*TSL*E1", "Free publicly accessible", {
+          Plugs: ["Tesla Connector"],
+          ChargingFacilities: [{ power: 250, powertype: null }],
+        }),
+      ]),
+    ]);
+    expect(tesla[0]?.location.connectors).toEqual([
+      { plug: "other", powerKw: 250, dc: true, total: 1 },
+    ]);
   });
 
   it("swaps positions sent as longitude, latitude and drops those outside Switzerland", () => {
@@ -151,18 +163,18 @@ describe("Swiss charging points (BFE, OICP)", () => {
     // OICP's "Google" format allows a comma too
     expect(bfePosition("46.6691,7.873597")).toEqual([7.873597, 46.6691]);
     expect(bfePosition("46.6691, 7.873597")).toEqual([7.873597, 46.6691]);
+    expect(bfePosition("35.9 14.5")).toBeUndefined(); // Malta
+    expect(bfePosition("0 0")).toBeUndefined();
+    expect(bfePosition("")).toBeUndefined();
   });
 
   it("adds the house number where it is one and the street doesn't end in it", () => {
     expect(bfeStreet("Via vers Mulins", "5")).toBe("Via vers Mulins 5");
     expect(bfeStreet("Hauptstrasse", "12a")).toBe("Hauptstrasse 12a");
     expect(bfeStreet("Bahnhofstrasse 12", "12")).toBe("Bahnhofstrasse 12");
-    for (const junk of ["n/a", ".", "nan", "/", "A9", undefined])
+    for (const junk of ["0", "00", "n/a", ".", "nan", "/", "A9", undefined])
       expect(bfeStreet("Passo del Bernina", junk)).toBe("Passo del Bernina");
     expect(bfeStreet(undefined, "5")).toBeUndefined();
-    expect(bfePosition("35.9 14.5")).toBeUndefined(); // Malta
-    expect(bfePosition("0 0")).toBeUndefined();
-    expect(bfePosition("")).toBeUndefined();
   });
 
   it("counts free charge points; a group with an unknown state shows no count", () => {
@@ -269,8 +281,13 @@ describe("Swiss charging points (BFE, OICP)", () => {
     feed.publish(Date.now() + BFE_STATES_MAX_AGE_MS - 1000);
     expect(free()).toEqual([undefined, undefined, 1]);
     // a new download of the charge points doesn't bring old counts back either
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     feed.publish(Date.now() + BFE_STATES_MAX_AGE_MS + 1000);
     expect(free()).toEqual([undefined, undefined, undefined]);
+    // said once in the log, not at each publish
+    feed.publish(Date.now() + BFE_STATES_MAX_AGE_MS + 2000);
+    expect(warn.mock.calls.filter(([m]) => /older than 15 min/.test(String(m)))).toHaveLength(1);
+    warn.mockRestore();
     expect(store.inBbox(8.5, 47.3, 8.6, 47.4).locations).toHaveLength(1);
   });
 
