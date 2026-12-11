@@ -42,6 +42,17 @@ export function parseNowcastRef(meta: { last_forecast_reftime?: string }): numbe
   return Number.isFinite(t) ? t : undefined;
 }
 
+/** The runs the API has, newest first ("available_forecast_reftimes"): their offsets. */
+export function parseNowcastRuns(meta: { available_forecast_reftimes?: unknown }): number[] {
+  const list = Array.isArray(meta.available_forecast_reftimes)
+    ? meta.available_forecast_reftimes
+    : [];
+  return list
+    .map((v) => Date.parse(String(v)))
+    .filter(Number.isFinite)
+    .sort((a, b) => b - a);
+}
+
 /** The cell of an Austria Lambert point, or -1 outside the grid. */
 export function nowcastCell(x: number, y: number): number {
   const c = Math.round((x - X0) / 1000);

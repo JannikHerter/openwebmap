@@ -316,10 +316,11 @@ export class RadarService {
     const hit = cache.get(id);
     const age = hit ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
     const same = hit?.forecast === frame.forecast;
+    // (one kept over a new one without all products: asked for again soon, like that one)
     const answer = (h: CachedImage): RadarImage => ({
       status: "ok",
       body: h.body,
-      partial: h.partial,
+      partial: h.partial || Date.now() < (h.keepUntil ?? 0),
     });
     if (
       !fresh &&
@@ -331,6 +332,12 @@ export class RadarService {
     if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS)
       return hit && same ? answer(hit) : { status: "error" };
     let pending = this.inflight.get(key);
+    // made again while it is being made (a product came late): after that one, which may not
+    // have it, not joined to it
+    if (pending && fresh)
+      return pending
+        .catch(() => {})
+        .then(() => this.cached(cache, key, id, frame, used, make, stale, true));
     if (!pending) {
       pending = make()
         .then(({ image, final, partial = false }): RadarImage => {
@@ -389,7 +396,7 @@ export class RadarService {
     const image = await this.dwd(id, frame, true, false);
     if (image.status !== "ok" || !foreign || !pending) return { image, final: false };
     let timer: NodeJS.Timeout | undefined;
-    const layers = await Promise.race([
+    let layers = await Promise.race([
       pending,
       new Promise<undefined>((resolve) => {
         timer = setTimeout(() => resolve(undefined), Math.max(0, deadline + 500 - Date.now()));
@@ -406,9 +413,16 @@ export class RadarService {
         .catch(() => {});
       return { image, final: false, partial: true };
     }
-    // a product that came after the deadline: the frame made again with it
-    if (layers.late)
-      void layers.late
+    // DWD's image came after the deadline: what came meanwhile is drawn in too (from memory)
+    if (layers.late && Date.now() > deadline) {
+      const now = await foreign.radar
+        .layers(Date.parse(frame.time), frame.forecast, Date.now())
+        .catch(() => undefined);
+      if (now) layers = now;
+    }
+    // each product that comes later still: the frame made again with it
+    for (const late of layers.late ?? [])
+      void late
         .then((brought) => {
           if (brought) return this.composite(id, frame, false, true);
         })

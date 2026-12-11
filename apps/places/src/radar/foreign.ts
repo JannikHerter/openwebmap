@@ -5,6 +5,7 @@ import {
   nowcastUrl,
   parseNowcast,
   parseNowcastRef,
+  parseNowcastRuns,
 } from "./geosphere.ts";
 import { parseRzc, rzcUrl } from "./meteoswiss.ts";
 
@@ -37,11 +38,11 @@ const MAX_BYTES = 8 * 1024 * 1024;
 
 /**
  * The national layers of a frame, and whether all sources answered (else ask again soon).
- * `late`: a source missed the deadline; true once it brought a grid after all.
+ * `late`: one per source that missed the deadline, true once it brought a grid after all.
  */
 export interface ForeignResult extends ForeignLayers {
   complete: boolean;
-  late?: Promise<boolean>;
+  late?: Promise<boolean>[];
 }
 
 /** An error that was already logged (a remembered failure): not logged again per frame. */
@@ -59,7 +60,7 @@ export class ForeignRadar {
   /** Valid time → the step and the run it is from (a newer run replaces a forecast step). */
   private readonly steps = new Map<number, { run: number; grid: RainClasses }>();
   private readonly failedSteps = new Map<number, number>();
-  private meta: { at: number; ref: number } | undefined;
+  private meta: { at: number; ref: number; runs: number[] } | undefined;
   private readonly inflight = new Map<string, Promise<unknown>>();
 
   constructor(userAgent: string, fetchImpl: typeof fetch = globalThis.fetch) {
@@ -90,11 +91,12 @@ export class ForeignRadar {
       swiss === "late" ? undefined : swiss,
       at === "late" ? undefined : at,
     );
-    if (swiss === "late" || at === "late") {
+    const late: Promise<boolean>[] = [];
+    if (swiss === "late") late.push(swissP.then((s) => s !== undefined));
+    if (at === "late") late.push(atP.then((a) => Boolean(a)));
+    if (late.length) {
       out.complete = false;
-      out.late = Promise.all([swissP, atP]).then(
-        ([s, a]) => (swiss === "late" && s !== undefined) || (at === "late" && Boolean(a)),
-      );
+      out.late = late;
     }
     return out;
   }
@@ -220,8 +222,9 @@ export class ForeignRadar {
 
   private metaFailedAt = 0;
 
-  private async newestRun(): Promise<number> {
-    if (this.meta && Date.now() - this.meta.at < META_TTL_MS) return this.meta.ref;
+  /** The newest run, and the runs the API has (newest first; empty if it doesn't say). */
+  private async newestRun(): Promise<{ ref: number; runs: number[] }> {
+    if (this.meta && Date.now() - this.meta.at < META_TTL_MS) return this.meta;
     // (a failure is remembered: frames made again don't each ask while GeoSphere is down)
     if (Date.now() - this.metaFailedAt < RETRY_MS) throw new Quiet("metadata failed recently");
     return this.once("meta", async () => {
@@ -233,10 +236,14 @@ export class ForeignRadar {
           }),
         );
         if (!res.ok) throw new Error(`metadata: HTTP ${res.status}`);
-        const ref = parseNowcastRef((await res.json()) as { last_forecast_reftime?: string });
+        const json = (await res.json()) as {
+          last_forecast_reftime?: string;
+          available_forecast_reftimes?: unknown;
+        };
+        const ref = parseNowcastRef(json);
         if (ref === undefined) throw new Error("metadata without a run time");
-        this.meta = { at: Date.now(), ref };
-        return ref;
+        this.meta = { at: Date.now(), ref, runs: parseNowcastRuns(json) };
+        return this.meta;
       } catch (err) {
         this.metaFailedAt = Date.now();
         throw err;
@@ -260,15 +267,17 @@ export class ForeignRadar {
       const known = this.steps.get(t);
       if (known?.run === t) return { grid: known.grid, analysis: true };
       for (let attempt = 0; ; attempt++) {
-        const newest = await this.newestRun();
-        const run = t > newest ? newest : t;
-        const analysis = run === t;
+        const { ref: newest, runs } = await this.newestRun();
+        const run = Math.min(t, newest);
+        // (a step of a newer run than the metadata knows of yet is as good)
         const cached = this.steps.get(t);
-        if (cached?.run === run) return { grid: cached.grid, analysis };
+        if (cached && cached.run >= run) return { grid: cached.grid, analysis: cached.run === t };
         const failed = this.failedSteps.get(t);
         if (failed && Date.now() - failed < RETRY_MS) return undefined;
-        const offset = Math.round((newest - run) / STEP_MS);
-        if (offset > NOWCAST_MAX_OFFSET) return null;
+        // the offset is the run's place in the API's list: a run it skipped isn't there (that
+        // time has no analysis, and won't get one), nor one older than it keeps
+        const offset = runs.length ? runs.indexOf(run) : Math.round((newest - run) / STEP_MS);
+        if (offset < 0 || offset > NOWCAST_MAX_OFFSET) return null;
         const steps = await this.once(`nowcast:${run}:${offset ? t : "all"}`, async () => {
           const body = await this.geosphere(() =>
             this.get(offset ? nowcastUrl(offset, t) : nowcastUrl(0, run, run + RUN_LENGTH_MS)),
@@ -288,7 +297,7 @@ export class ForeignRadar {
           for (const [k, s] of steps) this.keep(this.steps, k, s, MAX_STEPS);
           this.failedSteps.delete(t);
           // (not the analysis it was asked for: a forecast, used only where DWD has no data)
-          return { grid: step.grid, analysis: analysis && step.run === t };
+          return { grid: step.grid, analysis: step.run === t };
         }
         // an answer that starts after this step: a new run came out since the metadata was read,
         // the offsets name other runs now. One that holds earlier steps won't change by asking.

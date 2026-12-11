@@ -2,7 +2,6 @@
 // composite and GeoSphere's nowcast, drawn into DWD's images in DWD's colours.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { deflateSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import type { Rgba } from "../src/png.ts";
 import {
@@ -378,7 +377,7 @@ describe("ForeignRadar", () => {
     expect(a.at).toBeUndefined();
     expect(a.complete).toBe(false);
     release?.();
-    expect(await a.late).toBe(true);
+    expect(await Promise.all(a.late ?? [])).toEqual([true]);
     // asked again (the frame made again): both from memory, complete
     const b = await radar.layers(t, false, Date.now() + 50);
     expect(b.complete).toBe(true);
@@ -405,6 +404,36 @@ describe("ForeignRadar", () => {
     expect(a.complete).toBe(false);
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it("takes a run's offset from the API's list of runs, none for a run it skipped", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      // 17:00 skipped
+      if (url.endsWith("/metadata"))
+        return Response.json({
+          last_forecast_reftime: "2026-12-11T17:15+00:00",
+          available_forecast_reftimes: [
+            "2026-12-11T17:15+00:00",
+            "2026-12-11T16:45+00:00",
+            "2026-12-11T16:30+00:00",
+          ],
+        });
+      if (url.includes("meteoschweiz")) return new Response(files.rzc);
+      return new Response(files.step);
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    // no analysis for 17:00, and there won't be one: complete without GeoSphere
+    const skipped = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(skipped.at).toBeUndefined();
+    expect(skipped.complete).toBe(true);
+    expect(urls.some((u) => u.includes("forecast_offset"))).toBe(false);
+    // 16:45 is the list's second: offset 1, not 2
+    await radar.layers(Date.UTC(2026, 11, 11, 16, 45), false);
+    expect(urls.some((u) => u.includes("forecast_offset=1&start=2026-12-11T16%3A45"))).toBe(true);
+    vi.restoreAllMocks();
   });
 
   it("doesn't ask for the metadata again when the run's answer holds earlier steps", async () => {

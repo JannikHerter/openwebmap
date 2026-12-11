@@ -124,6 +124,9 @@ DWD's colours, so the map stays one image per frame:
   Forecast frames have no MeteoSwiss (it measures only): they show GeoSphere's nowcast in
   Austria and its grid's part of Switzerland (east of 8.1° E), DWD's own forecast in the rest
   of northern Switzerland, and DWD's grey south of the Alps west of 8.1° E.
+  South of DWD's own grid (below ~45.7–45.95° N: Como, Bergamo, Trieste) the frame is
+  transparent, not grey, which reads as "no rain": outside Switzerland and Austria the two
+  aren't drawn there, so their rain ends at that line.
 - **Credit:** the frames with the two drawn in are only for clients that name them in the
   credit line: `GET /v1/radar/<frame>/image?sources=meteoswiss,geosphere` (the web app and
   the Android app from this version). Without it (older Android builds, which credit DWD
@@ -152,19 +155,21 @@ DWD's colours, so the map stays one image per frame:
   20–47 s on 2026-12-11 (the same address again: under a second, it caches by address; one
   step: under a second); the service asks for each run once, so it always waits that long.
   When the metadata is behind a new run (the run's answer then starts after the frame), it is
-  read again once; a measured frame whose analysis is kept needs no metadata. A step counts
-  as a run's analysis only if its `leadtime` says 0: the offsets count the runs the API has,
-  so a run it skipped would make the step asked for a forecast of the run before (then used
-  only where DWD has no data, like the "now" frame's).
-- **Never slower than DWD:** each of the two gets at most 6 s (or DWD's own download); the one
-  not there in time is left out (MeteoSwiss's file comes in about a second, so a frame that
-  needs GeoSphere's new run has Switzerland at once), and the frame is made again as soon as
-  it is there (if it brought a grid). A frame made before with both isn't replaced by one
+  read again once; a measured frame whose analysis is kept needs no metadata. A run's offset
+  is its place in the metadata's `available_forecast_reftimes` (a run GeoSphere skipped isn't
+  there: that frame gets no GeoSphere, and won't later), and a step counts as a run's analysis
+  only if its `leadtime` says 0 (else it is used only where DWD has no data, like the "now"
+  frame's).
+- **Never slower than DWD:** each of the two gets at most 6 s, or until DWD's image is there
+  if that takes longer (what came by then is drawn in); the one not there in time is left out
+  (MeteoSwiss's file comes in about a second, so a frame that needs GeoSphere's new run has
+  Switzerland at once), and the frame is made again as soon as it is there (if it brought a
+  grid; after a make of the frame that is running then, not joined to it). A frame made before with both isn't replaced by one
   without them for 15 minutes: it is served (with the short `max-age`) while the new one is
   tried again, at most once a minute. Such a frame (or one a source failed for) goes out with
-  `max-age=15` instead of 300, and the web app asks once more 15 s after a frame that took
-  over 5 s (`&again=1`, a new address for the browser's cache); a GeoSphere run that takes
-  longer than that shows up when the frame is next shown. The Android app gets the full frame
+  `max-age=15` instead of 300, and the web app asks again 15 and 60 s after a frame that took
+  over 5 s (`&again=1`, `&again=2`: new addresses for the browser's cache), while it stays on
+  screen. The Android app gets the full frame
   the next time it shows it. A frame a source was missing in is made again after 5 minutes,
   not kept for good; until then (and a forecast frame until its new version is made) the one
   made before is served at once. DWD's images are kept apart from the composites, so a frame

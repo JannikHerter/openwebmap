@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { decodePng, encodePng } from "../src/png.ts";
 import { rainClass } from "../src/radar/composite.ts";
-import type { ForeignRadar } from "../src/radar/foreign.ts";
+import { ForeignRadar } from "../src/radar/foreign.ts";
 import { RZC_COLS, RZC_ROWS } from "../src/radar/meteoswiss.ts";
 import {
   frameId,
@@ -229,7 +231,8 @@ describe("RadarService", () => {
     expect(await yellow()).toBe(before);
     await vi.advanceTimersByTimeAsync(6_500);
     expect(asked).toBe(2);
-    // and not tried again for a minute
+    // and not tried again for a minute (answered as not complete: clients ask again soon)
+    expect(await service.image(id, true, true)).toMatchObject({ partial: true });
     expect(await yellow()).toBe(before);
     expect(await yellow()).toBe(before);
     expect(asked).toBe(2);
@@ -297,7 +300,7 @@ describe("RadarService", () => {
           deadlines.push(deadline);
           // MeteoSwiss in time, GeoSphere late the first time
           return deadlines.length === 1
-            ? { complete: false, ch: rain, late }
+            ? { complete: false, ch: rain, late: [late] }
             : { complete: true, ch: rain };
         },
       } as unknown as ForeignRadar,
@@ -318,6 +321,85 @@ describe("RadarService", () => {
         return out.status === "ok" && out.partial;
       })
       .toBe(false);
+  });
+
+  it("draws in a product that came after the deadline but before DWD's image", async () => {
+    // the real ForeignRadar on the fixtures: GeoSphere answers after 8 s, DWD after 10 s
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 20));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fixture = (name: string) =>
+      new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures", "radar", name)));
+    const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
+    for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
+    const dwd = encodePng(grey);
+    const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const fetchImpl = (async (url: string) => {
+      if (url.includes("GetCapabilities"))
+        return new Response(CAPS.replace("2026-11-24T17:15", "2026-12-11T19:20"));
+      if (url.endsWith("/metadata"))
+        return Response.json({ last_forecast_reftime: "2026-12-11T17:15+00:00" });
+      if (url.includes("meteoschweiz")) return new Response(fixture("rzc.h5"));
+      if (url.includes("geosphere")) {
+        await later(8_000);
+        return new Response(fixture("nowcast-step.nc"));
+      }
+      await later(10_000);
+      return new Response(new Uint8Array(dwd), { headers: { "content-type": "image/png" } });
+    }) as unknown as typeof fetch;
+    const service = new RadarService("test", fetchImpl, {
+      radar: new ForeignRadar("test", fetchImpl),
+      outlines: {},
+    });
+    await service.frames();
+    const pending = service.image("202612111700", true, true);
+    await vi.advanceTimersByTimeAsync(10_500);
+    // both there by DWD's image: complete at once
+    expect(await pending).toMatchObject({ status: "ok", partial: false });
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("makes a frame again after the render that was running when a late product came", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
+    for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
+    const dwd = encodePng(grey);
+    let dwdCalls = 0;
+    const fetchImpl = (async (url: string) => {
+      if (url.includes("GetCapabilities"))
+        return new Response(CAPS.replace("2026-11-24T17:15", end));
+      // the re-make's DWD image takes 30 s
+      if (++dwdCalls === 2) await new Promise((r) => setTimeout(r, 30_000));
+      return new Response(new Uint8Array(dwd), { headers: { "content-type": "image/png" } });
+    }) as unknown as typeof fetch;
+    const rain = new Uint8Array(RZC_ROWS * RZC_COLS).fill(rainClass(6));
+    // GeoSphere comes 5 min 20 s on, while the 5-minute re-make waits for DWD
+    const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 320_000));
+    let calls = 0;
+    const foreign = {
+      radar: {
+        layers: async () => {
+          calls++;
+          if (calls === 1) return { complete: false, ch: rain, late: [late] };
+          if (calls === 2) return { complete: false, ch: rain }; // the re-make, started before
+          return { complete: true, ch: rain };
+        },
+      } as unknown as ForeignRadar,
+      outlines: {},
+    };
+    const service = new RadarService("test", fetchImpl, foreign);
+    // a forecast frame: its re-make downloads DWD's image again
+    const { frames } = await service.frames();
+    const now = frames.find((f) => f.forecast)?.id ?? "";
+    expect(await service.image(now, true, true)).toMatchObject({ partial: true });
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
+    await service.image(now, true, true); // starts the re-make (the old frame answered)
+    await vi.advanceTimersByTimeAsync(40_000);
+    // not joined to the running re-make (which had no GeoSphere): one more after it
+    expect(calls).toBe(3);
+    expect(await service.image(now, true, true)).toMatchObject({ partial: false });
+    vi.useRealTimers();
   });
 
   it("draws the national products in only for a client that credits them", async () => {
