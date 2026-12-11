@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,7 +135,7 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
             }
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
-        OfflineOffer(offer.takeIf { near == null }, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
+        OfflineOffer(offer.takeIf { near == null }, onShown = vm::offerShown, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
         LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value)
     }
 }
@@ -144,10 +145,12 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
  * right there (as other map apps do), not only in the settings. It comes and goes animated.
  */
 @Composable
-private fun OfflineOffer(offer: OfflineRegion?, onDownload: () -> Unit, onClose: () -> Unit) {
+private fun OfflineOffer(offer: OfflineRegion?, onShown: (OfflineRegion) -> Unit, onDownload: () -> Unit, onClose: () -> Unit) {
     // the last one offered, to show while it goes away
     var shown by remember { mutableStateOf(offer) }
     if (offer != null) shown = offer
+    // seen once: the next time the app opens it isn't offered again (#136)
+    if (offer != null) LaunchedEffect(offer.id) { onShown(offer) }
     val context = LocalContext.current
     AnimatedVisibility(visible = offer != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
         val region = shown ?: return@AnimatedVisibility

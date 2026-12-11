@@ -767,7 +767,8 @@ or `adb -s <serial> emu geo fix <lon> <lat>` every few seconds, then open the da
 
 A region is three files from the server, downloaded under Settings → Offline maps (or from the
 card the map shows, zoomed in on a place a region of the server covers that is not on the
-phone: "Herunterladen", or closed for this run of the app) and kept in
+phone: "Herunterladen"; each region is offered in one run of the app only, the next start
+doesn't show it again, and closing it hides it at once) and kept in
 the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
