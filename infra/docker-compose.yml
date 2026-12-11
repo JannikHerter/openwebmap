@@ -26,7 +26,10 @@ x-logging: &logging
 
 services:
   valhalla:
-    image: ghcr.io/valhalla/valhalla-scripted:3.9.3
+    # the upstream image with jemalloc as the allocator: glibc's kept up to 3.5 GB of freed
+    # memory (infra/valhalla/Dockerfile, docs/hosting.md#valhalla-memory)
+    build: ./valhalla
+    image: openwebmap/valhalla:local
     # Run as the host user so the traffic service (and you) can write traffic.tar
     user: "${UID:-1000}:${GID:-1000}"
     environment:
@@ -277,8 +280,25 @@ services:
       # Android App Links (docs/android.md#links): the fingerprint of the key the app is
       # signed with, served in /.well-known/assetlinks.json. Empty: links open in the browser.
       OWM_ANDROID_CERT_SHA256: "${OWM_ANDROID_CERT_SHA256:-}"
+      # Plain TCP listeners. Go listens with Multipath TCP by default, and the kernel ignores
+      # tcp_notsent_lowat (below) for the connections of such a listener
+      GODEBUG: "multipathtcp=0"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # What the gateway's sockets may hold of what they send (this container's own network
+    # namespace). Linux lets a send buffer grow to tcp_wmem's maximum and Caddy fills it: a
+    # slow download (an offline region, hundreds of MB) held 3.4 MB that way, and ~35 of them
+    # got a gateway at its 128 MB limit killed (10-15 with a 32 MB maximum). tcp_notsent_lowat stops Caddy at 128 KB of
+    # data not sent yet: 0.3 MB a download, at the same speed (what is on its way to a fast
+    # phone is not counted). tcp_wmem's maximum bounds that part too: Linux' default, for
+    # hosts tuned higher (ours: 32 MB, where a fast phone behind a deep queue held 6.1 MB
+    # instead of 3.7 MB). It is a speed limit as well (the buffer holds what is on its way
+    # for one round trip). Measured: 4 MB carry 400 Mbit/s at 50 ms and ~205 Mbit/s at
+    # 100 ms (32 MB: 350), 1 MB only ~135 Mbit/s at 50 ms
+    # (docs/research/2026-12-gateway-send-buffer.md)
+    sysctls:
+      net.ipv4.tcp_notsent_lowat: "131072"
+      net.ipv4.tcp_wmem: "4096 16384 4194304"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ../data/tiles:/srv/tiles:ro

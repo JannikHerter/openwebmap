@@ -5,6 +5,7 @@ import { useAppState } from "../state.tsx";
 import { gl } from "./gl.ts";
 import { trafficReportAt, transitLineYields } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
+import { keepPopupInView, popupMaxWidth } from "./popupFit.ts";
 import { lineName, TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
 const LAYERS = ["owm-routes-hiking", "owm-routes-cycling", ...TRANSIT_CLICK_LAYERS];
@@ -41,7 +42,8 @@ export function RoutePopups() {
   stateRef.current = { view, measure, picking };
   useEffect(() => {
     if (!map) return;
-    const popup = new gl.Popup({ closeButton: true, maxWidth: "300px" });
+    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(300) });
+    keepPopupInView(popup, map);
     const onClick = (e: MapLayerMouseEvent) => {
       if (trafficReportAt(map, e.point)) return;
       // a click there measures, or nothing happens while navigating (MapInteractions)

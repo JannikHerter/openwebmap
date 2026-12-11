@@ -141,6 +141,9 @@ const places = process.env.OWM_PLACES;
 // Optional: a geocoder of your own (e.g. one built from your branch on another port) for
 // /api/search, e.g. OWM_GEOCODER=http://127.0.0.1:2399
 const geocoder = process.env.OWM_GEOCODER;
+// Optional: a traffic service of your own (the shared stack's may be an older build), e.g.
+// `TRAFFIC_PORT=18090 TRAFFIC_TAR=off pnpm dev:traffic` and OWM_TRAFFIC=http://127.0.0.1:18090
+const traffic = process.env.OWM_TRAFFIC;
 
 export default defineConfig({
   plugins: [
@@ -188,6 +191,14 @@ export default defineConfig({
             "/api/search": {
               target: geocoder,
               rewrite: (path: string) => path.replace(/^\/api\/search/, ""),
+            },
+          }
+        : {}),
+      ...(traffic
+        ? {
+            "/api/traffic": {
+              target: traffic,
+              rewrite: (path: string) => path.replace(/^\/api\/traffic/, ""),
             },
           }
         : {}),

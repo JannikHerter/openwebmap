@@ -274,6 +274,42 @@ class GeocoderTest {
     }
 
     @Test
+    fun `finds an airport by its code, first, in small letters only where no name starts so`() {
+        val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
+        val city = at("R4", "Frankfurt am Main", 8.68, 50.11, kind = "city")
+        val fra = at("W5", "Frankfurt Airport", 8.57, 50.04, "aeroway=aerodrome")
+            .let { it.copy(tags = it.tags + mapOf("iata" to "FRA", "icao" to "EDDF")) }
+        fun ids(q: String) = ids(mergeResults(emptyList(), listOf(city), q, 8, amsterdam, emptyList(), listOf(fra))).take(2)
+        assertEquals(listOf("W5", "R4"), ids("FRA"))
+        assertEquals(listOf("W5", "R4"), ids("EDDF"))
+        // in small letters the start of a name: "fra" is on the way to Frankfurt; "eddf" is no name
+        assertEquals(listOf("R4"), ids("fra"))
+        val eddelak = at("R10", "Eddelak", 9.15, 53.95, kind = "village")
+        assertEquals(listOf("W5", "R10"), ids(mergeResults(listOf(eddelak), emptyList(), "eddf", 8, amsterdam, emptyList(), listOf(fra))))
+        // a business named after the code is no name on the way: "cgn" beside "CGN Pharma GmbH"
+        val cgnCode = at("W14", "Köln/Bonn Airport", 7.14, 50.87, "aeroway=aerodrome")
+            .let { it.copy(tags = it.tags + mapOf("iata" to "CGN", "icao" to "EDDK")) }
+        val pharma = at("N13", "CGN Pharma GmbH", 6.95, 50.94)
+        assertEquals(listOf("W14", "N13"), ids(mergeResults(listOf(pharma), emptyList(), "cgn", 8, amsterdam, emptyList(), listOf(cgnCode))))
+        // "bon" near Bonn: Bonn, not Bonaire's airport (BON)
+        val bonaire = at("W11", "Bonaire International Airport", -68.27, 12.13, "aeroway=aerodrome")
+            .let { it.copy(tags = it.tags + mapOf("iata" to "BON")) }
+        val bonnCity = at("R12", "Bonn", 7.1, 50.73, kind = "city")
+        assertEquals(listOf("R12"), ids(mergeResults(emptyList(), listOf(bonnCity), "bon", 8, amsterdam, emptyList(), listOf(bonaire))))
+        // not its code: the filtered lookup's best aerodrome stays out
+        assertEquals(listOf("R4"), ids("FRB"))
+        // a short word of its name only where a place is called just that
+        val denHaag = at("R6", "Den Haag", 4.3, 52.08, kind = "city")
+        val helder = at("W7", "Den Helder Airport", 4.78, 52.92, "aeroway=aerodrome")
+        assertEquals(listOf("R6"), ids(mergeResults(emptyList(), listOf(denHaag), "Den", 8, amsterdam, emptyList(), listOf(helder))))
+        val bonn = at("R8", "Bonn", 7.1, 50.73, kind = "city")
+        val cgn = at("W9", "Köln/Bonn Airport", 7.14, 50.87, "aeroway=aerodrome")
+        assertEquals(listOf("R8", "W9"), ids(mergeResults(emptyList(), listOf(bonn), "Bonn", 8, amsterdam, emptyList(), listOf(cgn))))
+        assertEquals("FRA", queryAsAirportCode(" fra "))
+        assertNull(queryAsAirportCode("1012"))
+    }
+
+    @Test
     fun `car parks and bus stops of a name come after the place, unless they are asked for`() {
         val parking = at("P", "IKEA", 6.95, 50.94, "amenity=parking")
         val store = at("S", "IKEA", 6.951, 50.941, "shop=furniture")
@@ -628,6 +664,23 @@ class GeocoderTest {
         // the server's answer is no phone's
         http.on("/api/search/api", ::koelnerDom)
         assertFalse(geocoder.find("Kölner Dom", near = amsterdam, zoom = 12.0).fromPhone)
+    }
+
+    @Test
+    fun `when the phone answers, an airport code in small letters asks it for the airport too`() = runTest {
+        val none = """{"type":"FeatureCollection","features":[]}"""
+        val fra = """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point",""" +
+            """"coordinates":[8.57,50.04]},"properties":{"osm_type":"W","osm_id":5,"osm_key":"aeroway",""" +
+            """"osm_value":"aerodrome","name":"Frankfurt Airport","extra":{"iata":"FRA","icao":"EDDF"}}}]}"""
+        http.on("/api/search/api") { r -> HttpResponse(200, if (r.kind() == "airports") fra else none, local = true) }
+        val phone = Geocoder(http, phoneAnswers = { true }) { language }
+        val found = phone.find("eddf", near = amsterdam, zoom = 12.0)
+        assertEquals(listOf("local", "airports"), searches().map { it.kind() })
+        assertEquals(listOf("W5"), found.places.map { it.id })
+        // not a code: one question, as before
+        http.requests.clear()
+        phone.find("Kölner Dom", near = amsterdam, zoom = 12.0)
+        assertEquals(listOf("local"), searches().map { it.kind() })
     }
 
     @Test

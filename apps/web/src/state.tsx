@@ -7,6 +7,7 @@ import {
 } from "./directions/valhalla.ts";
 import type { LngLat } from "./lib/geo.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
+import type { QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
 import type { TransitItinerary } from "./transit/motis.ts";
 
@@ -29,7 +30,14 @@ export type CategoryId =
   | "hairdresser"
   | "doctors"
   | "bank"
-  | "museum";
+  | "museum"
+  | "bar";
+
+/** What a search like "vegan pizza open now" asked of the nearby list (search/intent.ts). */
+export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
+  cuisine?: QueryIntent["cuisine"];
+  nearest?: true;
+};
 
 export type View =
   | "home"
@@ -57,6 +65,13 @@ export interface Report {
 export interface AppState {
   view: View;
   place?: Place;
+  /** The place card whose tags MapInteractions is looking up (a tapped map label). */
+  lookingUp?: string;
+  /**
+   * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceCard's lookupPlace)
+   * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
+   */
+  lookedUp?: string;
   /** Categories shown in the "nearby" view (several can be active at once). */
   categories: CategoryId[];
   /** A chain's stores shown in the "nearby" view instead of categories ("IKEA · All locations"). */
@@ -72,6 +87,8 @@ export interface AppState {
   areaFrom?: { place: Place; categories: CategoryId[] };
   /** Counts lists opened afresh (not a chip toggled, an area searched or Back): their own sort. */
   categoryOpens?: number;
+  /** Cuisine and filters of the nearby list, when a search asked for them. */
+  nearbyIntent?: NearbyIntent;
   waypoints: Array<Place | null>;
   mode: TravelMode;
   options: RouteOptions;
@@ -121,9 +138,17 @@ export const REACH_MINUTES = [10, 15, 30, 60] as const;
 
 export type Action =
   | { type: "home" }
-  | { type: "showPlace"; place: Place }
+  /** `lookingUp`: its tags are being looked up (a tapped map label: its photos wait for them). */
+  | { type: "showPlace"; place: Place; lookingUp?: true }
   /** Open the nearby view with one category, optionally around a place. */
-  | { type: "showCategory"; category: CategoryId; anchor?: Place }
+  | {
+      type: "showCategory";
+      category: CategoryId;
+      /** More categories at once ("Bäckerei oder Café"). */
+      also?: CategoryId[];
+      anchor?: Place;
+      intent?: NearbyIntent;
+    }
   /** "Search this area" in a list opened from a place: the list is about the map's area now. */
   | { type: "dropCategoryAnchor"; center: LngLat }
   /** Back from a searched area to the place's list it came from. */
@@ -163,6 +188,7 @@ export type Action =
   | { type: "routesLoading" }
   /** More about the place being shown (looked up after it came from a link). */
   | { type: "enrichPlace"; place: Place }
+  | { type: "lookedUp"; id: string }
   /** While navigating: a new trip from here, keeping the current route until the new one is in. */
   | { type: "reroute"; waypoints: Array<Place | null> }
   /** While navigating: switch to a route already looked up (from here, with the traffic of now). */
@@ -321,25 +347,43 @@ export function reducer(state: AppState, action: Action): AppState {
         areaFrom: _from,
         picking: _picking,
         brand: _brand,
+        nearbyIntent: _intent,
         ...rest
       } = state;
       return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
     }
-    case "showPlace":
-      return { ...state, view: "place", place: action.place };
+    case "showPlace": {
+      const { lookedUp: _lookedUp, lookingUp: _lookingUp, ...rest } = state;
+      return {
+        ...rest,
+        view: "place",
+        place: action.place,
+        ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
+      };
+    }
+    case "lookedUp":
+      return state.place?.id === action.id ? { ...state, lookedUp: action.id } : state;
     case "enrichPlace":
       // only if the card still shows that place
       return state.place?.id === action.place.id
         ? { ...state, place: { ...action.place, ...state.place, tags: action.place.tags ?? {} } }
         : state;
     case "showCategory": {
-      const { anchor: _anchor, areaCenter: _area, areaFrom: _from, brand: _brand, ...rest } = state;
+      const {
+        anchor: _anchor,
+        areaCenter: _area,
+        areaFrom: _from,
+        brand: _brand,
+        nearbyIntent: _intent,
+        ...rest
+      } = state;
       return {
         ...rest,
         view: "category",
-        categories: [action.category],
+        categories: [action.category, ...(action.also ?? []).filter((c) => c !== action.category)],
         categoryOpens: (state.categoryOpens ?? 0) + 1,
         ...(action.anchor ? { anchor: action.anchor } : {}),
+        ...(action.intent ? { nearbyIntent: action.intent } : {}),
       };
     }
     case "dropCategoryAnchor": {
@@ -369,7 +413,13 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...rest, view: "category", categories };
     }
     case "showBrand": {
-      const { anchor: _anchor, areaCenter: _area, areaFrom: _from, ...rest } = state;
+      const {
+        anchor: _anchor,
+        areaCenter: _area,
+        areaFrom: _from,
+        nearbyIntent: _intent,
+        ...rest
+      } = state;
       return {
         ...rest,
         view: "category",
@@ -597,6 +647,10 @@ export function reducer(state: AppState, action: Action): AppState {
         areaFrom: _from,
         picking: _picking,
         brand: _brand,
+        nearbyIntent: _intent,
+        // the lookups of the card of then: a restored card waits only for PlaceCard's own
+        lookingUp: _lookingUp,
+        lookedUp: _lookedUp,
         ...rest
       } = state;
       // Same route inputs (e.g. back from navigation to directions): keep the routes, the
@@ -625,6 +679,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.areaCenter) next.areaCenter = action.snapshot.areaCenter;
       if (action.snapshot.areaFrom) next.areaFrom = action.snapshot.areaFrom;
       if (action.snapshot.brand) next.brand = action.snapshot.brand;
+      if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       return next;
     }
   }

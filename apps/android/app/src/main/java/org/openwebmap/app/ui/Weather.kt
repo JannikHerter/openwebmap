@@ -111,7 +111,7 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                         }
                     }
                     Text(
-                        stringResource(if (w.source == "knmi") R.string.wxSourceKnmi else R.string.wxSource),
+                        licensed(stringResource(if (w.source == "knmi") R.string.wxSourceKnmi else R.string.wxSource)),
                         Modifier.padding(top = 2.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -154,8 +154,10 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale) {
                 color = muted,
             )
             Text(
-                stringResource(R.string.airStation, air.station, formatDistance(air.distanceM, locale)) + " · " +
-                    stringResource(if (air.source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " (${air.license})",
+                licensed(
+                    stringResource(R.string.airStation, air.station, formatDistance(air.distanceM, locale)) + " · " +
+                        stringResource(if (air.source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " (${air.license})",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,
             )

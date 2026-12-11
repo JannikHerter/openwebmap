@@ -73,8 +73,10 @@ export function mapPadding(extra = 40): PaddingOptions {
     ".directions-panel .route-extras > .route-extra:not([hidden])",
   );
   const sheetTop = card ? Math.max(rect.top, vh * (1 - SHEET_USUAL)) : rect.top;
-  // home view: the panel is the search bar (and chips) at the top
-  const atTop = rect.top < vh / 3 && rect.bottom < vh / 2;
+  // home view: the panel is the search bar (and chips) at the top, also when a shared list
+  // under it makes it reach below the middle
+  const home = document.querySelector(".panel")?.classList.contains("home-panel") ?? false;
+  const atTop = rect.top < vh / 3 && (rect.bottom < vh / 2 || home);
   if (atTop) return { top: Math.max(top, rect.bottom + 16), bottom: extra, left: 24, right: 24 };
   return { top, bottom: Math.max(extra, vh - sheetTop + 16), left: 24, right: 60 };
 }

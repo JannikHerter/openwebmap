@@ -5,6 +5,7 @@ import { formatAgo } from "../lib/format.ts";
 import { t, tn } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { assignSites, fetchParking, freeLabel, PARKING_SOURCES } from "./parking.ts";
 import { UsualOccupancy } from "./UsualOccupancy.tsx";
 
@@ -52,13 +53,15 @@ export function ParkingInfo({ place }: { place: Place }) {
         {site.open === false ? ` · ${t("closedNow")}` : ""}
       </p>
       <p className="muted small">
-        {[
-          site.updated ? t("chargingReported", { ago: formatAgo(site.updated) }) : undefined,
-          // the publisher the licence asks to name, then the platform it came through
-          `${t("chargingSource")}: ${site.publisher ? `${site.publisher}, ` : ""}${PARKING_SOURCES[site.source]}`,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
+        <LicensedText
+          text={[
+            site.updated ? t("chargingReported", { ago: formatAgo(site.updated) }) : undefined,
+            // the publisher the licence asks to name, then the platform it came through
+            `${t("chargingSource")}: ${site.publisher ? `${site.publisher}, ` : ""}${PARKING_SOURCES[site.source]}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
         {site.url ? (
           <>
             {" · "}

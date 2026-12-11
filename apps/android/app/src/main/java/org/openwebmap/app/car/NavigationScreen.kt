@@ -28,6 +28,7 @@ import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
+import org.openwebmap.app.ui.routeStatusText
 import kotlin.math.roundToInt
 
 /** The phone's dark green banner: readable in daylight and at night. */
@@ -134,7 +135,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                 template.setNavigationInfo(info.build())
             }
             state.status != RouteStatus.READY -> template.setNavigationInfo(
-                message(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed),
+                message(routeStatusText(state)),
             )
             state.turnShown == TurnShown.LIVE && progress != null && next != null -> {
                 val info = RoutingInfo.Builder()

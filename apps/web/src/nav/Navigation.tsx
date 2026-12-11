@@ -28,6 +28,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { gpsLost } from "./gps.ts";
 import {
   remainingTime,
   snapAhead,
@@ -202,9 +203,11 @@ function useGeolocation(
       return;
     }
     let last = Date.now();
+    let lastSpeed: number | undefined;
     const id = navigator.geolocation.watchPosition(
       (pos) => {
         last = Date.now();
+        lastSpeed = pos.coords.speed ?? undefined;
         setProblem(undefined);
         cb.current({
           lngLat: [pos.coords.longitude, pos.coords.latitude],
@@ -212,16 +215,29 @@ function useGeolocation(
           accuracyM: pos.coords.accuracy,
         });
       },
-      (err) => setProblem(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"),
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 20_000 },
+      (err) => {
+        // (no `timeout` is asked for: a gap is the check's below, which knows a car standing)
+        if (err.code === err.TIMEOUT) return;
+        setProblem(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable");
+      },
+      { enableHighAccuracy: true, maximumAge: 1000 },
     );
-    // no fix for 15 s (tunnel, indoors, a phone that hasn't found satellites yet)
+    // no fix for a while (tunnel, indoors, a phone that hasn't found satellites yet)
     const check = setInterval(() => {
-      if (Date.now() - last > 15_000) setProblem((p) => p ?? "waiting");
+      // in the background the browser sends no positions: that gap is no lost signal (and a
+      // car standing when the page comes back would get none to clear it)
+      if (document.hidden) return;
+      if (gpsLost(Date.now() - last, lastSpeed)) setProblem((p) => p ?? "waiting");
     }, 5000);
+    // … and back on the page the gap starts now, not with the last position before it
+    const onVisible = () => {
+      if (!document.hidden) last = Math.max(last, Date.now());
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       navigator.geolocation.clearWatch(id);
       clearInterval(check);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [enabled, attempt]);
   return { problem, retry: () => setAttempt((n) => n + 1) };
@@ -362,6 +378,11 @@ export function Navigation() {
   const reached = useRef<{ shape: unknown; n: number }>({ shape: undefined, n: 0 });
   // the route is one asked from where the car was (a reroute), not the planned trip's
   const rerouted = useRef(false);
+  /** The car has been on the planned route since navigation started. */
+  const beenOnRoute = useRef(false);
+  // the route being asked for is the first one from where the car is, for a trip planned from
+  // elsewhere: not a detour ("Recalculating"), the way to the trip ("Route from your location")
+  const [toTrip, setToTrip] = useState(false);
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
   // the route on which the destination was reached: from then on it stays reached (as on
   // Android), with no more route work, so the walk to the door doesn't bring the turns back
@@ -591,8 +612,15 @@ export function Navigation() {
       if (offRouteCount.current >= OFF_ROUTE_FIXES) {
         offRouteCount.current = 0;
         reroutedFrom.current = fix.lngLat;
+        const first = !rerouted.current && !beenOnRoute.current && !waypoints[0]?.isMyLocation;
+        setToTrip(first);
         // after a "stop reached" of this same position, not cutting it off
-        speak(tSpeech("rerouting"), muted, voiceRef.current, before === reached.current.n);
+        speak(
+          tSpeech(first ? "routeFromHere" : "rerouting"),
+          muted,
+          voiceRef.current,
+          before === reached.current.n,
+        );
         const here: Place = {
           id: "my-location",
           name: t("myLocation"),
@@ -614,7 +642,10 @@ export function Navigation() {
       }
     } else {
       offRouteCount.current = 0;
-      if (progress.snap.distanceM <= OFF_ROUTE_M) reroutedFrom.current = undefined;
+      if (progress.snap.distanceM <= OFF_ROUTE_M) {
+        reroutedFrom.current = undefined;
+        if ((fix.accuracyM ?? 0) < OFF_ROUTE_M) beenOnRoute.current = true;
+      }
     }
   }, [progress, fix, routeStatus, dispatch, muted, route, waypoints, arrivedOn]);
 
@@ -880,11 +911,15 @@ export function Navigation() {
         {voice === null && !muted ? <div className="nav-status">{t("noLocalVoice")}</div> : null}
         {routeStatus !== "ready" ? (
           <div className="nav-status" role="status">
-            {routeStatus === "loading" ? t("rerouting") : t("rerouteFailed")}
+            {routeStatus !== "loading"
+              ? t("rerouteFailed")
+              : toTrip
+                ? t("routeFromHere")
+                : t("rerouting")}
           </div>
         ) : null}
         {!route ? (
-          <div className="nav-instruction">{t("rerouting")}</div>
+          <div className="nav-instruction">{t(toTrip ? "routeFromHere" : "rerouting")}</div>
         ) : arrived ? (
           <div className="nav-instruction">
             <Icon name="arrive" size={36} />
@@ -1002,7 +1037,7 @@ export function Navigation() {
           <div className="nav-eta">{simulate ? t("simulation") : t("locate")}</div>
         )}
         {!following ? (
-          <button type="button" className="action" onClick={() => setFollowing(true)}>
+          <button type="button" className="action nav-recenter" onClick={() => setFollowing(true)}>
             <Icon name="locate" size={16} />
             <span>{t("recenter")}</span>
           </button>

@@ -24,10 +24,13 @@ import {
   nearby,
   reportCounts,
   summaryBBox,
+  summaryCenter,
+  summaryCovers,
   trafficLevel,
   warningsPoint,
 } from "./area.ts";
 import { Icon } from "./Icon.tsx";
+import { LicensedText } from "./LicensedText.tsx";
 
 export interface View {
   center: LngLat;
@@ -237,23 +240,33 @@ function useWarnings(view: View | undefined, shownKey: string | undefined): Weat
   return fetched.warnings.filter((w) => !w.expires || Date.parse(w.expires) > Date.now());
 }
 
-/** The traffic counts in view, refreshed every two minutes while the page is visible. */
+/**
+ * The traffic counts in view, refreshed every two minutes while the page is visible. While a
+ * new view's counts load, the last ones only as long as they speak for it (`summaryCovers`):
+ * Hamburg's jams never stand under Schwerin's name, nor its reports in the traffic view's list.
+ */
 export function useTrafficSummary(view: View | undefined): TrafficSummaryResponse | undefined {
   const bbox = view ? summaryBBox(view.bounds, view.zoom, view.center) : undefined;
-  const key = bbox?.join(",");
-  const [summary, setSummary] = useState<TrafficSummaryResponse>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the bbox
+  const center = view ? summaryCenter(view.center, view.zoom) : undefined;
+  const key = bbox && center ? [...bbox, ...center].join(",") : undefined;
+  const [counted, setCounted] = useState<{
+    bbox: [number, number, number, number];
+    zoom: number;
+    summary: TrafficSummaryResponse;
+  }>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the bbox and centre
   useEffect(() => {
-    if (!bbox) return;
+    if (!bbox || !center || !view) return;
+    const { zoom } = view;
     let controller: AbortController | undefined;
     const load = () => {
       if (document.hidden) return;
       controller?.abort();
       controller = new AbortController();
-      fetchSummary(bbox, controller.signal)
-        .then(setSummary)
+      fetchSummary(bbox, center, controller.signal)
+        .then((summary) => setCounted({ bbox, zoom, summary }))
         // a service without /v1/summary (older version) or down: no traffic row
-        .catch((err: Error) => err.name !== "AbortError" && setSummary(undefined));
+        .catch((err: Error) => err.name !== "AbortError" && setCounted(undefined));
     };
     load();
     const timer = setInterval(load, TRAFFIC_REFRESH_MS);
@@ -265,7 +278,9 @@ export function useTrafficSummary(view: View | undefined): TrafficSummaryRespons
       controller?.abort();
     };
   }, [key]);
-  return summary;
+  return view && bbox && counted && summaryCovers(counted, bbox, view.center, view.zoom)
+    ? counted.summary
+    : undefined;
 }
 
 const LEVEL_TEXT = {
@@ -284,11 +299,11 @@ function TrafficRow({
   countrycode?: string;
 }) {
   const dispatch = useDispatch();
-  const flow = flowAt(summary.flow, center, countrycode);
+  const flow = flowAt(summary, center, countrycode);
   const level = trafficLevel(flow);
   const reports = reportCounts(summary);
   // measured speeds say how busy it is; without them only what was reported, and that it is
-  // only reports (Germany, Belgium, Luxembourg have no open speed data)
+  // only reports (most of Germany and Wallonia have no open speed data)
   // the facts in the headline (phones show only that line), the basis in the detail
   const headline = level
     ? [t(LEVEL_TEXT[level]), reports].filter(Boolean).join(" · ")
@@ -339,7 +354,9 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
           {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
         </p>
       ))}
-      <p className="muted small">{t(first.source === "knmi" ? "wxSourceKnmi" : "wxSource")}</p>
+      <p className="muted small">
+        <LicensedText text={t(first.source === "knmi" ? "wxSourceKnmi" : "wxSource")} />
+      </p>
     </details>
   );
 }
@@ -393,10 +410,12 @@ export function AreaCard() {
         <p className="area-credit muted small">
           {/* the next full hour's forecast (MOSMIX is hourly): at 10:01, the one for 11:00 */}
           {formatTime(new Date(now?.time ?? forecast.issued))} ·{" "}
-          {t("forecastSource", {
-            station: stationName(forecast.station.name),
-            distance: forecast.station.distanceKm,
-          })}
+          <LicensedText
+            text={t("forecastSource", {
+              station: stationName(forecast.station.name),
+              distance: forecast.station.distanceKm,
+            })}
+          />
         </p>
       ) : null}
       <WarningRow warnings={warnings} />

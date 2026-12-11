@@ -42,6 +42,8 @@ services:
       # German live charging (OCPDB) needs ~300 MB of heap more than fits here: off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-0}"
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-384}"
+  # Caddy ~22 MB, its page cache and its sockets: 0.5-4 MB per offline region download in
+  # progress (docs/hosting.md#a-16-gb-box)
   gateway:
     mem_limit: "${GATEWAY_MEMORY:-64m}"
     memswap_limit: "${GATEWAY_MEMORY:-64m}"

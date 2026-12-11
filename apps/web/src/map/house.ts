@@ -52,7 +52,7 @@ const isBuilding = (p: Place) =>
  */
 export function houseIn(nearby: Place[], outline: Outline): Place | undefined {
   const inside = nearby.filter(
-    (p) => p.housenumber && outline.some((rings) => inPolygon(p.lngLat, rings)),
+    (p) => p.addr?.housenumber && outline.some((rings) => inPolygon(p.lngLat, rings)),
   );
   return inside.find(isBuilding) ?? inside[0];
 }

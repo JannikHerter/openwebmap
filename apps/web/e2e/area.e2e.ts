@@ -19,6 +19,7 @@ interface DevMap {
 
 const summary = (over: Partial<TrafficSummaryResponse> = {}): TrafficSummaryResponse => ({
   flow: { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 },
+  flowAtCenter: {},
   jams: 1,
   accidents: 0,
   closures: 2,
@@ -124,11 +125,14 @@ test("names the town in view with its weather, warnings and traffic", async ({
     .toBeGreaterThanOrEqual(13.9);
 });
 
+const measured = { segments: 900, moderate: 40, slow: 10, jam: 2, closed: 0 };
+
 test("says how busy it is where speeds are measured (Netherlands)", async ({ page }) => {
   await stub(
     page,
     summary({
-      flow: { segments: 900, moderate: 40, slow: 10, jam: 2, closed: 0 },
+      flow: measured,
+      flowAtCenter: { nl: measured },
       jams: 0,
       closures: 0,
       top: [],
@@ -137,6 +141,30 @@ test("says how busy it is where speeds are measured (Netherlands)", async ({ pag
   await page.goto("/#map=13/52.3731/4.8926");
   await expect(page.locator(".area-name")).toHaveText(/Amsterdam/, { timeout: 20_000 });
   await expect(page.locator(".area-traffic")).toContainText("Traffic flowing");
+});
+
+test("counts the speeds of the place's own country: Hamburg, not Aachen", async ({
+  page,
+  isMobile,
+}) => {
+  // Hamburg's own feed measures its roads
+  const quiet = { jams: 0, closures: 0, top: [] };
+  await stub(page, summary({ ...quiet, flow: measured, flowAtCenter: { de: measured } }));
+  await page.goto("/#map=12/53.5503/9.9937");
+  await expect(page.locator(".area-name")).toHaveText(/Hamburg/, { timeout: 20_000 });
+  await expect(page.locator(".area-traffic")).toContainText("Traffic flowing");
+
+  // Aachen with Dutch roads in view, some of them right at the centre: not its own
+  await page.unroute("**/api/traffic/v1/summary?*");
+  await page.route("**/api/traffic/v1/summary?*", (route) =>
+    route.fulfill({
+      json: summary({ ...quiet, flow: measured, flowAtCenter: { nl: measured } }),
+    }),
+  );
+  await page.goto("/#map=12/50.7753/6.0839");
+  await expect(page.locator(".area-name")).toHaveText(/Aachen/, { timeout: 20_000 });
+  await expect(page.locator(".area-traffic")).toContainText("No jams, accidents or closures");
+  if (!isMobile) await expect(page.locator(".area-traffic")).toContainText("No live speeds");
 });
 
 test("asks once per area: panning within a town reuses the name", async ({ page }) => {
@@ -340,4 +368,87 @@ test("a state's name without a district's warning, no card for a whole country",
     (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: [8.6, 51.3], zoom: 6 }),
   );
   await expect(page.locator(".area-card")).toHaveCount(0);
+});
+
+const jumpTo = (page: Page, center: [number, number], zoom = 12) =>
+  page.evaluate(
+    ([c, z]) => (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: c, zoom: z }),
+    [center, zoom] as const,
+  );
+
+test("while a new place's traffic loads, the last place's is not shown under its name", async ({
+  page,
+}) => {
+  test.slow(); // five settled moves
+  await stub(page, summary());
+  await page.route("**/api/search/reverse?*", (route) => {
+    const lon = Number(new URL(route.request().url()).searchParams.get("lon"));
+    const city = lon > 10.7 ? "Schwerin" : "Hamburg";
+    return route.fulfill({
+      json: { type: "FeatureCollection", features: [{ properties: { city, type: "house" } }] },
+    });
+  });
+  // Hamburg: 1 jam, 2 closures, two reports listed; Schwerin: 1 accident, one report
+  const [jam] = summary().top;
+  const schwerin = summary({ jams: 0, accidents: 1, closures: 0, top: jam ? [jam] : [] });
+  // a slow connection: the answers wait for `release`
+  let held: Promise<void> | undefined;
+  let release = () => {};
+  const hold = () => {
+    held = new Promise((resolve) => {
+      release = resolve;
+    });
+  };
+  await page.route("**/api/traffic/v1/summary?*", async (route) => {
+    const bbox = new URL(route.request().url()).searchParams.get("bbox") ?? "";
+    await held;
+    // a request the app gave up meanwhile (the view moved on) can't be answered
+    await route
+      .fulfill({ json: Number(bbox.split(",")[0]) > 10.7 ? schwerin : summary() })
+      .catch(() => {});
+  });
+  const HAMBURG: [number, number] = [9.9937, 53.5503];
+  const SCHWERIN: [number, number] = [11.4012, 53.6355];
+  const asked = () => page.waitForRequest("**/api/traffic/v1/summary?*");
+
+  await page.goto(`/#map=12/${HAMBURG[1]}/${HAMBURG[0]}`);
+  await mapReady(page);
+  const card = page.locator(".area-card");
+  await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
+  await expect(card.locator(".area-traffic")).toContainText("1 jam · 2 closures");
+  // both names known from here on: the card names a place as soon as the map settles there
+  await jumpTo(page, SCHWERIN);
+  await expect(card.locator(".area-name")).toHaveText("Schwerin", { timeout: 20_000 });
+  await expect(card.locator(".area-traffic")).toContainText("1 accident");
+  await jumpTo(page, HAMBURG);
+  await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
+  await expect(card.locator(".area-traffic")).toContainText("1 jam · 2 closures");
+
+  // a pan within the town keeps its row while the new counts load: the card doesn't jump
+  hold();
+  let request = asked();
+  await jumpTo(page, [HAMBURG[0] + 0.03, HAMBURG[1]]);
+  await request;
+  await expect(card.locator(".area-traffic")).toContainText("1 jam · 2 closures");
+
+  // another town: its name at once (known), but not Hamburg's traffic under it
+  request = asked();
+  await jumpTo(page, SCHWERIN);
+  await request;
+  await expect(card.locator(".area-name")).toHaveText("Schwerin");
+  await expect(card.locator(".area-traffic")).toHaveCount(0);
+  release();
+  await expect(card.locator(".area-traffic")).toContainText("1 accident");
+
+  // the traffic view's list likewise: not Schwerin's report over Hamburg
+  await card.locator(".area-traffic").click();
+  const reports = page.locator(".area-reports");
+  await expect(reports.getByRole("button")).toHaveCount(1);
+  hold();
+  request = asked();
+  await jumpTo(page, HAMBURG);
+  await request;
+  await expect(reports.getByRole("button")).toHaveCount(0);
+  release();
+  await expect(reports.getByRole("button")).toHaveCount(2);
 });

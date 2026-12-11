@@ -171,6 +171,15 @@ export const CATEGORIES: CategoryDef[] = [
     searchOnly: true,
     ranked: true,
   },
+  {
+    id: "bar",
+    label: "bar",
+    icon: "food",
+    kinds: ["bar", "pub", "biergarten"],
+    osmTags: ["amenity:bar", "amenity:pub", "amenity:biergarten"],
+    searchOnly: true,
+    ranked: true,
+  },
 ];
 
 const ICON_BY_VALUE: Record<string, string> = {
@@ -234,7 +243,7 @@ export function categoryIcon(category: string | undefined): string {
  * "laadpaal" offers "Pharmacies nearby" instead of only places with that word in the name.
  * A short curated list instead of the full iD presets: a few KB matter in the bundle.
  */
-const TERMS: Record<CategoryId, string[]> = {
+export const CATEGORY_TERMS: Record<CategoryId, string[]> = {
   restaurant: [
     "restaurant",
     "restaurants",
@@ -476,30 +485,30 @@ const TERMS: Record<CategoryId, string[]> = {
     "lieux a visiter",
   ],
   museum: ["museum", "museums", "museen", "musea", "musee", "musees", "galerie", "gallery"],
+  // (not the Dutch "café": a pub there, a café elsewhere; it stays a café)
+  bar: [
+    "bar",
+    "bars",
+    "pub",
+    "pubs",
+    "beer garden",
+    "beer gardens",
+    "cocktail bar",
+    "cocktail bars",
+    "wine bar",
+    "wine bars",
+    "kneipe",
+    "kneipen",
+    "biergarten",
+    "cocktailbar",
+    "cocktailbars",
+    "weinbar",
+    "weinbars",
+    "kroeg",
+    "kroegen",
+    "bruin cafe",
+    "bar a vin",
+    "bars a vin",
+    "bar a cocktails",
+  ],
 };
-
-const NEARBY_SUFFIX =
-  /\s+(in der nahe|in meiner nahe|nearby|near me|in de buurt|hier|a proximite|pres de moi|autour de moi|ici)$/;
-
-function normalizeTerm(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/ß/g, "ss")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(NEARBY_SUFFIX, "");
-}
-
-/** The category a search query asks for ("Apotheke", "cafés in der Nähe", "tanks…"), if any. */
-export function matchCategory(query: string): CategoryId | undefined {
-  const q = normalizeTerm(query);
-  if (q.length < 3) return undefined;
-  for (const [id, terms] of Object.entries(TERMS) as Array<[CategoryId, string[]]>) {
-    // exact word, or the beginning of one while typing (from 5 letters: "tanks" → fuel; with
-    // 4, the town of Metz was asked as a butcher)
-    if (terms.some((term) => term === q || (q.length >= 5 && term.startsWith(q)))) return id;
-  }
-  return undefined;
-}

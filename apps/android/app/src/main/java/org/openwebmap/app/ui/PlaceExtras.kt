@@ -144,7 +144,7 @@ internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOf(stringResource(R.string.readMoreAt, sourceName(vm, about)), about.license.take(30)).filter { it.isNotBlank() }.joinToString(" · "),
+                licensed(listOf(stringResource(R.string.readMoreAt, sourceName(vm, about)), about.license.take(30)).filter { it.isNotBlank() }.joinToString(" · ")),
                 Modifier.padding(top = 4.dp).clickable(role = Role.Button) { openPage(context, about.url) },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -156,8 +156,9 @@ internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeTravel")) {
             Text(stringResource(R.string.travelGuide), style = MaterialTheme.typography.titleSmall)
             Text(guide.text.take(800), style = MaterialTheme.typography.bodyMedium.inLanguage(guide.lang), maxLines = 6, overflow = TextOverflow.Ellipsis)
+            // CC BY-SA, like the description: the source and its licence
             Text(
-                sourceName(vm, guide),
+                licensed(listOf(sourceName(vm, guide), guide.license.take(30)).filter { it.isNotBlank() }.joinToString(" · ")),
                 Modifier.padding(top = 4.dp).clickable(role = Role.Button) { openPage(context, guide.url) },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -198,7 +199,7 @@ private fun PhotoTile(vm: AppViewModel, photo: PlacePhoto, name: String, onClick
             else -> null
         }
         Text(
-            label?.let { "$it · $credit" } ?: stringResource(R.string.photoCredit, credit),
+            licensed(label?.let { "$it · $credit" } ?: stringResource(R.string.photoCredit, credit)),
             Modifier.padding(top = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -257,7 +258,7 @@ internal fun ForecastSection(forecast: Forecast) {
             }
         }
         Text(
-            stringResource(R.string.forecastSource, stationName(forecast.station.name).take(40)),
+            licensed(stringResource(R.string.forecastSource, stationName(forecast.station.name).take(40))),
             Modifier.padding(top = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
