@@ -65,6 +65,13 @@ missing = {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"} - names
 sys.exit(f"missing {sorted(missing)}" if missing else 0)' "$1"
 }
 
+# Whether to ask only for a newer file (If-Modified-Since): only for the address the file came
+# from. A new one (the next Swiss timetable year, a newer LU resource) is a new file, whatever
+# its date: 2027's first file was older than 2026's last.
+if_modified_since() { # file, its .source, the address now
+  [[ -s $1 && ${FORCE:-0} != 1 && "$(cat "$2" 2>/dev/null)" == "$3" ]]
+}
+
 failed=0
 failed_ids=()
 for line in "${TRANSIT_FEEDS[@]}"; do
@@ -80,11 +87,7 @@ for line in "${TRANSIT_FEEDS[@]}"; do
   # (a server that stops sending fails the feed after 2 min, so its older file is used)
   args=(-fsSL --retry 3 --retry-delay 10 --connect-timeout 30 --speed-limit 1000 --speed-time 120
     -A "$UA" -o "$file.part" --remote-time)
-  # only for the same address: a new one (the next Swiss timetable year, a newer LU resource)
-  # is a new file, whatever its date
-  if [[ -s "$file" && "${FORCE:-0}" != 1 && "$(cat "$OUT/$id.source" 2>/dev/null)" == "$real" ]]; then
-    args+=(-z "$file")
-  fi
+  if if_modified_since "$file" "$OUT/$id.source" "$real"; then args+=(-z "$file"); fi
   if ! curl "${args[@]}" -w '    HTTP %{http_code}, %{size_download} bytes\n' "$real"; then
     echo "    download failed (an older file is kept)" >&2
     rm -f "$file.part"
