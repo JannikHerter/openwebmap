@@ -61,7 +61,15 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
     "aria-pressed",
     "true",
   );
-  await expect(page.locator(".imagery-credit")).toContainText("PDOK");
+  // (on phones the picker's sheet covers the credit)
+  await page.getByRole("button", { name: "Close" }).click();
+  const credit = page.locator(".imagery-credit");
+  await expect(credit).toContainText("PDOK");
+  // CC BY and Datenlizenz Deutschland ask for a link to the licence the credit names
+  await expect(credit.getByRole("link", { name: "CC BY 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by/4.0/",
+  );
 
   const koeln = page.waitForResponse(
     (r) => imageryTile.test(r.url()) && r.headers()["x-imagery-source"] === "de-nw",
@@ -75,7 +83,26 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
   const tile = await koeln;
   expect(tile.status()).toBe(200);
   expect(tile.headers()["content-type"]).toMatch(/^image\//);
-  await expect(page.locator(".imagery-credit")).toContainText("Land NRW");
+  await expect(credit).toContainText("Land NRW");
+  const licence = credit.getByRole("link", { name: "dl-de/zero-2-0" });
+  await expect(licence).toHaveAttribute("href", "https://www.govdata.de/dl-de/zero-2-0");
+  // a link on the box the map can be dragged through
+  await licence.click({ trial: true });
+});
+
+test("zoomed out past the imagery, the credit doesn't ask about the area", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/places/v1/imagery/sources")) asked.push(r.url());
+  });
+  // on the globe: the only way out that far
+  await page.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ base: "satellite", globe: true })),
+  );
+  await page.goto("/#map=4/51/10");
+  await mapReady(page);
+  await expect(page.locator(".imagery-credit")).toHaveText("Zoom in to see satellite images");
+  expect(asked).toEqual([]);
 });
 
 test("the imagery credit comes back after a failed request", async ({ page }) => {

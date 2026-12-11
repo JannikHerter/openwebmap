@@ -861,8 +861,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshImagery() {
         imageryJob?.cancel()
         val bounds = viewBounds
-        // while someone's live location is watched, the view follows them: no area to our APIs
-        if (prefs.value.baseLayer != BaseLayer.SATELLITE || _ui.value.liveView != null || _ui.value.offline || bounds == null) {
+        // also while someone's live location is watched (ADR 0009): the aerial tiles of the view
+        // come from the places service as well, so asking for their publishers tells it nothing new
+        if (prefs.value.baseLayer != BaseLayer.SATELLITE || _ui.value.offline || bounds == null) {
             _imagery.value = null
             return
         }

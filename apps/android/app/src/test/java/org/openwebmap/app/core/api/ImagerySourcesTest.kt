@@ -43,4 +43,11 @@ class ImagerySourcesTest {
         http.on("/api/places/v1/imagery/sources") { throw ApiException("offline") }
         assertNull(imageryNote(http, box, 12.0))
     }
+
+    @Test
+    fun `below the imagery's zoom the area isn't asked about`() = runTest {
+        http.on("/api/places/v1/imagery/sources") { ok("""{"sources":[],"minZoom":5,"maxZoom":19}""") }
+        assertEquals(ImageryNote.ZoomIn, imageryNote(http, box, 4.9))
+        assertEquals(emptyList<Any>(), http.to("/api/places/v1/imagery/sources"))
+    }
 }
