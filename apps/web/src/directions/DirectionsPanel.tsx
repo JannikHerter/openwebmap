@@ -762,7 +762,13 @@ export function DirectionsPanel() {
       ? { [mode]: routes[0].timeS }
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
-  const arrival = route ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000) : undefined;
+  // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
+  // says when, so the summary leaves "Arrival" out
+  const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
+  const arrival =
+    route && !outingRoute
+      ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000)
+      : undefined;
 
   // the car tab says what drives: "Truck" with truck routing on
   const modeLabel = (mode: TravelMode, label: (typeof MODES)[number]["label"]) => {

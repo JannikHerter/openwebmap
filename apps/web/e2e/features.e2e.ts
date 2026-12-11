@@ -582,6 +582,8 @@ test("an outing by public transport plans the way there and back", async ({ page
   await expect(card).toContainText("hiking time, climbs included");
   await expect(card.locator(".leg-chips").first()).toBeVisible();
   await expect(card).toContainText("Last connection home leaves at");
+  // the walk starts when the Approach arrives on Saturday: no "arrive" counted from now
+  await expect(page.locator(".route-summary")).not.toContainText("arrive");
   expect(new URL(page.url()).searchParams.get("outing")).toBe("transit");
 });
 
