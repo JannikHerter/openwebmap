@@ -843,6 +843,7 @@
     <string name="outingByTransit">By public transport</string>
     <string name="outingByCar">By car</string>
     <string name="outingByParkRide">Park and ride</string>
+    <string name="outingParkRideNone">No park and ride fits this trip: there and back by public transport.</string>
     <string name="outingHikersParking">Hikers’ car park</string>
     <string name="outingEnd">End the outing</string>
     <string name="outingYourLocation">your location</string>

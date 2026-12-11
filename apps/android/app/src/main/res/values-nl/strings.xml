@@ -841,6 +841,7 @@
     <string name="outingByTransit">Met het ov</string>
     <string name="outingByCar">Met de auto</string>
     <string name="outingByParkRide">Park &amp; ride</string>
+    <string name="outingParkRideNone">Geen P+R past bij deze reis: heen en terug met het openbaar vervoer.</string>
     <string name="outingHikersParking">Wandelparkeerplaats</string>
     <string name="outingEnd">Uitstapje beëindigen</string>
     <string name="outingYourLocation">je locatie</string>

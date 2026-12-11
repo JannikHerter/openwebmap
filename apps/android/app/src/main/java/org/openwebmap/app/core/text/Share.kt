@@ -160,7 +160,7 @@ fun directionsLink(
     q += routeOptionParams(options, m)
     val withOuting = outing?.takeIf { m == "pedestrian" || m == "bicycle" }
     if (withOuting != null) {
-        q += "outing" to withOuting.approach.name.lowercase()
+        q += "outing" to withOuting.approach.name.lowercase().replace("_", "")
         withOuting.from?.takeIf { !it.isMyLocation }?.let {
             q += "ofrom" to "%.6f,%.6f".format(Locale.ROOT, it.lngLat.lon, it.lngLat.lat)
             q += "oname" to it.name

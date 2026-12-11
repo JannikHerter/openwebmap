@@ -65,6 +65,7 @@ internal fun OutingCard(vm: AppViewModel, ui: UiState) {
                 OutingStatus.NO_RETURN -> Status(stringResource(R.string.outingNoReturn), error = true)
                 OutingStatus.FAILED -> Status(stringResource(R.string.outingFailed), error = true)
                 OutingStatus.DONE -> if (plan != null) {
+                    if (outing.approach == ApproachMode.PARK_RIDE && plan.parking == null) Status(stringResource(R.string.outingParkRideNone))
                     if (ui.route?.mode == TravelMode.BIKE && outing.approach != ApproachMode.CAR) Status(stringResource(R.string.transitBikeNote))
                     val start = ui.outingStart
                     Timeline(vm, plan, outing.approach, if (start?.isMyLocation == true) stringResource(R.string.outingYourLocation) else start?.name)

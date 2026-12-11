@@ -843,6 +843,7 @@
     <string name="outingByTransit">En transports en commun</string>
     <string name="outingByCar">En voiture</string>
     <string name="outingByParkRide">Parking relais</string>
+    <string name="outingParkRideNone">Aucun parc relais ne convient à ce trajet : aller et retour en transports en commun.</string>
     <string name="outingHikersParking">Parking de randonnée</string>
     <string name="outingEnd">Terminer la sortie</string>
     <string name="outingYourLocation">votre position</string>

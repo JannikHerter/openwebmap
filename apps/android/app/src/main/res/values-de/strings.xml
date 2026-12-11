@@ -841,6 +841,7 @@
     <string name="outingByTransit">Mit Öffis</string>
     <string name="outingByCar">Mit dem Auto</string>
     <string name="outingByParkRide">Park and Ride</string>
+    <string name="outingParkRideNone">Park and Ride passt nicht zu dieser Fahrt: hin und zurück mit Öffis.</string>
     <string name="outingHikersParking">Wanderparkplatz</string>
     <string name="outingEnd">Ausflug beenden</string>
     <string name="outingYourLocation">deinem Standort</string>

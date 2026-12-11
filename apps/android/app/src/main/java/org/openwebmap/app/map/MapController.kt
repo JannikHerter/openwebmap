@@ -1082,11 +1082,17 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         for (leg in transitLegs) {
             if (leg.shape.size < 2) continue
             val ride = leg.kind == LegKind.TRANSIT
+            // a drive (P+R, an Outing's) solid grey, a bike or scooter solid teal, walks dashed
+            val color = when (leg.kind) {
+                LegKind.CAR -> "#475569"
+                LegKind.BIKE, LegKind.RENTAL -> "#0d9488"
+                else -> leg.color ?: "#475569"
+            }
             features += Feature.fromGeometry(
                 line(leg.shape),
                 JsonObject().apply {
-                    addProperty("kind", if (ride) "ride" else "walk")
-                    addProperty("color", leg.color ?: "#475569")
+                    addProperty("kind", if (leg.kind == LegKind.WALK) "walk" else "ride")
+                    addProperty("color", color)
                 },
             )
             if (ride) {

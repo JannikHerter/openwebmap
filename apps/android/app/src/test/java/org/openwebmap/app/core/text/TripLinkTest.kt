@@ -135,6 +135,11 @@ class TripLinkTest {
         val back = directionsLinkIn(car)!!
         assertEquals(OutingSettings(ApproachMode.CAR), outingFrom(back.params, back.mode))
         assertEquals(at, back.timeMs)
+        // the web reads "parkride" (url.ts `outingFrom`), not the enum's "park_ride"
+        val parkRide = directionsLink("https://x.example", listOf(schierke, brocken), TravelMode.WALK, false, RouteOptions(), at, outing = OutingSettings(ApproachMode.PARK_RIDE))
+        assertTrue("outing=parkride" in parkRide)
+        val parkRideBack = directionsLinkIn(parkRide)!!
+        assertEquals(OutingSettings(ApproachMode.PARK_RIDE), outingFrom(parkRideBack.params, parkRideBack.mode))
         val hannover = Place("h", "Hannover", LngLat(9.7409, 52.3766))
         val from = directionsLinkIn(directionsLink("https://x.example", listOf(schierke, brocken), TravelMode.WALK, false, RouteOptions(), outing = OutingSettings(ApproachMode.TRANSIT, hannover)))!!
         val outing = outingFrom(from.params, from.mode)!!
