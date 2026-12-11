@@ -156,7 +156,9 @@ the publishers don't offer directly.
   once all copies of the note name its date, and keeps the previous conversion until then; a
   note updated first makes it download again and fail loudly until BEV publishes. The pages
   go live with the web deploy, the data with the next search rebuild: update the note in the
-  same deploy as the rebuild, or the two dates differ until both ran);
+  same deploy as the rebuild, or the two dates differ until both ran. The Android app's
+  copies ship in the APK: release the app with the date change, or installed versions name
+  the old date);
   swisstopo: "©swisstopo", the office and the dataset, its OGD terms linked.
 - `import-geocoder.sh` takes every `*.jsonl` in `data/addresses/jsonl`: a source dropped from
   `download-addresses.sh` must have its file deleted there too.

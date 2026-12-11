@@ -18,7 +18,9 @@
 # made by download-addresses.sh; docs/data-sources/addresses.md): `geocoder conflate` compares
 # them with the live index (read only) and the build adds the rest. Without a usable live index
 # (the first import, a fresh build host, an older index format) an index of the OSM dumps alone
-# is built first to compare with (+~18 min). Conflating takes ~2 min; the index grows by ~0.1 GB.
+# is built first to compare with (+~18 min), and so is one when the live index has no OSM house
+# near a register's sample (its country's dump not imported yet, `covers_registers`).
+# Conflating ~5 M addresses takes a few minutes.
 #
 # Before the swap the new index must hold >= 90 % of the live index's documents and answer a
 # test search and reverse lookup; after it, the recreated geocoder must answer, otherwise the
@@ -180,7 +182,7 @@ else
   # the OSM houses of the next import: then the registers are compared with an index of the
   # dumps built now.
   covers_registers() {
-    local f sample="$GEO/registers-sample.jsonl" c n out
+    local f sample="$GEO/registers-sample.jsonl" c n w out
     for f in "${registers[@]}"; do head -n 2000 "$f"; done >"$sample"
     # shellcheck disable=SC2046 # the image and its command, several words
     out="$(docker run --rm -i --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
@@ -190,8 +192,10 @@ else
     out="$(grep -o '"country_code":"[a-z]*"' <<<"$out" | sort | uniq -c || true)"
     for c in $(grep -o '"c":"[a-z]*"' "$sample" | cut -d'"' -f4 | sort -u); do
       n=$(grep -c "\"c\":\"$c\"" "$sample")
-      if ((n >= 1000)) && [[ "$(awk -v k="\"country_code\":\"$c\"" '$2 == k {print $1}' <<<"$out")" == "$n" ]]; then
-        log "the live index has no OSM house near any of $n sampled addresses of '$c' (no dump of it yet?)"
+      # all of them written (99 %: a line that can't be read doesn't hide a missing country)
+      w=$(awk -v k="\"country_code\":\"$c\"" '$2 == k {print $1}' <<<"$out")
+      if ((n >= 1000 && ${w:-0} * 100 >= n * 99)); then
+        log "the live index has an OSM house near hardly any of $n sampled addresses of '$c' (no dump of it yet?)"
         rm -f "$sample"
         return 1
       fi

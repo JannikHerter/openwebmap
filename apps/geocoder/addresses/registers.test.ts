@@ -175,6 +175,12 @@ describe("parsers", () => {
       fr: "Rue du Marché",
     });
     expect(swissStreet("Im langen Loh")).toEqual({ default: "Im langen Loh" });
+    // an abbreviation ending in a dot is still French
+    expect(swissStreet("Ch. des Vignes / Rebweg")).toMatchObject({
+      de: "Rebweg",
+      fr: "Ch. des Vignes",
+    });
+    expect(swissStreet("Routex / Wegx")).toEqual({ default: "Routex / Wegx" });
     // neither half French: the one with a German street's ending is German
     expect(swissStreet("Höheweg / La Haute-Route")).toMatchObject({
       de: "Höheweg",

@@ -124,7 +124,8 @@ source_one() { # id url member args
     if ((${#stale[@]})); then
       echo "$id: the data are of $stichtag, the source note names another date in ${stale[*]}" \
         "(new data: update the note first; a note updated ahead of BEV: the data come once BEV" \
-        "publishes them)" >&2
+        "publishes them; a note updated before the kept download is ${MAX_AGE_DAYS} days old:" \
+        "FORCE=1 $0 $id)" >&2
       return 1
     fi
   fi

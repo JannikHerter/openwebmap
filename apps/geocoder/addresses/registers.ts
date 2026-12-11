@@ -575,7 +575,7 @@ export function bevParser(src: string, tables: BevTables): Parser {
 
 /** The start of a French street name ("Route de …", "Chemin du …"). */
 const FRENCH_STREET =
-  /^(rue|route|chemin|avenue|av\.|place|impasse|ruelle|sentier|passage|quai|boulevard|allée|promenade|clos|faubourg|esplanade|rampe|pont|carrefour|giratoire|montée|cour|square|ch\.|rte)\b/iu;
+  /^(rue|route|chemin|avenue|av\.|place|impasse|ruelle|sentier|passage|quai|boulevard|allée|promenade|clos|faubourg|esplanade|rampe|pont|carrefour|giratoire|montée|cour|square|ch\.|rte)(?![\p{L}\p{N}])/iu;
 
 /** The end of a German street name ("Länggasse", "Höheweg"). */
 const GERMAN_STREET =
