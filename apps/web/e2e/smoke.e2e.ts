@@ -292,6 +292,34 @@ test("back/forward move between views inside the app", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
 });
 
+test("a #map= link opened right after a move goes there", async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  type DevMap = import("maplibre-gl").Map;
+  await page.goto("/#map=12/53.5503/9.9937");
+  await mapIdle(page);
+  // two moves within 300 ms: MapLibre writes the first view into the URL at once and the last
+  // one 300 ms later. The page is busy meanwhile (rendering on a busy machine), so the link's
+  // new URL and that write come together, before the link's hashchange is handled.
+  await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+    map.jumpTo({ center: [9.9938, 53.5503], zoom: 12 });
+    map.jumpTo({ center: [9.9937, 53.5503], zoom: 12 });
+    setTimeout(() => {
+      const end = performance.now() + 1500;
+      while (performance.now() < end) {}
+    }, 50);
+  });
+  await page.waitForTimeout(200);
+  await page.goto("/#map=12/50.7753/6.0839");
+  // the map went there, and the URL still says so (before: back in Hamburg, URL and all)
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getCenter().lng),
+    )
+    .toBeCloseTo(6.0839, 3);
+  expect(await page.evaluate(() => window.location.hash)).toContain("map=12/50.7753/6.0839");
+});
+
 test("the route stays in the URL while navigating", async ({ page }) => {
   await page.goto(
     "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",

@@ -9,6 +9,7 @@ import { isDark, useDark } from "../lib/theme.ts";
 import { isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
+import { guardHashWrites } from "./hashGuard.ts";
 import { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
@@ -375,6 +376,8 @@ export function MapView({ children }: { children?: ReactNode }) {
       return;
     }
     currentInstance = instance;
+    // a link opened in this tab moves the map even right after a move of its own
+    guardHashWrites(instance);
     addWithoutValidation(instance);
     // the basemap not loading (server down, offline without a saved area) shouldn't look like
     // a blank map
