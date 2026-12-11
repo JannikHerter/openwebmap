@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
+import type { MapLayerMouseEvent, MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -17,6 +17,7 @@ import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
+import { occluded } from "./labelOcclusion.ts";
 import { useMap } from "./MapView.tsx";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
@@ -122,7 +123,8 @@ export function poiAt(
   let best: { name: string; lngLat: LngLat; kind?: string; named: boolean } | undefined;
   let bestD = Number.POSITIVE_INFINITY;
   for (const f of features) {
-    if (f.geometry.type !== "Point") continue;
+    // hidden behind a 3D building: not there for a click either
+    if (f.geometry.type !== "Point" || occluded(f)) continue;
     const lngLat = f.geometry.coordinates as LngLat;
     const kind = f.properties?.kind ? String(f.properties.kind) : undefined;
     const label = f.properties?.name ? tidyName(String(f.properties.name)) : undefined;
@@ -378,8 +380,9 @@ export function MapInteractions() {
     };
     const cancelPress = () => clearTimeout(pressTimer);
 
-    const onPoiEnter = () => {
-      map.getCanvas().style.cursor = "pointer";
+    // on every move: a POI hidden behind a 3D building can lie next to a visible one
+    const onPoiMove = (e: MapLayerMouseEvent) => {
+      map.getCanvas().style.cursor = e.features?.some((f) => !occluded(f)) ? "pointer" : "";
     };
     const onPoiLeave = () => {
       map.getCanvas().style.cursor = "";
@@ -391,7 +394,7 @@ export function MapInteractions() {
     map.on("touchend", cancelPress);
     map.on("touchmove", cancelPress);
     map.on("movestart", cancelPress);
-    map.on("mouseenter", "pois", onPoiEnter);
+    map.on("mousemove", "pois", onPoiMove);
     map.on("mouseleave", "pois", onPoiLeave);
     return () => {
       map.off("click", onClick);
@@ -400,7 +403,7 @@ export function MapInteractions() {
       map.off("touchend", cancelPress);
       map.off("touchmove", cancelPress);
       map.off("movestart", cancelPress);
-      map.off("mouseenter", "pois", onPoiEnter);
+      map.off("mousemove", "pois", onPoiMove);
       map.off("mouseleave", "pois", onPoiLeave);
       menu.remove();
     };

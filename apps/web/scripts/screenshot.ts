@@ -2,12 +2,15 @@
  * Takes screenshots of the running web app with headless Chromium — handy for checking UI
  * changes without a browser (e.g. by coding agents).
  *
- *   node scripts/screenshot.ts [url] [out.png] [--mobile] [--dark] [--click=selector ...] [--type=text]
+ *   node scripts/screenshot.ts [url] [out.png] [--mobile] [--dark] [--lite] [--click=selector ...] [--type=text]
  *
+ * The normal map, with 3D buildings when the URL tilts it (`#map=zoom/lat/lon/bearing/pitch`),
+ * although headless Chromium has no GPU; `--lite` shows the lite map the app would pick there.
  * Prints browser console errors and failed requests.
  */
 import { chromium } from "@playwright/test";
 import { assertOwnDevServer, devUrl } from "../dev-server.ts";
+import { fullMapStorage } from "./full-map.ts";
 
 const args = process.argv.slice(2);
 const positional = args.filter((a) => !a.startsWith("--"));
@@ -15,6 +18,7 @@ const url = positional[0] ?? devUrl;
 const out = positional[1] ?? "screenshot.png";
 const mobile = args.includes("--mobile");
 const dark = args.includes("--dark");
+const lite = args.includes("--lite");
 const actions = args.filter(
   (a) => a.startsWith("--click=") || a.startsWith("--type=") || a.startsWith("--wait="),
 );
@@ -29,6 +33,7 @@ const context = await browser.newContext({
   locale: "de-DE",
   geolocation: { latitude: 52.52, longitude: 13.405 },
   permissions: ["geolocation"],
+  ...(lite ? {} : { storageState: fullMapStorage(url) }),
 });
 const page = await context.newPage();
 page.on("console", (msg) => {

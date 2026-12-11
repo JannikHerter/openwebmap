@@ -12,7 +12,7 @@ type Ring = Point[];
  * them geometrically in the loaded tiles and mark them with feature-state `hasParts`, which
  * the extrusion layer draws flat.
  */
-function hideOutlinesWithParts(map: MapLibreMap): void {
+function hideOutlinesWithParts(map: MapLibreMap): boolean {
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
   const parts: Point[] = [];
   const outlines: GeoJSONFeature[] = [];
@@ -24,21 +24,26 @@ function hideOutlinesWithParts(map: MapLibreMap): void {
       outlines.push(f);
     }
   }
-  if (!parts.length) return;
+  if (!parts.length) return false;
+  let changed = false;
   const grid = indexPoints(parts);
   for (const outline of outlines) {
     const polygons = polygonsOf(outline);
     if (!containsAny(polygons, grid)) continue;
     const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id: outline.id };
-    if (!map.getFeatureState(target).hasParts) map.setFeatureState(target, { hasParts: true });
+    if (map.getFeatureState(target).hasParts) continue;
+    map.setFeatureState(target, { hasParts: true });
+    changed = true;
   }
+  return changed;
 }
 
 /**
  * Runs the matching when the map is at rest and new building tiles have arrived. Scanning all
  * loaded buildings takes tens of milliseconds, so it never runs during a movement.
+ * `onChange` hears when outlines were flattened (what hides the labels behind them changed).
  */
-export function trackBuildingParts(map: MapLibreMap): void {
+export function trackBuildingParts(map: MapLibreMap, onChange?: () => void): void {
   let stale = true;
   let scheduled = false;
   const idleSoon = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 0));
@@ -47,7 +52,7 @@ export function trackBuildingParts(map: MapLibreMap): void {
     if (!stale || map.isMoving() || !map.getLayer(BUILDINGS_3D_LAYER)) return;
     if (map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== "visible") return;
     stale = false;
-    hideOutlinesWithParts(map);
+    if (hideOutlinesWithParts(map)) onChange?.();
   };
   map.on("sourcedata", (event) => {
     if (event.sourceId === BASEMAP_SOURCE && event.tile) stale = true;
@@ -99,7 +104,7 @@ export function containsAny(polygons: Ring[][], grid: PointGrid): boolean {
   return false;
 }
 
-function polygonsOf(f: GeoJSONFeature): Ring[][] {
+export function polygonsOf(f: Pick<GeoJSONFeature, "geometry">): Ring[][] {
   const g = f.geometry;
   if (g.type === "Polygon") return [g.coordinates as Ring[]];
   if (g.type === "MultiPolygon") return g.coordinates as Ring[][];
@@ -107,7 +112,7 @@ function polygonsOf(f: GeoJSONFeature): Ring[][] {
 }
 
 /** Average of the outer ring's vertices (inside for the compact shapes parts usually are). */
-function representativePoint(f: GeoJSONFeature): Point | undefined {
+export function representativePoint(f: Pick<GeoJSONFeature, "geometry">): Point | undefined {
   const ring = polygonsOf(f)[0]?.[0];
   if (!ring?.length) return undefined;
   let x = 0;

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 import { devUrl } from "./dev-server.ts";
+import { fullMapStorage } from "./scripts/full-map.ts";
 
 /**
  * End-to-end smoke tests against a running stack (gateway + services, see docs/development.md).
@@ -45,10 +46,7 @@ export default defineConfig({
     // the offline test turns it on; everywhere else `page.route` must see every request
     serviceWorkers: "block",
     // without a GPU (SwiftShader): test the normal map, not the lite one the app would pick
-    storageState: {
-      cookies: [],
-      origins: [{ origin: baseURL, localStorage: [{ name: "owm:map-detail", value: '"full"' }] }],
-    },
+    storageState: fullMapStorage(baseURL),
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

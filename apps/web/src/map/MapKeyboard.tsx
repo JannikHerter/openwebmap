@@ -8,6 +8,7 @@ import { eventTitle } from "../traffic/labels.ts";
 import { isMobile, mapPadding } from "../ui/layout.ts";
 import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
 import { gl } from "./gl.ts";
+import { occluded } from "./labelOcclusion.ts";
 import { OVERLAY_LAYERS, poiAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import {
@@ -60,7 +61,7 @@ function kindOf(layer: string): MapItemKind {
 }
 
 function toItem(map: MapLibreMap, f: MapGeoJSONFeature): MapItem | undefined {
-  if (f.geometry.type !== "Point") return undefined;
+  if (f.geometry.type !== "Point" || occluded(f)) return undefined;
   const kind = kindOf(f.layer.id);
   const p = f.properties ?? {};
   let name: string | undefined;
