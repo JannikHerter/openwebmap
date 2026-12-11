@@ -14,11 +14,13 @@ import {
   sourcesInView,
   tileBbox3857,
   tileCenter,
+  tileLayers,
   upstreamUrl,
   validTile,
 } from "../src/imagery.ts";
 import { TileCache } from "../src/imagery-cache.ts";
 import { RateLimiter } from "../src/limits.ts";
+import { decodePng, encodePng } from "../src/png.ts";
 import { ImageCache } from "../src/proxy.ts";
 import { createApp } from "../src/server.ts";
 
@@ -98,6 +100,48 @@ describe("tile → source", () => {
   });
 });
 
+describe("tile → layers", () => {
+  const layers = (lon: number, lat: number, z = 16) =>
+    tileLayers(sources, ...tileAt(lon, lat, z)).map(
+      (l) => `${l.source.id}${l.transparent ? " (transparent)" : ""}`,
+    );
+
+  it("inside one publisher's area: its tile as it is", () => {
+    expect(layers(9.182, 48.776)).toEqual(["de-bw"]); // Stuttgart
+    expect(layers(13.405, 52.52)).toEqual(["de-be"]); // Berlin, inside Brandenburg's outline
+    expect(layers(4.9, 52.37, 8)).toEqual(["eu-s2"]); // further out: the overview
+    expect(layers(2.35, 48.86)).toEqual([]); // Paris
+  });
+
+  it("at a border, both publishers' tiles, transparent outside their photos", () => {
+    // Ulm (Baden-Württemberg) and Neu-Ulm (Bayern) on the Danube
+    for (const z of [12, 14, 16, 19])
+      expect(layers(9.99, 48.395, z)).toEqual(["de-by (transparent)", "de-bw (transparent)"]);
+    // Berlin's edge: the city state over Brandenburg
+    const [lon, lat] = coverage["DE-BE"]?.[0]?.[10] ?? [0, 0];
+    expect(layers(lon, lat)).toEqual(["de-bb (transparent)", "de-be (transparent)"]);
+  });
+
+  it("at the region's edge, the publisher's photos and the map beside them", () => {
+    expect(layers(7.795, 48.575)).toEqual(["de-bw (transparent)"]); // Kehl, on the Rhine
+  });
+
+  it("can't stack JPEG-only publishers: the tile of the centre's, as before", () => {
+    // Vaals: the Netherlands (JPEG tiles, white where they have no photos), NRW and Wallonia
+    expect(layers(6.02, 50.77, 14)).toEqual(["nl"]);
+    // Salzburg and Freilassing on the Salzach: Austria's tile, or Bayern's with the map
+    // beside its photos
+    expect(layers(13.045, 47.8, 14)).toEqual(["at"]);
+    expect(layers(12.977, 47.837, 14)).toEqual(["de-by (transparent)"]);
+    expect(layers(9.175, 47.645, 14)).toEqual(["ch"]); // Kreuzlingen, by Konstanz
+  });
+
+  it("nothing past the photos' zoom or for invalid tiles", () => {
+    expect(layers(9.99, 48.395, 20)).toEqual([]);
+    expect(tileLayers(sources, 16, 2 ** 16, 0)).toEqual([]);
+  });
+});
+
 describe("upstream URLs", () => {
   const byId = (id: string) => IMAGERY_SOURCES.find((s) => s.id === id) as ImagerySource;
 
@@ -136,6 +180,17 @@ describe("upstream URLs", () => {
     expect(maxY).toBeCloseTo(20037508.34, 1);
   });
 
+  it("asks a WMS for a transparent PNG when the tile is stacked", () => {
+    const p = new URL(upstreamUrl(byId("de-bw"), 14, 8646, 5684, true)).searchParams;
+    expect(p.get("FORMAT")).toBe("image/png");
+    expect(p.get("TRANSPARENT")).toBe("TRUE");
+    expect(p.get("LAYERS")).toBe("2023,2024,2025");
+    // a WMTS sends what it has
+    expect(upstreamUrl(byId("nl"), 15, 16830, 10768, true)).toBe(
+      upstreamUrl(byId("nl"), 15, 16830, 10768),
+    );
+  });
+
   it("asks the overview for the sea's colour where it has no data", () => {
     const p = new URL(upstreamUrl(OVERVIEW_SOURCE, 7, 66, 41)).searchParams;
     expect(p.get("LAYERS")).toBe("rgb");
@@ -159,6 +214,22 @@ describe("attribution in view", () => {
     expect(ids).toContain("nl");
     expect(ids).toContain("be-wal");
     expect(ids).not.toContain("de-by");
+    // a view in Wallonia this close to Flanders: its tiles stack Flanders' photos in
+    const [lon, lat] = tileCenter(19, 268522, 176165);
+    const d = 0.001;
+    expect(
+      sourcesInView(sources, [lon - d, lat - d, lon + d, lat + d], 18).map((s) => s.id),
+    ).toEqual(["be-vlg", "be-wal"]);
+    // a view west of Ulm whose zoom-14 tiles reach across the Danube into Bayern
+    expect(sourcesInView(sources, [9.92, 48.34, 9.96, 48.36], 13).map((s) => s.id)).toEqual([
+      "de-bw",
+      "de-by",
+    ]);
+    // in Berlin near its edge: Brandenburg's photos are stacked in below (its outline has
+    // no hole for Berlin, so no border of its runs there)
+    expect(
+      sourcesInView(sources, [13.3861, 52.6271, 13.4041, 52.6371], 15).map((s) => s.id),
+    ).toEqual(["de-be", "de-bb"]);
     // Berlin centre: Berlin's own imagery, not Brandenburg's
     expect(sourcesInView(sources, [13.38, 52.51, 13.42, 52.53], 15).map((s) => s.id)).toEqual([
       "de-be",
@@ -243,6 +314,63 @@ describe("tile cache", () => {
     expect((await c.get(nl, 15, 9, 9)).status).toBe("error");
   });
 
+  it("keeps a WMS's transparent tile apart from its JPEG", async () => {
+    const bw = IMAGERY_SOURCES.find((s) => s.id === "de-bw") as ImagerySource;
+    const urls: string[] = [];
+    const fake = (async (url: string) => {
+      urls.push(url);
+      const png = url.includes("TRANSPARENT=TRUE");
+      return new Response(
+        png ? encodePng({ width: 1, height: 1, data: new Uint8Array(4) }) : jpeg,
+        {
+          headers: { "content-type": png ? "image/png" : "image/jpeg" },
+        },
+      );
+    }) as unknown as typeof fetch;
+    const c = cache(fake);
+    const opaque = await c.get(bw, 15, 5, 5);
+    const clear = await c.get(bw, 15, 5, 5, true);
+    expect(opaque.status === "ok" && opaque.tile.contentType).toBe("image/jpeg");
+    expect(clear.status === "ok" && clear.tile.contentType).toBe("image/png");
+    const again = await c.get(bw, 15, 5, 5, true);
+    expect(again.status === "ok" && again.cached && again.tile.contentType).toBe("image/png");
+    expect(urls).toHaveLength(2);
+  });
+
+  it("doesn't keep a stacked tile made with an outdated part", async () => {
+    const by = IMAGERY_SOURCES.find((s) => s.id === "de-by") as ImagerySource;
+    const bw = IMAGERY_SOURCES.find((s) => s.id === "de-bw") as ImagerySource;
+    const png = encodePng({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) });
+    let now = Date.now();
+    let bwDown = false;
+    const c = cache(
+      (async (url: string) =>
+        bwDown && url.includes("lgl-bw")
+          ? new Response("down", { status: 500 })
+          : new Response(png, {
+              headers: { "content-type": "image/png" },
+            })) as unknown as typeof fetch,
+      { now: () => now },
+    );
+    const layers = [
+      { source: by, transparent: true },
+      { source: bw, transparent: true },
+    ];
+    expect((await c.get(bw, 17, 7, 7, true)).status).toBe("ok"); // a part, from before
+    now += 120_000; // past the TTL
+    bwDown = true;
+    const old = await c.getStacked(layers, 17, 7, 7);
+    expect(old.status === "ok" && old.complete).toBe(false); // the outdated part, not kept
+    bwDown = false;
+    const fresh = await c.getStacked(layers, 17, 7, 7);
+    expect(fresh.status === "ok" && fresh.complete).toBe(true);
+    // the stack outdated too, and a publisher down: the old stack, asked for again soon
+    now += 120_000;
+    bwDown = true;
+    const outdated = await c.getStacked(layers, 17, 7, 7);
+    expect(outdated.status === "ok" && outdated.complete).toBe(false);
+  });
+
   it("rejects non-image answers (e.g. WMS exception XML)", async () => {
     const xml = (async () =>
       new Response("<ServiceException/>", {
@@ -282,6 +410,7 @@ describe("imagery HTTP API", () => {
           cached: false,
           tile: { body: jpeg, contentType: "image/jpeg" },
         }),
+        getStacked: async () => ({ status: "error" }),
       },
     },
   });
@@ -312,6 +441,90 @@ describe("imagery HTTP API", () => {
     const [hz, hx, hy] = tileAt(4.9, 52.37, 14);
     const photo = await app.request(`/v1/imagery/history/2018/${hz}/${hx}/${hy}`);
     expect(photo.headers.get("x-imagery-source")).toBe("nl-2018");
+  });
+
+  it("stacks the publishers' tiles at a border into one PNG", async () => {
+    // Ulm: Bayern's photos on the left half, Baden-Württemberg's on the right
+    const half = (left: boolean, value: number) => {
+      const data = new Uint8Array(256 * 256 * 4);
+      for (let i = 0; i < 256 * 256; i++)
+        if (i % 256 < 128 === left) data.set([value, value, value, 255], i * 4);
+      return encodePng({ width: 256, height: 256, data });
+    };
+    const answers: Record<string, Buffer> = {
+      "geoservices.bayern.de": half(true, 10),
+      "owsproxy.lgl-bw.de": half(false, 200),
+    };
+    let down = ""; // a publisher's host that fails
+    let clock = Date.now();
+    const urls: string[] = [];
+    const options = (extra: Partial<ConstructorParameters<typeof TileCache>[0]> = {}) => ({
+      dir: mkdtempSync(join(dir, "stacked-")),
+      maxBytes: 1024 * 1024 * 1024,
+      ttlMs: 60_000,
+      userAgent: "test",
+      concurrency: 4,
+      ratePerSecond: 100,
+      now: () => clock,
+      ...extra,
+      fetch: (async (url: string) => {
+        urls.push(url);
+        const host = new URL(url).host;
+        const body = answers[host];
+        if (!body || host === down) return new Response("down", { status: 500 });
+        return new Response(body, { headers: { "content-type": "image/png" } });
+      }) as unknown as typeof fetch,
+    });
+    const app = (tiles: TileCache) =>
+      createApp({
+        userAgent: "test",
+        images: new ImageCache(dir, 1024, "test"),
+        imagery: { sources, tiles },
+      } as never);
+    const stacking = app(new TileCache(options()));
+    const get = (z: number, x: number, y: number) => stacking.request(`/v1/imagery/${z}/${x}/${y}`);
+
+    const [z, x, y] = tileAt(9.99, 48.395, 16);
+    const res = await get(z, x, y);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=604800");
+    expect(urls.every((u) => u.includes("FORMAT=image%2Fpng&TRANSPARENT=TRUE"))).toBe(true);
+    const img = decodePng(new Uint8Array(await res.arrayBuffer()));
+    expect(Array.from(img.data.subarray(0, 4))).toEqual([10, 10, 10, 255]); // top left: Bayern
+    expect(Array.from(img.data.subarray(255 * 4, 256 * 4))).toEqual([200, 200, 200, 255]);
+    // kept: no publisher asked again
+    const fetched = urls.length;
+    expect((await get(z, x, y)).headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    expect(urls).toHaveLength(fetched);
+
+    // one publisher down: the other's photos for now, the whole tile again soon
+    down = "owsproxy.lgl-bw.de";
+    const partial = await get(z, x, y + 1);
+    expect(partial.status).toBe(200);
+    expect(partial.headers.get("x-imagery-source")).toBe("de-by");
+    expect(partial.headers.get("cache-control")).toBe("public, max-age=300");
+    // down for a while (paused after 5 failures): still the other's photos, not 503
+    for (let i = 0; i < 6; i++) {
+      const again = await get(z, x, y + 1);
+      expect(again.status).toBe(200);
+      expect(again.headers.get("x-imagery-source")).toBe("de-by");
+    }
+    down = "";
+    clock += 61_000; // past the pause
+    const whole = await get(z, x, y + 1);
+    expect(whole.headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    // none there: try again
+    down = "geoservices.bayern.de";
+    answers["owsproxy.lgl-bw.de"] = Buffer.from("<ServiceException/>");
+    expect((await get(z, x, y + 2)).status).toBe(503);
+    // a publisher out of requests: try again, as with one publisher
+    down = "";
+    const busy = app(new TileCache(options({ ratePerSecond: 1, burst: 0, maxWaitMs: 0 })));
+    const answer = await busy.request(`/v1/imagery/${z}/${x}/${y + 3}`);
+    expect(answer.status).toBe(503);
+    expect(await answer.text()).toBe("busy");
   });
 
   it("lists sources, all or in view", async () => {

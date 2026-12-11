@@ -26,6 +26,7 @@ import {
   type ResolvedSource,
   selectSource,
   sourcesInView,
+  tileLayers,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
@@ -58,7 +59,7 @@ const num = (v: string | undefined) => {
 
 export interface ImageryDeps {
   sources: ResolvedSource[];
-  tiles: Pick<TileCache, "get">;
+  tiles: Pick<TileCache, "get" | "getStacked">;
   /** Earlier years (HISTORIC_SOURCES), by year. */
   history?: Map<number, ResolvedSource>;
 }
@@ -757,13 +758,17 @@ export function createApp(
       });
     });
 
-    /** Aerial imagery tile from the publisher covering it (cached on disk). */
+    /**
+     * Aerial imagery tile from the publisher covering it (cached on disk); at a border the
+     * neighbouring publishers' tiles stacked into one (imagery.ts `tileLayers`).
+     */
     app.get("/v1/imagery/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
       const z = Number(c.req.param("z"));
       const x = Number(c.req.param("x"));
       const y = Number(c.req.param("y"));
-      const source = selectSource(imagery.sources, z, x, y);
-      if (!source) {
+      const layers = tileLayers(imagery.sources, z, x, y);
+      const [first] = layers;
+      if (!first) {
         // No open imagery here (or zoomed out): an empty tile, and the map shows what's below.
         // Not a 404: MapLibre logs every failed tile as an error.
         return c.body(EMPTY_PNG, 200, {
@@ -772,15 +777,28 @@ export function createApp(
           "x-imagery-source": "none",
         });
       }
-      const result = await imagery.tiles.get(source, z, x, y);
-      if (result.status !== "ok") {
-        c.header("retry-after", "5");
-        return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
+      if (layers.length === 1) {
+        const result = await imagery.tiles.get(first.source, z, x, y, first.transparent);
+        if (result.status !== "ok") {
+          c.header("retry-after", "5");
+          return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
+        }
+        return c.body(new Uint8Array(result.tile.body), 200, {
+          "content-type": result.tile.contentType,
+          "cache-control": "public, max-age=604800",
+          "x-imagery-source": first.source.id,
+        });
       }
-      return c.body(new Uint8Array(result.tile.body), 200, {
-        "content-type": result.tile.contentType,
-        "cache-control": "public, max-age=604800",
-        "x-imagery-source": source.id,
+      const stacked = await imagery.tiles.getStacked(layers, z, x, y);
+      if (stacked.status !== "ok") {
+        c.header("retry-after", "5");
+        return c.text(stacked.status === "busy" ? "busy" : "upstream error", 503);
+      }
+      return c.body(new Uint8Array(stacked.tile.body), 200, {
+        "content-type": stacked.tile.contentType,
+        // a publisher's photos are missing: the whole tile again soon
+        "cache-control": `public, max-age=${stacked.complete ? 604800 : 300}`,
+        "x-imagery-source": stacked.drawn.join(","),
       });
     });
   }

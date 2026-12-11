@@ -580,11 +580,12 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     sources[IMAGERY_SOURCE] = {
       type: "raster",
       // ?v: browsers keep tiles for days; bump it when what a tile URL returns changes
-      // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before)
+      // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before;
+      // v3: at state borders the neighbours' photos stacked in, where the tiles were white)
       tiles: [
         options.imageryYear
           ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=2`
-          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=2`,
+          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=3`,
       ],
       tileSize: 256,
       // the tiles' zoom: 256 px tiles are drawn one zoom further in than the map's

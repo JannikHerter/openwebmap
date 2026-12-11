@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type ImagerySource, upstreamUrl } from "./imagery.ts";
+import { type ImagerySource, TILE_SIZE, type TileLayer, upstreamUrl } from "./imagery.ts";
+import { decodePng, encodePng, type Rgba, stack } from "./png.ts";
 
 /**
  * Disk cache + polite fetching for imagery tiles.
@@ -13,6 +14,8 @@ import { type ImagerySource, upstreamUrl } from "./imagery.ts";
  *   loads ~30 tiles at once); beyond that, or with `maxQueue` waiting, we answer 503, so a
  *   client scraping through us can't turn into a flood on the publisher's WMS.
  * - After 5 failures in a row a publisher is paused for a minute.
+ * - At a border, the publishers' transparent tiles are stacked into one PNG, which is kept
+ *   like theirs (`getStacked`).
  * Nothing from the browser's request (IP, cookies, headers) is forwarded.
  */
 
@@ -22,7 +25,20 @@ export interface ImageryTile {
 }
 
 export type FetchResult =
-  | { status: "ok"; tile: ImageryTile; cached: boolean }
+  /** `stale`: an outdated copy, as the publisher failed. */
+  | { status: "ok"; tile: ImageryTile; cached: boolean; stale?: boolean }
+  | { status: "busy" }
+  | { status: "error" };
+
+export type StackedResult =
+  | {
+      status: "ok";
+      tile: ImageryTile;
+      /** The sources in the tile, top first. */
+      drawn: string[];
+      /** False when a publisher failed and its photos are missing: ask again soon. */
+      complete: boolean;
+    }
   | { status: "busy" }
   | { status: "error" };
 
@@ -60,6 +76,7 @@ export class TileCache {
   private readonly opts: Required<TileCacheOptions>;
   private readonly budgets = new Map<string, Budget>();
   private readonly inflight = new Map<string, Promise<FetchResult>>();
+  private readonly stacking = new Map<string, Promise<StackedResult>>();
   private writes = 0;
   private pruning: Promise<void> | undefined;
 
@@ -75,21 +92,94 @@ export class TileCache {
     mkdirSync(this.opts.dir, { recursive: true });
   }
 
-  async get(source: ImagerySource, z: number, x: number, y: number): Promise<FetchResult> {
-    const key = `${source.id}/${z}-${x}-${y}`;
+  /**
+   * A tile of one publisher; `transparent` (a WMS only: a WMTS sends what it has) as a PNG
+   * that is transparent where the publisher has no photos, cached apart from the JPEG.
+   */
+  async get(
+    source: ImagerySource,
+    z: number,
+    x: number,
+    y: number,
+    transparent = false,
+  ): Promise<FetchResult> {
+    const clear = transparent && source.upstream.kind === "wms";
+    const key = `${source.id}/${clear ? "t" : ""}${z}-${x}-${y}`;
     const cached = await this.read(key);
     if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs) {
       return { status: "ok", tile: cached.tile, cached: true };
     }
     let pending = this.inflight.get(key);
     if (!pending) {
-      pending = this.fetchAndStore(source, key, z, x, y).finally(() => this.inflight.delete(key));
+      pending = this.fetchAndStore(source, key, upstreamUrl(source, z, x, y, clear)).finally(() =>
+        this.inflight.delete(key),
+      );
       this.inflight.set(key, pending);
     }
     const result = await pending;
     // the publisher is busy or down: an outdated tile is better than none
-    if (result.status !== "ok" && cached) return { status: "ok", tile: cached.tile, cached: true };
+    if (result.status !== "ok" && cached)
+      return { status: "ok", tile: cached.tile, cached: true, stale: true };
     return result;
+  }
+
+  /**
+   * The layers of a tile (imagery.ts `tileLayers`, bottom first) stacked into one PNG. A
+   * publisher that is busy: "busy", as with one publisher. One that fails (or answers with
+   * an outdated copy): the others' photos (or the copy), not kept, so a later request tries
+   * again; an outdated stacked tile is better.
+   */
+  async getStacked(layers: TileLayer[], z: number, x: number, y: number): Promise<StackedResult> {
+    const ids = layers.map((l) => l.source.id).reverse();
+    const key = `stacked/${ids.join("+")}-${z}-${x}-${y}`;
+    const cached = await this.read(key);
+    if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs)
+      return { status: "ok", tile: cached.tile, drawn: ids, complete: true };
+    let pending = this.stacking.get(key);
+    if (!pending) {
+      pending = this.stack(key, layers, z, x, y).finally(() => this.stacking.delete(key));
+      this.stacking.set(key, pending);
+    }
+    const result = await pending;
+    // outdated: served, but asked for again soon (as incomplete)
+    if (cached && (result.status !== "ok" || !result.complete))
+      return { status: "ok", tile: cached.tile, drawn: ids, complete: false };
+    return result;
+  }
+
+  private async stack(
+    key: string,
+    layers: TileLayer[],
+    z: number,
+    x: number,
+    y: number,
+  ): Promise<StackedResult> {
+    const results = await Promise.all(
+      layers.map((l) => this.get(l.source, z, x, y, l.transparent)),
+    );
+    if (results.some((r) => r.status === "busy")) return { status: "busy" };
+    const drawn: Array<{ id: string; image: Rgba }> = [];
+    results.forEach((r, i) => {
+      const id = layers[i]?.source.id;
+      if (r.status !== "ok" || !id) return;
+      try {
+        drawn.push({ id, image: decodePng(r.tile.body, TILE_SIZE) });
+      } catch (err) {
+        console.warn(`imagery ${id} ${z}/${x}/${y}: ${(err as Error).message}`);
+      }
+    });
+    if (drawn.length === 0) return { status: "error" };
+    const body = encodePng(stack(drawn.map((d) => d.image)));
+    // an outdated part isn't kept either: it would stay for another TTL
+    const complete =
+      drawn.length === layers.length && results.every((r) => r.status === "ok" && !r.stale);
+    if (complete) await this.store(key, "png", body);
+    return {
+      status: "ok",
+      tile: { body, contentType: "image/png" },
+      drawn: drawn.map((d) => d.id).reverse(),
+      complete,
+    };
   }
 
   private async read(key: string): Promise<{ tile: ImageryTile; mtimeMs: number } | undefined> {
@@ -164,14 +254,17 @@ export class TileCache {
   private async fetchAndStore(
     source: ImagerySource,
     key: string,
-    z: number,
-    x: number,
-    y: number,
+    url: string,
   ): Promise<FetchResult> {
-    if (!(await this.acquire(source.id))) return { status: "busy" };
+    if (!(await this.acquire(source.id))) {
+      // paused after failures: the publisher is down, not busy (a border tile shows the
+      // neighbours' photos then)
+      const down = this.opts.now() < this.budget(source.id).pausedUntil;
+      return { status: down ? "error" : "busy" };
+    }
     let ok = false;
     try {
-      const res = await this.opts.fetch(upstreamUrl(source, z, x, y), {
+      const res = await this.opts.fetch(url, {
         headers: { "user-agent": this.opts.userAgent },
         signal: AbortSignal.timeout(20_000),
       });
