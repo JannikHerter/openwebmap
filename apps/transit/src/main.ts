@@ -5,6 +5,7 @@ import { config } from "./config.ts";
 import { GbfsPoller, loadFeedList } from "./gbfs/poller.ts";
 import { GbfsStore } from "./gbfs/store.ts";
 import { Motis } from "./motis.ts";
+import { CarParks } from "./parkride.ts";
 import { loadRtFeedList, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
 import { createApp } from "./server.ts";
@@ -35,6 +36,14 @@ if (config.gbfsSnapshot) {
   log(`GBFS: polling ${feeds.length} feeds`);
 } else log(`GBFS: no feed list at ${config.gbfsFeeds}, no shared vehicles`);
 
+// Park and ride: car parks from OSM (scripts/data/import-transit.sh)
+const carParks = await CarParks.load(config.carParks);
+log(
+  carParks.size
+    ? `park and ride: ${carParks.size} car parks`
+    : `park and ride: no car parks at ${config.carParks}`,
+);
+
 // Realtime feeds for MOTIS, fetched one after another per publisher (realtime.ts)
 let realtime: RtRelay | undefined;
 if (config.rtFeeds && existsSync(config.rtFeeds)) {
@@ -60,6 +69,7 @@ const app = createApp({
     ? { rental: new RentalPlanner(store, motis, valhalla), sharingStatus: () => store?.status() }
     : {}),
   ...(realtime ? { realtime } : {}),
+  ...(carParks.size ? { carParks } : {}),
   limits: {
     plans: new RateLimiter(config.limits.planBurst, config.limits.planRate),
     sharing: new RateLimiter(config.limits.sharingBurst, config.limits.sharingRate),

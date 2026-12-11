@@ -8,6 +8,7 @@ import { reveal } from "../ui/layout.ts";
 import { type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import {
+  optionsQuery,
   planTransit,
   type TransitItinerary,
   type TransitLeg,
@@ -183,7 +184,10 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
     .map((l) => {
       const min = Math.round(l.durationS / 60);
       if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
-      return t(l.kind === "rental" ? "legRentalMin" : "legWalkMin", { min });
+      return t(
+        l.kind === "rental" ? "legRentalMin" : l.kind === "car" ? "legCarMin" : "legWalkMin",
+        { min },
+      );
     })
     .filter(Boolean)
     .join(", ");
@@ -203,9 +207,18 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
             ) : (
               <span
                 className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
-                title={l.kind === "rental" ? (l.rental?.system ?? "") : t("walk")}
+                title={
+                  l.kind === "rental"
+                    ? (l.rental?.system ?? "")
+                    : l.kind === "car"
+                      ? t("car")
+                      : t("walk")
+                }
               >
-                <Icon name={l.kind === "rental" ? "bike" : "walk"} size={14} />
+                <Icon
+                  name={l.kind === "rental" ? "bike" : l.kind === "car" ? "car" : "walk"}
+                  size={14}
+                />
                 <span>{Math.round(l.durationS / 60)}</span>
               </span>
             )}
@@ -442,6 +455,21 @@ export function TransitOptions() {
         {t("transitBike")}
       </label>
       {options.bikeOnBoard ? <p className="dialog-note">{t("transitBikeNote")}</p> : null}
+      {options.wheelchair ? null : (
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={options.parkRide}
+            onChange={(e) =>
+              dispatch({ type: "setOptions", options: { parkRide: e.target.checked } })
+            }
+          />
+          {t("transitParkRide")}
+        </label>
+      )}
+      {options.parkRide && !options.wheelchair ? (
+        <p className="dialog-note">{t("transitParkRideNote")}</p>
+      ) : null}
       {options.wheelchair || options.bikeOnBoard ? null : (
         <label className="check-row">
           <input
@@ -474,7 +502,9 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
     <li className="leg walk-leg">
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
       <span>
-        {t("walkFor", { duration: formatDuration(leg.durationS) })}
+        {leg.kind === "car"
+          ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
+          : t("walkFor", { duration: formatDuration(leg.durationS) })}
         {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
         {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}
         {leg.stepsUnchecked ? <span className="leg-alert">{t("walkStepsUnchecked")}</span> : null}
@@ -583,10 +613,7 @@ function usePaging() {
         arriveBy: transitTime.arriveBy,
         cursor,
         ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
-        ...(options.sharing ? { sharing: true } : {}),
-        ...(options.wheelchair ? { wheelchair: true } : {}),
-        ...(options.regionalOnly ? { regionalOnly: true } : {}),
-        ...(options.bikeOnBoard ? { bike: true } : {}),
+        ...optionsQuery(options),
       },
       controller.signal,
     )

@@ -23,6 +23,12 @@ import {
 
 const time = (ms: number) => formatTime(new Date(ms));
 
+const APPROACH_LABEL = {
+  transit: "outingByTransit",
+  car: "outingByCar",
+  parkride: "outingByParkRide",
+} as const satisfies Record<ApproachMode, string>;
+
 /** Where the Outing starts: the chosen place, else Home, else the current location. */
 function useOutingHome(outing: OutingSettings): { place?: Place; failed: boolean } {
   const [saved] = useSaved();
@@ -123,7 +129,7 @@ function Timeline({
           )}
           {plan.lastReturn ? (
             <div className="muted">
-              {t(approach === "car" ? "outingLastToCar" : "outingLastReturn", {
+              {t(approach === "car" || plan.parking ? "outingLastToCar" : "outingLastReturn", {
                 time: time(plan.lastReturn.start),
               })}
             </div>
@@ -231,7 +237,7 @@ export function OutingCard({
         </button>
       </header>
       <fieldset className="outing-approach" aria-label={t("outingHow")}>
-        {(["transit", "car"] as const).map((a) => (
+        {(["transit", "car", "parkride"] as const).map((a) => (
           <button
             key={a}
             type="button"
@@ -240,7 +246,7 @@ export function OutingCard({
             onClick={() => set(a)}
           >
             <Icon name={a === "transit" ? "transit" : "car"} size={16} />
-            <span>{t(a === "transit" ? "outingByTransit" : "outingByCar")}</span>
+            <span>{t(APPROACH_LABEL[a])}</span>
           </button>
         ))}
       </fieldset>
@@ -249,7 +255,7 @@ export function OutingCard({
       {status === "noApproach" ? <p className="status error">{t("outingNoApproach")}</p> : null}
       {status === "noReturn" ? <p className="status error">{t("outingNoReturn")}</p> : null}
       {status === "failed" ? <p className="status error">{t("outingFailed")}</p> : null}
-      {plan && status === "done" && mode === "bicycle" && outing.approach === "transit" ? (
+      {plan && status === "done" && mode === "bicycle" && outing.approach !== "car" ? (
         <p className="muted">{t("transitBikeNote")}</p>
       ) : null}
       {plan && status === "done" ? (

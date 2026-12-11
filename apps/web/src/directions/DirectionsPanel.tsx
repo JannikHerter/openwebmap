@@ -21,7 +21,7 @@ import { fetchSources } from "../traffic/api.ts";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
-import { planTransit } from "../transit/motis.ts";
+import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
   TransitDateTime,
   TransitOptions,
@@ -243,6 +243,7 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
       options.sharing && !options.wheelchair && !options.bikeOnBoard,
       options.regionalOnly,
       options.bikeOnBoard,
+      options.parkRide && !options.wheelchair,
     ].filter(Boolean).length;
   return [
     ...avoidKeys(mode, options).map((key) => options[key]),
@@ -614,10 +615,7 @@ function useModeDurations(
           arriveBy: when.arriveBy,
           quick: true,
           ...(when.time !== undefined ? { time: when.time } : {}),
-          ...(options.sharing ? { sharing: true } : {}),
-          ...(options.wheelchair ? { wheelchair: true } : {}),
-          ...(options.regionalOnly ? { regionalOnly: true } : {}),
-          ...(options.bikeOnBoard ? { bike: true } : {}),
+          ...optionsQuery(options),
         },
         controller.signal,
       )

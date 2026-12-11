@@ -603,6 +603,24 @@ test("an outing starts from the trip tools and goes by car", async ({ page }) =>
   await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBeNull();
 });
 
+test("an outing by park and ride drives there only and comes back to the car", async ({ page }) => {
+  const plans: URL[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/transit/v6/plan")) plans.push(new URL(r.url()));
+  });
+  await page.goto(`${OUTING}&outing=transit`);
+  const card = page.locator(".outing-card");
+  await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
+  const before = plans.length;
+  await card.getByRole("button", { name: "Park and ride" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("parkride");
+  await expect(card.locator(".outing-total, .status.error")).toBeVisible({ timeout: 45_000 });
+  const drives = (u: URL) => u.searchParams.get("preTransitModes")?.includes("CAR") ?? false;
+  // the way there asks for a drive, the way back (and the last connection) doesn't
+  await expect.poll(() => plans.slice(before).filter(drives).length).toBe(1);
+  await expect.poll(() => plans.slice(before).filter((u) => !drives(u)).length).toBe(2);
+});
+
 test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {
   await page.goto("/?dir=6.9583,50.9413;6.9389,50.9366&mode=pedestrian&walk=hike&wc=1");
   await page

@@ -14,10 +14,19 @@ import {
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 import type { TransitTime } from "../state.tsx";
-import { planTransit, type TransitItinerary, type TransitQuery } from "../transit/motis.ts";
+import {
+  hikersCarParks,
+  optionsQuery,
+  planTransit,
+  type TransitItinerary,
+  type TransitQuery,
+} from "../transit/motis.ts";
 
-/** How the Approach and the Return go: public transport (and walking), or by car. */
-export type ApproachMode = "transit" | "car";
+/**
+ * How the Approach and the Return go: public transport (and walking), by car, or by car to a
+ * park-and-ride car park and on by public transport (and back to it).
+ */
+export type ApproachMode = "transit" | "car" | "parkride";
 
 /** What the user chose for an Outing (the Tour is the trip in the directions panel). */
 export interface OutingSettings {
@@ -50,7 +59,10 @@ export interface OutingPlan {
   lastReturn?: OutingLeg;
   /** The Tour ends after the last Return leaves (or none goes at all). */
   late: boolean;
-  /** By car: the car park the app suggests near the Tour's start (none named nearby: unset). */
+  /**
+   * By car: the car park the app suggests near the Tour's start (none named nearby: unset).
+   * Park and ride: the car park the Approach drives to, where the Return goes back to.
+   */
   parking?: Place;
 }
 
@@ -131,9 +143,28 @@ const realDeps: OutingDeps = {
   // one route, no alternatives or labels: only the first is used
   route: (waypoints, mode, options, signal, when) =>
     fetchLiveRoute(waypoints, mode, options, signal, when).then((r) => [r]),
+  // named car parks from search, and those OSM marks for hikers (hiking=yes) from the transit
+  // service, which search doesn't know
   parkings: (near, signal) =>
-    nearbyPlaces(near, ["amenity:parking"], { radiusKm: PARKING_RADIUS_KM, limit: 20, signal }),
+    Promise.all([
+      nearbyPlaces(near, ["amenity:parking"], { radiusKm: PARKING_RADIUS_KM, limit: 20, signal }),
+      hikersCarParks(near, PARKING_RADIUS_KM * 1000, signal).catch(() => []),
+    ]).then(([named, hikers]) => [...hikers, ...named]),
 };
+
+/** Car parks for hikers: tagged so in OSM, or named so ("Wanderparkplatz", "hikers' car park"). */
+const HIKING_NAME = /wander|hiking|hiker|randonn|wandel/i;
+
+/**
+ * The car park for a Tour: the nearest one for hikers (`hiking`, or by its name), else the
+ * nearest. Hikers' car parks are where paths start and where parking is meant for the day.
+ */
+export function chooseParking(places: Place[], tourFrom: LngLat): Place | undefined {
+  const near = (a: Place, b: Place) =>
+    distanceM(tourFrom, a.lngLat) - distanceM(tourFrom, b.lngLat);
+  const hikers = places.filter((p) => p.hiking || HIKING_NAME.test(p.name));
+  return [...hikers].sort(near)[0] ?? [...places].sort(near)[0];
+}
 
 async function transitLeg(
   deps: OutingDeps,
@@ -152,9 +183,7 @@ async function transitLeg(
       to,
       time,
       arriveBy,
-      wheelchair: options.wheelchair,
-      regionalOnly: options.regionalOnly,
-      ...(options.bikeOnBoard ? { bike: true } : {}),
+      ...optionsQuery({ ...options, sharing: false }),
     },
     signal,
   );
@@ -220,17 +249,40 @@ export async function planOuting(
   const backMode: StreetMode = bike ? "bicycle" : "pedestrian";
   const backOptions = bike ? input.options : walking;
 
-  if (input.approach === "transit") {
-    const approach = await transitLeg(deps, input.home, tourFrom, time, arriveBy, riding, signal);
+  if (input.approach !== "car") {
+    const there: RouteOptions = { ...riding, parkRide: input.approach === "parkride" };
+    const approach = await transitLeg(deps, input.home, tourFrom, time, arriveBy, there, signal);
     if (!approach) throw new OutingError("approach");
     const tourStart = approach.end;
     const tourEnd = tourStart + tourS * 1000;
+    // park and ride: back to the car park (when the Approach did drive to one), then home
+    const carLeg = approach.itinerary?.legs.find((l) => l.kind === "car");
+    const parking: Place | undefined = carLeg
+      ? { id: `pr:${carLeg.to.lngLat.join(",")}`, name: carLeg.to.name, lngLat: carLeg.to.lngLat }
+      : undefined;
+    const backTo = parking?.lngLat ?? input.home;
+    const ridingBack: RouteOptions = { ...riding, parkRide: false };
     // the day of the Outing is the day it starts: a connection the next morning is no way back
     const dayEnd = endOfDay(approach.start);
-    const [ret, lastReturn] = await Promise.all([
-      transitLeg(deps, tourTo, input.home, tourEnd, false, riding, signal, dayEnd),
-      transitLeg(deps, tourTo, input.home, dayEnd, true, riding, signal),
+    const [back, lastReturn] = await Promise.all([
+      transitLeg(deps, tourTo, backTo, tourEnd, false, ridingBack, signal, dayEnd),
+      transitLeg(deps, tourTo, backTo, dayEnd, true, ridingBack, signal),
     ]);
+    let ret = back;
+    if (back && parking) {
+      const home = await firstRoute(
+        deps,
+        [parking.lngLat, input.home],
+        "auto",
+        input.options,
+        signal,
+        {
+          arriveBy: false,
+          time: back.end,
+        },
+      );
+      ret = { ...back, end: back.end + home.timeS * 1000, drive: home };
+    }
     // the last one that day: a walk home (no connection at all) is no "last connection"
     const last = lastReturn?.itinerary?.legs.some((l) => l.kind === "transit")
       ? lastReturn
@@ -244,15 +296,14 @@ export async function planOuting(
       ...(ret ? { ret } : {}),
       ...(last ? { lastReturn: last } : {}),
       late: !ret || (last !== undefined && last.start < tourEnd),
+      ...(parking ? { parking } : {}),
     };
   }
 
   // by car: to a named car park near the start, else as close as the roads go
   const parking = await deps
     .parkings(tourFrom, signal)
-    .then((places) =>
-      places.sort((a, b) => distanceM(tourFrom, a.lngLat) - distanceM(tourFrom, b.lngLat)).at(0),
-    )
+    .then((places) => chooseParking(places, tourFrom))
     .catch(() => undefined);
   const driveTo = parking?.lngLat ?? tourFrom;
   const when: TransitTime = { arriveBy: false, time };

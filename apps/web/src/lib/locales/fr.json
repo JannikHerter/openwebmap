@@ -33,6 +33,7 @@
   "licNdw": "Conditions open data de NDW (réutilisation libre avec attribution)",
   "legWalkMin": "à pied {min} min",
   "legRentalMin": "vélo ou trottinette partagé {min} min",
+  "legCarMin": "{min} min en voiture",
   "legLine": "ligne {line}",
   "avoidTolls": "Éviter les péages",
   "avoidHighways": "Éviter si possible les autoroutes",
@@ -800,6 +801,7 @@
   "stops_one": "{n} arrêt",
   "stops_other": "{n} arrêts",
   "walkFor": "Marcher {duration}",
+  "driveTo": "{duration} en voiture jusqu’à {place}",
   "transferMin": "Correspondance : {min} min",
   "timetableData": "Horaires :",
   "transitNoStops": "Les itinéraires en transports en commun vont du départ à la destination ; les étapes sont ignorées.",
@@ -868,6 +870,8 @@
   "outingPlanHint": "Aller au départ de cet itinéraire et rentrer chez soi.",
   "outingByTransit": "En transports en commun",
   "outingByCar": "En voiture",
+  "outingByParkRide": "Parking relais",
+  "outingHikersParking": "Parking de randonnée",
   "outingHow": "Comment s’y rendre",
   "outingEnd": "Terminer la sortie",
   "outingFrom": "Départ de la sortie",
@@ -892,5 +896,7 @@
   "outingLate": "L’itinéraire se termine après la dernière correspondance. Partez plus tôt ou raccourcissez-le.",
   "outingTotal": "{duration} de porte à porte",
   "transitBike": "Emporter mon vélo",
-  "transitBikeNote": "Uniquement les trajets qui acceptent les vélos. Là où l’exploitant ne dit rien, nous supposons que les trains régionaux, S-Bahn, métros, tramways et bateaux les acceptent, mais pas les grandes lignes ni les bus : vérifiez auprès de l’exploitant, et s’il faut un billet vélo."
+  "transitBikeNote": "Uniquement les trajets qui acceptent les vélos. Là où l’exploitant ne dit rien, nous supposons que les trains régionaux, S-Bahn, métros, tramways et bateaux les acceptent, mais pas les grandes lignes ni les bus : vérifiez auprès de l’exploitant, et s’il faut un billet vélo.",
+  "transitParkRide": "En voiture jusqu’à un parking relais",
+  "transitParkRideNote": "Roule jusqu’à un parking relais d’OpenStreetMap, à 25 minutes environ au plus, puis rejoint l’arrêt à pied. La voiture y reste : le retour n’est pas planifié."
 }

@@ -9,7 +9,7 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
-import { planTransit, TransitError } from "../transit/motis.ts";
+import { optionsQuery, planTransit, TransitError } from "../transit/motis.ts";
 import { fetchRoutes, fetchTrackRoute, type RouteOptions, RoutingError } from "./valhalla.ts";
 
 /** Fetches routes whenever waypoints, mode or options change. Renders nothing. */
@@ -56,7 +56,7 @@ export function RouteController() {
     const [pts, m, opts, when] = JSON.parse(key) as [
       LngLat[],
       typeof mode,
-      // for transit only `{ sharing, wheelchair, regionalOnly, bikeOnBoard }` (see `key`)
+      // for transit only `{ sharing, wheelchair, regionalOnly, bikeOnBoard, parkRide }` (`key`)
       RouteOptions,
       TransitTime | null,
     ];
@@ -69,10 +69,7 @@ export function RouteController() {
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
           ...(time !== undefined ? { time } : {}),
-          ...(opts.sharing ? { sharing: true } : {}),
-          ...(opts.wheelchair ? { wheelchair: true } : {}),
-          ...(opts.regionalOnly ? { regionalOnly: true } : {}),
-          ...(opts.bikeOnBoard ? { bike: true } : {}),
+          ...optionsQuery(opts),
         },
         controller.signal,
       )

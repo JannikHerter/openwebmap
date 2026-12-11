@@ -46,6 +46,9 @@ describe("route options in links", () => {
     const bike = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, bikeOnBoard: true }, "transit");
     expect(bike.toString()).toBe("bikes=1");
     expect(routeOptionsFrom(bike, "transit").bikeOnBoard).toBe(true);
+    const pr = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, parkRide: true }, "transit");
+    expect(pr.toString()).toBe("pr=1");
+    expect(routeOptionsFrom(pr, "transit").parkRide).toBe(true);
     // only a transit option
     expect(
       routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, regionalOnly: true }, "auto").toString(),
@@ -168,6 +171,9 @@ describe("an Outing in links", () => {
       "?dir=10.663,51.7656;10.6157,51.7991&mode=pedestrian&outing=transit&ofrom=9.7409,52.3766&oname=Hannover",
     );
     expect(from.outing?.from).toMatchObject({ name: "Hannover", lngLat: [9.7409, 52.3766] });
+    expect(stateFromUrl("?dir=1,2;3,4&mode=pedestrian&outing=parkride").outing).toEqual({
+      approach: "parkride",
+    });
   });
   it("is only for a walk or a ride", async () => {
     const { stateFromUrl } = await import("./url.ts");

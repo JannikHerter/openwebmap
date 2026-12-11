@@ -339,6 +339,7 @@ export function routeRequestKey(state: AppState): string {
           wheelchair: options.wheelchair,
           regionalOnly: options.regionalOnly,
           bikeOnBoard: options.bikeOnBoard,
+          parkRide: options.parkRide,
         }
       : options,
     mode === "transit" || mode === "auto" ? transitTime : null,

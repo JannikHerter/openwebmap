@@ -33,6 +33,7 @@
   "licNdw": "NDW-Open-Data-Bedingungen (freie Nutzung mit Namensnennung)",
   "legWalkMin": "{min} Min. zu Fuß",
   "legRentalMin": "{min} Min. Leihrad oder -roller",
+  "legCarMin": "{min} Min. mit dem Auto",
   "legLine": "Linie {line}",
   "avoidTolls": "Maut vermeiden",
   "avoidHighways": "Autobahnen möglichst meiden",
@@ -800,6 +801,7 @@
   "stops_one": "{n} Halt",
   "stops_other": "{n} Halte",
   "walkFor": "{duration} zu Fuß",
+  "driveTo": "{duration} mit dem Auto zu {place}",
   "transferMin": "Umstieg: {min} min",
   "timetableData": "Fahrplandaten:",
   "transitNoStops": "ÖPNV-Verbindungen gehen vom Start zum Ziel; Zwischenstopps werden ausgelassen.",
@@ -868,6 +870,8 @@
   "outingPlanHint": "Zum Start dieser Route und wieder nach Hause kommen.",
   "outingByTransit": "Mit Öffis",
   "outingByCar": "Mit dem Auto",
+  "outingByParkRide": "Park and Ride",
+  "outingHikersParking": "Wanderparkplatz",
   "outingHow": "Wie du hinkommst",
   "outingEnd": "Ausflug beenden",
   "outingFrom": "Start des Ausflugs",
@@ -892,5 +896,7 @@
   "outingLate": "Die Route endet nach der letzten Verbindung zurück. Starte früher oder kürze sie.",
   "outingTotal": "{duration} von Tür zu Tür",
   "transitBike": "Fahrrad mitnehmen",
-  "transitBikeNote": "Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn, U-Bahn, Straßenbahnen und Fähren ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst."
+  "transitBikeNote": "Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn, U-Bahn, Straßenbahnen und Fähren ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst.",
+  "transitParkRide": "Mit dem Auto zum P+R-Parkplatz",
+  "transitParkRideNote": "Fährt zu einem Park-and-ride-Parkplatz aus OpenStreetMap, höchstens etwa 25 Minuten entfernt, und geht von dort zu Fuß zur Haltestelle. Das Auto bleibt dort stehen: Der Rückweg wird nicht geplant."
 }

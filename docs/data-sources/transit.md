@@ -578,6 +578,47 @@ Tour, and a plan never offers riding the whole way. MOTIS doesn't say whether a 
 flag came from the feed or from these defaults, so the app shows one note on the option
 instead of marking single trips.
 
+## Park and ride
+
+"Drive to a P+R car park" (web `pr=1`, the same label on Android) plans the start of a trip
+as a drive to a park-and-ride car park, parking, and a walk to the stop; an Outing by "Park
+and ride" uses it there and comes back to that car park (GLOSSARY.md). Only at the start: the
+car stays at the car park, so the destination side and a plan's way back don't drive.
+
+**Data.** OSM car parks (`amenity=parking`) tagged `park_ride=*` (anything but `no`) or
+`hiking=yes`. `import-transit.sh` extracts them from `region.osm.pbf` with osmium
+(`transit-carparks.py`, ~75 s for the 8.5 GB region) into `data/transit/carparks/carparks.json`
+and copies that into each build, so the transit service reads it from `live/` (redone only
+when the region file is newer). On 2026-12-11: 12,033 car parks, 9,612 for park and ride
+(6,355 without a name: the app shows "P+R") and 2,432 for hikers. A "Kiss+Ride" (14 of them,
+for dropping off) isn't one. Names with "P+R" and ParkAPI's P+R type were not used: the tags
+are the most complete source.
+
+**How** (`apps/transit/src/parkride.ts`, ADR 0012's pattern): the 30 P+R car parks nearest
+in a straight line within reach, the drive to each (one Valhalla matrix), the stops up to a
+10-minute walk from each (one walking matrix per car park), and per stop the best of drive +
+5 min to park + walk, handed to MOTIS as `CAR` offsets with the walks. MOTIS' `CAR` leg comes
+back as the drive and the walk (routed then). The whole way to the stop stays within
+`street_routing_max_prepost_transit_seconds` (30 min), so drives of up to ~25 min.
+
+- A drive must save time: MOTIS keeps one for its fewer changes even when a trip without it
+  leaves no earlier and arrives no later (from Köln Neumarkt to Düsseldorf: 81 min by car and
+  S-Bahn next to 43 min by tram and train); such a trip is dropped.
+- No shared vehicles at the start with it (both would be `CAR` offsets), none in a wheelchair
+  (the walk from the car park isn't checked for steps).
+- `GET /api/transit/v1/carparks?lat&lon&radius` (≤ 5 km) lists the car parks near a point:
+  an Outing by car prefers one for hikers (`hiking=yes`, or "Wanderparkplatz" and the like by
+  name) near the Tour's start over the nearest car park.
+
+Checked against the local stack (MOTIS and Valhalla of 2026-12-11), first trips on a Saturday
+or Monday morning:
+
+| Trip | On foot to the stops | With park and ride |
+| --- | --- | --- |
+| Mechernich-Kommern → Köln Hbf | 80–93 min (bus, then train) | 64 min (6 min to a P+R, RE 22) |
+| Rheinbach-Todenfeld → Bonn Hbf | 64 min (13 min walk, bus, S 23) | 44 min (22 min to a P+R, S 23) |
+| Köln Neumarkt → Düsseldorf Hbf | 39–50 min | the same: no drive saves time |
+
 ## Fares and "every N min"
 
 **None of the timetables has fare data** (checked 2026-12-06): DELFI, OpenOV and ATP ship no

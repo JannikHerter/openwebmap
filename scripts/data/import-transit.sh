@@ -304,6 +304,30 @@ prepare_osm() {
   echo "    $(du -h "$OSM" | cut -f1) after $(( (SECONDS - start) / 60 )) min"
 }
 
+# Park-and-ride and hiking car parks (OSM park_ride=*, hiking=yes) for the transit service's
+# drive to a station (docs/data-sources/transit.md#park-and-ride): data/transit/carparks.json,
+# copied into each build. Redone only when region.osm.pbf is newer (~3 min for 8 GB).
+CARPARKS="$T/carparks/carparks.json"
+extract_carparks() {
+  [[ -s "$REGION_OSM" ]] || { echo "    no $REGION_OSM: no park and ride" >&2; return 0; }
+  if [[ "${FORCE:-0}" != 1 && -s "$CARPARKS" && "$CARPARKS" -nt "$REGION_OSM" ]]; then
+    echo "==> carparks.json is up to date (kept)"
+    return
+  fi
+  echo "==> Park-and-ride and hiking car parks from OSM (data/transit/carparks/carparks.json)"
+  mkdir -p "$T/carparks"
+  docker run --rm -u "$(id -u):$(id -g)" -v "$REGION_OSM:/in/region.osm.pbf:ro" \
+    -v "$T/carparks:/out" "$(osmium_image)" sh -c '
+      set -e
+      osmium tags-filter /in/region.osm.pbf nwr/park_ride nwr/hiking=yes \
+        -o /out/.carparks.osm.pbf -f pbf --overwrite
+      osmium export /out/.carparks.osm.pbf -a type,id -f geojsonseq \
+        -o /out/.carparks.geojsonseq --overwrite
+      rm /out/.carparks.osm.pbf'
+  python3 "$ROOT/scripts/data/transit-carparks.py" "$T/carparks/.carparks.geojsonseq" "$CARPARKS"
+  rm -f "$T/carparks/.carparks.geojsonseq"
+}
+
 # Runs `motis import` in a container and records its peak memory use.
 run_import() { # config file name (in data/transit/build), extra args...
   local cfg=$1
@@ -381,6 +405,9 @@ build() {
   echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
+  # not needed for the timetable: a failed extract leaves plans without park and ride
+  extract_carparks || echo "    park and ride: extract failed, left out" >&2
+  if [[ -s "$CARPARKS" ]]; then cp "$CARPARKS" "$T/build/data/carparks.json"; fi
   if [[ $STREET_GRAPH != 1 ]]; then
     # a build from before (with a street graph) leaves it behind: MOTIS doesn't load it, so
     # don't copy 6 GB of it into live/. Its step hashes go too, or a later

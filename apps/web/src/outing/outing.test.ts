@@ -4,6 +4,7 @@ import type { LngLat } from "../lib/geo.ts";
 import type { TransitItinerary, TransitQuery } from "../transit/motis.ts";
 import {
   bestItinerary,
+  chooseParking,
   din33466S,
   endOfDay,
   type OutingDeps,
@@ -365,5 +366,93 @@ describe("an Outing by bike", () => {
     );
     expect(asked.length).toBe(3);
     expect(asked.some((q) => q.bike)).toBe(false);
+  });
+});
+
+describe("an Outing by park and ride", () => {
+  it("drives to the car park the plan chose, and comes back to it before driving home", async () => {
+    const carPark: LngLat = [6.6, 50.7];
+    const asked: TransitQuery[] = [];
+    const deps: OutingDeps = {
+      plan: async (q) => {
+        asked.push(q);
+        const t = q.time ?? 0;
+        const it = itinerary(t + 0.1 * H, t + H);
+        // there: a drive to the car park first (only when asked for park and ride)
+        if (q.parkRide)
+          it.legs = [
+            {
+              kind: "car",
+              to: { name: "P+R Euskirchen", lngLat: carPark },
+            } as TransitItinerary["legs"][number],
+            ...it.legs,
+          ];
+        return { itineraries: [it] };
+      },
+      route: async (waypoints, mode) => [
+        route([waypoints[0] as LngLat, waypoints.at(-1) as LngLat], 1800, { costing: mode }),
+      ],
+      parkings: async () => [],
+    };
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour,
+        tourMode: "pedestrian",
+        approach: "parkride",
+        time: { arriveBy: false, time: T0 },
+        options: DEFAULT_ROUTE_OPTIONS,
+      },
+      undefined,
+      deps,
+    );
+    // asked once with park and ride (there), twice back to the car park without
+    expect(asked.map((q) => q.parkRide ?? false)).toEqual([true, false, false]);
+    expect(asked[1]?.to).toEqual(carPark);
+    expect(plan.parking).toMatchObject({ name: "P+R Euskirchen", lngLat: carPark });
+    // the Return: public transport to the car park, then 30 min home
+    expect(plan.ret?.drive?.shape).toEqual([carPark, HOME]);
+    expect(plan.ret?.end).toBe((plan.ret?.itinerary?.end ?? 0) + 1800 * 1000);
+  });
+
+  it("comes back home by public transport when the plan didn't drive", async () => {
+    const { deps, asked } = fakes(
+      (q) => [itinerary((q.time ?? 0) + 0.1 * H, (q.time ?? 0) + H)],
+      {},
+    );
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour,
+        tourMode: "pedestrian",
+        approach: "parkride",
+        time: { arriveBy: false, time: T0 },
+        options: DEFAULT_ROUTE_OPTIONS,
+      },
+      undefined,
+      deps,
+    );
+    expect(asked[1]?.to).toEqual(HOME);
+    expect(plan.parking).toBeUndefined();
+    expect(plan.ret?.drive).toBeUndefined();
+  });
+});
+
+describe("chooseParking", () => {
+  const at: LngLat = [6.4166, 50.5397];
+  const place = (name: string, lngLat: LngLat, hiking?: boolean) => ({
+    id: name,
+    name,
+    lngLat,
+    ...(hiking ? { hiking } : {}),
+  });
+  it("takes a car park for hikers over a nearer one, else the nearest", () => {
+    const near = place("Edeka", [6.4167, 50.5398]);
+    const tagged = place("Hikers' car park", [6.42, 50.542], true);
+    const named = place("Wanderparkplatz Hohe Acht", [6.425, 50.545]);
+    expect(chooseParking([near, named, tagged], at)?.name).toBe("Hikers' car park");
+    expect(chooseParking([near, named], at)?.name).toBe("Wanderparkplatz Hohe Acht");
+    expect(chooseParking([named, near].slice(1), at)?.name).toBe("Edeka");
+    expect(chooseParking([], at)).toBeUndefined();
   });
 });

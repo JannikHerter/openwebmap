@@ -91,6 +91,23 @@ export function createApp(deps: AppDeps): Hono {
     }
   });
 
+  // Park-and-ride and hiking car parks near a point (an Outing by car looks for one for hikers)
+  app.get("/api/v1/carparks", (c) => {
+    const lat = Number(c.req.query("lat"));
+    const lon = Number(c.req.query("lon"));
+    const radius = Number(c.req.query("radius") ?? "1000");
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || !(radius > 0 && radius <= 5000))
+      return c.json({ error: "lat, lon and radius (≤ 5000 m) needed" }, 400);
+    const list = deps.carParks?.near({ lat, lon }, radius).slice(0, 50) ?? [];
+    return c.json(
+      list.map(({ distanceM: _, ...p }) => p),
+      200,
+      {
+        "cache-control": "public, max-age=3600",
+      },
+    );
+  });
+
   // MOTIS' realtime feeds (realtime.ts). Not routed by the gateway: only MOTIS asks.
   app.get("/internal/gtfs-rt/:id", (c) => {
     const answer = deps.realtime?.get(c.req.param("id")) ?? { status: 404 as const };

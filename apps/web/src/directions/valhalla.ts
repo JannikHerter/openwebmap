@@ -47,6 +47,11 @@ export interface RouteOptions {
    * doesn't say: by class of transport, docs/data-sources/transit.md#bikes).
    */
   bikeOnBoard: boolean;
+  /**
+   * Public transport: drive to a park-and-ride car park first (OSM park_ride), park and go on
+   * by public transport; docs/data-sources/transit.md#park-and-ride.
+   */
+  parkRide: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
   evRangeKm: number;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
@@ -68,6 +73,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   sharing: false,
   regionalOnly: false,
   bikeOnBoard: false,
+  parkRide: false,
   evRangeKm: 0,
   eco: false,
 };

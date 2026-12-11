@@ -16,6 +16,8 @@ export interface Place {
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
   otherCategories?: string[];
   osm?: { type: "node" | "way" | "relation"; id: number };
+  /** A car park OSM marks for hikers (hiking=yes; from the transit service's car parks). */
+  hiking?: boolean;
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
   bbox?: [number, number, number, number];

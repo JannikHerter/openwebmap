@@ -33,6 +33,7 @@
   "licNdw": "NDW-opendatavoorwaarden (vrij hergebruik met bronvermelding)",
   "legWalkMin": "{min} min lopen",
   "legRentalMin": "{min} min deelfiets of -scooter",
+  "legCarMin": "{min} min rijden",
   "legLine": "lijn {line}",
   "avoidTolls": "Tol vermijden",
   "avoidHighways": "Snelwegen zo veel mogelijk vermijden",
@@ -800,6 +801,7 @@
   "stops_one": "{n} halte",
   "stops_other": "{n} haltes",
   "walkFor": "{duration} lopen",
+  "driveTo": "{duration} rijden naar {place}",
   "transferMin": "Overstap: {min} min",
   "timetableData": "Dienstregelingen:",
   "transitNoStops": "OV-reizen gaan van start naar bestemming; tussenstops worden overgeslagen.",
@@ -868,6 +870,8 @@
   "outingPlanHint": "Naar het begin van deze route en weer terug naar huis.",
   "outingByTransit": "Met het ov",
   "outingByCar": "Met de auto",
+  "outingByParkRide": "Park & ride",
+  "outingHikersParking": "Wandelparkeerplaats",
   "outingHow": "Hoe je er komt",
   "outingEnd": "Uitstapje beëindigen",
   "outingFrom": "Begin van het uitstapje",
@@ -892,5 +896,7 @@
   "outingLate": "De route eindigt na de laatste verbinding terug. Vertrek eerder of kort haar in.",
   "outingTotal": "{duration} van deur tot deur",
   "transitBike": "Fiets meenemen",
-  "transitBikeNote": "Alleen verbindingen die fietsen meenemen. Waar de vervoerder niets aangeeft, nemen we aan: stoptreinen, S-Bahn, metro, trams en veerboten wel, langeafstandstreinen en bussen niet. Controleer dit bij de vervoerder, ook of je een fietskaartje nodig hebt."
+  "transitBikeNote": "Alleen verbindingen die fietsen meenemen. Waar de vervoerder niets aangeeft, nemen we aan: stoptreinen, S-Bahn, metro, trams en veerboten wel, langeafstandstreinen en bussen niet. Controleer dit bij de vervoerder, ook of je een fietskaartje nodig hebt.",
+  "transitParkRide": "Met de auto naar een P+R",
+  "transitParkRideNote": "Rijdt naar een P+R-parkeerplaats uit OpenStreetMap, tot ongeveer 25 minuten ver, en loopt van daar naar de halte. De auto blijft daar staan: de terugweg wordt niet gepland."
 }

@@ -236,6 +236,8 @@ services:
       TRANSIT_MOTIS_URL: "http://motis:8080"
       TRANSIT_VALHALLA_URL: "http://valhalla:8002"
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
+      # park-and-ride and hiking car parks (import-transit.sh)
+      TRANSIT_CARPARKS_FILE: "/transit/live/carparks.json"
       # realtime feeds MOTIS fetches from here (one request at a time per publisher)
       TRANSIT_RT_FEEDS_FILE: "/transit/live/gtfsrt-feeds.json"
       # seconds between two requests to one realtime publisher (more after errors)

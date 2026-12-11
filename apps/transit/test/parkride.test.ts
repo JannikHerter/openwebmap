@@ -1,0 +1,203 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
+import { type CarPark, CarParks, PARK_S } from "../src/parkride.ts";
+import { plan, withoutPointlessDrives } from "../src/plan.ts";
+import { createApp } from "../src/server.ts";
+import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
+
+const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
+const T0 = Date.parse("2026-12-02T07:30:00Z");
+const O = { lat: 50.9, lon: 6.9 };
+
+/** MOTIS' answer: the first offset of `mode` at the start, a train, a walk at the end. */
+const answer =
+  (mode: PlanOffset["mode"]) =>
+  (from: PlanOffset[], to: PlanOffset[]): MotisPlan => {
+    const a = from.find((o) => o.mode === mode) as PlanOffset;
+    const b = to[0] as PlanOffset;
+    const dep = T0 + 30 * 60_000;
+    const arr = dep + 20 * 60_000;
+    const leg = (
+      m: string,
+      f: { name: string; stopId?: string },
+      t: { name: string; stopId?: string },
+      s: number,
+      e: number,
+    ): MotisLeg => ({
+      mode: m,
+      from: { ...f, lat: 0, lon: 0 },
+      to: { ...t, lat: 0, lon: 0 },
+      duration: (e - s) / 1000,
+      startTime: iso(s),
+      endTime: iso(e),
+      scheduledStartTime: iso(s),
+      scheduledEndTime: iso(e),
+      realTime: false,
+      legGeometry: { points: "", precision: 7, length: 0 },
+    });
+    return {
+      direct: [],
+      itineraries: [
+        {
+          duration: 0,
+          startTime: iso(dep - a.duration * 1000),
+          endTime: iso(arr + b.duration * 1000),
+          transfers: 0,
+          legs: [
+            leg(
+              a.mode,
+              { name: "START" },
+              { name: "A", stopId: a.stopId },
+              dep - a.duration * 1000,
+              dep,
+            ),
+            leg(
+              "REGIONAL_RAIL",
+              { name: "A", stopId: a.stopId },
+              { name: "B", stopId: b.stopId },
+              dep,
+              arr,
+            ),
+            leg(
+              "WALK",
+              { name: "B", stopId: b.stopId },
+              { name: "END" },
+              arr,
+              arr + b.duration * 1000,
+            ),
+          ],
+        },
+      ],
+    };
+  };
+
+function setup() {
+  // a P+R car park 8 km east with a station 300 m from it; a hikers' car park 1 km north
+  const P = offset(O, 0, 8000);
+  const H = offset(O, 1000, 0);
+  const X = offset(O, 0, 30_000);
+  const station = { stopId: "st", name: "Station", ...offset(P, 0, 300), modes: ["REGIONAL_RAIL"] };
+  const hikers = { stopId: "hk", name: "Hikers", ...offset(H, 0, 100), modes: ["BUS"] };
+  const end = { stopId: "end", name: "End", ...offset(X, 0, -240), modes: ["REGIONAL_RAIL"] };
+  const carParks = new CarParks([
+    { id: "w1", name: "P+R Station", ...P, parkRide: true, hiking: false },
+    { id: "w2", name: "Wanderparkplatz", ...H, parkRide: false, hiking: true },
+  ]);
+  const motis = new FakeMotis([station, hikers, end], answer("CAR"));
+  const valhalla = new FakeValhalla([station, hikers, end]);
+  const deps = {
+    motis: motis.asMotis(),
+    valhalla,
+    carParks,
+    maxPrePostS: 1800,
+    maxDirectS: 7200,
+  };
+  const query = (pre: string) =>
+    new URLSearchParams({
+      fromPlace: `${O.lat},${O.lon}`,
+      toPlace: `${X.lat},${X.lon}`,
+      time: "2026-12-02T07:30:00Z",
+      preTransitModes: pre,
+      postTransitModes: "WALK",
+      directModes: "WALK",
+    });
+  return { P, motis, deps, query };
+}
+
+describe("park and ride", () => {
+  it("drives to a P+R car park and walks to the station, as one offset", async () => {
+    const { P, motis, deps, query } = setup();
+    const res = await plan(deps, query("WALK,CAR"));
+    // drive 8 km at the fake 10 m/s (800 s), park (300 s), walk 300 m at 1.2 m/s (250 s)
+    // = 1350 s → 23 min; the hikers' car park isn't one for park and ride
+    const byCar = motis.lastPlan?.from.filter((o) => o.mode === "CAR");
+    expect(byCar).toEqual([{ stopId: "st", duration: 23 * 60, mode: "CAR" }]);
+    const legs = res.itineraries[0]?.legs ?? [];
+    expect(legs.map((l) => l.mode)).toEqual(["CAR", "WALK", "REGIONAL_RAIL", "WALK"]);
+    const [drive, walk, train] = legs as [MotisLeg, MotisLeg, MotisLeg];
+    expect(drive.to.name).toBe("P+R Station");
+    expect(drive.to.lat).toBeCloseTo(P.lat, 6);
+    expect(drive.distance).toBeCloseTo(8000, -2);
+    expect(walk.from.name).toBe("P+R Station");
+    // the walk reaches the train when it leaves; parking lies between the drive and the walk
+    expect(walk.endTime).toBe(train.startTime);
+    expect(Date.parse(walk.startTime) - Date.parse(drive.endTime)).toBe(PARK_S * 1000);
+    // the trip starts with the drive
+    expect(res.itineraries[0]?.startTime).toBe(drive.startTime);
+  });
+
+  it("is asked only with CAR at the start", async () => {
+    const { motis, deps, query } = setup();
+    motis.answer = answer("WALK");
+    await plan(deps, query("WALK")).catch(() => undefined);
+    expect(motis.lastPlan?.from.some((o) => o.mode === "CAR") ?? false).toBe(false);
+  });
+
+  it("leaves car parks out that are farther than the drive allows", async () => {
+    const { deps, query, motis } = setup();
+    // 1800 s in all: 8 km at 10 m/s is 800 s, but not with only 900 s
+    const res = await plan({ ...deps, maxPrePostS: 900 }, query("WALK,CAR")).catch(() => undefined);
+    expect(motis.lastPlan?.from.some((o) => o.mode === "CAR") ?? false).toBe(false);
+    expect(res?.itineraries.length ?? 0).toBe(0);
+  });
+});
+
+describe("withoutPointlessDrives", () => {
+  const trip = (first: string, start: string, end: string) =>
+    ({
+      duration: 0,
+      startTime: `2026-12-14T${start}:00Z`,
+      endTime: `2026-12-14T${end}:00Z`,
+      transfers: 0,
+      legs: [{ mode: first }],
+    }) as unknown as Parameters<typeof withoutPointlessDrives>[0][number];
+
+  it("drops a drive when a trip without one leaves no earlier and arrives no later", () => {
+    // Köln Neumarkt → Düsseldorf: by car to the S-Bahn 07:01–08:22, by tram and train 07:06–07:49
+    const slow = trip("CAR", "07:01", "08:22");
+    const tram = trip("WALK", "07:06", "07:49");
+    const quick = trip("CAR", "06:38", "07:22");
+    expect(withoutPointlessDrives([slow, tram, quick])).toEqual([tram, quick]);
+    // nothing else to compare with: kept
+    expect(withoutPointlessDrives([slow])).toEqual([slow]);
+  });
+});
+
+describe("CarParks", () => {
+  const rows: CarPark[] = [
+    { id: "n1", name: "a", lat: 50.9, lon: 6.9, parkRide: true, hiking: false },
+    { id: "n2", name: "b", lat: 50.91, lon: 6.9, parkRide: false, hiking: true },
+    { id: "n3", name: "c", lat: 51.5, lon: 6.9, parkRide: true, hiking: false },
+  ];
+
+  it("finds those within a radius, nearest first, across grid cells", () => {
+    const c = new CarParks(rows);
+    const near = c.near({ lat: 50.9005, lon: 6.9 }, 2000);
+    expect(near.map((p) => p.id)).toEqual(["n1", "n2"]);
+    expect(c.near({ lat: 50.999, lon: 6.9 }, 12_000).map((p) => p.id)).toEqual(["n2", "n1"]);
+  });
+
+  it("loads the import's file, and nothing from a missing or broken one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "carparks-"));
+    writeFileSync(join(dir, "ok.json"), JSON.stringify([...rows, { id: 1 }]));
+    writeFileSync(join(dir, "bad.json"), "{");
+    expect((await CarParks.load(join(dir, "ok.json"))).size).toBe(3);
+    expect((await CarParks.load(join(dir, "bad.json"))).size).toBe(0);
+    expect((await CarParks.load(join(dir, "missing.json"))).size).toBe(0);
+  });
+
+  it("serves the car parks near a point", async () => {
+    const { deps } = setup();
+    const app = createApp(deps);
+    const res = await app.request(`/api/v1/carparks?lat=${O.lat}&lon=${O.lon}&radius=1500`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([
+      expect.objectContaining({ id: "w2", name: "Wanderparkplatz", hiking: true, parkRide: false }),
+    ]);
+    expect((await app.request("/api/v1/carparks?lat=x&lon=1")).status).toBe(400);
+    expect((await app.request(`/api/v1/carparks?lat=1&lon=1&radius=9000`)).status).toBe(400);
+  });
+});

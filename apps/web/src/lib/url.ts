@@ -30,13 +30,13 @@ const MODES: TravelMode[] = ["auto", "bicycle", "pedestrian", "transit"];
 const REACH_MODES: StreetMode[] = ["auto", "bicycle", "pedestrian"];
 
 /**
- * An Outing around a walk or bike trip: `outing=transit|car`, and where it starts when that
+ * An Outing around a walk or bike trip: `outing=transit|car|parkride`, and where it starts when that
  * isn't Home or the current location (`ofrom=lon,lat&oname=…`).
  */
 function outingFrom(params: URLSearchParams, mode: TravelMode): Pick<AppState, "outing"> {
   const approach = params.get("outing");
   if (
-    (approach !== "transit" && approach !== "car") ||
+    (approach !== "transit" && approach !== "car" && approach !== "parkride") ||
     (mode !== "pedestrian" && mode !== "bicycle")
   )
     return {};
@@ -157,6 +157,7 @@ const OPTION_KEYS = [
   "tw",
   "bike",
   "bikes",
+  "pr",
   "wc",
   "walk",
   "sac",
@@ -196,6 +197,7 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   if (mode === "transit" && options.sharing) p.set("rent", "1");
   if (mode === "transit" && options.regionalOnly) p.set("reg", "1");
   if (mode === "transit" && options.bikeOnBoard) p.set("bikes", "1");
+  if (mode === "transit" && options.parkRide) p.set("pr", "1");
   if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
     p.set("ev", String(options.evRangeKm));
   if (mode === "auto" && options.eco) p.set("eco", "1");
@@ -236,6 +238,7 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     out.sharing = params.get("rent") === "1";
     out.regionalOnly = params.get("reg") === "1";
     out.bikeOnBoard = params.get("bikes") === "1";
+    out.parkRide = params.get("pr") === "1";
   }
   return out;
 }

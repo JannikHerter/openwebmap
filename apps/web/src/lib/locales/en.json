@@ -33,6 +33,7 @@
   "licNdw": "NDW open data terms (free reuse with attribution)",
   "legWalkMin": "walk {min} min",
   "legRentalMin": "shared bike or scooter {min} min",
+  "legCarMin": "drive {min} min",
   "legLine": "line {line}",
   "avoidTolls": "Avoid tolls",
   "avoidHighways": "Prefer to avoid motorways",
@@ -800,6 +801,7 @@
   "stops_one": "{n} stop",
   "stops_other": "{n} stops",
   "walkFor": "Walk {duration}",
+  "driveTo": "Drive {duration} to {place}",
   "transferMin": "Change: {min} min",
   "timetableData": "Timetables:",
   "transitNoStops": "Public transport routes go from start to destination; stops are left out.",
@@ -868,6 +870,8 @@
   "outingPlanHint": "Get to the start of this route and back home again.",
   "outingByTransit": "By public transport",
   "outingByCar": "By car",
+  "outingByParkRide": "Park and ride",
+  "outingHikersParking": "Hikers’ car park",
   "outingHow": "How you get there",
   "outingEnd": "End the outing",
   "outingFrom": "Start of the outing",
@@ -892,5 +896,7 @@
   "outingLate": "The route ends after the last connection back. Start earlier or shorten it.",
   "outingTotal": "{duration} door to door",
   "transitBike": "Take my bike along",
-  "transitBikeNote": "Only connections that carry bikes. Where the operator says nothing, we assume regional trains, S-Bahn, U-Bahn, trams and ferries take them and long-distance trains and buses don’t: check with the operator, and whether you need a bike ticket."
+  "transitBikeNote": "Only connections that carry bikes. Where the operator says nothing, we assume regional trains, S-Bahn, U-Bahn, trams and ferries take them and long-distance trains and buses don’t: check with the operator, and whether you need a bike ticket.",
+  "transitParkRide": "Drive to a P+R car park",
+  "transitParkRideNote": "Drives to a park-and-ride car park from OpenStreetMap, up to about 25 minutes away, and walks from there to the stop. The car stays there: the way back isn’t planned."
 }
