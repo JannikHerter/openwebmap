@@ -550,6 +550,9 @@ of the static files is the answer.
   reviews, street photos) to a burst of 60 then 1 / s, tiles and images to a burst of 1,200
   then 20 / s. Above that it answers 429, so one client can't keep Wikimedia, Mangrove or
   Panoramax busy for everyone.
+- The traffic service limits each client the same way (`apps/traffic/src/server.ts`): its
+  `/v1` requests to a burst of 180 then 3 / s, and the sources list (the Traffic panel) on its
+  own to 60 then 1 / s, so map moves don't take the panel's list away.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
   build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops, 300 km
   by bike and on foot, measured as the crow flies). The web and Android apps keep a copy of these
