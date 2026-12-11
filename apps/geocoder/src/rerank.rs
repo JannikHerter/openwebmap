@@ -111,6 +111,32 @@ fn match_housenumber(todo: &mut String, hn: Option<&str>) -> f64 {
     0.0
 }
 
+/// A house's number and street (0 and todo unchanged without its number): the number first,
+/// then the street, as in Photon. Unlike Photon, when the street's name has the number in it
+/// too ("Rue du 9 mai 1944 9", "9 Rue du 9 mai 1944") the whole name is taken first and the
+/// number from what is left, if that explains more: the number first would take the name's 9.
+fn match_address(todo: &mut String, hn: Option<&str>, street: Option<&str>) -> f64 {
+    let mut by_hn = todo.clone();
+    let mut m = match_housenumber(&mut by_hn, hn);
+    if m > 0.0 {
+        m += match_main(&mut by_hn, street);
+    }
+    if let Some(street) = street {
+        let mut by_street = todo.clone();
+        if take(&mut by_street, street) {
+            let n = match_housenumber(&mut by_street, hn);
+            if n > 0.0 && len(street) + n > m {
+                *todo = by_street;
+                return len(street) + n;
+            }
+        }
+    }
+    if m > 0.0 {
+        *todo = by_hn;
+    }
+    m
+}
+
 pub fn rerank(q: &Query, r: &View) -> f64 {
     let query = q.norm.as_str();
     if query.is_empty() {
@@ -168,10 +194,9 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
     }
     matches += 0.85 * cc;
     let mut result_terms: Vec<&str> = Vec::new();
-    let hn = match_housenumber(&mut todo, r.housenumber.as_deref());
+    let hn = match_address(&mut todo, r.housenumber.as_deref(), r.street.as_deref());
     if hn > 0.0 {
         matches += hn;
-        matches += match_main(&mut todo, r.street.as_deref());
         if let Some(n) = &r.name {
             result_terms.push(n);
         }
@@ -270,6 +295,30 @@ mod tests {
         assert!(partial < full);
         // typed prefix of the city
         assert!(rerank(&Query::new("Hauptstraße 5 Kö"), &v) > partial);
+    }
+
+    #[test]
+    fn house_number_in_the_street_name() {
+        let house = |hn: &str| View {
+            housenumber: Some(hn.into()),
+            street: Some(norm_phrase("Rue du 9 mai 1944")),
+            terms: vec![norm_phrase("Hesperange")],
+            ..Default::default()
+        };
+        let street = View { name: Some(norm_phrase("Rue du 9 mai 1944")), ..Default::default() };
+        // the 9 typed after (or before) the name is the house's, the name keeps its own 9
+        // (as well as another number on that street is)
+        for (q, other) in [
+            ("Rue du 9 mai 1944 9", "Rue du 9 mai 1944 8"),
+            ("9 Rue du 9 mai 1944", "8 Rue du 9 mai 1944"),
+            ("Rue du 9 mai 1944 9, Hesperange", "Rue du 9 mai 1944 8, Hesperange"),
+        ] {
+            let h = rerank(&Query::new(q), &house("9"));
+            assert_eq!(h, rerank(&Query::new(other), &house("8")), "{q}");
+            assert!(h > rerank(&Query::new(q), &street), "{q}");
+        }
+        // the street's number alone isn't the house's
+        assert!(rerank(&Query::new("Rue du 9 mai 1944"), &house("9")) < rerank(&Query::new("Rue du 9 mai 1944"), &street));
     }
 
     #[test]
