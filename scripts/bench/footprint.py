@@ -233,7 +233,7 @@ def report(now, before=None):
     row = f"{'all served data':28}{gb(total)} {total / pbf:14.2f}"
     if before:
         b = sum(before["components"].values())
-        row += f"  {gb(b)}{100 * (total - b) / b:+8.0f}%"
+        row += f"  {gb(b)}" + (f"{100 * (total - b) / b:+8.0f}%" if b else "")
     print(row)
     d = now["detail"]
     if c["routing tiles"] and c["offline: routing"]:
@@ -257,22 +257,24 @@ def report(now, before=None):
     base = SCENARIOS[BASE]
     for k, v in c.items():
         scale = SCALES[k]
+        if scale == "feeds":  # per feed, not per scenario: named below the table
+            continue
         cells = []
         for i, n in enumerate(names):
-            if scale == "feeds":
-                cells.append("  (per feed)" if i else gb(v))
-                totals[i] += v if not i else 0
-                continue
             f = 1 if scale is None else SCENARIOS[n][scale] / base[scale]
             totals[i] += v * f
             cells.append(gb(v * f))
         print(f"{k:28}" + "".join(f"{x:>15}" for x in cells))
     print(f"{'all (without timetables)':28}" + "".join(f"{gb(t):>15}" for t in totals))
+    feeds = sum(v for k, v in c.items() if SCALES[k] == "feeds")
+    print(f"timetables (per feed, not projected): {feeds / GB:.2f} GB today")
 
     if now.get("sample"):
         print("\npacked share of sampled chunks (1.00 = does not pack)")
         for path, s in now["sample"].items():
-            print(f"  {path:52} zstd -3 {s.get('zstd', 0):.2f}   lz4 {s.get('lz4', 0):.2f}")
+            # (a tool that isn't installed has no number: 0.00 would read as "packs to nothing")
+            share = {t: f"{s[t]:.2f}" if t in s else " n/a" for t in ("zstd", "lz4")}
+            print(f"  {path:52} zstd -3 {share['zstd']}   lz4 {share['lz4']}")
     if now.get("stack"):
         print(f"\n{'container':12}{'process MB':>12}{'cache MB':>10}{'peak MB':>9}{'limit MB':>10}")
         for name, m in sorted(now["stack"].items()):
@@ -281,6 +283,7 @@ def report(now, before=None):
 
 
 def main():
+    global BASE
     here = os.path.dirname(os.path.abspath(sys.argv[0])) if sys.argv[0] not in ("", "-") else os.getcwd()
     default = os.path.join(here, "..", "..", "data") if sys.argv[0] not in ("", "-") else "data"
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -289,7 +292,15 @@ def main():
     ap.add_argument("--compare", help="numbers of an earlier run (--json)")
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--stack", action="store_true")
+    ap.add_argument(
+        "--base",
+        choices=list(SCENARIOS),
+        default=BASE,
+        help="the scenario the data here holds: the projection scales from it (after an "
+        "expansion the data is no longer the first one)",
+    )
     a = ap.parse_args()
+    BASE = a.base
     now = measure(a.data)
     if a.sample:
         now["sample"] = {os.path.relpath(f, a.data): sample(f) for f in big_files(a.data)}
