@@ -407,6 +407,8 @@
     <string name="wxUntil">bis %1$s</string>
     <string name="wxSource">Quelle: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Quelle: KNMI (CC BY 4.0)</string>
+    <string name="wxSourceGeosphere">Quelle: GeoSphere Austria (CC BY 4.0)</string>
+    <string name="wxSourceMeteolux">Quelle: MeteoLux (CC0)</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>
     <string name="airGood">Gut</string>

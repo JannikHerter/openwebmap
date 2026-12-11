@@ -826,6 +826,8 @@
   "wxFrom": "اعتبارًا من {time}",
   "wxSource": "المصدر: Deutscher Wetterdienst ‏(CC BY 4.0)",
   "wxSourceKnmi": "المصدر: KNMI ‏(CC BY 4.0)",
+  "wxSourceGeosphere": "المصدر: GeoSphere Austria ‏(CC BY 4.0)",
+  "wxSourceMeteolux": "المصدر: MeteoLux ‏(CC0)",
   "transit": "النقل العام",
   "transitWhen": "متى",
   "leaveNow": "انطلق الآن",

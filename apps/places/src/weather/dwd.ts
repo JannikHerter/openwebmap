@@ -1,4 +1,14 @@
 import type { WarningSeverity, WarningsResponse, WeatherWarning } from "@openwebmap/shared";
+import { type Area, areaOf, inArea, type Ring } from "./areas.ts";
+import { GEOSPHERE_WARNINGS_URL, parseGeosphere } from "./geosphere.ts";
+import {
+  METEOLUX_LANGS,
+  METEOLUX_POINTS,
+  METEOLUX_WARNINGS_URL,
+  type MeteoluxLang,
+  parseMeteolux,
+  type Vigilance,
+} from "./meteolux.ts";
 
 /**
  * Official severe-weather warnings for Germany from DWD Open Data (GeoServer WFS, merged
@@ -9,12 +19,7 @@ import type { WarningSeverity, WarningsResponse, WeatherWarning } from "@openweb
 export const DWD_WARNINGS_URL =
   "https://maps.dwd.de/geoserver/dwd/ows?service=WFS&version=2.0.0&request=GetFeature&typeName=dwd:Warnungen_Gemeinden_vereinigt&outputFormat=application/json";
 
-type Ring = Array<[number, number]>;
-export interface Area {
-  warning: WeatherWarning;
-  polygons: Ring[][];
-  bbox: [number, number, number, number];
-}
+export type { Area } from "./areas.ts";
 
 const SEVERITY: Record<string, WarningSeverity> = {
   Moderate: "moderate",
@@ -44,15 +49,6 @@ export function parseDwd(fc: { features?: DwdFeature[] }): Area[] {
         : g?.type === "MultiPolygon"
           ? (g.coordinates as Ring[][])
           : [];
-    if (!polygons.length) continue;
-    const bbox: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const rings of polygons)
-      for (const [x, y] of rings[0] ?? []) {
-        bbox[0] = Math.min(bbox[0], x);
-        bbox[1] = Math.min(bbox[1], y);
-        bbox[2] = Math.max(bbox[2], x);
-        bbox[3] = Math.max(bbox[3], y);
-      }
     const warning: WeatherWarning = {
       id: String(p.IDENTIFIER ?? `${String(p.EVENT)}-${String(p.ONSET)}`),
       group: String(p.EC_GROUP ?? "OTHER").split(";")[0] ?? "OTHER",
@@ -67,22 +63,10 @@ export function parseDwd(fc: { features?: DwdFeature[] }): Area[] {
     if (instruction) warning.instruction = instruction;
     if (typeof p.ONSET === "string") warning.onset = p.ONSET;
     if (typeof p.EXPIRES === "string") warning.expires = p.EXPIRES;
-    out.push({ warning, polygons, bbox });
+    const area = areaOf(warning, polygons);
+    if (area) out.push(area);
   }
   return out;
-}
-
-function inRings([x, y]: [number, number], rings: Ring[]): boolean {
-  let inside = false;
-  for (const ring of rings)
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i];
-      const b = ring[j];
-      if (!a || !b) continue;
-      if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0])
-        inside = !inside;
-    }
-  return inside;
 }
 
 const ORDER: Record<WarningSeverity, number> = { extreme: 0, severe: 1, moderate: 2 };
@@ -146,15 +130,7 @@ export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
           : g?.type === "MultiPolygon"
             ? (g.coordinates as Ring[][])
             : [];
-      if (!severity || !polygons.length) continue;
-      const bbox: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
-      for (const rings of polygons)
-        for (const [x, y] of rings[0] ?? []) {
-          bbox[0] = Math.min(bbox[0], x);
-          bbox[1] = Math.min(bbox[1], y);
-          bbox[2] = Math.max(bbox[2], x);
-          bbox[3] = Math.max(bbox[3], y);
-        }
+      if (!severity) continue;
       const warning: WeatherWarning = {
         id: `knmi:${part.part_uuid ?? `${w.phenomenon}-${w.onset}`}`,
         group: KNMI_GROUP[w.phenomenon ?? ""] ?? "OTHER",
@@ -174,7 +150,8 @@ export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
       }
       if (w.onset) warning.onset = w.onset;
       if (w.expires) warning.expires = w.expires;
-      out.push({ warning, polygons, bbox });
+      const area = areaOf(warning, polygons);
+      if (area) out.push(area);
     }
   }
   return out;
@@ -183,6 +160,9 @@ export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
 export class WarningStore {
   private areas: Area[] = [];
   private knmi: Area[] = [];
+  /** Austria (GeoSphere) and Luxembourg (MeteoLux). */
+  private geosphere: Area[] = [];
+  private meteolux: Area[] = [];
   /** The KNMI file the warnings came from: a newer one is fetched, the same one isn't. */
   private knmiFile: string | undefined;
   /** Polls to skip after a 429 (the anonymous key's quota is shared by everyone). */
@@ -192,9 +172,13 @@ export class WarningStore {
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = fetch) {
+  /** Luxembourg's outline, which MeteoLux's two warning regions divide. */
+  private readonly luxembourg: Ring[];
+
+  constructor(userAgent: string, fetchImpl: typeof fetch = fetch, luxembourg: Ring[] = []) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
+    this.luxembourg = luxembourg;
   }
 
   set(areas: Area[], at = new Date()): void {
@@ -205,19 +189,10 @@ export class WarningStore {
   /** Warnings in force (not expired) at any of the points, most severe first. */
   at(points: Array<[number, number]>, now = Date.now()): WarningsResponse {
     const found = new Map<string, WeatherWarning>();
-    for (const area of [...this.areas, ...this.knmi]) {
+    for (const area of [...this.areas, ...this.knmi, ...this.geosphere, ...this.meteolux]) {
       if (found.has(area.warning.id)) continue;
       if (area.warning.expires && Date.parse(area.warning.expires) < now) continue;
-      const [w, s, e, n] = area.bbox;
-      const hit = points.some(
-        (pt) =>
-          pt[0] >= w &&
-          pt[0] <= e &&
-          pt[1] >= s &&
-          pt[1] <= n &&
-          area.polygons.some((r) => inRings(pt, r)),
-      );
-      if (hit) found.set(area.warning.id, area.warning);
+      if (points.some((pt) => inArea(pt, area))) found.set(area.warning.id, area.warning);
     }
     const warnings = [...found.values()].sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
     return { warnings, ...(this.fetched ? { fetched: this.fetched } : {}) };
@@ -230,6 +205,33 @@ export class WarningStore {
     });
     if (!res.ok) throw new Error(`DWD warnings: HTTP ${res.status}`);
     this.set(parseDwd((await res.json()) as { features?: DwdFeature[] }));
+  }
+
+  /** Austria: every warning with its area, in one answer (~30 kB). */
+  async refreshGeosphere(): Promise<void> {
+    const res = await this.fetchImpl(GEOSPHERE_WARNINGS_URL, {
+      headers: { "user-agent": this.userAgent },
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) throw new Error(`GeoSphere warnings: HTTP ${res.status}`);
+    this.geosphere = parseGeosphere((await res.json()) as Parameters<typeof parseGeosphere>[0]);
+  }
+
+  /** Luxembourg: both regions in three languages, one request at a time (6 small answers). */
+  async refreshMeteolux(): Promise<void> {
+    const byLang: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
+    for (const lang of METEOLUX_LANGS)
+      for (const { lat, long } of METEOLUX_POINTS) {
+        const res = await this.fetchImpl(
+          `${METEOLUX_WARNINGS_URL}?lang=${lang}&lat=${lat}&long=${long}`,
+          { headers: { "user-agent": this.userAgent }, signal: AbortSignal.timeout(30_000) },
+        );
+        if (!res.ok) throw new Error(`MeteoLux warnings: HTTP ${res.status}`);
+        const list = (await res.json()) as unknown;
+        if (!Array.isArray(list)) throw new Error("MeteoLux warnings: not a list");
+        byLang[lang] = [...(byLang[lang] ?? []), ...(list as Vigilance[])];
+      }
+    this.meteolux = parseMeteolux(byLang, this.luxembourg);
   }
 
   /** The newest JSON file of the KNMI dataset (the API lists files, newest first). */
@@ -270,7 +272,10 @@ export class WarningStore {
     this.knmiFile = newest.filename;
   }
 
-  /** DWD updates warnings continuously; every 5 minutes is plenty (KNMI every 10, 3 calls). */
+  /**
+   * DWD updates warnings continuously; every 5 minutes is plenty (KNMI every 10, 3 calls;
+   * GeoSphere every 5, one call; MeteoLux every 10, 6 calls).
+   */
   start(everyS = 300): void {
     const knmi = () => {
       if (this.knmiPause > 0) {
@@ -293,6 +298,31 @@ export class WarningStore {
     };
     void knmi();
     setInterval(knmi, 600_000).unref();
+    const poll = (name: string, refresh: () => Promise<void>, count: () => number, ms: number) => {
+      const go = () =>
+        refresh()
+          .then(() => console.log(`${new Date().toISOString()} ${name} warnings: ${count()} areas`))
+          .catch((err: unknown) =>
+            console.warn(`${new Date().toISOString()} ${name} warnings failed: ${String(err)}`),
+          );
+      void go();
+      setInterval(go, ms).unref();
+    };
+    // GeoSphere's warnings change a few times a day (its own page asks every few minutes)
+    poll(
+      "GeoSphere",
+      () => this.refreshGeosphere(),
+      () => this.geosphere.length,
+      everyS * 1000,
+    );
+    // MeteoLux: six requests a poll, so every 10 minutes like KNMI
+    if (this.luxembourg.length)
+      poll(
+        "MeteoLux",
+        () => this.refreshMeteolux(),
+        () => this.meteolux.length,
+        600_000,
+      );
     const run = () =>
       this.refresh()
         .then(() =>

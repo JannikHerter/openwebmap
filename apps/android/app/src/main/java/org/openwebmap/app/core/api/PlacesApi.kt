@@ -186,7 +186,8 @@ fun isTransitStop(place: Place): Boolean {
 data class WarningText(val headline: String = "", val description: String? = null)
 
 /**
- * An official weather warning (Deutscher Wetterdienst, KNMI): packages/shared `WeatherWarning`.
+ * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux):
+ * packages/shared `WeatherWarning`.
  * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …); `severity`: moderate, severe, extreme.
  */
 @Serializable
@@ -194,15 +195,15 @@ data class WeatherWarning(
     val id: String,
     val group: String = "",
     val severity: String = "moderate",
-    /** Official headline (German for DWD). */
+    /** Official headline (German for DWD); empty when the publisher sends no text (GeoSphere). */
     val headline: String = "",
     val description: String? = null,
     val instruction: String? = null,
     val onset: String? = null,
     val expires: String? = null,
-    /** dwd or knmi. */
+    /** dwd, knmi, geosphere or meteolux. */
     val source: String = "dwd",
-    /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI). */
+    /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux). */
     val lang: String? = null,
     val translations: Map<String, WarningText> = emptyMap(),
 ) {

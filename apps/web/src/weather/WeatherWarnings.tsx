@@ -38,6 +38,16 @@ export async function fetchWarnings(
   return ((await res.json()) as WarningsResponse).warnings;
 }
 
+const SOURCES: Record<WeatherWarning["source"], MessageKey> = {
+  dwd: "wxSource",
+  knmi: "wxSourceKnmi",
+  geosphere: "wxSourceGeosphere",
+  meteolux: "wxSourceMeteolux",
+};
+
+/** "Source: KNMI (CC BY 4.0)": the publisher and its licence. */
+export const warningSource = (w: WeatherWarning) => t(SOURCES[w.source] ?? "wxSource");
+
 /** "Severe weather warning: icy roads", in the UI language. */
 export const warningLabel = (w: WeatherWarning) =>
   `${t(SEVERITY[w.severity])}: ${t(GROUPS[w.group] ?? "wxOther")}`;
@@ -51,9 +61,10 @@ export function samplesAlong(shape: LngLat[], n = 60): LngLat[] {
 }
 
 /**
- * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst)
- * and the Netherlands (KNMI). The publisher's texts are shown when they are in the UI
- * language (DWD: German; KNMI: Dutch and English); otherwise only the translated type.
+ * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
+ * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux). The publisher's texts
+ * are shown when they are in the UI language (DWD: German; KNMI: Dutch and English; MeteoLux:
+ * French, German and English; GeoSphere sends none); otherwise only the translated type.
  */
 export function WeatherWarnings({ points }: { points: LngLat[] }) {
   const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
@@ -87,7 +98,7 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
           </summary>
           <WarningText warning={w} />
           <p className="muted small">
-            <LicensedText text={t(w.source === "knmi" ? "wxSourceKnmi" : "wxSource")} />
+            <LicensedText text={warningSource(w)} />
           </p>
         </details>
       ))}

@@ -750,6 +750,8 @@
   "wxFrom": "{time} saatinden itibaren",
   "wxSource": "Kaynak: Deutscher Wetterdienst (CC BY 4.0)",
   "wxSourceKnmi": "Kaynak: KNMI (CC BY 4.0)",
+  "wxSourceGeosphere": "Kaynak: GeoSphere Austria (CC BY 4.0)",
+  "wxSourceMeteolux": "Kaynak: MeteoLux (CC0)",
   "transit": "Toplu taşıma",
   "transitWhen": "Ne zaman",
   "leaveNow": "Şimdi yola çık",

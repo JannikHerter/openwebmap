@@ -1,6 +1,7 @@
 package org.openwebmap.app.ui
 
 import android.text.format.DateUtils
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -118,7 +119,7 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                         }
                     }
                     Text(
-                        licensed(stringResource(if (w.source == "knmi") R.string.wxSourceKnmi else R.string.wxSource)),
+                        licensed(stringResource(warningSourceRes(w.source))),
                         Modifier.padding(top = 2.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -348,4 +349,13 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
             }
         }
     }
+}
+
+/** The publisher and its licence of a warning (web: `warningSource`). */
+@StringRes
+fun warningSourceRes(source: String): Int = when (source) {
+    "knmi" -> R.string.wxSourceKnmi
+    "geosphere" -> R.string.wxSourceGeosphere
+    "meteolux" -> R.string.wxSourceMeteolux
+    else -> R.string.wxSource
 }

@@ -407,6 +407,8 @@
     <string name="wxUntil">tot %1$s</string>
     <string name="wxSource">Bron: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Bron: KNMI (CC BY 4.0)</string>
+    <string name="wxSourceGeosphere">Bron: GeoSphere Austria (CC BY 4.0)</string>
+    <string name="wxSourceMeteolux">Bron: MeteoLux (CC0)</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>

@@ -1,0 +1,62 @@
+{
+  "fr": [
+    {
+      "datetimeStart": "2026-12-12T06:00:00",
+      "datetimeEnd": "2026-12-12T18:00:00",
+      "level": 3,
+      "type": 2,
+      "group": 0,
+      "region": "north",
+      "description": "Rafales de vent jusqu'à 100 km/h sur les hauteurs."
+    },
+    {
+      "datetimeStart": "2026-12-12T00:00:00+01:00",
+      "datetimeEnd": "2026-12-13T00:00:00+01:00",
+      "level": 2,
+      "type": 5,
+      "group": 0,
+      "region": "all",
+      "description": "Risque de verglas."
+    },
+    {
+      "datetimeStart": "2026-12-12T00:00:00",
+      "datetimeEnd": "2026-12-14T00:00:00",
+      "level": 2,
+      "type": 11,
+      "group": 1,
+      "region": "south",
+      "description": "Crue de la Moselle."
+    }
+  ],
+  "de": [
+    {
+      "datetimeStart": "2026-12-12T06:00:00",
+      "datetimeEnd": "2026-12-12T18:00:00",
+      "level": 3,
+      "type": 2,
+      "group": 0,
+      "region": "north",
+      "description": "Windböen bis 100 km/h in höheren Lagen."
+    },
+    {
+      "datetimeStart": "2026-12-12T00:00:00+01:00",
+      "datetimeEnd": "2026-12-13T00:00:00+01:00",
+      "level": 2,
+      "type": 5,
+      "group": 0,
+      "region": "all",
+      "description": "Glättegefahr."
+    }
+  ],
+  "en": [
+    {
+      "datetimeStart": "2026-12-12T00:00:00+01:00",
+      "datetimeEnd": "2026-12-13T00:00:00+01:00",
+      "level": 2,
+      "type": 5,
+      "group": 0,
+      "region": "all",
+      "description": "Risk of black ice."
+    }
+  ]
+}

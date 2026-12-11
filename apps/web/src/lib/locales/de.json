@@ -750,6 +750,8 @@
   "wxFrom": "ab {time}",
   "wxSource": "Quelle: Deutscher Wetterdienst (CC BY 4.0)",
   "wxSourceKnmi": "Quelle: KNMI (CC BY 4.0)",
+  "wxSourceGeosphere": "Quelle: GeoSphere Austria (CC BY 4.0)",
+  "wxSourceMeteolux": "Quelle: MeteoLux (CC0)",
   "transit": "ÖPNV",
   "transitWhen": "Wann",
   "leaveNow": "Jetzt",

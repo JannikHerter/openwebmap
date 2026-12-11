@@ -74,7 +74,8 @@ data class ChargeLocation(
     val updated: String? = null,
     /**
      * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
-     * bnetza: the German register (no live state).
+     * bnetza: the German register (no live state); bfe: Switzerland's charge points with their
+     * live state (Swiss Federal Office of Energy).
      */
     val source: String = "bnetza",
     /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */

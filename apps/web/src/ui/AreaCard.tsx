@@ -12,7 +12,12 @@ import { reverseArea } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { fetchSummary } from "../traffic/api.ts";
 import { SKY, stationName, temp } from "../weather/Forecast.tsx";
-import { fetchWarnings, WarningText, warningLabel } from "../weather/WeatherWarnings.tsx";
+import {
+  fetchWarnings,
+  WarningText,
+  warningLabel,
+  warningSource,
+} from "../weather/WeatherWarnings.tsx";
 import {
   AREA_MIN_ZOOM,
   type AreaAddress,
@@ -355,7 +360,7 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
         </p>
       ))}
       <p className="muted small">
-        <LicensedText text={t(first.source === "knmi" ? "wxSourceKnmi" : "wxSource")} />
+        <LicensedText text={warningSource(first)} />
       </p>
     </details>
   );

@@ -750,6 +750,8 @@
   "wxFrom": "vanaf {time}",
   "wxSource": "Bron: Deutscher Wetterdienst (CC BY 4.0)",
   "wxSourceKnmi": "Bron: KNMI (CC BY 4.0)",
+  "wxSourceGeosphere": "Bron: GeoSphere Austria (CC BY 4.0)",
+  "wxSourceMeteolux": "Bron: MeteoLux (CC0)",
   "transit": "OV",
   "transitWhen": "Wanneer",
   "leaveNow": "Nu",

@@ -20,13 +20,14 @@ const SOURCES: Record<ChargeLocation["source"], string> = {
   chargy: "Chargy",
   ocpdb: "MobiData BW (OCPDB)",
   bnetza: "Bundesnetzagentur (CC BY 4.0)",
+  bfe: "Bundesamt für Energie BFE",
 };
 
 export function isChargingStation(place: Place): boolean {
   return place.category === "amenity=charging_station";
 }
 
-/** Live availability for a charging station (NL, LU, DE feeds), refreshed every minute. */
+/** Live availability for a charging station (NL, LU, DE, CH feeds), refreshed every minute. */
 export function ChargingInfo({ place }: { place: Place }) {
   const [loc, setLoc] = useState<ChargeLocation | undefined>();
   const [fetched, setFetched] = useState<string | undefined>();

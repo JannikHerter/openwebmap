@@ -10,8 +10,41 @@ samples along a route). Browsers never contact the weather services.
 | DE | DWD Open Data, GeoServer WFS `dwd:Warnungen_Gemeinden_vereinigt` (merged municipality areas, CAP fields) | GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst" (shown with every warning) | ✅ |
 | NL | KNMI Data Platform, dataset `KNMI-public-weather-warnings` v1.0 (JSON, warned area as polygons, texts in Dutch and English) | CC BY 4.0, attribution "KNMI" | ✅ |
 | DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **not authorised** | ❌ not included — BBK (2026-12-09): there is no official free interface; `api31` only exists for warnung.bund.de, is undocumented, unauthorised and will change, and part of its data isn't free of copyright. A direct MoWaS connection is only for "Warnmultiplikatoren" that push every warning to people within 60–120 s with a wake-up alert, which a map isn't. They suggest pointing to the NINA app ([licence-requests.md](licence-requests.md)) |
-| BE | KMI/IRM | not open | ❌ |
-| LU | MeteoLux warnings (data.public.lu, HVD, CSV per region) | CC0 (verify) | not integrated yet |
+| AT | GeoSphere Austria Warn API `warnungen.zamg.at/wsapp/api/getWarnstatus` (one feature per warning, merged municipality areas in EPSG:31287, no texts) | CC BY 4.0 (data.hub.geosphere.at, dataset `warnungen-v1`, EU high-value dataset), attribution "GeoSphere Austria" | ✅ |
+| LU | MeteoLux API `metapi.ana.lu/api/v1/metweb/warnings` (per point: the warnings of its region, texts in fr/de/en/lb) | CC0 (stated by the API; the same warnings are a data.public.lu high-value dataset) | ✅ |
+| BE | KMI/IRM | not open; MeteoAlarm's feeds carry its warnings, terms not read yet ([licence-requests.md](licence-requests.md)) | ❌ |
+| CH, LI | MeteoSwiss | OGD since 2025, no warnings API found (2026-12-11) | ❌ |
+
+### GeoSphere Austria (AT)
+
+- **One request every 5 minutes** (~30 kB): every warning with the merged area of its
+  municipalities, `wtype` (1 wind, 2 rain, 3 snow, 4 black ice, 5 thunderstorm, 6 heat,
+  7 cold; the warning page's own configuration) and `wlevel` (1 yellow, 2 orange, 3 red),
+  start and end as Unix times. The automated thunderstorm warnings (`gwa…`, an hour each)
+  come with the others.
+- **Projection:** the API answers in EPSG:31287 (MGI / Austria Lambert); `geosphere.ts`
+  converts the areas to WGS84 once per poll (checked against GDAL within a metre). GeoSphere
+  simplified the outlines by ~375 m.
+- **No texts:** `getWarnstatus` has none. The per-point endpoint (`getWarningsForCoords`) has
+  the German and English texts (impacts, advice), one request per warning and point; not used
+  yet, so a card shows the translated type and the times.
+- GeoSphere warns for the settled areas only: high alpine regions get no warning.
+
+### MeteoLux (LU)
+
+- **Two regions.** MeteoLux warns for "north" and "south" (or "all"). Their border is the
+  parallel **49.8204° N**: MeteoAlarm's areas "Luxembourg-North" and "Luxembourg-South" (which
+  MeteoLux feeds) meet on that line. The service cuts Luxembourg's outline (from
+  `imagery-coverage.json`) there.
+- **Every 10 minutes six requests**: one point in each region (Clervaux, Luxembourg City) in
+  French, German and English. A warning's French text is its own (`lang: "fr"`), the others
+  are translations; only weather warnings (`group` 0), not floods or air quality.
+- `level` 2 yellow, 3 orange, 4 red; `type` as MeteoLux's app names it (2 wind, 3 rain, 4 snow,
+  5 black ice, 6 thunderstorm, 9 heat, 10 cold). Times without a zone are read as
+  Luxembourg's local time.
+- No warning was in force while this was built (2026-12-11): the parser's fixture is
+  hand-written in the API's documented structure (OpenAPI `Vigilance`). Check the first real
+  warning against it.
 
 Only warnings of severity "moderate" or stronger are shown; "minor" ones (light frost,
 light snow) are left out as noise. The publisher's texts are shown when they are in the UI
