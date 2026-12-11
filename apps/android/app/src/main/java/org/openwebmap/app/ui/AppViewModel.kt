@@ -890,16 +890,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.stack.size <= 1) return false
         val left = s.panel
         if (left == Panel.CATEGORY) areaFrom = null
+        if (left == Panel.PLACE) designJob?.cancel()
         _ui.update {
             var next = it.copy(stack = it.stack.dropLast(1), collapsed = false)
             next = when (left) {
                 // what the card had loaded goes with it: opened again, it asks again (the
                 // weather of this morning, or photos that didn't arrive in a dead zone)
-                Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras())
+                // (and the Tours designed to it)
+                Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras(), tourDesign = null)
                 Panel.DIRECTIONS -> next.copy(
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
-                )
+                ).let { n -> if (n.tripOnly) n.copy(linkOptions = null, tripOnly = false) else n }
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
                 Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
                 Panel.EVENT -> next.copy(event = null)
