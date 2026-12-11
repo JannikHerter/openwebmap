@@ -1,9 +1,9 @@
-import { test as base, type Page } from "@playwright/test";
+import { test as base, type Page, type Route } from "@playwright/test";
 
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
- * The test runner the e2e suites use: Playwright's, with four additions.
+ * The test runner the e2e suites use: Playwright's, with five additions.
  *
  * 1. Every `page.goto()` and `page.reload()` returns only once the app's lazily loaded code is
  *    in (dev build). The dev build serves the app as hundreds of single modules; the views
@@ -20,7 +20,10 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    30 plans, then one every 2 s, and all tests are one client: the car and bike tests used
  *    that up, and a public transport test got a 429 depending on what ran before it. Now only
  *    the tests about public transport use it.
- * 4. A failed test says when the environment had a hand in it: Chrome aborted requests with
+ * 4. The places service's lookups that its rate limit refused are asked again until it answers
+ *    them (`withoutRateLimit`): the tests about its live feeds (car parks, weather, charging
+ *    stops) got a 429 depending on how many place cards had been opened before them.
+ * 5. A failed test says when the environment had a hand in it: Chrome aborted requests with
  *    ERR_NETWORK_CHANGED (it drops every open connection when it sees the machine's network
  *    change; seen in bursts while other worktrees ran Docker containers), or one of our
  *    services refused a request with 429 (its per-client rate limit: all tests are one client).
@@ -68,6 +71,10 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
           url.pathname === "/api/transit/v6/plan" && url.searchParams.get("numItineraries") === "1",
         (route) => route.fulfill({ json: { itineraries: [], direct: [] } }),
       );
+      await page.route(
+        (url) => PLACES_LIMITED.test(url.pathname),
+        (route) => withoutRateLimit(route),
+      );
       const networkChanged: string[] = [];
       const limited: string[] = [];
       const at = () => new Date().toISOString();
@@ -101,6 +108,32 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
 });
 
 const PATCHED = Symbol("owm:settles-navigations");
+
+/**
+ * The places service's lookups that count against a client's `lookups` and `charging` limits
+ * (apps/places/src/server.ts: 60, then one a second). Not its tiles (`/v1/street/tiles/*`), which
+ * have a limit of their own.
+ */
+const PLACES_LIMITED =
+  /^\/api\/places\/v1\/(media|reviews(\/summary)?|street(\/(?!tiles\/)[^/]+\/[^/]+)?|parking|forecast|charging\/along)$/;
+
+/**
+ * A lookup the places service refused for the client's rate limit is asked again until it is
+ * answered (the limit gives one a second), within the app's own deadline for the request
+ * (REQUEST_TIMEOUT_MS, 15 s). All tests are one client to it, both e2e slots of the machine
+ * too: a full run used up `lookups` with place cards, and the car parks, weather forecast and
+ * charging stops tests, which use the live feeds, got a 429 and nothing to show. Now that
+ * costs them time, not the answer. Writes (`POST /v1/reviews`) go through untouched.
+ */
+async function withoutRateLimit(route: Route): Promise<void> {
+  if (route.request().method() !== "GET") return route.fallback();
+  const deadline = Date.now() + 12_000;
+  for (;;) {
+    const response = await route.fetch();
+    if (response.status() !== 429 || Date.now() > deadline) return route.fulfill({ response });
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+}
 
 /**
  * Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). When the
