@@ -685,7 +685,7 @@
   "parkingNowLegend": "now",
   "parkingUsualNoData": "Not counted on this day yet",
   "parkingUsualSource": "Learnt from the operator's live counts since {since}, not from visitors",
-  "chargingBusy": "all {total} in use",
+  "chargingBusy": "none of {total} free",
   "chargingReported": "reported {ago}",
   "chargingChecked": "checked {ago}",
   "chargingSource": "Source",

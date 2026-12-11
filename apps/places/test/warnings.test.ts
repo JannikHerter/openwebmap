@@ -232,29 +232,43 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
       return new Response(JSON.stringify(json[lang] ?? []), { status: 200 });
     }) as unknown as typeof fetch;
     const store = new WarningStore("test", fake, lu);
-    await expect(store.refreshMeteolux()).rejects.toThrow(/translations missing/);
+    await expect(store.refreshMeteolux()).rejects.toThrow(/not all answered/);
     const at = Date.parse("2026-12-12T10:00:00Z");
     const warnings = store.at([[6.03, 50.055]], at).warnings;
     expect(warnings).toHaveLength(2);
     expect(warnings[0]?.translations?.en).toBeUndefined();
   });
 
-  it("keeps the last warnings when a region has no answer at all", async () => {
-    const ok = (async (url: string) => {
-      const lang = new URL(url).searchParams.get("lang") as "fr" | "de" | "en";
-      return new Response(JSON.stringify(json[lang] ?? []), { status: 200 });
-    }) as unknown as typeof fetch;
-    let down = false;
+  it("keeps a region's last warnings when its point has no answer, and updates the other", async () => {
+    // as the API answers: a point's own region and the warnings for all of Luxembourg
+    const answer = (url: string, list: unknown) => {
+      const q = new URL(url).searchParams;
+      const lang = q.get("lang") as "fr" | "de" | "en";
+      const region = q.get("lat") === "49.611" ? "south" : "north";
+      const own = ((json[lang] ?? []) as Array<{ region: string }>).filter(
+        (v) => v.region === region || v.region === "all",
+      );
+      return new Response(JSON.stringify(list ?? own), { status: 200 });
+    };
+    let phase = 0;
     const fake = (async (url: string) => {
-      if (down && url.includes("lat=49.611")) return new Response("", { status: 503 });
-      return ok(url);
+      const south = url.includes("lat=49.611");
+      if (phase === 1 && south) return new Response("", { status: 503 });
+      // the second poll: the north's warnings ended (an empty answer)
+      return answer(url, phase === 1 ? [] : undefined);
     }) as unknown as typeof fetch;
     const store = new WarningStore("test", fake, lu);
     await store.refreshMeteolux();
-    down = true;
+    phase = 1;
     await expect(store.refreshMeteolux()).rejects.toThrow(/HTTP 503/);
     const at = Date.parse("2026-12-12T10:00:00Z");
-    expect(store.at([[6.13, 49.611]], at).warnings).toHaveLength(1);
+    // the south keeps its warning for all of Luxembourg; the north's own one is gone
+    expect(store.at([[6.13, 49.611]], at).warnings.map((w) => w.id)).toEqual([
+      "meteolux:all:5:2:2026-12-12T00:00:00+01:00",
+    ]);
+    expect(store.at([[6.03, 50.055]], at).warnings.map((w) => w.id)).toEqual([
+      "meteolux:all:5:2:2026-12-12T00:00:00+01:00",
+    ]);
   });
 });
 
@@ -282,5 +296,15 @@ describe("chains of warnings", () => {
       ["e", "2026-12-12T06:00:00Z", "2026-12-12T07:00:00Z"],
       ["d", "2026-12-12T10:00:00Z", "2026-12-12T11:00:00Z"],
     ]);
+  });
+
+  it("doesn't join warnings for different points of a route", () => {
+    const a = storm("a", "2026-12-12T05:00:00Z", "2026-12-12T06:00:00Z");
+    const b = storm("b", "2026-12-12T06:00:00Z", "2026-12-12T07:00:00Z");
+    const where = new Map<unknown, string>([
+      [a, "10"],
+      [b, "01"],
+    ]);
+    expect(mergeChains([a, b], (w) => where.get(w) ?? "").map((w) => w.id)).toEqual(["a", "b"]);
   });
 });

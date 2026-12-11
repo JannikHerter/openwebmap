@@ -53,6 +53,9 @@ describe("licenseParts", () => {
         "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
       ],
     ]);
+    expect(urls("Bundesamt für Energie BFE (Opendata BY ASK)")).toEqual([
+      ["Opendata BY ASK", "https://opendata.swiss/en/terms-of-use#terms_by_ask"],
+    ]);
   });
 
   it("leaves a word after the version out of the licence", () => {

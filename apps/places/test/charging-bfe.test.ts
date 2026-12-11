@@ -44,6 +44,39 @@ describe("Swiss charging points (BFE, OICP)", () => {
     expect(geneva?.location.name).toBe("Exemple");
   });
 
+  it("joins an operator's charge points a few metres apart into one site", () => {
+    const record = (id: string, pos: string, plug = "Type 2 Outlet") => ({
+      EvseID: id,
+      Accessibility: "Free publicly accessible",
+      GeoCoordinates: { Google: pos },
+      Plugs: [plug],
+      ChargingFacilities: [{ power: "22.0", powertype: "AC_3_PHASE" }],
+    });
+    const file = (records: unknown[], operator = "CH*EXA") => ({
+      OperatorID: operator,
+      OperatorName: operator,
+      EVSEDataRecord: records,
+    });
+    const json = JSON.stringify({
+      EVSEData: [
+        file([
+          record("CH*EXA*E1", "47.37524 8.53512"),
+          record("CH*EXA*E2", "47.37528 8.53515"), // 5 m away
+          record("CH*EXA*E3", "47.37540 8.53512"), // 18 m away
+          record("CH*EXA*E4", "47.37560 8.53512"), // 40 m: another site
+        ]),
+        file([record("CH*EXB*E1", "47.37525 8.53513")], "CH*EXB"), // another operator
+      ],
+    });
+    const merged = parseBfeData(new TextEncoder().encode(json));
+    expect(merged.map((s) => [s.location.id, s.evses])).toEqual([
+      ["bfe:CH*EXA@8.53512,47.37524", [["CH*EXA*E1", "CH*EXA*E2", "CH*EXA*E3"]]],
+      ["bfe:CH*EXA@8.53512,47.37560", [["CH*EXA*E4"]]],
+      ["bfe:CH*EXB@8.53513,47.37525", [["CH*EXB*E1"]]],
+    ]);
+    expect(merged[0]?.location.connectors[0]?.total).toBe(3);
+  });
+
   it("swaps positions sent as longitude, latitude and drops those outside Switzerland", () => {
     expect(bfePosition("46.6691 7.873597")).toEqual([7.873597, 46.6691]);
     expect(bfePosition("7.873597 46.6691")).toEqual([7.873597, 46.6691]);

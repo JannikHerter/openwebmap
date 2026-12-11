@@ -685,7 +685,7 @@
   "parkingNowLegend": "şu an",
   "parkingUsualNoData": "Bu gün için henüz sayım yok",
   "parkingUsualSource": "{since} tarihinden beri işletmecinin canlı sayımlarından öğrenildi, ziyaretçilerden değil",
-  "chargingBusy": "{total} noktanın tamamı kullanımda",
+  "chargingBusy": "{total} noktadan hiçbiri boş değil",
   "chargingReported": "{ago} bildirildi",
   "chargingChecked": "{ago} kontrol edildi",
   "chargingSource": "Kaynak",

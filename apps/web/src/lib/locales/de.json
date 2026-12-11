@@ -685,7 +685,7 @@
   "parkingNowLegend": "jetzt",
   "parkingUsualNoData": "An diesem Tag noch nicht gezählt",
   "parkingUsualSource": "Aus den Live-Zählungen des Betreibers seit {since} gelernt, nicht aus Besucherdaten",
-  "chargingBusy": "alle {total} belegt",
+  "chargingBusy": "keiner von {total} frei",
   "chargingReported": "gemeldet {ago}",
   "chargingChecked": "abgerufen {ago}",
   "chargingSource": "Quelle",

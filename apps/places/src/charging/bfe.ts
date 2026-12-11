@@ -176,12 +176,75 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
     }
   });
   const out: BfeSite[] = [];
-  for (const { location, groups } of sites.values()) {
+  for (const { location, groups } of mergeNearby([...sites.values()])) {
     const list = [...groups.values()].sort((a, b) => b.conn.powerKw - a.conn.powerKw);
     location.connectors = list.map((g) => g.conn);
     out.push({ location, evses: list.map((g) => g.evses) });
   }
   return out;
+}
+
+/** Charge points of one operator this close to a site's first one belong to that site. */
+export const BFE_SITE_RADIUS_M = 25;
+
+/**
+ * One site for one station: operators give the charge points of a car park or a hub
+ * positions a few metres apart (in December 2026 3,100 of 7,600 sites had one of the same
+ * operator within 10 m), and a card would show only part of it. Each site joins the first
+ * site of its operator within BFE_SITE_RADIUS_M of it (measured from that first site, so a
+ * row of chargers along a street doesn't chain into one).
+ */
+function mergeNearby<
+  S extends {
+    location: FeedLocation;
+    groups: Map<string, { conn: ChargeConnectors; evses: string[] }>;
+  },
+>(sites: S[]): S[] {
+  const cell = 0.001; // ~110 m north-south, ~75 m east-west: neighbours are in the 3×3 cells
+  const grid = new Map<string, S[]>();
+  const out: S[] = [];
+  for (const site of sites) {
+    const [lon, lat] = site.location.lngLat;
+    const cx = Math.floor(lon / cell);
+    const cy = Math.floor(lat / cell);
+    const op = operatorOf(site.location);
+    let into: S | undefined;
+    for (let dx = -1; dx <= 1 && !into; dx++)
+      for (let dy = -1; dy <= 1 && !into; dy++)
+        for (const other of grid.get(`${cx + dx}:${cy + dy}`) ?? [])
+          if (
+            operatorOf(other.location) === op &&
+            metres(other.location.lngLat, site.location.lngLat) <= BFE_SITE_RADIUS_M
+          ) {
+            into = other;
+            break;
+          }
+    if (!into) {
+      out.push(site);
+      const key = `${cx}:${cy}`;
+      grid.set(key, [...(grid.get(key) ?? []), site]);
+      continue;
+    }
+    for (const [key, group] of site.groups) {
+      const mine = into.groups.get(key);
+      if (!mine) into.groups.set(key, group);
+      else {
+        mine.conn.total += group.conn.total;
+        mine.evses.push(...group.evses);
+      }
+    }
+    into.location.name ??= site.location.name;
+    into.location.address ??= site.location.address;
+  }
+  return out;
+}
+
+/** The OperatorID of a site's id ("bfe:CH*EXA@8.53512,47.37524"). */
+const operatorOf = (loc: FeedLocation) => loc.id.slice(0, loc.id.indexOf("@"));
+
+function metres(a: [number, number], b: [number, number]): number {
+  const kx = 111_320 * Math.cos((a[1] * Math.PI) / 180);
+  return Math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 110_574);
 }
 
 /** EVSE id → state, from the status file. */
@@ -220,6 +283,8 @@ export function withStates(sites: BfeSite[], states: Map<string, string>): FeedL
 
 const DATA_EVERY_S = 6 * 3600;
 const STATUS_EVERY_S = 120;
+/** Without any charge points (a first start whose download failed): try again this often. */
+const DATA_RETRY_S = 600;
 /** States older than this are dropped: counts from a stalled feed would look live. */
 export const BFE_STATES_MAX_AGE_MS = 15 * 60_000;
 
@@ -345,12 +410,21 @@ export class BfeFeed {
         .then(() => log(`${this.sites.length} sites`))
         .catch(warn);
     // a failed poll keeps the last counts until they are too old, then the sites go without
-    const status = () =>
-      this.refreshStatus().catch((err: unknown) => {
+    let lastTry = Date.now();
+    const status = () => {
+      // states only mean something once the charge points are in: without them (no cache and
+      // a failed first download) the charge points are asked again every 10 min, not in 6 h
+      if (!this.sites.length) {
+        if (Date.now() - lastTry < DATA_RETRY_S * 1000) return;
+        lastTry = Date.now();
+        void data();
+        return;
+      }
+      void this.refreshStatus().catch((err: unknown) => {
         warn(err);
         this.publish();
       });
-    // states only mean something once the charge points are in
+    };
     void data().then(status);
     setInterval(data, DATA_EVERY_S * 1000).unref();
     setInterval(status, STATUS_EVERY_S * 1000).unref();

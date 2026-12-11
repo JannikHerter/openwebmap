@@ -59,6 +59,12 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       url: "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
     }),
   },
+  {
+    // opendata.swiss's terms "Open use. Must provide the source. Commercial use only with
+    // permission" (the Swiss charging data, BFE)
+    re: /\bOpendata BY ASK\b/gi,
+    url: (m) => ({ text: m[0], url: "https://opendata.swiss/en/terms-of-use#terms_by_ask" }),
+  },
 ];
 
 /**

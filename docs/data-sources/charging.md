@@ -147,11 +147,15 @@ map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/char
 
 - **Charge points**, ~1 MB gzipped (27 MB of JSON, 20,000 records), regenerated every minute
   but fetched every **6 hours**: sites change rarely. One record per charge point; the service
-  groups them into sites by operator and position (to ~1 m) and per plug and power. Records
+  groups them into sites by operator and position, and per plug and power. Operators give
+  the points of one car park or hub positions a few metres apart: a point within 25 m of an
+  operator's site joins it (measured from the site's first point, so chargers along a street
+  don't chain), 7,640 sites become ~5,300. Records
   with `Accessibility: "Restricted access"` (private and company chargers, ~4,600) and test
   stations are left out. A charge point with several plugs is in the group of each standard
   (CCS and CHAdeMO: found by either plug filter; a household socket next to a standard plug
-  doesn't count), as in the OCPDB feed. OICP doesn't say which facility powers which plug: a
+  doesn't count), as in the OCPDB feed. A station's total adds up its groups, so such a point
+  counts twice there (~100 of 15,500 points have two standards). OICP doesn't say which facility powers which plug: a
   DC plug gets the fastest DC facility, an AC plug the fastest AC one. Power comes from
   `power`, else amperage × voltage; ~1,150 records have neither (the cards then show no kW).
   Positions: some operators send "lon lat" instead of "lat lon" (26 records, swapped back),
@@ -160,12 +164,16 @@ map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/char
   with one charge point `Unknown`, `EvseNotFound` or without a state shows no live count (not
   "0 of 2 free"). When the polls fail for **15 minutes** the counts go (the sites stay): old
   counts would look live, also after the next download of the charge points.
+- Without charge points (a first start whose download failed, no cache) the states aren't
+  fetched; the charge points are tried again every 10 minutes instead of in 6 hours.
 - Both files are kept on disk (`charging-bfe-*.json`): after a restart the charge points
   (up to a week old) and states (up to 15 minutes) are served until the next poll.
   `PLACES_CHARGING_BFE=0` leaves the source out.
 - **Terms.** geocat.ch's metadata says "Opendata BY ASK: free use, the source must be named,
-  commercial use only with the data provider's permission". OpenWebMap is non-commercial (no
-  ads, fees or sponsors), and the card names "Bundesamt für Energie BFE". If that ever
+  commercial use only with the data provider's permission"; opendata.swiss asks the source
+  as author, dataset title and a link. OpenWebMap is non-commercial (no ads, fees or
+  sponsors), and the card says 'Bundesamt für Energie BFE, "Ladestationen" (Opendata BY
+  ASK)', the terms linked (`@openwebmap/shared/licenses`). If that ever
   changes, ask the SFOE first. For the same reason the test fixtures are hand-written.
 
 ## Belgium

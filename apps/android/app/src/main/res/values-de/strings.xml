@@ -446,7 +446,7 @@
     <string name="plugType1">Typ 1</string>
     <string name="plugOther">Anderer Stecker</string>
     <string name="chargingFree">%1$s von %2$s frei</string>
-    <string name="chargingBusy">alle %1$s belegt</string>
+    <string name="chargingBusy">keiner von %1$s frei</string>
     <string name="chargingReported">gemeldet %1$s</string>
     <string name="chargingSource">Quelle</string>
     <string name="chargingAdHoc">Ohne Vertrag</string>

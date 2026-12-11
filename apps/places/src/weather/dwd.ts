@@ -117,10 +117,16 @@ interface KnmiWarning {
  * One warning for a chain of them: GeoSphere issues its automatic thunderstorm warnings an
  * hour at a time, back to back over the same place, and three "Thunderstorm" rows would push
  * other warnings out of the three a card shows. Warnings of one source, type, level and text
- * whose times touch or overlap become one, from the first onset to the last end.
+ * whose times touch or overlap become one, from the first onset to the last end; `where`
+ * (the asked points a warning covers) must be the same too, so warnings for two stretches of
+ * a route aren't read as one for the whole route.
  */
-export function mergeChains(warnings: WeatherWarning[]): WeatherWarning[] {
-  const key = (w: WeatherWarning) => `${w.source}|${w.group}|${w.severity}|${w.headline}`;
+export function mergeChains(
+  warnings: WeatherWarning[],
+  where: (w: WeatherWarning) => string = () => "",
+): WeatherWarning[] {
+  const key = (w: WeatherWarning) =>
+    `${w.source}|${w.group}|${w.severity}|${w.headline}|${where(w)}`;
   const start = (w: WeatherWarning) => (w.onset ? Date.parse(w.onset) : Number.NEGATIVE_INFINITY);
   const end = (w: WeatherWarning) => (w.expires ? Date.parse(w.expires) : Number.POSITIVE_INFINITY);
   const out: WeatherWarning[] = [];
@@ -217,13 +223,19 @@ export class WarningStore {
   /** Warnings in force (not expired) at any of the points, most severe first. */
   at(points: Array<[number, number]>, now = Date.now()): WarningsResponse {
     const found = new Map<string, WeatherWarning>();
+    /** which of the points each warning covers ("0110") */
+    const covers = new Map<WeatherWarning, string>();
     for (const area of [...this.areas, ...this.knmi, ...this.geosphere, ...this.meteolux]) {
       if (found.has(area.warning.id)) continue;
       if (area.warning.expires && Date.parse(area.warning.expires) < now) continue;
-      if (points.some((pt) => inArea(pt, area))) found.set(area.warning.id, area.warning);
+      const cover = points.map((pt) => (inArea(pt, area) ? "1" : "0")).join("");
+      if (cover.includes("1")) {
+        found.set(area.warning.id, area.warning);
+        covers.set(area.warning, cover);
+      }
     }
     const time = (iso: string | undefined, none: number) => (iso ? Date.parse(iso) : none);
-    const warnings = mergeChains([...found.values()]).sort(
+    const warnings = mergeChains([...found.values()], (w) => covers.get(w) ?? "").sort(
       (a, b) =>
         ORDER[a.severity] - ORDER[b.severity] ||
         Math.max(now, time(a.onset, now)) - Math.max(now, time(b.onset, now)),
@@ -250,15 +262,18 @@ export class WarningStore {
     this.geosphere = parseGeosphere((await res.json()) as Parameters<typeof parseGeosphere>[0]);
   }
 
+  /** The last answers per MeteoLux point ("lat,long"), by language. */
+  private meteoluxAnswers = new Map<string, Partial<Record<MeteoluxLang, Vigilance[]>>>();
+
   /**
    * Each region from its point, in three languages. A point needs one answer: the other
    * languages are translations, so a timeout on one of them doesn't hold back a new warning.
-   * Without any answer for a point the last warnings stay.
+   * A point without any answer keeps its last ones, and the other region is updated anyway.
    */
   async refreshMeteolux(): Promise<void> {
-    const byLang: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
     const errors: string[] = [];
     for (const { lat, long } of METEOLUX_POINTS) {
+      const answers: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
       let answered = false;
       for (const lang of METEOLUX_LANGS) {
         try {
@@ -269,17 +284,20 @@ export class WarningStore {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const list = (await res.json()) as unknown;
           if (!Array.isArray(list)) throw new Error("not a list");
-          byLang[lang] = [...(byLang[lang] ?? []), ...(list as Vigilance[])];
+          answers[lang] = list as Vigilance[];
           answered = true;
         } catch (err) {
           errors.push(`${lang} ${lat},${long}: ${String(err)}`);
         }
       }
-      if (!answered) throw new Error(`MeteoLux warnings: ${errors.join("; ")}`);
+      if (answered) this.meteoluxAnswers.set(`${lat},${long}`, answers);
     }
+    const byLang: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
+    for (const answers of this.meteoluxAnswers.values())
+      for (const lang of METEOLUX_LANGS)
+        byLang[lang] = [...(byLang[lang] ?? []), ...(answers[lang] ?? [])];
     this.meteolux = parseMeteolux(byLang, this.luxembourg);
-    if (errors.length)
-      throw new Error(`MeteoLux warnings, some translations missing: ${errors.join("; ")}`);
+    if (errors.length) throw new Error(`MeteoLux warnings, not all answered: ${errors.join("; ")}`);
   }
 
   /** The newest JSON file of the KNMI dataset (the API lists files, newest first). */

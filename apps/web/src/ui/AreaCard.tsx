@@ -351,9 +351,12 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
           {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
         </p>
       ))}
-      <p className="muted small">
-        <LicensedText text={warningSource(first)} />
-      </p>
+      {/* each publisher once: at a border the row has warnings of two */}
+      {[...new Set(warnings.map(warningSource))].map((source) => (
+        <p key={source} className="muted small">
+          <LicensedText text={source} />
+        </p>
+      ))}
     </details>
   );
 }
