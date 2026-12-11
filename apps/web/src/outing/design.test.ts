@@ -133,6 +133,27 @@ describe("designTour", () => {
     expect(found.suggestions[1]?.hikeS).toBe(4 * 3600);
   });
 
+  it("by public transport, a Tour that falls out makes room for the next best", async () => {
+    // with heights every hike to B is 2 h longer: B's last bus at 4.5 h is missed, the next is
+    // the next morning. A → B and B and back fall out; B → A, fourth, takes their place
+    const d = deps(
+      [a, b],
+      [],
+      (q, id) =>
+        q.from !== HOME && id === "B" && (q.time ?? 0) > T0 + 4.5 * H
+          ? [itinerary(T0 + 24 * H, T0 + 25 * H)]
+          : ride(q, id),
+      (from, to) => flat(from, to) + (to === "B" ? 2 * 3600 : 0),
+    );
+    const found = await designTour(input("transit"), undefined, d, T0);
+    expect(
+      found.suggestions.map((s) => [s.start.place.name, s.end.place.name, s.totalS / 3600]),
+    ).toEqual([
+      ["A", "A", 7],
+      ["B", "A", 7.5],
+    ]);
+  });
+
   it("by public transport, offers nothing when no start is reached or home is only the next day", async () => {
     const none = deps([a], [], () => [], flat);
     expect(await designTour(input("transit"), undefined, none, T0)).toEqual({
