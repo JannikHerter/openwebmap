@@ -237,7 +237,7 @@ sealed interface MapTap {
     /** A station of the air quality layer, by its `AirStation.id`. */
     data class Air(val stationId: String) : MapTap
     /** Hiking or cycling routes (web: RoutePopups.tsx). */
-    data class Routes(val routes: List<WaymarkedRoute>) : MapTap
+    data class Routes(val routes: List<WaymarkedRoute>, val at: LngLat) : MapTap
     data object Nothing : MapTap
 }
 
@@ -1467,7 +1467,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val features = map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling") +
             map.queryRenderedFeatures(lineBox, "owm-pt-urban", "owm-pt-rail", "owm-pt-bus")
         val routes = waymarkedRoutes(features.map { f -> ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) } })
-        if (routes.isNotEmpty()) return MapTap.Routes(routes)
+        if (routes.isNotEmpty()) return MapTap.Routes(routes, toLngLat(point))
         // a town's name: only where it is drawn (with room around it, a tap next to a big label
         // meant the spot)
         for (f in map.queryRenderedFeatures(point, *PLACE_LABELS)) {
@@ -1479,7 +1479,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     }
 }
 
-private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network", "g", "m", "refs")
+private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network", "id", "g", "m", "refs")
 
 private fun poiText(properties: JsonObject?, key: String): String? =
     properties?.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }

@@ -180,6 +180,15 @@ import org.openwebmap.app.core.outing.DesignInput
 import org.openwebmap.app.core.outing.DesignResult
 import org.openwebmap.app.core.outing.TourSuggestion
 import org.openwebmap.app.core.outing.designTour
+import org.openwebmap.app.core.outing.HikesException
+import org.openwebmap.app.core.outing.HikesRoute
+import org.openwebmap.app.core.outing.STAGE_LENGTHS
+import org.openwebmap.app.core.outing.Stage
+import org.openwebmap.app.core.outing.TRAVEL_TIMES
+import org.openwebmap.app.core.outing.hikesRequest
+import org.openwebmap.app.core.outing.hikingDay
+import org.openwebmap.app.core.outing.stageLine
+import org.openwebmap.app.core.outing.stageTrip
 import org.openwebmap.app.core.text.routeOptionsFrom
 import org.openwebmap.app.core.text.toGPXRoute
 import org.openwebmap.app.map.Sketch
@@ -225,7 +234,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES }
 
 /**
  * The street photo viewer (web: street/StreetViewer.tsx): near `at` (a place's name, or null
@@ -259,6 +268,23 @@ data class TourDesign(
     val suggestions: List<TourSuggestion> = emptyList(),
     /** Starts found near the goal (with none of them a connection there and back: says so). */
     val starts: Int = 0,
+)
+
+/** Stages being asked, there, or why not (no home known, failed, the service has no hiking routes). */
+enum class HikesStatus { BUSY, DONE, NO_START, FAILED, UNAVAILABLE }
+
+/**
+ * Hikes by public transport (web: outing/HikesPanel.tsx): Stages of waymarked routes reached from
+ * home, or of one `route` picked on the map. `length` and `travel` index [STAGE_LENGTHS] and
+ * [TRAVEL_TIMES]; `timeMs`: the day of the hike.
+ */
+data class HikesUi(
+    val timeMs: Long,
+    val route: HikesRoute? = null,
+    val length: Int = 1,
+    val travel: Int = 1,
+    val status: HikesStatus = HikesStatus.BUSY,
+    val stages: List<Stage> = emptyList(),
 )
 
 enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
@@ -386,6 +412,8 @@ data class UiState(
     val outingStart: Place? = null,
     /** "Hike up here" on a goal's card: the Tours proposed to it. */
     val tourDesign: TourDesign? = null,
+    /** Hikes by public transport (Panel.HIKES). */
+    val hikes: HikesUi? = null,
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
     /** Official weather warnings along the selected route. */
@@ -891,6 +919,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val left = s.panel
         if (left == Panel.CATEGORY) areaFrom = null
         if (left == Panel.PLACE) designJob?.cancel()
+        if (left == Panel.HIKES) hikesJob?.cancel()
         _ui.update {
             var next = it.copy(stack = it.stack.dropLast(1), collapsed = false)
             next = when (left) {
@@ -909,6 +938,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.REACH -> next.copy(reach = null)
                 Panel.MEASURE -> next.copy(measure = null)
                 Panel.TIMELINE -> next.copy(timeline = null)
+                Panel.HIKES -> next.copy(hikes = null)
                 else -> next
             }
             next
@@ -949,6 +979,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         incidentsJob?.cancel()
         extrasJob?.cancel()
         reachJob?.cancel()
+        hikesJob?.cancel()
         if (Panel.TIMELINE in _ui.value.stack) leaveTimeline()
         setSketch("reach", emptyList())
         setSketch("measure", emptyList())
@@ -2710,6 +2741,81 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
                 outing = OutingSettings(design.approach), tourDesign = null,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+            )
+        }
+        push(Panel.DIRECTIONS)
+        loadRoutes()
+    }
+
+    private var hikesJob: Job? = null
+
+    /**
+     * Hikes by public transport: the Stages a trip from home reaches, or (`route`) those of a
+     * route picked on the map (web: state.tsx `showHikes`). The day: the time chosen for trips,
+     * else this morning or the next.
+     */
+    fun showHikes(route: HikesRoute? = null) {
+        _ui.update { it.copy(hikes = HikesUi(timeMs = it.tripTime ?: hikingDay(System.currentTimeMillis()), route = route)) }
+        push(Panel.HIKES)
+        loadHikes()
+    }
+
+    fun setHikesLength(i: Int) {
+        _ui.update { u -> u.copy(hikes = u.hikes?.takeIf { it.length != i }?.copy(length = i) ?: u.hikes) }
+        loadHikes()
+    }
+
+    fun setHikesTravel(i: Int) {
+        _ui.update { u -> u.copy(hikes = u.hikes?.takeIf { it.travel != i }?.copy(travel = i) ?: u.hikes) }
+        loadHikes()
+    }
+
+    private fun loadHikes() {
+        hikesJob?.cancel()
+        val asked = _ui.value.hikes ?: return
+        _ui.update { it.copy(hikes = asked.copy(status = HikesStatus.BUSY, stages = emptyList())) }
+        hikesJob = viewModelScope.launch {
+            fun done(status: HikesStatus, stages: List<Stage> = emptyList()) =
+                _ui.update { u -> u.copy(hikes = u.hikes?.takeIf { it.route == asked.route && it.length == asked.length && it.travel == asked.travel }?.copy(status = status, stages = stages)) }
+            // from Home, else where the device is (as an Outing by public transport)
+            val home = if (asked.route != null) null
+            else c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
+                ?: c.location.awaitRecentFix(15_000)?.lngLat
+                ?: return@launch done(HikesStatus.NO_START)
+            val request = hikesRequest(STAGE_LENGTHS[asked.length], asked.route, home, asked.timeMs, TRAVEL_TIMES[asked.travel])
+            try {
+                val stages = c.transit.hikes(request)
+                done(HikesStatus.DONE, stages)
+                // the Stages in view
+                val all = stages.flatMap(::stageLine)
+                if (all.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(all)))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: HikesException) {
+                done(if (e.unavailable) HikesStatus.UNAVAILABLE else HikesStatus.FAILED)
+            } catch (_: Exception) {
+                done(HikesStatus.FAILED)
+            }
+        }
+    }
+
+    /**
+     * A Stage becomes the trip: from its first stop along the route to its last, a hike with an
+     * Outing by public transport around it that leaves on the day of the hike.
+     */
+    fun chooseStage(stage: Stage) {
+        val hikes = _ui.value.hikes ?: return
+        hikesJob?.cancel()
+        val (from, to, track) = stageTrip(stage)
+        c.settings.update { it.copy(mode = TravelMode.WALK, transit = false) }
+        _ui.update {
+            it.copy(
+                from = from, via = emptyList(), to = to, track = track,
+                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
+                tripTime = hikes.timeMs, arriveBy = false,
+                linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
+                outing = OutingSettings(ApproachMode.TRANSIT), tourDesign = null,
+                meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)

@@ -1192,6 +1192,8 @@ class Router(
                         put("units", "kilometers")
                         put("language", locale())
                     }
+                    // on foot and by bike with heights: a Stage's time is DIN 33466 (Outing.kt tourDuration)
+                    if (mode != TravelMode.CAR) put("elevation_interval", ELEVATION_INTERVAL_M.toInt())
                 }.toString(),
             )
         } catch (e: ApiException) {

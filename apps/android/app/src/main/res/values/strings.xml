@@ -852,6 +852,22 @@
     <string name="designTourNoCarPark">No hikers’ car park within three hours’ hike is known.</string>
     <string name="designTourNoConnection">No connection there and back on that day was found.</string>
     <string name="designTourFromTo">From %1$s, down to %2$s</string>
+    <!-- Hikes by public transport (web: outing/HikesPanel.tsx) -->
+    <string name="hikesAction">Hikes</string>
+    <string name="hikesRouteAction">Stages by train and bus</string>
+    <string name="hikesTitle">Hikes by train and bus</string>
+    <string name="hikesOfRoute">%1$s: stages by train and bus</string>
+    <string name="hikesHours">%1$d–%2$d h</string>
+    <string name="hikesTravelUpTo">up to %1$s</string>
+    <string name="hikesBusy">Looking for hikes…</string>
+    <string name="hikesFailed">Hikes couldn’t be looked for.</string>
+    <string name="hikesUnavailable">Hikes by train and bus aren’t available here.</string>
+    <string name="hikesNone">No stage of that length between two stops was found.</string>
+    <string name="hikesStage">About %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesThere">%1$s there</string>
+    <string name="hikesFromTo">%1$s → %2$s</string>
+    <string name="hikesLength">How long the hike is</string>
+    <string name="hikesTravel">How long the trip there is</string>
     <string name="designTourThereAndBack">From %1$s and back</string>
     <string name="designTourTimes">Hike about %1$s · %2$s door to door · leave %3$s</string>
     <string name="outingHikersParking">Hikers’ car park</string>

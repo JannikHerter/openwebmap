@@ -9,16 +9,17 @@ class WaymarkedRoutesTest {
     fun `lists each route once, by name or ref, with its kind and network`() {
         val routes = waymarkedRoutes(
             listOf(
-                mapOf("name" to "Rheinsteig", "route" to "hiking", "network" to "rwn"),
-                mapOf("name" to "Rheinsteig", "route" to "hiking", "network" to "rwn"),
-                mapOf("ref" to "EV15", "route" to "bicycle", "network" to "icn"),
+                mapOf("name" to "Rheinsteig", "route" to "hiking", "network" to "rwn", "id" to "123"),
+                mapOf("name" to "Rheinsteig", "route" to "hiking", "network" to "rwn", "id" to "123"),
+                mapOf("ref" to "EV15", "route" to "bicycle", "network" to "icn", "id" to "456"),
                 mapOf("name" to "Trail", "route" to "mtb"),
                 mapOf("route" to "hiking"),
             ),
         )
         assertEquals(
             listOf(
-                WaymarkedRoute("Rheinsteig", RouteKind.HIKING, RouteNetwork.REGIONAL),
+                // a hiking route's relation: its Stages can be asked for; a cycling route's not
+                WaymarkedRoute("Rheinsteig", RouteKind.HIKING, RouteNetwork.REGIONAL, "r123"),
                 WaymarkedRoute("EV15", RouteKind.CYCLING, RouteNetwork.INTERNATIONAL),
                 WaymarkedRoute("Trail", RouteKind.CYCLING, null),
             ),

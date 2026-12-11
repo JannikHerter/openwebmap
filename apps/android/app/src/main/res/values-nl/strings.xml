@@ -850,6 +850,22 @@
     <string name="designTourNoCarPark">Geen wandelparkeerplaats binnen drie uur wandelen bekend.</string>
     <string name="designTourNoConnection">Geen verbinding heen en terug op die dag gevonden.</string>
     <string name="designTourFromTo">Vanaf %1$s, naar beneden naar %2$s</string>
+    <!-- Hikes by public transport (web: outing/HikesPanel.tsx) -->
+    <string name="hikesAction">Wandelingen</string>
+    <string name="hikesRouteAction">Etappes met trein en bus</string>
+    <string name="hikesTitle">Wandelingen met trein en bus</string>
+    <string name="hikesOfRoute">%1$s: etappes met trein en bus</string>
+    <string name="hikesHours">%1$d–%2$d u</string>
+    <string name="hikesTravelUpTo">tot %1$s</string>
+    <string name="hikesBusy">Wandelingen zoeken…</string>
+    <string name="hikesFailed">Wandelingen konden niet worden gezocht.</string>
+    <string name="hikesUnavailable">Wandelingen met trein en bus zijn hier niet beschikbaar.</string>
+    <string name="hikesNone">Geen etappe van die lengte tussen twee haltes gevonden.</string>
+    <string name="hikesStage">Ongeveer %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesThere">%1$s heenreis</string>
+    <string name="hikesFromTo">%1$s → %2$s</string>
+    <string name="hikesLength">Hoe lang de wandeling duurt</string>
+    <string name="hikesTravel">Hoe lang de heenreis duurt</string>
     <string name="designTourThereAndBack">Vanaf %1$s en terug</string>
     <string name="designTourTimes">Ongeveer %1$s wandelen · %2$s van deur tot deur · vertrek %3$s</string>
     <string name="outingHikersParking">Wandelparkeerplaats</string>

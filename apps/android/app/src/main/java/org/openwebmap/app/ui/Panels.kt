@@ -173,6 +173,7 @@ fun PanelContent(
         Panel.LICENCES -> LicencesPanel(vm)
         Panel.TIMELINE -> ui.timeline?.let { TimelinePanel(vm, it, prefs) }
         Panel.SHARED_LIST -> SharedListPanel(vm, saved)
+        Panel.HIKES -> ui.hikes?.let { HikesPanel(vm, it) }
     }
 }
 

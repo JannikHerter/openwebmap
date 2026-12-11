@@ -690,6 +690,21 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             ),
         )
 
+    /**
+     * Stages of waymarked hiking routes, for [org.openwebmap.app.core.outing.hikesRequest]'s
+     * request (web: outing/hikes.ts `fetchHikes`).
+     */
+    suspend fun hikes(request: Pair<String, List<Pair<String, String>>>): List<org.openwebmap.app.core.outing.Stage> {
+        val res = try {
+            http.get(request.first, request.second)
+        } catch (e: ApiException) {
+            throw org.openwebmap.app.core.outing.HikesException(0, e)
+        }
+        if (!res.ok) throw org.openwebmap.app.core.outing.HikesException(res.status)
+        return runCatching { lenientJson.decodeFromString<org.openwebmap.app.core.outing.StagesDto>(res.body).stages }
+            .getOrElse { throw org.openwebmap.app.core.outing.HikesException(0, it) }
+    }
+
     /** Next departures at the stop(s) around a point: a station's platforms are grouped. */
     suspend fun departures(at: LngLat, n: Int = 12): DepartureBoard {
         val res = get<MotisStopTimesResponse>(

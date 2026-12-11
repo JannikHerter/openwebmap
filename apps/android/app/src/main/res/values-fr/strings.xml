@@ -852,6 +852,22 @@
     <string name="designTourNoCarPark">Aucun parking de randonnée connu à moins de trois heures de marche.</string>
     <string name="designTourNoConnection">Aucune liaison aller-retour n’a été trouvée ce jour-là.</string>
     <string name="designTourFromTo">Depuis %1$s, descente vers %2$s</string>
+    <!-- Hikes by public transport (web: outing/HikesPanel.tsx) -->
+    <string name="hikesAction">Randonnées</string>
+    <string name="hikesRouteAction">Étapes en train et bus</string>
+    <string name="hikesTitle">Randonnées en train et bus</string>
+    <string name="hikesOfRoute">%1$s : étapes en train et bus</string>
+    <string name="hikesHours">%1$d–%2$d h</string>
+    <string name="hikesTravelUpTo">jusqu’à %1$s</string>
+    <string name="hikesBusy">Recherche de randonnées…</string>
+    <string name="hikesFailed">Impossible de rechercher des randonnées.</string>
+    <string name="hikesUnavailable">Les randonnées en train et bus ne sont pas disponibles ici.</string>
+    <string name="hikesNone">Aucune étape de cette durée entre deux arrêts n’a été trouvée.</string>
+    <string name="hikesStage">Environ %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesThere">%1$s aller</string>
+    <string name="hikesFromTo">%1$s → %2$s</string>
+    <string name="hikesLength">Durée de la randonnée</string>
+    <string name="hikesTravel">Durée du trajet aller</string>
     <string name="designTourThereAndBack">Depuis %1$s, aller-retour</string>
     <string name="designTourTimes">Environ %1$s de marche · %2$s de porte à porte · départ %3$s</string>
     <string name="outingHikersParking">Parking de randonnée</string>

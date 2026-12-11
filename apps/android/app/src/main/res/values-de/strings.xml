@@ -850,6 +850,22 @@
     <string name="designTourNoCarPark">Kein Wanderparkplatz in drei Stunden Wanderung bekannt.</string>
     <string name="designTourNoConnection">Keine Verbindung hin und zurück an diesem Tag gefunden.</string>
     <string name="designTourFromTo">Ab %1$s, hinunter nach %2$s</string>
+    <!-- Hikes by public transport (web: outing/HikesPanel.tsx) -->
+    <string name="hikesAction">Wanderungen</string>
+    <string name="hikesRouteAction">Etappen mit Bahn und Bus</string>
+    <string name="hikesTitle">Wanderungen mit Bahn und Bus</string>
+    <string name="hikesOfRoute">%1$s: Etappen mit Bahn und Bus</string>
+    <string name="hikesHours">%1$d–%2$d Std.</string>
+    <string name="hikesTravelUpTo">bis %1$s</string>
+    <string name="hikesBusy">Wanderungen werden gesucht…</string>
+    <string name="hikesFailed">Wanderungen konnten nicht gesucht werden.</string>
+    <string name="hikesUnavailable">Wanderungen mit Bahn und Bus gibt es hier nicht.</string>
+    <string name="hikesNone">Keine Etappe dieser Länge zwischen zwei Haltestellen gefunden.</string>
+    <string name="hikesStage">Etwa %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesThere">%1$s Anreise</string>
+    <string name="hikesFromTo">%1$s → %2$s</string>
+    <string name="hikesLength">Wie lange die Wanderung dauert</string>
+    <string name="hikesTravel">Wie lange die Anreise dauert</string>
     <string name="designTourThereAndBack">Ab %1$s und zurück</string>
     <string name="designTourTimes">Etwa %1$s Wanderung · %2$s von Tür zu Tür · los %3$s</string>
     <string name="outingHikersParking">Wanderparkplatz</string>
