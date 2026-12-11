@@ -848,6 +848,7 @@
     <string name="designTourFailed">Er kon geen wandeling worden gepland.</string>
     <string name="designTourNoStop">Geen halte binnen drie uur wandelen gevonden.</string>
     <string name="designTourNoCarPark">Geen wandelparkeerplaats binnen drie uur wandelen bekend.</string>
+    <string name="designTourNoConnection">Geen verbinding heen en terug op die dag gevonden.</string>
     <string name="designTourFromTo">Vanaf %1$s, naar beneden naar %2$s</string>
     <string name="designTourThereAndBack">Vanaf %1$s en terug</string>
     <string name="designTourTimes">Ongeveer %1$s wandelen · %2$s van deur tot deur · vertrek %3$s</string>

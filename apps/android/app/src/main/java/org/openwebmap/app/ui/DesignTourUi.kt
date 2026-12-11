@@ -50,7 +50,7 @@ internal fun DesignTourCard(vm: AppViewModel, design: TourDesign) {
                 )) {
                     FilterChip(
                         design.approach == a,
-                        { vm.designTourTo(design.goal, a) },
+                        { if (design.approach != a) vm.designTourTo(design.goal, a) },
                         { Text(stringResource(label)) },
                         Modifier.testTag("design-${a.name.lowercase()}"),
                         leadingIcon = { OwmIcon(icon, null, size = 16.dp) },
@@ -64,7 +64,13 @@ internal fun DesignTourCard(vm: AppViewModel, design: TourDesign) {
                 OutingStatus.FAILED -> Text(stringResource(R.string.designTourFailed), color = MaterialTheme.colorScheme.error)
                 else -> if (design.suggestions.isEmpty()) {
                     Text(
-                        stringResource(if (design.approach == ApproachMode.CAR) R.string.designTourNoCarPark else R.string.designTourNoStop),
+                        stringResource(
+                            when {
+                                design.starts > 0 -> R.string.designTourNoConnection
+                                design.approach == ApproachMode.CAR -> R.string.designTourNoCarPark
+                                else -> R.string.designTourNoStop
+                            },
+                        ),
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
@@ -78,7 +84,8 @@ internal fun DesignTourCard(vm: AppViewModel, design: TourDesign) {
                                 )
                                 val leave = DateUtils.formatDateTime(
                                     context, s.leave,
-                                    DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY or DateUtils.FORMAT_SHOW_TIME,
+                                    DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or
+                                        DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME,
                                 )
                                 Text(
                                     stringResource(

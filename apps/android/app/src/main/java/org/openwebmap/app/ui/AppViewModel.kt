@@ -177,6 +177,7 @@ import org.openwebmap.app.core.outing.PARKING_RADIUS_KM
 import org.openwebmap.app.core.outing.planOuting
 import org.openwebmap.app.core.outing.DesignDeps
 import org.openwebmap.app.core.outing.DesignInput
+import org.openwebmap.app.core.outing.DesignResult
 import org.openwebmap.app.core.outing.TourSuggestion
 import org.openwebmap.app.core.outing.designTour
 import org.openwebmap.app.core.text.routeOptionsFrom
@@ -256,6 +257,8 @@ data class TourDesign(
     /** BUSY, DONE, NO_START or FAILED. */
     val status: OutingStatus = OutingStatus.BUSY,
     val suggestions: List<TourSuggestion> = emptyList(),
+    /** Starts found near the goal (with none of them a connection there and back: says so). */
+    val starts: Int = 0,
 )
 
 enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
@@ -2655,8 +2658,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         _ui.update { it.copy(tourDesign = TourDesign(goal, approach)) }
         designJob = viewModelScope.launch {
-            fun done(status: OutingStatus, list: List<TourSuggestion> = emptyList()) =
-                _ui.update { u -> u.copy(tourDesign = u.tourDesign?.takeIf { it.goal.id == goal.id }?.copy(status = status, suggestions = list)) }
+            fun done(status: OutingStatus, found: DesignResult = DesignResult(emptyList(), 0)) =
+                _ui.update { u ->
+                    u.copy(tourDesign = u.tourDesign?.takeIf { it.goal.id == goal.id }?.copy(status = status, suggestions = found.suggestions, starts = found.starts))
+                }
             // from Home, else where the device is (as an Outing)
             val home = c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
                 ?: c.location.awaitRecentFix(15_000)?.lngLat

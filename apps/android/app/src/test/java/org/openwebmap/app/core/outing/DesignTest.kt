@@ -79,42 +79,60 @@ class DesignTest {
         assertEquals(listOf("Königswinter Bf", "Rhöndorf"), spread(list, false, "P").map { it.place.name })
     }
 
+    // A: 1 h there, 2 h hike; B: 2.5 h there, 1 h hike. The ways back are asked for from when
+    // the quickest (via A) reaches the goal, 3 h: from A at 5 h (2 h home), from B at 4 h (½ h)
+    private val a = dto("A", 2 * 3600.0, lon = 10.5)
+    private val b = dto("B", 3600.0, lon = 10.7)
+    private val ride = { q: TransitQuery, id: String ->
+        val t = q.time!!
+        if (q.from == home) listOf(itinerary(t, t + (if (id == "A") 2 else 5) * h / 2))
+        else listOf(itinerary(t, t + if (id == "A") 2 * h else h / 2))
+    }
+    private val flat = { from: String, to: String -> listOf(from, to).sumOf { if (it == "A") 7200.0 else 3600.0 } }
+    private fun names(r: DesignResult) = r.suggestions.map { Triple(it.start.place.name, it.end.place.name, it.totalS / 3600) }
+
     @Test
-    fun `by public transport, a start and an end are paired only when the way back priced is caught`() = runTest {
-        // A: 1 h there, 2 h hike; B: 2.5 h there, 1 h hike. The ways back are asked for from
-        // when the quickest (via A) reaches the goal: 3 h, so from A at 5 h and from B at 4 h
-        val a = dto("A", 2 * 3600.0, lon = 10.5)
-        val b = dto("B", 3600.0, lon = 10.7)
-        val summit = dto("S", 5 * 60.0, lon = 10.6)
-        // with heights every hike takes 4 h: A → B misses B's way back at 4 h
-        val deps = Deps(listOf(summit, a, b), emptyList(), { _, _ -> 4 * 3600.0 }) { q, id ->
-            val t = q.time!!
-            if (q.from == home) listOf(itinerary(t, t + (if (id == "A") 2 else 5) * h / 2))
-            else listOf(itinerary(t, t + if (id == "A") 2 * h else h / 2))
-        }
+    fun `by public transport, every start is paired with every end, door to door, waits included`() = runTest {
+        val deps = Deps(listOf(dto("S", 5 * 60.0, lon = 10.6), a, b), emptyList(), flat, ride)
         val found = designTour(input(ApproachMode.TRANSIT), deps, "P", t0)
-        assertEquals(
-            listOf(Triple("A", "B", 5.5), Triple("A", "A", 7.0)),
-            found.map { Triple(it.start.place.name, it.end.place.name, it.totalS / 3600) },
-        )
-        assertEquals(4 * 3600.0, found[0].hikeS, 0.0)
-        assertEquals(t0, found[0].leave)
-        // a stop at the summit is no start; B's way back asked from the quickest arrival (via A),
-        // then again after the longer hike
+        // B and back misses B's way back priced at 4 h (at the end at 4.5 h): asked again
+        assertEquals(listOf(Triple("A", "B", 4.5), Triple("B", "B", 5.0), Triple("A", "A", 7.0)), names(found))
+        assertEquals(2, found.starts)
+        assertEquals(t0, found.suggestions[0].leave)
+        // a stop at the summit is no start
         assertFalse(deps.queries.any { it.to.lon == 10.6 || it.from.lon == 10.6 })
-        assertEquals(listOf(t0 + 4 * h, t0 + 5 * h), deps.queries.filter { it.from.lon == 10.7 }.map { it.time })
+        assertEquals(listOf(t0 + 4 * h, t0 + 9 * h / 2), deps.queries.filter { it.from.lon == 10.7 }.map { it.time })
         // no sharing, P+R or bike on a hike's public transport
         assertTrue(deps.queries.all { !it.sharing && !it.parkRide && !it.bike })
     }
 
     @Test
-    fun `by public transport, nothing is offered when no start is reached, and it fails when no plan came`() = runTest {
-        val none = Deps(listOf(dto("A", 2 * 3600.0)), emptyList()) { _, _ -> emptyList() }
-        assertEquals(emptyList<TourSuggestion>(), designTour(input(ApproachMode.TRANSIT), none, "P", t0))
-        val broken = object : Deps(listOf(dto("A", 2 * 3600.0)), emptyList(), answer = { _, _ -> emptyList() }) {
+    fun `by public transport, the next way back is asked for when the hike with heights is longer`() = runTest {
+        // A → B takes 4 h with heights, not 3 h: home from B at 5 h
+        val deps = Deps(listOf(a, b), emptyList(), { f, t -> if (f == "A" && t == "B") 4 * 3600.0 else flat(f, t) }, ride)
+        val found = designTour(input(ApproachMode.TRANSIT), deps, "P", t0)
+        assertEquals(listOf(Triple("B", "B", 5.0), Triple("A", "B", 5.5), Triple("A", "A", 7.0)), names(found))
+        assertEquals(4 * 3600.0, found.suggestions[1].hikeS, 0.0)
+    }
+
+    @Test
+    fun `by public transport, nothing is offered when no start is reached or home is only the next day`() = runTest {
+        val none = Deps(listOf(a), emptyList(), flat) { _, _ -> emptyList() }
+        assertEquals(DesignResult(emptyList(), 1), designTour(input(ApproachMode.TRANSIT), none, "P", t0))
+        val nextDay = Deps(listOf(a), emptyList(), flat) { q, id -> if (q.from == home) ride(q, id) else listOf(itinerary(t0 + 24 * h, t0 + 26 * h)) }
+        assertEquals(DesignResult(emptyList(), 1), designTour(input(ApproachMode.TRANSIT), nextDay, "P", t0))
+    }
+
+    @Test
+    fun `by public transport, it fails when the plans there or back failed`() {
+        val there = object : Deps(listOf(a), emptyList(), flat, ride) {
             override suspend fun plan(q: TransitQuery): TransitPlan = throw IllegalStateException("429")
         }
-        assertThrows(DesignFailed::class.java) { kotlinx.coroutines.runBlocking { designTour(input(ApproachMode.TRANSIT), broken, "P", t0) } }
+        assertThrows(DesignFailed::class.java) { kotlinx.coroutines.runBlocking { designTour(input(ApproachMode.TRANSIT), there, "P", t0) } }
+        val back = object : Deps(listOf(a), emptyList(), flat, ride) {
+            override suspend fun plan(q: TransitQuery): TransitPlan = if (q.from == home) super.plan(q) else throw IllegalStateException("429")
+        }
+        assertThrows(DesignFailed::class.java) { kotlinx.coroutines.runBlocking { designTour(input(ApproachMode.TRANSIT), back, "P", t0) } }
     }
 
     @Test
@@ -122,14 +140,14 @@ class DesignTest {
         val near = dto("P1", 2 * 3600.0, lat = 51.8)
         val far = dto("P2", 3600.0, lat = 51.9)
         val deps = Deps(emptyList(), listOf(far, near), { from, _ -> if (from == "P1") 5 * 3600.0 else 2 * 3600.0 }) { _, _ -> emptyList() }
-        val found = designTour(input(ApproachMode.CAR), deps, "P", t0)
+        val found = designTour(input(ApproachMode.CAR), deps, "P", t0).suggestions
         assertEquals(
             listOf(Triple("P2", "P2", 2 * 2 + 2.0), Triple("P1", "P1", 2 * 1 + 5.0)),
             found.map { Triple(it.start.place.name, it.end.place.name, it.totalS / 3600) },
         )
         assertEquals("yes", found[0].start.place.tags["hiking"])
         // arriving by a time: leave one drive earlier
-        assertEquals(t0 - 2 * h, designTour(input(ApproachMode.CAR, t0, arriveBy = true), deps, "P", t0)[0].leave)
+        assertEquals(t0 - 2 * h, designTour(input(ApproachMode.CAR, t0, arriveBy = true), deps, "P", t0).suggestions[0].leave)
     }
 
     @Test

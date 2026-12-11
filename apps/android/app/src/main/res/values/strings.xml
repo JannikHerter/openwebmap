@@ -850,6 +850,7 @@
     <string name="designTourFailed">No hike could be planned.</string>
     <string name="designTourNoStop">No stop within three hours’ hike was found.</string>
     <string name="designTourNoCarPark">No hikers’ car park within three hours’ hike is known.</string>
+    <string name="designTourNoConnection">No connection there and back on that day was found.</string>
     <string name="designTourFromTo">From %1$s, down to %2$s</string>
     <string name="designTourThereAndBack">From %1$s and back</string>
     <string name="designTourTimes">Hike about %1$s · %2$s door to door · leave %3$s</string>

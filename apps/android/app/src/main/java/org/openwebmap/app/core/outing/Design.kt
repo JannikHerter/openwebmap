@@ -51,6 +51,12 @@ data class TourSuggestion(
     val leave: Long,
 )
 
+data class DesignResult(
+    val suggestions: List<TourSuggestion>,
+    /** Starts found near the goal: none, or none with a connection there and back that day. */
+    val starts: Int,
+)
+
 /** A side of the hike shorter than this is no hike (a stop at the summit). */
 const val MIN_HIKE_S = 20 * 60
 /** Starts and ends asked for an Approach / a Return (the quickest hikes, one per place). */
@@ -126,16 +132,16 @@ private suspend fun <T> orNull(block: suspend () -> T): T? = try {
     null
 }
 
-/** Every request for a way there failed: the caller says so, not "none found". */
-class DesignFailed : Exception("no way there")
+/** The requests that decide failed: the caller says so, not "none found". */
+class DesignFailed : Exception("no plan")
 
 /**
  * Up to three Tours to the goal, the quickest door to door first. By public transport a Tour
  * may end at another stop than it starts; by car it comes back to the car park. Throws
- * [DesignFailed] when every request for a way there failed.
+ * [DesignFailed] when the requests that decide failed (every way there, or every way back).
  * `unnamed`: the name of a car park without one.
  */
-suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, now: Long = System.currentTimeMillis()): List<TourSuggestion> = coroutineScope {
+suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, now: Long = System.currentTimeMillis()): DesignResult = coroutineScope {
     val found = deps.starts(input.goal.lngLat, input.options.hikeDifficulty)
     val time = input.timeMs ?: hikingDay(now)
     val arriveBy = input.arriveBy && input.timeMs != null
@@ -151,7 +157,7 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
         if (parks.isNotEmpty() && drives.all { it == null }) throw DesignFailed()
         val best = parks.zip(drives).mapNotNull { (p, d) -> d?.let { p to it } }
             .sortedBy { (p, d) -> d.timeS + p.hikeS }.take(SUGGESTIONS)
-        return@coroutineScope best.map { (p, d) ->
+        val suggestions = best.map { (p, d) ->
             async {
                 val hikeS = din(p, p)
                 // arriving by a time: at the car park then, and up the hill from there
@@ -159,6 +165,7 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
                 TourSuggestion(p, p, hikeS, 2 * d.timeS + hikeS, leave)
             }
         }.awaitAll().sortedBy { it.totalS }
+        return@coroutineScope DesignResult(suggestions, parks.size)
     }
 
     // no sharing, P+R or bike on a hike's public transport; a wheelchair doesn't hike up
@@ -174,28 +181,42 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
     val there = stops.map { s -> async { ask(query(input.home, s.place.lngLat, time, arriveBy)) } }.awaitAll()
     if (stops.isNotEmpty() && there.all { it.isFailure }) throw DesignFailed()
     val atGoal = there.mapIndexedNotNull { i, r -> r.getOrNull()?.let { it.end + ms(stops[i].hikeS) } }.minOrNull()
-        ?: return@coroutineScope emptyList()
-    val back = stops.map { s -> async { ask(query(s.place.lngLat, input.home, atGoal + ms(s.hikeS), false)).getOrNull() } }.awaitAll()
-    // a pair counts only when its end is reached before the way back priced for it leaves
+        ?: return@coroutineScope DesignResult(emptyList(), stops.size)
+    val backed = stops.map { s -> async { ask(query(s.place.lngLat, input.home, atGoal + ms(s.hikeS), false)) } }.awaitAll()
+    if (backed.all { it.isFailure }) throw DesignFailed()
+    val back = backed.map { it.getOrNull() }
+    // every start with every end: a pair whose end is reached before the way back priced for it
+    // leaves is exact; otherwise estimated (that way back's ride after the hike), and asked
+    // again below if it is among the best
     data class Candidate(val i: Int, val j: Int, val totalS: Double)
     val pairs = ArrayList<Candidate>()
     for ((i, start) in stops.withIndex()) for ((j, end) in stops.withIndex()) {
         val up = there[i].getOrNull() ?: continue
         val down = back[j] ?: continue
-        if (up.end + ms(start.hikeS + end.hikeS) > down.start) continue
-        pairs += Candidate(i, j, (down.end - up.start) / 1000.0)
+        val atEnd = up.end + ms(start.hikeS + end.hikeS)
+        val home = if (atEnd > down.start) atEnd + (down.end - down.start) else down.end
+        pairs += Candidate(i, j, (home - up.start) / 1000.0)
     }
-    pairs.sortedBy { it.totalS }.take(SUGGESTIONS).map { (i, j) ->
+    val failed = java.util.concurrent.atomic.AtomicInteger()
+    val suggestions = pairs.sortedBy { it.totalS }.take(SUGGESTIONS).map { (i, j) ->
         async {
             val start = stops[i]
             val end = stops[j]
             val up = there[i].getOrNull()!!
             val hikeS = din(start, end)
-            // with heights the hike may miss that way back: the next one then
+            // the hike (with heights) misses that way back: the next one then
             var down = back[j]!!
             val atEnd = up.end + ms(hikeS)
-            if (atEnd > down.start) down = ask(query(end.place.lngLat, input.home, atEnd, false)).getOrNull() ?: return@async null
+            if (atEnd > down.start) {
+                val later = ask(query(end.place.lngLat, input.home, atEnd, false))
+                if (later.isFailure) failed.incrementAndGet()
+                down = later.getOrNull() ?: return@async null
+            }
+            // home that day: the Outing plans the Return up to midnight
+            if (down.start > endOfDay(up.start)) return@async null
             TourSuggestion(start, end, hikeS, (down.end - up.start) / 1000.0, up.start)
         }
     }.awaitAll().filterNotNull().sortedBy { it.totalS }
+    if (suggestions.isEmpty() && failed.get() > 0) throw DesignFailed()
+    DesignResult(suggestions, stops.size)
 }

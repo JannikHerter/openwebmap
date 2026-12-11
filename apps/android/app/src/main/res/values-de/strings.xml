@@ -848,6 +848,7 @@
     <string name="designTourFailed">Es ließ sich keine Wanderung planen.</string>
     <string name="designTourNoStop">Keine Haltestelle in drei Stunden Wanderung gefunden.</string>
     <string name="designTourNoCarPark">Kein Wanderparkplatz in drei Stunden Wanderung bekannt.</string>
+    <string name="designTourNoConnection">Keine Verbindung hin und zurück an diesem Tag gefunden.</string>
     <string name="designTourFromTo">Ab %1$s, hinunter nach %2$s</string>
     <string name="designTourThereAndBack">Ab %1$s und zurück</string>
     <string name="designTourTimes">Etwa %1$s Wanderung · %2$s von Tür zu Tür · los %3$s</string>
