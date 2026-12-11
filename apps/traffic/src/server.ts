@@ -49,7 +49,7 @@ export function createApp(deps: {
   state: TrafficState;
   live: LiveTrafficWriter;
   matcher: Matcher;
-  limiter?: RateLimiter;
+  limits?: { requests: RateLimiter; sources: RateLimiter };
   cache?: ResponseCache;
 }): Hono {
   const { state, live, matcher } = deps;
@@ -57,11 +57,18 @@ export function createApp(deps: {
 
   app.use("*", compress());
 
-  // per client, like the places service (map moves come in bursts of three requests)
-  const limiter = deps.limiter ?? new RateLimiter(180, 3);
+  // Per client, like the places service (map moves come in bursts of three requests). The
+  // sources list (the Traffic panel, every 30 s while it is open) counts on its own: a single
+  // small answer, which a client whose map moves used up `requests` shouldn't lose. The e2e
+  // tests are one client: the panel's test failed when other tests' map moves had used it up.
+  const limits = deps.limits ?? {
+    requests: new RateLimiter(180, 3),
+    sources: new RateLimiter(60, 1),
+  };
   app.use("/v1/*", async (c, next) => {
     const remote = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)
       ?.incoming?.socket?.remoteAddress;
+    const limiter = c.req.path === "/v1/sources" ? limits.sources : limits.requests;
     if (!limiter.take(clientKey(c.req.header("x-client-ip"), remote)))
       return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
     await next();

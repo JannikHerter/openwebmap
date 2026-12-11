@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import type { FlowSegment, TrafficSummaryResponse } from "@openwebmap/shared";
+import { RateLimiter } from "@openwebmap/shared/limits";
 import {
   encodePolyline,
   type PackedFlowShapes,
@@ -353,6 +354,32 @@ describe("bad input", () => {
     expect(body.memory.usage.rss).toBeGreaterThan(0);
     expect(body.memory.usage.heapUsed).toBeGreaterThan(0);
     expect(body.memory.heap.heap_size_limit).toBeGreaterThan(body.memory.usage.heapUsed);
+  });
+});
+
+describe("rate limits", () => {
+  const app = createApp({
+    state: new TrafficState(),
+    live: { status: { enabled: false, edgesWithTraffic: 0, closedEdges: 0 } } as never,
+    matcher: { stats: {} } as never,
+    limits: { requests: new RateLimiter(2, 0.001), sources: new RateLimiter(2, 0.001) },
+  });
+  const headers = { "x-client-ip": "203.0.113.5" };
+
+  it("lists the sources for a client whose map moves used up its requests", async () => {
+    expect((await app.request("/v1/events", { headers })).status).toBe(200);
+    expect((await app.request("/v1/flow/speeds", { headers })).status).toBe(200);
+    expect((await app.request("/v1/events", { headers })).status).toBe(429);
+    expect((await app.request("/v1/sources", { headers })).status).toBe(200);
+    expect((await app.request("/v1/sources", { headers })).status).toBe(200);
+    // with a limit of its own
+    expect((await app.request("/v1/sources", { headers })).status).toBe(429);
+    // which leaves the map's requests alone
+    const other = { "x-client-ip": "203.0.113.6" };
+    await app.request("/v1/sources", { headers: other });
+    await app.request("/v1/sources", { headers: other });
+    expect((await app.request("/v1/events", { headers: other })).status).toBe(200);
+    expect((await app.request("/v1/events", { headers: other })).status).toBe(200);
   });
 });
 
