@@ -23,7 +23,8 @@ import os
 import re
 import sys
 
-KISS = re.compile(r"kiss", re.IGNORECASE)
+# "Kiss+Ride", "Kiss & Ride", "Kiss'n'Ride", not a town called Kissing
+KISS = re.compile(r"kiss\W*(and|und|n|&|\+)?\W*ride", re.IGNORECASE)
 
 
 def middle(geometry: dict) -> tuple[float, float] | None:

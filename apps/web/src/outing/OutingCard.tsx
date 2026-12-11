@@ -283,7 +283,13 @@ function useOutingLines(plan: OutingPlan | undefined) {
         if (l.shape.length >= 2)
           lines.push({
             kind: l.kind === "walk" ? "walk" : l.kind,
-            color: l.kind === "car" ? "#475569" : (l.color ?? "#64748b"),
+            // as in a plan (TransitLayer): a drive grey, a bike or scooter teal
+            color:
+              l.kind === "car"
+                ? "#475569"
+                : l.kind === "bike" || l.kind === "rental"
+                  ? "#0d9488"
+                  : (l.color ?? "#64748b"),
             shape: l.shape,
           });
       if (leg.drive) lines.push({ kind: "car", color: "#475569", shape: leg.drive.shape });

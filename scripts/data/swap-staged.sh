@@ -299,6 +299,11 @@ swap_dir() {
     [[ $DRY_RUN == 1 ]] && return 0
     return 1
   fi
+  # park and ride's car parks come from the region file, which a timetable built without it
+  # (transit-import.yml on a runner, a box without one) lacks: the live ones carry over
+  if [[ -s $live/carparks.json && ! -e $next/carparks.json ]]; then
+    run cp "$live/carparks.json" "$next/carparks.json" || return 1
+  fi
   up="$(running_of "$services")" || { echo "not swapped: can't tell whether $services run" >&2; return 1; }
   check="$(check_for "$service" "$up")"
   log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"

@@ -115,6 +115,21 @@ describe("swap-staged.sh transit", () => {
     expect(composeCalls()).toContain("restart motis transit");
   });
 
+  it("keeps the live car parks when the new build has none (built without the region file)", async () => {
+    put("live", "old");
+    writeFileSync(join(T(), "live/carparks.json"), "[1]");
+    put("live.upload", "new");
+    const r = await swap(["transit"], { STAGED: ".upload" });
+    expect(r.code, r.out).toBe(0);
+    expect(version("live")).toBe("new");
+    expect(readFileSync(join(T(), "live/carparks.json"), "utf8")).toBe("[1]");
+    // a build with its own car parks brings them
+    put("live.upload", "newer");
+    writeFileSync(join(T(), "live.upload/carparks.json"), "[2]");
+    expect((await swap(["transit"], { STAGED: ".upload" })).code).toBe(0);
+    expect(readFileSync(join(T(), "live/carparks.json"), "utf8")).toBe("[2]");
+  });
+
   it("restarts only what runs, and checks MOTIS alone while the transit container is stopped", async () => {
     // pnpm dev:transit has the port: the container stays stopped, the gateway can't plan
     put("live", "old");
