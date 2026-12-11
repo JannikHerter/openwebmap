@@ -75,6 +75,10 @@ class OfflineSearchTest {
         assertEquals("Münzgasse", again.s("street"))
         // a sub-number ("9/1"): the query's words split at the slash
         assertEquals("9/1", ask("/api", "q" to "Münzgasse 9/1 Tübingen").first().s("housenumber"))
+        // a range of numbers ("4-6"), as OSM writes it and by a number it covers that the street
+        // has no house of its own for
+        assertEquals("4-6", ask("/api", "q" to "Marktgasse 4-6 Tübingen").first().s("housenumber"))
+        assertEquals("4-6", ask("/api", "q" to "Marktgasse 6 Tübingen").first().s("housenumber"))
         // the readings of "7/12" don't crowd out 12 as the number of a street named "Straße 7"
         assertTrue(hnReadings(listOf("strasse", "7", "12", "13059", "berlin")).any { it.second == "12" && "7" in it.third })
     }
