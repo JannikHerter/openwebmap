@@ -445,6 +445,12 @@ fn house_numbers_in_street_names() {
     // a sub-number read whole ("50/1") comes before the 50 and the 9 the street has too
     let p = first(&e, "q=Rue+du+9+mai+1944+50%2F1&lang=fr", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3003), Some("50/1")), "{p}");
+    // the house number is the street's number once more: the house, not the street, whose
+    // name has the 9 only once
+    for q in ["q=Rue+du+9+mai+1944+9&lang=fr", "q=Rue+du+9+mai+1944+9%2C+Hesperange&lang=fr"] {
+        let p = first(&e, q, false);
+        assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3000), Some("9")), "{q}: {p}");
+    }
 }
 
 /// A house whose address city isn't its street's (Rollingen, on the street of Mersch's district
