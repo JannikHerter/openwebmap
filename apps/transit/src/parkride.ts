@@ -51,7 +51,7 @@ export class CarParks {
     }
   }
 
-  /** The file import-transit.sh writes (a JSON array); missing or unreadable: none. */
+  /** The file build-overlays.sh writes (a JSON array); missing or unreadable: none. */
   static async load(file: string): Promise<CarParks> {
     try {
       const rows = JSON.parse(await readFile(file, "utf8")) as unknown;

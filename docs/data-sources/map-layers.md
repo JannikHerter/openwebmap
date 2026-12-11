@@ -14,6 +14,10 @@ basemap. Licence: © OpenStreetMap contributors, ODbL.
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
 
+**Car parks.** The same build writes `data/tiles/carparks.json`, the park-and-ride and hikers'
+car parks the transit service drives to (1.2 MB; also served at `/tiles/carparks.json`, ODbL
+like the tiles): [transit.md#park-and-ride](transit.md#park-and-ride).
+
 **Junction routes.** The same build writes `data/tiles/junctions-cycling.json` and
 `junctions-hiking.json` (`[[lon, lat, "ref"], …]`, 0.8 and 1.3 MB, ~300 and ~500 kB gzipped,
 32k and 53k junctions in 2026-11), served at `/tiles/…`. Trip tools → "Cycle junction numbers"

@@ -83,9 +83,11 @@ def main() -> int:
                 "hiking": hiking,
             }
     rows = [seen[k] for k in sorted(seen)]
-    with open(out + ".part", "w", encoding="utf-8") as f:
+    # a hidden name while it is written: the gateway serves data/tiles, but no dot files
+    part = os.path.join(os.path.dirname(out), "." + os.path.basename(out) + ".part")
+    with open(part, "w", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(out + ".part", out)
+    os.replace(part, out)
     print(
         f"    {len(rows)} car parks: {sum(r['parkRide'] for r in rows)} park and ride, "
         f"{sum(r['hiking'] for r in rows)} for hikers"

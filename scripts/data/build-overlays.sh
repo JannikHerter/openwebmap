@@ -91,4 +91,4 @@ run tippecanoe -o boundaries.mbtiles -l boundaries -Z0 -z13 --no-feature-limit \
 mv "$DATA/tiles/boundaries.pmtiles.tmp" "$DATA/tiles/boundaries.pmtiles"
 ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles/boundaries.pmtiles" "$DATA/tiles"/junctions-*.json
 # intermediates are several GB
-rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.mbtiles
+rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.geojsonseq "$OUT"/*.mbtiles
