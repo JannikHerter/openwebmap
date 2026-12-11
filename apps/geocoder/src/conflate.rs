@@ -144,30 +144,12 @@ impl<'a> Conflater<'a> {
 
     /// Calls `f` with every point of rev.bin within `km` of the point (a box of z16 cells).
     fn points_near(&self, lon: f64, lat: f64, km: f64, mut f: impl FnMut(store::Rev, f64)) {
-        let Some(rev) = self.e.rev.as_ref() else { return };
-        let n = rev.len() / store::REV_SIZE;
-        let rec = |i: usize| store::Rev::read(&rev[i * store::REV_SIZE..(i + 1) * store::REV_SIZE]);
-        let lower = |cell: u32| {
-            let (mut lo, mut hi) = (0usize, n);
-            while lo < hi {
-                let mid = (lo + hi) / 2;
-                if rec(mid).cell < cell { lo = mid + 1 } else { hi = mid }
-            }
-            lo
-        };
         let dlat = km / 111.32;
         let dlon = km / (111.32 * lat.to_radians().cos().max(0.01));
         let (x0, y0) = store::tile(lon - dlon, lat + dlat, store::REV_ZOOM);
         let (x1, y1) = store::tile(lon + dlon, lat - dlat, store::REV_ZOOM);
         for x in x0..=x1 {
-            let mut i = lower(store::rev_cell(x, y0));
-            let end = store::rev_cell(x, y1);
-            while i < n {
-                let r = rec(i);
-                if r.cell > end {
-                    break;
-                }
-                i += 1;
+            for r in self.e.rev_column(x, y0, y1) {
                 let d = dist_km(lon, lat, store::dec_coord(r.lon), store::dec_coord(r.lat));
                 if d <= km {
                     f(r, d);

@@ -1,5 +1,6 @@
 //! An opened index directory: the tantivy index and the mmap'd stores (see store.rs).
 
+use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -14,18 +15,39 @@ use tantivy::{DocSet, Index, IndexReader, ReloadPolicy, Searcher, TERMINATED};
 
 use crate::build::{Fields, register_tokenizer};
 use crate::dump::Names;
-use crate::store::{self, DocRec, Hn, Info, Meta, Table};
+use crate::store::{self, DocRec, Hn, HnRec, Info, Meta, Rev, Table};
+
+/// Record sizes of a version 2 index (still read, see Engine::open).
+const V2_HN_SIZE: usize = 32;
+const V2_REV_SIZE: usize = 16;
+
+/// The magic number that info.bin's zstd frames are stored without.
+pub const ZSTD_MAGIC: [u8; 4] = 0xFD2F_B528u32.to_le_bytes();
+
+thread_local! {
+    /// a decompression context per thread (its ~100 KB are allocated once, not per lookup)
+    static DCTX: RefCell<zstd::zstd_safe::DCtx<'static>> = RefCell::new(zstd::zstd_safe::DCtx::create());
+}
 
 pub struct Engine {
     pub fields: Fields,
     reader: IndexReader,
     docs: Mmap,
     info: Mmap,
+    /// info.bin's dictionary (None: compressed without one, e.g. a tiny index)
+    info_dict: Option<zstd::zstd_safe::DDict<'static>>,
     hn: Option<Mmap>,
-    pub rev: Option<Mmap>,
-    /// per house number: id + 1 in hn_parts of its own [locality, district] (0 = none)
+    /// offset of each block of hn.bin, and its end
+    hn_blocks: Option<Mmap>,
+    hn_streets: Option<Mmap>,
+    rev: Option<Mmap>,
+    rev_cells: Option<Mmap>,
+    /// a version 2 index (JSON info.bin, 32-byte house numbers with hnparts.ids, 16-byte
+    /// reverse points)
+    v2: bool,
     hn_parts_ids: Option<Mmap>,
     hn_parts: Table,
+    terms: Table,
     pub parts: Table,
     pub strings: Table,
     pub meta: Meta,
@@ -37,13 +59,17 @@ pub struct Engine {
 impl Engine {
     pub fn open(dir: &Path) -> io::Result<Engine> {
         let meta: Meta = serde_json::from_slice(&fs::read(dir.join("meta.json"))?)?;
-        if meta.version != store::VERSION {
+        // version 2 is still read, so that a new image can be deployed before its index is
+        // built (the search phase builds with the served image): drop it once every host has
+        // built a version 3 index
+        if meta.version != store::VERSION && meta.version != 2 {
             return Err(io::Error::other(format!(
                 "index version {} (expected {}): rebuild the index",
                 meta.version,
                 store::VERSION
             )));
         }
+        let v2 = meta.version == 2;
         let mmap = MmapDirectory::open_with_madvice(dir.join("tantivy"), tantivy::directory::Advice::Random)
             .map_err(io::Error::other)?;
         let index = Index::open(ReadOnly(mmap)).map_err(io::Error::other)?;
@@ -61,26 +87,62 @@ impl Engine {
             return Err(bad(format!("docs.bin has {} bytes for {} documents", docs.len(), meta.docs)));
         }
         let n_docs = u32::try_from(meta.docs).map_err(|_| bad("too many documents".into()))?;
+        let len = |m: &Option<Mmap>| m.as_ref().map(|m| m.len()).unwrap_or(0) as u64;
+        let optional = |name: &str| if v2 { Ok(None) } else { store::map_file(&dir.join(name)) };
         let hn = store::map_file(&dir.join("hn.bin"))?;
-        let hn_len = hn.as_ref().map(|m| m.len()).unwrap_or(0) as u64;
-        if hn_len != meta.housenumbers * store::HN_SIZE as u64 {
-            return Err(bad(format!("hn.bin has {hn_len} bytes for {} house numbers", meta.housenumbers)));
+        if v2 && len(&hn) != meta.housenumbers * V2_HN_SIZE as u64 {
+            return Err(bad(format!(
+                "hn.bin has {} bytes for {} house numbers",
+                len(&hn),
+                meta.housenumbers
+            )));
+        }
+        let hn_blocks = optional("hnblocks.bin")?;
+        let n_blocks = meta.housenumbers.div_ceil(store::HN_BLOCK as u64);
+        let blocks_end = hn_blocks
+            .as_ref()
+            .and_then(|m| m.get(m.len().saturating_sub(8)..))
+            .and_then(|b| b.try_into().ok())
+            .map(u64::from_le_bytes);
+        if !v2 && (len(&hn_blocks) != (n_blocks + 1) * 8 || blocks_end != Some(len(&hn))) {
+            return Err(bad(format!(
+                "hnblocks.bin has {} bytes and ends at {blocks_end:?} for {} house numbers in {} bytes",
+                len(&hn_blocks),
+                meta.housenumbers,
+                len(&hn)
+            )));
+        }
+        let hn_streets = optional("hnstreets.bin")?;
+        if !v2 && len(&hn_streets) != meta.hn_streets * store::HN_STREET_SIZE as u64 {
+            return Err(bad(format!(
+                "hnstreets.bin has {} bytes for {} streets",
+                len(&hn_streets),
+                meta.hn_streets
+            )));
+        }
+        let hn_parts_ids = if v2 { store::map_file(&dir.join("hnparts.ids")).ok().flatten() } else { None };
+        if v2 && hn_parts_ids.is_some() && len(&hn_parts_ids) != meta.housenumbers * 4 {
+            return Err(bad(format!(
+                "hnparts.ids has {} bytes for {} house numbers",
+                len(&hn_parts_ids),
+                meta.housenumbers
+            )));
         }
         let rev = store::map_file(&dir.join("rev.bin"))?;
-        let rev_len = rev.as_ref().map(|m| m.len()).unwrap_or(0) as u64;
-        if rev_len != meta.rev_points * store::REV_SIZE as u64 {
-            return Err(bad(format!("rev.bin has {rev_len} bytes for {} points", meta.rev_points)));
+        let rev_size = if v2 { V2_REV_SIZE } else { store::REV_SIZE } as u64;
+        if len(&rev) != meta.rev_points * rev_size {
+            return Err(bad(format!("rev.bin has {} bytes for {} points", len(&rev), meta.rev_points)));
         }
-        let hn_parts_ids = store::map_file(&dir.join("hnparts.ids")).ok().flatten();
-        if let Some(ids) = &hn_parts_ids {
-            if ids.len() as u64 != meta.housenumbers * 4 {
-                return Err(bad(format!(
-                    "hnparts.ids has {} bytes for {} house numbers",
-                    ids.len(),
-                    meta.housenumbers
-                )));
-            }
+        let rev_cells = optional("revcells.bin")?;
+        if !v2 && len(&rev_cells) != (meta.rev_cells + 1) * store::REV_CELL_SIZE as u64 {
+            return Err(bad(format!(
+                "revcells.bin has {} bytes for {} cells",
+                len(&rev_cells),
+                meta.rev_cells
+            )));
         }
+        let dict = if v2 { Vec::new() } else { fs::read(dir.join("info.dict"))? };
+        let info_dict = (!dict.is_empty()).then(|| zstd::zstd_safe::DDict::create(&dict));
         if n_docs > 0 {
             let last = DocRec::read(&docs[docs.len() - store::DOC_SIZE..]);
             if last.info_off + last.info_len as u64 != info.len() as u64 {
@@ -99,9 +161,19 @@ impl Engine {
             fields,
             reader,
             hn,
+            hn_blocks,
+            hn_streets,
             rev,
+            rev_cells,
+            info_dict,
+            v2,
             hn_parts_ids,
-            hn_parts: Table::open(dir, "hnparts").unwrap_or_else(|_| Table::empty()),
+            hn_parts: if v2 {
+                Table::open(dir, "hnparts").unwrap_or_else(|_| Table::empty())
+            } else {
+                Table::open(dir, "hnparts")?
+            },
+            terms: if v2 { Table::empty() } else { Table::open(dir, "terms")? },
             parts: Table::open(dir, "parts")?,
             strings: Table::open(dir, "strings")?,
             docs,
@@ -122,17 +194,182 @@ impl Engine {
         self.docs.get(at..at + store::DOC_SIZE).map(DocRec::read)
     }
 
-    /// A document's output fields; None if its record points outside info.bin or isn't valid JSON.
+    /// A document's output fields; None if its record points outside info.bin or isn't valid.
     pub fn info(&self, d: &DocRec) -> Option<Info> {
         let at = usize::try_from(d.info_off).ok()?;
         let bytes = self.info.get(at..at.checked_add(d.info_len as usize)?)?;
-        serde_json::from_slice(bytes).ok()
+        if self.v2 {
+            return serde_json::from_slice(bytes).ok();
+        }
+        let json = self.inflate(bytes)?;
+        let mut info: Info = serde_json::from_slice(&json).ok()?;
+        let terms = match info.t {
+            0 => Vec::new(),
+            t => serde_json::from_slice(self.terms.get(t as usize - 1)?).ok()?,
+        };
+        info.r = store::rescoring_terms(terms, info.pc.as_deref());
+        Some(info)
+    }
+
+    /// One info.bin record: a zstd frame without its magic number.
+    fn inflate(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut src = Vec::with_capacity(bytes.len() + 4);
+        src.extend_from_slice(&ZSTD_MAGIC);
+        src.extend_from_slice(bytes);
+        let size = zstd::zstd_safe::get_frame_content_size(&src).ok()??;
+        let mut out = Vec::with_capacity(usize::try_from(size).ok()?);
+        DCTX.with(|c| {
+            let mut c = c.borrow_mut();
+            match &self.info_dict {
+                Some(dict) => c.decompress_using_ddict(&mut out, &src, dict),
+                None => c.decompress(&mut out, &src),
+            }
+        })
+        .ok()?;
+        Some(out)
+    }
+
+    fn hn_rec(&self, i: u64) -> Option<HnRec> {
+        let (hn, blocks) = (self.hn.as_ref()?, self.hn_blocks.as_ref()?);
+        let i = usize::try_from(i).ok()?;
+        let b = i / store::HN_BLOCK;
+        let off = |k: usize| {
+            blocks.get(k * 8..k * 8 + 8).map(|x| u64::from_le_bytes(x.try_into().unwrap()) as usize)
+        };
+        store::unpack_hn(hn.get(off(b)?..off(b + 1)?)?, i % store::HN_BLOCK)
     }
 
     pub fn hn(&self, i: u64) -> Option<Hn> {
-        let hn = self.hn.as_ref()?;
-        let at = i as usize * store::HN_SIZE;
-        hn.get(at..at + store::HN_SIZE).map(Hn::read)
+        if self.v2 {
+            let at = usize::try_from(i).ok()?.checked_mul(V2_HN_SIZE)?;
+            let b = self.hn.as_ref()?.get(at..at + V2_HN_SIZE)?;
+            let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+            return Some(Hn {
+                lon: u32_at(0) as i32,
+                lat: u32_at(4) as i32,
+                osm: u64::from_le_bytes(b[8..16].try_into().unwrap()),
+                hn: b[16..24].try_into().unwrap(),
+                postcode: u32_at(24),
+                street: u32_at(28),
+                parts: self.hn_parts_id(i),
+            });
+        }
+        let r = self.hn_rec(i)?;
+        let mut hn = [0u8; 8];
+        if r.hn[0] == 0xFF {
+            // a longer house number: inline here too when it fits (as Hn.hn always had it)
+            let id = u32::from_le_bytes([r.hn[1], r.hn[2], r.hn[3], 0]);
+            match self.strings.get(id as usize) {
+                Some(s) if s.len() <= 8 => hn[..s.len()].copy_from_slice(s),
+                _ => {
+                    hn[0] = 0xFF;
+                    hn[1..5].copy_from_slice(&id.to_le_bytes());
+                }
+            }
+        } else {
+            hn[..4].copy_from_slice(&r.hn);
+        }
+        Some(Hn {
+            lon: r.lon,
+            lat: r.lat,
+            osm: r.osm,
+            hn,
+            postcode: r.postcode,
+            street: self.hn_street(i).unwrap_or(u32::MAX),
+            parts: r.parts,
+        })
+    }
+
+    /// The normalized house number of an hn.bin record (for the binary search in a street's
+    /// numbers, without looking up the street).
+    pub fn hn_norm(&self, i: u64) -> Option<String> {
+        if self.v2 {
+            return self.hn(i).map(|h| crate::text::norm_housenumber(&self.hn_text(&h)));
+        }
+        let r = self.hn_rec(i)?;
+        let text = if r.hn[0] == 0xFF {
+            self.strings.get_str(u32::from_le_bytes([r.hn[1], r.hn[2], r.hn[3], 0]) as usize).unwrap_or("")
+        } else {
+            let end = r.hn.iter().position(|b| *b == 0).unwrap_or(4);
+            std::str::from_utf8(&r.hn[..end]).unwrap_or("")
+        };
+        Some(crate::text::norm_housenumber(text))
+    }
+
+    /// The street document of a house number: hnstreets.bin holds the first house number of
+    /// each street, in order.
+    fn hn_street(&self, i: u64) -> Option<u32> {
+        let m = self.hn_streets.as_ref()?;
+        let rec = |k: usize| {
+            let b = &m[k * store::HN_STREET_SIZE..(k + 1) * store::HN_STREET_SIZE];
+            (
+                u32::from_le_bytes(b[0..4].try_into().unwrap()) as u64,
+                u32::from_le_bytes(b[4..8].try_into().unwrap()),
+            )
+        };
+        let n = m.len() / store::HN_STREET_SIZE;
+        // the last street whose first number is <= i
+        let (mut lo, mut hi) = (0usize, n);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if rec(mid).0 <= i { lo = mid + 1 } else { hi = mid }
+        }
+        (lo > 0).then(|| rec(lo - 1).1)
+    }
+
+    /// The reverse points of the cells (x, ya) to (x, yb), in rev.bin's order.
+    pub fn rev_column(&self, x: u32, ya: u32, yb: u32) -> Box<dyn Iterator<Item = Rev> + '_> {
+        let (start, end) = (store::rev_cell(x, ya), store::rev_cell(x, yb));
+        if self.v2 {
+            let rev: &[u8] = self.rev.as_deref().unwrap_or(&[]);
+            let n = rev.len() / V2_REV_SIZE;
+            let rec = move |i: usize| {
+                let b = &rev[i * V2_REV_SIZE..(i + 1) * V2_REV_SIZE];
+                let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+                Rev { cell: u32_at(0), lon: u32_at(4) as i32, lat: u32_at(8) as i32, r: u32_at(12) }
+            };
+            let (mut lo, mut hi) = (0usize, n);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                if rec(mid).cell < start { lo = mid + 1 } else { hi = mid }
+            }
+            return Box::new((lo..n).map(rec).take_while(move |r| r.cell <= end));
+        }
+        let (rev, cells): (&[u8], &[u8]) = match (&self.rev, &self.rev_cells) {
+            (Some(r), Some(c)) => (&r[..], &c[..]),
+            _ => (&[], &[]),
+        };
+        // (the end record makes `cell(k + 1)` valid for every cell)
+        let n = (cells.len() / store::REV_CELL_SIZE).saturating_sub(1);
+        let cell = move |k: usize| {
+            store::read_rev_cell(&cells[k * store::REV_CELL_SIZE..(k + 1) * store::REV_CELL_SIZE])
+        };
+        let (mut lo, mut hi) = (0usize, n);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if cell(mid).0 < start { lo = mid + 1 } else { hi = mid }
+        }
+        Box::new((lo..n).map_while(move |k| (cell(k).0 <= end).then_some(k)).flat_map(move |k| {
+            let (c, first, lon0, lat0) = cell(k);
+            let next = cell(k + 1).1;
+            (first as usize..next as usize).map(move |i| {
+                store::read_rev(&rev[i * store::REV_SIZE..(i + 1) * store::REV_SIZE], c, lon0, lat0)
+            })
+        }))
+    }
+
+    /// id + 1 in hnparts of a house number's own [locality, district] (0 = none).
+    fn hn_parts_id(&self, i: u64) -> u32 {
+        if self.v2 {
+            let at = i as usize * 4;
+            return self
+                .hn_parts_ids
+                .as_ref()
+                .and_then(|m| m.get(at..at + 4))
+                .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                .unwrap_or(0);
+        }
+        self.hn_rec(i).map(|r| r.parts).unwrap_or(0)
     }
 
     /// The house number of an hn.bin record as written in OSM.
@@ -146,14 +383,9 @@ impl Engine {
         }
     }
 
-    /// The house's own locality and district, if the dump had them (older indexes: none).
+    /// The house's own locality and district, if the dump had them.
     pub fn hn_parts(&self, i: u64) -> (Option<Names>, Option<Names>) {
-        let id = self
-            .hn_parts_ids
-            .as_ref()
-            .and_then(|m| m.get(i as usize * 4..i as usize * 4 + 4))
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
-            .unwrap_or(0);
+        let id = self.hn_parts_id(i);
         if id == 0 {
             return (None, None);
         }
@@ -210,6 +442,51 @@ impl Engine {
             out.truncate(k);
         }
         out
+    }
+
+    /// Prints where the text index's bytes are: per field its terms, postings (documents per
+    /// term, summed) and their bytes, by term length (in characters, 9 = 9 or more), and the
+    /// terms with the largest postings.
+    pub fn print_stats(&self) -> io::Result<()> {
+        let searcher = self.searcher();
+        let schema = searcher.schema();
+        let mut total = 0u64;
+        for (field, entry) in schema.fields() {
+            if !entry.is_indexed() || !matches!(entry.field_type(), tantivy::schema::FieldType::Str(_)) {
+                continue;
+            }
+            let mut by_len = [(0u64, 0u64, 0u64); 10];
+            let mut top: Vec<(u64, String, u32)> = Vec::new();
+            for seg in searcher.segment_readers() {
+                let inv = seg.inverted_index(field).map_err(io::Error::other)?;
+                let mut terms = inv.terms().stream()?;
+                while terms.advance() {
+                    let key = String::from_utf8_lossy(terms.key()).into_owned();
+                    let ti = terms.value();
+                    let bytes = ti.postings_range.len() as u64;
+                    let x = &mut by_len[key.chars().count().min(9)];
+                    *x = (x.0 + 1, x.1 + ti.doc_freq as u64, x.2 + bytes);
+                    top.push((bytes, key, ti.doc_freq));
+                    if top.len() > 200 {
+                        top.sort_unstable_by(|a, b| b.cmp(a));
+                        top.truncate(10);
+                    }
+                }
+            }
+            top.sort_unstable_by(|a, b| b.cmp(a));
+            top.truncate(10);
+            let sum = by_len.iter().fold((0, 0, 0), |a, x| (a.0 + x.0, a.1 + x.1, a.2 + x.2));
+            total += sum.2;
+            println!("field {}: {} terms, {} postings, {} MB", entry.name(), sum.0, sum.1, sum.2 >> 20);
+            for (len, (n, docs, bytes)) in by_len.iter().enumerate().filter(|x| x.1.0 > 0) {
+                println!("  length {len}: {n} terms, {docs} postings, {} MB", bytes >> 20);
+            }
+            let top: Vec<String> =
+                top.iter().map(|(b, k, d)| format!("{k} ({d} docs, {} KB)", b >> 10)).collect();
+            println!("  largest: {}", top.join(", "));
+        }
+        println!("all postings: {} MB", total >> 20);
+        Ok(())
     }
 
     /// All ids matching `query`, up to `max`.

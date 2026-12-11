@@ -209,6 +209,39 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
     expect(build("index")).toBe("old");
   });
 
+  it("asks for less disk when the live index is of format 3", async () => {
+    // a sparse 10 GiB live index: a format 2 build needs 5x it + 6 GB, a format 3 one 2x
+    const index = join(serveData(), "geocoder/index");
+    execFileSync("truncate", ["-s", "10G", join(index, "info.bin")]);
+    const needs = async (version: number) => {
+      writeFileSync(
+        join(index, "meta.json"),
+        `{\n  "version": ${version},\n  "docs": 100,\n  "build": "old"\n}\n`,
+      );
+      // with a margin no disk has, the phase stops right after the check
+      const r = await remoteBuild({ DISK_MARGIN_GB: "100000" }, ["search"]);
+      expect(r.out).toContain("not enough disk on the serve host");
+      return /the import needs (\d+) GB/.exec(r.out)?.[1];
+    };
+    expect(await needs(2)).toBe("100056");
+    expect(await needs(3)).toBe("100026");
+  });
+
+  it("builds on a box whose index folder is still empty (no meta.json to read a format from)", async () => {
+    rmSync(join(serveData(), "geocoder/index/meta.json"));
+    const r = await remoteBuild({}, ["search"]);
+    expect(r.code, r.out).toBe(0);
+    expect(build("index.next")).toBe("new");
+  });
+
+  it("builds on a box that has no index folder yet (its first import)", async () => {
+    rmSync(join(serveData(), "geocoder/index"), { recursive: true });
+    const r = await remoteBuild({}, ["search"]);
+    // it gets to the disk check with the assumed 6 GB (5 × 6 + 6 + the margin of 0 here);
+    // whether the test's disk has that much free is not the point
+    expect(r.out).toContain("the import needs 36 GB");
+  });
+
   it("keeps the live index when the import fails, and says so", async () => {
     // as in a full run: the import runs alongside the build, the swap waits for it
     const r = await remoteBuild({ STUB_BUILD: "fail" }, ["search", "build", "swap"]);
