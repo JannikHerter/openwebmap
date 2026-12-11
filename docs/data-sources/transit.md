@@ -132,7 +132,7 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   link (bus 301 Tengen → Singen) stays one leg without a change even in an import with no
   type 4 row at all. CH alone with the window: 2026's file 16 s, 2.16 GB heap, 384 MB
   `tt.bin` (without any type 4 row: 22 s, 2.06 GB, 374 MB); 2027's (first day 13 December)
-  prepared in 61 s at 220 MB (2026's: 178 s at 422 MB; `transit-prepare-feed.py` at this
+  prepared in 61 s at 220 MiB (2026's: 178 s at 422 MiB; `transit-prepare-feed.py` at this
   PR's head), imported in 22 s, 1.5 GB heap, 301 MB `tt.bin`. Zürich HB →
   Bern, Genève → St. Gallen, Lausanne → Chur and Chur → Zermatt plan with both files. Once
   MOTIS ships a nigiri with the fix, the step can go; nigiri's own limit isn't free either
@@ -174,15 +174,17 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
 - Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
   ids look like IFOPT ids, so their country stays unknown). The feed also has German stations
   (823 in the 2026 file, 525 in 2027's; UIC numbers 80…, "ch_8014586" is Konstanz) and German
-  bus stops (4,890 in 2027's: SLOIDs with the DiDok country 11, "ch:1:sloid:1100018" is
-  Schönau; ~19,000 trips of Südbadenbus, RAB and others run only on them), and MOTIS sometimes
+  bus stops (3,754 in 2027's, 8,644 stop ids with their platforms: SLOIDs with the DiDok
+  country 11, "ch:1:sloid:1100018" is Schönau, a platform without a SLOID of its own
+  "ch:1:sloid:1102158_gen:missingSLOID_pf:10"; 18,953 trips of Südbadenbus, RAB and others run
+  only on them), and MOTIS sometimes
   shows its copy of a German ride: the S62 Konstanz → Singen at 16:06 on 2026-12-15 came as
   `ch_8014586 → ch_8014558` (other trains there and at Lörrach as DELFI's). A bus stop is there
   twice, DELFI's and the Swiss feed's, a few metres apart: plans from DELFI's (Zell → Schönau,
   bus 7300) used DELFI's buses, the Swiss stop's departure board lists the Swiss copies.
   `stopCountry` reads both kinds as German (and UIC 84, 88, 82 as NL, BE, LU), so such a ride
-  keeps its Deutschlandticket. Likewise 1,767 Austrian bus stops (DiDok 12, Vorarlberg mostly)
-  with ~8,900 trips: Austria's "only lines crossing the border" note undersells them there.
+  keeps its Deutschlandticket. Likewise 1,739 Austrian bus stops (DiDok 12, Vorarlberg mostly)
+  with 9,594 trips: Austria's "only lines crossing the border" note undersells them there.
   MOTIS takes a transfer row's time for the stop, whatever trips the row names (the smallest
   per stop): 67 stops of the 2027 file, nearly all German border bus stops, get 0–1 instead of
   1–5 min.

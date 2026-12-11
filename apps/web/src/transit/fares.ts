@@ -52,7 +52,8 @@ const LONG_DISTANCE_MODES: ReadonlySet<MotisMode> = new Set([
  * (only Luxembourg's are of use: its outline is too rough for the Moselle villages). The Swiss
  * feed's stations abroad have UIC numbers: 80 Germany, 84 Netherlands, 88 Belgium, 82
  * Luxembourg ("ch_8014586" is Konstanz: MOTIS shows the Swiss copy of a German S-Bahn), its
- * German bus stops SLOIDs with the DiDok country 11 ("ch_ch:1:sloid:1100018", Schönau). Otherwise
+ * German bus stops SLOIDs with the DiDok country 11 ("ch_ch:1:sloid:1100018", Schönau; a
+ * platform also "…:1102158_gen:missingSLOID_pf:10", Überlingen). Otherwise
  * the rough outlines of region.ts, which call everything outside NL, BE, LU, AT, CH and LI
  * Germany: a stop of the Dutch feed there (Emmerich) is left unknown. (OpenOV's station ids are IFOPT ids too:
  * "nl_DE:S:…" is Aachen Hbf.)
@@ -61,7 +62,7 @@ const UIC_COUNTRIES: Readonly<Record<string, Country>> = { 80: "de", 84: "nl", 8
 
 export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Country | undefined {
   const id = stop.stopId ?? "";
-  if (/^ch_(?:Parent)?ch:1:sloid:11\d{5}(?::|$)/.test(id)) return "de";
+  if (/^ch_(?:Parent)?ch:1:sloid:11\d{5}(?::|_|$)/.test(id)) return "de";
   const ifopt = /^[a-z0-9-]+_([a-z]{2}):/i.exec(id)?.[1]?.toLowerCase();
   if (ifopt)
     return ifopt === "de" || ifopt === "nl" || ifopt === "be" || ifopt === "lu" ? ifopt : undefined;

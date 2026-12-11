@@ -24,14 +24,15 @@ UA="OpenWebMap-data-scripts"
 # The Swiss timetable year runs from the day after the second Saturday of December (00:00)
 # to the second Saturday of the next December: its GTFS is a new dataset each year, and the
 # year's file holds only that year (MOTIS imports from today on, so the year running today).
-# OWM_TODAY (YYYY-MM-DD) overrides the date for tests.
+# Today is Swiss time (the change is at midnight there); OWM_TODAY (YYYY-MM-DD) overrides it for
+# tests.
 swiss_timetable_year() {
   python3 -I -c '
 import datetime, sys
 today = datetime.date.fromisoformat(sys.argv[1])
 first = datetime.date(today.year, 12, 1)
 second_saturday = first + datetime.timedelta(days=(5 - first.weekday()) % 7 + 7)
-print(today.year + 1 if today > second_saturday else today.year)' "${OWM_TODAY:-$(date -u +%F)}"
+print(today.year + 1 if today > second_saturday else today.year)' "${OWM_TODAY:-$(TZ=Europe/Zurich date +%F)}"
 }
 
 # The address of a feed's file: opentransportdata.swiss: and data.public.lu: names resolved

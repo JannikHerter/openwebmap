@@ -75,6 +75,11 @@ class TransitFaresTest {
         assertEquals("de", stopCountry(stop("Konstanz", 9.177, 47.659, "ch_8014586")))
         assertEquals("de", stopCountry(stop("Singen", 8.84, 47.758, "ch_8014558_gen:missingSLOID_pf:1")))
         assertEquals("de", stopCountry(stop("Schönau, Zentrum", 7.894, 47.786, "ch_ch:1:sloid:1100018")))
+        assertEquals("de", stopCountry(stop("Schönau, Zentrum", 7.894, 47.786, "ch_ch:1:sloid:1100018:0:1")))
+        assertEquals(
+            "de",
+            stopCountry(stop("Überlingen, Busbahnhof", 9.163, 47.769, "ch_ch:1:sloid:1102158_gen:missingSLOID_pf:10")),
+        )
         assertNull(stopCountry(stop("Zürich HB", 8.54, 47.378, "ch_8503000")))
         assertNull(stopCountry(stop("Basel SBB", 7.589, 47.547, "ch_ch:1:sloid:7000:3:5")))
     }

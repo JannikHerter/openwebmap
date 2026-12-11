@@ -47,8 +47,8 @@ private val ATP = Regex("^lu_000(\\d)")
 private val UIC = Regex("^ch_(?:Parent)?(8\\d)\\d{5}(?:_|$)")
 private val UIC_COUNTRIES = mapOf("80" to "de", "84" to "nl", "88" to "be", "82" to "lu")
 
-/** The Swiss feed's German bus stops: SLOIDs with the DiDok country 11. */
-private val SLOID_DE = Regex("^ch_(?:Parent)?ch:1:sloid:11\\d{5}(?::|$)")
+/** The Swiss feed's German bus stops: SLOIDs with the DiDok country 11 (and their platforms). */
+private val SLOID_DE = Regex("^ch_(?:Parent)?ch:1:sloid:11\\d{5}(?::|_|$)")
 
 /**
  * The country a stop is in: from DELFI's IFOPT ids ("de_de:05315:11201", "de_pl:…"), ATP's ids

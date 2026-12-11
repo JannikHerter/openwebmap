@@ -102,6 +102,13 @@ describe("stopCountry", () => {
     expect(stopCountry({ stopId: "ch_ch:1:sloid:1100018:0:1", lngLat: [7.894, 47.786] })).toBe(
       "de",
     );
+    // (a platform without a SLOID of its own: half the stop times at these stops)
+    expect(
+      stopCountry({
+        stopId: "ch_ch:1:sloid:1102158_gen:missingSLOID_pf:10",
+        lngLat: [9.163, 47.769],
+      }),
+    ).toBe("de");
     // Swiss stations (85) and Swiss stops (SLOIDs): no fare
     expect(stopCountry({ stopId: "ch_8503000", lngLat: [8.54, 47.378] })).toBeUndefined();
     expect(
