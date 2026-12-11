@@ -285,8 +285,10 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   places 640 MB, gateway 128 MB; 10.75 GB): as fast or faster everywhere.
 - **8 GB** (measured with Valhalla 3.5 GB, MOTIS 1.5 GB, geocoder 1 GB, transit 448 MB,
   traffic 704 MB, places 448 MB, gateway 64 MB, on a bigger host): works, search and transit
-  as on 12 GB, but routing is ~25 % slower at p95 and elevation profiles ~10×, because
-  Valhalla's tiles (6.9 GB) and elevation data (2.3 GB) don't stay cached in 3.5 GB. The
+  as on 12 GB, but routing is ~25 % slower at p95 and `/height` ~10×, because
+  Valhalla's tiles (6.9 GB) and elevation data (2.3 GB) don't stay cached in 3.5 GB. (Route
+  elevation profiles come from the graph, not from the elevation tiles; since ADR 0017 the
+  box has none and nothing asks `/height`.) The
   file now gives Valhalla 3.19 GB, transit 512 MB and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
@@ -790,9 +792,13 @@ scripts/data/hcloud-build-server.sh delete
 
 1. **push** copies this checkout to the build host: the files git would commit (tracked and
    untracked, not ignored), never `.env` files or `data/`.
-2. **seed**: the serve host gives the build host its elevation tiles, so that they aren't
-   downloaded again (kept for good; with `TILES_ON=build` also its terrain extract, kept
-   for 90 days).
+2. **seed**: with `TILES_ON=build` the serve host gives the build host its terrain extract
+   (kept for 90 days), so that it isn't downloaded again; and elevation tiles, if the serve
+   host still has some. Since ADR 0017 the serve host needs none (the graph has its heights
+   built in) and fetch no longer copies them there; a build host without them downloads
+   them (~1 GB, ~9 min for DE + NL + BE + LU). Once ADR 0017 is deployed, the serve host's
+   `data/valhalla-elevation` (2.4 GB) can be deleted; as long as it is there, seed still
+   saves a fresh build host that download.
 3. **tiles** (`TILES_ON=serve`, the default): the serve host downloads the basemap, the
    world overview and the terrain itself ([below](#the-tiles-phase)), detached, while the
    build runs; fetch waits for it.

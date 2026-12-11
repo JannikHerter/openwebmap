@@ -75,9 +75,27 @@ export function nearestStations(
 export type HeightAt = (lon: number, lat: number) => Promise<number | undefined>;
 
 /**
- * The ground height from Valhalla's elevation tiles (`/height`, the same terrain model as the
- * routes' elevation profiles). Undefined when Valhalla doesn't answer within 2 s or has no
- * elevation data there: the forecast then falls back to the nearest station.
+ * The first height one of the sources knows (a failing source counts as not knowing).
+ * main.ts asks the terrain archive (terrain/height.ts), then Valhalla.
+ */
+export function firstHeight(...sources: HeightAt[]): HeightAt {
+  return async (lon, lat) => {
+    for (const source of sources) {
+      const h = await source(lon, lat).catch((err: Error) => {
+        console.warn(`${new Date().toISOString()} height: ${err.message}`);
+        return undefined;
+      });
+      if (h !== undefined && Number.isFinite(h)) return h;
+    }
+    return undefined;
+  };
+}
+
+/**
+ * The ground height from Valhalla's elevation tiles (`/height`), where it has them (a
+ * development setup without the terrain archive; the serve host's Valhalla has none, ADR 0017).
+ * Undefined when Valhalla doesn't answer within 2 s or has no elevation data there: the
+ * forecast then falls back to the nearest station.
  */
 export function valhallaHeight(baseUrl: string, fetchImpl: typeof fetch = fetch): HeightAt {
   let failing = false;

@@ -461,7 +461,9 @@ time, the country names — is small), but that is a design bound, not a measure
   The web app draws them under translucent roads and light labels (hybrid style).
 - **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.5 GB):
   hillshade, 3D relief while tilted, and contour lines computed in the browser
-  (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`.
+  (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`. The places service reads
+  ground heights from it too (the weather card's station), so the serve host keeps no
+  elevation tiles: route elevation profiles come from the routing graph (ADR 0017).
 - **Rain radar**: the DWD composite with its two-hour nowcast, proxied and cached by the
   places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object

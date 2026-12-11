@@ -59,12 +59,17 @@ translated warning type and time only.
 - **Which station:** the nearest, unless it lies far above or below the place. Many stations
   are on summits (Brocken 1,142 m, Großer Arber 1,446 m, Hornisgrinde 1,119 m …), and a summit
   is several degrees colder and much windier than the villages below it. So the place's
-  ground height comes from Valhalla (`/height`, the routing elevation tiles,
-  `PLACES_VALHALLA_URL`), and a height difference beyond 100 m counts like distance: every
+  ground height comes from the terrain archive the map's hillshade uses
+  (`data/tiles/terrain.pmtiles`, `PLACES_TERRAIN_FILE`, `apps/places/src/terrain`; Valhalla's
+  `/height` only where it has none, ADR 0017), and a height difference beyond 100 m counts
+  like distance: every
   20 m like one km more. Torfhaus (790 m) then gets Schierke (609 m, 8 km) instead of the
   Brocken (5 km), Sasbachwalden (280 m) Achern instead of the Hornisgrinde. On the summit
-  itself, and in flat country, the nearest station still wins. Without an answer from
-  Valhalla within 2 s, or where it has no elevation data, it is the nearest station.
+  itself, and in flat country, the nearest station still wins. Without a height (no terrain
+  archive, outside it, and no answer from Valhalla within 2 s) it is the nearest station.
+  On 1,529 random points the terrain picks the same station as the SRTM tiles Valhalla had
+  before in 99.1 %; the rest are mostly the Rhenish open-pit mines, which SRTM (2000) shows
+  up to 300 m too high (research/2026-12-elevation.md).
 
 ## Rain radar (DWD)
 

@@ -72,4 +72,11 @@ Copernicus GLO-30 fills the gaps (and the sea/bordering countries in the bbox): 
 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the
 European Union and ESA; all rights reserved", under the Copernicus DEM licence (free use with
 this notice). The routing graph's elevation (`data/valhalla-elevation`, SRTM Skadi tiles) is
-separate from this.
+separate from this: the build host only, the heights are built into the graph (ADR 0017).
+
+## On the server
+
+The places service reads ground heights from the same archive for the weather card's
+station choice (`apps/places/src/terrain`: its own lossless WebP decoder and PMTiles reader,
+~10 ms CPU for a whole tile, a lookup decodes down to its row; the last 16 tiles kept;
+ADR 0017).

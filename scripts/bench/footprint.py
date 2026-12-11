@@ -18,8 +18,8 @@ cache charged to it; docs/hosting.md#a-16-gb-box says what that leaves out).
 
 The projection scales each component by what it is built from: the OSM extracts (routing
 graph, overlays, offline regions), the Photon dumps (search index), or the size
-`pmtiles extract --dry-run` gave for the scenario's box (basemap, terrain; elevation tiles
-follow the terrain). Timetables are per feed and not projected. The scenario inputs are
+`pmtiles extract --dry-run` gave for the scenario's box (basemap, terrain). The elevation
+tiles are a build input since ADR 0017 (the serve host needs none): listed under inputs. Timetables are per feed and not projected. The scenario inputs are
 download sizes measured on 2026-12-10 (Geofabrik, GraphHopper's Photon dumps, Protomaps
 build 20261210, Mapterhorn z0-12): refresh them when they matter
 (docs/research/2026-12-scale-limits.md says how).
@@ -49,7 +49,6 @@ SCALES = {
     "overlays": "pbf",
     "routing tiles": "pbf",
     "live traffic archive": "pbf",
-    "elevation": "terrain",
     "search index": "photon",
     "timetable": "feeds",
     "offline: maps": "pbf",
@@ -83,7 +82,6 @@ def measure(data):
     c["overlays"] = size(j("tiles/overlays.pmtiles")) + size(j("tiles/boundaries.pmtiles"))
     c["routing tiles"] = size(j("valhalla/valhalla_tiles.tar"))
     c["live traffic archive"] = size(j("valhalla/traffic.tar"))
-    c["elevation"] = size(j("valhalla-elevation"))
     c["search index"] = size(j("geocoder/index"))
     c["timetable"] = size(j("transit/live"))
     off = j("tiles/offline")
@@ -105,7 +103,13 @@ def measure(data):
                     break
     detail["offline regions"] = len(regions)
     # inputs the builds start from (a serve host has none of them)
-    inputs = {"OSM extracts": 0, "Photon dumps": 0, "timetable feeds": size(j("transit/feeds"))}
+    inputs = {
+        "OSM extracts": 0,
+        "Photon dumps": 0,
+        "timetable feeds": size(j("transit/feeds")),
+        # the routing graph's heights (build-routing.sh); kept on the build host (ADR 0017)
+        "elevation tiles": size(j("valhalla-elevation")),
+    }
     if os.path.isdir(j("osm")):
         inputs["OSM extracts"] = sum(
             os.path.getsize(j("osm", n)) for n in os.listdir(j("osm")) if n.endswith("-latest.osm.pbf")
@@ -223,6 +227,12 @@ def report(now, before=None):
         big = sorted(d["search index files"].items(), key=lambda kv: -kv[1])[:5]
         print("search index: " + ", ".join(f"{k} {v / GB:.2f} GB" for k, v in big))
     print("inputs: " + ", ".join(f"{k} {v / GB:.2f} GB" for k, v in now["inputs"].items()))
+    if now["inputs"].get("elevation tiles") and not now["inputs"]["OSM extracts"]:
+        # a host that builds no graph: the table above no longer counts them, the disk still does
+        print(
+            f"  {now['inputs']['elevation tiles'] / GB:.2f} GB of elevation tiles on a host without OSM extracts: "
+            "serving needs none (ADR 0017), delete data/valhalla-elevation"
+        )
 
     print(f"\nprojection, GB (serve host disk: {SERVE_DISK_GB} GB; an update stages the new versions next to the live ones)")
     names = list(SCENARIOS)
