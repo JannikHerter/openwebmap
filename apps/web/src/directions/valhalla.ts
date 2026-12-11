@@ -44,7 +44,7 @@ export interface RouteOptions {
   regionalOnly: boolean;
   /**
    * Public transport: take your own bike along, only on trips that carry bikes (where a feed
-   * doesn't say: regional trains, S-Bahn and trams, docs/data-sources/transit.md#bikes).
+   * doesn't say: by class of transport, docs/data-sources/transit.md#bikes).
    */
   bikeOnBoard: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
