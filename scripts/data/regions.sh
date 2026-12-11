@@ -1,7 +1,12 @@
 # Region definition shared by the data scripts.
 # A region is a list of Geofabrik extracts + Photon country dumps + country boundary
 # relations + a bounding box for tiles.
-# To add a country: append it to the four lists and widen the bbox.
+# To add a country: append it to the three lists and widen the bbox; the apps, the places
+# service and more have copies of the region too: the checklist in
+# docs/research/2026-12-expansion-audit.md#how-to-add-a-country names every file.
+# The two download sites name some countries differently (Photon: "luxemburg",
+# "switzerland-liechtenstein", "france-monacco"; Geofabrik has Liechtenstein and Monaco on
+# their own): check both folders.
 
 GEOFABRIK_EXTRACTS=(
   "europe/germany"
@@ -26,7 +31,9 @@ COUNTRY_RELATIONS=(
   52411   # België / Belgique / Belgien
   2171347 # Lëtzebuerg
 )
-# west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts
+# west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts and
+# apps/android/.../core/geo/Region.kt (Android refuses routes outside its copy), then
+# export-native-style (the Android styles carry the box)
 TILES_BBOX="2.5,47.2,15.1,55.1"
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
