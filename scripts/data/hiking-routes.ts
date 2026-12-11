@@ -54,36 +54,138 @@ export function lengthOf(line: Point[]): number {
   return m;
 }
 
+/** Pieces whose ends are this close to the line's end meet it there (a junction). */
+const JUNCTION_M = 5;
+
+/** The direction from `a` to `b`, radians. */
+const heading = (a: Point, b: Point) =>
+  Math.atan2(b[1] - a[1], (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * RAD));
+
+/** How far a line going `from` turns to go `to`, 0–π. */
+function turn(from: number, to: number): number {
+  const d = Math.abs(from - to) % (2 * Math.PI);
+  return d > Math.PI ? 2 * Math.PI - d : d;
+}
+
+/** Starts tried per route (chainFrom): the longest piece and those with a dead end. */
+const STARTS = 6;
+
 /**
- * The pieces chained into one line: start with the longest, then repeatedly add the piece
- * whose end lies nearest to either end of the line (turned round as needed), as long as it is
- * within `maxGapM`.
+ * The pieces chained into one line: from the longest piece taking the nearest piece at each
+ * end. When that leaves pieces out (a spur or a variant cut it), the longest of it and of
+ * chains going on straightest at junctions, from the longest piece and from pieces with an end
+ * no other piece meets (the route's own ends are among them; a spur's far end too). Started on
+ * a spur, at the junction the line can only go one way; the straightest way can run into a
+ * dead end where the nearest doesn't.
  */
 export function chain(parts: Point[][], maxGapM = MAX_GAP_M): Point[] {
-  const left = parts.filter((p) => p.length >= 2).sort((a, b) => lengthOf(b) - lengthOf(a));
-  const first = left.shift();
-  if (!first) return [];
-  let line = [...first];
+  const pieces = parts.filter((p) => p.length >= 2).sort((a, b) => lengthOf(b) - lengthOf(a));
+  if (!pieces.length) return [];
+  const nearest = chainFrom(0, pieces, maxGapM, false);
+  // every piece in it: no other start can do better
+  if (nearest.left === 0) return nearest.line;
+  // the pieces' ends in cells of ~10 m: the others within JUNCTION_M are in the 3 × 3 around
+  const CELL_DEG = 1e-4;
+  const cells = new Map<string, Point[]>();
+  const cellOf = (p: Point, dx = 0, dy = 0) =>
+    `${Math.floor(p[0] / CELL_DEG) + dx},${Math.floor(p[1] / CELL_DEG) + dy}`;
+  for (const p of pieces)
+    for (const e of [p[0] as Point, p[p.length - 1] as Point]) {
+      const k = cellOf(e);
+      cells.set(k, [...(cells.get(k) ?? []), e]);
+    }
+  const met = (at: Point) => {
+    let n = 0;
+    for (const dx of [-1, 0, 1])
+      for (const dy of [-1, 0, 1])
+        for (const e of cells.get(cellOf(at, dx, dy)) ?? [])
+          if (distanceM(at, e) <= JUNCTION_M) n++;
+    return n > 1;
+  };
+  const starts = [
+    0,
+    ...pieces
+      .map((p, i) => (i > 0 && (!met(p[0] as Point) || !met(p[p.length - 1] as Point)) ? i : -1))
+      .filter((i) => i > 0),
+  ].slice(0, STARTS);
+  let best = nearest.line;
+  let bestM = lengthOf(best);
+  for (const i of starts) {
+    const { line } = chainFrom(i, pieces, maxGapM, true);
+    const m = lengthOf(line);
+    if (m > bestM + 1) [best, bestM] = [line, m];
+  }
+  return best;
+}
+
+/**
+ * The pieces chained from piece `start` (and how many didn't join): repeatedly add the piece
+ * whose end lies nearest to either end of the line (turned round as needed), as long as it is
+ * within `maxGapM`. With `straight`, at a junction (several pieces meeting the line's end) the
+ * one that goes on straightest: a spur leaves at an angle, and once taken the rest of the route
+ * can't join.
+ */
+function chainFrom(
+  start: number,
+  pieces: Point[][],
+  maxGapM: number,
+  straight: boolean,
+): { line: Point[]; left: number } {
+  const left = pieces.filter((_, i) => i !== start);
+  const first = pieces[start] as Point[];
+  // the pieces added before and after, each turned to run the line's way (joined at the end)
+  const before: Point[][] = [];
+  const after: Point[][] = [first];
+  let head = first[0] as Point;
+  let second = first[1] as Point;
+  let tail = first[first.length - 1] as Point;
+  let beforeTail = first[first.length - 2] as Point;
   for (;;) {
-    let best: { i: number; gap: number; atEnd: boolean; reverse: boolean } | undefined;
-    const head = line[0] as Point;
-    const tail = line[line.length - 1] as Point;
+    let best:
+      | { i: number; gap: number; atEnd: boolean; reverse: boolean; turn: number }
+      | undefined;
+    // the directions the line leaves its ends in
+    const outAtEnd = heading(beforeTail, tail);
+    const outAtStart = heading(second, head);
     for (const [i, p] of left.entries()) {
       const s = p[0] as Point;
       const e = p[p.length - 1] as Point;
+      const n = p.length;
       for (const c of [
-        { gap: distanceM(tail, s), atEnd: true, reverse: false },
-        { gap: distanceM(tail, e), atEnd: true, reverse: true },
-        { gap: distanceM(head, e), atEnd: false, reverse: false },
-        { gap: distanceM(head, s), atEnd: false, reverse: true },
-      ])
-        if (c.gap <= maxGapM && (!best || c.gap < best.gap)) best = { i, ...c };
+        { gap: distanceM(tail, s), atEnd: true, reverse: false, dir: heading(s, p[1] as Point) },
+        { gap: distanceM(tail, e), atEnd: true, reverse: true, dir: heading(e, p[n - 2] as Point) },
+        {
+          gap: distanceM(head, e),
+          atEnd: false,
+          reverse: false,
+          dir: heading(e, p[n - 2] as Point),
+        },
+        { gap: distanceM(head, s), atEnd: false, reverse: true, dir: heading(s, p[1] as Point) },
+      ]) {
+        if (c.gap > maxGapM) continue;
+        const bend = straight ? turn(c.atEnd ? outAtEnd : outAtStart, c.dir) : 0;
+        const better =
+          !best ||
+          (straight && c.gap <= JUNCTION_M && best.gap <= JUNCTION_M
+            ? bend < best.turn
+            : c.gap < best.gap);
+        if (better) best = { i, gap: c.gap, atEnd: c.atEnd, reverse: c.reverse, turn: bend };
+      }
     }
-    if (!best) return line;
+    if (!best) break;
     const piece = left.splice(best.i, 1)[0] as Point[];
     const ordered = best.reverse ? [...piece].reverse() : piece;
-    line = best.atEnd ? [...line, ...ordered.slice(1)] : [...ordered.slice(0, -1), ...line];
+    if (best.atEnd) {
+      after.push(ordered.slice(1));
+      tail = ordered[ordered.length - 1] as Point;
+      beforeTail = ordered[ordered.length - 2] as Point;
+    } else {
+      before.push(ordered.slice(0, -1));
+      head = ordered[0] as Point;
+      second = ordered[1] as Point;
+    }
   }
+  return { line: [...before.reverse().flat(), ...after.flat()], left: left.length };
 }
 
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);

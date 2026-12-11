@@ -196,10 +196,11 @@ limits:
   plan_max_search_window_minutes: 720
   stops_max_results: 2000
   onetomany_max_many: 32
-  # hikes by public transport (apps/transit/src/hikes.ts): every stop within 4 h of a start;
-  # not routed by the gateway, only the transit service asks
-  onetoall_max_results: 100000
-  onetoall_max_travel_minutes: 240
+  # hikes by public transport (apps/transit/src/hikes.ts): every stop within 3 h of a start
+  # (97,000 from Düsseldorf; over the limit MOTIS answers nothing); not routed by the
+  # gateway, only the transit service asks
+  onetoall_max_results: 250000
+  onetoall_max_travel_minutes: 180
   routing_max_timeout_seconds: 20
   street_routing_max_prepost_transit_seconds: 1800
   street_routing_max_direct_seconds: 7200

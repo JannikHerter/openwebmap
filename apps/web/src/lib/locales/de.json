@@ -894,6 +894,7 @@
   "hikesBusy": "Wanderungen werden gesucht…",
   "hikesFailed": "Wanderungen konnten nicht gesucht werden.",
   "hikesUnavailable": "Wanderungen mit Bahn und Bus gibt es hier nicht.",
+  "hikesRouteUnknown": "Diese Route hat keine Etappen zwischen Haltestellen: Sie ist zu kurz oder noch nicht bekannt.",
   "hikesNone": "Keine Etappe dieser Länge zwischen zwei Haltestellen gefunden.",
   "hikesStage": "Etwa {hike} · {length} · ↑ {up} m ↓ {down} m",
   "hikesThere": "{time} Anreise",

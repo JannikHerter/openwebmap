@@ -894,6 +894,7 @@
   "hikesBusy": "Looking for hikes…",
   "hikesFailed": "Hikes couldn’t be looked for.",
   "hikesUnavailable": "Hikes by train and bus aren’t available here.",
+  "hikesRouteUnknown": "This route has no stages between stops: it is too short, or not known yet.",
   "hikesNone": "No stage of that length between two stops was found.",
   "hikesStage": "About {hike} · {length} · ↑ {up} m ↓ {down} m",
   "hikesThere": "{time} there",

@@ -67,7 +67,7 @@ const MAX_TOUR_HALF_S = 4 * 3600;
 const STAGE_MIN_S = 3600;
 const STAGE_MAX_S = 10 * 3600;
 /** The trip there, at most: MOTIS' onetoall_max_travel_minutes (import-transit.sh). */
-const MAX_HIKE_TRAVEL_S = 4 * 3600;
+const MAX_HIKE_TRAVEL_S = 3 * 3600;
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
@@ -150,8 +150,9 @@ export function createApp(deps: AppDeps): Hono {
   // Hikes by public transport: Stages of waymarked routes a trip reaches, and the Stages of
   // one route (hikes.ts). Each answer asks MOTIS and Valhalla a lot: limited like plans with
   // shared vehicles.
-  // a discovery holds MOTIS' answers of tens of thousands of stops (~10 MB each) for a moment
-  const hikesGate = new Gate(2, 8);
+  // one at a time: a discovery reads MOTIS' answers of ~90,000 stops (~20 MB each) and looks
+  // each stop up among the routes; the heap that takes is what the container has to spare
+  const hikesGate = new Gate(1, 8);
   const stageLimits = (q: (k: string) => string | undefined) => {
     const min = Number(q("min") ?? "10800");
     const max = Number(q("max") ?? "21600");

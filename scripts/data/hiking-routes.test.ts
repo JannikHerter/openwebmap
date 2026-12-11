@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodePolyline } from "../../packages/shared/src/polyline.ts";
-import { chain, type Point, routeOf } from "./hiking-routes.ts";
+import { chain, lengthOf, type Point, routeOf } from "./hiking-routes.ts";
 
 /** A straight piece eastwards along 50° N, `fromKm` to `toKm` from 7° E. */
 const KM_LON = 1 / (111.32 * Math.cos((50 * Math.PI) / 180));
@@ -17,6 +17,14 @@ describe("chain", () => {
     const ends = [line[0]?.[0] ?? 0, line[line.length - 1]?.[0] ?? 0].sort();
     expect(ends[0]).toBeCloseTo(7, 6);
     expect(ends[1]).toBeCloseTo(7 + 9.2 * KM_LON, 6);
+  });
+  it("goes on straight at a junction: a longer spur doesn't cut the rest of the route off", () => {
+    // 10 km in 2 km ways; at km 4 a 3 km spur north, longer than the way going on
+    const spur: Point[] = [0, 1, 2, 3].map((km) => [7 + 4 * KM_LON, 50 + km / 111.2]);
+    const ways = [piece(0, 2), piece(2, 4), piece(4, 6), piece(6, 8), piece(8, 10)];
+    const line = chain([...ways, spur]);
+    expect(lengthOf(line)).toBeCloseTo(10_000, -2);
+    expect(line.every((p) => p[1] === 50)).toBe(true);
   });
   it("leaves out a piece that doesn't join (a spur, a variant far off)", () => {
     const far = piece(20, 25);

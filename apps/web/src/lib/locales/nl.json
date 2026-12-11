@@ -894,6 +894,7 @@
   "hikesBusy": "Wandelingen zoeken…",
   "hikesFailed": "Wandelingen konden niet worden gezocht.",
   "hikesUnavailable": "Wandelingen met trein en bus zijn hier niet beschikbaar.",
+  "hikesRouteUnknown": "Deze route heeft geen etappes tussen haltes: ze is te kort of nog niet bekend.",
   "hikesNone": "Geen etappe van die lengte tussen twee haltes gevonden.",
   "hikesStage": "Ongeveer {hike} · {length} · ↑ {up} m ↓ {down} m",
   "hikesThere": "{time} heenreis",

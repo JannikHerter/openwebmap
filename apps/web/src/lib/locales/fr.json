@@ -894,6 +894,7 @@
   "hikesBusy": "Recherche de randonnées…",
   "hikesFailed": "Impossible de rechercher des randonnées.",
   "hikesUnavailable": "Les randonnées en train et bus ne sont pas disponibles ici.",
+  "hikesRouteUnknown": "Cet itinéraire n’a pas d’étapes entre deux arrêts : il est trop court ou pas encore connu.",
   "hikesNone": "Aucune étape de cette durée entre deux arrêts n’a été trouvée.",
   "hikesStage": "Environ {hike} · {length} · ↑ {up} m ↓ {down} m",
   "hikesThere": "{time} aller",

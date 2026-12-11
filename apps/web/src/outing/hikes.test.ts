@@ -1,6 +1,6 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { hikesUrl, type Stage, stageTrip } from "./hikes.ts";
+import { HikesError, hikesUrl, type Stage, stageTrip } from "./hikes.ts";
 
 const stage: Stage = {
   route: { id: "r1", name: "Eifelsteig" },
@@ -28,6 +28,17 @@ describe("hikes", () => {
     expect(hikesUrl({ route: "r1", at: [6.6, 50.2], minS: 7200, maxS: 14_400 })).toBe(
       "/api/transit/v1/hikes/route?min=7200&max=14400&lat=50.200000&lon=6.600000&id=r1",
     );
+  });
+
+  it("tells a route the service doesn't know apart from a service without routes", () => {
+    expect([new HikesError(404).unknownRoute, new HikesError(404).unavailable]).toEqual([
+      true,
+      false,
+    ]);
+    expect([new HikesError(503).unknownRoute, new HikesError(503).unavailable]).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it("makes a Stage a trip from its first stop along the route to its last", () => {

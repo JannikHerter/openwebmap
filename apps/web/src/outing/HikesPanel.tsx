@@ -94,7 +94,9 @@ export function HikesPanel() {
   const [length, setLength] = useState(1);
   const [travel, setTravel] = useState(1);
   const [stages, setStages] = useState<Stage[]>([]);
-  const [status, setStatus] = useState<"busy" | "done" | "failed" | "unavailable">("busy");
+  const [status, setStatus] = useState<"busy" | "done" | "failed" | "unavailable" | "unknown">(
+    "busy",
+  );
   const [active, setActive] = useState<number | undefined>();
   useStagesLayer(stages, active);
   // the day of the hike: the time chosen for trips, else this morning or the next
@@ -127,7 +129,15 @@ export function HikesPanel() {
       })
       .catch((e: unknown) => {
         if (!controller.signal.aborted)
-          setStatus(e instanceof HikesError && e.unavailable ? "unavailable" : "failed");
+          setStatus(
+            !(e instanceof HikesError)
+              ? "failed"
+              : e.unknownRoute
+                ? "unknown"
+                : e.unavailable
+                  ? "unavailable"
+                  : "failed",
+          );
       });
     return () => controller.abort();
   }, [route, at?.[0], at?.[1], range, travel, time]);
@@ -180,6 +190,7 @@ export function HikesPanel() {
       ) : null}
       {status === "failed" ? <p className="status error">{t("hikesFailed")}</p> : null}
       {status === "unavailable" ? <p className="status error">{t("hikesUnavailable")}</p> : null}
+      {status === "unknown" ? <p className="status">{t("hikesRouteUnknown")}</p> : null}
       {status === "done" && !stages.length ? <p className="status">{t("hikesNone")}</p> : null}
       {stages.length ? (
         <ol className="design-tour-list">

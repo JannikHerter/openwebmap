@@ -673,29 +673,42 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
 
 - **Data.** `scripts/data/hiking-routes.ts` makes the route relations of the overlays build
   (`build-overlays.sh`'s `routes.raw.geojsonl`, `route=hiking|foot`, named, at least 5 km) one
-  line each: a relation's ways chained end to end from the longest (spurs and variants left
-  out), simplified to 20 m. `data/tiles/hiking-routes.json`, delivered with the tiles
-  (`remote-build.sh`); the transit service reloads it when it changes. The region:
-  33,712 routes, 2.6 M points, 13.7 MB; built from the extract in ~1 min.
-- **In memory.** The lines as typed arrays and a grid of 0.01° cells (`apps/transit/src/hikes.ts`
-  `HikingRoutes`): 69 MB, loaded in ~3 s, a lookup under 1 ms. As objects they took 550 MB.
+  line each: a relation's ways chained end to end, each time the nearest. When that leaves ways
+  out (a spur or a variant cut the chain), chains from up to six starts that go on straightest
+  at a junction are tried too, and the longest kept. Simplified to 20 m.
+  `data/tiles/hiking-routes.json`, delivered with the tiles (`remote-build.sh`); the transit
+  service reloads it when it changes. The region: 34,538 routes, 14.1 MB; built from the
+  extract in ~5 min (nearest only: 33,712 routes in ~3 min, every one of them kept, none
+  shorter).
+- **In memory.** The lines as typed arrays and a grid of 0.01° cells over their box, built in
+  passes straight into typed arrays (`apps/transit/src/hikes.ts` `HikingRoutes`): ~100 MB
+  live, loaded in ~1.2 s, a lookup under 1 ms. As objects they took 550 MB; built with lists of
+  numbers, the start alone peaked at 570 MB, over the container's limit.
 - `GET /api/transit/v1/hikes?lat&lon&time[&min][&max][&travel][&mintravel]`: from the 2
   nearest stops (one per name, within a 20 min walk) MOTIS' one-to-all gives every stop a trip
-  reaches within `travel` (≤ 4 h; `onetoall_max_travel_minutes: 240` in
-  `import-transit.sh`, not routed by the gateway). The routes passing within 600 m of those
+  reaches within `travel` (≤ 3 h; `onetoall_max_travel_minutes: 180` and
+  `onetoall_max_results: 250000` in `import-transit.sh`: from Düsseldorf 3 h are 97,000
+  stops, and over the limit MOTIS answers nothing; not routed by the gateway). The routes passing within 600 m of those
   stops give the candidate Stages: two stops on a route, starting at the one reached first and
-  no sooner than `mintravel` (out of town), between `min` and `max` hours on the flat (DIN
-  33466 at 4 km/h; default 3–6 h). Ranked by the trips there and back (the way back assumed
-  as long as the way there to the end), bigger networks a little ahead; the best 24 get
-  heights from Valhalla (`/height` every 50 m, ups and downs under 5 m ignored) and their DIN
-  time, those within `[min, max]` are kept, one per route, ten at most.
+  no sooner than `mintravel` (out of town), at most `max` hours on the flat (DIN 33466 at
+  4 km/h; default 3–6 h) and at least a third of `min` (climb can make DIN three times the
+  flat time: 10 km with 1,500 m up are 2.5 h flat, 6.25 h by DIN). Ranked by the trips there and back (the way back assumed
+  as long as the way there to the end), bigger networks a little ahead. Each route's best
+  candidate first, then the second best: the first 24 get heights from Valhalla (`/height`
+  every 50 m, ups and downs under 5 m ignored; a failed request drops the candidate, no data
+  times it flat) and their DIN time. Those within `[min, max]` are kept: one per route, one
+  per pair of places (routes sharing a trail give the same Stage), ten at most.
 - `GET /api/transit/v1/hikes/route?id&lat&lon[&min][&max]`: the stops along the route within
   reach of a Stage around the point (circles every 2.5 km), pairs over the point, the one
   centred on it first; three, one per pair of places (stops within 1 km along the route are one).
-- Both are limited like plans with shared vehicles (per client), and two run at once: a
-  one-to-all answer is ~10 MB of JSON for 40,000 stops. It is read with `node:http`, not
-  `fetch`: Node 24's undici fails an assertion that ends the process when a large answer ends
-  with the connection, as MOTIS' do (no Content-Length).
+- Both are limited like plans with shared vehicles (per client), and one runs at a time: a
+  one-to-all answer is ~20 MB of JSON for 90,000 stops (Frankfurt, 3 h). It is read with
+  `node:http`, not `fetch` (Node 24's undici fails an assertion that ends the process when a
+  large answer ends with the connection, as MOTIS' do: no Content-Length), and its stops are
+  parsed one by one as they arrive, keeping only id, name and position.
+- **Memory.** With the routes the service needs `TRANSIT_MEMORY=768m` (the compose files' box
+  sizes): its heap is capped at 256 MB, the routes' arrays are ~70 MB outside it, and a
+  discovery takes it to ~500 MB in all.
 - **Web** (`outing/HikesPanel.tsx`, the "Hikes" chip; a hiking route's popup has "Stages by
   train and bus"): the Stage's length (2–4, 3–6, 5–8 h) and the trip there (up to 1 h, 1–2 h,
   2–3 h), the Stages on the map. Choosing one makes it the Tour of an Outing by public
@@ -707,13 +720,15 @@ there up to 2 h, Stages of 3–6 h):
 
 | From | Stages | Answer | First |
 | --- | --- | --- | --- |
-| Köln Hbf | 8 | 2.7 s | Jakobs-Pilgerweg Köln – Aachen, Köln Hbf → Frechen Königsdorf, 20 km, 5.3 h |
-| Bonn | 8 | 1.2 s | Rheinsteig Etappe 01, Bonn Hbf → Königswinter, 12 km, 3.6 h, ↑ 261 m |
-| München | 8 | 0.7 s | Traumpfad München–Venedig, Marienplatz → Pullach, 12 km, 3.4 h |
-| Zürich | 10 | 0.3 s | Hochrhein-Höhenweg, Lottstetten → Neuhausen Rheinfall, 13 km, 3.8 h |
-| Innsbruck | 5 | 1.0 s | Innsbruck Hbf → Leithen b. Seefeld, 19 km, 5.7 h, ↑ 596 m |
-| Berlin (1–2 h there) | 10 | 0.8 s | E11 Wilhelmstrand → Seelingstr., 18 km, 4.8 h |
+| Köln Hbf | 10 | 1.1 s | Jakobs-Pilgerweg Köln - Aachen, Köln Hbf → Frechen Königsdorf Bf, 20 km, 5.3 h |
+| Bonn | 10 | 0.6 s | Linksrheinischer Jakobsweg, Bonn Stadthaus → Bad Godesberg Bf, 12 km, 3.6 h |
+| München | 10 | 0.3 s | Traumpfad München-Venedig, Marienplatz → Pullach, 12 km, 3.4 h |
+| Zürich | 10 | 0.1 s | Flughafen-Rundweg, Rümlang → Zürich Flughafen, 12 km, 3.0 h |
+| Innsbruck | 5 | 0.1 s | Innsbruck Hbf → Leithen b. Seefeld, 19 km, 5.7 h, ↑ 596 m |
+| Berlin (1–2 h there) | 10 | 0.4 s | E11, Wilhelmstrand → Josef-Nawrocki-Str., 15 km, 3.8 h |
 
+With 2–3 h there, Köln, Düsseldorf and Frankfurt asked at once: 10 Stages each, answered one
+after another in 7.8 s, the service at 430 MB at most.
 The Eifelsteig picked near Gerolstein: Kerpen → Roth, 16 km, 5.0 h, in 0.3 s. Without a
 band for the trip there the nearest Stages come first, which in a city are walks through it.
 

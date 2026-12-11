@@ -2,7 +2,9 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import type { LatLon } from "../src/geo.ts";
 import {
+  candidates,
   climb,
+  decodeCoords,
   din33466S,
   discoverHikes,
   type HikingRouteRow,
@@ -88,6 +90,20 @@ describe("HikingRoutes", () => {
     expect(back[0]?.lon).toBeCloseTo(along(9).lon, 3);
     expect(back[back.length - 1]?.lon).toBeCloseTo(along(3).lon, 3);
   });
+  it("decodes a line straight into lon, lat pairs", () => {
+    const points: Array<[number, number]> = [
+      [7.00001, 50.5],
+      [-0.12345, 51.50001],
+      [179.99999, -89.9],
+    ];
+    const flat = decodeCoords(encodePolyline(points, 5));
+    expect(flat).toHaveLength(6);
+    points.forEach(([lon, lat], i) => {
+      expect(flat[2 * i]).toBeCloseTo(lon, 4);
+      expect(flat[2 * i + 1]).toBeCloseTo(lat, 4);
+    });
+    expect(decodeCoords("")).toHaveLength(0);
+  });
   it("skips rows without a line", () => {
     expect(new HikingRoutes([{ id: "r1" } as HikingRouteRow, ...ROUTES]).size).toBe(1);
   });
@@ -99,10 +115,11 @@ describe("discoverHikes", () => {
     const t = Date.UTC(2026, 5, 6, 6, 0);
     const stages = await discoverHikes(deps, HOME, new Date(t), MIN_S, 6 * 3600, 3 * 3600);
     // on both routes the best is 8 → 20 km (30 + 50 min there and back, 3 h on foot); the
-    // regional route ahead of the unclassified one
+    // regional route ahead of the unclassified one. The two share the trail: the second
+    // gives its next best, not the same Stage between the same places again
     expect(stages.map((s) => [s.route.name, s.from.name, s.to.name])).toEqual([
       ["Höhenweg", "S8", "S20"],
-      ["Nebenweg", "S8", "S20"],
+      ["Nebenweg", "S14", "S0"],
     ]);
     const [first] = stages;
     expect(first?.lengthM).toBeCloseTo(12_000, -2);
@@ -139,6 +156,30 @@ describe("discoverHikes", () => {
     const { deps, valhalla } = setup();
     valhalla.climbM = 3000;
     expect(await discoverHikes(deps, HOME, new Date(), MIN_S, 6 * 3600, 3 * 3600)).toEqual([]);
+  });
+
+  it("leaves out a Stage it couldn't get heights for: its time would be the flat one", async () => {
+    const { deps, valhalla } = setup();
+    valhalla.heights = async () => {
+      throw new Error("valhalla down");
+    };
+    expect(await discoverHikes(deps, HOME, new Date(), MIN_S, 6 * 3600, 3 * 3600)).toEqual([]);
+  });
+
+  it("considers a stretch much shorter than asked: its climb can make it long enough", () => {
+    const at = (id: string, km: number) => ({
+      stopId: id,
+      name: id,
+      ...along(km),
+      alongM: km * KM,
+      offM: 0,
+    });
+    // 10 km are 2.5 h on the flat, with 1,500 m up 6.25 h by DIN: in a 5–8 h band
+    const list = candidates(0, [at("A", 0), at("B", 10), at("C", 4)], 5 * 3600, 8 * 3600, () => 0);
+    expect(list.map((c) => [c.from.stopId, c.to.stopId])).toEqual([
+      ["A", "B"],
+      ["B", "A"],
+    ]);
   });
 
   it("finds nothing without a stop to start from", async () => {

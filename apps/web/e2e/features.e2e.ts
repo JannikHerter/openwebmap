@@ -701,13 +701,17 @@ test("hikes by train and bus: a Stage of a waymarked route becomes a hike with a
   expect(asked[0]?.searchParams.get("max")).toBe("21600");
   await panel.getByRole("button", { name: "up to 1 h" }).click();
   await expect.poll(() => asked.at(-1)?.searchParams.get("mintravel") ?? null).toBe(null);
+  const traced = page.waitForRequest((r) => r.url().includes("/api/route/trace_route"));
   await option.click();
   await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("transit");
   const url = new URL(page.url());
   expect(url.searchParams.get("mode")).toBe("pedestrian");
   expect(url.searchParams.get("walk")).toBe("hike");
   expect(url.searchParams.get("names")).toBe("Bonn Hbf|Königswinter Oberdollendorf Nord");
-  // along the route: the track's route, not the shortest way (about 12 km, not 8)
+  // along the route (the Stage's line as a track), with heights for its DIN time
+  const body = (await traced).postDataJSON() as { shape: unknown[]; elevation_interval?: number };
+  expect(body.shape.length).toBeGreaterThan(2);
+  expect(body.elevation_interval).toBeGreaterThan(0);
   await expect(page.locator(".route-summary").first()).toBeVisible({ timeout: 45_000 });
 });
 

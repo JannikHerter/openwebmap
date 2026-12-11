@@ -894,6 +894,7 @@
   "hikesBusy": "Yürüyüşler aranıyor…",
   "hikesFailed": "Yürüyüşler aranamadı.",
   "hikesUnavailable": "Tren ve otobüsle yürüyüşler burada yok.",
+  "hikesRouteUnknown": "Bu rotanın duraklar arasında etabı yok: çok kısa ya da henüz bilinmiyor.",
   "hikesNone": "İki durak arasında bu uzunlukta etap bulunamadı.",
   "hikesStage": "Yaklaşık {hike} · {length} · ↑ {up} m ↓ {down} m",
   "hikesThere": "gidiş {time}",

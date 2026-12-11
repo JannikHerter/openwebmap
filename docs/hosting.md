@@ -179,10 +179,11 @@ page cache for the routing tiles).
 | geocoder | 1280 MB | `GEOCODER_MEMORY` |
 | traffic | 1088 MB | `TRAFFIC_MEMORY` |
 | places | 768 MB | `PLACES_MEMORY` |
-| transit | 512 MB | `TRANSIT_MEMORY` |
+| transit | 768 MB | `TRANSIT_MEMORY` |
 | gateway | 128 MB | `GATEWAY_MEMORY` |
 
-Together 15.2 GB, ~0.8 GB for the OS. Why hard limits: a container's limit covers its
+Together 15.45 GB, ~0.55 GB for the OS. Transit needs the 768 MB for the hiking routes of
+hikes by public transport: ~100 MB of them, and a discovery's heap takes it to ~500 MB in all. Why hard limits: a container's limit covers its
 process memory and the page cache **it brought in**, so a service that reads a lot can only
 evict its own cached pages, not the other services'. They don't reserve a share of the
 cache for anyone, though. The kernel charges a cached page to the cgroup that read it first,
@@ -296,7 +297,7 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   Valhalla's tiles (6.9 GB) and elevation data (2.3 GB) don't stay cached in 3.5 GB. (Route
   elevation profiles come from the graph, not from the elevation tiles; since ADR 0017 the
   box has none and nothing asks `/height`.) The
-  file now gives Valhalla 3.19 GB, transit 512 MB and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
+  file now gives Valhalla 2.94 GB, transit 768 MB (the hiking routes) and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
 

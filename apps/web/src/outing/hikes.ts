@@ -76,11 +76,14 @@ export function hikesUrl(q: HikesQuery): string {
 }
 
 export class HikesError extends Error {
-  /** The service has no hiking routes (503) or doesn't know the route (404). */
+  /** The service has no hiking routes (503). */
   readonly unavailable: boolean;
+  /** The service doesn't know the route (404): shorter than a Stage, or newer than its data. */
+  readonly unknownRoute: boolean;
   constructor(status: number) {
     super(`hikes ${status}`);
-    this.unavailable = status === 503 || status === 404;
+    this.unavailable = status === 503;
+    this.unknownRoute = status === 404;
   }
 }
 

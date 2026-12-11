@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LatLon, METRES_PER_DEG_LAT, metresPerDegLon } from "./geo.ts";
 import type { Motis } from "./motis.ts";
 import type { Valhalla } from "./valhalla.ts";
@@ -84,7 +84,41 @@ const TIMED = 24;
 const PER_ROUTE = 3;
 const HIKES = 10;
 
-const cellKey = (x: number, y: number) => (x + 20_000) * 40_000 + (y + 20_000);
+/**
+ * An encoded polyline (precision 5) as `[lon, lat, lon, lat, …]`, straight into the typed
+ * array: decoded as `[lon, lat]` pairs, the 2.6 M points of the region's routes were 150 MB of
+ * garbage while the service started.
+ */
+export function decodeCoords(encoded: string): Float32Array {
+  // a number ends with a character below 0x20 + 63; two numbers a point
+  let ends = 0;
+  for (let i = 0; i < encoded.length; i++) if (encoded.charCodeAt(i) - 63 < 0x20) ends++;
+  const out = new Float32Array(ends - (ends % 2));
+  let index = 0;
+  const next = () => {
+    let result = 0;
+    let scale = 1;
+    let byte: number;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result += (byte & 0x1f) * scale;
+      scale *= 0x20;
+    } while (byte >= 0x20 && index < encoded.length);
+    return result % 2 ? -(result + 1) / 2 : result / 2;
+  };
+  let lat = 0;
+  let lon = 0;
+  for (let i = 0; i < out.length; i += 2) {
+    lat += next();
+    lon += next();
+    out[i] = lon / 1e5;
+    out[i + 1] = lat / 1e5;
+  }
+  return out;
+}
+
+/** At most this many cells in the grid (4 bytes each): Europe at 0.01° would be 24 M. */
+const MAX_CELLS = 32_000_000;
 /** A segment in a cell: its route and index in one small integer. */
 const SEGMENT_BITS = 15;
 
@@ -118,25 +152,40 @@ export class HikingRoutes {
   readonly routes: Route[];
   private readonly byId = new Map<string, number>();
   /**
-   * The grid: each segment (route << SEGMENT_BITS | index) listed under every cell its box
-   * touches, sorted by cell. `cellKeys` are the cells with segments, `starts` where each
-   * one's run in `segments` begins (one more at the end).
+   * The grid over the routes' box, a cell (x, y) at `(x - x0) * rows + (y - y0)`: each segment
+   * (route << SEGMENT_BITS | index) listed under every cell its box touches, the cells' runs
+   * one after another in `segments`; `starts[c]` where cell c's begins (one more at the end).
+   * Built in passes into typed arrays (counted, then filled): building it with lists of
+   * numbers took more memory than the service has.
    */
-  private readonly cellKeys: Float64Array;
+  private readonly x0: number = 0;
+  private readonly y0: number = 0;
+  private readonly columns: number = 0;
+  private readonly rows: number = 0;
   private readonly starts: Uint32Array;
   private readonly segments: Int32Array;
 
   constructor(rows: HikingRouteRow[]) {
     this.routes = [];
-    const keys: number[] = [];
-    const segs: number[] = [];
+    // the route's index takes the bits above SEGMENT_BITS of a 32-bit integer
+    if (rows.length >= 1 << (31 - SEGMENT_BITS))
+      throw new Error(`hiking routes: ${rows.length}, at most ${(1 << (31 - SEGMENT_BITS)) - 1}`);
+    let [x0, y0, x1, y1] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, -1e9, -1e9];
     for (const r of rows) {
       if (typeof r?.id !== "string" || typeof r.line !== "string") continue;
-      const points = decodePolyline(r.line, 5);
+      const coords = decodeCoords(r.line);
+      const n = coords.length / 2;
       // longer lines can't be addressed in a cell (none is: 1,000 km at ~100 m a point)
-      if (points.length < 2 || points.length >= 1 << SEGMENT_BITS) continue;
-      const coords = new Float32Array(points.flat());
-      const along = new Float32Array(points.length);
+      if (n < 2 || n >= 1 << SEGMENT_BITS) continue;
+      for (let i = 0; i < n; i++) {
+        const x = Math.floor((coords[2 * i] as number) / CELL);
+        const y = Math.floor((coords[2 * i + 1] as number) / CELL);
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+      }
+      const along = new Float32Array(n);
       const route: Route = {
         id: r.id,
         name: r.name,
@@ -145,59 +194,60 @@ export class HikingRoutes {
         coords,
         along,
       };
-      for (let i = 1; i < points.length; i++)
+      for (let i = 1; i < n; i++)
         along[i] = (along[i - 1] as number) + distanceM(pointOf(route, i - 1), pointOf(route, i));
-      const index = this.routes.length;
-      this.byId.set(r.id, index);
+      this.byId.set(r.id, this.routes.length);
       this.routes.push(route);
-      for (let i = 1; i < points.length; i++) {
-        const a = pointOf(route, i - 1);
-        const b = pointOf(route, i);
-        for (
-          let x = Math.floor(Math.min(a.lon, b.lon) / CELL);
-          x <= Math.floor(Math.max(a.lon, b.lon) / CELL);
-          x++
-        )
-          for (
-            let y = Math.floor(Math.min(a.lat, b.lat) / CELL);
-            y <= Math.floor(Math.max(a.lat, b.lat) / CELL);
-            y++
-          ) {
-            keys.push(cellKey(x, y));
-            segs.push((index << SEGMENT_BITS) | i);
-          }
-      }
     }
-    const order = Uint32Array.from(keys.keys()).sort(
-      (a, b) => (keys[a] as number) - (keys[b] as number),
-    );
-    this.segments = Int32Array.from(order, (i) => segs[i] as number);
-    const cellKeys: number[] = [];
-    const starts: number[] = [];
-    for (const [n, i] of order.entries()) {
-      const k = keys[i] as number;
-      if (cellKeys[cellKeys.length - 1] !== k) {
-        cellKeys.push(k);
-        starts.push(n);
-      }
+    if (!this.routes.length) {
+      this.starts = new Uint32Array(1);
+      this.segments = new Int32Array(0);
+      return;
     }
-    starts.push(order.length);
-    this.cellKeys = Float64Array.from(cellKeys);
-    this.starts = Uint32Array.from(starts);
+    this.x0 = x0;
+    this.y0 = y0;
+    this.columns = x1 - x0 + 1;
+    this.rows = y1 - y0 + 1;
+    if (this.columns * this.rows > MAX_CELLS)
+      throw new Error(`hiking routes: a grid of ${this.columns} × ${this.rows} cells is too big`);
+    // every cell each segment's box touches, handed to `visit`
+    const eachEntry = (visit: (cell: number, segment: number) => void) => {
+      for (const [index, route] of this.routes.entries())
+        for (let i = 1; i < pointCount(route); i++) {
+          const a = pointOf(route, i - 1);
+          const b = pointOf(route, i);
+          const segment = (index << SEGMENT_BITS) | i;
+          const xb = Math.floor(Math.max(a.lon, b.lon) / CELL);
+          const yb = Math.floor(Math.max(a.lat, b.lat) / CELL);
+          for (let x = Math.floor(Math.min(a.lon, b.lon) / CELL); x <= xb; x++)
+            for (let y = Math.floor(Math.min(a.lat, b.lat) / CELL); y <= yb; y++)
+              visit((x - x0) * this.rows + (y - y0), segment);
+        }
+    };
+    // counted, the runs placed one after another, then filled
+    const starts = new Uint32Array(this.columns * this.rows + 1);
+    eachEntry((cell) => {
+      starts[cell + 1] = (starts[cell + 1] as number) + 1;
+    });
+    for (let c = 1; c < starts.length; c++)
+      starts[c] = (starts[c] as number) + (starts[c - 1] as number);
+    const segments = new Int32Array(starts[starts.length - 1] as number);
+    const next = starts.slice(0, -1);
+    eachEntry((cell, segment) => {
+      const at = next[cell] as number;
+      segments[at] = segment;
+      next[cell] = at + 1;
+    });
+    this.starts = starts;
+    this.segments = segments;
   }
 
   /** The segments listed under a cell. */
-  private cell(key: number): Int32Array {
-    let lo = 0;
-    let hi = this.cellKeys.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      const k = this.cellKeys[mid] as number;
-      if (k === key) return this.segments.subarray(this.starts[mid], this.starts[mid + 1]);
-      if (k < key) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    return this.segments.subarray(0, 0);
+  private cell(x: number, y: number): Int32Array {
+    if (x < this.x0 || y < this.y0 || x >= this.x0 + this.columns || y >= this.y0 + this.rows)
+      return this.segments.subarray(0, 0);
+    const c = (x - this.x0) * this.rows + (y - this.y0);
+    return this.segments.subarray(this.starts[c], this.starts[c + 1]);
   }
 
   get size(): number {
@@ -217,7 +267,7 @@ export class HikingRoutes {
     const seen = new Set<number>();
     for (let x = Math.floor((p.lon - dx) / CELL); x <= Math.floor((p.lon + dx) / CELL); x++)
       for (let y = Math.floor((p.lat - dy) / CELL); y <= Math.floor((p.lat + dy) / CELL); y++)
-        for (const segment of this.cell(cellKey(x, y))) {
+        for (const segment of this.cell(x, y)) {
           if (seen.has(segment)) continue;
           seen.add(segment);
           const r = segment >> SEGMENT_BITS;
@@ -312,10 +362,17 @@ interface Candidate {
 }
 
 /**
+ * How much longer than on the flat DIN can make a Stage: 10 km with 1,500 m up are 2.5 h on
+ * the flat and 6.25 h by DIN.
+ */
+const CLIMB_FACTOR = 3;
+
+/**
  * The pairs of stops on one route whose stretch on the flat is no longer than `maxS` and not
  * much shorter than `minS` (heights only make a hike longer: DIN decides after). `score`:
  * the smaller, the better.
  */
+
 export function candidates(
   r: number,
   accesses: Access[],
@@ -329,8 +386,7 @@ export function candidates(
       if (from.stopId === to.stopId) continue;
       const lengthM = Math.abs(to.alongM - from.alongM);
       const flatS = lengthM / DIN_FLAT;
-      // DIN with heights is up to ~1.5x the flat time on a hilly route
-      if (flatS > maxS || flatS < minS / 1.5) continue;
+      if (flatS > maxS || flatS < minS / CLIMB_FACTOR) continue;
       out.push({ r, from, to, lengthM, score: score(from, to, lengthM) });
     }
   return out;
@@ -349,7 +405,10 @@ async function timed(
     list.slice(0, TIMED).map(async (c) => {
       const route = routes.routes[c.r] as Route;
       const line = routes.slice(route, c.from.alongM, c.to.alongM);
-      const heights = await valhalla.heights(line, HEIGHT_STEP_M, signal).catch(() => []);
+      // a failed request: left out, its time would be the flat one. (Valhalla without
+      // elevation data answers none: then the flat time is all there is, docs/hosting.md)
+      const heights = await valhalla.heights(line, HEIGHT_STEP_M, signal).catch(() => undefined);
+      if (!heights) return undefined;
       const { ascentM, descentM } = climb(heights);
       const hikeS = din33466S(c.lengthM, ascentM, descentM);
       const stage: Stage = {
@@ -365,7 +424,7 @@ async function timed(
       return stage;
     }),
   );
-  return stages.filter((s) => s.hikeS >= minS && s.hikeS <= maxS);
+  return stages.filter((s): s is Stage => !!s && s.hikeS >= minS && s.hikeS <= maxS);
 }
 
 const encodeLine = (line: LatLon[]) =>
@@ -459,7 +518,9 @@ export async function discoverHikes(
       if (!known || (access.travelS ?? 0) < (known.travelS ?? 0)) stops.set(stop.name, access);
       perRoute.set(r, stops);
     }
-  const best: Candidate[] = [];
+  // each route's best candidate, then its second, then its third: as many routes as can be
+  // in the ones timed
+  const ranks: Candidate[][] = Array.from({ length: PER_ROUTE }, () => []);
   for (const [r, stops] of perRoute) {
     const network = deps.hikingRoutes.routes[r]?.network;
     const list = candidates(
@@ -480,12 +541,25 @@ export async function discoverHikes(
       .filter((c) => (c.from.travelS ?? 0) >= minTravelS)
       .sort((a, b) => a.score - b.score);
     // a few per route: heights can make the best on the flat too long or too short
-    best.push(...list.slice(0, PER_ROUTE));
+    for (const [i, c] of list.slice(0, PER_ROUTE).entries()) ranks[i]?.push(c);
   }
-  best.sort((a, b) => a.score - b.score);
+  const best = ranks.flatMap((rank) => rank.sort((a, b) => a.score - b.score));
   const stages = await timed(deps.hikingRoutes, deps.valhalla, best, minS, maxS, signal);
-  const seen = new Set<string>();
-  return stages.filter((s) => !seen.has(s.route.id) && seen.add(s.route.id)).slice(0, HIKES);
+  // one per route, and one per pair of places: routes that share a trail (an E path and a
+  // national one) give the same Stage
+  const out: Stage[] = [];
+  for (const stage of stages) {
+    const same = (a: Access, b: Access) => distanceM(a, b) < SAME_PLACE_M;
+    if (
+      out.some(
+        (o) => o.route.id === stage.route.id || (same(o.from, stage.from) && same(o.to, stage.to)),
+      )
+    )
+      continue;
+    out.push(stage);
+    if (out.length >= HIKES) break;
+  }
+  return out;
 }
 
 /**
