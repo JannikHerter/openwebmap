@@ -881,7 +881,7 @@
   "designTourNoCarPark": "Kein Wanderparkplatz in drei Stunden Wanderung bekannt.",
   "designTourFromTo": "Ab {from}, hinunter nach {to}",
   "designTourThereAndBack": "Ab {place} und zurück",
-  "designTourTimes": "Etwa {hike} Wanderung · {total} von Tür zu Tür · los um {leave}",
+  "designTourTimes": "Etwa {hike} Wanderung · {total} von Tür zu Tür · los {leave}",
   "outingHow": "Wie du hinkommst",
   "outingEnd": "Ausflug beenden",
   "outingFrom": "Start des Ausflugs",
