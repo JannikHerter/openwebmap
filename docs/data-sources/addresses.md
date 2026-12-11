@@ -153,7 +153,10 @@ the publishers don't offer directly.
   once a year); BeST: the three regions are the licensors, BOSA publishes. BEV: "©
   Österreichisches Adressregister, Stichtagsdaten vom DD.MM.YYYY" (the record date of the
   data, in `Aktualitaetsstand.txt` of the zip: `download-addresses.sh` converts new data only
-  once the legal notice names its date, and keeps the previous conversion until then);
+  once all copies of the note name its date, and keeps the previous conversion until then; a
+  note updated first makes it download again and fail loudly until BEV publishes. The pages
+  go live with the web deploy, the data with the next search rebuild: update the note in the
+  same deploy as the rebuild, or the two dates differ until both ran);
   swisstopo: "©swisstopo", the office and the dataset, its OGD terms linked.
 - `import-geocoder.sh` takes every `*.jsonl` in `data/addresses/jsonl`: a source dropped from
   `download-addresses.sh` must have its file deleted there too.

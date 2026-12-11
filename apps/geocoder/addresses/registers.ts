@@ -193,7 +193,7 @@ function helmertToWgs84(
 /**
  * Switzerland's and Liechtenstein's LV95 (EPSG:2056) → WGS84 by swisstopo's approximate
  * formulas ("Approximate formulas for the transformation between Swiss projection
- * coordinates and WGS84"): within 3 m of GDAL (2.7 m at most, 0.6 m on average), plenty for a geocoder.
+ * coordinates and WGS84"): within 3 m of GDAL, plenty for a geocoder.
  */
 export function lv95ToWgs84(east: number, north: number): [number, number] {
   const y = (east - 2_600_000) / 1e6;

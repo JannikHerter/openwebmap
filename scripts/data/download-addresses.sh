@@ -52,6 +52,11 @@ SOURCES=(
 )
 
 log() { echo "==> $(date +%H:%M:%S) $*"; }
+# the record date of a BEV zip ("01.10.2026"), from its line "Aktualitätsstand (Stichtag) …"
+bev_date() {
+  unzip -p "$1" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
+    grep -m 1 Stichtag | grep -o '[0-9][0-9]\.[0-9][0-9]\.[0-9]\{4\}' | head -n 1 || true
+}
 fresh() {
   [[ "${FORCE:-0}" != "1" && -s "$1" && -n "$(find "$1" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]]
 }
@@ -70,7 +75,15 @@ source_one() { # id url member args
   local raw="$DIR/raw/$id" out="$DIR/jsonl/$id.jsonl" file
   mkdir -p "$raw" "$DIR/jsonl"
   if [[ $id == lu ]]; then file="$raw/addresses.csv"; else file="$raw/$(basename "$url")"; fi
-  if fresh "$file"; then
+  # Austria: a kept download of another date than the source note names (the note was updated
+  # for BEV's next date) is downloaded again, else its data would go on under the new date
+  local again=0
+  if [[ $id == at && -s $file ]] && fresh "$file" &&
+    ! grep -qF "Stichtagsdaten vom $(bev_date "$file")" "$ROOT/apps/web/public/legal-notice.html" 2>/dev/null; then
+    log "$id: the kept download is of $(bev_date "$file"), the source note names another date: downloading again"
+    again=1
+  fi
+  if ((!again)) && fresh "$file"; then
     log "$id: download is fresh, kept"
   else
     [[ $id == lu ]] && { url="$(lu_url)" || { echo "$id: dataset lookup failed" >&2; return 1; }; }
@@ -81,15 +94,20 @@ source_one() { # id url member args
   # a download that doesn't convert (a portal's maintenance page sent with 200) is not kept,
   # so the next run tries again instead of keeping it for MAX_AGE_DAYS
   bad() { echo "$id: $1" >&2; rm -f "$out.part" "$file"; return 1; }
-  [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] &&
-    { log "$id: conversion up to date"; return 0; }
+  local current=0
+  [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] && current=1
+  # (Austria: only a conversion of the date the source note names; else the gate below decides)
+  if ((current)) && [[ $id == at ]] &&
+    ! grep -qF "Stichtagsdaten vom $(bev_date "$file")" "$ROOT/apps/web/public/legal-notice.html" 2>/dev/null; then
+    current=0
+  fi
+  ((current)) && { log "$id: conversion up to date"; return 0; }
   # Austria's source note names the data's record date (a new one twice a year): new data
   # only with a source note that names its date. The download is kept, the previous
   # conversion (of the date the note names) stays in use until the note is updated.
   if [[ $id == at ]]; then
     local stichtag
-    stichtag=$(unzip -p "$file" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
-      grep -o '[0-9][0-9]\.[0-9][0-9]\.[0-9]\{4\}' | head -n 1 || true)
+    stichtag=$(bev_date "$file")
     # (no date: not BEV's zip, e.g. an error page sent with 200; not kept, as any download that
     # doesn't convert)
     [[ -n $stichtag ]] || { bad "no record date in Aktualitaetsstand.txt"; return 1; }
@@ -104,8 +122,9 @@ source_one() { # id url member args
       grep -qF "Stichtagsdaten vom $stichtag" "$note" 2>/dev/null || stale+=("${note#"$ROOT"/}")
     done
     if ((${#stale[@]})); then
-      echo "$id: the new data are of $stichtag: update the date in their source note first," \
-        "in ${stale[*]}" >&2
+      echo "$id: the data are of $stichtag, the source note names another date in ${stale[*]}" \
+        "(new data: update the note first; a note updated ahead of BEV: the data come once BEV" \
+        "publishes them)" >&2
       return 1
     fi
   fi
