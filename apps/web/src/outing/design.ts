@@ -244,5 +244,6 @@ const realDeps: DesignDeps = {
   // one request each (no second try with long walks): a design asks for several
   plan: (q, signal) => planOnce(q, signal),
   drive: (from, to, signal) => fetchLiveRoute([from, to], "auto", DEFAULT_ROUTE_OPTIONS, signal),
-  hike: (points, options, signal) => fetchLiveRoute(points, "pedestrian", options, signal),
+  hike: (points, options, signal) =>
+    fetchLiveRoute(points, "pedestrian", options, signal, undefined, true),
 };

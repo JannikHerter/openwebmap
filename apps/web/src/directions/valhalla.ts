@@ -737,9 +737,13 @@ export async function fetchLiveRoute(
   signal?: AbortSignal,
   /** A drive planned for a time (an Outing's): no live traffic, the usual one then. */
   when?: TransitTime,
+  /** With the heights along a bike or walking route (a designed Tour's DIN 33466 time). */
+  elevation = false,
 ): Promise<Route> {
   const planned = when?.time !== undefined;
-  const data = await request(waypoints, mode, options, !planned, 0, signal, when);
+  const data = await request(waypoints, mode, options, !planned, 0, signal, when, [], true, true, {
+    elevation,
+  });
   if (!data.trip) throw new RoutingError("no route", true);
   const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options));
   // only found by ignoring the time of day: navigation never switches to such a route unasked
