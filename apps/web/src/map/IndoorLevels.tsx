@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, FilterSpecification, Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
@@ -38,19 +38,27 @@ function indoorFeatures(map: MapLibreMap): IndoorFeature[] {
   }));
 }
 
-/** The POI layer's filter from the style, without what we added to it. */
-function styleFilter(filter: FilterSpecification | null | undefined) {
-  const ours =
-    Array.isArray(filter) &&
-    filter[0] === "all" &&
-    JSON.stringify(filter[filter.length - 1]) === JSON.stringify(MARK);
-  return ours ? (filter[1] as FilterSpecification) : (filter ?? undefined);
+const isOurs = (filter: unknown): filter is unknown[] =>
+  Array.isArray(filter) &&
+  filter[0] === "all" &&
+  JSON.stringify(filter[filter.length - 1]) === JSON.stringify(MARK);
+
+/**
+ * The POI layer's filter without what we added to it, also where another part of the app
+ * (CategoryPanel) wrapped it in its own.
+ */
+function withoutOurs(filter: unknown): unknown {
+  if (isOurs(filter)) return withoutOurs(filter[1]);
+  return Array.isArray(filter) ? filter.map(withoutOurs) : filter;
 }
 
 interface InView {
   /** The levels of the indoor features in view. */
   levels: string[];
-  /** Named rooms in the loaded tiles, in view or not (for the POIs on other floors). */
+  /**
+   * Named rooms of the tiles loaded since zooming in, in view or not (for the POIs on other
+   * floors). Only added to: a changed set lays out the basemap's tiles again.
+   */
   rooms: IndoorFeature[];
 }
 const NOTHING: InView = { levels: [], rooms: [] };
@@ -65,42 +73,61 @@ export function IndoorLevels() {
   const [layers] = useMapLayers();
   const [inView, setInView] = useState<InView>(NOTHING);
   const [level, setLevel] = useState("0");
+  const seen = useRef(new Map<string, IndoorFeature>());
 
   // a floor asked for from a place card
   useEffect(() => onIndoorLevelRequest(setLevel), []);
 
   useEffect(() => {
+    seen.current.clear();
     if (!map || !layers.indoor) {
       setInView(NOTHING);
       return;
     }
     const update = () => {
-      if (map.getZoom() < MIN_ZOOM || !map.getSource(OVERLAY_SOURCE)) return setInView(NOTHING);
+      if (map.getZoom() < MIN_ZOOM || !map.getSource(OVERLAY_SOURCE)) {
+        seen.current.clear();
+        return setInView(NOTHING);
+      }
       // the tiles stop at z15, about a kilometre across: the floors are those drawn in view
       // (the hit layer has all of them), the rooms all that are loaded
       const drawn = map.getLayer(INDOOR_HIT_LAYER)
         ? map.queryRenderedFeatures({ layers: [INDOOR_HIT_LAYER] })
         : [];
-      setInView({
-        levels: levelsOf(drawn.map((f) => String(f.properties.level ?? ""))),
-        rooms: indoorFeatures(map).filter((f) => f.indoor === "room" && f.name),
-      });
+      let added = false;
+      for (const f of indoorFeatures(map)) {
+        if (f.indoor !== "room" || !f.name) continue;
+        const key = `${f.name}|${f.level}|${JSON.stringify(f.geometry)}`;
+        if (seen.current.has(key)) continue;
+        seen.current.set(key, f);
+        added = true;
+      }
+      const levels = levelsOf(drawn.map((f) => String(f.properties.level ?? "")));
+      setInView((before) => ({
+        levels,
+        rooms: added || !before.rooms.length ? [...seen.current.values()] : before.rooms,
+      }));
     };
     const onData = (e: { sourceId?: string }) => {
       if (e.sourceId === OVERLAY_SOURCE) update();
     };
     update();
+    // idle: what a move or a tile load drew is only there to query after the next frame
     map.on("moveend", update);
     map.on("sourcedata", onData);
+    map.on("idle", update);
     return () => {
       map.off("moveend", update);
       map.off("sourcedata", onData);
+      map.off("idle", update);
     };
   }, [map, layers.indoor]);
 
   const { levels, rooms } = inView;
   // the level picked if it is in view, else the one nearest the ground
   const shown = levels.includes(level) ? level : nearestGround(levels);
+  // the picker is up: several floors in view (one alone is drawn, nothing else changes)
+  const picking = layers.indoor && levels.length >= 2 && shown !== undefined;
 
   useEffect(() => {
     if (!map || !layers.indoor || shown === undefined) return;
@@ -115,7 +142,11 @@ export function IndoorLevels() {
       }
       // below or above the street, the street map recedes
       if (map.getLayer(INDOOR_DIM_LAYER))
-        map.setLayoutProperty(INDOOR_DIM_LAYER, "visibility", Number(shown) ? "visible" : "none");
+        map.setLayoutProperty(
+          INDOOR_DIM_LAYER,
+          "visibility",
+          picking && Number(shown) ? "visible" : "none",
+        );
     };
     apply();
     map.on("styledata", apply);
@@ -124,25 +155,23 @@ export function IndoorLevels() {
       if (map.getLayer(INDOOR_DIM_LAYER))
         map.setLayoutProperty(INDOOR_DIM_LAYER, "visibility", "none");
     };
-  }, [map, layers.indoor, shown]);
+  }, [map, layers.indoor, shown, picking]);
 
   // a key, not the expression: a new filter makes MapLibre lay out the basemap's tiles again
   const hidden = useMemo(() => {
-    if (!layers.indoor || shown === undefined) return "";
+    if (!picking) return "";
     const pois = otherFloorPois(rooms, shown);
     return pois ? JSON.stringify(pois) : "";
-  }, [layers.indoor, rooms, shown]);
+  }, [picking, rooms, shown]);
 
   useEffect(() => {
     if (!map) return;
     const extra = hidden ? (JSON.parse(hidden) as ExpressionSpecification) : undefined;
     const apply = () => {
       if (!map.getLayer(POI_LAYER)) return;
-      const base = styleFilter(map.getFilter(POI_LAYER) ?? undefined);
-      const next = extra
-        ? (["all", base ?? true, ["!", extra], MARK] as FilterSpecification)
-        : base;
-      map.setFilter(POI_LAYER, next ?? null);
+      const base = withoutOurs(map.getFilter(POI_LAYER) ?? undefined);
+      const next = extra ? ["all", base ?? true, ["!", extra], MARK] : base;
+      map.setFilter(POI_LAYER, (next ?? null) as FilterSpecification | null);
     };
     apply();
     map.on("styledata", apply);
@@ -151,7 +180,7 @@ export function IndoorLevels() {
     };
   }, [map, hidden]);
 
-  if (!layers.indoor || levels.length < 2 || shown === undefined) return null;
+  if (!picking) return null;
   return (
     <fieldset className="indoor-levels" aria-label={t("indoorLevel")}>
       <div className="indoor-levels-head" aria-hidden="true">

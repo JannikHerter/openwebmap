@@ -50,22 +50,35 @@ describe("otherFloorPois", () => {
     indoor: "room",
     geometry: square(x, 0),
   });
+  const within = (...xs: number[]) => [
+    "within",
+    { type: "MultiPolygon", coordinates: xs.map((x) => square(x, 0).coordinates) },
+  ];
 
-  it("hides the shops of rooms on other floors, inside those rooms", () => {
-    const filter = otherFloorPois([room("Bakery", "-1"), room("Shoes", "0", 2)], "0");
+  it("hides a shop in its own room on another floor: name and room together", () => {
+    const filter = otherFloorPois(
+      [room("Bakery", "-1"), room("Books", "-1", 4), room("Shoes", "0", 2)],
+      "0",
+    );
     expect(filter).toEqual([
       "all",
-      ["in", ["get", "name"], ["literal", ["Bakery"]]],
-      ["within", { type: "MultiPolygon", coordinates: [square(0, 0).coordinates] }],
+      ["match", ["get", "name"], "Bakery", within(0), "Books", within(4), false],
+      ["!", ["match", ["get", "name"], "Shoes", within(2), false]],
     ]);
   });
 
-  it("keeps a name that also has a room on the shown floor or spans it", () => {
-    expect(otherFloorPois([room("Café", "-1"), room("Café", "0", 2)], "0")).toBeUndefined();
+  it("keeps a shop in a room of its name on the shown floor, or one spanning it", () => {
+    expect(otherFloorPois([room("Café", "-1"), room("Café", "0", 2)], "0")).toEqual([
+      "all",
+      ["match", ["get", "name"], "Café", within(0), false],
+      ["!", ["match", ["get", "name"], "Café", within(2), false]],
+    ]);
     expect(otherFloorPois([room("Store", "-1;0")], "0")).toBeUndefined();
   });
 
-  it("ignores corridors and areas: a station's has the name of the stops above it", () => {
+  it("ignores rooms without a floor, corridors and areas", () => {
+    expect(otherFloorPois([room("Pandora", "")], "0")).toBeUndefined();
+    // a station's area has the name of the stops above it
     const area: IndoorFeature = { ...room("Hauptbahnhof", "-2"), indoor: "area" };
     expect(otherFloorPois([area], "0")).toBeUndefined();
   });

@@ -28,40 +28,43 @@ export interface IndoorFeature {
   geometry: GeoJSON.Geometry;
 }
 
+type Polygons = GeoJSON.Position[][][];
+
+/** Per name, `within` the rooms of that name: POIs of that name in one of them. */
+function inRooms(rooms: Map<string, Polygons>): ExpressionSpecification {
+  const cases = [...rooms.keys()]
+    .sort()
+    .flatMap((name) => [
+      name,
+      ["within", { type: "MultiPolygon", coordinates: rooms.get(name) ?? [] }],
+    ]);
+  return ["match", ["get", "name"], ...cases, false] as unknown as ExpressionSpecification;
+}
+
 /**
  * The basemap POIs of shops and the like mapped as rooms on another floor than `shown`
- * (the basemap has no `level`): those with a room's name that lie in that room. A name that
- * also has a room on the shown floor stays. Undefined when nothing is to be hidden.
+ * (the basemap has no `level`): those in a room of their name there, and not also in one of
+ * their name on the shown floor. Rooms without a floor are left out. Undefined when nothing
+ * is to be hidden.
  */
 export function otherFloorPois(
   features: IndoorFeature[],
   shown: string,
 ): ExpressionSpecification | undefined {
-  const here = new Set<string>();
-  const rooms = new Map<string, GeoJSON.Position[][][]>();
+  const here = new Map<string, Polygons>();
+  const elsewhere = new Map<string, Polygons>();
   for (const f of features) {
     // rooms only: a station's area below the street has the name of the stops above it
-    if (!f.name || f.indoor !== "room") continue;
+    if (!f.name || f.indoor !== "room" || !f.level.trim()) continue;
     if (f.geometry.type !== "Polygon" && f.geometry.type !== "MultiPolygon") continue;
-    if (isOnLevel(f.level, shown)) {
-      here.add(f.name);
-      continue;
-    }
     const polygons =
       f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+    const rooms = isOnLevel(f.level, shown) ? here : elsewhere;
     rooms.set(f.name, [...(rooms.get(f.name) ?? []), ...polygons]);
   }
-  for (const name of here) rooms.delete(name);
-  if (!rooms.size) return undefined;
-  const area: GeoJSON.MultiPolygon = {
-    type: "MultiPolygon",
-    coordinates: [...rooms.values()].flat(),
-  };
-  return [
-    "all",
-    ["in", ["get", "name"], ["literal", [...rooms.keys()].sort()]],
-    ["within", area],
-  ] as ExpressionSpecification;
+  if (!elsewhere.size) return undefined;
+  const hidden = inRooms(elsewhere);
+  return here.size ? ["all", hidden, ["!", inRooms(here)]] : hidden;
 }
 
 type LevelListener = (level: string) => void;

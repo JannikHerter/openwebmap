@@ -151,6 +151,11 @@ test("indoor maps show a floor picker where buildings have levels", async ({ pag
   await openLayers(page);
   await page.getByRole("button", { name: "Indoor maps" }).click();
   await expect.poll(() => hasLayer(page, "owm-indoor-fill")).toBe(true);
+  // on a phone the sheet would cover the picker
+  await page
+    .getByRole("dialog", { name: "Map layers" })
+    .getByRole("button", { name: "Close" })
+    .click();
   const picker = page.getByRole("group", { name: /Floor|Level/i });
   await expect(picker).toBeVisible({ timeout: 20_000 });
   await expect(picker).toContainText("Floor");
