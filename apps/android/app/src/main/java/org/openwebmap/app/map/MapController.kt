@@ -207,7 +207,7 @@ fun startMapLibre(context: Context, client: OkHttpClient) {
     HttpRequestUtil.setOkHttpClient(client)
 }
 
-/** The exported styles (assets/style); satellite shows the light or dark map below zoom 11. */
+/** The exported styles (assets/style); satellite shows the light or dark map below zoom 5. */
 enum class MapStyleKind(val asset: String) { LIGHT("light"), DARK("dark"), SATELLITE("satellite"), SATELLITE_DARK("satellite-dark") }
 
 /** A start, stop or destination pin under a finger: what the trip calls it and its role. */
@@ -836,10 +836,10 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                     match(
                         get("role"), literal("#dc2626"),
                         stop("start", "#ffffff"), stop("stop", "#1e40af"), stop("result", "#15803d"), stop("along", "#7c3aed"),
-                        stop("charge", "#15803d"), stop("live", "#2563eb"), stop("meet", "#7c3aed"),
+                        stop("charge", "#15803d"), stop("live", "#2563eb"), stop("meet", "#7c3aed"), stop("shared", "#7c3aed"),
                     ),
                 ),
-                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f), stop("meet", 10f))),
+                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f), stop("meet", 10f), stop("shared", 8f))),
                 circleStrokeColor(match(get("role"), literal("#ffffff"), stop("start", "#1e40af"))),
                 circleStrokeWidth(3f),
             ),

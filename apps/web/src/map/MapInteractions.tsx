@@ -333,7 +333,7 @@ export function MapInteractions() {
           return;
         }
         const card = known ?? tapped;
-        dispatch({ type: "showPlace", place: card });
+        dispatch({ type: "showPlace", place: card, ...(poi.named ? { lookingUp: true } : {}) });
         // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
         // address of the spot is what there is to add
         // (asked for where the label was tapped, not where a bookmark of it lies: a stop
@@ -351,8 +351,12 @@ export function MapInteractions() {
         // only replace the place this lookup was started for.
         const now = stateRef.current;
         if (now.view === "place" && now.place?.id === card.id) {
-          // not surely any place of the index: the card (and a bookmark) stay as they are
-          if (poi.named && enriched === tapped) return;
+          // not surely any place of the index: the card (and a bookmark) stay as they are, and
+          // its photos are asked for now: no tags will follow (PlaceMedia waits for them)
+          if (poi.named && enriched === tapped) {
+            dispatch({ type: "lookedUp", id: card.id });
+            return;
+          }
           // saved while the lookup ran (or before, offline): the bookmark goes where the card goes
           setSaved((prev) => withResolved(prev, card.id, enriched));
           dispatch({ type: "showPlace", place: enriched });

@@ -11,6 +11,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.PlaceAddr
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.max
@@ -70,8 +71,16 @@ val SEARCH_LANGUAGES = setOf("de", "nl", "en", "fr")
 /** OSM's list values as text: "Bahnhofsgarage;Konzerthausgarage" → "Bahnhofsgarage / Konzerthausgarage". */
 fun tidyName(name: String): String = name.replace(Regex("\\s*;\\s*"), " / ").trim()
 
-internal fun formatAddress(p: PhotonProperties, language: String): String {
-    val street = listOfNotNull(p.street, p.housenumber).joinToString(" ")
+/**
+ * A place (not an address or a street) whose address has no house number: the street is the
+ * geocoder's guess, the nearest named way (the Rijksmuseum's area has no `addr:*`; its nearest
+ * street is Paulus Potterstraat, its address Museumstraat 1). Shown as "near Paulus
+ * Potterstraat", not as if it were the address. Web: `isNearStreet` in search/photon.ts.
+ */
+internal fun isNearStreet(p: PhotonProperties): Boolean = p.type == "house" && p.street != null && p.housenumber == null
+
+internal fun formatAddress(p: PhotonProperties, language: String, nearStreet: (String) -> String = { "near $it" }): String {
+    val street = if (isNearStreet(p)) nearStreet(p.street!!) else listOfNotNull(p.street, p.housenumber).joinToString(" ")
     val city = listOfNotNull(p.postcode, p.city ?: p.locality ?: p.district).joinToString(" ")
     val parts = mutableListOf<String?>(street, city)
     if (p.city == null && p.street == null) {
@@ -88,7 +97,7 @@ internal fun formatAddress(p: PhotonProperties, language: String): String {
     return parts.filterNotNull().filter { it.isNotEmpty() && it != p.name }.distinct().joinToString(", ")
 }
 
-internal fun placeFromPhoton(f: PhotonFeature, language: String): Place? {
+internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (String) -> String = { "near $it" }): Place? {
     val p = f.properties
     val lon = f.geometry.coordinates.getOrNull(0) ?: return null
     val lat = f.geometry.coordinates.getOrNull(1) ?: return null
@@ -103,7 +112,9 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String): Place? {
         id = if (hasOsm) "${p.osm_type}${p.osm_id}" else "$lon,$lat",
         name = name,
         lngLat = LngLat(lon, lat),
-        address = formatAddress(p, language).ifEmpty { null },
+        address = formatAddress(p, language, nearStreet).ifEmpty { null },
+        addr = PlaceAddr(p.street, p.housenumber, p.postcode, p.city ?: p.locality)
+            .takeIf { it.street != null || it.housenumber != null || it.postcode != null || it.city != null },
         category = if (p.osm_key != null && p.osm_value != null) "${p.osm_key}=${p.osm_value}" else null,
         osmType = if (hasOsm) osmType else null,
         osmId = if (hasOsm) p.osm_id else null,
@@ -361,11 +372,23 @@ fun mergeResults(
     // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary
     val seen = HashSet<String>()
     val out = ArrayList<Place>()
-    // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
-    val airport = airports.filter { hasWord(it) }.take(1)
+    // after a city of that name ("Frankfurt" is the city, then its airport), before the rest;
+    // or first by its code ("FRA", "EDDF"): in capitals always; in small letters only where no
+    // place or well-known name found starts with it ("eddf", "cgn" beside "CGN Pharma GmbH"),
+    // not on the way to one ("ber" to Berlin, "bon" to Bonn, not Bonaire's airport)
+    val code = queryAsAirportCode(query)
+    val aName = code != null && query.trim() != code &&
+        (biased + global + native).any { (it.kind in SETTLEMENT_KINDS || wellKnown(it)) && normalize(it.name).startsWith(q) }
+    fun byCode(p: Place) =
+        code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
+    // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
+    // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+    val airport = airports.filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty())) }.take(1)
+    val codeFirst = airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
-    for (p in (lead + exact + airport + local + settlements).map(::asStation)) {
+    val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
+    for (p in order.map(::asStation)) {
         val looks = "${normalize(p.name)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id
@@ -374,6 +397,14 @@ fun mergeResults(
     }
     return addressFirst(out, query, ::near).take(limit)
 }
+
+private val AIRPORT_CODE = Regex("^(?=.*[a-z])[a-z0-9]{3,4}$", RegexOption.IGNORE_CASE)
+
+/**
+ * The query as an airport code (IATA "FRA", ICAO "EDDF") in capitals, if it can be one: 3–4
+ * letters and digits, a letter among them ("1012" is a postcode).
+ */
+fun queryAsAirportCode(query: String): String? = query.trim().takeIf { AIRPORT_CODE.matches(it) }?.uppercase()
 
 private val HOUSE_NUMBER_QUERY = Regex("^(.*\\D)\\s+(\\d+\\s?[a-z]?)\\s*(?:,.*)?$", RegexOption.IGNORE_CASE)
 
@@ -414,6 +445,8 @@ class Geocoder(
      * airport): one that fails must not send search to the phone, nor wait for it there.
      */
     private val serverOnly: Http = http,
+    /** "near Paulus Potterstraat" in the UI language (`AppStrings.nearStreet`). */
+    private val nearStreet: (String) -> String = { "near $it" },
     /** UI language (two letters); results and country names come in it when the index has it. */
     private val language: () -> String,
 ) {
@@ -428,7 +461,7 @@ class Geocoder(
             throw ApiException("search: unreadable answer", e)
         }
         val language = language()
-        return Found(data.features.mapNotNull { placeFromPhoton(it, language) }, res.local)
+        return Found(data.features.mapNotNull { placeFromPhoton(it, language, nearStreet) }, res.local)
     }
 
     /**
@@ -464,7 +497,20 @@ class Geocoder(
         // across the regions already, with the names of all languages
         // about half the width of the view: what the user is looking at
         val radiusKm = max(10.0, 40_000 / 2.0.pow(zoom))
-        fun phoneMode(local: Found) = Found(mergeResults(local.places, emptyList(), q, limit, SearchView(near, radiusKm)), fromPhone = true)
+        val airportQuery = listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome")
+        suspend fun phoneMode(local: Found): Found {
+            // the phone's own airport lookup for a code: "eddf" in small letters, as phones type
+            // it, finds the airport there too (its codes count only in capitals or filtered)
+            val airports = if (queryAsAirportCode(query) == null) emptyList() else try {
+                search(airportQuery).takeIf { it.fromPhone }?.places.orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val view = SearchView(near, radiusKm)
+            return Found(mergeResults(local.places, emptyList(), q, limit, view, airports = airports), fromPhone = true)
+        }
         if (phoneAnswers()) {
             val local = search(base + bias)
             return if (local.fromPhone) phoneMode(local) else local
@@ -492,10 +538,11 @@ class Geocoder(
                 if (wide) bestEffort(listOf("q" to q, "limit" to limit.toString(), "lang" to "default") + bias)
                 else emptyList()
             }
-            // a word of an airport's name: one small filtered lookup
+            // a word of an airport's name or its code: one small filtered lookup; for every
+            // 3–4 letter word, so "Bonn" also offers Köln/Bonn Airport, as "Frankfurt" does
             val airports = async {
-                if (query.trim().length >= 5) {
-                    bestEffort(listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome"))
+                if (query.trim().length >= 5 || queryAsAirportCode(query) != null) {
+                    bestEffort(airportQuery)
                 } else {
                     emptyList()
                 }
@@ -578,7 +625,7 @@ class Geocoder(
         if (!res.ok) return null
         val language = language()
         return runCatching { lenientJson.decodeFromString<PhotonResponse>(res.body) }.getOrNull()
-            ?.features?.firstOrNull()?.let { placeFromPhoton(it, language) }
+            ?.features?.firstOrNull()?.let { placeFromPhoton(it, language, nearStreet) }
     }
 
     /**
@@ -593,7 +640,14 @@ class Geocoder(
      * do, restaurants, cafés and hotels together): several questions, nearest of all first
      * (web: photon.ts `nearbyPlaces`).
      */
-    suspend fun findNearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): Found {
+    suspend fun findNearby(
+        center: LngLat,
+        osmTags: List<String>,
+        radiusKm: Double = 5.0,
+        limit: Int = 30,
+        /** Filters on extra tags (`osm_extra`, our geocoder's addition): "cuisine:pizza". */
+        extra: List<String> = emptyList(),
+    ): Found {
         val chunks = osmTags.distinct().chunked(MAX_OSM_TAGS).ifEmpty { listOf(emptyList()) }
         // (at the same time, as the web app)
         val answers = coroutineScope {
@@ -605,7 +659,7 @@ class Geocoder(
                         "radius" to radiusKm.toString(),
                         "limit" to limit.toString(),
                         "lang" to lang,
-                    ) + tags.map { "osm_tag" to it }
+                    ) + tags.map { "osm_tag" to it } + extra.map { "osm_extra" to it }
                     search(params, "/api/search/reverse")
                 }
             }.awaitAll()
@@ -652,6 +706,23 @@ class Geocoder(
         val language = language()
         val places = data.features.mapNotNull { placeFromPhoton(it, language) }.filter { it.name.isNotEmpty() }
         return if (places.isEmpty()) null else Inside(BBox(b[0], b[1], b[2], b[3]), places)
+    }
+
+    /**
+     * Places of given OSM tags with a word in their name ("Pizzeria Roma" for pizza), near a
+     * point: a search's cuisine finds places without a cuisine tag too (web: `namedNearby`).
+     */
+    suspend fun namedNearby(center: LngLat, word: String, osmTags: List<String>): Found {
+        val params = listOf(
+            "q" to word,
+            "limit" to "50",
+            "lang" to lang,
+            "lon" to "%.5f".format(Locale.ROOT, center.lon),
+            "lat" to "%.5f".format(Locale.ROOT, center.lat),
+            "zoom" to "16",
+            "location_bias_scale" to "1",
+        ) + osmTags.map { "osm_tag" to it }
+        return search(params)
     }
 
     /**

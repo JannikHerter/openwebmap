@@ -1,14 +1,30 @@
 import type { PlaceMediaResponse, PlacePhoto } from "@openwebmap/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
+import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { mediaNames } from "./mediaNames.ts";
 import { panoramaxTag } from "./panoramax.ts";
 
-/** How long a card without tags waits for them before it asks for photos. */
-const PROVISIONAL_WAIT_MS = 400;
+/**
+ * The longest a card waits for its tags before it asks for photos, for a lookup that hangs (each
+ * lookup ends the wait as it ends: with tags, without, or failed).
+ */
+const PROVISIONAL_WAIT_MS = 800;
+
+/**
+ * Whether the card shows a photo's small version (500 px wide, else 960 px) on this screen, as
+ * the browser picks it from the srcset below: the smallest one at least as wide as the slot in
+ * device pixels (the sheet's width on a phone, the panel's 400 px elsewhere). The places service
+ * fetches the first photo in this size ahead.
+ */
+function smallPhotos(): boolean {
+  const width = window.matchMedia("(max-width: 767px)").matches ? window.innerWidth : 400;
+  return width * window.devicePixelRatio <= 500;
+}
 
 /**
  * Photos and a short description for a place, from Wikimedia Commons, Wikipedia/Wikidata and
@@ -16,7 +32,10 @@ const PROVISIONAL_WAIT_MS = 400;
  * browsers don't contact third parties.
  */
 export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
+  const { lookingUp, lookedUp } = useAppState();
   const [media, setMedia] = useState<PlaceMediaResponse | undefined>();
+  /** The request of a card still waiting for its tags (PROVISIONAL_WAIT_MS). */
+  const waiting = useRef<(() => void) | undefined>(undefined);
   const tags = place.tags ?? {};
   const names = mediaNames(place);
   const key = [
@@ -45,20 +64,35 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     const panoramax = panoramaxTag(tags);
     if (panoramax) params.set("panoramax", panoramax);
     if (names) params.set("name", names);
-    const load = () =>
+    params.set("hero", smallPhotos() ? "small" : "full");
+    let asked = false;
+    const load = () => {
+      if (asked) return;
+      asked = true;
       fetch(`/api/places/v1/media?${params}`, { signal: withTimeout(controller.signal) })
         .then((r) => (r.ok ? (r.json() as Promise<PlaceMediaResponse>) : undefined))
         .then((m) => m && setMedia(m))
         .catch(() => {});
-    // a tapped label or a link: its tags follow in a moment, and with them another request.
-    // The first one would cost the service a search that is thrown away (one at a time)
-    const timer = place.tags || place.isPin ? undefined : setTimeout(load, PROVISIONAL_WAIT_MS);
+    };
+    // a tapped label (MapInteractions) or a place known by its OSM id (PlaceCard's lookup):
+    // its tags follow in a moment, and with them another request. A request with the name
+    // before that would cost the service a search that is thrown away (one at a time)
+    const tagsFollow =
+      !place.tags && !!names && (lookingUp === place.id || (!!place.osm && !place.isPin));
+    const timer = tagsFollow ? setTimeout(load, PROVISIONAL_WAIT_MS) : undefined;
     if (!timer) load();
+    waiting.current = timer ? load : undefined;
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
   }, [key]);
+  // its tags came and none of them changed the request (a place the index has without any), or
+  // its lookup ended without any (a label the index doesn't surely have, a failed lookup): no
+  // reason to wait any longer
+  useEffect(() => {
+    if (place.tags || lookedUp === place.id) waiting.current?.();
+  }, [place.tags, lookedUp, place.id]);
 
   return media;
 }
@@ -66,20 +100,18 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
 function Attribution({ photo }: { photo: PlacePhoto }) {
   const parts = [photo.author, photo.license].filter(Boolean).join(" · ");
   return (
-    <a
-      className="photo-attribution"
-      href={photo.sourceUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      {photo.kind === "street"
-        ? `${t("streetView")} · `
-        : photo.via === "nearby"
-          ? `${t("photoNearby")} · `
-          : ""}
-      {parts ? `© ${parts} · ` : ""}
-      {photo.source}
-    </a>
+    <span className="photo-attribution">
+      <LicensedText
+        text={`${
+          photo.kind === "street"
+            ? `${t("streetView")} · `
+            : photo.via === "nearby"
+              ? `${t("photoNearby")} · `
+              : ""
+        }${parts ? `© ${parts} · ` : ""}${photo.source}`}
+        href={photo.sourceUrl}
+      />
+    </span>
   );
 }
 

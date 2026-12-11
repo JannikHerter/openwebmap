@@ -161,6 +161,14 @@ const KINDS: Record<string, Record<Lang, string>> = {
     tr: "Hastane",
     ar: "مستشفى",
   },
+  aerodrome: {
+    en: "Airport",
+    de: "Flughafen",
+    nl: "Luchthaven",
+    fr: "Aéroport",
+    tr: "Havalimanı",
+    ar: "مطار",
+  },
   station: { en: "Station", de: "Bahnhof", nl: "Station", fr: "Gare", tr: "İstasyon", ar: "محطة" },
   railway_station: {
     en: "Railway station",

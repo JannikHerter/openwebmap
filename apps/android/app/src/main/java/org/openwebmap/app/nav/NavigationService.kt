@@ -32,6 +32,7 @@ import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.maneuverIcon
+import org.openwebmap.app.ui.routeStatusText
 import java.util.Locale
 
 private const val CHANNEL = "navigation"
@@ -140,7 +141,7 @@ class NavigationService : LifecycleService() {
             state.gps == GpsProblem.UNAVAILABLE -> getString(R.string.locationOff)
             state.gps == GpsProblem.WAITING -> getString(R.string.gpsWaiting)
             state.status != RouteStatus.READY ->
-                getString(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed)
+                getString(routeStatusText(state))
             turn == TurnShown.LIVE && progress != null -> "${formatDistance(progress.distanceToNextM, locale)} · $instruction"
             turn == TurnShown.TO_ROUTE -> getString(R.string.toRoute)
             else -> getString(R.string.navigationRunning)

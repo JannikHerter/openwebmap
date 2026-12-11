@@ -1,3 +1,4 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /** Map layers: aerial imagery (places service proxy), terrain, contours, persistence. */
@@ -31,7 +32,7 @@ async function openLayers(page: Page) {
   await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
 }
 
-const imageryTile = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+$/;
+const imageryTile = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+(\?v=\d+)?$/;
 
 test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async ({ page }) => {
   await page.goto("/#map=15/52.373/4.893");
@@ -61,6 +62,21 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
   expect(tile.status()).toBe(200);
   expect(tile.headers()["content-type"]).toMatch(/^image\//);
   await expect(page.locator(".imagery-credit")).toContainText("Land NRW");
+});
+
+test("the imagery credit comes back after a failed request", async ({ page }) => {
+  // seen while other worktrees ran Docker containers: the request for the view's publishers
+  // failed, and the credit stayed away until the map moved
+  let requests = 0;
+  await page.route(/\/api\/places\/v1\/imagery\/sources\?/, (route) =>
+    requests++ === 0 ? route.abort("aborted") : route.continue(),
+  );
+  await page.goto("/#map=15/52.373/4.893");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await expect(page.locator(".imagery-credit")).toContainText("PDOK", { timeout: 10_000 });
+  expect(requests).toBeGreaterThanOrEqual(2);
 });
 
 test("an aerial tile the publisher was too busy for is loaded again", async ({ page }) => {
@@ -307,25 +323,95 @@ test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)
   ).toBeGreaterThan(50);
 });
 
-test("a traffic event's popup loads its details (the map has brief events)", async ({ page }) => {
-  // one closure in central Amsterdam (an NDW one, shortened): the test is about the popup, not
-  // about whether the live feed has an event there right now
-  const id = "ndw-closures:NDW18_9b08e727-6275-41ee-8106-8a23faae3ee6";
-  const geometry = {
-    type: "LineString",
-    coordinates: [
-      [4.8895, 52.3765],
-      [4.8905, 52.3755],
-    ],
-  };
-  const brief = {
-    id,
-    source: "ndw-closures",
-    kind: "closure",
-    active: true,
-    blocking: false,
-    measure: "carriagewayClosures",
-  };
+test("a flow line's popup shows its speeds in the UI's language (Dutch)", async ({ page }) => {
+  // one NDW segment in central Amsterdam, 32 km/h of 50 at free flow: the test is about the
+  // popup, not about what the live feed measures right now
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"nl"'));
+  const line: Array<[number, number]> = [
+    [4.884, 52.373],
+    [4.896, 52.373],
+  ];
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/shapes",
+    (route) =>
+      route.fulfill({
+        json: {
+          epoch: "e2e",
+          precision: 5,
+          sources: ["ndw-speed"],
+          features: [[1, 0, encodePolyline(line, 5)]],
+        },
+      }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
+    (route) =>
+      route.fulfill({
+        json: {
+          epoch: "e2e",
+          speeds: [[1, 32, 50, 2]],
+          measuredAt: { "ndw-speed": new Date().toISOString() },
+        },
+      }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/events",
+    (route) => route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
+  );
+  await page.goto("/#map=15/52.3730/4.8900");
+  await page.waitForFunction(async () => {
+    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+    const source = map?.getSource("owm-flow") as import("maplibre-gl").GeoJSONSource | undefined;
+    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
+    return (data?.features?.length ?? 0) > 0;
+  });
+  await mapIdle(page);
+  // a point of the line without a label or POI icon on it (a click there opens the place),
+  // on screen and not under a panel: the middle of the line's width, in whole pixels (the
+  // line is drawn a few pixels beside its geometry, line-offset: the side of the road)
+  const at = await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const canvas = map.getCanvas();
+    const rect = canvas.getBoundingClientRect();
+    for (let i = 1; i < 20; i++) {
+      const p = map.project([4.884 + (0.012 * i) / 20, 52.373]);
+      const x = Math.round(p.x);
+      const on: number[] = [];
+      for (let y = Math.round(p.y) - 10; y <= Math.round(p.y) + 10; y++) {
+        if (document.elementFromPoint(rect.left + x, rect.top + y) !== canvas) continue;
+        const hits = map.queryRenderedFeatures([x, y]);
+        if (
+          hits.some((f) => f.layer.id === "owm-flow-line") &&
+          !hits.some((f) => f.layer.type === "symbol")
+        )
+          on.push(y);
+      }
+      const y = on[Math.floor(on.length / 2)];
+      if (on.length >= 3 && y !== undefined) return { x, y };
+    }
+    return null;
+  });
+  expect(at).not.toBeNull();
+  const box = await page.locator(".maplibregl-canvas").boundingBox();
+  await page.mouse.click((box?.x ?? 0) + (at?.x ?? 0), (box?.y ?? 0) + (at?.y ?? 0));
+  await expect(page.locator(".traffic-popup strong")).toHaveText("32 km/u");
+  await expect(page.locator(".traffic-popup .muted")).toHaveText(
+    "≈ 50 km/u bij vrije doorstroming",
+  );
+});
+
+type TrafficEventMock = {
+  id: string;
+  geometry: { type: "LineString"; coordinates: [number, number][] };
+  brief: Record<string, unknown>;
+  details: Record<string, unknown>;
+};
+
+/**
+ * One traffic event on the map, no live flow: the tests are about the popup, not about what the
+ * live feeds have right now. Returns the URLs the map asked the event list from.
+ */
+async function mockTrafficEvent(page: Page, { id, geometry, brief, details }: TrafficEventMock) {
   // the map sets the events together with the flow lines: no live flow needed for them either
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/flow/shapes",
@@ -343,7 +429,7 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
       return route.fulfill({
         json: {
           type: "FeatureCollection",
-          features: [{ type: "Feature", geometry, properties: brief }],
+          features: [{ type: "Feature", geometry, properties: { id, ...brief } }],
         },
       });
     },
@@ -352,23 +438,14 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
     (url) => url.pathname === `/api/traffic/v1/events/${encodeURIComponent(id)}`,
     (route) =>
       route.fulfill({
-        json: {
-          type: "Feature",
-          id,
-          geometry,
-          properties: {
-            ...brief,
-            title: "Carriageway closed – Gemeente Amsterdam",
-            description: ["Gemeente Amsterdam"],
-            cause: "roadMaintenance",
-            startsAt: "2026-11-13T12:43:16Z",
-            endsAt: "2099-12-18T06:00:00Z",
-          },
-        },
+        json: { type: "Feature", id, geometry, properties: { id, ...brief, ...details } },
       }),
   );
-  await page.goto("/#map=13/52.3730/4.8900");
-  // the event is on the map (its data set, then drawn), and still where it is for the click
+  return asked;
+}
+
+/** Waits until the mocked event is drawn on the map and the map stands still. */
+async function eventDrawn(page: Page) {
   await page.waitForFunction(async () => {
     const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
     const source = map?.getSource("owm-event-points") as
@@ -378,6 +455,38 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
     return (data?.features?.length ?? 0) > 0;
   });
   await mapIdle(page);
+}
+
+test("a traffic event's popup loads its details (the map has brief events)", async ({ page }) => {
+  // one closure in central Amsterdam (an NDW one, shortened)
+  const id = "ndw-closures:NDW18_9b08e727-6275-41ee-8106-8a23faae3ee6";
+  const asked = await mockTrafficEvent(page, {
+    id,
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [4.8895, 52.3765],
+        [4.8905, 52.3755],
+      ],
+    },
+    brief: {
+      source: "ndw-closures",
+      kind: "closure",
+      active: true,
+      blocking: false,
+      measure: "carriagewayClosures",
+    },
+    details: {
+      title: "Carriageway closed – Gemeente Amsterdam",
+      description: ["Gemeente Amsterdam"],
+      cause: "roadMaintenance",
+      startsAt: "2026-11-13T12:43:16Z",
+      endsAt: "2099-12-18T06:00:00Z",
+    },
+  });
+  await page.goto("/#map=13/52.3730/4.8900");
+  // the event is on the map (its data set, then drawn), and still where it is for the click
+  await eventDrawn(page);
   // the map asked for the brief events (no texts): the popup loads the one clicked
   expect(asked.some((u) => u.searchParams.get("brief") === "1")).toBe(true);
   const icon = await page.evaluate(() => {
@@ -395,6 +504,110 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
     "Carriageway closed – Gemeente Amsterdam",
   );
   await expect(page.locator(".traffic-popup .source")).toContainText("NDW");
+  // each feed line sits in a <bdi>: in an Arabic popup a German "gültig:" keeps its colon
+  await expect(page.locator(".traffic-popup .description p > bdi")).toHaveText(
+    "Gemeente Amsterdam",
+  );
+});
+
+test("on a phone, popups stay on the screen and above the map buttons", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile layout only");
+  // a narrow phone: a popup of 320 px is wider than half of it, MapLibre alone put it past an edge
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockTrafficEvent(page, {
+    id: "autobahn:e2e-long",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [6.95, 50.94],
+        [6.97, 50.945],
+      ],
+    },
+    brief: {
+      source: "autobahn",
+      kind: "closure",
+      active: true,
+      blocking: true,
+      measure: "carriagewayClosures",
+    },
+    details: {
+      title:
+        "A 3 Köln-Dellbrück → Köln-Mülheim: Vollsperrung zwischen Kreuz Köln-Ost und Köln-Dellbrück",
+      description: [
+        "Fahrbahnerneuerung, die Umleitung ist ausgeschildert über die U 12 und die U 14.",
+        "Bitte beachten Sie die örtlichen Hinweise und rechnen Sie mit erheblichen Verzögerungen.",
+        "Zusätzlich ist die Auffahrt Köln-Merheim in Richtung Frankfurt gesperrt.",
+      ],
+      cause: "roadMaintenance",
+      startsAt: "2026-12-01T21:00:00Z",
+      endsAt: "2099-12-15T04:00:00Z",
+      updatedAt: "2026-12-01T21:00:00Z",
+    },
+  });
+  await page.goto("/#map=11/50.94/6.96");
+  await eventDrawn(page);
+  // the icon at these points of the map: the popup ran off the right edge, off the left edge,
+  // and under the map buttons
+  for (const [fx, fy, overButtons] of [
+    [0.3, 0.45, false],
+    [0.7, 0.45, false],
+    [0.6, 0.6, true],
+  ] as const) {
+    const icon = await page.evaluate(
+      async ([fx, fy]: [number, number]) => {
+        const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+        const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
+        if (f?.geometry.type !== "Point") return null;
+        const { width, height } = map.getCanvas().getBoundingClientRect();
+        const at = map.project(f.geometry.coordinates as [number, number]);
+        map.panBy([at.x - width * fx, at.y - height * fy], { animate: false });
+        return map.project(f.geometry.coordinates as [number, number]);
+      },
+      [fx, fy] as [number, number],
+    );
+    expect(icon).not.toBeNull();
+    await mapIdle(page);
+    const box = await page.locator(".maplibregl-canvas").boundingBox();
+    await page.mouse.click((box?.x ?? 0) + (icon?.x ?? 0), (box?.y ?? 0) + (icon?.y ?? 0));
+    await expect(page.locator(".traffic-popup .description")).toContainText("Fahrbahnerneuerung");
+    const popup = await page.evaluate(() => {
+      const content = document.querySelector(".maplibregl-popup-content") as HTMLElement;
+      const c = content.getBoundingClientRect();
+      const close = document.querySelector(".maplibregl-popup-close-button") as HTMLElement;
+      const x = close.getBoundingClientRect();
+      // a map button the popup reaches over: the popup is the top element there
+      const under = [...document.querySelectorAll<HTMLElement>(".map-controls > .map-button")]
+        .filter((b) => b.offsetParent)
+        .map((b) => b.getBoundingClientRect())
+        .filter((r) => r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top)
+        .map((r) => {
+          // the middle of where they overlap
+          const px = (Math.max(r.left, c.left) + Math.min(r.right, c.right)) / 2;
+          const py = (Math.max(r.top, c.top) + Math.min(r.bottom, c.bottom)) / 2;
+          return Boolean(document.elementFromPoint(px, py)?.closest(".maplibregl-popup"));
+        });
+      return {
+        left: c.left,
+        right: c.right,
+        top: c.top,
+        bottom: c.bottom,
+        closeOnTop: document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2) === close,
+        under,
+      };
+    });
+    expect(popup.left, `left at ${fx}`).toBeGreaterThanOrEqual(0);
+    expect(popup.right, `right at ${fx}`).toBeLessThanOrEqual(360);
+    expect(popup.top, `top at ${fx}`).toBeGreaterThanOrEqual(0);
+    expect(popup.bottom, `bottom at ${fx}`).toBeLessThanOrEqual(740);
+    expect(popup.closeOnTop, `× at ${fx}`).toBe(true);
+    expect(popup.under, `over the map buttons at ${fx}`).not.toContain(false);
+    if (overButtons) expect(popup.under.length, "reaches over a map button").toBeGreaterThan(0);
+    await page.locator(".maplibregl-popup-close-button").click();
+    await expect(page.locator(".maplibregl-popup")).toHaveCount(0);
+  }
 });
 
 test("light/dark switch keeps satellite, terrain and traffic layers", async ({ page }) => {

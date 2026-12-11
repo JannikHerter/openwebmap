@@ -165,7 +165,7 @@ private const val MAX_DEPARTURE_ROWS = 8
 internal fun TransitAttribution(sharing: Boolean = false) {
     val shared = if (sharing) "\n${stringResource(R.string.sharingData)} ${sharingCredits()}" else ""
     Text(
-        "${stringResource(R.string.timetableData)} ${transitCredits()}$shared",
+        licensed("${stringResource(R.string.timetableData)} ${transitCredits()}$shared"),
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("transitAttribution"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

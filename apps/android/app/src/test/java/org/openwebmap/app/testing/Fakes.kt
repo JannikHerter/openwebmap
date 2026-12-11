@@ -139,6 +139,7 @@ open class EnglishStrings : AppStrings {
     override val minAbbr = "min"
     override val hourAbbr = "h"
     override val rerouting = "Recalculating…"
+    override val routeFromHere = "Route from your location…"
     override val arrived = "You have arrived"
     override val closedAheadSpoken = "The road ahead is closed. Taking another route."
     override val routeTimeRestricted = "Part of this route is closed to cars at this time."
@@ -150,6 +151,7 @@ open class EnglishStrings : AppStrings {
     override fun trafficAhead(what: String, distance: String) = "Traffic report ahead in $distance: $what."
     override fun fasterRouteSpoken(minutes: Int) = "Traffic ahead. Taking a route that is $minutes minutes faster."
     override fun landmarkSpoken(name: String) = "Near $name."
+    override fun nearStreet(street: String) = "near $street"
     override fun measure(code: String): String? = MEASURES[code]
 }
 

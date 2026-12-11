@@ -280,12 +280,23 @@ async function tileRange(request, range) {
   }
 }
 
+/**
+ * What another app shares with the installed app (the manifest's share target) opens as
+ * `/?share_text=…`, and a shared private link's fragment (a live location's key, ADR 0009; saved
+ * places to import) is then in that query. It never goes to the network: answered with a
+ * redirect that moves the query into the fragment, which no request carries (src/lib/incoming.ts
+ * reads it from there).
+ */
+const SHARE = /[?&]share_(?:title|text|url)=/;
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (
+  if (request.mode === "navigate" && url.pathname === "/" && SHARE.test(url.search)) {
+    event.respondWith(Response.redirect(`${self.location.origin}/#${url.search.slice(1)}`, 303));
+  } else if (
     request.mode === "navigate" &&
     !/^\/(api|tiles|assets|map-assets|map-sprites)\//.test(url.pathname) &&
     // the map other websites embed: never the app's page in its place, not even offline

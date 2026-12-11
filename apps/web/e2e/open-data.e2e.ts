@@ -178,7 +178,7 @@ test("historic aerial photos (NL) load the chosen year through our proxy", async
   await openLayers(page);
   await page.getByRole("button", { name: "Satellite", exact: true }).click();
   const year = page.waitForResponse((r) =>
-    /\/api\/places\/v1\/imagery\/history\/2018\/\d+\/\d+\/\d+$/.test(r.url()),
+    /\/api\/places\/v1\/imagery\/history\/2018\/\d+\/\d+\/\d+(\?v=\d+)?$/.test(r.url()),
   );
   await page.getByLabel("Year (Netherlands)").selectOption("2018");
   const tile = await year;
@@ -577,4 +577,90 @@ test("Belgian gas stations show the official maximum prices", async ({ page }) =
   await expect(card).toContainText("Official maximum prices in Belgium from Dec 5");
   await expect(card).toContainText("Diesel");
   await expect(card).toContainText("2.223 €");
+  // the source's page and its licence, each a link
+  await expect(card.getByRole("link", { name: "CC BY 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by/4.0/",
+  );
+  await expect(card.locator('a[href^="https://economie.fgov.be/"]').first()).toBeVisible();
+});
+
+test("place card: Wikidata's address instead of the nearest street, phone, copy buttons", async ({
+  page,
+  context,
+}) => {
+  // the media answer of the places service, as it is for the Rijksmuseum (its OSM area has no
+  // addr:* and no phone; the geocoder answers the nearest street, Paulus Potterstraat)
+  await page.route("**/api/places/v1/media?*", (route) =>
+    route.fulfill({
+      json: {
+        photos: [],
+        contact: {
+          address: "Museumstraat 1",
+          postcode: "1071XX",
+          phone: "+31-20-674-7352",
+          source: "Wikidata",
+          url: "https://www.wikidata.org/wiki/Q190804",
+        },
+      },
+    }),
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/?place=4.885040,52.359843&name=Rijksmuseum&osm=w29989787&cat=tourism%3Dmuseum");
+  const details = page.locator(".place-details");
+  const address = details.locator("li").filter({ hasText: "Museumstraat 1" });
+  // (after the geocoder's lookup of the linked place: its city)
+  await expect(address).toContainText("Museumstraat 1, 1071XX Amsterdam, Netherlands", {
+    timeout: 15_000,
+  });
+  await expect(address.getByRole("link", { name: "Wikidata" })).toHaveAttribute(
+    "href",
+    "https://www.wikidata.org/wiki/Q190804",
+  );
+  await expect(details).not.toContainText("Paulus Potterstraat");
+  await expect(details.getByRole("link", { name: "+31-20-674-7352" })).toHaveAttribute(
+    "href",
+    "tel:+31206747352",
+  );
+  await address.getByRole("button", { name: "Copy address" }).click();
+  await expect(address.getByRole("status")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Museumstraat 1, 1071XX Amsterdam, Netherlands",
+  );
+});
+
+test("a dropped pin's card shows the address its lookup found", async ({ page, isMobile }) => {
+  test.skip(isMobile, "right-click menu; touch uses long press");
+  // the geocoder's answer at the spot, wherever that is
+  await page.route("**/api/search/reverse?*", (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    return route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [Number(q.get("lon")), Number(q.get("lat"))] },
+            properties: {
+              type: "house",
+              name: "Kölner Dom",
+              street: "Domkloster",
+              housenumber: "4",
+              postcode: "50667",
+              city: "Köln",
+              countrycode: "DE",
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.goto("/#map=17/50.9413/6.9583");
+  const box = await page.locator(".maplibregl-canvas").boundingBox();
+  if (!box) throw new Error("no map");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+  await page.locator(".context-menu").getByRole("button", { name: "What's here?" }).click();
+  await expect(page.locator(".place-details")).toContainText("Domkloster 4, 50667 Köln, Germany", {
+    timeout: 15_000,
+  });
 });

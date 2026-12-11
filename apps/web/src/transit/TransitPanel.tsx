@@ -3,6 +3,7 @@ import { formatDistance, formatDuration, formatPrice, formatTime } from "../lib/
 import { t, tn } from "../lib/i18n.ts";
 import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
 import { type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
@@ -514,7 +515,7 @@ export function TransitAttribution({ sharing = false }: { sharing?: boolean }) {
           <a href={s.url} target="_blank" rel="noopener noreferrer">
             {s.name}
           </a>{" "}
-          ({s.licence})
+          (<LicensedText text={s.licence} />)
         </Fragment>
       ))}
       {sharing ? (
@@ -527,7 +528,7 @@ export function TransitAttribution({ sharing = false }: { sharing?: boolean }) {
               <a href={src.url} target="_blank" rel="noopener noreferrer">
                 {src.name}
               </a>{" "}
-              ({src.licence})
+              (<LicensedText text={src.licence} />)
             </Fragment>
           ))}
         </>

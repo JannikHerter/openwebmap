@@ -105,9 +105,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   has settled, each part on its own grid (`src/ui/area.ts`): the name per ~2 km cell (one
   reverse geocode, kept in memory), the forecast per ~1 km (0.1° for a state), warnings at
   the centre (to ~100 m; only under a town's name, not a state's), and the traffic counts
-  (`/v1/summary`, a few hundred bytes) per half map tile. Where no speeds are measured (Germany, Belgium,
-  Luxembourg) it says so and shows only the reports; a tap opens the traffic panel with the
-  jams, accidents and closures in view.
+  (`/v1/summary`, a few hundred bytes) per half map tile. How busy it is comes from the
+  measured speeds that speak for the place in the middle: those of a feed of its own country,
+  within 10 km of the centre or in the middle half of a wider view (`flowAtCenter`,
+  `flowAt`). Aachen with Dutch motorways in view isn't measured, nor is Liège with Antwerp
+  at the edge. Where no speeds are measured (most of Germany, Wallonia) it says so and shows
+  only the reports; a tap opens the traffic panel with the jams, accidents and closures in
+  view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
   and keeps the screen awake with the Wake Lock API. By car it uses live traffic while
@@ -141,8 +145,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions
   and the voice follow the UI language where they have it ([i18n.md](i18n.md)).
 - **Other apps** (`src/lib/incoming.ts`, `public/manifest.webmanifest`): the installed app is
-  a share target (a shared Google/Apple/OSM link or coordinates open the place, other text is
-  searched), handles `geo:` links (`/?geo=`), and has shortcuts to directions and traffic.
+  a share target (a shared Google/Apple/OSM link or coordinates open the place, a link of the
+  app opens as that link, other text is searched), handles `geo:` links (`/?geo=`), and has
+  shortcuts to directions and traffic. The service worker moves a share from the query into
+  the fragment without a request: a shared private link's fragment (a live location's key)
+  must not reach the server.
 - **Embeddable map** (`/embed`: `embed.html`, `src/embed/`, [ADR 0016](decisions/0016-embeddable-map.md)):
   a page of its own for other websites' `<iframe>`s, with the app's link parameters (a place,
   or a trip with its line in `shape`) and a "View larger map" link. MapLibre and the style
@@ -361,9 +368,15 @@ include `osm_tag` filter (other than `place:…`), or a `layer` without houses, 
 or type terms in the 3×3 or 5×5 cells of the finest map level that covers the radius are used
 instead (at most 50,000 matches, the nearest `limit` kept). Rings are capped (64 rings,
 300,000 points), so a point near a pole or in an empty sea costs no more than one in a city.
+Our one addition to Photon's parameters: `osm_extra=cuisine:pizza,italian` keeps only places
+whose extra tag has one of the values (`|` between alternatives, e.g.
+`diet:vegan:yes,only|cuisine:vegan`; repeated parameters all apply). It reads the stored
+details, so it needs no other index, and it makes "pizza near me" the nearest pizza places
+rather than the 50 nearest restaurants filtered down (`apps/web/src/search/intent.ts`). The
+Android app's offline search answers it the same way (`OfflineSearch.kt` `ExtraFilter`).
 
 **Limits**: radius ≤ 50 km (the app asks for at most 25), queries are cut at 200 characters
-and 20 words, list parameters (`layer`, `osm_tag`) at 16 values, unknown layers and bad
+and 20 words, list parameters (`layer`, `osm_tag`, `osm_extra`) at 16 values, unknown layers and bad
 `bbox`/coordinates are a 400. The HTTP server (own, HTTP/1.1 keep-alive) accepts only plain
 GETs: request lines up to 8 KB (414), 100 headers of up to 8 KB (431), all headers within
 10 s (408), and no request body, `Transfer-Encoding`, folded or duplicate framing headers

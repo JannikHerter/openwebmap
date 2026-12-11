@@ -8,6 +8,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { useSettledView, useTrafficSummary } from "../ui/AreaCard.tsx";
 import { AREA_MIN_ZOOM } from "../ui/area.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { mapPadding } from "../ui/layout.ts";
 import { fetchSources } from "./api.ts";
 import { eventTitle } from "./labels.ts";
@@ -120,7 +121,7 @@ export function TrafficPanel() {
               <a href={s.homepage} target="_blank" rel="noopener noreferrer">
                 {s.publisher}
               </a>{" "}
-              · {sourceLicense(s)}
+              · <LicensedText text={sourceLicense(s)} />
             </div>
           </li>
         ))}

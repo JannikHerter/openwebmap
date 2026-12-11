@@ -139,7 +139,7 @@ fun TrafficPanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    Text(sourceLicense(s), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text(licensed(sourceLicense(s)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
             item { Gap(16.dp) }

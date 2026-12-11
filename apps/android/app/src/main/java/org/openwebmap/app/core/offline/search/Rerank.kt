@@ -105,10 +105,11 @@ fun rerank(q: RerankQuery, r: View): Double {
             }
         }
     }
-    // the query is the name in another language or an alternative name
+    // the query is the name in another language or an alternative name; exactly before the
+    // start of another one ("BER", the airport's code, before its English name "Berlin Brandenburg …")
     if (!q.multiTerm) {
+        if ((r.secondary.asSequence() + r.others.asSequence()).any { it == query }) return 0.95
         for (n in r.secondary.asSequence() + r.others.asSequence()) {
-            if (query == n) return 0.95
             if (n.startsWith(query)) {
                 val rest = n.substring(query.length)
                 if (rest.startsWith(' ')) return 0.85

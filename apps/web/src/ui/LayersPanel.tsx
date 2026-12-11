@@ -199,13 +199,16 @@ export function LayersPanel({
             <span className="layer-thumb">
               <Icon name={o.icon} size={20} />
             </span>
-            {o.label}
+            <span className="layer-label">{o.label}</span>
           </button>
         ))}
       </div>
     </div>
   );
 }
+
+/** How often the credit line asks again after a failed request, before the next move. */
+const CREDIT_RETRIES = 5;
 
 /**
  * "Imagery: …" credit line for the aerial photos in view (several publishers ask for a
@@ -216,6 +219,7 @@ export function ImageryCredit() {
   const [layers] = useMapLayers();
   const [text, setText] = useState<string>();
   const satellite = layers.base === "satellite";
+  const globe = layers.globe;
   // while someone's live location is watched, the view follows them: no area to our APIs
   const watchingLive = useViewingLive();
 
@@ -223,7 +227,9 @@ export function ImageryCredit() {
     if (!map || !satellite || watchingLive) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
-    const update = () => {
+    // failed requests in a row for this view (a dropped connection, a busy service)
+    let failures = 0;
+    const update = (delay = 300) => {
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const zoom = map.getZoom();
@@ -234,8 +240,11 @@ export function ImageryCredit() {
         controller?.abort();
         controller = new AbortController();
         try {
+          // pitched or on the globe, the map mixes tile zooms (places' sourcesInView); MapLibre's
+          // globe is flat from zoom 12 on
+          const tilted = map.getPitch() > 0 || (globe && zoom < 12);
           const res = await fetch(
-            `/api/places/v1/imagery/sources?bbox=${bbox}&zoom=${Math.floor(zoom)}`,
+            `/api/places/v1/imagery/sources?bbox=${bbox}&zoom=${Math.floor(zoom)}${tilted ? "&tilted=1" : ""}`,
             { signal: withTimeout(controller.signal) },
           );
           if (!res.ok) throw new Error(String(res.status));
@@ -245,19 +254,28 @@ export function ImageryCredit() {
           else if (!body.sources.length) setText(t("imageryNoneHere"));
           else
             setText(`${t("imageryCredit")}: ${body.sources.map((s) => s.attribution).join(" · ")}`);
+          failures = 0;
         } catch (err) {
-          if ((err as Error).name !== "AbortError") setText(undefined);
+          if ((err as Error).name === "AbortError") return;
+          setText(undefined);
+          // the publishers' licences ask for the credit: don't wait for the next move to try
+          // again (2, 4, … 32 s)
+          if (failures < CREDIT_RETRIES) update(2_000 * 2 ** failures++);
         }
-      }, 300);
+      }, delay);
     };
-    update();
-    map.on("moveend", update);
+    const moved = () => {
+      failures = 0;
+      update();
+    };
+    moved();
+    map.on("moveend", moved);
     return () => {
       clearTimeout(timer);
       controller?.abort();
-      map.off("moveend", update);
+      map.off("moveend", moved);
     };
-  }, [map, satellite, watchingLive]);
+  }, [map, satellite, watchingLive, globe]);
 
   if (!satellite || !text) return null;
   return <div className="imagery-credit">{text}</div>;

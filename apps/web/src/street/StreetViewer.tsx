@@ -22,6 +22,7 @@ import { locale, type MessageKey, t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
 import type { View } from "./SphereView.tsx";
 import { compassPoint, initialYaw, otherDates, type Way, walkTargets, wayToward } from "./walk.ts";
@@ -430,10 +431,12 @@ export function StreetViewer({
               ? ` · ${t(sphere && ways.length ? "streetSphereHint" : "streetPanoHint")}`
               : ""}
           </span>
-          <a href={picture.sourceUrl} target="_blank" rel="noopener noreferrer">
-            {credit ? `© ${credit} · ` : ""}
-            {picture.source}
-          </a>
+          <span>
+            <LicensedText
+              text={`${credit ? `© ${credit} · ` : ""}${picture.source}`}
+              href={picture.sourceUrl}
+            />
+          </span>
         </footer>
       ) : null}
     </dialog>,

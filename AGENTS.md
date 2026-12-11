@@ -117,6 +117,10 @@ build, update-region) only there: through the links they change what the Docker 
   `apps/traffic/test/fixtures` (real, trimmed samples of the feeds; hand-written in the feed's
   structure when its licence doesn't allow republishing, see the fixtures README).
 - Texts from external feeds are untrusted: never render them as HTML (use `textContent`).
+- Attribution lines that name a licence go through `LicensedText` (web) / `licensed()`
+  (Android): CC BY and Datenlizenz Deutschland ask for a link to the licence, and both link the
+  licence names `@openwebmap/shared/licenses` knows. A new licence goes into its table (and the
+  Kotlin port, `core/text/Licenses.kt`).
 - The web app stores user data (saved places, history) only in `localStorage`. No accounts,
   no tracking, no third-party requests at runtime — external media goes through
   `apps/places` (ADR 0005), never straight from the browser.
