@@ -369,8 +369,10 @@
     <string name="sacPartT3">T3 or harder</string>
     <string name="hardestPath">Hardest path: %1$s</string>
     <string name="noGradedPaths">No graded mountain paths</string>
-    <string name="routeEndsShort">The route ends %1$s from the destination: no way it may use goes closer.</string>
-    <string name="routeEndsShortHike">The route ends %1$s from the destination: the way on is harder than you allowed.</string>
+    <string name="routeEndsShort">The route ends %1$s from the destination.</string>
+    <string name="routeStartsFar">The route starts %1$s from your start.</string>
+    <string name="routeMissesStop">The route passes %1$s from stop %2$d.</string>
+    <string name="routeShortHike">The way there may be harder than your hiking limit allows.</string>
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
     <string name="wheelchairStepsShort">This route has steps or an escalator</string>

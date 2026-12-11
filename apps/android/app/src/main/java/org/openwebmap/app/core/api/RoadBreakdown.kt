@@ -1,6 +1,9 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.model.Route
 
 /*
  * Surface and road types along a route, and its traffic lights: a port of the breakdown part of
@@ -67,6 +70,34 @@ internal fun signalPositions(edges: List<EdgeKinds>, offsetM: Double): List<Doub
 val SURFACE_KEYS = listOf("paved", "compacted", "unpaved", "unknown")
 val ROAD_KEYS_BIKE = listOf("cycleway", "quiet", "main", "path")
 val ROAD_KEYS_CAR = listOf("motorway", "main", "local")
+
+/** A stop this far from where the route reaches it was moved by the router: the UI says so. */
+const val MISSED_STOP_M = 200.0
+
+/** A stop the route misses: its position in the trip's points (0 = the start) and by how far. */
+data class MissedStop(val index: Int, val meters: Double)
+
+/**
+ * The stop the route misses most, when by `MISSED_STOP_M` or more (web: routeDetails.ts
+ * `missedStop`). The router takes the nearest way the trip may use, which can be far away: a
+ * hike limited to T1 turns round 2 km below the Zugspitzplatt. `stops` are the trip's points
+ * (start first, destination last); a null one isn't checked.
+ */
+fun missedStop(route: Route, stops: List<LngLat?>): MissedStop? {
+    val reached = buildList {
+        add(0 to route.shape.firstOrNull())
+        for (m in route.maneuvers) m.stop?.let { add(it to route.shape.getOrNull(m.beginShapeIndex)) }
+        add(stops.lastIndex to route.shape.lastOrNull())
+    }
+    var worst: MissedStop? = null
+    for ((index, at) in reached) {
+        val stop = stops.getOrNull(index) ?: continue
+        if (at == null) continue
+        val meters = distanceM(at, stop)
+        if (meters >= MISSED_STOP_M && meters > (worst?.meters ?: 0.0)) worst = MissedStop(index, meters)
+    }
+    return worst
+}
 
 /** Parts of a hike by SAC grade: none (roads, plain paths), T1, T2, T3 or harder (4 series). */
 val SAC_KEYS = listOf("sac0", "sac1", "sac2", "sac3")

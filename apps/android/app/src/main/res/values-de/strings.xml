@@ -368,8 +368,10 @@
     <string name="sacPartT3">T3 oder schwerer</string>
     <string name="hardestPath">Schwierigster Weg: %1$s</string>
     <string name="noGradedPaths">Keine bewerteten Bergwege</string>
-    <string name="routeEndsShort">Die Route endet %1$s vor dem Ziel: Kein erlaubter Weg führt näher heran.</string>
-    <string name="routeEndsShortHike">Die Route endet %1$s vor dem Ziel: Der weitere Weg ist schwieriger als erlaubt.</string>
+    <string name="routeEndsShort">Die Route endet %1$s vor dem Ziel.</string>
+    <string name="routeStartsFar">Die Route beginnt %1$s von deinem Start entfernt.</string>
+    <string name="routeMissesStop">Die Route kommt nur bis %1$s an Zwischenziel %2$d heran.</string>
+    <string name="routeShortHike">Der Weg dorthin ist vielleicht schwieriger, als deine Wandergrenze erlaubt.</string>
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
     <string name="wheelchairStepsShort">Diese Route hat Stufen oder eine Rolltreppe</string>

@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.testing.FakeHttp
@@ -90,5 +91,33 @@ class RoadBreakdownTest {
 
         http.on("/api/route/trace_attributes") { org.openwebmap.app.core.api.HttpResponse(500, "") }
         assertNull(router.roadBreakdown(route))
+    }
+
+    // port of routeDetails.test.ts "missedStop"
+    private val a = LngLat(11.0, 47.4)
+    private val b = LngLat(11.01, 47.4)
+    private val c = LngLat(11.02, 47.4)
+    private fun off(p: LngLat, m: Double) = LngLat(p.lon, p.lat + m / 111_320)
+    private fun trip(vararg shape: LngLat) = Route(
+        "r", TravelMode.WALK, shape = shape.toList(),
+        maneuvers = listOf(Maneuver(type = 5, instruction = "", stop = 1, lengthM = 0.0, timeS = 0.0, beginShapeIndex = 1, endShapeIndex = 1)),
+        lengthM = 2000.0, timeS = 1500.0,
+    )
+
+    @Test
+    fun `finds the stop the router moved, also one on the way`() {
+        assertNull(missedStop(trip(a, b, c), listOf(a, b, c)))
+        val moved = missedStop(trip(a, off(b, -2000.0), c), listOf(a, b, c))
+        assertEquals(1, moved?.index)
+        assertEquals(true, (moved?.meters ?: 0.0) > 1900)
+        assertEquals(0, missedStop(trip(off(a, 500.0), b, c), listOf(a, b, c))?.index)
+        assertEquals(2, missedStop(trip(a, b, off(c, 900.0)), listOf(a, b, c))?.index)
+    }
+
+    @Test
+    fun `names the worst one, skips unchecked stops and keeps small moves quiet`() {
+        assertEquals(1, missedStop(trip(off(a, 500.0), off(b, 900.0), c), listOf(a, b, c))?.index)
+        assertNull(missedStop(trip(a, off(b, 900.0), c), listOf(a, null, c)))
+        assertNull(missedStop(trip(a, off(b, MISSED_STOP_M - 20), c), listOf(a, b, c)))
     }
 }

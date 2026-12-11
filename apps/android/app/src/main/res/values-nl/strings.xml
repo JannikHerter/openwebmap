@@ -353,7 +353,7 @@
     <string name="bikeMountain">Mountainbike</string>
     <string name="bikeEbike">E-bike</string>
     <string name="wheelchairRoute">Rolstoeltoegankelijke route</string>
-    <string name="walkTypeWalk">Wandelen</string>
+    <string name="walkTypeWalk">Lopen</string>
     <string name="walkTypeHike">Bergwandeling</string>
     <string name="hikeDifficulty">Moeilijkste paden</string>
     <string name="sac1">Wandelen</string>
@@ -368,8 +368,10 @@
     <string name="sacPartT3">T3 of zwaarder</string>
     <string name="hardestPath">Moeilijkste pad: %1$s</string>
     <string name="noGradedPaths">Geen beoordeelde bergpaden</string>
-    <string name="routeEndsShort">De route eindigt %1$s van de bestemming: geen toegestane weg komt dichterbij.</string>
-    <string name="routeEndsShortHike">De route eindigt %1$s van de bestemming: de verdere weg is moeilijker dan toegestaan.</string>
+    <string name="routeEndsShort">De route eindigt %1$s van de bestemming.</string>
+    <string name="routeStartsFar">De route begint %1$s van je vertrekpunt.</string>
+    <string name="routeMissesStop">De route komt niet dichter dan %1$s bij tussenstop %2$d.</string>
+    <string name="routeShortHike">De weg erheen is misschien moeilijker dan je wandelgrens toestaat.</string>
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
     <string name="wheelchairStepsShort">Deze route heeft trappen of een roltrap</string>
