@@ -128,7 +128,8 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   113,084 rows, 436 are left out (335 trips). Every one of those trips also carries a
   `block_id`, which MOTIS joins as well: 1,338 of the 2026 rows and all 436 of 2027 link
   trips of the same block, none of which keeps another stay-seated transfer (nigiri then
-  leaves the block to those), so only 63 links (2026) are lost. A sampled ride across such a
+  leaves the block to those), so only 54 links of trips that run in the imported days are
+  lost (2026, first day 11 December; the import log prints the count). A sampled ride across such a
   link (bus 301 Tengen → Singen) stays one leg without a change even in an import with no
   type 4 row at all. CH alone with the window: 2026's file 16 s, 2.16 GB heap, 384 MB
   `tt.bin` (without any type 4 row: 22 s, 2.06 GB, 374 MB); 2027's (first day 13 December)

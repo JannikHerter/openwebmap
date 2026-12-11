@@ -157,14 +157,17 @@ def unrollable_seated(z):
     return out
 
 
-def links_across_blocks(z, drop):
+def links_across_blocks(z, drop, keep=None):
     """How many stay-seated transfers from a trip of `drop` MOTIS doesn't join another way:
     it joins the trips of one block_id itself, but not a block one of whose trips is in a
-    stay-seated transfer that stays (nigiri then leaves the block to those transfers)."""
+    stay-seated transfer that stays (nigiri then leaves the block to those transfers). Only
+    rows whose two trips are imported (`keep`, None for all) count: MOTIS ignores the others."""
     left, stays = [], []  # (from, to) of the stay-seated transfers left out, and of those kept
     for r in read_rows(z, "transfers.txt"):
         a, b = r.get("from_trip_id"), r.get("to_trip_id")
-        if is_seated(r.get("transfer_type", "")) and a and b:
+        if is_seated(r.get("transfer_type", "")) and a and b and (
+            keep is None or (a in keep and b in keep)
+        ):
             (left if a in drop else stays).append((a, b))
     # the blocks of these trips only (not of the feed's 3 M trips: 0.4 GB more for one log line)
     named = {t for pair in left + stays for t in pair}
@@ -334,7 +337,7 @@ def prepare(feed, out, first_day=None, days=None):
                     left = filter_seated(io.BufferedReader(raw, 1 << 20), dst, unrollable)
                 print(f"    {left} stay-seated transfers left out: their {len(unrollable)} trips"
                       f" chain in more than {SEATED_MAX_CHAINS:,} ways or in a circle (see 4.);"
-                      f" at least {links_across_blocks(z, unrollable)} of them are lost (the others link"
+                      f" {links_across_blocks(z, unrollable, keep)} of them are lost (the others link"
                       " trips of one block, which MOTIS joins itself)")
             else:
                 with z.open(name) as src, open(path, "wb") as dst:
