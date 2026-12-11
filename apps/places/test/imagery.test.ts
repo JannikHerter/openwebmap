@@ -129,6 +129,11 @@ describe("tile → layers", () => {
   it("can't stack JPEG-only publishers: the tile of the centre's, as before", () => {
     // Vaals: the Netherlands (JPEG tiles, white where they have no photos), NRW and Wallonia
     expect(layers(6.02, 50.77, 14)).toEqual(["nl"]);
+    // Salzburg and Freilassing on the Salzach: Austria's tile, or Bayern's with the map
+    // beside its photos
+    expect(layers(13.045, 47.8, 14)).toEqual(["at"]);
+    expect(layers(12.977, 47.837, 14)).toEqual(["de-by (transparent)"]);
+    expect(layers(9.175, 47.645, 14)).toEqual(["ch"]); // Kreuzlingen, by Konstanz
   });
 
   it("nothing past the photos' zoom or for invalid tiles", () => {

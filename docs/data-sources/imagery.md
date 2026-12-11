@@ -143,9 +143,9 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   Ulm/Neu-Ulm (Baden-Württemberg's photos stop exactly at the state border) half the tile.
   At the region's edge the map shows beside the photos instead of white. About 5 % of the
   tiles at zoom 14 are stacked; a stacked tile is a PNG of ~140 KB (a state's JPEG: 10–20
-  KB). The Netherlands and Luxembourg only send JPEG tiles (PDOK's WMS too), so tiles at
-  their borders still come from the publisher of the centre (NL's photos reach a bit beyond
-  the border). If a publisher fails, the stacked tile shows the others' photos (browser
+  KB). The Netherlands, Luxembourg, Austria and Switzerland only send JPEG tiles (PDOK's WMS
+  too), so tiles at their borders still come from the publisher of the centre (NL's photos
+  reach a bit beyond the border); on the German side the map shows beside the photos. If a publisher fails, the stacked tile shows the others' photos (browser
   cache 5 minutes); if one is busy, 503 as for any tile.
 - **Cache**: `data/places-cache/imagery/<source>/<z>-<x>-<y>.<ext>` on disk (transparent
   PNGs as `t<z>-<x>-<y>.png`, stacked tiles in `stacked/`), TTL 30 days
