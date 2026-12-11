@@ -2338,6 +2338,10 @@ details[open] > summary:not(.plain)::after {
   color: #fff;
   padding: 14px 16px;
   max-width: 560px;
+  /* Valhalla joins destinations without spaces ("toward Magdeburg/Leipzig/Flughafen"): a
+     word that doesn't fit breaks inside the banner, instead of running out of it (in
+     right-to-left, out to the left, which pushes the page sideways) */
+  overflow-wrap: anywhere;
 }
 
 .nav-instruction {
