@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fold, normHn, queryText } from "./coverage.ts";
 import {
   bestParser,
+  bevExpand,
   bevLocality,
   bevParser,
   bevStreet,
@@ -148,6 +149,16 @@ describe("parsers", () => {
     expect(p.line(SWISS[2] ?? "")).toBeUndefined(); // planned
     expect(p.line(SWISS[3] ?? "")).toBeUndefined(); // a shed's sub-number
     expect(p.line(SWISS[4] ?? "")).toBeUndefined(); // a house's: "31.2" can't be searched
+    // any number with a dot, and the town without its post office's number
+    for (const n of ["14.1a", "9.A1", "28."]) {
+      expect(p.line((SWISS[1] ?? "").replace(";19;", `;${n};`))).toBeUndefined();
+    }
+    expect(p.line((SWISS[1] ?? "").replace("4054 Basel", "1004 Lausanne 4"))?.city).toEqual({
+      default: "Lausanne",
+    });
+    expect(p.line((SWISS[1] ?? "").replace("4054 Basel", "7031 Laax GR 2"))?.city).toEqual({
+      default: "Laax GR",
+    });
     const li = swissParser("li", "li");
     li.line(SWISS[0] ?? "");
     expect(li.line(SWISS[1] ?? "")?.c).toBe("li");
@@ -164,7 +175,12 @@ describe("parsers", () => {
       fr: "Rue du Marché",
     });
     expect(swissStreet("Im langen Loh")).toEqual({ default: "Im langen Loh" });
-    // two halves in neither or both languages: left as they are
+    // neither half French: the one with a German street's ending is German
+    expect(swissStreet("Höheweg / La Haute-Route")).toMatchObject({
+      de: "Höheweg",
+      fr: "La Haute-Route",
+    });
+    // two halves in neither or both languages, or one Italian: left as they are
     expect(swissStreet("Via Cantonale / Kantonsstrasse")).toEqual({
       default: "Via Cantonale / Kantonsstrasse",
     });
@@ -177,6 +193,34 @@ describe("parsers", () => {
       place: "Drasendorf",
     });
     expect(bevStreet("Untere Kirchberggasse")).toEqual({ street: "Untere Kirchberggasse" });
+    // the place second, as Wildschönau writes it: the side that names the locality is the place
+    expect(bevStreet("Steinweg, Niederau", "Niederau", "Wildschönau")).toEqual({
+      street: "Steinweg",
+      place: "Niederau",
+    });
+    expect(bevStreet("Welten, Hauptstraße", "Welten", "Fehring")).toEqual({
+      street: "Hauptstraße",
+      place: "Welten",
+    });
+    expect(
+      bevStreet("Hauptstraße, Mannersdorf", "Mannersdorf", "Mannersdorf an der Rabnitz"),
+    ).toEqual({ street: "Hauptstraße", place: "Mannersdorf" });
+    // a comma that is part of the name
+    expect(bevStreet("Südostautobahn bei km 27,6")).toEqual({
+      street: "Südostautobahn bei km 27,6",
+    });
+    expect(bevStreet("A9 Pyhrn Autobahn, km 161,")).toEqual({
+      street: "A9 Pyhrn Autobahn, km 161,",
+    });
+    expect(bevStreet("Schulstraße (Feistritz/Dr.,NS)")).toEqual({
+      street: "Schulstraße",
+      place: "Feistritz/Dr.,NS",
+    });
+    expect(bevExpand("Fridtjof-Nansen-Str.")).toBe("Fridtjof-Nansen-Straße");
+    expect(bevExpand("Anton Dreherg.")).toBe("Anton Drehergasse");
+    expect(bevExpand("Robert Stolz-Siedlg.")).toBe("Robert Stolz-Siedlung");
+    expect(bevExpand("Feistritz a. Kbg.")).toBe("Feistritz a. Kbg.");
+    expect(bevExpand("Kirchweg.")).toBe("Kirchweg.");
     expect(bevLocality("Wien,Donaustadt", "Wien")).toBe("Donaustadt");
     expect(bevLocality("Graz,12.Bez.:Andritz", "Graz")).toBe("Andritz");
     expect(bevLocality("Klagenfurt,05.Bez.:St.Veiter Vorstadt", "Klagenfurt am Wörthersee")).toBe(
@@ -214,6 +258,17 @@ describe("parsers", () => {
     });
     qualified.line(BEV_HEAD);
     expect(qualified.line(BEV[0] ?? "")?.loc).toBe("Oberberg");
+    // a qualifier that only repeats the municipality is no place; "Katastralgemeinde" goes
+    const qualifier = (q: string) => {
+      const p = bevParser("at", {
+        ...BEV_TABLES,
+        qualifiers: new Map([["000002", q]]),
+      });
+      p.line(BEV_HEAD);
+      return p.line(BEV[0] ?? "")?.loc;
+    };
+    expect(qualifier("Eisenstadt-Eisenstadt")).toBe("Kleinhöflein im Burgenland");
+    expect(qualifier("Katastralgemeinde Leopoldstadt")).toBe("Leopoldstadt");
   });
 
   it("reads HK-DE lines", () => {

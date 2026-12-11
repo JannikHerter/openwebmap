@@ -30,44 +30,6 @@ the registers (`geocoder conflate` against the live index, then `geocoder build`
 | Brussels | 99.2 → 100.0 | 97.2 → 98.0 | 98.0 → 98.8 |
 | Netherlands (not imported) | 95.0 → 95.0 | 89.8 → 91.0 | 90.0 → 91.2 |
 
-### Austria, Switzerland, Liechtenstein (measured 2026-12-11)
-
-Same tool, 400 addresses per register, against openwebmap.org's index of then (OSM only;
-`coverage.ts --engine https://openwebmap.org/api/search`). The "registers" side follows with
-the next data rebuild, which imports them.
-
-| register | sample | covered (OSM) | R@1 | R@5 | addresses imported |
-|---|---|---|---|---|---|
-| Switzerland, without sub-numbers (as imported) | 321 | 87.2 | 86.6 | 86.6 | 2,469,312 |
-| Switzerland, all | 400 | 70.8 | 69.5 | 69.5 | |
-| Austria | 400 | 93.5 | 93.8 | 93.8 | 2,509,146 |
-| Liechtenstein | 400 | 96.8 | 88.3 | 88.3 | 12,733 |
-
-- **Switzerland:** 79 of the 400 were sub-numbers ("Vorderbergstrasse 14.1"): a further
-  building on the plot, which the register numbers too; nine in ten are sheds and garages
-  (654,689 non-residential of 717,000). They are all left out: the search splits "14.1" into
-  two words (online and offline), so even the houses among them (3,600) couldn't be found by
-  their number. Of the rest OSM has 87.2 %: the gap of ~13 % is a bit more than BW's. The
-  misses left are mostly numbers with a letter ("Alpenstrasse 35a") and rural houses. 18 % of
-  the imported addresses are not yet confirmed by their municipality (`ADR_OFFICIAL=false`,
-  half of them on houses people live in): they are real (`ADR_STATUS=real`) and kept.
-- **Austria:** OSM lacks 6.5 % (~160,000 houses), less than BW but as many as RP adds. BEV's
-  register also numbers ~17,500 addresses by parcel ("Grundstücksnummer"): left out. Street
-  names with a place in them ("Welten, Hauptstraße", "Dorfstraße (Drasendorf)") lose it to the
-  locality, as does a qualifier the register makes part of the address (two "Mühlgasse" in
-  Berndorf: "Berndorf I" and "Berndorf IV"); city districts read "Andritz", not
-  "Graz,12.Bez.:Andritz".
-- **Liechtenstein:** in the same swisstopo directory (`_li` file), 3 % missing.
-- **Conflation** (`geocoder conflate` of the three registers against an index of the AT and
-  CH/LI Photon dumps of 2026-12-11, built apart for this): of 4,991,191 addresses 4,340,167
-  are OSM houses nearby (87.0 %) and 130,673 on the matching OSM street elsewhere (2.6 %);
-  **498,975 are added under an OSM street and 21,376 under a street OSM doesn't have** (CH
-  327,926, AT 191,896, LI 529: +10.8 % on the 4.84 M house numbers of the two dumps). In 51 s
-  with 3 threads; the converter's peak is 1.6 GB (CH). The 21,376 own lines are mostly
-  streets OSM names differently ("Neuenschwanderstrasse"), new streets and farmsteads;
-  bilingual Swiss streets ("Orpundstrasse / Route d'Orpond") get their German and French
-  halves as names too, so that they match the OSM street by either (10,140 of 11,031).
-
 - Of 15.03 M register addresses, 13.74 M are already OSM houses nearby and 0.26 M are on the
   matching OSM street elsewhere; **0.98 M are added under an OSM street and 42,000 under a
   street OSM doesn't have** (+2.9 % house numbers: 35.56 M → 36.59 M; index 5.7 → 5.8 GB,
@@ -98,6 +60,53 @@ the next data rebuild, which imports them.
   (no 3a). Google places a pin for a number it doesn't know (interpolation along the street);
   open data can't make those exact. See "Interpolation" below.
 
+
+### Austria, Switzerland, Liechtenstein (measured 2026-12-11)
+
+Same tool, 400 addresses per register, against openwebmap.org's index of then (OSM only;
+`coverage.ts --engine https://openwebmap.org/api/search`). The "registers" side follows with
+the next data rebuild, which imports them.
+
+| register | sample | covered (OSM) | R@1 | R@5 | addresses imported |
+|---|---|---|---|---|---|
+| Switzerland, without sub-numbers (as imported) | 321 | 87.2 | 86.6 | 86.6 | 2,468,950 |
+| Switzerland, all | 400 | 70.8 | 69.5 | 69.5 | |
+| Austria | 400 | 93.5 | 93.8 | 93.8 | 2,509,144 |
+| Liechtenstein | 400 | 96.8 | 88.3 | 88.3 | 12,733 |
+
+- **Switzerland:** 79 of the 400 were sub-numbers ("Vorderbergstrasse 14.1"): a further
+  building on the plot, which the register numbers too; nine in ten are sheds and garages
+  (654,689 non-residential of 717,000). They are all left out: the search splits "14.1" into
+  two words (online and offline), so even the houses among them (3,600) couldn't be found by
+  their number, nor are other numbers with a dot ("14.1a", 376). Of the rest OSM has 87.2 %: the gap of ~13 % is a bit more than BW's. The
+  misses left are mostly numbers with a letter ("Alpenstrasse 35a") and rural houses. 18 % of
+  the imported addresses are not yet confirmed by their municipality (`ADR_OFFICIAL=false`,
+  half of them on houses people live in): they are real (`ADR_STATUS=real`) and kept. The
+  town is the postal locality without the post office's number ("1004 Lausanne 4" is
+  Lausanne).
+- **Austria:** OSM lacks 6.5 % (~160,000 houses), less than BW but as many as RP adds. BEV's
+  register also numbers ~17,500 addresses by parcel ("Grundstücksnummer"): left out. Street
+  names with a place in them ("Welten, Hauptstraße", "Dorfstraße (Drasendorf)"; Wildschönau
+  and Mannersdorf write it second, "Steinweg, Niederau": the side that names the address's
+  locality is the place) lose it to the locality, as does a qualifier the register makes part
+  of the address (two "Mühlgasse" in Berndorf: "Berndorf I" and "Berndorf IV"; not when it
+  only repeats the municipality); city districts read "Andritz", not "Graz,12.Bez.:Andritz".
+  ~100 abbreviated street names are spelled out ("Fridtjof-Nansen-Str.", "Anton Dreherg."). A
+  range ("16-18", 9,268 addresses) is one address in the register, where OSM often maps 16
+  and 18 apart: a quarter of them are added, some of those next to an OSM house.
+- **Liechtenstein:** in the same swisstopo directory (`_li` file), 3 % missing.
+- **Conflation** (`geocoder conflate` of the three registers against an index of the AT and
+  CH/LI Photon dumps of 2026-12-11, built apart for this): of 4,990,827 addresses 4,340,345
+  are OSM houses nearby (87.0 %) and 131,382 on the matching OSM street elsewhere (2.6 %);
+  **498,937 are added under an OSM street and 20,163 under a street OSM doesn't have** (CH
+  327,568, AT 191,003, LI 529: +10.7 % on the 4.84 M house numbers of the two dumps). In 37–51 s
+  with 3 threads; the converter's peak is 1.6 GB (CH). The 20,163 own lines are mostly
+  streets OSM names differently ("Neuenschwanderstrasse"), new streets and farmsteads;
+  bilingual Swiss streets ("Orpundstrasse / Route d'Orpond") get their German and French
+  halves as names too, so that they match the OSM street by either (10,767 of 11,031
+  addresses; when neither half starts like a French street, the one with a German ending is
+  the German one).
+
 ## Sources
 
 Checked 2026-12-06 on the publishers' pages. "Attribution" is the source note the licence asks
@@ -119,8 +128,8 @@ for (dl-de/by-2.0 and CC BY 4.0: name the publisher, the licence, link the data)
 | (not yet) | Brandenburg, Mecklenburg-Vorpommern, Hamburg, Saarland | INSPIRE WFS / OGC API only | | dl-de/by-2.0 | | paged services, no file; Brandenburg switched its house-coordinate download off in 10/2026 |
 | — | Bayern | no open house coordinates (sold) | | | | OSM only |
 | — | Sachsen-Anhalt | open file without postcodes, full data on request only | | dl-de/by-2.0 | ~660,000 | |
-| `at` | Austria | BEV, "Adresse Relationale Tabellen – Stichtagsdaten" | `data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` (118 MB, a new record date each April and October) | CC BY 4.0 | 2,509,146 | relational: ADRESSE.csv with the streets, municipalities and localities of STRASSE/GEMEINDE/ORTSCHAFT.csv; MGI Gauss-Krüger in three zones (EPSG:31254–31256, converted with EPSG:1618's shift); parcel-number addresses skipped; locality as `loc` |
-| `ch`, `li` | Switzerland, Liechtenstein | swisstopo, "Amtliches Verzeichnis der Gebäudeadressen" (STAC collection `ch.swisstopo.amtliches-gebaeudeadressverzeichnis`) | `data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_{ch,li}/…_2056.csv.zip` (144 MB / 0.4 MB, daily) | swisstopo OGD terms (free use, source required) | 2,469,312 / 12,733 | LV95 (swisstopo's approximate formulas, within 2.5 m of GDAL); only `ADR_STATUS=real`; town = the postal locality ("4054 Basel"); street names in the local language; no sub-numbers ("14.1") |
+| `at` | Austria | BEV, "Adresse Relationale Tabellen – Stichtagsdaten" | `data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` (118 MB, a new record date each April and October) | CC BY 4.0 | 2,509,144 | relational: ADRESSE.csv with the streets, municipalities and localities of STRASSE/GEMEINDE/ORTSCHAFT.csv; MGI Gauss-Krüger in three zones (EPSG:31254–31256, converted with EPSG:1618's shift); parcel-number addresses skipped; locality as `loc` |
+| `ch`, `li` | Switzerland, Liechtenstein | swisstopo, "Amtliches Verzeichnis der Gebäudeadressen" (STAC collection `ch.swisstopo.amtliches-gebaeudeadressverzeichnis`) | `data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_{ch,li}/…_2056.csv.zip` (144 MB / 0.4 MB, daily) | swisstopo OGD terms (free use, source required) | 2,468,950 / 12,733 | LV95 (swisstopo's approximate formulas, within 3 m of GDAL); only `ADR_STATUS=real`; town = the postal locality ("4054 Basel"); street names in the local language; no sub-numbers ("14.1") or other numbers with a dot |
 | `nl` | Netherlands | Kadaster, BAG | national extract `service.pdok.nl/kadaster/bag-adressen/atom/downloads/lvbag-extract-nl.zip` (3.7 GB XML, monthly); OGC API `api.pdok.nl/kadaster/bag/ogc/v2` | CC0 | ~9.9 M | OSM NL imported the BAG; only measured with an API sample (`sample-bag.ts`) |
 
 OpenAddresses collects most of these, but its downloads need an account and it adds nothing

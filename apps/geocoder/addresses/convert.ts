@@ -98,7 +98,7 @@ for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INF
   lines++;
   const a: Address | undefined = parser.line(line);
   if (!a) continue;
-  const key = `${a.city.default}\u001f${a.loc ?? ""}\u001f${a.s.default}\u001f${a.n.toLowerCase().replace(/\s+/g, "")}`;
+  const key = `${a.pc ?? ""}\u001f${a.city.default}\u001f${a.loc ?? ""}\u001f${a.s.default}\u001f${a.n.toLowerCase().replace(/\s+/g, "")}`;
   if (seen.has(key)) {
     dupes++;
     continue;

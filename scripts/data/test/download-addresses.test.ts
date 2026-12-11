@@ -163,3 +163,22 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
     expect(lines(jsonl())).toBe(1200);
   });
 });
+
+// BEV's licence asks for the record date in the source note of every release, and the
+// script's gate looks for it in all of these: a date changed in only some of them fails here
+describe("the Austrian register's source note", () => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const notes = [
+    ...["", "ar/", "fr/", "nl/", "tr/"].map((l) => `apps/web/public/${l}legal-notice.html`),
+    "apps/web/public/impressum.html",
+    ...["", "-de", "-fr", "-nl"].map((l) => `apps/android/app/src/main/res/values${l}/strings.xml`),
+  ];
+  it("names the same record date in all ten copies", () => {
+    const dates = notes.map(
+      (f) =>
+        /Stichtagsdaten vom (\d\d\.\d\d\.\d{4})/.exec(readFileSync(join(root, f), "utf8"))?.[1],
+    );
+    expect(dates.every(Boolean)).toBe(true);
+    expect(new Set(dates).size).toBe(1);
+  });
+});

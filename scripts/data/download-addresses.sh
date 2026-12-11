@@ -91,9 +91,16 @@ source_one() { # id url member args
     stichtag=$(unzip -p "$file" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
       grep -o '[0-9][0-9]\.[0-9][0-9]\.[0-9]\{4\}' | head -n 1 || true)
     [[ -n $stichtag ]] || { echo "$id: no record date in Aktualitaetsstand.txt" >&2; return 1; }
-    if ! grep -q "Stichtagsdaten vom $stichtag" "$ROOT/apps/web/public/legal-notice.html"; then
-      echo "$id: the new data are of $stichtag: update the date in their source note first" \
-        "(the legal notice pages, impressum.html, aboutAddresses in the Android strings)" >&2
+    # every copy of the note: the six legal pages and the Android app's four languages
+    local note stale=()
+    for note in "$ROOT"/apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html \
+      "$ROOT"/apps/web/public/impressum.html \
+      "$ROOT"/apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml; do
+      grep -q "Stichtagsdaten vom $stichtag" "$note" 2>/dev/null || stale+=("${note#"$ROOT"/}")
+    done
+    if ((${#stale[@]})); then
+      echo "$id: the new data are of $stichtag: update the date in their source note first," \
+        "in ${stale[*]}" >&2
       return 1
     fi
   fi
@@ -104,7 +111,8 @@ source_one() { # id url member args
   if [[ $args == *@tables@* ]]; then
     unzip -o -q "$file" STRASSE.csv GEMEINDE.csv ORTSCHAFT.csv -d "$raw/tables" ||
       { bad "the zip's tables (STRASSE, GEMEINDE, ORTSCHAFT) are missing"; return 1; }
-    argv=("${argv[@]/#@tables@/$raw/tables}")
+    local i
+    for i in "${!argv[@]}"; do [[ ${argv[i]} != @tables@ ]] || argv[i]=$raw/tables; done
   fi
   if [[ -n $member ]]; then
     unzip -p "$file" "$member" | node "$CONVERT" "${argv[@]}" --src "$id" >"$out.part"

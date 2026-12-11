@@ -193,7 +193,7 @@ function helmertToWgs84(
 /**
  * Switzerland's and Liechtenstein's LV95 (EPSG:2056) → WGS84 by swisstopo's approximate
  * formulas ("Approximate formulas for the transformation between Swiss projection
- * coordinates and WGS84"): within 2.5 m of GDAL (0.6 m on average), plenty for a geocoder.
+ * coordinates and WGS84"): within 3 m of GDAL (2.7 m at most, 0.6 m on average), plenty for a geocoder.
  */
 export function lv95ToWgs84(east: number, north: number): [number, number] {
   const y = (east - 2_600_000) / 1e6;
@@ -445,15 +445,17 @@ export function swissParser(src: string, country: "ch" | "li" = "ch"): Parser {
       const number = get("ADR_NUMBER");
       // "14.1": a further building on the plot, nine in ten a shed or garage (650,000 of
       // 720,000). The houses among them (3,600) are left out too: the search splits "14.1"
-      // into two words (online and offline), so they couldn't be found by their number
-      if (/\.\d+$/.test(number)) return undefined;
+      // into two words (online and offline), so they couldn't be found by their number.
+      // The same for every other number with a dot ("14.1a", "9.A1", "28.")
+      if (number.includes(".")) return undefined;
       const e = Number(get("ADR_EASTING"));
       const n = Number(get("ADR_NORTHING"));
       if (!street || !number || !(e > 2e6) || !(n > 1e6)) return undefined;
       const [lon, lat] = lv95ToWgs84(e, n);
       if (!inRegion(lon, lat)) return undefined;
       const zip = /^(\d{4})\s+(.+)$/.exec(get("ZIP_LABEL"));
-      const town = zip?.[2] ?? get("COM_NAME");
+      // without the post office's number: "1004 Lausanne 4" is Lausanne, "7031 Laax GR 2" Laax GR
+      const town = zip?.[2]?.replace(/\s+\d+$/, "") || get("COM_NAME");
       if (!town) return undefined;
       const a: Address = {
         c: country,
@@ -534,8 +536,12 @@ export function bevParser(src: string, tables: BevTables): Parser {
       const municipality = tables.municipalities.get(gkz);
       const locality = tables.localities.get(`${gkz}:${get("OKZ")}`);
       const skz = get("SKZ");
-      const named = bevStreet((skz && tables.streets.get(skz)) || locality || "");
-      const street = named.street;
+      const named = bevStreet(
+        (skz && tables.streets.get(skz)) || locality || "",
+        locality,
+        municipality,
+      );
+      const street = bevExpand(named.street);
       if (!street || !municipality) return undefined;
       const pos = mgiGkToWgs84(Number(get("RW")), Number(get("HW")), Number(get("EPSG")));
       if (!pos || !inRegion(pos[0], pos[1])) return undefined;
@@ -550,12 +556,17 @@ export function bevParser(src: string, tables: BevTables): Parser {
       };
       const pc = get("PLZ");
       if (/^\d{4}$/.test(pc)) a.pc = pc;
+      // the place, unless the address line has it already (as the town or the street)
+      const loc = (p: string | undefined) => !!p && p !== municipality && p !== street;
       const place = named.place ?? (locality && bevLocality(locality, municipality));
-      if (place && place !== municipality && place !== street) a.loc = place;
+      if (loc(place)) a.loc = place;
       // the qualifier tells same-named streets of one municipality apart ("Berndorf I"; the
-      // municipality's name before it is left out)
-      const q = skz ? tables.qualifiers?.get(skz) : undefined;
-      if (q) a.loc = q.startsWith(`${municipality}-`) ? q.slice(municipality.length + 1) : q;
+      // municipality's name before it is left out, and "Katastralgemeinde")
+      const raw = skz ? tables.qualifiers?.get(skz) : undefined;
+      const q = (raw?.startsWith(`${municipality}-`) ? raw.slice(municipality.length + 1) : raw)
+        ?.replace(/^Katastralgemeinde\s+/u, "")
+        .trim();
+      if (loc(q)) a.loc = q;
       return a;
     },
   };
@@ -565,6 +576,14 @@ export function bevParser(src: string, tables: BevTables): Parser {
 const FRENCH_STREET =
   /^(rue|route|chemin|avenue|av\.|place|impasse|ruelle|sentier|passage|quai|boulevard|allée|promenade|clos|faubourg|esplanade|rampe|pont|carrefour|giratoire|montée|cour|square|ch\.|rte)\b/iu;
 
+/** The end of a German street name ("Länggasse", "Höheweg"). */
+const GERMAN_STREET =
+  /(strasse|straße|gasse|weg|platz|allee|rain|matte|matt|feld|ring|graben|halde|stutz|steig|acker|hof)$/iu;
+
+/** The start of an Italian or Romansh street name ("Via …", "Piazza …"). */
+const ITALIAN_STREET =
+  /^(via|viale|vicolo|piazza|piazzetta|strada|contrada|salita|riva|largo|sentiero|passeggiata)\b/iu;
+
 /**
  * A bilingual street of the language border ("Orpundstrasse / Route d'Orpond", 11,000
  * addresses in Biel/Bienne, Fribourg …) with its German and French halves too: OSM often
@@ -573,7 +592,13 @@ const FRENCH_STREET =
 export function swissStreet(label: string): LocalNames {
   const parts = label.split(" / ").map((p) => p.trim());
   if (parts.length !== 2 || !parts[0] || !parts[1]) return { default: label };
-  const fr = parts.map((p) => FRENCH_STREET.test(p));
+  let fr = parts.map((p) => FRENCH_STREET.test(p));
+  if (fr[0] === fr[1] && !fr[0]) {
+    // "Höheweg / La Haute-Route": then the half with a German street's ending is the German one
+    // (not an Italian or Romansh one: "Via Cantonale / Kantonsstrasse")
+    const de = parts.map((p) => GERMAN_STREET.test(p));
+    if (!parts.some((p) => ITALIAN_STREET.test(p))) fr = de.map((d) => !d);
+  }
   if (fr[0] === fr[1]) return { default: label };
   const [de, fra] = fr[0] ? [parts[1], parts[0]] : [parts[0], parts[1]];
   return { default: label, de, fr: fra };
@@ -581,15 +606,49 @@ export function swissStreet(label: string): LocalNames {
 
 /**
  * A BEV street name without the place written into it, which OSM's street name doesn't
- * have: "Welten, Hauptstraße" (394 streets) and "Dorfstraße (Drasendorf)". The place is the
- * address's locality then.
+ * have: "Welten, Hauptstraße" (394 streets), "Steinweg, Niederau" (Wildschönau writes the
+ * place second) and "Dorfstraße (Drasendorf)". The place is the side that names the
+ * address's locality or municipality; when neither does, the first ("Welten, …"). Names
+ * whose comma is part of them stay whole ("Südostautobahn bei km 27,6", "A9 Pyhrn Autobahn,
+ * km 161,").
  */
-export function bevStreet(name: string): { street: string; place?: string } {
-  const front = /^([^,]+),\s*(\S.*)$/u.exec(name);
-  if (front?.[1] && front[2]) return { street: front[2], place: front[1].trim() };
+export function bevStreet(
+  name: string,
+  locality = "",
+  municipality = "",
+): { street: string; place?: string } {
+  const comma = /^([^,()]+),\s*([^,()]+)$/u.exec(name);
+  const a = comma?.[1]?.trim();
+  const b = comma?.[2]?.trim();
+  if (a && b && !/\d$/u.test(a) && !/^(km\b|\d)/iu.test(b)) {
+    const places = [locality, bevLocality(locality, municipality), municipality]
+      .map(placeKey)
+      .filter(Boolean);
+    const isPlace = (s: string) => {
+      const k = placeKey(s);
+      return places.some((p) => p === k || p.startsWith(`${k} `));
+    };
+    if (isPlace(b) && !isPlace(a)) return { street: a, place: b };
+    return { street: b, place: a };
+  }
   const back = /^(.*\S)\s*\(([^)]+)\)$/u.exec(name);
   if (back?.[1] && back[2]) return { street: back[1], place: back[2].trim() };
   return { street: name };
+}
+
+function placeKey(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * A BEV street name spelled out ("Fridtjof-Nansen-Str.", "Anton Dreherg.", "Robert
+ * Stolz-Siedlg."), as OSM and the index have it.
+ */
+export function bevExpand(s: string): string {
+  return expandStreet(s)
+    .replace(/(^|[\s-])Siedlg\.(?=\s|$)/gu, "$1Siedlung")
+    .replace(/(\p{Ll})siedlg\.(?=\s|$)/gu, "$1siedlung")
+    .replace(/(\p{L}{2}\p{Ll})(?<![Ww]e)g\.(?=\s|$)/gu, "$1gasse");
 }
 
 /**
