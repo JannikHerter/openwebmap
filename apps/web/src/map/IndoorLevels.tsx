@@ -1,13 +1,15 @@
 import type { ExpressionSpecification, FilterSpecification, Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { mapPadding, useSheetHeight } from "../ui/layout.ts";
 import {
   type IndoorFeature,
   levelsOf,
   nearestGround,
   onIndoorLevelRequest,
   otherFloorPois,
+  withFloorPois,
 } from "./indoor.ts";
 import { useMapLayers } from "./layers.ts";
 import { useMap } from "./MapView.tsx";
@@ -15,8 +17,6 @@ import { INDOOR_DIM_LAYER, INDOOR_HIT_LAYER, INDOOR_LAYERS, OVERLAY_SOURCE } fro
 
 const MIN_ZOOM = 17;
 const POI_LAYER = "pois";
-/** Marks the POI filter as ours (a constant true): the style's own filter is the one inside. */
-const MARK: ExpressionSpecification = ["to-boolean", "owm:indoor-floor"];
 
 /** Features on `level`, including those tagged with a list ("0;1"). */
 function onLevel(level: string): ExpressionSpecification {
@@ -38,26 +38,41 @@ function indoorFeatures(map: MapLibreMap): IndoorFeature[] {
   }));
 }
 
-const isOurs = (filter: unknown): filter is unknown[] =>
-  Array.isArray(filter) &&
-  filter[0] === "all" &&
-  JSON.stringify(filter[filter.length - 1]) === JSON.stringify(MARK);
+/** A room more than about 2 km from the point, by a corner of it (degrees at our latitudes). */
+function farFrom(geometry: GeoJSON.Geometry, lng: number, lat: number): boolean {
+  const corner =
+    geometry.type === "Polygon"
+      ? geometry.coordinates[0]?.[0]
+      : geometry.type === "MultiPolygon"
+        ? geometry.coordinates[0]?.[0]?.[0]
+        : undefined;
+  if (!corner) return false;
+  const [x = lng, y = lat] = corner;
+  return Math.abs(x - lng) > 0.03 || Math.abs(y - lat) > 0.02;
+}
 
-/**
- * The POI layer's filter without what we added to it, also where another part of the app
- * (CategoryPanel) wrapped it in its own.
- */
-function withoutOurs(filter: unknown): unknown {
-  if (isOurs(filter)) return withoutOurs(filter[1]);
-  return Array.isArray(filter) ? filter.map(withoutOurs) : filter;
+/** The part of the map not under the sidebar or bottom sheet, in canvas pixels. */
+function exposed(map: MapLibreMap): [[number, number], [number, number]] {
+  const { clientWidth: width, clientHeight: height } = map.getCanvas();
+  const { top = 0, right = 0, bottom = 0, left = 0 } = mapPadding(0);
+  if (width - right <= left || height - bottom <= top)
+    return [
+      [0, 0],
+      [width, height],
+    ];
+  return [
+    [left, top],
+    [width - right, height - bottom],
+  ];
 }
 
 interface InView {
   /** The levels of the indoor features in view. */
   levels: string[];
   /**
-   * Named rooms of the tiles loaded since zooming in, in view or not (for the POIs on other
-   * floors). Only added to: a changed set lays out the basemap's tiles again.
+   * Named rooms of the tiles loaded since a building came into view, in view or not (for
+   * the POIs on other floors). Kept while panning: a changed set lays out the basemap's
+   * tiles again. Those more than a couple of kilometres away are dropped.
    */
   rooms: IndoorFeature[];
 }
@@ -74,6 +89,9 @@ export function IndoorLevels() {
   const [inView, setInView] = useState<InView>(NOTHING);
   const [level, setLevel] = useState("0");
   const seen = useRef(new Map<string, IndoorFeature>());
+  // the sheet or sidebar changed size: what is in view with it
+  const refresh = useRef(() => {});
+  useSheetHeight(useCallback(() => refresh.current(), []));
 
   // a floor asked for from a place card
   useEffect(() => onIndoorLevelRequest(setLevel), []);
@@ -89,12 +107,22 @@ export function IndoorLevels() {
         seen.current.clear();
         return setInView(NOTHING);
       }
-      // the tiles stop at z15, about a kilometre across: the floors are those drawn in view
-      // (the hit layer has all of them), the rooms all that are loaded
+      // the tiles stop at z15, about a kilometre across: the floors are those drawn in view,
+      // not under the panel (the hit layer has all of them), the rooms those loaded while
+      // a building is in view
       const drawn = map.getLayer(INDOOR_HIT_LAYER)
-        ? map.queryRenderedFeatures({ layers: [INDOOR_HIT_LAYER] })
+        ? map.queryRenderedFeatures(exposed(map), { layers: [INDOOR_HIT_LAYER] })
         : [];
+      const levels = levelsOf(drawn.map((f) => String(f.properties.level ?? "")));
+      // rooms far away go: the filter would carry every building passed at this zoom
       let added = false;
+      const { lng, lat } = map.getCenter();
+      for (const [key, f] of seen.current) {
+        if (farFrom(f.geometry, lng, lat)) {
+          seen.current.delete(key);
+          added = true;
+        }
+      }
       for (const f of indoorFeatures(map)) {
         if (f.indoor !== "room" || !f.name) continue;
         const key = `${f.name}|${f.level}|${JSON.stringify(f.geometry)}`;
@@ -102,7 +130,6 @@ export function IndoorLevels() {
         seen.current.set(key, f);
         added = true;
       }
-      const levels = levelsOf(drawn.map((f) => String(f.properties.level ?? "")));
       setInView((before) => ({
         levels,
         rooms: added || !before.rooms.length ? [...seen.current.values()] : before.rooms,
@@ -112,11 +139,13 @@ export function IndoorLevels() {
       if (e.sourceId === OVERLAY_SOURCE) update();
     };
     update();
+    refresh.current = update;
     // idle: what a move or a tile load drew is only there to query after the next frame
     map.on("moveend", update);
     map.on("sourcedata", onData);
     map.on("idle", update);
     return () => {
+      refresh.current = () => {};
       map.off("moveend", update);
       map.off("sourcedata", onData);
       map.off("idle", update);
@@ -169,8 +198,7 @@ export function IndoorLevels() {
     const extra = hidden ? (JSON.parse(hidden) as ExpressionSpecification) : undefined;
     const apply = () => {
       if (!map.getLayer(POI_LAYER)) return;
-      const base = withoutOurs(map.getFilter(POI_LAYER) ?? undefined);
-      const next = extra ? ["all", base ?? true, ["!", extra], MARK] : base;
+      const next = withFloorPois(map.getFilter(POI_LAYER) ?? undefined, extra);
       map.setFilter(POI_LAYER, (next ?? null) as FilterSpecification | null);
     };
     apply();

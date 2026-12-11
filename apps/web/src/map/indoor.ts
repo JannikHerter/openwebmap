@@ -67,6 +67,29 @@ export function otherFloorPois(
   return here.size ? ["all", hidden, ["!", inRooms(here)]] : hidden;
 }
 
+/** Marks the POI filter as ours (a constant true): the filter before is the one inside. */
+const MARK: ExpressionSpecification = ["to-boolean", "owm:indoor-floor"];
+
+const isOurs = (filter: unknown): filter is unknown[] =>
+  Array.isArray(filter) &&
+  filter[0] === "all" &&
+  JSON.stringify(filter[filter.length - 1]) === JSON.stringify(MARK);
+
+/** The filter without what we added to it, also where another part (CategoryPanel) wrapped it. */
+function withoutOurs(filter: unknown): unknown {
+  if (isOurs(filter)) return withoutOurs(filter[1]);
+  return Array.isArray(filter) ? filter.map(withoutOurs) : filter;
+}
+
+/**
+ * The POI layer's filter with `hidden` (otherFloorPois) left out, instead of what we left out
+ * before; the style's filter alone without it.
+ */
+export function withFloorPois(filter: unknown, hidden: ExpressionSpecification | undefined) {
+  const base = withoutOurs(filter);
+  return hidden ? ["all", base ?? true, ["!", hidden], MARK] : base;
+}
+
 type LevelListener = (level: string) => void;
 const levelListeners = new Set<LevelListener>();
 

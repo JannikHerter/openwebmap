@@ -5,6 +5,7 @@ import {
   levelsOf,
   nearestGround,
   otherFloorPois,
+  withFloorPois,
 } from "./indoor.ts";
 
 describe("levelsOf", () => {
@@ -81,5 +82,25 @@ describe("otherFloorPois", () => {
     // a station's area has the name of the stops above it
     const area: IndoorFeature = { ...room("Hauptbahnhof", "-2"), indoor: "area" };
     expect(otherFloorPois([area], "0")).toBeUndefined();
+  });
+});
+
+describe("withFloorPois", () => {
+  const style = ["==", ["get", "kind"], "shop"];
+  const floorA = ["match", ["get", "name"], "A", false];
+  const floorB = ["match", ["get", "name"], "B", false];
+
+  it("adds the POIs to leave out, replaces them, and takes them out again", () => {
+    const a = withFloorPois(style, floorA as never);
+    expect(withFloorPois(a, floorB as never)).toEqual(withFloorPois(style, floorB as never));
+    expect(withFloorPois(a, undefined)).toEqual(style);
+  });
+
+  it("finds its part inside a filter another part of the app wrapped around it", () => {
+    const hide = ["!", ["in", ["get", "kind"], ["literal", ["restaurant"]]]];
+    const category = ["all", withFloorPois(style, floorA as never), hide];
+    expect(withFloorPois(category, floorB as never)).toEqual(
+      withFloorPois(["all", style, hide], floorB as never),
+    );
   });
 });
