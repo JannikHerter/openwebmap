@@ -86,6 +86,18 @@ const clean = (v: unknown, max: number) =>
   typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
 
 /**
+ * The fixture is written by hand after the API's spec: a value the tables don't know (the
+ * first real warnings will tell) is logged once, not dropped without a word.
+ */
+const unknownSeen = new Set<string>();
+function unknown(what: string, value: unknown): void {
+  const k = `${what}=${String(value)}`;
+  if (unknownSeen.has(k)) return;
+  unknownSeen.add(k);
+  console.warn(`${new Date().toISOString()} weather warnings: MeteoLux sent an unknown ${k}`);
+}
+
+/**
  * The weather warnings (not the flood and air-quality ones) of the answers in each language,
  * one area per region and warning. `country`: Luxembourg's outline (rings of lon/lat).
  */
@@ -109,8 +121,14 @@ export function parseMeteolux(
     for (const v of byLang[lang] ?? []) {
       const k = key(v);
       const severity = LEVEL[Number(v.level)];
-      if (seen.has(k) || v.group !== 0 || !severity) continue;
+      if (seen.has(k) || v.group !== 0) continue;
+      if (!severity) {
+        if (Number(v.level) !== 1) unknown("level", v.level);
+        continue;
+      }
       seen.add(k);
+      if (!GROUP[Number(v.type)]) unknown("type", v.type);
+      if (!["north", "south", "all"].includes(String(v.region))) unknown("region", v.region);
       const t = texts.get(k) ?? {};
       const own = t.fr ?? t.de ?? t.en;
       const ownLang: MeteoluxLang = t.fr ? "fr" : t.de ? "de" : "en";

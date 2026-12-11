@@ -98,6 +98,7 @@ import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.RowMedia
+import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
@@ -773,7 +774,8 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
         if (ui.categoryPlaces.isEmpty()) return@LaunchedEffect
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                delay(PARKING_REFRESH_MS)
+                // back in the foreground after a while: at once, not up to two minutes later
+                delay((PARKING_REFRESH_MS - vm.categoryLiveAgeMs()).coerceAtLeast(0))
                 vm.refreshCategoryLive()
             }
         }
@@ -852,8 +854,10 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             // every price in the list names its source (§ 7 MTSKraftV); the card adds the station's
             val fuelSources = shown.mapNotNull { ui.categoryFuel[it.id]?.source }.distinct()
             if (fuelSources.isNotEmpty()) item(key = "fuelSource") { FuelListSource(fuelSources) }
-            // the charging counts name their publishers once (the BFE's terms ask for it)
-            val chargingSources = shown.mapNotNull { ui.categoryLive[it.id]?.takeIf { c -> !c.parking }?.source }
+            // the charging counts and the feeds' own stations name their publishers once (the
+            // BFE's terms ask for it), also without a live count
+            val chargingSources = shown.mapNotNull { ui.categoryLive[it.id]?.takeIf { c -> !c.parking }?.source } +
+                shown.mapNotNull { feedSourceOf(it.id) }
             if (chargingSources.isNotEmpty()) item(key = "chargingSource") { ChargingListSource(chargingSources) }
         }
     }

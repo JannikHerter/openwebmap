@@ -25,7 +25,7 @@ const SOURCES: Record<ChargeLocation["source"], string> = {
 
 /** "Source: …" for the lists and the EV planner, each publisher once (the terms ask for it). */
 export function chargingSourcesLine(sources: Iterable<ChargeLocation["source"]>): string {
-  return `${t("chargingSource")}: ${[...new Set(sources)].map((s) => SOURCES[s]).join("; ")}`;
+  return `${t("chargingSource")}: ${[...new Set(sources)].map((s) => SOURCES[s] ?? s).join("; ")}`;
 }
 
 export function isChargingStation(place: Place): boolean {

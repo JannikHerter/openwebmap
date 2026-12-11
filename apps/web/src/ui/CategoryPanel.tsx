@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import {
   availability,
+  feedSourceOf,
   fetchCharging,
   freshStatus,
   locationFor,
@@ -218,8 +219,11 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef | unde
     const ys = chargers.map((p) => p.lngLat[1]);
     const pad = 0.002;
     const controller = new AbortController();
-    const load = () =>
-      fetchCharging(
+    let okAt = Date.now();
+    let loadedAt = 0;
+    const load = () => {
+      loadedAt = Date.now();
+      return fetchCharging(
         [
           Math.min(...xs) - pad,
           Math.min(...ys) - pad,
@@ -229,6 +233,7 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef | unde
         controller.signal,
       )
         .then((res) => {
+          okAt = Date.now();
           const map = new Map<
             string,
             { free: number; total: number; source: ChargeLocation["source"] }
@@ -241,11 +246,22 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef | unde
           }
           setById(map);
         })
-        .catch(() => {});
+        .catch(() => {
+          // offline: counts older than the service would keep go (it drops them after 15 min)
+          if (!controller.signal.aborted && Date.now() - okAt > CHARGING_LIST_MAX_AGE_MS)
+            setById(new Map());
+        });
+    };
     void load();
     const timer = setInterval(() => !document.hidden && load(), CHARGING_LIST_REFRESH_MS);
+    // back in a tab hidden for a while: ask at once, not up to two minutes later
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - loadedAt > CHARGING_LIST_REFRESH_MS) void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
       controller.abort();
     };
   }, [key]);
@@ -254,6 +270,8 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef | unde
 
 /** How often the list's charging counts are asked again (the card: every minute). */
 const CHARGING_LIST_REFRESH_MS = 120_000;
+/** Without an answer for this long the list's counts go (the service's own limit). */
+const CHARGING_LIST_MAX_AGE_MS = 15 * 60_000;
 
 /** A row's picture and line from the places service (Wikidata, Commons). */
 interface RowMedia {
@@ -869,6 +887,11 @@ export function CategoryPanel() {
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
   const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
   // the publishers of the prices the rows show: MTS-K (§ 7 MTSKraftV), Statbel, STATEC
+  // the feeds' own stations in the list name their publisher too, also without a live count
+  const chargingSources = [
+    ...[...charging.values()].map((c) => c.source),
+    ...visible.flatMap((p) => feedSourceOf(p.id) ?? []),
+  ];
   const fuelSources = kind
     ? [
         ...new Set(
@@ -1217,12 +1240,10 @@ export function CategoryPanel() {
           );
         })}
       </ul>
-      {charging.size ? (
+      {chargingSources.length ? (
         // the live counts name their publishers once, as the prices do
         <p className="muted small charging-source">
-          <LicensedText
-            text={`${t("chargingLive")} · ${chargingSourcesLine([...charging.values()].map((c) => c.source))}`}
-          />
+          <LicensedText text={`${t("chargingLive")} · ${chargingSourcesLine(chargingSources)}`} />
         </p>
       ) : null}
       {fuelSources.length ? (

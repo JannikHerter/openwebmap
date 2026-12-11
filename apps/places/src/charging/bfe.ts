@@ -132,7 +132,8 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
   >();
   // Roaming partners list some charge points too (548 ids under two operators in December
   // 2026, a median 19 m apart, sometimes one copy "Restricted access"): one record per id,
-  // the first public one with a position
+  // the owning operator's (the id begins with its OperatorID) if public with a position,
+  // else the first public one with a position, whatever the files' order
   const records = new Map<
     string,
     { op: BfeOperator; r: BfeRecord; pos: [number, number] | undefined }
@@ -145,9 +146,14 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
       const id = clean(r.EvseID, 100);
       if (!id) continue;
       const seen = records.get(id);
-      if (seen && !hidden(seen.r) && seen.pos) continue;
       const pos = hidden(r) ? undefined : bfePosition(r.GeoCoordinates?.Google ?? "");
-      if (!seen || pos || (hidden(seen.r) && !hidden(r))) records.set(id, { op, r, pos });
+      const usable = (x: { r: BfeRecord; pos: unknown }) => !hidden(x.r) && !!x.pos;
+      const better = !seen
+        ? true
+        : usable(seen)
+          ? !!pos && ownedBy(id, op.OperatorID) && !ownedBy(id, seen.op.OperatorID)
+          : !!pos || (hidden(seen.r) && !hidden(r));
+      if (better) records.set(id, { op, r, pos });
     }
   });
   for (const [id, { op, r, pos }] of records) {
@@ -262,24 +268,35 @@ function metres(a: [number, number], b: [number, number]): number {
 /** States that say nothing about the charge point now. */
 const UNKNOWN = new Set(["Unknown", "EvseNotFound"]);
 
+/** Whether a charge point belongs to an operator: its id begins with the OperatorID ("CH*EXA*E1", "CH*EXA"). */
+export function ownedBy(evseId: string, operatorId: string | undefined): boolean {
+  if (!operatorId) return false;
+  const flat = (v: string) => v.replace(/\*/g, "").toUpperCase();
+  return flat(evseId).startsWith(flat(operatorId));
+}
+
 /**
  * EVSE id → state, from the status file. Roaming partners report some charge points too
  * (459 ids under two operators in December 2026, the copy of Energie 360° often "Unknown"
- * where Move's knows): a known state wins over an unknown one.
+ * where Move's knows): a known state wins over an unknown one, and of two known ones the
+ * owning operator's.
  */
 export function parseBfeStatus(json: Uint8Array): Map<string, string> {
-  const states = new Map<string, string>();
+  const states = new Map<string, { state: string; owner: boolean }>();
   forEachJsonArrayItem(json, "EVSEStatuses", (text) => {
     const op = JSON.parse(text) as {
+      OperatorID?: string;
       EVSEStatusRecord?: Array<{ EvseID?: string; EVSEStatus?: string }>;
     };
     for (const r of op.EVSEStatusRecord ?? []) {
       if (!r.EvseID || !r.EVSEStatus) continue;
       const prev = states.get(r.EvseID);
-      if (!prev || UNKNOWN.has(prev)) states.set(r.EvseID, r.EVSEStatus);
+      const owner = ownedBy(r.EvseID, op.OperatorID);
+      if (!prev || UNKNOWN.has(prev.state) || (owner && !prev.owner && !UNKNOWN.has(r.EVSEStatus)))
+        states.set(r.EvseID, { state: r.EVSEStatus, owner });
     }
   });
-  return states;
+  return new Map([...states].map(([id, s]) => [id, s.state]));
 }
 
 /**
@@ -418,6 +435,8 @@ export class BfeFeed {
     // the states' age is the publisher's (it writes the file every minute): a file that
     // stopped being written ages out like a failed poll, also across restarts
     const { body, at } = await this.download(BFE_STATUS_URL, "states");
+    // a slow answer that arrives after a newer one (polls can overlap) doesn't set them back
+    if (at < this.statesAt) return;
     const states = parseBfeStatus(body);
     if (!states.size) throw new Error("BFE states: none parsed");
     this.states = states;

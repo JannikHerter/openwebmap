@@ -170,6 +170,9 @@ private val SOCKET_TAG = mapOf("type2" to "socket:type2", "ccs" to "socket:type2
  * name in OSM and so aren't in the search index. Plugs and power become OSM-style tags, so the
  * plug filters work for them too.
  */
+/** The feed a list row was made from (`placeFromLocation`'s id), for the list's credit line (web: charging.ts `feedSourceOf`). */
+fun feedSourceOf(placeId: String): String? = Regex("^charging:([a-z]+):").find(placeId)?.groupValues?.get(1)
+
 fun placeFromLocation(loc: ChargeLocation, fallbackName: String): Place {
     val tags = LinkedHashMap<String, String>()
     for (c in loc.connectors) {

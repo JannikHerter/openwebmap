@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeFromLocation } from "./charging.ts";
+import { feedSourceOf, placeFromLocation } from "./charging.ts";
 import { matchesCharger } from "./filters.ts";
 
 describe("placeFromLocation", () => {
@@ -22,6 +22,12 @@ describe("placeFromLocation", () => {
       "socket:type2_combo": "1",
       "socket:type2_combo:output": "150 kW",
     });
+  });
+
+  it("tells which feed a list row came from (for the list's credit line)", () => {
+    expect(feedSourceOf(placeFromLocation(loc, "Charging station").id)).toBe("ndw");
+    expect(feedSourceOf("bfe:CH*EXA@8.5,47.3")).toBeUndefined();
+    expect(feedSourceOf("node/123")).toBeUndefined();
   });
 
   it("works with the plug and fast-charging filters", () => {

@@ -77,8 +77,8 @@ private fun severityWord(severity: String): Int = when (severity) {
 private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
 /**
- * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst)
- * and the Netherlands (KNMI); each opens to the publisher's texts when they are in the UI
+ * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
+ * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux); each opens to the publisher's texts when they are in the UI
  * language, else only the translated type shows (web: WeatherWarnings.tsx). At most three.
  */
 @Composable

@@ -1891,6 +1891,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * stations (web: `useChargingAvailability`, `useParkingAvailability`, `useFuelPrices`).
      */
     private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>) {
+        categoryLiveAt = System.currentTimeMillis()
         val chargers = places.filter { chargingRow(it, categories) }
         val parks = places.filter { parkingRow(it, categories) }
         val stations = places.filter { fuelRow(it, categories) }
@@ -1942,12 +1943,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryLive = live, categoryFuel = fuel) else it }
     }
 
+    /** When the list's live counts were last asked for. */
+    private var categoryLiveAt = 0L
+
+    fun categoryLiveAgeMs(): Long = System.currentTimeMillis() - categoryLiveAt
+
     /**
      * The list's live counts and prices asked again while it is shown: the places service drops
      * charging counts that got old (web: CategoryPanel.tsx `useChargingAvailability`).
      */
     suspend fun refreshCategoryLive() {
         val s = _ui.value
+        categoryLiveAt = System.currentTimeMillis()
         if (s.categoryPlaces.isEmpty() || s.categoryFromPhone) return
         try {
             loadCategoryLive(s.categories, s.categoryPlaces)

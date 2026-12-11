@@ -71,6 +71,9 @@ describe("Swiss charging points (BFE, OICP)", () => {
         // a first copy without a usable position doesn't hide a later one with a position
         file([record("CH*EXC*E1", "0 0")], "CH*360"),
         file([record("CH*EXC*E1", "46.20440 6.14320")], "CH*EXC"),
+        // a roaming copy first, the owner's later: the owner's position and operator
+        file([record("CH*EXD*E1", "46.95000 7.45000")], "CH*360"),
+        file([record("CH*EXD*E1", "46.94800 7.44000")], "CH*EXD"),
       ],
     });
     const merged = parseBfeData(new TextEncoder().encode(json));
@@ -79,6 +82,7 @@ describe("Swiss charging points (BFE, OICP)", () => {
       ["bfe:CH*EXA@8.53512,47.37560", [["CH*EXA*E4"]]],
       ["bfe:CH*EXB@8.53513,47.37525", [["CH*EXB*E1"]]],
       ["bfe:CH*EXC@6.14320,46.20440", [["CH*EXC*E1"]]],
+      ["bfe:CH*EXD@7.44000,46.94800", [["CH*EXD*E1"]]],
     ]);
     expect(merged[0]?.location.connectors[0]?.total).toBe(3);
   });
@@ -104,19 +108,29 @@ describe("Swiss charging points (BFE, OICP)", () => {
     expect(withStates(sites, partly)[0]?.connectors[2]?.available).toBeUndefined();
     // a roaming partner's "Unknown" copy of a point doesn't hide the operator's known state,
     // in either order
-    const copies = (first: string, second: string) =>
+    const copies = (first: string, second: string, owners = ["CH*360", "CH*361"]) =>
       parseBfeStatus(
         new TextEncoder().encode(
           JSON.stringify({
             EVSEStatuses: [
-              { EVSEStatusRecord: [{ EvseID: "CH*EXA*E1", EVSEStatus: first }] },
-              { EVSEStatusRecord: [{ EvseID: "CH*EXA*E1", EVSEStatus: second }] },
+              {
+                OperatorID: owners[0],
+                EVSEStatusRecord: [{ EvseID: "CH*EXA*E1", EVSEStatus: first }],
+              },
+              {
+                OperatorID: owners[1],
+                EVSEStatusRecord: [{ EvseID: "CH*EXA*E1", EVSEStatus: second }],
+              },
             ],
           }),
         ),
       ).get("CH*EXA*E1");
     expect(copies("Available", "Unknown")).toBe("Available");
     expect(copies("EvseNotFound", "Occupied")).toBe("Occupied");
+    // of two known states the owning operator's, in either order
+    expect(copies("Available", "Occupied", ["CH*360", "CH*EXA"])).toBe("Occupied");
+    expect(copies("Occupied", "Available", ["CH*EXA", "CH*360"])).toBe("Occupied");
+    expect(copies("Occupied", "Unknown", ["CH*360", "CH*EXA"])).toBe("Occupied");
     // the parsed sites stay without states (the next status poll starts from them)
     expect(sites[0]?.location.connectors[1]?.available).toBeUndefined();
   });
