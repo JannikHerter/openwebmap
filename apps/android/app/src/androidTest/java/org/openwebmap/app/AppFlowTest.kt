@@ -1,6 +1,7 @@
 package org.openwebmap.app
 
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
@@ -859,7 +861,9 @@ class AppFlowTest {
         waitForTag("tourChip")
         compose.onNodeWithTag("tourChip").performScrollTo().performClick()
         waitForTag("designOption0")
-        compose.onNodeWithTag("designOption0").performScrollTo().performClick()
+        // (on a phone the sheet's list reaches below the half-open sheet: a scroll in the test
+        // doesn't raise it as a finger does, so the option is clicked through its semantics)
+        compose.onNodeWithTag("designOption0").performSemanticsAction(SemanticsActions.OnClick)
         // start → summit → end as a hike, with an Outing by public transport
         compose.waitUntil(10_000) { vm.ui.value.outing != null }
         assertEquals(ApproachMode.TRANSIT, vm.ui.value.outing?.approach)
