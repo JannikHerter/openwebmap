@@ -55,6 +55,9 @@ SCALES = {
     "offline: routing": "pbf",
     "offline: routing, packed": "pbf",
     "offline: search": "photon",
+    # (recipes, ADR 0018: the routing tiles packed once, and archives kept for older builds)
+    "offline: packed store": "pbf",
+    "offline: old archives": "pbf",
 }
 SERVE_DISK_GB = 320  # openwebmap.org (netcup VPS Lite 3)
 
@@ -91,17 +94,39 @@ def measure(data):
         ".routing.tar.gz": "offline: routing, packed",
         ".search.sqlite": "offline: search",
     }
-    for k in kinds.values():
+    for k in list(kinds.values()) + ["offline: packed store", "offline: old archives"]:
         c[k] = 0
-    regions = set()
+    regions, recipes = set(), 0
     if os.path.isdir(off):
         for name in os.listdir(off):
+            # a recipe (<file>.virtual) counts as its file: what it costs on disk
+            base = name.removesuffix(".virtual")
             for suffix, k in sorted(kinds.items(), key=lambda s: -len(s[0])):
-                if name.endswith(suffix):
+                if base.endswith(suffix):
                     c[k] += os.path.getsize(os.path.join(off, name))
                     regions.add(name.split(".")[0])
+                    recipes += base != name
                     break
+    # the main archives the recipes read: links to the live ones cost nothing, links to older
+    # ones (kept for builds still listed) and the packed routing tiles do
+    sources = os.path.join(off, ".sources")
+    if os.path.isdir(sources):
+        live = set()
+        for f in (j("valhalla/valhalla_tiles.tar"), j("tiles/basemap.pmtiles")):
+            try:
+                st = os.stat(f)
+                live.add((st.st_dev, st.st_ino))
+            except OSError:
+                pass
+        for name in os.listdir(sources):
+            path = os.path.join(sources, name)
+            st = os.stat(path)
+            if name.endswith((".packed", ".packed.idx")):
+                c["offline: packed store"] += st.st_size
+            elif (st.st_dev, st.st_ino) not in live:
+                c["offline: old archives"] += st.st_size
     detail["offline regions"] = len(regions)
+    detail["offline recipes"] = recipes
     # inputs the builds start from (a serve host has none of them)
     inputs = {
         "OSM extracts": 0,
@@ -220,6 +245,7 @@ def report(now, before=None):
             f"\n{d['offline regions']} offline regions; their routing tiles are "
             f"{c['offline: routing'] / c['routing tiles']:.1f}x the graph they are cut from, "
             f"their maps {c['offline: maps'] / max(1, c['basemap']):.1f}x the basemap"
+            + (f" ({d['offline recipes']} of their files are recipes, ADR 0018)" if d.get("offline recipes") else "")
         )
     if "routing tiles by level" in d:
         print("routing tiles by level: " + ", ".join(f"{k}: {v / GB:.2f} GB" for k, v in sorted(d["routing tiles by level"].items())))

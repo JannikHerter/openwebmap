@@ -1,3 +1,5 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import type { AirQuality, ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
@@ -22,6 +24,7 @@ import {
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
+import type { OfflineFiles } from "./offline-files.ts";
 
 export { clientKey, isPrivateAddress };
 
@@ -110,6 +113,8 @@ export function createApp(
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter };
+    /** The Android app's offline region files that are recipes (offline-files.ts). */
+    offline?: Pick<OfflineFiles, "serve" | "head">;
   },
 ): Hono {
   const app = new Hono();
@@ -196,6 +201,28 @@ export function createApp(
   app.use("/v1/reviews", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));
+
+  /**
+   * A region file of the Android app that is assembled from the main archives (ADR 0018): the
+   * gateway asks here for /tiles/offline/<file> when there is only its recipe. Written to the
+   * response directly (Range, HEAD), as a file server would.
+   */
+  if (deps.offline) {
+    const offline = deps.offline;
+    app.get("/v1/offline/:name", async (c) => {
+      const env = c.env as { incoming?: IncomingMessage; outgoing?: ServerResponse } | undefined;
+      if (!env?.incoming || !env.outgoing) return c.text("Not found", 404);
+      // HEAD: Hono answers it from this handler's response and writes that itself, so the
+      // file's headers are returned, not written (headers written twice end in
+      // ERR_HTTP_HEADERS_SENT and a destroyed connection)
+      if (env.incoming.method === "HEAD") {
+        const { status, headers } = await offline.head(c.req.param("name"), env.incoming);
+        return new Response(null, { status, headers });
+      }
+      await offline.serve(c.req.param("name"), env.incoming, env.outgoing);
+      return RESPONSE_ALREADY_SENT;
+    });
+  }
 
   /**
    * The web app's "download the Android app" link: a redirect to the newest release's APK

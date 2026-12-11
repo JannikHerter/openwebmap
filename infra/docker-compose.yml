@@ -156,6 +156,7 @@ services:
     environment:
       PLACES_HOST: "0.0.0.0"
       PLACES_CACHE_DIR: "/data/places-cache"
+      PLACES_OFFLINE_DIR: "/srv/tiles/offline"
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
       # the ground height of a place, for its forecast station (apps/places/src/terrain/height.ts):
       # the terrain archive the map's hillshade uses (a directory mount, so that a terrain
@@ -296,9 +297,15 @@ services:
     # for one round trip). Measured: 4 MB carry 400 Mbit/s at 50 ms and ~205 Mbit/s at
     # 100 ms (32 MB: 350), 1 MB only ~135 Mbit/s at 50 ms
     # (docs/research/2026-12-gateway-send-buffer.md)
+    # And what they may hold of what they receive: Linux lets a receive buffer grow to
+    # tcp_rmem's maximum (6–32 MB), and a proxied download to a slow phone (the offline
+    # regions' recipes, ADR 0018) held that much of what the places service had sent, each;
+    # 1 MB is enough for full speed from a service next door
+    # (docs/research/2026-12-offline-recipes.md)
     sysctls:
       net.ipv4.tcp_notsent_lowat: "131072"
       net.ipv4.tcp_wmem: "4096 16384 4194304"
+      net.ipv4.tcp_rmem: "4096 131072 1048576"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ../data/tiles:/srv/tiles:ro

@@ -23,7 +23,9 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
                          cards, via a signed, caching image proxy; aerial imagery tiles from
                          whitelisted government WMS/WMTS (ADR 0008); rain radar (DWD); live EV
                          charging, weather warnings and air quality (polled feeds); the
-                         end-to-end encrypted live-location relay (ADR 0009, in memory only).
+                         end-to-end encrypted live-location relay (ADR 0009, in memory only);
+                         the Android app's offline region files, assembled from recipes of
+                         the main archives (ADR 0018).
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript).
