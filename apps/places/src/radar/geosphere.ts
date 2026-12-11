@@ -2,11 +2,12 @@ import { type Dataset, File } from "jsfive";
 
 /**
  * GeoSphere Austria's precipitation nowcast (CC BY 4.0, "GeoSphere Austria"): a new run every
- * 15 minutes, ~3 hours ahead in 15-minute steps, 1 km cells in Austria Lambert (EPSG:31287) over
- * Austria and its surroundings (8.1–17.7° E, 45.5–49.5° N). An analysis and forecast built from
- * radar and stations (INCA), not raw radar: the map's credit says "nowcast". The last six runs
- * can be asked for (`forecast_offset`), so past frames come from older runs' first steps.
- * Limits: 5 requests a second, 240 an hour.
+ * 15 minutes, its first step valid at its own time (the analysis of the 15 minutes before, from
+ * radar and stations: INCA), then ~3 hours ahead in 15-minute steps; 1 km cells in Austria
+ * Lambert (EPSG:31287) over Austria and its surroundings (8.1–17.7° E, 45.5–49.5° N). The last
+ * six runs can be asked for (`forecast_offset`), so past frames get the analysis of the run of
+ * their time. Without `start` the API leaves out the steps already past (the newest run's
+ * analysis too): always ask with a time range. Limits: 5 requests a second, 240 an hour.
  */
 export const GEOSPHERE_NOWCAST =
   "https://dataset.api.hub.geosphere.at/v1/grid/forecast/nowcast-v1-15min-1km";
@@ -20,22 +21,16 @@ const Y0 = 190_000;
 export const NOWCAST_MAX_OFFSET = 5;
 const STEP_MS = 15 * 60_000;
 
-/**
- * A run's precipitation, the whole run (`time` undefined) or one step (by its valid time, an
- * older run's first step for a past frame).
- */
-export function nowcastUrl(offset: number, time?: number): string {
+/** A run's precipitation from `start` to `end` (valid times; equal: one step). */
+export function nowcastUrl(offset: number, start: number, end = start): string {
   const q = new URLSearchParams({
     parameters: "rr",
     bbox: "45.5,8.1,49.48,17.74",
     output_format: "netcdf",
     forecast_offset: String(offset),
   });
-  if (time !== undefined) {
-    const at = new Date(time).toISOString().slice(0, 16);
-    q.set("start", at);
-    q.set("end", at);
-  }
+  q.set("start", new Date(start).toISOString().slice(0, 16));
+  q.set("end", new Date(end).toISOString().slice(0, 16));
   return `${GEOSPHERE_NOWCAST}?${q}`;
 }
 

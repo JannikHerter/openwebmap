@@ -103,8 +103,8 @@ DWD's colours, so the map stays one image per frame:
 |---|---|---|
 | Product | RZC, precipitation rate of the five Swiss radars (STAC collection `ch.meteoschweiz.ogd-radar-precip`) | `nowcast-v1-15min-1km` (INCA: radar and stations), precipitation sum of 15 minutes |
 | Grid | 710 × 640 cells of 1 km, LV95 (EPSG:2056) | 701 × 431 cells of 1 km, Austria Lambert (EPSG:31287), 8.1–17.7° E, 45.5–49.5° N |
-| Times | every 5 minutes, ~2 minutes late, measurements only | a run every 15 minutes, 3 hours ahead; the last six runs can be asked for |
-| File | ODIM HDF5, ~90 kB, named by its time (no catalogue request) | NetCDF (HDF5), a whole run ~1.1 MB, one step ~0.7 MB |
+| Times | every 5 minutes, ~2 minutes late, measurements only | a run every 15 minutes: its analysis (the 15 minutes before its time), then 3 hours ahead; the last six runs can be asked for |
+| File | ODIM HDF5, ~90 kB, named by its time (no catalogue request) | NetCDF (HDF5), a whole run ~1.3 MB, one step ~0.7 MB |
 | Licence | Open Government Data: free use, "Source: MeteoSwiss" | CC BY 4.0, "GeoSphere Austria" |
 | Limits | none published | 5 requests a second, 240 an hour |
 
@@ -112,8 +112,10 @@ DWD's colours, so the map stays one image per frame:
   frames, cells it has no value for) GeoSphere's nowcast where its grid reaches (eastern
   Switzerland); in Austria GeoSphere's; elsewhere DWD, and where DWD has no data (its grey,
   126/126/126 at 30 %) MeteoSwiss's or GeoSphere's. Country areas come from the coverage
-  outlines (`coverage.ts`). A past frame gets the first step of the GeoSphere run that started
-  15 minutes before it; the oldest frames of the hour have none (only six runs are kept).
+  outlines (`coverage.ts`). A past frame gets the analysis of the GeoSphere run of its time;
+  frames more than 75 minutes before the newest run have none (six runs are kept). Asked
+  without a `start`, the API leaves out a run's steps that are already past (the newest run's
+  analysis too), so every request names its times.
   Forecast frames beyond MeteoSwiss's measurement show GeoSphere's nowcast in Austria and its
   grid's part of Switzerland, and DWD's grey elsewhere in Switzerland.
 - **Reading the files:** [jsfive](https://github.com/usnistgov/jsfive) (pure JavaScript HDF5
@@ -126,10 +128,13 @@ DWD's colours, so the map stays one image per frame:
   centres GeoSphere's file gives (within 150 m of a 1 km cell). The pixel → cell lookup is
   built once per image size (~1.4 M pixels, well under a second).
 - **Requests:** only while someone has the radar open (the frames are made then): one
-  MeteoSwiss file per measured frame, GeoSphere's newest run once per run (its metadata every
+  MeteoSwiss file per measured frame (the one 5 minutes before or after where it is missing:
+  the composite has gaps, 3 of 8 files between 17:00 and 17:35 on 2026-12-11; the storage
+  answers 403 for a missing file), GeoSphere's newest run once per run (its metadata every
   5 minutes), one step for a past frame; each file once, a failed one again after 2 minutes.
   A frame a source was missing in is made again with the forecast frames (5 minutes), not
-  kept for good. Measured on 2026-12-11: a frame composited in ~1.7 s, RSS 118 → 164 MB.
+  kept for good. Measured on 2026-12-11: a frame composited in ~1.7 s once its files are
+  there; RSS 112 → 260 MB in a test process that made two frames with and without them.
 - **Off switch:** `PLACES_RADAR_FOREIGN=0` serves DWD's frames as they are.
 
 ## Air quality

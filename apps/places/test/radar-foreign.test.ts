@@ -147,8 +147,13 @@ describe("GeoSphere nowcast", () => {
   });
 
   it("asks for a run or one step of it", () => {
-    expect(nowcastUrl(0)).toContain("forecast_offset=0");
-    expect(nowcastUrl(0)).not.toContain("start=");
+    // without a start the API leaves out the steps already past: always a range
+    const run = new URL(
+      nowcastUrl(0, Date.UTC(2026, 11, 11, 17, 15), Date.UTC(2026, 11, 11, 20, 15)),
+    );
+    expect(run.searchParams.get("forecast_offset")).toBe("0");
+    expect(run.searchParams.get("start")).toBe("2026-12-11T17:15");
+    expect(run.searchParams.get("end")).toBe("2026-12-11T20:15");
     const url = new URL(nowcastUrl(2, Date.UTC(2026, 11, 11, 17, 0)));
     expect(url.searchParams.get("start")).toBe("2026-12-11T17:00");
     expect(url.searchParams.get("end")).toBe("2026-12-11T17:00");
@@ -248,7 +253,7 @@ describe("ForeignRadar", () => {
       if (url.includes("meteoschweiz"))
         return fail.rzc ? new Response("", { status: 503 }) : new Response(files.rzc);
       if (fail.geo) return new Response("", { status: 503 });
-      return new Response(url.includes("start=") ? files.step : files.run);
+      return new Response(url.includes("forecast_offset=0") ? files.run : files.step);
     }) as unknown as typeof fetch;
     return { urls, radar: new ForeignRadar("test", fetchImpl) };
   }
@@ -256,18 +261,48 @@ describe("ForeignRadar", () => {
   it("gives a measured frame both layers, each file once", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { urls, radar } = fake("2026-12-11T17:15+00:00");
-    // 17:00: a past frame from the run that started 16:45 (offset 2, one step)
+    // 17:00: a past frame, the analysis of the run of 17:00 (offset 1, one step)
     const a = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
     expect(a.complete).toBe(true);
     expect(a.ch?.[rzcCell(2_600_500, 1_189_500)]).toBe(5);
     expect(a.at?.[nowcastCell(330_000, 300_000)]).toBeCloseTo(2);
     expect(
-      urls.filter((u) => u.includes("forecast_offset=2&start=2026-12-11T17%3A00")),
+      urls.filter((u) =>
+        u.includes("forecast_offset=1&start=2026-12-11T17%3A00&end=2026-12-11T17%3A00"),
+      ),
     ).toHaveLength(1);
     // the same frame again: from memory
     const n = urls.length;
     await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
     expect(urls.length).toBe(n);
+    vi.restoreAllMocks();
+  });
+
+  it("takes MeteoSwiss's file 5 minutes before or after when the frame's is missing", async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      if (url.endsWith("/metadata"))
+        return Response.json({ last_forecast_reftime: "2026-12-11T17:15+00:00" });
+      // the composite has gaps: 17:00 and 16:55 missing (403 from the storage), 17:05 there
+      if (url.includes("meteoschweiz"))
+        return /rzc26345(1700|1655)/.test(url)
+          ? new Response("", { status: 403 })
+          : new Response(files.rzc);
+      return new Response(files.step);
+    }) as unknown as typeof fetch;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const a = await new ForeignRadar("test", fetchImpl).layers(
+      Date.UTC(2026, 11, 11, 17, 0),
+      false,
+    );
+    expect(a.complete).toBe(true);
+    expect(a.ch?.[rzcCell(2_600_500, 1_189_500)]).toBe(5);
+    expect(
+      urls.filter((u) => u.includes("meteoschweiz")).map((u) => /rzc(\d{9})/.exec(u)?.[1]),
+    ).toEqual(["263451700", "263451655", "263451705"]);
+    // a gap is no failure worth a warning
+    expect(warn).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 
@@ -279,13 +314,15 @@ describe("ForeignRadar", () => {
     expect(f.at?.[nowcastCell(330_000, 300_000)]).toBeCloseTo(4);
     expect(urls.some((u) => u.includes("meteoschweiz"))).toBe(false);
     expect(
-      urls.filter((u) => u.includes("forecast_offset=0") && !u.includes("start=")),
+      urls.filter((u) =>
+        u.includes("forecast_offset=0&start=2026-12-11T17%3A15&end=2026-12-11T20%3A15"),
+      ),
     ).toHaveLength(1);
   });
 
   it("is complete without GeoSphere for a frame older than its runs, incomplete after a failure", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    // 17:00 needs the run of 16:45, seven runs before the newest (18:30): the API keeps six
+    // 17:00 needs the run of 17:00, six before the newest (18:30): the API keeps five before it
     const old = await fake("2026-12-11T18:30+00:00").radar.layers(
       Date.UTC(2026, 11, 11, 17, 0),
       false,

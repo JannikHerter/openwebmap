@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes the radar test files, hand-made in the structure of the real ones (2026-12-11):
-MeteoSwiss's ODIM HDF5 radar composite (rzc.h5) and GeoSphere's NetCDF nowcast, one step as
-an older run's (nowcast-step.nc) and two steps as the newest run's (nowcast-run.nc).
+MeteoSwiss's ODIM HDF5 radar composite (rzc.h5) and GeoSphere's NetCDF nowcast, one step
+(nowcast-step.nc: an older run's analysis, as one step comes, its time in days) and the newest
+run from its analysis (nowcast-run.nc: two steps, in minutes).
 Needs h5py and numpy:  python3 make.py  (in this folder)."""
 import h5py
 import numpy as np

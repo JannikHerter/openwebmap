@@ -9,11 +9,13 @@ import {
 import { parseRzc, rzcUrl } from "./meteoswiss.ts";
 
 const STEP_MS = 15 * 60_000;
+/** A run's steps reach ~3 hours ahead (the API stops at its last one). */
+const RUN_LENGTH_MS = 3 * 60 * 60_000;
 const RZC_STEP_MS = 5 * 60_000;
 /** GeoSphere's newest run is asked for again after this (a run every 15 min). */
 const META_TTL_MS = 5 * 60_000;
 /** Decoded grids kept: a frame list's measured frames (MeteoSwiss), a run and its past steps. */
-const MAX_RZC = 8;
+const MAX_RZC = 12;
 const MAX_STEPS = 24;
 /** A missing file (not yet published, or a gap) is asked again after this. */
 const RETRY_MS = 2 * 60_000;
@@ -70,27 +72,45 @@ export class ForeignRadar {
       headers: { "user-agent": this.userAgent },
       signal: AbortSignal.timeout(30_000),
     });
-    if (res.status === 404) return undefined;
+    // a missing file: 404, or 403 from data.geo.admin.ch's storage
+    if (res.status === 404 || res.status === 403) return undefined;
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return new Uint8Array(await res.arrayBuffer());
   }
 
-  /** MeteoSwiss's file of the frame's 5 minutes (a frame between two: the one before). */
+  /**
+   * MeteoSwiss's file of the frame's 5 minutes (a frame between two: the one before), else the
+   * one 5 minutes before or after: the composite has gaps (2026-12-11 17:00–17:35: 17:05, 17:15
+   * and 17:20 missing), and frames are on quarter hours.
+   */
   private async swiss(time: number): Promise<Float32Array | undefined> {
     const t = Math.floor(time / RZC_STEP_MS) * RZC_STEP_MS;
+    for (const c of [t, t - RZC_STEP_MS, t + RZC_STEP_MS]) {
+      if (c > Date.now()) continue;
+      const grid = await this.swissAt(c);
+      if (grid) return grid;
+    }
+    return undefined;
+  }
+
+  private async swissAt(t: number): Promise<Float32Array | undefined> {
     const cached = this.rzc.get(t);
     if (cached instanceof Float32Array) return cached;
     if (cached && Date.now() - cached.failedAt < RETRY_MS) return undefined;
     return this.once(`rzc:${t}`, async () => {
       try {
         const body = await this.get(rzcUrl(t));
-        if (!body) throw new Error("not published (yet)");
+        if (!body) {
+          // a gap or not published yet: no warning, the neighbours are tried
+          this.keep(this.rzc, t, { failedAt: Date.now() }, MAX_RZC);
+          return undefined;
+        }
         const grid = parseRzc(body);
         this.keep(this.rzc, t, grid, MAX_RZC);
         return grid;
       } catch (err) {
         console.warn(`radar: MeteoSwiss ${new Date(t).toISOString()}: ${(err as Error).message}`);
-        this.rzc.set(t, { failedAt: Date.now() });
+        this.keep(this.rzc, t, { failedAt: Date.now() }, MAX_RZC);
         return undefined;
       }
     });
@@ -121,10 +141,10 @@ export class ForeignRadar {
   }
 
   /**
-   * GeoSphere's step valid at the frame's quarter hour: from the newest run (all its steps in
-   * one request, ~1.1 MB) for its own times, else the first step of the older run that started
-   * 15 minutes before (one step, ~0.7 MB). `null` for a time older than the runs the API keeps
-   * (the oldest frames of the last hour), `undefined` when the request failed.
+   * GeoSphere's step valid at the frame's quarter hour: a later time from the newest run (all
+   * its steps in one request, ~1.3 MB), an earlier one the analysis of the run of that time
+   * (one step, ~0.7 MB). `null` for a time older than the runs the API keeps (more than 75
+   * minutes before the newest), `undefined` when the request failed.
    */
   private async austria(time: number): Promise<Float32Array | null | undefined> {
     const t = Math.ceil(time / STEP_MS) * STEP_MS;
@@ -132,14 +152,15 @@ export class ForeignRadar {
     if (failed && Date.now() - failed < RETRY_MS) return undefined;
     try {
       const newest = await this.newestRun();
-      // a run's first step is valid 15 minutes after its start
-      const run = t >= newest + STEP_MS ? newest : t - STEP_MS;
+      const run = t > newest ? newest : t;
       const cached = this.steps.get(t);
       if (cached?.run === run) return cached.grid;
       const offset = Math.round((newest - run) / STEP_MS);
       if (offset > NOWCAST_MAX_OFFSET) return null;
       const steps = await this.once(`nowcast:${run}:${offset ? t : "all"}`, async () => {
-        const body = await this.get(nowcastUrl(offset, offset ? t : undefined));
+        const body = await this.get(
+          offset ? nowcastUrl(offset, t) : nowcastUrl(0, run, run + RUN_LENGTH_MS),
+        );
         if (!body) throw new Error("no such run");
         return parseNowcast(body);
       });
