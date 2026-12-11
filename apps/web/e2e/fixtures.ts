@@ -109,8 +109,23 @@ const PATCHED = Symbol("owm:settles-navigations");
  * a module the entry imports statically was dropped: then src/main.tsx never ran, the page
  * keeps its boot screen for good and has no `__owmLoadAll` to wait for (a test failed on the
  * boot screen that way). The test has done nothing on the page yet.
+ *
+ * The app may be loading the page again at the same moment (a dropped view it renders), and
+ * then one page load cancels the other: Chrome aborts the older one (ERR_ABORTED), and
+ * Playwright's reload fails for either, its own or the app's. The newer one still loads.
  */
 async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<void> {
+  const reloadPage = async () => {
+    // armed first: the page load that replaces a cancelled one may be quick
+    const loaded = page.waitForEvent("load");
+    loaded.catch(() => {}); // (unused when the reload fails otherwise: the page closes)
+    try {
+      await reload();
+    } catch (err) {
+      if (!(err instanceof Error && err.message.includes("net::ERR_ABORTED"))) throw err;
+      await loaded;
+    }
+  };
   let again: (() => Promise<unknown>) | undefined;
   for (let attempt = 1; ; attempt++) {
     try {
@@ -130,7 +145,7 @@ async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<v
         throw new Error(
           "src/main.tsx did not run in 3 page loads: a module it imports failed to load, or it threw",
         );
-      again = reload;
+      again = reloadPage;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const dropped = /Failed to fetch dynamically imported module|ERR_NETWORK_CHANGED/.test(
@@ -138,7 +153,7 @@ async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<v
       );
       const reloaded = message.includes("Execution context was destroyed");
       if (attempt === 3 || !(dropped || reloaded)) throw err;
-      again = dropped ? reload : () => page.waitForLoadState();
+      again = dropped ? reloadPage : () => page.waitForLoadState();
     }
   }
 }
