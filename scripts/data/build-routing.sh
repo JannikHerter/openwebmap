@@ -86,8 +86,10 @@ build() {
   if [[ "${BUILD_ELEVATION:-1}" == 1 ]]; then
     mkdir -p "$ELEVATION" "$NEXT/elevation_data"
     # an interrupted download leaves a short file that the downloader would skip from then on
-    find "$ELEVATION" -name '*.hgt' ! -size "${HGT_SIZE}c" -print -delete
-    log "elevation tiles: $(find "$ELEVATION" -name '*.hgt' | wc -l) present in data/valhalla-elevation, missing ones are downloaded"
+    # ("$ELEVATION/": in a git worktree the folder is a link to the main checkout's,
+    # setup-worktree.sh, which find doesn't enter without the slash)
+    find "$ELEVATION/" -name '*.hgt' ! -size "${HGT_SIZE}c" -print -delete
+    log "elevation tiles: $(find "$ELEVATION/" -name '*.hgt' | wc -l) present in data/valhalla-elevation, missing ones are downloaded"
     elevation=(-v "$ELEVATION:/custom_files/elevation_data")
     elev_env=True
   fi
@@ -133,7 +135,7 @@ PY
   echo "$admins_stamp" >"$NEXT/admins.regions"
   check_admins "$NEXT/admins.sqlite"
   if [[ $elev_env == True ]]; then
-    log "elevation: $(find "$ELEVATION" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION" | cut -f1)"
+    log "elevation: $(find "$ELEVATION/" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION/" | cut -f1)"
   fi
   log "graph built in $(((SECONDS - started) / 60)) min"
 }
@@ -229,7 +231,9 @@ rollback() {
 case "${1:-build}" in
   build)
     build
-    [[ "${SWAP:-1}" == 1 ]] && swap
+    # (an if, not `[[ … ]] && swap`: as the script's last command, a false test would be its
+    # exit code, and SWAP=0 builds would fail)
+    if [[ "${SWAP:-1}" == 1 ]]; then swap; fi
     ;;
   swap) swap ;;
   rollback) rollback ;;
