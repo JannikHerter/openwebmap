@@ -428,6 +428,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             flatOutlines = emptySet()
             partsTiles = null
             addOverlays(loaded)
+            // (as MapLibre gives it back: its converter reads a `match` label list as a call, and
+            // writes the same array again; fine for the string labels our style has)
             poisFilter = (loaded.getLayer(POI_LAYER) as? SymbolLayer)?.filter
             poisFiltered = false
             syncIndoor(loaded)
@@ -475,7 +477,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
      * lowest first, zoomed in far enough.
      */
     fun indoorLevels(free: RectF): List<String> {
-        if (map.cameraPosition.zoom < INDOOR_MIN_ZOOM || style?.getLayer(INDOOR_HIT_LAYER) == null) return emptyList()
+        // (an empty box is not "nothing" to queryRenderedFeatures: the pixel at its corner)
+        if (free.isEmpty || map.cameraPosition.zoom < INDOOR_MIN_ZOOM || style?.getLayer(INDOOR_HIT_LAYER) == null) return emptyList()
         // the tiles stop at z15, about a kilometre across: the floors are those drawn in view,
         // not under the panels (the hit layer has all of them)
         return levelsOf(map.queryRenderedFeatures(free, INDOOR_HIT_LAYER).map { levelText(it.getProperty("level")) })
@@ -495,15 +498,19 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             val name = (f.getProperty("name") as? com.google.gson.JsonPrimitive)?.takeIf { it.isString }?.asString
             val geometry = f.geometry()
             if (name.isNullOrEmpty() || geometry == null) continue
-            val polygons = when (geometry) {
-                is Polygon -> listOf(rings(geometry.coordinates()))
-                is MultiPolygon -> geometry.coordinates().map(::rings)
-                else -> continue
-            }
-            if (farFrom(polygons, at)) continue
+            val outer = when (geometry) {
+                is Polygon -> geometry.coordinates().firstOrNull()
+                is MultiPolygon -> geometry.coordinates().firstOrNull()?.firstOrNull()
+                else -> null
+            } ?: continue
+            val corner = outer.firstOrNull() ?: continue
             val level = levelText(f.getProperty("level"))
-            val key = "$name|$level|${geometry.toJson()}"
+            // a room's part in a tile, by its first corner and size: known ones aren't converted
+            // again each poll
+            val key = "$name|$level|${corner.longitude()},${corner.latitude()}|${outer.size}"
             if (key in seenRooms) continue
+            val polygons = if (geometry is Polygon) listOf(rings(geometry.coordinates())) else (geometry as MultiPolygon).coordinates().map(::rings)
+            if (farFrom(polygons, at)) continue
             seenRooms[key] = IndoorFeature(level, "room", name, polygons)
             changed = true
         }

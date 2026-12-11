@@ -480,15 +480,19 @@ private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (Stri
                 Text(title, color = muted, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1)
             }
             HorizontalDivider()
-            for (level in levels.reversed()) {
-                val label = stringResource(R.string.indoorLevelN, level)
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                        .background(if (level == shown) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .clickable(role = Role.RadioButton) { onPick(level) }
-                        .semantics { contentDescription = label; selected = level == shown },
-                    contentAlignment = Alignment.Center,
-                ) { Text(level, style = MaterialTheme.typography.labelLarge) }
+            // six floors high at most, the rest scrolled to: on a phone the map buttons go when
+            // their column reaches the status bar (a station's seven floors over a place card)
+            Column(Modifier.heightIn(max = 264.dp).verticalScroll(rememberScrollState())) {
+                for (level in levels.reversed()) {
+                    val label = stringResource(R.string.indoorLevelN, level)
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            .background(if (level == shown) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                            .clickable(role = Role.RadioButton) { onPick(level) }
+                            .semantics { contentDescription = label; selected = level == shown },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(level, style = MaterialTheme.typography.labelLarge) }
+                }
             }
         }
     }

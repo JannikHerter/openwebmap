@@ -42,7 +42,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -277,11 +276,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
         MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, vm::contourTiles)
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
-        val freeMap = rememberUpdatedState(
-            freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, nav != null, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx),
-        )
-        // the levels come with the tiles, which go on loading after the map stopped moving
-        LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
+        val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, nav != null, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
+        // the levels come with the tiles, which go on loading after the map stopped moving (and
+        // anew at once when a panel changes what is free)
+        LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM, freeMap) {
             val c = controller ?: return@LaunchedEffect
             if (!prefs.layers.indoor || zoom < INDOOR_MIN_ZOOM) {
                 indoorLevels = emptyList()
@@ -290,7 +288,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 return@LaunchedEffect
             }
             while (true) {
-                indoorLevels = c.indoorLevels(freeMap.value)
+                indoorLevels = c.indoorLevels(freeMap)
                 indoorRooms = c.indoorRooms()
                 delay(1_500)
             }
@@ -298,8 +296,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // a floor asked for from a card ("At this place")
         LaunchedEffect(vm) { vm.indoorLevelRequests.collect { chosenLevel = it } }
         val shownLevel = shownLevel(indoorLevels, chosenLevel)
-        // the picker is up: several floors in view (one alone is drawn, nothing else changes)
-        val pickingLevel = prefs.layers.indoor && indoorLevels.size >= 2 && shownLevel != null
+        // the picker is up: several floors in view (one alone is drawn, nothing else changes),
+        // not while navigating (no map buttons, so no picker)
+        val pickingLevel = prefs.layers.indoor && indoorLevels.size >= 2 && shownLevel != null && nav == null
         LaunchedEffect(controller, shownLevel, pickingLevel, indoorRooms) { controller?.setIndoorLevel(shownLevel, pickingLevel, indoorRooms) }
         CameraCommands(vm, controller)
 
