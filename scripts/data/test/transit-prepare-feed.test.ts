@@ -225,6 +225,32 @@ describe("transit-prepare-feed.py", () => {
     expect(out("transfers.txt")).toBe(transfers);
   });
 
+  it("leaves out the stay-seated transfers of a group that chains in more than 10,000 ways", () => {
+    // 15 levels of two trips (a trip listed twice, as in the Swiss feed), each linked to both
+    // trips of the next level: 2^15 chains. nigiri stops unrolling after 10,000 steps
+    // (motis-project/nigiri#433, after MOTIS 2.11.4); before that it ran for an hour.
+    let big = "";
+    for (let i = 0; i < 14; i++)
+      for (const a of ["a", "b"])
+        for (const b of ["a", "b"]) big += `s1,s2,4,x${i}${a},x${i + 1}${b}\n`;
+    const head = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
+    const kept = "s1,s2,4,t1,t3\ns1,s2,1,x0a,x1a\n"; // a small chain, and a timed transfer
+    const cycle = "s1,s2,4,c1,c2\ns1,s2,4,c2,c1\n"; // can't be unrolled at all
+    const log = run(
+      feed({ ...FILES, "transfers.txt": head + kept + big + cycle }),
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(log).toContain(
+      "58 stay-seated transfers left out: their 32 trips chain in more than 10,000 ways",
+    );
+    expect(out("transfers.txt")).toBe(head + kept);
+    // the small chain's trip is still kept outside the imported days
+    expect(out("trips.txt")).toContain("r2,later,t3,x\n");
+  });
+
   it("prepares a feed whose routes have long names only (no route_short_name column)", () => {
     const routes =
       "route_id,agency_id,route_long_name,route_type\nr1,A,ICE,2\nr2,A,Regio,2\nr3,A,Bus,3\n";

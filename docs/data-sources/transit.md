@@ -110,7 +110,19 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   stop twice); not done yet.
 - ~290 MB zipped: 2.6 M trips, 9.4 M `calendar_dates` rows, 1.05 M trip-to-trip transfers,
   3.7 GB of `stop_times.txt`. The import unpacks it and keeps the trips of its 60 days
-  ([Import](#import)). Its cost: [Memory](#memory), "With Switzerland".
+  ([Import memory](#import-memory)).
+- **Stay-seated transfers** (type 4: one vehicle running on as another trip): 339,743 rows.
+  MOTIS 2.11.4's nigiri joins linked trips into every possible chain. Where a trip is listed
+  twice (overlapping calendars) and linked to both copies of the next one, the chains grow
+  exponentially: the CI import ran 61 min with a 10 GB heap, and a CH-only import stayed in
+  "Stay Seated" for over 10 min ([motis#1637](https://github.com/motis-project/motis/issues/1637)).
+  nigiri stops after 10,000 steps since
+  [nigiri#433](https://github.com/motis-project/nigiri/pull/433) (October 2026, not in 2.11.4).
+  `transit-prepare-feed.py` does the same before the import: 12 of 230,474 groups chain in
+  more than 10,000 ways (1,401 rows, 1,001 trips; 2026-12-11). Their type 4 rows are left
+  out, so their trips stay trips of their own: a rider changes there instead of staying
+  seated. CH alone with the window: 16 s, 2.16 GB heap, 384 MB `tt.bin` (without any type 4
+  row: 22 s, 2.06 GB, 374 MB). Once MOTIS ships a nigiri with the fix, the step can go.
 - Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
   ids look like IFOPT ids, so their country stays unknown).
 - The 2026-12-10 attempt (PR #131) imported the zip as it was: 87 min instead of 1, the 13 GB
@@ -188,7 +200,8 @@ leaves out the trips that run on none of the imported days (from the first day �
 the last + 7). MOTIS would read them into memory and keep their ids in `tt.bin`, but never
 use them: a quarter of DELFI's trips on 2026-12-10, 12 % of OpenOV's
 (`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes, shapes and `transfers.txt`
-stay complete, and the rows that are kept are copied byte for byte. Two exceptions, each
+stay complete (but for the stay-seated groups nigiri can't unroll, see
+[CH](#opentransportdataswiss-ch)), and the rows that are kept are copied byte for byte. Two exceptions, each
 with a line in the import's log: trips that a stay-seated transfer (type 4) names are kept
 whenever they run (MOTIS joins a vehicle's trips differently without them), and a feed
 none of whose trips runs in those days (next year's timetable as a feed of its own) is

@@ -14,12 +14,21 @@ what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
    stop_times and frequencies rows), except the trips a stay-seated transfer names. MOTIS
    reads every trip into memory and keeps its id in tt.bin even when it never runs in the
    window (DELFI: a quarter of its trips).
-   Calendars, stops, routes and shapes stay complete, and transfers.txt is copied as is.
+   Calendars, stops, routes and shapes stay complete, and so does transfers.txt but for 4.
 3. **Long-distance trains coded as plain rail** (route_type 2): the Dutch feed has NS
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
    them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
    routes.txt rows get the class (CLASS) instead.
+4. **Stay-seated transfers that can't be unrolled.** nigiri joins the trips that stay-seated
+   transfers (type 4) link into every possible chain. Where trips are listed twice and linked
+   to both copies of the next one (overlapping calendars in the Swiss feed), the chains are
+   exponentially many: the import of the Swiss feed took an hour and 10 GB instead of 22 s and
+   2 GB. nigiri stops after 10,000 steps since motis-project/nigiri#433 (after MOTIS 2.11.4):
+   the same is done here by counting a group's chains (without their days, so this may catch
+   a few more groups than nigiri): the type 4 transfers of a group with more than
+   SEATED_MAX_CHAINS chains are left out, and its trips stay trips of their own (Swiss feed
+   of 2026-12-12: 12 of 230,474 groups, 1,401 of 339,743 rows).
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is. A feed none of whose trips would be kept (not started
@@ -53,6 +62,8 @@ CLASS = {
 # days kept on either side of the window: MOTIS loads from the day before the first day, and a
 # trip of an earlier service day can run into the window after midnight (times past 24:00)
 MARGIN_DAYS = 7
+# nigiri's limit (seated.cc kMaxSeatedCombinationSteps since nigiri#433)
+SEATED_MAX_CHAINS = 10_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -87,6 +98,68 @@ def read_rows(z, name):
         head = header(src.readline())
         for line in src:
             yield dict(zip(head, fields(line)))
+
+
+def unrollable_seated(z):
+    """The trips of the stay-seated groups (trips linked by type 4 transfers) with more than
+    SEATED_MAX_CHAINS chains from a first trip to a last one, or with a cycle."""
+    nxt, prev = {}, {}
+    for r in read_rows(z, "transfers.txt"):
+        a, b = r.get("from_trip_id"), r.get("to_trip_id")
+        if trim(r.get("transfer_type", "")) == "4" and a and b:
+            nxt.setdefault(a, set()).add(b)
+            prev.setdefault(b, set()).add(a)
+    seen, out = set(), set()
+    for start in list(nxt):
+        if start in seen:
+            continue
+        group, stack = [], [start]
+        seen.add(start)
+        while stack:
+            t = stack.pop()
+            group.append(t)
+            for u in nxt.get(t, set()) | prev.get(t, set()):
+                if u not in seen:
+                    seen.add(u)
+                    stack.append(u)
+        # chains: in reverse topological order, a trip's count is the sum of the next ones'
+        ins = {t: len(prev.get(t, ())) for t in group}
+        order = [t for t in group if not ins[t]]
+        for t in order:
+            for u in nxt.get(t, ()):
+                ins[u] -= 1
+                if not ins[u]:
+                    order.append(u)
+        if len(order) < len(group):  # a cycle
+            out.update(group)
+            continue
+        chains = {}
+        for t in reversed(order):
+            following = nxt.get(t)
+            chains[t] = min(SEATED_MAX_CHAINS + 1, sum(chains[u] for u in following)) if following else 1
+        if sum(chains[t] for t in group if not prev.get(t)) > SEATED_MAX_CHAINS:
+            out.update(group)
+    return out
+
+
+def filter_seated(src, dst, drop):
+    """Copies transfers.txt (binary files) without the stay-seated rows from a trip of
+    `drop`, byte for byte. Returns how many it left out."""
+    first = src.readline()
+    dst.write(first)
+    head = header(first)
+    if "transfer_type" not in head or "from_trip_id" not in head:
+        shutil.copyfileobj(src, dst, 1 << 20)
+        return 0
+    ty, a = head.index("transfer_type"), head.index("from_trip_id")
+    left = 0
+    for line in src:
+        r = fields(line)
+        if len(r) > max(ty, a) and trim(r[ty]) == "4" and r[a] in drop:
+            left += 1
+            continue
+        dst.write(line)
+    return left
 
 
 def active_services(z, names, lo, hi):
@@ -168,6 +241,7 @@ def prepare(feed, out, first_day=None, days=None):
     os.makedirs(part)
     with zipfile.ZipFile(feed) as z:
         names = {i.filename for i in z.infolist() if not i.is_dir()}
+        unrollable = unrollable_seated(z) if "transfers.txt" in names else set()
         keep = None
         if first_day is not None and "trips.txt" in names:
             lo = first_day - dt.timedelta(days=MARGIN_DAYS)
@@ -192,7 +266,7 @@ def prepare(feed, out, first_day=None, days=None):
                 seated = set()
                 for r in read_rows(z, "transfers.txt"):
                     a, b = r.get("from_trip_id"), r.get("to_trip_id")
-                    if trim(r.get("transfer_type", "")) == "4" and a and b:
+                    if trim(r.get("transfer_type", "")) == "4" and a and b and a not in unrollable:
                         seated |= {a, b}
                 if seated - keep:
                     print(f"    {len(seated - keep)} trips outside the imported days kept:"
@@ -217,6 +291,11 @@ def prepare(feed, out, first_day=None, days=None):
                     rows, kept = filter_rows(src, dst, lambda t: (trim(t) if trimmed else t) in keep)
                 if name != "frequencies.txt" or rows:
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
+            elif name == "transfers.txt" and unrollable:
+                with z.open(name) as raw, open(path, "wb") as dst:
+                    left = filter_seated(io.BufferedReader(raw, 1 << 20), dst, unrollable)
+                print(f"    {left} stay-seated transfers left out: their {len(unrollable)} trips"
+                      f" chain in more than {SEATED_MAX_CHAINS:,} ways (see 4.)")
             else:
                 with z.open(name) as src, open(path, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
