@@ -1418,8 +1418,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
 
     /** Road types, surfaces and traffic lights of a route; null offline or when unknown. */
-    suspend fun roadBreakdown(route: Route): RoadBreakdown? =
-        if (c.offlineActive) null else runCatching { c.router.roadBreakdown(route) }.getOrNull()
+    suspend fun roadBreakdown(route: Route, hikeDifficulty: Int? = null): RoadBreakdown? =
+        if (c.offlineActive) null else runCatching { c.router.roadBreakdown(route, hikeDifficulty) }.getOrNull()
 
     /** The low-emission zones a car route passes through, today, for the chosen vehicle. */
     suspend fun routeZones(route: Route): List<LezZone> {

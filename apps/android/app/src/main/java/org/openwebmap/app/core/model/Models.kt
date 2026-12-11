@@ -82,6 +82,13 @@ enum class Vehicle(val costing: String) {
 /** The bike's kind, for Valhalla's `bicycle_type` and speed (web: valhalla.ts `BikeType`). */
 enum class BikeType { CITY, ROAD, MOUNTAIN, EBIKE }
 
+/** On foot: a walk keeps to plain paths (SAC T1 at most), a hike takes mountain paths too (web: hiking.ts). */
+enum class WalkType { WALK, HIKE }
+
+/** Hardest path a hike may use, on the SAC hiking scale: 1 = T1 hiking … 6 = T6 difficult alpine hiking. */
+val SAC_LEVELS = 1..6
+const val DEFAULT_HIKE_DIFFICULTY = 3
+
 @Serializable
 data class RouteOptions(
     val avoidTolls: Boolean = false,
@@ -92,6 +99,9 @@ data class RouteOptions(
     val truckHeightM: Double = 4.0,
     val truckWeightT: Double = 18.0,
     val bikeType: BikeType = BikeType.CITY,
+    val walkType: WalkType = WalkType.WALK,
+    /** Hike only: the hardest SAC level allowed (`SAC_LEVELS`). */
+    val hikeDifficulty: Int = DEFAULT_HIKE_DIFFICULTY,
     /** Car: at most 100 km/h, which saves fuel (or battery) on motorways. */
     val eco: Boolean = false,
     /** Car: an electric car's range on a full battery in km (0 = not electric). */

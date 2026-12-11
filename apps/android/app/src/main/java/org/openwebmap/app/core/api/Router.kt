@@ -35,9 +35,11 @@ import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.SpeedLimitSpan
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.WalkType
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -297,6 +299,17 @@ private fun JsonObjectBuilder.bike(type: BikeType) {
     }
 }
 
+/**
+ * A hike: mountain paths up to the chosen SAC level (Valhalla's default is T1), forest and field
+ * tracks rather than roads, and climbs taken as they come. `use_hills` only changes which way is
+ * chosen, not the walking time (web: valhalla.ts `hiking`).
+ */
+private fun JsonObjectBuilder.hiking(difficulty: Int) {
+    put("max_hiking_difficulty", difficulty.coerceIn(SAC_LEVELS))
+    put("use_tracks", 0.8)
+    put("use_hills", 0.8)
+}
+
 /** Valhalla `costing_options` for a request (web: valhalla.ts `costingOptions`). */
 internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boolean): JsonObject {
     val ferry = if (options.avoidFerries) 0.0 else 0.5
@@ -318,7 +331,10 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                     }
                 }
                 TravelMode.BIKE -> bike(options.bikeType)
-                TravelMode.WALK -> if (options.wheelchair) put("type", "wheelchair")
+                TravelMode.WALK -> when {
+                    options.wheelchair -> put("type", "wheelchair")
+                    options.walkType == WalkType.HIKE -> hiking(options.hikeDifficulty)
+                }
             }
         }
     }
@@ -1221,7 +1237,7 @@ class Router(
      * Surface and road types along a route and its traffic lights (web: routeDetails.ts
      * `fetchRoadBreakdown`); null when a piece can't be matched.
      */
-    suspend fun roadBreakdown(route: Route): RoadBreakdown? = coroutineScope {
+    suspend fun roadBreakdown(route: Route, hikeDifficulty: Int? = null): RoadBreakdown? = coroutineScope {
         val chunks = chunkShape(route.shape)
         val offsets = chunks.runningFold(0.0) { at, points -> at + lineLength(points) }
         val pieces = chunks.map { points ->
@@ -1233,8 +1249,12 @@ class Router(
                             put("encoded_polyline", encodePolyline(points, 6))
                             put("shape_match", "walk_or_snap")
                             put("costing", route.costing)
+                            // a hike's SAC limit: matched with it, so the edges are the ones the route took
+                            if (hikeDifficulty != null) {
+                                putJsonObject("costing_options") { putJsonObject("pedestrian") { put("max_hiking_difficulty", hikeDifficulty) } }
+                            }
                             filters(
-                                "edge.surface", "edge.road_class", "edge.use", "edge.cycle_lane", "edge.length",
+                                "edge.surface", "edge.sac_scale", "edge.road_class", "edge.use", "edge.cycle_lane", "edge.length",
                                 "edge.traffic_signal", "node.traffic_signal",
                             )
                         },

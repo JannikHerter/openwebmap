@@ -11,6 +11,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.WalkType
 import java.time.Instant
 
 /** Port of the trip parts of the web app's lib/url.test.ts, both ways (the phone makes and reads the links). */
@@ -46,6 +47,24 @@ class TripLinkTest {
         assertEquals(3.8, back.truckHeightM, 0.0)
         assertTrue(back.avoidTolls)
         assertFalse(back.avoidHighways)
+    }
+
+    @Test
+    fun `a hike keeps its SAC limit, the default one stays out of the link`() {
+        val hike = RouteOptions(walkType = WalkType.HIKE)
+        assertEquals(listOf("walk" to "hike"), routeOptionParams(hike, "pedestrian"))
+        val t4 = routeOptionParams(hike.copy(hikeDifficulty = 4), "pedestrian")
+        assertEquals(listOf("walk" to "hike", "sac" to "4"), t4)
+        val back = routeOptionsFrom(t4.toMap(), "pedestrian", RouteOptions())
+        assertEquals(WalkType.HIKE, back.walkType)
+        assertEquals(4, back.hikeDifficulty)
+        // a walk, a bike link, nonsense: the defaults
+        assertEquals(emptyList<Pair<String, String>>(), routeOptionParams(hike, "bicycle"))
+        val nonsense = routeOptionsFrom(mapOf("sac" to "9"), "pedestrian", hike)
+        assertEquals(WalkType.WALK, nonsense.walkType)
+        assertEquals(3, nonsense.hikeDifficulty)
+        // a wheelchair route is never a hike
+        assertEquals(listOf("wc" to "1"), routeOptionParams(hike.copy(wheelchair = true), "pedestrian"))
     }
 
     @Test

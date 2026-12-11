@@ -800,6 +800,28 @@ class AppFlowTest {
     }
 
     @Test
+    fun aHikeAsksForMountainPathsUpToItsLimit() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("mode-WALK").performClick()
+        compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
+        waitForTag("optionsCard")
+        compose.onNodeWithTag("walkType").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.walkTypeHike)).performClick()
+        waitForTag("hikeDifficulty")
+        compose.onNodeWithTag("hikeDifficulty").performClick()
+        compose.onNodeWithText("T4 · ${app.getString(R.string.sac4)}").performClick()
+        compose.waitUntil(10_000) { lastTripAsked()?.contains("\"max_hiking_difficulty\":4") == true }
+        assertEquals(4, app.container.settings.prefs.value.routeOptions.hikeDifficulty)
+        // a hike has no wheelchair switch
+        assertEquals(0, shown("wheelchair"))
+    }
+
+    @Test
     fun aStopOnTheWayIsAskedOfTheRouterAndCanBeTakenOutAgain() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()

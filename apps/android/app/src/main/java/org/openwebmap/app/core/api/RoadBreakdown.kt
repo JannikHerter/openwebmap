@@ -14,6 +14,10 @@ data class BreakdownPart(val key: String, val meters: Double)
 data class RoadBreakdown(
     val surface: List<BreakdownPart>,
     val roads: List<BreakdownPart>,
+    /** On foot: metres per SAC hiking grade (`SAC_KEYS`). */
+    val difficulty: List<BreakdownPart>,
+    /** The hardest SAC grade on the way: 0 none, 1 = T1 … 6 = T6. */
+    val hardestSac: Int,
     /** Traffic lights on the way, in metres along the route. */
     val signals: List<Double>,
 )
@@ -25,6 +29,8 @@ internal data class VNode(val traffic_signal: Boolean? = null)
 @Serializable
 internal data class EdgeKinds(
     val surface: String? = null,
+    /** OSM `sac_scale` of a path: 0 none, 1 = T1 hiking … 6 = T6 difficult alpine hiking. */
+    val sac_scale: Int? = null,
     val road_class: String? = null,
     val use: String? = null,
     val cycle_lane: String? = null,
@@ -61,6 +67,15 @@ internal fun signalPositions(edges: List<EdgeKinds>, offsetM: Double): List<Doub
 val SURFACE_KEYS = listOf("paved", "compacted", "unpaved", "unknown")
 val ROAD_KEYS_BIKE = listOf("cycleway", "quiet", "main", "path")
 val ROAD_KEYS_CAR = listOf("motorway", "main", "local")
+
+/** Parts of a hike by SAC grade: none (roads, plain paths), T1, T2, T3 or harder (4 series). */
+val SAC_KEYS = listOf("sac0", "sac1", "sac2", "sac3")
+
+/** An edge's part of a hike's difficulty bar. */
+internal fun sacPart(e: EdgeKinds): String = SAC_KEYS[(e.sac_scale ?: 0).coerceIn(0, 3)]
+
+/** The hardest SAC grade along the edges: 0 none, 1 = T1 … 6 = T6. */
+internal fun hardestSac(edges: List<EdgeKinds>): Int = edges.maxOfOrNull { it.sac_scale ?: 0 } ?: 0
 
 /** Valhalla surface → paved / compacted (gravel, fine) / unpaved (dirt, path) / unknown. */
 fun surfaceClass(surface: String?): String = when (surface) {
@@ -107,6 +122,8 @@ internal fun roadBreakdownOf(pieces: List<Pair<Double, List<EdgeKinds>>>, costin
     return RoadBreakdown(
         surface = breakdownOf(edges, SURFACE_KEYS) { surfaceClass(it.surface) },
         roads = breakdownOf(edges, if (motorised) ROAD_KEYS_CAR else ROAD_KEYS_BIKE) { roadClass(it, motorised) },
+        difficulty = breakdownOf(edges, SAC_KEYS, ::sacPart),
+        hardestSac = hardestSac(edges),
         signals = pieces.flatMap { (offset, e) -> signalPositions(e, offset) },
     )
 }

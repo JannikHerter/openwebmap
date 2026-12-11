@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -30,6 +31,33 @@ class RoadBreakdownTest {
         // asphalt path (Vennbahn) is a cycle path, not a trail
         assertEquals("cycleway", roadClass(EdgeKinds(use = "path", surface = "paved_smooth"), false))
         assertEquals("motorway", roadClass(EdgeKinds(road_class = "trunk"), true))
+    }
+
+    @Test
+    fun `sums metres per SAC grade, T3 and harder together`() {
+        val edges = listOf(
+            EdgeKinds(sac_scale = 0, length = 2.0),
+            EdgeKinds(length = 1.0),
+            EdgeKinds(sac_scale = 2, length = 0.5),
+            EdgeKinds(sac_scale = 3, length = 0.25),
+            EdgeKinds(sac_scale = 5, length = 0.25),
+        )
+        assertEquals(
+            listOf(BreakdownPart("sac0", 3000.0), BreakdownPart("sac1", 0.0), BreakdownPart("sac2", 500.0), BreakdownPart("sac3", 500.0)),
+            breakdownOf(edges, SAC_KEYS, ::sacPart),
+        )
+        assertEquals(5, hardestSac(edges))
+        assertEquals(0, hardestSac(listOf(EdgeKinds())))
+    }
+
+    @Test
+    fun `a hike's breakdown is matched with its SAC limit`() = runTest {
+        val http = FakeHttp()
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[{"sac_scale":3,"length":1.0}]}""") }
+        val router = Router(http, { "en" }) { "" }
+        val route = Route("r", TravelMode.WALK, shape = listOf(LngLat(11.04, 47.45), LngLat(11.03, 47.44)), maneuvers = emptyList(), lengthM = 1000.0, timeS = 900.0)
+        assertEquals(3, router.roadBreakdown(route, hikeDifficulty = 4)!!.hardestSac)
+        assertEquals("4", http.requests.single().json["costing_options"]!!.jsonObject["pedestrian"]!!.jsonObject["max_hiking_difficulty"].text)
     }
 
     @Test

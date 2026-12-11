@@ -1,10 +1,13 @@
 package org.openwebmap.app.core.text
 
 import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.DEFAULT_HIKE_DIFFICULTY
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.WalkType
 import java.net.URLEncoder
 import java.time.Instant
 import java.util.Locale
@@ -59,6 +62,11 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
     }
     if (mode == "bicycle" && o.bikeType != BikeType.CITY) p += "bike" to o.bikeType.name.lowercase(Locale.ROOT)
     if ((mode == "pedestrian" || mode == "transit") && o.wheelchair) p += "wc" to "1"
+    // a hike up to SAC T4: walk=hike&sac=4 (`sac` left out: the default)
+    if (mode == "pedestrian" && !o.wheelchair && o.walkType == WalkType.HIKE) {
+        p += "walk" to "hike"
+        if (o.hikeDifficulty != DEFAULT_HIKE_DIFFICULTY) p += "sac" to o.hikeDifficulty.toString()
+    }
     if (mode == "transit" && o.sharing) p += "rent" to "1"
     if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) p += "ev" to o.evRangeKm.toString()
     if (car && o.eco) p += "eco" to "1"
@@ -91,6 +99,12 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     }
     if (mode == "bicycle") o = o.copy(bikeType = BikeType.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["bike"] } ?: BikeType.CITY)
     if (mode == "pedestrian" || mode == "transit") o = o.copy(wheelchair = params["wc"] == "1")
+    if (mode == "pedestrian") {
+        o = o.copy(
+            walkType = if (params["walk"] == "hike") WalkType.HIKE else WalkType.WALK,
+            hikeDifficulty = params["sac"]?.toIntOrNull()?.takeIf { it in SAC_LEVELS } ?: DEFAULT_HIKE_DIFFICULTY,
+        )
+    }
     if (mode == "transit") o = o.copy(sharing = params["rent"] == "1")
     return o
 }

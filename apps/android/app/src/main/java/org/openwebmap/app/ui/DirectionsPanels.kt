@@ -119,6 +119,8 @@ import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.SAC_LEVELS
+import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
@@ -319,7 +321,7 @@ private fun activeOptions(prefs: Prefs): Int {
     return when (prefs.mode) {
         TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle != Vehicle.TRUCK && o.eco)
         TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
-        TravelMode.WALK -> listOf(prefs.wheelchair)
+        TravelMode.WALK -> listOf(prefs.wheelchair, !prefs.wheelchair && o.walkType == WalkType.HIKE)
     }.count { it } + (if (o.avoidFerries) 1 else 0)
 }
 
@@ -510,6 +512,12 @@ internal val Vehicle.label: Int
         Vehicle.TRUCK -> R.string.vehicleTruck
     }
 
+internal val WalkType.label: Int
+    get() = when (this) {
+        WalkType.WALK -> R.string.walkTypeWalk
+        WalkType.HIKE -> R.string.walkTypeHike
+    }
+
 internal val BikeType.label: Int
     get() = when (this) {
         BikeType.CITY -> R.string.bikeCity
@@ -568,13 +576,30 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
             TravelMode.BIKE -> ChoiceChip(stringResource(o.bikeType.label), o.bikeType != BikeType.CITY, BikeType.entries.map { it to stringResource(it.label) }, "bikeType") {
                 vm.setOptions(o.copy(bikeType = it))
             }
-            TravelMode.WALK -> FilterChip(
-                prefs.wheelchair,
-                { vm.setWheelchair(!prefs.wheelchair) },
-                { Text(stringResource(R.string.wheelchairRoute)) },
-                Modifier.testTag("wheelchair"),
-                leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 16.dp) },
-            )
+            TravelMode.WALK -> {
+                val hike = !prefs.wheelchair && o.walkType == WalkType.HIKE
+                if (!prefs.wheelchair) {
+                    ChoiceChip(stringResource(o.walkType.label), hike, WalkType.entries.map { it to stringResource(it.label) }, "walkType") {
+                        vm.setOptions(o.copy(walkType = it))
+                    }
+                }
+                if (hike) {
+                    ChoiceChip(
+                        "${stringResource(R.string.hikeDifficulty)}: T${o.hikeDifficulty}",
+                        true,
+                        SAC_LEVELS.map { it to sacLabel(it) },
+                        "hikeDifficulty",
+                    ) { vm.setOptions(o.copy(hikeDifficulty = it)) }
+                } else {
+                    FilterChip(
+                        prefs.wheelchair,
+                        { vm.setWheelchair(!prefs.wheelchair) },
+                        { Text(stringResource(R.string.wheelchairRoute)) },
+                        Modifier.testTag("wheelchair"),
+                        leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 16.dp) },
+                    )
+                }
+            }
         }
         if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
     }
@@ -875,7 +900,11 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         }
         ui.route?.let { RouteZones(vm, it) }
         ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
-        ui.route?.let { RoadBreakdownChart(vm, it, locale) }
+        ui.route?.let { route ->
+            val o = prefs.routing
+            val hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE
+            RoadBreakdownChart(vm, route, locale, hikeDifficulty = if (hike) o.hikeDifficulty else null)
+        }
         ui.route?.let { route ->
             val o = prefs.routing
             if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) EnergyLine(route, o.electric, locale)
