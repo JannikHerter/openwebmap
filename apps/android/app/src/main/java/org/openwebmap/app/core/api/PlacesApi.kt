@@ -256,6 +256,13 @@ private data class AirStationsResponse(val stations: List<AirStation> = emptyLis
 @Serializable
 data class RadarFrame(val id: String, val time: String = "", val forecast: Boolean = false)
 
+/**
+ * A radar frame's image (web: RadarLayer.tsx `imageOf`). `sources`: the national products the
+ * radar's credit names (Chrome.kt), drawn into DWD's frame only for a client that credits them.
+ */
+fun radarImageUrl(serverUrl: String, id: String): String =
+    "$serverUrl/api/places/v1/radar/$id/image?sources=meteoswiss,geosphere"
+
 /** The rain radar's frames: the last hour and two hours of forecast (apps/places radar.ts). */
 @Serializable
 data class RadarFrames(

@@ -498,7 +498,9 @@ time, the country names — is small), but that is a design bound, not a measure
   ground heights from it too (the weather card's station), so the serve host keeps no
   elevation tiles: route elevation profiles come from the routing graph (ADR 0017).
 - **Rain radar**: the DWD composite with its two-hour nowcast, proxied and cached by the
-  places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider.
+  places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider. In
+  Switzerland, Liechtenstein and Austria the places service draws MeteoSwiss's radar and
+  GeoSphere Austria's nowcast into DWD's frames (for clients that credit them).
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 
