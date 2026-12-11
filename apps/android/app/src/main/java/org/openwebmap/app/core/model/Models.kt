@@ -112,7 +112,7 @@ data class RouteOptions(
     val sharing: Boolean = false,
     /**
      * Public transport: one's own bike along, only on trips that carry bikes (where a feed
-     * doesn't say: regional trains, S-Bahn and trams; docs/data-sources/transit.md#bikes).
+     * doesn't say: by class of transport, docs/data-sources/transit.md#bikes).
      */
     val bikeOnBoard: Boolean = false,
     /**

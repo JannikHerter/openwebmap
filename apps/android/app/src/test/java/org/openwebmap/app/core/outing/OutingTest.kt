@@ -224,14 +224,21 @@ class OutingTest {
                 synchronized(modes) { modes += mode }
                 return listOf(route(listOf(waypoints.first(), waypoints.last()), 600.0, mode))
             }
-            override suspend fun parkings(near: LngLat) = emptyList<Place>()
+            override suspend fun parkings(near: LngLat) = listOf(Place(id = "p", name = "P", lngLat = LngLat(near.lon + 0.004, near.lat)))
         }
         val bikeTour = tour.copy(mode = TravelMode.BIKE)
         planOuting(input(ApproachMode.TRANSIT, t0, tour = bikeTour), fakes)
         assertEquals(3, fakes.asked.size)
         assertTrue(fakes.asked.all { it.bike })
         val byCar = planOuting(input(ApproachMode.CAR, t0, tour = bikeTour), fakes)
+        // from the car park to the Tour and back to the car: ridden
+        assertEquals(TravelMode.BIKE, byCar.approach.walk?.mode)
         assertEquals(TravelMode.BIKE, byCar.ret?.walk?.mode)
         assertFalse(TravelMode.WALK in modes)
+        // a hike leaves the bike at home, even when the bike option was last left on
+        fakes.asked.clear()
+        planOuting(input(ApproachMode.TRANSIT, t0).copy(options = RouteOptions(bikeOnBoard = true)), fakes)
+        assertEquals(3, fakes.asked.size)
+        assertFalse(fakes.asked.any { it.bike })
     }
 }
