@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Unpacks a GTFS feed for the MOTIS import (scripts/data/import-transit.sh).
+
+    transit-prepare-feed.py FEED.gtfs.zip OUT_DIR [--first-day YYYY-MM-DD --days N]
+
+Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
+what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
+
+1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
+   whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
+   it. From a folder it maps the files instead: page cache the kernel can drop and re-read.
+2. **Only trips that run in the imported days.** With --first-day/--days, trips whose
+   service has no day from first day − 7 to first day + days + 7 are left out (with their
+   stop_times and frequencies rows), except the trips a stay-seated transfer names. MOTIS
+   reads every trip into memory and keeps its id in tt.bin even when it never runs in the
+   window (DELFI: a quarter of its trips).
+   Calendars, stops, routes and shapes stay complete, and transfers.txt is copied as is.
+3. **Long-distance trains coded as plain rail** (route_type 2): the Dutch feed has NS
+   International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
+   TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
+   them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
+   routes.txt rows get the class (CLASS) instead.
+
+Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
+caller then imports the zip as it is. A feed none of whose trips would be kept (not started
+yet, ended, or read differently here than by MOTIS) is unpacked whole.
+
+The files are read as MOTIS reads them (nigiri's GTFS loader at the commit MOTIS 2.11.4
+pins): a row is a line (a quote never joins lines), header names are trimmed, ids are
+compared as they stand, except a frequencies row's trip id, which MOTIS trims.
+
+MOTIS decides whether to import a folder again from its files' names, sizes and times. So
+every file gets the same time: the zip's, plus a few seconds that depend on this script and
+the window. Unpacking the same download again with the same script and window gives the
+same times, and MOTIS skips the import. A new download, script or window changes them.
+"""
+
+import csv
+import datetime as dt
+import io
+import os
+import shutil
+import sys
+import zipfile
+import zlib
+
+# route_short_name (lower case) → GTFS route_type: 101 high-speed, 102 long-distance, 105 sleeper
+CLASS = {
+    "ice": "101", "eurostar": "101", "tgv": "101", "thalys": "101",
+    "eurocity": "102", "eurocity direct": "102", "ec": "102", "ece": "102", "govolta": "102",
+    "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
+}
+# days kept on either side of the window: MOTIS loads from the day before the first day, and a
+# trip of an earlier service day can run into the window after midnight (times past 24:00)
+MARGIN_DAYS = 7
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def gtfs_date(s):
+    s = s.strip()
+    return dt.date(int(s[:4]), int(s[4:6]), int(s[6:8]))
+
+
+def fields(line, encoding="utf-8"):
+    """The fields of one line of a CSV. A row is a line: MOTIS reads every GTFS file line by
+    line (utl::line_range splits at every line break, and a quote only groups text within its
+    line), so a quote never joins lines here either. No file is read in another way."""
+    return next(csv.reader([line.decode(encoding)]), [])
+
+
+def trim(s):
+    """Without the white space MOTIS skips around a header's names and a few values
+    (utl::cstr::trim: blanks, tabs, line breaks)."""
+    return s.strip(" \t\n")
+
+
+def header(line):
+    """A header line's column names, as MOTIS matches them: without a byte order mark, trimmed."""
+    return [trim(h) for h in fields(line, "utf-8-sig")]
+
+
+def read_rows(z, name):
+    """A file of the zip row by row, as dicts by the header's names (a short row: without
+    the missing ones)."""
+    with z.open(name) as raw:
+        src = io.BufferedReader(raw, 1 << 20)
+        head = header(src.readline())
+        for line in src:
+            yield dict(zip(head, fields(line)))
+
+
+def active_services(z, names, lo, hi):
+    """service_ids with at least one day in [lo, hi] (calendar minus/plus calendar_dates)."""
+    days = {}  # service_id → set of days in the window
+    if "calendar.txt" in names:
+        for r in read_rows(z, "calendar.txt"):
+            if not r:
+                continue
+            start, end = max(gtfs_date(r["start_date"]), lo), min(gtfs_date(r["end_date"]), hi)
+            on = [r.get(w, "0").strip() == "1" for w in WEEKDAYS]
+            s = days.setdefault(r["service_id"], set())
+            d = start
+            while d <= end:
+                if on[d.weekday()]:
+                    s.add(d)
+                d += dt.timedelta(days=1)
+    if "calendar_dates.txt" in names:
+        for r in read_rows(z, "calendar_dates.txt"):
+            if not r:
+                continue
+            d = gtfs_date(r["date"])
+            if lo <= d <= hi:
+                s = days.setdefault(r["service_id"], set())
+                if r["exception_type"].strip() == "1":
+                    s.add(d)
+                else:
+                    s.discard(d)
+    return {k for k, v in days.items() if v}
+
+
+def filter_rows(src, dst, keep_trip):
+    """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
+    accepts, byte for byte. Returns (rows, kept)."""
+    first = src.readline()
+    dst.write(first)
+    col = header(first).index("trip_id")
+    rows = kept = 0
+    for line in src:
+        rows += 1
+        if col == 0 and not line.startswith(b'"'):  # the usual layout: no CSV parsing
+            tid = line.split(b",", 1)[0].decode("utf-8")
+        else:
+            r = fields(line)
+            tid = r[col] if len(r) > col else None
+        if tid is None or keep_trip(tid):
+            dst.write(line)
+            kept += 1
+    return rows, kept
+
+
+def classify_routes(src, dst):
+    """routes.txt (binary files) with CLASS applied; returns the changed short names. Only a
+    changed row is written anew, the others are copied byte for byte."""
+    first = src.readline()
+    dst.write(first)
+    head = header(first)
+    changed = []
+    if "route_short_name" not in head:  # long names only: nothing to class
+        shutil.copyfileobj(src, dst, 1 << 20)
+        return changed
+    rt, name = head.index("route_type"), head.index("route_short_name")
+    for line in src:
+        r = fields(line)
+        cls = CLASS.get(r[name].strip().lower()) if len(r) == len(head) and r[rt] == "2" else None
+        if cls:
+            r[rt] = cls
+            changed.append(r[name])
+            out = io.StringIO(newline="")
+            csv.writer(out, lineterminator="\r\n" if line.endswith(b"\r\n") else "\n").writerow(r)
+            line = out.getvalue().encode("utf-8")
+        dst.write(line)
+    return changed
+
+
+def prepare(feed, out, first_day=None, days=None):
+    part = out + ".part"
+    shutil.rmtree(part, ignore_errors=True)
+    os.makedirs(part)
+    with zipfile.ZipFile(feed) as z:
+        names = {i.filename for i in z.infolist() if not i.is_dir()}
+        keep = None
+        if first_day is not None and "trips.txt" in names:
+            lo = first_day - dt.timedelta(days=MARGIN_DAYS)
+            hi = first_day + dt.timedelta(days=days + MARGIN_DAYS)
+            services = active_services(z, names, lo, hi)
+            # (the same rows as filter_rows sees, see fields)
+            trips, keep = 0, set()
+            for r in read_rows(z, "trips.txt"):
+                trips += bool(r)
+                if r.get("service_id") in services and "trip_id" in r:
+                    keep.add(r["trip_id"])
+            if trips and not keep:
+                # a feed that hasn't started or has ended, or one this script reads
+                # differently than MOTIS does: either way MOTIS gets every trip of it
+                print(f"    none of the {trips} trips runs in the imported days: all kept")
+                keep = None
+            elif "transfers.txt" in names:
+                # A stay-seated transfer (type 4) joins two trips by their ids, whenever
+                # they run, and a block with one such trip is no longer joined by its
+                # block_id (nigiri load_timetable.cc). Without one of the two trips MOTIS
+                # would join the rest of the block in another way: both stay.
+                seated = set()
+                for r in read_rows(z, "transfers.txt"):
+                    a, b = r.get("from_trip_id"), r.get("to_trip_id")
+                    if trim(r.get("transfer_type", "")) == "4" and a and b:
+                        seated |= {a, b}
+                if seated - keep:
+                    print(f"    {len(seated - keep)} trips outside the imported days kept:"
+                          " stay-seated transfers name them")
+                    keep |= seated
+        for name in sorted(names):
+            # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
+            if "/" in name or name.startswith("."):
+                continue
+            path = os.path.join(part, name)
+            if name == "routes.txt":
+                with z.open(name) as raw, open(path, "wb") as dst:
+                    changed = classify_routes(io.BufferedReader(raw, 1 << 20), dst)
+                if changed:
+                    print(f"    {len(changed)} routes classed as long-distance: "
+                          f"{', '.join(sorted(set(changed)))}")
+            elif keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
+                with z.open(name) as raw, open(path, "wb") as dst:
+                    src = io.BufferedReader(raw, 1 << 20)
+                    # (MOTIS trims the trip id of a frequencies row, of the others not)
+                    trimmed = name == "frequencies.txt"
+                    rows, kept = filter_rows(src, dst, lambda t: (trim(t) if trimmed else t) in keep)
+                if name != "frequencies.txt" or rows:
+                    print(f"    {name}: {kept} of {rows} rows run in the imported days")
+            else:
+                with z.open(name) as src, open(path, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+    with open(__file__, "rb") as me:
+        salt = zlib.crc32(me.read() + f"{first_day} {days}".encode()) % 100_000
+    t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
+    for name in os.listdir(part):
+        os.utime(os.path.join(part, name), ns=(t, t))
+    shutil.rmtree(out, ignore_errors=True)
+    os.rename(part, out)
+
+
+def main(argv):
+    args, first_day, days = [], None, None
+    it = iter(argv)
+    for a in it:
+        if a == "--first-day":
+            first_day = dt.date.fromisoformat(next(it))
+        elif a == "--days":
+            days = int(next(it))
+        else:
+            args.append(a)
+    if len(args) != 2 or (first_day is None) != (days is None):
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        prepare(args[0], args[1], first_day, days)
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
+        print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
+        shutil.rmtree(args[1] + ".part", ignore_errors=True)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

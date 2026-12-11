@@ -27,6 +27,8 @@
 #   TRANSIT_RT_RELAY_URL  the transit service as MOTIS reaches it (default
 #                       http://transit:8096, the compose service)
 #   TRANSIT_DAYS        days of timetable to import, from today (default 60)
+#   TRANSIT_FEED_WINDOW=0  import every trip of the feeds, also those that run on none of
+#                       these days (default: left out before the import, see prepare_feed)
 #   TRANSIT_IMPORT_CONTAINER  the import container's name (default owm-transit-import)
 #   TRANSIT_STREET_GRAPH=1  MOTIS with its own street graph and GBFS (the setup before
 #                       apps/transit; ~5.5 GB more RAM for the motis service: 7 GB limit;
@@ -126,77 +128,42 @@ json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
 print()' >"$out"
 }
 
-# Long-distance trains that a feed codes as plain rail (route_type 2): the Dutch feed has NS
-# International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's TGV.
-# MOTIS takes route_type 2 as regional, so "local and regional transport only" kept them
-# (an ICE between Köln and Düsseldorf from the Dutch copy of the train). A feed with such
-# routes is imported from a copy (data/transit/build/feeds/<id>.gtfs.zip) whose routes.txt
-# names their class; every other file is copied as it is. Prints the path to import.
-# (read into a variable: its hash is part of the stamp, so a change to CLASS redoes the copies)
-read -r -d '' CLASSIFY_PY <<'PY' || true
-import csv, io, sys, zipfile
-
-# route_short_name (lower case) → GTFS route_type: 101 high-speed, 102 long-distance, 105 sleeper
-CLASS = {
-    "ice": "101", "eurostar": "101", "tgv": "101", "thalys": "101",
-    "eurocity": "102", "eurocity direct": "102", "ec": "102", "ece": "102", "govolta": "102",
-    "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
-}
-src, out = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(src) as zin:
-    with zin.open("routes.txt") as f:
-        text = io.TextIOWrapper(f, "utf-8-sig", newline="").read()
-    rows = list(csv.reader(io.StringIO(text)))
-    head = rows[0]
-    rt, name = head.index("route_type"), head.index("route_short_name")
-    changed = []
-    for r in rows[1:]:
-        cls = CLASS.get(r[name].strip().lower()) if len(r) == len(head) and r[rt] == "2" else None
-        if cls:
-            r[rt] = cls
-            changed.append(r[name])
-    if not changed:
-        sys.exit(0)
-    buf = io.StringIO()
-    csv.writer(buf, lineterminator="\n").writerows(rows)
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zout:
-        for info in zin.infolist():
-            copy = zipfile.ZipInfo(info.filename, info.date_time)
-            copy.compress_type = zipfile.ZIP_DEFLATED
-            if info.filename == "routes.txt":
-                zout.writestr(copy, buf.getvalue().encode())
-                continue
-            with zin.open(info) as fin, zout.open(copy, "w") as fout:
-                while chunk := fin.read(1 << 20):
-                    fout.write(chunk)
-    print(f"    {len(changed)} routes classed as long-distance: {', '.join(sorted(set(changed)))}")
-PY
-
-classify_routes() { # feed id
-  local id=$1 src="$T/feeds/$1.gtfs.zip" out="$T/build/feeds/$1.gtfs.zip" stamp
+# Each feed is imported from a folder that scripts/data/transit-prepare-feed.py unpacks from
+# its zip (data/transit/build/feeds/<id>/), not from the zip: MOTIS reads every file of a zip
+# into its heap (DELFI's stop_times.txt alone is 4.5 GB), a folder's files it maps (page
+# cache the kernel can drop). The folder only has the trips that run in the imported days,
+# and long-distance trains coded as plain rail get their class (NS International's ICE,
+# Eurostar …, CFL's TGV: "local and regional transport only" kept them otherwise).
+# docs/data-sources/transit.md#import-memory. Prints the path to import (the zip itself if the
+# feed can't be unpacked: that import needs more memory, but works).
+FIRST_DAY="$(date -u +%F)"
+DAYS="${TRANSIT_DAYS:-60}"
+prepare_feed() { # feed id
+  local id=$1 src="$T/feeds/$1.gtfs.zip" out="$T/build/feeds/$1" stamp
   mkdir -p "$T/build/feeds"
-  # which download (and which CLASS table) the copy, or the decision that none is needed,
-  # was made from
-  stamp="$(stat -c '%s %Y' "$src") $(sha1sum <<<"$CLASSIFY_PY" | cut -c1-12)"
-  if [[ -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then
-    if [[ -s $out ]]; then echo "/transit/build/feeds/$id.gtfs.zip"; else echo "/transit/feeds/$id.gtfs.zip"; fi
+  # (copies from before the folders)
+  rm -f "$T/build/feeds/$id.gtfs.zip" "$T/build/feeds/$id.gtfs.zip.from" "$T/build/feeds/$id.gtfs.zip.part"
+  # which download, script and window the folder was made from (a crashed import's rerun
+  # on the same day reuses it)
+  stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
+  if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
+  if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then
+    echo "/transit/build/feeds/$id"
     return
   fi
-  rm -f "$out" "$out.from" "$out.part"
-  # (errexit doesn't reach into the $(…) this runs in: the status is checked below)
-  local ok=1
-  python3 -I -c "$CLASSIFY_PY" "$src" "$out.part" >&2 || ok=0
-  if [[ $ok == 0 ]]; then
-    echo "    could not check $id's route classes: imported as it is" >&2
-    rm -f "$out.part"
-    echo "/transit/feeds/$id.gtfs.zip"
-  elif [[ -s "$out.part" ]]; then
-    mv "$out.part" "$out"
+  rm -rf "$out" "$out.from"
+  local window=(--first-day "$FIRST_DAY" --days "$DAYS")
+  if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then window=(); fi
+  # (errexit doesn't reach into the $(…) this runs in: the status is checked here)
+  if python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${window[@]}" >&2; then
     echo "$stamp" >"$out.from"
-    echo "/transit/build/feeds/$id.gtfs.zip"
+    echo "/transit/build/feeds/$id"
   else
-    rm -f "$out.part"
-    echo "$stamp" >"$out.from"
+    echo "    could not unpack $id: imported from the zip as it is" >&2
+    # (on the import workflow's page too: from the zip the import needs more memory)
+    if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+      echo "::warning::timetable feed $id could not be unpacked: imported from the zip" >&2
+    fi
     echo "/transit/feeds/$id.gtfs.zip"
   fi
 }
@@ -239,8 +206,10 @@ YAML
 timetable:
   # the import's own day, not TODAY: MOTIS hashes the config's text, and with the literal
   # TODAY an import of unchanged feeds would keep the old 60 days (starting days ago)
-  first_day: $(date -u +%F)
-  num_days: ${TRANSIT_DAYS:-60}
+  first_day: $FIRST_DAY
+  num_days: $DAYS
+  # (no extend_calendar here without TRANSIT_FEED_WINDOW=0: it brings back the services that
+  # end before these days, and prepare_feed has left their trips out)
   railviz: false
   with_shapes: true
   adjust_footpaths: true
@@ -259,7 +228,7 @@ YAML
       [[ -s "$T/feeds/$id.gtfs.zip" ]] || { echo "    (feed $id not downloaded, left out)" >&2; continue; }
       CONFIG_DATASETS+=("$id")
       echo "    $id:"
-      echo "      path: $(classify_routes "$id")"
+      echo "      path: $(prepare_feed "$id")"
       rt=()
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
@@ -341,8 +310,9 @@ run_import() { # config file name (in data/transit/build), extra args...
   # (this checkout's: the label holds its data/transit; another checkout has its own lock)
   docker ps -aq --filter "label=org.openwebmap.transit-import=$T" | xargs -r docker rm -f >/dev/null
   docker rm -f "$IMPORT_NAME" >/dev/null 2>&1 || true # (one from before the label)
-  local id peakfile="$T/build/.peak-memory"
-  rm -f "$peakfile" # (an import that dies at once mustn't report the last one's peak)
+  local id peakfile="$T/build/.peak-memory" anonfile="$T/build/.peak-anon"
+  # (an import that dies at once mustn't report the last one's peak)
+  rm -f "$peakfile" "$anonfile"
   local start
   start=$(date +%s)
   docker run -d --name "$IMPORT_NAME" --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
@@ -350,10 +320,19 @@ run_import() { # config file name (in data/transit/build), extra args...
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null
   id="$(docker inspect -f '{{.Id}}' "$IMPORT_NAME")"
-  # the container's cgroup is gone after it exits: sample its peak memory while it runs
+  # the container's cgroup is gone after it exits: sample its peak memory while it runs.
+  # memory.peak counts the page cache of the files MOTIS reads and writes too, which the
+  # kernel drops at the limit; what the import really needs is its anonymous memory (heap),
+  # sampled from memory.stat (each second: the heap grows by ~1 GB in 10 s at most)
   (
-    f="/sys/fs/cgroup/system.slice/docker-$id.scope/memory.peak"
-    while [[ -r $f ]]; do cat "$f" >"$peakfile" 2>/dev/null; sleep 5; done
+    cg="/sys/fs/cgroup/system.slice/docker-$id.scope"
+    max=0
+    while [[ -r $cg/memory.peak ]]; do
+      cat "$cg/memory.peak" >"$peakfile" 2>/dev/null
+      a="$(awk '$1 == "anon" {print $2}' "$cg/memory.stat" 2>/dev/null)"
+      if [[ -n $a ]] && ((a > max)); then max=$a && echo "$max" >"$anonfile"; fi
+      sleep 1
+    done
   ) &
   local sampler=$!
   docker logs -f "$IMPORT_NAME" &
@@ -362,10 +341,12 @@ run_import() { # config file name (in data/transit/build), extra args...
   code="$(docker wait "$IMPORT_NAME")"
   kill $logs $sampler 2>/dev/null || true
   docker rm "$IMPORT_NAME" >/dev/null
-  local peak
+  local peak anon
   peak="$(cat "$peakfile" 2>/dev/null || echo 0)"
+  anon="$(cat "$anonfile" 2>/dev/null || echo 0)"
   echo "==> motis import ($cfg) exited with $code after $(( ($(date +%s) - start) / 60 )) min," \
-    "peak memory $(( peak / 1024 / 1024 )) MiB"
+    "peak memory $(( peak / 1024 / 1024 )) MiB, of which heap $(( anon / 1024 / 1024 )) MiB" \
+    "(the rest is page cache)"
   [[ $code == 0 ]]
 }
 
@@ -399,6 +380,9 @@ build() {
     rm -rf "$T/build/data/osr" "$T/build/data/way_matches.bin" "$T/build/data/way_matches_idx.bin" \
       "$T/build/data/meta/osr.json" "$T/build/data/meta/matches.json"
   fi
+  # the unpacked feeds (7 GB for DE + NL + LU) aren't needed after the import: the server
+  # doesn't read them, and tomorrow's window differs
+  rm -rf "$T/build/feeds"
   date -Is >"$T/build/data/.import-done"
 }
 
