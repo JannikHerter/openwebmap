@@ -344,9 +344,9 @@ test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
 test("tilted, the POIs behind 3D buildings hide; on their own building they stay", async ({
   page,
 }) => {
-  // Munich's old town from the east: the Frauenkirche's towers stand in front of the streets
-  // west of them
-  await page.goto("/#map=17.6/48.1378/11.5745/60/70");
+  // Munich's Frauenkirche, seen from the south-west: its towers stand in front of the old town
+  // (in the middle, so a phone's narrow view has the church too)
+  await page.goto("/#map=17.6/48.1386/11.5736/60/70");
   await mapReady(page);
   const pois = () =>
     page.evaluate(() => {
