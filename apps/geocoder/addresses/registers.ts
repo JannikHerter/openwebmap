@@ -446,8 +446,9 @@ export function swissParser(src: string, country: "ch" | "li" = "ch"): Parser {
       // "14.1": a further building on the plot, nine in ten a shed or garage (650,000 of
       // 720,000). The houses among them (3,600) are left out too: the search splits "14.1"
       // into two words (online and offline), so they couldn't be found by their number.
-      // The same for every other number with a dot ("14.1a", "9.A1", "28.")
-      if (number.includes(".")) return undefined;
+      // The same for every other number with a dot ("14.1a", "9.A1", "28."). Numbers that
+      // don't start with a digit ("r1", "n/a") or are two ("4,6") are left out too (as BEV's)
+      if (number.includes(".") || number.includes(",") || !/^\d/.test(number)) return undefined;
       const e = Number(get("ADR_EASTING"));
       const n = Number(get("ADR_NORTHING"));
       if (!street || !number || !(e > 2e6) || !(n > 1e6)) return undefined;

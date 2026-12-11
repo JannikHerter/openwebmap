@@ -174,9 +174,34 @@ else
     cat "${registers[@]}" | docker run --rm -i --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
       --user "$(id -u):$(id -g)" -v "$GEO:/data:ro" $(geocoder_cmd conflate) --index "/data/$1" --threads "$THREADS" >"$EXTRA.part" 2> >(tee -a "$GEO/import.log" >&2)
   }
+  # Whether the live index has each register's country: the first 2,000 addresses of each
+  # register, conflated with it, must have some OSM house nearby. A country it lacks (an
+  # index from before the dumps of AT and CH) would add all of its addresses as new, next to
+  # the OSM houses of the next import: then the registers are compared with an index of the
+  # dumps built now.
+  covers_registers() {
+    local f sample="$GEO/registers-sample.jsonl" c n out
+    for f in "${registers[@]}"; do head -n 2000 "$f"; done >"$sample"
+    # shellcheck disable=SC2046 # the image and its command, several words
+    out="$(docker run --rm -i --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
+      --user "$(id -u):$(id -g)" -v "$GEO:/data:ro" $(geocoder_cmd conflate) --index /data/index \
+      --threads "$THREADS" <"$sample" 2>/dev/null)" || { rm -f "$sample"; return 1; }
+    # (written lines per country: the addresses that are no OSM house)
+    out="$(grep -o '"country_code":"[a-z]*"' <<<"$out" | sort | uniq -c || true)"
+    for c in $(grep -o '"c":"[a-z]*"' "$sample" | cut -d'"' -f4 | sort -u); do
+      n=$(grep -c "\"c\":\"$c\"" "$sample")
+      if ((n >= 1000)) && [[ "$(awk -v k="\"country_code\":\"$c\"" '$2 == k {print $1}' <<<"$out")" == "$n" ]]; then
+        log "the live index has no OSM house near any of $n sampled addresses of '$c' (no dump of it yet?)"
+        rm -f "$sample"
+        return 1
+      fi
+    done
+    rm -f "$sample"
+  }
   # the live index can be of an older index format than this build's (the geocoder refuses it)
-  if ! { [[ -s $LIVE/meta.json ]] && conflate index; }; then
-    log "no usable live index: building one of the OSM dumps alone to compare the registers with"
+  if ! { [[ -s $LIVE/meta.json ]] && covers_registers && conflate index; }; then
+    log "no usable live index (missing, of another format, or without a register's country):" \
+      "building one of the OSM dumps alone to compare the registers with"
     build_index base
     conflate base
   fi

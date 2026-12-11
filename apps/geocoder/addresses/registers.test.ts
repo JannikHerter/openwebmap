@@ -150,7 +150,7 @@ describe("parsers", () => {
     expect(p.line(SWISS[3] ?? "")).toBeUndefined(); // a shed's sub-number
     expect(p.line(SWISS[4] ?? "")).toBeUndefined(); // a house's: "31.2" can't be searched
     // any number with a dot, and the town without its post office's number
-    for (const n of ["14.1a", "9.A1", "28."]) {
+    for (const n of ["14.1a", "9.A1", "28.", "r1", "n/a", "4,6"]) {
       expect(p.line((SWISS[1] ?? "").replace(";19;", `;${n};`))).toBeUndefined();
     }
     expect(p.line((SWISS[1] ?? "").replace("4054 Basel", "1004 Lausanne 4"))?.city).toEqual({
