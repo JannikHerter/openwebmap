@@ -117,7 +117,7 @@ export function createApp(
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
-    limits?: { lookups: RateLimiter; tiles: RateLimiter };
+    limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
     /** The Android app's offline region files that are recipes (offline-files.ts). */
     offline?: Pick<OfflineFiles, "serve" | "head">;
   },
@@ -176,10 +176,10 @@ export function createApp(
     "/v1/street",
     "/v1/street/:collection/:id",
     "/v1/parking",
-    "/v1/charging/along",
     "/v1/forecast",
   ])
     app.use(path, limited(limits.lookups));
+  app.use("/v1/charging/along", limited(limits.charging));
   for (const path of [
     // (not `/v1/imagery/:z/*`: it matches /v1/imagery/sources too, and a client out of tiles
     // then loses the credit line the publishers' licences ask for)

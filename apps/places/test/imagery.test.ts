@@ -327,7 +327,11 @@ describe("imagery HTTP API", () => {
       userAgent: "test",
       images: new ImageCache(dir, 1024, "test"),
       imagery: { sources, tiles: { get: async () => ({ status: "error" }) } },
-      limits: { lookups: new RateLimiter(1, 0.001), tiles: new RateLimiter(1, 0.001) },
+      limits: {
+        lookups: new RateLimiter(1, 0.001),
+        tiles: new RateLimiter(1, 0.001),
+        charging: new RateLimiter(1, 0.001),
+      },
     } as never);
     const get = (path: string) =>
       limited.request(path, { headers: { "x-client-ip": "203.0.113.5" } });

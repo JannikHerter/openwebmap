@@ -172,6 +172,8 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)
   within 1.5 km of the route, the most powerful first, then the nearest; ones the live
   feeds report as fully taken only as a last resort.
+- That endpoint has a per-client rate limit of its own (60 at once, then one a second), not
+  shared with the place cards' lookups: browsing places doesn't stop a trip from being planned.
 - The suggested stops are drawn on the map, numbered as in the list.
 - "Add them to the route" inserts the stops as via points in order, so Valhalla routes
   through them and the times include the detour (charging time itself isn't modelled).
