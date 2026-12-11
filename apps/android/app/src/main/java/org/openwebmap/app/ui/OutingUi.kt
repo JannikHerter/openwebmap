@@ -45,7 +45,8 @@ internal fun OutingCard(vm: AppViewModel, ui: UiState) {
                     OwmIcon(R.drawable.ic_close, stringResource(R.string.outingEnd), size = 18.dp)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // three ways: wrapped on a narrow phone
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (a in ApproachMode.entries) {
                     FilterChip(
                         outing.approach == a,
@@ -64,7 +65,7 @@ internal fun OutingCard(vm: AppViewModel, ui: UiState) {
                 OutingStatus.NO_RETURN -> Status(stringResource(R.string.outingNoReturn), error = true)
                 OutingStatus.FAILED -> Status(stringResource(R.string.outingFailed), error = true)
                 OutingStatus.DONE -> if (plan != null) {
-                    if (ui.route?.mode == TravelMode.BIKE && outing.approach == ApproachMode.TRANSIT) Status(stringResource(R.string.transitBikeNote))
+                    if (ui.route?.mode == TravelMode.BIKE && outing.approach != ApproachMode.CAR) Status(stringResource(R.string.transitBikeNote))
                     val start = ui.outingStart
                     Timeline(vm, plan, outing.approach, if (start?.isMyLocation == true) stringResource(R.string.outingYourLocation) else start?.name)
                 }
@@ -78,12 +79,14 @@ private val ApproachMode.label: Int
     get() = when (this) {
         ApproachMode.TRANSIT -> R.string.outingByTransit
         ApproachMode.CAR -> R.string.outingByCar
+        ApproachMode.PARK_RIDE -> R.string.outingByParkRide
     }
 
 private val ApproachMode.icon: Int
     get() = when (this) {
         ApproachMode.TRANSIT -> R.drawable.ic_train
         ApproachMode.CAR -> R.drawable.ic_car
+        ApproachMode.PARK_RIDE -> R.drawable.ic_car
     }
 
 @Composable
@@ -159,7 +162,7 @@ private fun Timeline(vm: AppViewModel, plan: OutingPlan, approach: ApproachMode,
                 Text(stringResource(R.string.outingNoReturn), style = MaterialTheme.typography.bodyMedium)
             }
             plan.lastReturn?.let {
-                Muted(stringResource(if (approach == ApproachMode.CAR) R.string.outingLastToCar else R.string.outingLastReturn, time(it.start)))
+                Muted(stringResource(if (approach == ApproachMode.CAR || plan.parking != null) R.string.outingLastToCar else R.string.outingLastReturn, time(it.start)))
             }
         }
         if (plan.late) {

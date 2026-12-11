@@ -322,7 +322,7 @@ private fun activeOptions(prefs: Prefs): Int {
     val o = prefs.routeOptions
     if (prefs.transit) {
         // sharing only counts while its chip shows (not with a wheelchair or a bike along)
-        return listOf(prefs.wheelchair, prefs.regionalOnly, o.bikeOnBoard, o.sharing && !prefs.wheelchair && !o.bikeOnBoard).count { it }
+        return listOf(prefs.wheelchair, prefs.regionalOnly, o.bikeOnBoard, o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair).count { it }
     }
     return when (prefs.mode) {
         TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle != Vehicle.TRUCK && o.eco)
@@ -436,6 +436,16 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
             leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
             modifier = Modifier.testTag("bikeOnBoard"),
         )
+        // park and ride: a drive to a P+R car park first; not in a wheelchair (web: TransitOptions)
+        if (!prefs.wheelchair) {
+            FilterChip(
+                selected = prefs.routeOptions.parkRide,
+                onClick = { vm.setOptions(prefs.routeOptions.copy(parkRide = !prefs.routeOptions.parkRide)) },
+                label = { Text(stringResource(R.string.transitParkRide)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_car, null, size = 18.dp) },
+                modifier = Modifier.testTag("parkRide"),
+            )
+        }
         // shared bikes and scooters in the connections; none in a wheelchair or with a bike of one's own
         if (!prefs.wheelchair && !prefs.routeOptions.bikeOnBoard) {
             FilterChip(
@@ -450,6 +460,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
             stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
             stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
             stringResource(R.string.transitBikeNote).takeIf { prefs.routeOptions.bikeOnBoard },
+            stringResource(R.string.transitParkRideNote).takeIf { prefs.routeOptions.parkRide && !prefs.wheelchair },
         )
         for (note in notes) {
             Text(note, Modifier.padding(horizontal = 4.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

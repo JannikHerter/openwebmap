@@ -991,6 +991,14 @@ class AppFlowTest {
         waitForText(app.getString(R.string.transitBikeNote).take(20))
         compose.onNodeWithTag("bikeOnBoard").performScrollTo().performClick()
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.routeOptions.bikeOnBoard }
+        // park and ride: a drive at the start only, and what it does said below
+        val beforePr = fakeHttp().planQueries.size
+        compose.onNodeWithTag("parkRide").performScrollTo().performClick()
+        compose.waitUntil(10_000) { fakeHttp().planQueries.drop(beforePr).any { it["preTransitModes"]?.split(',')?.contains("CAR") == true } }
+        assertTrue(fakeHttp().planQueries.drop(beforePr).none { it["postTransitModes"]?.contains("CAR") == true })
+        waitForText(app.getString(R.string.transitParkRideNote).take(20))
+        compose.onNodeWithTag("parkRide").performScrollTo().performClick()
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.routeOptions.parkRide }
         // back to the car: its routes again
         compose.onNodeWithTag("mode-CAR").performScrollTo().performClick()
         waitForTag("route-0")

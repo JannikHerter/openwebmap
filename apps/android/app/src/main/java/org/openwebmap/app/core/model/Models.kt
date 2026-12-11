@@ -116,6 +116,11 @@ data class RouteOptions(
      */
     val bikeOnBoard: Boolean = false,
     /**
+     * Public transport: drive to a park-and-ride car park first (OSM park_ride), park and go on
+     * by public transport; docs/data-sources/transit.md#park-and-ride.
+     */
+    val parkRide: Boolean = false,
+    /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
      */

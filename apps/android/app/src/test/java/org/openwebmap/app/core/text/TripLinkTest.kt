@@ -72,6 +72,14 @@ class TripLinkTest {
     }
 
     @Test
+    fun `a transit link keeps park and ride`() {
+        val p = routeOptionParams(RouteOptions(parkRide = true), "transit")
+        assertEquals(listOf("pr" to "1"), p)
+        assertTrue(routeOptionsFrom(p.toMap(), "transit", RouteOptions()).parkRide)
+        assertEquals(OutingSettings(ApproachMode.PARK_RIDE), outingFrom(mapOf("outing" to "parkride"), "pedestrian"))
+    }
+
+    @Test
     fun `a transit link keeps shared bikes and scooters`() {
         val p = routeOptionParams(RouteOptions(sharing = true, wheelchair = false), "transit")
         assertEquals(listOf("rent" to "1"), p)

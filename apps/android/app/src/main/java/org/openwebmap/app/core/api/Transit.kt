@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.model.Place
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Locale
@@ -553,6 +554,8 @@ data class TransitQuery(
     val quick: Boolean = false,
     /** Own bike along: only trips that carry bikes (MOTIS' `requireBikeTransport`). */
     val bike: Boolean = false,
+    /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
+    val parkRide: Boolean = false,
 )
 
 /**
@@ -579,6 +582,9 @@ private fun long(cursor: String?) = cursor?.let { LONG_WALK + it }
 
 private fun latLon(p: LngLat) = String.format(Locale.ROOT, "%.6f,%.6f", p.lat, p.lon)
 
+@Serializable
+internal data class CarParkResponse(val id: String, val name: String = "", val lat: Double, val lon: Double, val hiking: Boolean = false)
+
 internal fun planQuery(query: TransitQuery, language: String): List<Pair<String, String>> {
     // shared bikes and scooters are no option in a wheelchair
     // (nor with a bike of one's own)
@@ -604,10 +610,11 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         add("joinInterlinedLegs" to "false")
         q.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
         q.cursor?.let { add("pageCursor" to it.removePrefix(LONG_WALK)) }
-        if (q.sharing) {
-            add("preTransitModes" to "WALK,RENTAL")
-            add("postTransitModes" to "WALK,RENTAL")
-        }
+        // park and ride: the car stays at the car park, so only at the start (not in a wheelchair:
+        // the walk from the car park isn't checked for steps)
+        val drive = q.parkRide && !q.wheelchair
+        if (q.sharing || drive) add("preTransitModes" to listOfNotNull("WALK", "RENTAL".takeIf { q.sharing }, "CAR".takeIf { drive }).joinToString(","))
+        if (q.sharing) add("postTransitModes" to "WALK,RENTAL")
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
         if (q.bike) add("requireBikeTransport" to "true")
@@ -652,6 +659,19 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             laterCursor = long(far.laterCursor),
         )
     }
+
+    /**
+     * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's
+     * car parks (scripts/data/import-transit.sh); search doesn't know the tag. `unnamed`: the
+     * name of one without (web: motis.ts `hikersCarParks`).
+     */
+    suspend fun hikersCarParks(near: LngLat, radiusM: Int, unnamed: String): List<Place> =
+        get<List<CarParkResponse>>(
+            "/api/transit/v1/carparks",
+            listOf("lat" to "%.6f".format(Locale.ROOT, near.lat), "lon" to "%.6f".format(Locale.ROOT, near.lon), "radius" to radiusM.toString()),
+        ).filter { it.hiking }.map {
+            Place(id = "carpark:${it.id}", name = it.name.ifBlank { unnamed }, lngLat = LngLat(it.lon, it.lat), category = "amenity=parking", tags = mapOf("hiking" to "yes"))
+        }
 
     /** Next departures at the stop(s) around a point: a station's platforms are grouped. */
     suspend fun departures(at: LngLat, n: Int = 12): DepartureBoard {

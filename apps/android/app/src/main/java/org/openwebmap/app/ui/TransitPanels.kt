@@ -293,9 +293,10 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary) {
     }
 }
 
-/** A walk, a ride on one's own bike, or a shared bike, scooter or car. */
+/** A walk, a ride on one's own bike, a drive (park and ride), or a shared bike, scooter or car. */
 private fun streetLegIcon(leg: TransitLeg): Int = when {
     leg.kind == LegKind.WALK -> R.drawable.ic_walk
+    leg.kind == LegKind.CAR -> R.drawable.ic_car
     leg.kind == LegKind.RENTAL && rentalKind(leg.rentalFormFactor) == RentalKind.CAR -> R.drawable.ic_car
     else -> R.drawable.ic_bike
 }
@@ -318,8 +319,13 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
             }
             Text(
                 listOfNotNull(
-                    if (leg.kind == LegKind.RENTAL) duration(leg.durationS)
-                    else stringResource(if (leg.kind == LegKind.WALK) R.string.walkFor else R.string.rideLeg, duration(leg.durationS)),
+                    when (leg.kind) {
+                        LegKind.RENTAL -> duration(leg.durationS)
+                        // park and ride: "Drive 6 min to P+R Mechernich"
+                        LegKind.CAR -> stringResource(R.string.driveTo, duration(leg.durationS), leg.to.name)
+                        LegKind.WALK -> stringResource(R.string.walkFor, duration(leg.durationS))
+                        else -> stringResource(R.string.rideLeg, duration(leg.durationS))
+                    },
                     leg.distanceM?.let { formatDistance(it, locale) },
                 ).joinToString(" · "),
             )

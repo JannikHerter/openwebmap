@@ -292,6 +292,7 @@
     <string name="voiceGuidance">Gesproken aanwijzingen</string>
     <string name="walk">Lopen</string>
     <string name="walkFor">%1$s lopen</string>
+    <string name="driveTo">%1$s rijden naar %2$s</string>
     <string name="walkHasSteps">Deze looproute heeft trappen of een roltrap.</string>
     <string name="walkOnly">Helemaal lopen: %1$s</string>
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
@@ -839,6 +840,8 @@
     <string name="outingPlanHint">Naar het begin van deze route en weer terug naar huis.</string>
     <string name="outingByTransit">Met het ov</string>
     <string name="outingByCar">Met de auto</string>
+    <string name="outingByParkRide">Park &amp; ride</string>
+    <string name="outingHikersParking">Wandelparkeerplaats</string>
     <string name="outingEnd">Uitstapje beëindigen</string>
     <string name="outingYourLocation">je locatie</string>
     <string name="outingFromPlace">vanaf %1$s</string>
@@ -862,4 +865,6 @@
     <string name="outingTotal">%1$s van deur tot deur</string>
     <string name="transitBike">Fiets meenemen</string>
     <string name="transitBikeNote">Alleen verbindingen die fietsen meenemen. Waar de vervoerder niets aangeeft, nemen we aan: stoptreinen, S-Bahn, metro, trams en veerboten wel, langeafstandstreinen en bussen niet. Controleer dit bij de vervoerder, ook of je een fietskaartje nodig hebt.</string>
+    <string name="transitParkRide">Met de auto naar een P+R</string>
+    <string name="transitParkRideNote">Rijdt naar een P+R-parkeerplaats uit OpenStreetMap, tot ongeveer 25 minuten ver, en loopt van daar naar de halte. De auto blijft daar staan: de terugweg wordt niet gepland.</string>
 </resources>

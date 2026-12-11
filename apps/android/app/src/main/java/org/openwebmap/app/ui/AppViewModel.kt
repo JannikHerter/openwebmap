@@ -2603,7 +2603,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // one route, no alternatives or labels: only the first is used
         override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?) =
             listOf(c.router.liveRoute(waypoints, mode, options, id = "outing", planned = planned))
-        override suspend fun parkings(near: LngLat) = c.geocoder.nearby(near, listOf("amenity:parking"), PARKING_RADIUS_KM, 20)
+        // named car parks from search, and those OSM marks for hikers (hiking=yes) from the
+        // transit service, which search doesn't know
+        override suspend fun parkings(near: LngLat) = coroutineScope {
+            val hikers = async {
+                runCatching { c.transit.hikersCarParks(near, (PARKING_RADIUS_KM * 1000).toInt(), getApplication<Application>().getString(org.openwebmap.app.R.string.outingHikersParking)) }
+                    .getOrElse { if (it is CancellationException) throw it else emptyList() }
+            }
+            val named = c.geocoder.nearby(near, listOf("amenity:parking"), PARKING_RADIUS_KM, 20)
+            hikers.await() + named
+        }
     }
 
     // (after the fields above) the Outing is planned again when its Tour, its time or how it goes changes
@@ -3047,7 +3056,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard))
+                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide))
                 _ui.update {
                     val now = it.transit ?: return@update it.copy(transitPaging = false)
                     val known = now.itineraries.map { i -> i.id }.toSet()
@@ -3073,7 +3082,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState) {
         try {
-            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard))
+            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide))
             transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
@@ -3115,7 +3124,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    quickestS(c.transit.plan(TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true, bike = options.bikeOnBoard)))
+                    quickestS(c.transit.plan(TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

@@ -292,6 +292,7 @@
     <string name="voiceGuidance">Guidage vocal</string>
     <string name="walk">À pied</string>
     <string name="walkFor">%1$s à pied</string>
+    <string name="driveTo">%1$s en voiture jusqu’à %2$s</string>
     <string name="walkHasSteps">Ce trajet à pied comporte des marches ou un escalator.</string>
     <string name="walkOnly">Tout à pied : %1$s</string>
     <string name="walkStepsUnchecked">L\'accessibilité sans marches de ce trajet à pied n\'a pas pu être vérifiée.</string>
@@ -841,6 +842,8 @@
     <string name="outingPlanHint">Aller au départ de cet itinéraire et rentrer chez soi.</string>
     <string name="outingByTransit">En transports en commun</string>
     <string name="outingByCar">En voiture</string>
+    <string name="outingByParkRide">Parking relais</string>
+    <string name="outingHikersParking">Parking de randonnée</string>
     <string name="outingEnd">Terminer la sortie</string>
     <string name="outingYourLocation">votre position</string>
     <string name="outingFromPlace">depuis %1$s</string>
@@ -864,4 +867,6 @@
     <string name="outingTotal">%1$s de porte à porte</string>
     <string name="transitBike">Emporter mon vélo</string>
     <string name="transitBikeNote">Uniquement les trajets qui acceptent les vélos. Là où l’exploitant ne dit rien, nous supposons que les trains régionaux, S-Bahn, métros, tramways et bateaux les acceptent, mais pas les grandes lignes ni les bus : vérifiez auprès de l’exploitant, et s’il faut un billet vélo.</string>
+    <string name="transitParkRide">En voiture jusqu’à un parking relais</string>
+    <string name="transitParkRideNote">Roule jusqu’à un parking relais d’OpenStreetMap, à 25 minutes environ au plus, puis rejoint l’arrêt à pied. La voiture y reste : le retour n’est pas planifié.</string>
 </resources>

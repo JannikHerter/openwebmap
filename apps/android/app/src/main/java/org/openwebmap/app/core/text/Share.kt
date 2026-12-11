@@ -72,6 +72,7 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
     }
     if (mode == "transit" && o.sharing) p += "rent" to "1"
     if (mode == "transit" && o.bikeOnBoard) p += "bikes" to "1"
+    if (mode == "transit" && o.parkRide) p += "pr" to "1"
     if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) p += "ev" to o.evRangeKm.toString()
     if (car && o.eco) p += "eco" to "1"
     if (avoid.isNotEmpty()) p += "avoid" to avoid.joinToString(",")
@@ -108,12 +109,12 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     if (mode == "pedestrian" && o.walkType == WalkType.HIKE) {
         o = o.copy(hikeDifficulty = params["sac"]?.toIntOrNull()?.takeIf { it in SAC_LEVELS } ?: DEFAULT_HIKE_DIFFICULTY)
     }
-    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1", bikeOnBoard = params["bikes"] == "1")
+    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1", bikeOnBoard = params["bikes"] == "1", parkRide = params["pr"] == "1")
     return o
 }
 
 /**
- * An Outing around a walk or bike trip in a link (web: url.ts `outingFrom`): `outing=transit|car`,
+ * An Outing around a walk or bike trip in a link (web: url.ts `outingFrom`): `outing=transit|car|parkride`,
  * and where it starts when that isn't Home or the current location (`ofrom=lon,lat&oname=…`).
  */
 fun outingFrom(params: Map<String, String>, mode: String): OutingSettings? {
@@ -121,6 +122,7 @@ fun outingFrom(params: Map<String, String>, mode: String): OutingSettings? {
     val approach = when (params["outing"]) {
         "transit" -> ApproachMode.TRANSIT
         "car" -> ApproachMode.CAR
+        "parkride" -> ApproachMode.PARK_RIDE
         else -> return null
     }
     val xy = params["ofrom"]?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }

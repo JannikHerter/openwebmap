@@ -241,4 +241,50 @@ class OutingTest {
         assertEquals(3, fakes.asked.size)
         assertFalse(fakes.asked.any { it.bike })
     }
+
+    @Test
+    fun `by park and ride to the car park the plan chose, and back to it before driving home`() = runTest {
+        val carPark = LngLat(6.6, 50.7)
+        val asked = mutableListOf<TransitQuery>()
+        val deps = object : OutingDeps {
+            override suspend fun plan(q: TransitQuery): TransitPlan {
+                synchronized(asked) { asked += q }
+                val it = itinerary(q.time!! + h / 10, q.time!! + h)
+                // there: a drive to the car park first (only when asked for park and ride)
+                val drive = TransitLeg(LegKind.CAR, stop, TransitStop("P+R Euskirchen", carPark), it.start, it.start, false, 0.0, emptyList())
+                return TransitPlan(listOf(if (q.parkRide) it.copy(legs = listOf(drive) + it.legs) else it))
+            }
+            override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?) =
+                listOf(route(listOf(waypoints.first(), waypoints.last()), 1800.0, mode))
+            override suspend fun parkings(near: LngLat) = emptyList<Place>()
+        }
+        val plan = planOuting(input(ApproachMode.PARK_RIDE, t0), deps)
+        // asked once with park and ride (there), twice back to the car park without
+        assertEquals(listOf(true, false, false), asked.sortedBy { !it.parkRide }.map { it.parkRide })
+        assertTrue(asked.filter { !it.parkRide }.all { it.to == carPark })
+        assertEquals("P+R Euskirchen", plan.parking?.name)
+        // the Return: public transport to the car park, then 30 min home
+        assertEquals(listOf(carPark, home), plan.ret?.drive?.shape)
+        assertEquals(plan.ret!!.itinerary!!.end + 1_800_000, plan.ret!!.end)
+    }
+
+    @Test
+    fun `by park and ride home by public transport when the plan didn't drive`() = runTest {
+        val fakes = Fakes({ q -> listOf(itinerary(q.time!! + h / 10, q.time!! + h)) }, emptyMap())
+        val plan = planOuting(input(ApproachMode.PARK_RIDE, t0), fakes)
+        assertTrue(fakes.asked.filter { !it.parkRide }.all { it.to == home })
+        assertNull(plan.parking)
+        assertNull(plan.ret?.drive)
+    }
+
+    @Test
+    fun `a car park for hikers over a nearer one, else the nearest`() {
+        val near = Place("e", "Edeka", LngLat(6.4167, 50.5398))
+        val tagged = Place("t", "Hikers' car park", LngLat(6.42, 50.542), tags = mapOf("hiking" to "yes"))
+        val named = Place("n", "Wanderparkplatz Hohe Acht", LngLat(6.425, 50.545))
+        assertEquals("Hikers' car park", chooseParking(listOf(near, named, tagged), start)?.name)
+        assertEquals("Wanderparkplatz Hohe Acht", chooseParking(listOf(near, named), start)?.name)
+        assertEquals("Edeka", chooseParking(listOf(near), start)?.name)
+        assertNull(chooseParking(emptyList(), start))
+    }
 }

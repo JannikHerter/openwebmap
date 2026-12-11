@@ -28,8 +28,11 @@ import kotlin.math.roundToLong
  * outing/outing.ts.
  */
 
-/** How the Approach and the Return go: public transport (and walking), or by car. */
-enum class ApproachMode { TRANSIT, CAR }
+/**
+ * How the Approach and the Return go: public transport (and walking), by car, or by car to a
+ * park-and-ride car park and on by public transport (and back to it).
+ */
+enum class ApproachMode { TRANSIT, CAR, PARK_RIDE }
 
 /** What the user chose for an Outing (the Tour is the trip in the directions panel). */
 data class OutingSettings(
@@ -61,7 +64,10 @@ data class OutingPlan(
     val lastReturn: OutingLeg? = null,
     /** The Tour ends after the last Return leaves (or none goes at all). */
     val late: Boolean,
-    /** By car: the car park the app suggests near the Tour's start (none named nearby: null). */
+    /**
+     * By car: the car park the app suggests near the Tour's start (none named nearby: null).
+     * Park and ride: the car park the Approach drives to, where the Return goes back to.
+     */
     val parking: Place? = null,
 )
 
@@ -111,8 +117,20 @@ fun endOfDay(ms: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
 interface OutingDeps {
     suspend fun plan(q: TransitQuery): TransitPlan
     suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime? = null): List<Route>
-    /** Named car parks near a point. */
+    /** Named car parks near a point, and those OSM marks for hikers (tag hiking=yes). */
     suspend fun parkings(near: LngLat): List<Place>
+}
+
+/** Car parks for hikers: tagged so in OSM, or named so ("Wanderparkplatz", "hikers' car park"). */
+private val HIKING_NAME = Regex("wander|hiking|hiker|randonn|wandel", RegexOption.IGNORE_CASE)
+
+/**
+ * The car park for a Tour: the nearest one for hikers (tag hiking=yes, or by its name), else
+ * the nearest. Hikers' car parks are where paths start and where parking is meant for the day.
+ */
+fun chooseParking(places: List<Place>, tourFrom: LngLat): Place? {
+    val hikers = places.filter { it.tags["hiking"] == "yes" || HIKING_NAME.containsMatchIn(it.name) }
+    return hikers.minByOrNull { distanceM(tourFrom, it.lngLat) } ?: places.minByOrNull { distanceM(tourFrom, it.lngLat) }
 }
 
 data class OutingInput(
@@ -144,10 +162,10 @@ private fun leg(it: TransitItinerary) = OutingLeg(it.start, it.end, itinerary = 
 private fun hasRide(leg: OutingLeg?) = leg?.itinerary?.legs?.any { it.kind == LegKind.TRANSIT } == true
 
 /** `latestStart`: leaving later is no way back that day. */
-private suspend fun transitLeg(deps: OutingDeps, input: OutingInput, from: LngLat, to: LngLat, time: Long, arriveBy: Boolean, latestStart: Long = Long.MAX_VALUE): OutingLeg? {
+private suspend fun transitLeg(deps: OutingDeps, input: OutingInput, from: LngLat, to: LngLat, time: Long, arriveBy: Boolean, latestStart: Long = Long.MAX_VALUE, parkRide: Boolean = false): OutingLeg? {
     val plan = deps.plan(
         // a bike Tour: the bike goes along there and back
-        TransitQuery(from, to, time, arriveBy, wheelchair = input.options.wheelchair, regionalOnly = input.regionalOnly, bike = input.tour.mode == TravelMode.BIKE),
+        TransitQuery(from, to, time, arriveBy, wheelchair = input.options.wheelchair, regionalOnly = input.regionalOnly, bike = input.tour.mode == TravelMode.BIKE, parkRide = parkRide),
     )
     return (bestItinerary(plan.itineraries.filter { it.start <= latestStart }, arriveBy) ?: plan.walk)?.let(::leg)
 }
@@ -174,15 +192,24 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     val backMode = if (bike) TravelMode.BIKE else TravelMode.WALK
     val backOptions = if (bike) input.options else walking
 
-    if (input.approach == ApproachMode.TRANSIT) {
-        val approach = transitLeg(deps, input, input.home, tourFrom, time, arriveBy) ?: throw OutingException("approach")
+    if (input.approach != ApproachMode.CAR) {
+        val approach = transitLeg(deps, input, input.home, tourFrom, time, arriveBy, parkRide = input.approach == ApproachMode.PARK_RIDE) ?: throw OutingException("approach")
         val tourStart = approach.end
         val tourEnd = tourStart + tourMs
+        // park and ride: back to the car park (when the Approach did drive to one), then home
+        val parking = approach.itinerary?.legs?.firstOrNull { it.kind == LegKind.CAR }?.to?.let {
+            Place(id = "pr:${it.lngLat.lon},${it.lngLat.lat}", name = it.name, lngLat = it.lngLat)
+        }
+        val backTo = parking?.lngLat ?: input.home
         // the day of the Outing is the day it starts: a connection the next morning is no way back
         val dayEnd = endOfDay(approach.start)
-        val ret = async { transitLeg(deps, input, tourTo, input.home, tourEnd, false, dayEnd) }
-        val lastReturn = async { transitLeg(deps, input, tourTo, input.home, dayEnd, true) }
-        val back = ret.await()
+        val ret = async { transitLeg(deps, input, tourTo, backTo, tourEnd, false, dayEnd) }
+        val lastReturn = async { transitLeg(deps, input, tourTo, backTo, dayEnd, true) }
+        val toCar = ret.await()
+        val back = if (toCar != null && parking != null) {
+            val home = firstRoute(deps, listOf(parking.lngLat, input.home), TravelMode.CAR, input.options, PlannedTime(toCar.end))
+            toCar.copy(end = toCar.end + (home.timeS * 1000).roundToLong(), drive = home)
+        } else toCar
         // the last one that day: a walk home (no connection at all) is no "last connection"
         val last = lastReturn.await().takeIf(::hasRide)
         return@coroutineScope OutingPlan(
@@ -194,11 +221,12 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
             ret = back,
             lastReturn = last,
             late = back == null || (last != null && last.start < tourEnd),
+            parking = parking,
         )
     }
 
     // by car: to a named car park near the start, else as close as the roads go
-    val parking = orNull { deps.parkings(tourFrom) }?.minByOrNull { distanceM(tourFrom, it.lngLat) }
+    val parking = orNull { deps.parkings(tourFrom) }?.let { chooseParking(it, tourFrom) }
     val driveTo = parking?.lngLat ?: tourFrom
     var drive = firstRoute(deps, listOf(input.home, driveTo), TravelMode.CAR, input.options, PlannedTime(time))
     val car = drive.shape.lastOrNull() ?: driveTo

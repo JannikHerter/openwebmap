@@ -292,6 +292,7 @@
     <string name="voiceGuidance">Sprachansagen</string>
     <string name="walk">Zu Fuß</string>
     <string name="walkFor">%1$s zu Fuß</string>
+    <string name="driveTo">%1$s mit dem Auto zu %2$s</string>
     <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
@@ -839,6 +840,8 @@
     <string name="outingPlanHint">Zum Start dieser Route und wieder nach Hause kommen.</string>
     <string name="outingByTransit">Mit Öffis</string>
     <string name="outingByCar">Mit dem Auto</string>
+    <string name="outingByParkRide">Park and Ride</string>
+    <string name="outingHikersParking">Wanderparkplatz</string>
     <string name="outingEnd">Ausflug beenden</string>
     <string name="outingYourLocation">deinem Standort</string>
     <string name="outingFromPlace">ab %1$s</string>
@@ -862,4 +865,6 @@
     <string name="outingTotal">%1$s von Tür zu Tür</string>
     <string name="transitBike">Fahrrad mitnehmen</string>
     <string name="transitBikeNote">Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn, U-Bahn, Straßenbahnen und Fähren ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst.</string>
+    <string name="transitParkRide">Mit dem Auto zum P+R-Parkplatz</string>
+    <string name="transitParkRideNote">Fährt zu einem Park-and-ride-Parkplatz aus OpenStreetMap, höchstens etwa 25 Minuten entfernt, und geht von dort zu Fuß zur Haltestelle. Das Auto bleibt dort stehen: Der Rückweg wird nicht geplant.</string>
 </resources>
