@@ -151,3 +151,24 @@ describe("charging stops in shared links", () => {
     expect(state.waypoints[0]?.category).toBeUndefined();
   });
 });
+
+describe("an Outing in links", () => {
+  // writing the link is in the e2e tests (urlFromState reads the page's URL)
+  it("keeps how it goes and its time, and a home of its own when one was given", async () => {
+    const { stateFromUrl } = await import("./url.ts");
+    const s = stateFromUrl(
+      "?dir=10.663,51.7656;10.6157,51.7991&mode=pedestrian&outing=car&at=2026-12-12T08:00:00",
+    );
+    expect(s.outing).toEqual({ approach: "car" });
+    expect(s.transitTime.time).toBe(Date.parse("2026-12-12T08:00:00"));
+    const from = stateFromUrl(
+      "?dir=10.663,51.7656;10.6157,51.7991&mode=pedestrian&outing=transit&ofrom=9.7409,52.3766&oname=Hannover",
+    );
+    expect(from.outing?.from).toMatchObject({ name: "Hannover", lngLat: [9.7409, 52.3766] });
+  });
+  it("is only for a walk or a ride", async () => {
+    const { stateFromUrl } = await import("./url.ts");
+    expect(stateFromUrl("?dir=1,2;3,4&mode=auto&outing=car").outing).toBeUndefined();
+    expect(stateFromUrl("?dir=1,2;3,4&mode=bicycle&outing=boat").outing).toBeUndefined();
+  });
+});

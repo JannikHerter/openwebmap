@@ -561,6 +561,38 @@ test("a hike that turns round below its summit stop says so", async ({ page }) =
   });
 });
 
+// Schierke → Brocken on foot, as an Outing from Hannover on a Saturday morning
+const OUTING =
+  "/?dir=10.6630,51.7656;10.6157,51.7991&names=Schierke|Brocken&mode=pedestrian" +
+  "&ofrom=9.7409,52.3766&oname=Hannover&at=2026-12-12T08:00:00";
+
+test("an outing by public transport plans the way there and back", async ({ page }) => {
+  await page.goto(`${OUTING}&outing=transit`);
+  const card = page.locator(".outing-card");
+  await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
+  await expect(card).toContainText("from Hannover");
+  await expect(card).toContainText("hiking time, climbs included");
+  await expect(card.locator(".leg-chips").first()).toBeVisible();
+  await expect(card).toContainText("Last connection home leaves at");
+  expect(new URL(page.url()).searchParams.get("outing")).toBe("transit");
+});
+
+test("an outing starts from the trip tools and goes by car", async ({ page }) => {
+  await page.goto(OUTING);
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 25_000 });
+  await page.locator(".route-toolbar").getByText("Trip tools").click();
+  await page.getByRole("button", { name: "By car" }).click();
+  const card = page.locator(".outing-card");
+  await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
+  await expect(card.locator(".outing-part").first()).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("car");
+  // the time of an Outing is its Approach's: the clock appears for a walk
+  await expect(page.locator(".route-toolbar select").first()).toHaveValue("depart");
+  await card.getByRole("button", { name: "End the outing" }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBeNull();
+});
+
 test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {
   await page.goto("/?dir=6.9583,50.9413;6.9389,50.9366&mode=pedestrian&walk=hike&wc=1");
   await page

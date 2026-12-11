@@ -7,6 +7,7 @@ import {
 } from "./directions/valhalla.ts";
 import type { LngLat } from "./lib/geo.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
+import type { OutingSettings } from "./outing/outing.ts";
 import type { QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
 import type { TransitItinerary } from "./transit/motis.ts";
@@ -126,6 +127,11 @@ export interface AppState {
   measure?: Array<[number, number]>;
   /** "Report a problem" dialog open for this spot. */
   report?: Report;
+  /**
+   * An Outing (GLOSSARY.md) around the trip, which is its Tour (on foot or by bike): how the
+   * Approach and the Return go and where they start. Its time is `transitTime`.
+   */
+  outing?: OutingSettings;
 }
 
 export interface TransitTime {
@@ -213,6 +219,8 @@ export type Action =
       page?: "earlier" | "later";
     }
   | { type: "setTransitTime"; time: TransitTime }
+  /** Plan the trip as the Tour of an Outing (unset: a plain trip again). */
+  | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
   | { type: "startNavigation" }
@@ -434,7 +442,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "settings" };
     case "openDirections": {
       const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
-      return { ...clearRoutes(state), view: "directions", waypoints };
+      const { outing: _outing, ...rest } = clearRoutes(state);
+      return { ...rest, view: "directions", waypoints };
     }
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
@@ -514,8 +523,16 @@ export function reducer(state: AppState, action: Action): AppState {
       const { measure: _measure, ...rest } = state;
       return rest;
     }
-    case "setMode":
-      return { ...clearRoutes(state), mode: action.mode };
+    case "setMode": {
+      // an Outing's Tour is on foot or by bike
+      const { outing, ...rest } = clearRoutes(state);
+      const tour = action.mode === "pedestrian" || action.mode === "bicycle";
+      return { ...rest, mode: action.mode, ...(outing && tour ? { outing } : {}) };
+    }
+    case "setOuting": {
+      const { outing: _outing, ...rest } = state;
+      return action.outing ? { ...rest, outing: action.outing } : rest;
+    }
     case "setOptions":
       return { ...clearRoutes(state), options: { ...state.options, ...action.options } };
     case "retryRoutes": {
@@ -603,7 +620,10 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "setTransitTime":
-      return { ...clearRoutes(state), transitTime: action.time };
+      // a walk or ride doesn't depend on the clock (an Outing's time is only its Approach's)
+      return state.mode === "transit" || state.mode === "auto"
+        ? { ...clearRoutes(state), transitTime: action.time }
+        : { ...state, transitTime: action.time };
     case "selectRoute":
       return { ...state, selectedRoute: action.index };
     case "pickOnMap":
@@ -651,6 +671,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // the lookups of the card of then: a restored card waits only for PlaceCard's own
         lookingUp: _lookingUp,
         lookedUp: _lookedUp,
+        outing: _outing,
         ...rest
       } = state;
       // Same route inputs (e.g. back from navigation to directions): keep the routes, the
@@ -680,6 +701,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.areaFrom) next.areaFrom = action.snapshot.areaFrom;
       if (action.snapshot.brand) next.brand = action.snapshot.brand;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
+      if (action.snapshot.outing) next.outing = action.snapshot.outing;
       return next;
     }
   }

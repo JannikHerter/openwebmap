@@ -1,0 +1,221 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_ROUTE_OPTIONS, type Route } from "../directions/valhalla.ts";
+import type { LngLat } from "../lib/geo.ts";
+import type { TransitItinerary, TransitQuery } from "../transit/motis.ts";
+import {
+  bestItinerary,
+  din33466S,
+  endOfDay,
+  type OutingDeps,
+  planOuting,
+  tourDuration,
+} from "./outing.ts";
+
+const H = 3_600_000;
+const T0 = Date.UTC(2026, 11, 12, 7, 0); // Saturday 08:00 in Germany
+
+const route = (shape: LngLat[], timeS: number, extra: Partial<Route> = {}): Route =>
+  ({
+    id: "r",
+    costing: "pedestrian",
+    shape,
+    lengthM: 10_000,
+    timeS,
+    maneuvers: [],
+    via: [],
+    roads: [],
+    hasTolls: false,
+    hasHighways: false,
+    hasFerry: false,
+    ...extra,
+  }) as unknown as Route;
+
+const itinerary = (start: number, end: number, transit = true): TransitItinerary => ({
+  id: `${start}`,
+  start,
+  end,
+  durationS: (end - start) / 1000,
+  transfers: 0,
+  realTime: false,
+  cancelled: false,
+  legs: transit ? [{ kind: "transit" } as TransitItinerary["legs"][number]] : [],
+});
+
+const HOME: LngLat = [6.9583, 50.9413];
+const START: LngLat = [6.4166, 50.5397];
+const END: LngLat = [6.5, 50.6];
+const tour = route([START, END], 3 * 3600, {
+  lengthM: 12_000,
+  elevation: { distancesM: [], heightsM: [], ascentM: 600, descentM: 400 },
+});
+
+describe("din33466S", () => {
+  it("adds half the shorter of flat and vertical time to the longer", () => {
+    // 12 km = 3 h flat; 600 m up + 400 m down = 2 h + 0.8 h = 2.8 h; 3 + 1.4 = 4.4 h
+    expect(din33466S(12_000, 600, 400)).toBe(Math.round(4.4 * 3600));
+    // flat land: the distance alone
+    expect(din33466S(8_000, 0, 0)).toBe(2 * 3600);
+    // Schierke → Brocken (7.5 km, ~540 m up): ~2 h 47 min, Valhalla walks it in 2 h 17 min
+    expect(Math.round(din33466S(7_510, 540, 0) / 60)).toBe(167);
+  });
+  it("is the Tour's time on foot with heights, the router's otherwise", () => {
+    expect(tourDuration(tour, "pedestrian")).toEqual({ seconds: 15_840, din: true });
+    expect(tourDuration(tour, "bicycle")).toEqual({ seconds: 3 * 3600, din: false });
+    expect(tourDuration(route([START, END], 999), "pedestrian")).toEqual({
+      seconds: 999,
+      din: false,
+    });
+  });
+});
+
+describe("bestItinerary and endOfDay", () => {
+  it("arrives first when leaving at a time, leaves last when arriving by one", () => {
+    const its = [
+      itinerary(T0, T0 + 3 * H),
+      itinerary(T0 + H, T0 + 2 * H),
+      itinerary(T0 + 2 * H, T0 + 4 * H),
+    ];
+    expect(bestItinerary(its, false)?.end).toBe(T0 + 2 * H);
+    expect(bestItinerary(its, true)?.start).toBe(T0 + 2 * H);
+    expect(bestItinerary([{ ...itinerary(T0, T0 + H), cancelled: true }], false)).toBeUndefined();
+  });
+  it("is 23:59 of the same local day", () => {
+    const end = new Date(endOfDay(T0));
+    expect([end.getHours(), end.getMinutes()]).toEqual([23, 59]);
+    expect(end.getDate()).toBe(new Date(T0).getDate());
+  });
+});
+
+/** Fakes: public transport answers by question, the router by the mode and its ends. */
+function fakes(
+  plan: (q: TransitQuery) => TransitItinerary[],
+  routes: Partial<Record<string, Route>>,
+  parkings: LngLat[] = [],
+) {
+  const asked: TransitQuery[] = [];
+  const deps: OutingDeps = {
+    plan: async (q) => {
+      asked.push(q);
+      return { itineraries: plan(q) };
+    },
+    route: async (waypoints, mode) => {
+      const r = routes[mode];
+      return r ? [{ ...r, shape: [waypoints[0] as LngLat, waypoints.at(-1) as LngLat] }] : [];
+    },
+    parkings: async () => parkings.map((p, i) => ({ id: `p${i}`, name: `P${i}`, lngLat: p })),
+  };
+  return { deps, asked };
+}
+
+describe("planOuting by public transport", () => {
+  it("leaves at the time, starts the Return at the Tour's estimated end, knows the last one", async () => {
+    const { deps, asked } = fakes((q) => {
+      if (q.to === START)
+        return [itinerary(T0 + 0.25 * H, T0 + 2 * H), itinerary(T0 + H, T0 + 2.5 * H)];
+      if (!q.arriveBy) return [itinerary((q.time ?? 0) + 0.5 * H, (q.time ?? 0) + 2.5 * H)];
+      return [itinerary(T0 + 10 * H, T0 + 12 * H), itinerary(T0 + 11 * H, T0 + 13 * H)];
+    }, {});
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour,
+        tourMode: "pedestrian",
+        approach: "transit",
+        time: { arriveBy: false, time: T0 },
+        options: DEFAULT_ROUTE_OPTIONS,
+      },
+      undefined,
+      deps,
+    );
+    expect(plan.approach.end).toBe(T0 + 2 * H);
+    expect(plan.tourEnd).toBe(T0 + 2 * H + 15_840_000);
+    // the Return is asked for from the Tour's end at its estimated end
+    const back = asked.find((q) => q.from === END && !q.arriveBy);
+    expect(back?.time).toBe(plan.tourEnd);
+    expect(plan.ret?.start).toBe(plan.tourEnd + 0.5 * H);
+    expect(plan.lastReturn?.start).toBe(T0 + 11 * H);
+    expect(plan.late).toBe(false);
+  });
+
+  it("warns when the Tour ends after the last Return has left", async () => {
+    const { deps } = fakes((q) => {
+      if (q.to === START) return [itinerary(T0, T0 + 6 * H)];
+      if (!q.arriveBy) return [];
+      return [itinerary(T0 + 9 * H, T0 + 10 * H)];
+    }, {});
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour,
+        tourMode: "pedestrian",
+        approach: "transit",
+        time: { arriveBy: false, time: T0 },
+        options: DEFAULT_ROUTE_OPTIONS,
+      },
+      undefined,
+      deps,
+    );
+    expect(plan.ret).toBeUndefined();
+    expect(plan.late).toBe(true);
+  });
+});
+
+describe("planOuting by car", () => {
+  const routes = {
+    auto: route([], 3600, { costing: "auto" }),
+    pedestrian: route([], 600),
+  };
+
+  it("drives to the nearest car park, walks to the start, and back to the car by the quicker way", async () => {
+    const near: LngLat = [6.42, 50.542];
+    const { deps } = fakes(
+      (q) => [itinerary((q.time ?? 0) + 0.1 * H, (q.time ?? 0) + 0.5 * H)],
+      routes,
+      [[6.43, 50.55], near],
+    );
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour,
+        tourMode: "pedestrian",
+        approach: "car",
+        time: { arriveBy: false, time: T0 },
+        options: DEFAULT_ROUTE_OPTIONS,
+      },
+      undefined,
+      deps,
+    );
+    expect(plan.parking?.lngLat).toEqual(near);
+    expect(plan.approach.drive?.shape.at(-1)).toEqual(near);
+    // drive 1 h, walk 10 min to the start
+    expect(plan.tourStart).toBe(T0 + H + 600_000);
+    // the end is far from the car: walking (10 min in the fake) beats the bus (30 min)
+    expect(plan.ret?.walk).toBeDefined();
+    expect(plan.ret?.itinerary).toBeUndefined();
+    expect(plan.ret?.end).toBe(plan.tourEnd + 600_000 + H);
+    expect(plan.late).toBe(false);
+  });
+
+  it("arriving by a time leaves as much earlier as the drive and the walk take", async () => {
+    const { deps } = fakes(() => [], routes);
+    const at = T0 + 3 * H;
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour: { ...tour, shape: [START, START] },
+        tourMode: "pedestrian",
+        approach: "car",
+        time: { arriveBy: true, time: at },
+        options: DEFAULT_ROUTE_OPTIONS,
+      },
+      undefined,
+      deps,
+    );
+    // no car park nearby: the car route ends at the start, no walk
+    expect(plan.parking).toBeUndefined();
+    expect(plan.approach.start).toBe(at - H);
+    expect(plan.tourStart).toBe(at);
+    // a round Tour ends at the car: drive home at once
+    expect(plan.ret?.end).toBe(plan.tourEnd + H);
+  });
+});

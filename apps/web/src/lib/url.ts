@@ -9,6 +9,7 @@ import type {
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
 import { parseLngLat } from "./geo.ts";
+import { t } from "./i18n.ts";
 import { incomingFromSearch } from "./incoming.ts";
 
 /**
@@ -27,6 +28,29 @@ import { incomingFromSearch } from "./incoming.ts";
 const MODES: TravelMode[] = ["auto", "bicycle", "pedestrian", "transit"];
 /** "Reachable within" is street-network only. */
 const REACH_MODES: StreetMode[] = ["auto", "bicycle", "pedestrian"];
+
+/**
+ * An Outing around a walk or bike trip: `outing=transit|car`, and where it starts when that
+ * isn't Home or the current location (`ofrom=lon,lat&oname=…`).
+ */
+function outingFrom(params: URLSearchParams, mode: TravelMode): Pick<AppState, "outing"> {
+  const approach = params.get("outing");
+  if (
+    (approach !== "transit" && approach !== "car") ||
+    (mode !== "pedestrian" && mode !== "bicycle")
+  )
+    return {};
+  const at = parseLngLat(params.get("ofrom") ?? "");
+  const from: Place | undefined = at
+    ? {
+        id: `pin:${params.get("ofrom")}`,
+        name: params.get("oname") || t("outingFrom"),
+        lngLat: at,
+        isPin: true,
+      }
+    : undefined;
+  return { outing: { approach, ...(from ? { from } : {}) } };
+}
 
 function transitTimeFrom(params: URLSearchParams): TransitTime {
   const at = Date.parse(params.get("at") ?? "");
@@ -118,6 +142,7 @@ export function stateFromUrl(search: string): AppState {
         mode,
         options: { ...initialState.options, ...routeOptionsFrom(params, mode) },
         transitTime: transitTimeFrom(params),
+        ...outingFrom(params, mode),
       };
     }
   }
@@ -240,6 +265,9 @@ export function urlFromState(state: AppState): string {
     "at",
     "arrive",
     "cat",
+    "outing",
+    "ofrom",
+    "oname",
     ...OPTION_KEYS,
     ...INCOMING_KEYS,
   ])
@@ -274,7 +302,15 @@ export function urlFromState(state: AppState): string {
     if (charging.length) params.set("chg", charging.join(","));
     params.set("mode", state.mode);
     for (const [k, v] of routeOptionParams(state.options, state.mode)) params.set(k, v);
-    if (state.mode === "transit" || state.mode === "auto") {
+    if (state.outing) {
+      params.set("outing", state.outing.approach);
+      const from = state.outing.from;
+      if (from && !from.isMyLocation) {
+        params.set("ofrom", `${from.lngLat[0].toFixed(6)},${from.lngLat[1].toFixed(6)}`);
+        params.set("oname", from.name);
+      }
+    }
+    if (state.mode === "transit" || state.mode === "auto" || state.outing) {
       // while a planned trip is driven now, the link stays the planned trip
       const { time, arriveBy } = state.plannedTransitTime ?? state.transitTime;
       if (time !== undefined) params.set("at", new Date(time).toISOString());
@@ -300,6 +336,7 @@ export interface HistorySnapshot {
   options: AppState["options"];
   reachMinutes?: number;
   transitTime?: TransitTime;
+  outing?: AppState["outing"];
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
@@ -319,6 +356,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.areaCenter) snap.areaCenter = state.areaCenter;
   if (state.areaFrom) snap.areaFrom = state.areaFrom;
   if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
+  if (state.outing) snap.outing = state.outing;
   return snap;
 }
 

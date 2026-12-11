@@ -1646,6 +1646,84 @@ details[open] > summary:not(.plain)::after {
   font-weight: 600;
 }
 
+/* an Outing around the route: the way there and back, as a timeline */
+.outing-card {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.outing-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.outing-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 1em;
+}
+
+.outing-approach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.outing-timeline {
+  list-style: none;
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 0.92em;
+}
+
+.outing-timeline > li {
+  display: grid;
+  grid-template-columns: 3.2em 1fr;
+  gap: 8px;
+}
+
+.outing-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.outing-leg-parts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.outing-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.outing-timeline > li.outing-late {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--danger);
+}
+
+.outing-timeline > li.outing-total {
+  display: block;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}
+
 /* traffic, energy, zones, closures: one line each, icon first */
 .route-facts {
   display: grid;

@@ -1,0 +1,309 @@
+import type { GeoJSONSource } from "maplibre-gl";
+import { useEffect, useState } from "react";
+import type { Route, RouteOptions, StreetMode } from "../directions/valhalla.ts";
+import { formatDuration, formatTime } from "../lib/format.ts";
+import type { LngLat } from "../lib/geo.ts";
+import { t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
+import { LABELS_START_LAYER } from "../map/style.ts";
+import { useSaved } from "../place/saved.ts";
+import { myLocationPlace } from "../search/PlaceInput.tsx";
+import type { Place } from "../search/photon.ts";
+import { type TransitTime, useDispatch } from "../state.tsx";
+import { LegChips } from "../transit/TransitPanel.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import {
+  type ApproachMode,
+  type OutingLeg,
+  type OutingPlan,
+  type OutingSettings,
+  planOuting,
+} from "./outing.ts";
+
+const time = (ms: number) => formatTime(new Date(ms));
+
+/** Where the Outing starts: the chosen place, else Home, else the current location. */
+function useOutingHome(outing: OutingSettings): { place?: Place; failed: boolean } {
+  const [saved] = useSaved();
+  const home = saved.find((p) => p.label === "home");
+  const chosen = outing.from ?? home;
+  const [here, setHere] = useState<Place | undefined>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (chosen) return;
+    let live = true;
+    myLocationPlace()
+      .then((p) => live && setHere(p))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [chosen]);
+  const place = chosen ?? here;
+  return { ...(place ? { place } : {}), failed: !place && failed };
+}
+
+/**
+ * One way between home and the Tour in the order it goes: there, the drive and the walk from
+ * the car (or public transport); back, the walk or public transport to the car, then the drive.
+ */
+function LegLine({ leg, back }: { leg: OutingLeg; back?: boolean }) {
+  const drive = leg.drive ? (
+    <span key="drive" className="outing-part">
+      <Icon name="car" size={14} /> {formatDuration(leg.drive.timeS)}
+    </span>
+  ) : null;
+  const walk = leg.walk ? (
+    <span key="walk" className="outing-part">
+      <Icon name="walk" size={14} /> {formatDuration(leg.walk.timeS)}
+    </span>
+  ) : null;
+  const transit = leg.itinerary ? <LegChips key="transit" itinerary={leg.itinerary} /> : null;
+  return (
+    <span className="outing-leg-parts">
+      {back ? [transit, walk, drive] : [drive, walk, transit]}
+    </span>
+  );
+}
+
+/** The Outing's timeline: Approach, Tour, Return, the last Return home and the whole day. */
+function Timeline({
+  plan,
+  approach,
+  homeName,
+}: {
+  plan: OutingPlan;
+  approach: ApproachMode;
+  homeName: string;
+}) {
+  return (
+    <ol className="outing-timeline">
+      <li>
+        <span className="outing-time">{time(plan.approach.start)}</span>
+        <div>
+          <strong>{t("outingApproach")}</strong>
+          <span className="muted"> · {t("outingFromPlace", { place: homeName })}</span>
+          <div>
+            <LegLine leg={plan.approach} />
+          </div>
+          {plan.parking ? (
+            <div className="muted">{t("outingParkAt", { name: plan.parking.name })}</div>
+          ) : approach === "car" ? (
+            <div className="muted">{t("outingParkNearStart")}</div>
+          ) : null}
+        </div>
+      </li>
+      <li>
+        <span className="outing-time">{time(plan.tourStart)}</span>
+        <div>
+          <strong>{t("outingTour")}</strong>
+          <div>
+            {t(plan.tourDin ? "outingTourDin" : "outingTourTime", {
+              duration: formatDuration(plan.tourS),
+            })}
+          </div>
+          <div className="muted">{t("outingTourEnds", { time: time(plan.tourEnd) })}</div>
+        </div>
+      </li>
+      <li>
+        <span className="outing-time">{plan.ret ? time(plan.ret.start) : "–"}</span>
+        <div>
+          <strong>{t("outingReturn")}</strong>
+          {plan.ret ? (
+            <>
+              <div>
+                <LegLine leg={plan.ret} back />
+              </div>
+              <div className="muted">{t("outingHomeAt", { time: time(plan.ret.end) })}</div>
+            </>
+          ) : (
+            <div>{t("outingNoReturn")}</div>
+          )}
+          {plan.lastReturn ? (
+            <div className="muted">
+              {t(approach === "car" ? "outingLastToCar" : "outingLastReturn", {
+                time: time(plan.lastReturn.start),
+              })}
+            </div>
+          ) : null}
+        </div>
+      </li>
+      {plan.late ? (
+        <li className="outing-late">
+          <Icon name="warning" size={16} />
+          <span>{t("outingLate")}</span>
+        </li>
+      ) : null}
+      {plan.ret ? (
+        <li className="outing-total">
+          <span>
+            {t("outingTotal", {
+              duration: formatDuration((plan.ret.end - plan.approach.start) / 1000),
+            })}
+          </span>
+        </li>
+      ) : null}
+    </ol>
+  );
+}
+
+/**
+ * The Outing around the selected route (its Tour): how to get to its start and back home, by
+ * public transport or by car, with the times of the day (ADR 0019).
+ */
+export function OutingCard({
+  outing,
+  route,
+  mode,
+  options,
+  when,
+}: {
+  outing: OutingSettings;
+  route: Route;
+  mode: StreetMode;
+  options: RouteOptions;
+  when: TransitTime;
+}) {
+  const dispatch = useDispatch();
+  const home = useOutingHome(outing);
+  const [plan, setPlan] = useState<OutingPlan | undefined>();
+  const [status, setStatus] = useState<"busy" | "done" | "noApproach" | "failed">("busy");
+  const homeAt = home.place?.lngLat;
+  useEffect(() => {
+    if (!homeAt) return;
+    const controller = new AbortController();
+    setPlan(undefined);
+    setStatus("busy");
+    planOuting(
+      { home: homeAt, tour: route, tourMode: mode, approach: outing.approach, time: when, options },
+      controller.signal,
+    )
+      .then((p) => {
+        setPlan(p);
+        setStatus("done");
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setStatus(err instanceof Error && err.name === "OutingError" ? "noApproach" : "failed");
+      });
+    return () => controller.abort();
+  }, [homeAt?.[0], homeAt?.[1], route, mode, outing.approach, when, options]);
+  useOutingLines(plan);
+  const set = (approach: ApproachMode) =>
+    dispatch({ type: "setOuting", outing: { ...outing, approach } });
+  const homeName = home.place?.isMyLocation ? t("outingYourLocation") : (home.place?.name ?? "");
+  return (
+    <section className="outing-card" aria-label={t("outing")}>
+      <header>
+        <h3>
+          <Icon name="mountain" size={18} /> {t("outing")}
+        </h3>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("outingEnd")}
+          onClick={() => dispatch({ type: "setOuting" })}
+        >
+          <Icon name="close" size={18} />
+        </button>
+      </header>
+      <fieldset className="outing-approach" aria-label={t("outingHow")}>
+        {(["transit", "car"] as const).map((a) => (
+          <button
+            key={a}
+            type="button"
+            aria-pressed={outing.approach === a}
+            className={`chip-button${outing.approach === a ? " active" : ""}`}
+            onClick={() => set(a)}
+          >
+            <Icon name={a === "transit" ? "transit" : "car"} size={16} />
+            <span>{t(a === "transit" ? "outingByTransit" : "outingByCar")}</span>
+          </button>
+        ))}
+      </fieldset>
+      {home.failed ? <p className="status error">{t("outingNoStart")}</p> : null}
+      {status === "busy" && !home.failed ? <p className="status">{t("outingPlanning")}</p> : null}
+      {status === "noApproach" ? <p className="status error">{t("outingNoApproach")}</p> : null}
+      {status === "failed" ? <p className="status error">{t("outingFailed")}</p> : null}
+      {plan && status === "done" ? (
+        <Timeline plan={plan} approach={outing.approach} homeName={homeName} />
+      ) : null}
+    </section>
+  );
+}
+
+const SOURCE = "owm-outing";
+const EMPTY = { type: "FeatureCollection" as const, features: [] };
+
+/** The Approach and the Return on the map: public transport in its lines' colours, car grey. */
+function useOutingLines(plan: OutingPlan | undefined) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map) return;
+    const lines: Array<{ kind: string; color: string; shape: LngLat[] }> = [];
+    for (const leg of plan ? [plan.approach, plan.ret] : []) {
+      if (!leg) continue;
+      for (const l of leg.itinerary?.legs ?? [])
+        if (l.shape.length >= 2)
+          lines.push({
+            kind: l.kind === "transit" ? "transit" : "walk",
+            color: l.color ?? "#64748b",
+            shape: l.shape,
+          });
+      if (leg.drive) lines.push({ kind: "car", color: "#475569", shape: leg.drive.shape });
+      if (leg.walk) lines.push({ kind: "walk", color: "#64748b", shape: leg.walk.shape });
+    }
+    const data = {
+      type: "FeatureCollection" as const,
+      features: lines.map((l) => ({
+        type: "Feature" as const,
+        properties: { kind: l.kind, color: l.color },
+        geometry: { type: "LineString" as const, coordinates: l.shape },
+      })),
+    };
+    const add = () => {
+      const source = map.getSource(SOURCE) as GeoJSONSource | undefined;
+      if (source) return source.setData(data);
+      const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+      map.addSource(SOURCE, { type: "geojson", data });
+      map.addLayer(
+        {
+          id: SOURCE,
+          type: "line",
+          source: SOURCE,
+          metadata: { "owm:below-labels": true },
+          filter: ["!=", ["get", "kind"], "walk"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": ["get", "color"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3, 15, 6],
+            "line-opacity": 0.8,
+          },
+        },
+        before,
+      );
+      map.addLayer(
+        {
+          id: `${SOURCE}-walk`,
+          type: "line",
+          source: SOURCE,
+          metadata: { "owm:below-labels": true },
+          filter: ["==", ["get", "kind"], "walk"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#64748b",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 8, 2.5, 15, 5],
+            "line-dasharray": [0.1, 1.8],
+          },
+        },
+        before,
+      );
+    };
+    add();
+    map.on("style.load", add);
+    return () => {
+      map.off("style.load", add);
+      (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(EMPTY);
+    };
+  }, [map, plan]);
+}

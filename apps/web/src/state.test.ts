@@ -6,6 +6,21 @@ import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
 describe("reducer", () => {
+  it("an Outing is for a walk or a ride, and its time leaves the walk's route alone", () => {
+    const walk = { ...initialState, mode: "pedestrian" as const };
+    const outing = reducer(walk, { type: "setOuting", outing: { approach: "transit" } });
+    expect(outing.outing).toEqual({ approach: "transit" });
+    const later = reducer(
+      { ...outing, routes: [{} as never], routeStatus: "ready" },
+      { type: "setTransitTime", time: { arriveBy: false, time: 1 } },
+    );
+    expect(later.routes).toHaveLength(1);
+    expect(later.transitTime.time).toBe(1);
+    expect(reducer(outing, { type: "setMode", mode: "bicycle" }).outing).toBeDefined();
+    expect(reducer(outing, { type: "setMode", mode: "auto" }).outing).toBeUndefined();
+    expect(reducer(outing, { type: "setOuting" }).outing).toBeUndefined();
+  });
+
   it("a card's lookup of tags belongs to that card only (its photos wait for it)", () => {
     const tapped = reducer(initialState, { type: "showPlace", place: place(7), lookingUp: true });
     expect(tapped.lookingUp).toBe("p7");

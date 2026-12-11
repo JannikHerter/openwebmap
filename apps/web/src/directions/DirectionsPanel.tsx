@@ -14,6 +14,7 @@ import { type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
+import { OutingCard } from "../outing/OutingCard.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
@@ -303,8 +304,9 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const [open, setOpen] = useState<Extra>();
   const panelId = useId();
   const tools = mode !== "transit";
-  // the clock matters for public transport and for traffic on the road
-  const timed = mode === "transit" || mode === "auto";
+  const { outing } = useAppState();
+  // the clock matters for public transport, for traffic on the road and for an Outing
+  const timed = mode === "transit" || mode === "auto" || outing !== undefined;
   const shown = open === "tools" && !tools ? undefined : open;
   // Trip tools stay mounted once opened: a typed junction list or a running request survives
   // a look at the options
@@ -953,6 +955,15 @@ export function DirectionsPanel() {
               <span>{t("start")}</span>
             </button>
           </StickySummary>
+          {state.outing && (mode === "pedestrian" || mode === "bicycle") ? (
+            <OutingCard
+              outing={state.outing}
+              route={route}
+              mode={mode}
+              options={options}
+              when={transitTime}
+            />
+          ) : null}
           <div className="route-details">
             <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
             <div className="route-facts">

@@ -1,0 +1,311 @@
+/*
+ * An Outing (GLOSSARY.md): the Approach from home to the start of a Tour, the Tour itself on
+ * foot or by bike, and the Return from its end, with one overall time. Put together here from
+ * the existing APIs, not by a server endpoint (ADR 0019): the transit service for public
+ * transport, Valhalla for the car and the walks. Kotlin port: core/outing/Outing.kt.
+ */
+import {
+  DEFAULT_ROUTE_OPTIONS,
+  fetchRoutes,
+  type Route,
+  type RouteOptions,
+  type StreetMode,
+} from "../directions/valhalla.ts";
+import { distanceM, type LngLat } from "../lib/geo.ts";
+import { nearbyPlaces, type Place } from "../search/photon.ts";
+import type { TransitTime } from "../state.tsx";
+import { planTransit, type TransitItinerary, type TransitQuery } from "../transit/motis.ts";
+
+/** How the Approach and the Return go: public transport (and walking), or by car. */
+export type ApproachMode = "transit" | "car";
+
+/** What the user chose for an Outing (the Tour is the trip in the directions panel). */
+export interface OutingSettings {
+  approach: ApproachMode;
+  /** Where the Approach starts and the Return ends; unset: Home, else the current location. */
+  from?: Place;
+}
+
+/** One way between home and the Tour: a public transport itinerary, or a drive and a walk. */
+export interface OutingLeg {
+  /** Epoch ms. */
+  start: number;
+  end: number;
+  itinerary?: TransitItinerary;
+  drive?: Route;
+  walk?: Route;
+}
+
+export interface OutingPlan {
+  approach: OutingLeg;
+  tourStart: number;
+  tourEnd: number;
+  tourS: number;
+  /** The Tour's time is DIN 33466 hiking time (else the router's). */
+  tourDin: boolean;
+  /** The Return from the Tour's estimated end; missing when none was found that day. */
+  ret?: OutingLeg;
+  /** By public transport: the last Return that still gets home that day. */
+  lastReturn?: OutingLeg;
+  /** The Tour ends after the last Return leaves (or none goes at all). */
+  late: boolean;
+  /** By car: the car park the app suggests near the Tour's start (none named nearby: unset). */
+  parking?: Place;
+}
+
+/**
+ * Walking time by DIN 33466, the German standard for hiking signs: 4 km/h on the flat, 300 m
+ * up or 500 m down an hour; the longer of the two plus half the shorter.
+ */
+export function din33466S(distanceM: number, ascentM: number, descentM: number): number {
+  const flat = distanceM / 4000;
+  const vertical = ascentM / 300 + descentM / 500;
+  return Math.round((Math.max(flat, vertical) + Math.min(flat, vertical) / 2) * 3600);
+}
+
+/** The Tour's time: DIN 33466 on foot when the route has heights, the router's otherwise. */
+export function tourDuration(route: Route, mode: StreetMode): { seconds: number; din: boolean } {
+  if (mode === "pedestrian" && route.elevation)
+    return {
+      seconds: din33466S(route.lengthM, route.elevation.ascentM, route.elevation.descentM),
+      din: true,
+    };
+  return { seconds: route.timeS, din: false };
+}
+
+/** A Tour's end this close to the car is walked back to without asking public transport. */
+const BACK_TO_CAR_WALK_M = 300;
+/** Car parks this far from the Tour's start are offered (straight line). */
+const PARKING_RADIUS_KM = 1;
+/** A car route ending this close to the Tour's start needs no walk from the car. */
+const NO_WALK_M = 50;
+
+const leg = (it: TransitItinerary): OutingLeg => ({ start: it.start, end: it.end, itinerary: it });
+
+/** The itinerary that arrives first (leaving at a time) or leaves last (arriving by one). */
+export function bestItinerary(
+  itineraries: TransitItinerary[],
+  arriveBy: boolean,
+): TransitItinerary | undefined {
+  const usable = itineraries.filter((it) => !it.cancelled);
+  if (!usable.length) return undefined;
+  return usable.reduce((best, it) =>
+    arriveBy ? (it.start > best.start ? it : best) : it.end < best.end ? it : best,
+  );
+}
+
+/** The end of the local day `ms` falls on (23:59): "the last connection home that day". */
+export function endOfDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(23, 59, 0, 0);
+  return d.getTime();
+}
+
+export interface OutingDeps {
+  plan(
+    q: TransitQuery,
+    signal?: AbortSignal,
+  ): Promise<{ itineraries: TransitItinerary[]; walk?: TransitItinerary }>;
+  route(
+    waypoints: LngLat[],
+    mode: StreetMode,
+    options: RouteOptions,
+    signal?: AbortSignal,
+    when?: TransitTime,
+  ): Promise<Route[]>;
+  parkings(near: LngLat, signal?: AbortSignal): Promise<Place[]>;
+}
+
+const realDeps: OutingDeps = {
+  plan: planTransit,
+  route: (waypoints, mode, options, signal, when) =>
+    fetchRoutes(waypoints, mode, options, signal, when),
+  parkings: (near, signal) =>
+    nearbyPlaces(near, ["amenity:parking"], { radiusKm: PARKING_RADIUS_KM, limit: 20, signal }),
+};
+
+async function transitLeg(
+  deps: OutingDeps,
+  from: LngLat,
+  to: LngLat,
+  time: number,
+  arriveBy: boolean,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<OutingLeg | undefined> {
+  const plan = await deps.plan(
+    {
+      from,
+      to,
+      time,
+      arriveBy,
+      wheelchair: options.wheelchair,
+      regionalOnly: options.regionalOnly,
+    },
+    signal,
+  );
+  const it = bestItinerary(plan.itineraries, arriveBy) ?? plan.walk;
+  return it ? leg(it) : undefined;
+}
+
+async function firstRoute(
+  deps: OutingDeps,
+  waypoints: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  signal?: AbortSignal,
+  when?: TransitTime,
+): Promise<Route> {
+  const route = (await deps.route(waypoints, mode, options, signal, when))[0];
+  if (!route) throw new Error("no route");
+  return route;
+}
+
+export interface OutingInput {
+  home: LngLat;
+  /** The Tour's route (the selected route of the trip) and how it is travelled. */
+  tour: Route;
+  tourMode: StreetMode;
+  approach: ApproachMode;
+  /** When the Approach leaves (`arriveBy`: when it reaches the Tour's start); unset: now. */
+  time: TransitTime;
+  options: RouteOptions;
+}
+
+/**
+ * Plans an Outing: the Approach for the chosen time, the Tour's estimated duration, the Return
+ * from its end and, by public transport, the last Return that still gets home that day. By
+ * car the Return goes back to the parked car first (walking, or by public transport when that
+ * is faster), then drives home.
+ */
+export async function planOuting(
+  input: OutingInput,
+  signal?: AbortSignal,
+  deps: OutingDeps = realDeps,
+  now = Date.now(),
+): Promise<OutingPlan> {
+  const tourFrom = input.tour.shape[0];
+  const tourTo = input.tour.shape.at(-1);
+  if (!tourFrom || !tourTo) throw new Error("empty tour");
+  const { seconds: tourS, din: tourDin } = tourDuration(input.tour, input.tourMode);
+  const time = input.time.time ?? now;
+  const arriveBy = input.time.arriveBy && input.time.time !== undefined;
+  const walking: RouteOptions = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: input.options.wheelchair };
+
+  if (input.approach === "transit") {
+    const approach = await transitLeg(
+      deps,
+      input.home,
+      tourFrom,
+      time,
+      arriveBy,
+      input.options,
+      signal,
+    );
+    if (!approach) throw new OutingError("approach");
+    const tourStart = approach.end;
+    const tourEnd = tourStart + tourS * 1000;
+    const [ret, lastReturn] = await Promise.all([
+      transitLeg(deps, tourTo, input.home, tourEnd, false, input.options, signal),
+      transitLeg(deps, tourTo, input.home, endOfDay(tourEnd), true, input.options, signal),
+    ]);
+    // the last one that day: a walk home (no connection at all) is no "last connection"
+    const last = lastReturn?.itinerary?.legs.some((l) => l.kind === "transit")
+      ? lastReturn
+      : undefined;
+    return {
+      approach,
+      tourStart,
+      tourEnd,
+      tourS,
+      tourDin,
+      ...(ret ? { ret } : {}),
+      ...(last ? { lastReturn: last } : {}),
+      late: !ret || (last !== undefined && last.start < tourEnd),
+    };
+  }
+
+  // by car: to a named car park near the start, else as close as the roads go
+  const parking = await deps
+    .parkings(tourFrom, signal)
+    .then((places) =>
+      places.sort((a, b) => distanceM(tourFrom, a.lngLat) - distanceM(tourFrom, b.lngLat)).at(0),
+    )
+    .catch(() => undefined);
+  const driveTo = parking?.lngLat ?? tourFrom;
+  const when: TransitTime = { arriveBy: false, time };
+  let drive = await firstRoute(deps, [input.home, driveTo], "auto", input.options, signal, when);
+  const car = drive.shape.at(-1) ?? driveTo;
+  const walkIn =
+    distanceM(car, tourFrom) > NO_WALK_M
+      ? await firstRoute(deps, [car, tourFrom], "pedestrian", walking, signal)
+      : undefined;
+  let start = time;
+  if (arriveBy) {
+    // arriving by a time: leave as much earlier as the drive and the walk take
+    start = time - (drive.timeS + (walkIn?.timeS ?? 0)) * 1000;
+    drive = await firstRoute(deps, [input.home, driveTo], "auto", input.options, signal, {
+      arriveBy: false,
+      time: start,
+    });
+  }
+  const tourStart = start + (drive.timeS + (walkIn?.timeS ?? 0)) * 1000;
+  const approach: OutingLeg = { start, end: tourStart, drive, ...(walkIn ? { walk: walkIn } : {}) };
+  const tourEnd = tourStart + tourS * 1000;
+
+  // back to the car: walk when it is close or quicker, else public transport
+  let back: OutingLeg | undefined;
+  let lastBack: OutingLeg | undefined;
+  if (distanceM(tourTo, car) > BACK_TO_CAR_WALK_M) {
+    const [walkBack, transit, last] = await Promise.all([
+      firstRoute(deps, [tourTo, car], "pedestrian", walking, signal).catch(() => undefined),
+      transitLeg(deps, tourTo, car, tourEnd, false, input.options, signal).catch(() => undefined),
+      transitLeg(deps, tourTo, car, endOfDay(tourEnd), true, input.options, signal).catch(
+        () => undefined,
+      ),
+    ]);
+    const walked = walkBack
+      ? { start: tourEnd, end: tourEnd + walkBack.timeS * 1000, walk: walkBack }
+      : undefined;
+    back = walked && (!transit || walked.end <= transit.end) ? walked : (transit ?? walked);
+    if (back?.itinerary && last?.itinerary?.legs.some((l) => l.kind === "transit")) lastBack = last;
+  } else if (distanceM(tourTo, car) > NO_WALK_M) {
+    const walkBack = await firstRoute(deps, [tourTo, car], "pedestrian", walking, signal);
+    back = { start: tourEnd, end: tourEnd + walkBack.timeS * 1000, walk: walkBack };
+  } else {
+    back = { start: tourEnd, end: tourEnd };
+  }
+  if (!back) throw new OutingError("return");
+  const home = await firstRoute(deps, [car, input.home], "auto", input.options, signal, {
+    arriveBy: false,
+    time: back.end,
+  });
+  const ret: OutingLeg = {
+    start: back.start,
+    end: back.end + home.timeS * 1000,
+    drive: home,
+    ...(back.walk ? { walk: back.walk } : {}),
+    ...(back.itinerary ? { itinerary: back.itinerary } : {}),
+  };
+  return {
+    approach,
+    tourStart,
+    tourEnd,
+    tourS,
+    tourDin,
+    ret,
+    ...(lastBack ? { lastReturn: lastBack } : {}),
+    late: lastBack !== undefined && lastBack.start < tourEnd,
+    ...(parking ? { parking } : {}),
+  };
+}
+
+/** No Approach (or Return) was found: `part` says which. */
+export class OutingError extends Error {
+  readonly part: "approach" | "return";
+  constructor(part: "approach" | "return") {
+    super(`no ${part}`);
+    this.name = "OutingError";
+    this.part = part;
+  }
+}

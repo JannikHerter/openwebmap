@@ -164,7 +164,7 @@ export function LineChip({
 }
 
 /** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
-function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
+export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
   // S 41") shown once: it is one ride for the passenger
   const legs = itinerary.legs
