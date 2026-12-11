@@ -17,8 +17,11 @@ WANTED = {
 }
 TOLERANCE = 0.003  # degrees (~200–330 m here)
 MIN_AREA = 0.0005  # deg² (~4 km²)
-# European part only (the Kingdom of the Netherlands includes Caribbean islands)
-CLIP = (2.0, 47.0, 16.0, 56.0)
+# European part only (the Kingdom of the Netherlands includes Caribbean islands): a polygon
+# not wholly inside is dropped, so this is Europe's box, not the region's (a source of a new
+# country south of 47° N or east of 16° E lost its areas without a word). With the Azores,
+# Madeira and the Canaries: Portugal's and Spain's imagery covers them
+CLIP = (-32.0, 27.0, 45.0, 72.0)
 
 
 def simplify(points, tol):
@@ -69,9 +72,11 @@ def main(src, dst):
         rings = []
         for polygon in polygons:
             outer = [tuple(p) for p in polygon[0]]
-            if not all(CLIP[0] <= x <= CLIP[2] and CLIP[1] <= y <= CLIP[3] for x, y in outer):
-                continue
             if area(outer) < MIN_AREA:
+                continue
+            if not all(CLIP[0] <= x <= CLIP[2] and CLIP[1] <= y <= CLIP[3] for x, y in outer):
+                x, y = outer[0]
+                print(f"  {by_id[rel]}: an area at {x:.1f}, {y:.1f} is outside Europe's box, dropped", file=sys.stderr)
                 continue
             ring = simplify(outer, TOLERANCE)
             if len(ring) >= 4:
