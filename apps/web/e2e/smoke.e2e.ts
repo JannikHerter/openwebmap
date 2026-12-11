@@ -691,21 +691,58 @@ test("a lazily loaded view dropped while the page loads: the app's reload and th
       await route.continue().catch(() => {});
     },
   );
+  // The view's code is dropped once both wait for it: the app, which asks for the route only
+  // after the render that imports the view (src/directions/RouteController.tsx), and the
+  // fixture, which loads every view (the navigation's is one the app doesn't need here). Both
+  // imports fail on that one request. (Dropped earlier, the app's reload could start before
+  // the fixture's wait for the code: Playwright holds that back until the next page is there.)
+  const appAsked = new Promise<void>((resolve) => {
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/route/route") resolve();
+    });
+  });
+  const fixtureAsked = new Promise<void>((resolve) => {
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/src/nav/Navigation.tsx") resolve();
+    });
+  });
   let directions = 0;
   await page.route(
     (url) => url.pathname === "/src/directions/DirectionsPanel.tsx",
-    (route) => (directions++ === 0 ? route.abort("internetdisconnected") : route.continue()),
-  );
-  // the fixture's wait for the views' code fails once the app reloads: on the place card's
-  let placeCard = 0;
-  await page.route(
-    (url) => url.pathname === "/src/place/PlaceCard.tsx",
     async (route) => {
-      if (placeCard++ > 0) return route.continue();
-      await appReloading;
+      if (directions++ > 0) return route.continue();
+      await Promise.all([appAsked, fixtureAsked]);
       return route.abort("internetdisconnected");
     },
   );
+  // The fixture hears of it only once the app's page load has gone out: the app's reload takes
+  // a while to get there, and a reload of the fixture's that came first would cancel it. The
+  // page asks over the network: Playwright evaluates nothing in it while the reload is pending.
+  await page.route(
+    (url) => url.pathname === "/e2e/app-reloading",
+    async (route) => {
+      await appReloading;
+      await route.fulfill({ status: 204 }).catch(() => {});
+    },
+  );
+  await page.addInitScript(() => {
+    type LoadAll = () => Promise<unknown>;
+    let loadAll: LoadAll | undefined;
+    // src/main.tsx sets it, e2e/fixtures.ts calls it
+    Object.defineProperty(window, "__owmLoadAll", {
+      configurable: true,
+      set: (load: LoadAll) => {
+        loadAll = load;
+      },
+      get: () =>
+        loadAll &&
+        (() =>
+          loadAll?.().catch(async (err: unknown) => {
+            await fetch("/e2e/app-reloading").catch(() => {});
+            throw err;
+          })),
+    });
+  });
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
   expect(documents).toBeGreaterThanOrEqual(3);
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
