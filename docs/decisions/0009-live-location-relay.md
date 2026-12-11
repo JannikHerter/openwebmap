@@ -41,8 +41,11 @@ the most sensitive data the app handles.
 - The viewer's map follows the shared position, so the map **tiles** it loads show roughly
   where that is, to whoever serves the tiles (the CDN in production, the gateway locally), as
   any map view shows what is looked at. Requests to our APIs that name the area in view (live
-  traffic, the aerial-photo credit, the search bias) are not made while a share is being
-  watched: a nearby list (restaurants, …) opened without a place looks around the viewer's own
-  position instead, and without one it isn't loaded. Only "Search this area", which the viewer
+  traffic, the search bias) are not made while a share is being watched. The aerial-photo
+  credit is the exception: it is only asked while the aerial photos show, and their tiles come
+  from the places service too, at a finer grid than the credit's rounded box, so it tells the
+  service nothing new (and the publishers' licences want their names on the map). Meanwhile a
+  nearby list (restaurants, …) opened without a place looks around the viewer's own position
+  instead, and without one it isn't loaded. Only "Search this area", which the viewer
   asks for after moving the map, names the area in view. Pages send no referrer, so no API
   request carries the share id either.

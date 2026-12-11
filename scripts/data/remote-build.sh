@@ -532,8 +532,8 @@ fi
 # live one can't be read, the dumps and the registers. An index of format 3 (2026-12) is built
 # with ~0.3x its size of temporary files; format 2's build (a box still serving an image from
 # before it) needed ~2.8x (docs/research/2026-12-search-index-size.md). A box without an index
-# yet (no folder: 6 GB assumed; no meta.json) counts as format 2. Sized from the live index: an import of many more
-# countries than it holds needs more than this asks for
+# yet (no folder: 6 GB assumed; no meta.json) counts as format 2. Sized from the live index,
+# before any download; the dumps size it a second time below
 idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1 || true); [ -n "\$idx" ] || idx=\$((6 * G))
 fmt=\$(sed -n 's/^  "version": \([0-9]*\),\$/\1/p' "\$D/geocoder/index/meta.json" 2>/dev/null | head -n 1 || true)
 if [ "\${fmt:-2}" -ge 3 ]; then
@@ -547,6 +547,20 @@ echo "==> disk: the import needs \$((need / G)) GB (margin included), \$((avail 
 [ \$need -le \$avail ] || { echo 'not enough disk on the serve host (DISK_MARGIN_GB): delete e.g. data/valhalla-old or an old *.failed' >&2; exit 1; }
 low=(nice -n 19 ionice -c 3)
 "\${low[@]}" bash "\$X/scripts/data/download.sh" photon
+# The same check again from the dumps, now that they are here: an import of many more
+# countries than the live index holds is sized by them. On the four countries (3.4 GB of
+# dumps) format 3's files peak at 1.3x the dumps with the index in them, plus 0.8x for an
+# OSM-only index: 2.5x asked for; format 2's at 9x (docs/research/2026-12-search-index-size.md).
+# Every dump in the folder counts, also one of a country taken out of the region: delete it
+dumps=\$(du -sbc "\$D"/photon/*.jsonl.zst 2>/dev/null | tail -n 1 | cut -f1 || true)
+if [ "\${fmt:-2}" -ge 3 ]; then
+  need=\$((\${dumps:-0} * 5 / 2 + ${DISK_MARGIN_GB:-5} * G))
+else
+  need=\$((\${dumps:-0} * 9 + ${DISK_MARGIN_GB:-5} * G))
+fi
+avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
+echo "==> disk: by the dumps (\$((\${dumps:-0} / G)) GB) the import needs \$((need / G)) GB, \$((avail / G)) GB free"
+[ \$need -le \$avail ] || { echo 'not enough disk on the serve host for these dumps (DISK_MARGIN_GB): delete e.g. data/valhalla-old or an old *.failed' >&2; exit 1; }
 # One memory-heavy job at a time (the register conversion and the import): the daily
 # timetable refresh takes this lock too (and skips its run while it is held: caught up below)
 exec 9>"\$D/transit/.lock"

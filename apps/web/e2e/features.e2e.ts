@@ -1490,6 +1490,57 @@ test("live location: the nearby list doesn't look around the sharer", async ({ p
   }
 });
 
+test("live location: the aerial photos of the sharer's area name their publisher", async ({
+  page,
+  browser,
+}) => {
+  // a relay of the test's own (see the nearby list's test above)
+  let blob: { iv?: string; data?: string } = {};
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const relay = async (route: Route) => {
+    const method = route.request().method();
+    if (method === "POST") {
+      return route.fulfill({
+        status: 201,
+        json: { id: "e2eImageryLive01", token: "t", expiresAt },
+      });
+    }
+    if (method === "PUT") blob = route.request().postDataJSON();
+    if (method !== "GET") return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { expiresAt, ...blob } });
+  };
+  await page.context().route("**/api/places/v1/live**", relay);
+  // the sharer in Berlin (the config's position)
+  await page.goto("/#map=12/52.52/13.405");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".live-share")?.dataset.url ?? "",
+  );
+  // a viewer whose map shows aerial photos, opening the link in a fresh tab
+  const context = await browser.newContext();
+  await context.route("**/api/places/v1/live**", relay);
+  await context.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ base: "satellite" })),
+  );
+  const viewer = await context.newPage();
+  try {
+    await viewer.goto(link.replace(/^https?:\/\/[^/]+/, ""));
+    await expect(viewer.locator(".live-marker")).toBeVisible({ timeout: 20_000 });
+    // the licences want the publisher on the map, not only the generic line in the credits
+    const credit = viewer.locator(".imagery-credit");
+    await expect(credit).toContainText("Geoportal Berlin", { timeout: 10_000 });
+    await expect(credit.getByRole("link", { name: "dl-de/zero-2-0" })).toHaveAttribute(
+      "href",
+      "https://www.govdata.de/dl-de/zero-2-0",
+    );
+  } finally {
+    await context.close();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+  }
+});
+
 test("saved places move to another device with a link", async ({ page, browser }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
@@ -1649,6 +1700,37 @@ test("navigation keeps its route when a reroute fails, and retries", async ({ pa
   expect(attempts).toBeGreaterThan(0);
 });
 
+test("a turn toward slash-joined destinations stays inside the banner, also right-to-left", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"ar"'));
+  // Valhalla joins a sign's destinations without spaces: one long "word"
+  const long =
+    "Turn left to take the A 100 ramp toward Magdeburg/Leipzig/Wilmersdorf/Flughafen/Schönefeld/Dreieck-Funkturm/Charlottenburg.";
+  await page.route("**/api/route/route", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      trip?: { legs: Array<{ maneuvers: Array<{ instruction: string }> }> };
+    };
+    for (const leg of json.trip?.legs ?? []) for (const m of leg.maneuvers) m.instruction = long;
+    return route.fulfill({ response, json });
+  });
+  await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=1&")}`);
+  await page.locator(".start-button").click({ timeout: 20_000 });
+  const main = page.locator(".nav-instruction .nav-main");
+  await expect(main).toContainText("Charlottenburg", { timeout: 20_000 });
+  const banner = await page.locator(".nav-banner").boundingBox();
+  const text = await main.boundingBox();
+  expect(banner && text).toBeTruthy();
+  if (!banner || !text) return;
+  expect(text.x).toBeGreaterThanOrEqual(banner.x);
+  expect(text.x + text.width).toBeLessThanOrEqual(banner.x + banner.width);
+  // nothing sticks out of the page (right-to-left, it would push the page sideways)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+});
+
 type RotatableMap = {
   loaded: () => boolean;
   setBearing: (b: number) => void;
@@ -1669,6 +1751,55 @@ test("a category in a small town looks further than 1 km (Riedlingen)", async ({
   await page.getByRole("button", { name: "Supermarkets" }).first().click();
   await expect(page.locator(".result-name").first()).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => page.locator(".result-name").count()).toBeGreaterThan(10);
+});
+
+test("open now: a list of closed shops looks further for an open one (Sunday)", async ({
+  page,
+}) => {
+  // Sunday noon in Cologne: the 20 supermarkets within 1 km are closed, the one at the station
+  // (2 km away, in the 3 km answer) is open
+  await page.clock.setFixedTime(new Date("2026-12-13T11:00:00Z"));
+  const shop = (id: number, name: string, km: number, hours: string) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [6.958 + km / 70, 50.941] },
+    properties: {
+      osm_type: "N",
+      osm_id: id,
+      osm_key: "shop",
+      osm_value: "supermarket",
+      name,
+      countrycode: "DE",
+      extra: { opening_hours: hours },
+    },
+  });
+  const closed = Array.from({ length: 20 }, (_, i) =>
+    shop(i + 1, `Closed ${i + 1}`, 0.04 * (i + 1), "Mo-Sa 08:00-20:00"),
+  );
+  const radii: string[] = [];
+  await page.route("**/api/search/reverse?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    // (the start screen's town lookup asks too: not a list's)
+    if (!params.has("osm_tag")) return route.fallback();
+    const radius = params.get("radius") ?? "";
+    radii.push(radius);
+    const features =
+      Number(radius) >= 3
+        ? [...closed, shop(99, "Station Market", 2, "Mo-Su 06:00-23:00")]
+        : closed;
+    return route.fulfill({ json: { type: "FeatureCollection", features } });
+  });
+  await page.goto("/#map=15/50.941/6.958");
+  await page.getByRole("button", { name: "Supermarkets" }).first().click();
+  const list = page.locator(".place-list");
+  await expect(list).toContainText("Closed 1", { timeout: 15_000 });
+  // 20 within 1 km: enough for the plain list
+  expect(radii).toEqual(["1"]);
+  await expect(list).not.toContainText("Station Market");
+  await page.getByRole("button", { name: "Open now", exact: true }).click();
+  await expect(list).toContainText("Station Market");
+  await expect(list).not.toContainText("Closed 1");
+  // (one open is fewer than the list wants: on to the cap, as without "open now")
+  expect(radii).toEqual(["1", "1", "3", "8", "20"]);
 });
 
 test("nearby list: chips from the results' tags, notable sights first", async ({ page }) => {

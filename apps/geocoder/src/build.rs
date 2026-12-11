@@ -117,7 +117,7 @@ enum Parsed {
         hn_key: Option<String>,
         /// "H…" records
         hns: Vec<String>,
-        /// "A…" record: the address (sent once per street key)
+        /// "A…" record: the address (the first in the dump per street key is kept, `AddrRank`)
         addr: String,
         /// sort key (None: a serial) and "P…" record of a named place
         place: Option<(Option<String>, String)>,
@@ -186,7 +186,8 @@ fn parse_for_sort(line: &str, cfg: &Config, line_no: u64) -> Vec<Parsed> {
                         a.names.clear();
                         a.extra.clear();
                         a.housenumber = None;
-                        addr = format!("A{}", serde_json::to_string(&a).unwrap_or_default());
+                        let json = serde_json::to_string(&a).unwrap_or_default();
+                        addr = format!("A{}{json}", AddrRank::new(line_no, k).sort_prefix());
                     } else if !named {
                         dropped = true;
                     }
@@ -203,6 +204,32 @@ fn parse_for_sort(line: &str, cfg: &Config, line_no: u64) -> Vec<Parsed> {
             }
         })
         .collect()
+}
+
+/// Which address record of a street becomes the template of its hidden streets (their names,
+/// address parts and terms): the first in the dump, by line and item. The smallest wins. It
+/// must not depend on the order the records arrive in: the parser threads finish in any, and
+/// two builds of the same dump have to give the same index. (Not the address with the most
+/// `street:xx` names: those are often another street's, the one Nominatim put a house under
+/// whose own street has no way.)
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct AddrRank {
+    line: u64,
+    item: u32,
+}
+
+impl AddrRank {
+    /// Length of `sort_prefix`
+    const PREFIX: usize = 24;
+
+    fn new(line: u64, item: usize) -> AddrRank {
+        AddrRank { line, item: item as u32 }
+    }
+
+    /// In front of an "A…" record's JSON: the records of a group sort by rank.
+    fn sort_prefix(&self) -> String {
+        format!("{:016x}{:08x}", self.line, self.item)
+    }
 }
 
 /// A document on its way to the index
@@ -333,8 +360,9 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             scope.spawn(move || -> io::Result<ParseOut> {
                 let mut sa = sa;
                 let mut brand_stats = BrandStats::default();
-                // streets whose address was already sent (bounded)
-                let mut addr_sent: HashMap<String, ()> = HashMap::new();
+                // the earliest address sent per street (bounded): an earlier one is sent too, so
+                // the first in the dump is always among them, whatever order they arrive in
+                let mut addr_sent: HashMap<String, AddrRank> = HashMap::new();
                 let addr_cap = (mem / 16 / 128).max(10_000);
                 let mut st = [0u64; 5]; // places, house numbers, dropped, bad, items
                 let mut countries = BTreeMap::new();
@@ -373,11 +401,12 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                                     st[2] += 1;
                                 }
                                 if let Some(key) = hn_key {
-                                    if !addr_sent.contains_key(&key) {
+                                    let addr_rank = AddrRank::new(line, item);
+                                    if addr_sent.get(&key).is_none_or(|sent| addr_rank < *sent) {
                                         if addr_sent.len() > addr_cap {
                                             addr_sent.clear();
                                         }
-                                        addr_sent.insert(key.clone(), ());
+                                        addr_sent.insert(key.clone(), addr_rank);
                                         sa.push(key.clone(), addr)?;
                                     }
                                     st[1] += hns.len() as u64;
@@ -683,6 +712,17 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     parts.finish()?;
     terms.finish()?;
     strings.finish()?;
+    // how far the capped lookups reached: past them a name or term that comes again is stored
+    // again, which only costs disk (a bigger --mem-mb raises the cap)
+    for (name, t) in [("names", &parts), ("address terms", &terms)] {
+        log(
+            &start,
+            &format!(
+                "{name}: {} stored, {} of them after the lookups were full ({lookups} strings), possibly repeats",
+                t.count, t.unchecked
+            ),
+        );
+    }
     log(&start, &format!("indexed {id} documents; committing"));
     writer.commit().map_err(io::Error::other)?;
     let segments = index.searchable_segment_ids().map_err(io::Error::other)?;
@@ -807,14 +847,17 @@ fn finish_group(
     let mut places: Vec<Place> = Vec::new();
     let mut hns: Vec<HnTmp> = Vec::new();
     let mut template: Option<Place> = None;
-    // a deterministic order (the parser threads deliver in any order)
+    // a deterministic order (the parser threads deliver in any order); the address records
+    // come in the order of the dump, the first is the template
     let mut recs = recs;
     recs.sort_unstable();
     for r in recs {
         match r.as_bytes().first() {
             Some(b'P') => places.push(serde_json::from_str(&r[1..])?),
             Some(b'H') => hns.push(serde_json::from_str(&r[1..])?),
-            Some(b'A') if template.is_none() => template = Some(serde_json::from_str(&r[1..])?),
+            Some(b'A') if template.is_none() => {
+                template = Some(serde_json::from_str(&r[1 + AddrRank::PREFIX..])?)
+            }
             _ => {}
         }
     }
@@ -1300,6 +1343,8 @@ pub struct Interner {
     /// strings kept in `map` for looking up
     cap: usize,
     pub count: u64,
+    /// strings stored after the lookups were full: each may repeat an earlier one
+    pub unchecked: u64,
 }
 
 impl Interner {
@@ -1313,6 +1358,7 @@ impl Interner {
             map: HashMap::new(),
             cap,
             count: 0,
+            unchecked: 0,
         })
     }
 
@@ -1327,6 +1373,8 @@ impl Interner {
         self.count += 1;
         if self.map.len() < self.cap {
             self.map.insert(s.to_string(), i);
+        } else {
+            self.unchecked += 1;
         }
         Ok(i)
     }
@@ -1360,6 +1408,8 @@ mod tests {
         }
         assert_eq!(all.count, 5);
         assert_eq!(capped.count, 9);
+        // the six stored past the three lookups: two new ones and their four repeats
+        assert_eq!((all.unchecked, capped.unchecked), (0, 6));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
