@@ -871,6 +871,7 @@
   "outingByTransit": "Met het ov",
   "outingByCar": "Met de auto",
   "outingByParkRide": "Park & ride",
+  "outingParkRideNone": "Geen P+R past bij deze reis: heen en terug met het openbaar vervoer.",
   "outingHikersParking": "Wandelparkeerplaats",
   "outingHow": "Hoe je er komt",
   "outingEnd": "Uitstapje beëindigen",

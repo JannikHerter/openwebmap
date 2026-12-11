@@ -871,6 +871,7 @@
   "outingByTransit": "Mit Öffis",
   "outingByCar": "Mit dem Auto",
   "outingByParkRide": "Park and Ride",
+  "outingParkRideNone": "Park and Ride passt nicht zu dieser Fahrt: hin und zurück mit Öffis.",
   "outingHikersParking": "Wanderparkplatz",
   "outingHow": "Wie du hinkommst",
   "outingEnd": "Ausflug beenden",

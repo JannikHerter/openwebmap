@@ -871,6 +871,7 @@
   "outingByTransit": "En transports en commun",
   "outingByCar": "En voiture",
   "outingByParkRide": "Parking relais",
+  "outingParkRideNone": "Aucun parc relais ne convient à ce trajet : aller et retour en transports en commun.",
   "outingHikersParking": "Parking de randonnée",
   "outingHow": "Comment s’y rendre",
   "outingEnd": "Terminer la sortie",

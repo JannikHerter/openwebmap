@@ -871,6 +871,7 @@
   "outingByTransit": "By public transport",
   "outingByCar": "By car",
   "outingByParkRide": "Park and ride",
+  "outingParkRideNone": "No park and ride fits this trip: there and back by public transport.",
   "outingHikersParking": "Hikers’ car park",
   "outingHow": "How you get there",
   "outingEnd": "End the outing",

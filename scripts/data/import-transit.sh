@@ -305,8 +305,9 @@ prepare_osm() {
 }
 
 # Park-and-ride and hiking car parks (OSM park_ride=*, hiking=yes) for the transit service's
-# drive to a station (docs/data-sources/transit.md#park-and-ride): data/transit/carparks.json,
-# copied into each build. Redone only when region.osm.pbf is newer (~3 min for 8 GB).
+# drive to a station (docs/data-sources/transit.md#park-and-ride):
+# data/transit/carparks/carparks.json, copied into each build. Redone only when
+# region.osm.pbf is newer (~75 s for the region).
 CARPARKS="$T/carparks/carparks.json"
 extract_carparks() {
   [[ -s "$REGION_OSM" ]] || { echo "    no $REGION_OSM: no park and ride" >&2; return 0; }
@@ -323,8 +324,9 @@ extract_carparks() {
         -o /out/.carparks.osm.pbf -f pbf --overwrite
       osmium export /out/.carparks.osm.pbf -a type,id -f geojsonseq \
         -o /out/.carparks.geojsonseq --overwrite
-      rm /out/.carparks.osm.pbf'
-  python3 "$ROOT/scripts/data/transit-carparks.py" "$T/carparks/.carparks.geojsonseq" "$CARPARKS"
+      rm /out/.carparks.osm.pbf' || return 1
+  python3 "$ROOT/scripts/data/transit-carparks.py" "$T/carparks/.carparks.geojsonseq" "$CARPARKS" \
+    || return 1
   rm -f "$T/carparks/.carparks.geojsonseq"
 }
 

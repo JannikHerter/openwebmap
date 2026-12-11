@@ -255,6 +255,9 @@ export function OutingCard({
       {status === "noApproach" ? <p className="status error">{t("outingNoApproach")}</p> : null}
       {status === "noReturn" ? <p className="status error">{t("outingNoReturn")}</p> : null}
       {status === "failed" ? <p className="status error">{t("outingFailed")}</p> : null}
+      {plan && status === "done" && outing.approach === "parkride" && !plan.parking ? (
+        <p className="muted">{t("outingParkRideNone")}</p>
+      ) : null}
       {plan && status === "done" && mode === "bicycle" && outing.approach !== "car" ? (
         <p className="muted">{t("transitBikeNote")}</p>
       ) : null}
@@ -279,8 +282,8 @@ function useOutingLines(plan: OutingPlan | undefined) {
       for (const l of leg.itinerary?.legs ?? [])
         if (l.shape.length >= 2)
           lines.push({
-            kind: l.kind === "transit" ? "transit" : "walk",
-            color: l.color ?? "#64748b",
+            kind: l.kind === "walk" ? "walk" : l.kind,
+            color: l.kind === "car" ? "#475569" : (l.color ?? "#64748b"),
             shape: l.shape,
           });
       if (leg.drive) lines.push({ kind: "car", color: "#475569", shape: leg.drive.shape });

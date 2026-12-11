@@ -959,6 +959,7 @@
   "outingByTransit": "بالمواصلات العامة",
   "outingByCar": "بالسيارة",
   "outingByParkRide": "اركن واركب",
+  "outingParkRideNone": "لا يناسب «اركن واركب» هذه الرحلة: الذهاب والعودة بالنقل العام.",
   "outingHikersParking": "موقف للمتنزهين",
   "outingHow": "طريقة الوصول",
   "outingEnd": "إنهاء النزهة",

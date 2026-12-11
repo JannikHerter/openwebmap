@@ -722,11 +722,6 @@ async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number)
 }
 
 /**
- * Plans a trip. When no connection starts within a 15 min walk (the middle of Tempelhofer
- * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
- * walk to the train beats "no route".
- */
-/**
  * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's
  * car parks (scripts/data/import-transit.sh); search doesn't know the tag.
  */
@@ -754,6 +749,11 @@ export async function hikersCarParks(
     }));
 }
 
+/**
+ * Plans a trip. When no connection starts within a 15 min walk (the middle of Tempelhofer
+ * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
+ * walk to the train beats "no route".
+ */
 export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
   // shared bikes and scooters make MOTIS search many more ways: give it longer
   const ask = async (query: TransitQuery) =>

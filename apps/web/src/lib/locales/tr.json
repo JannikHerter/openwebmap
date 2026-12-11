@@ -871,6 +871,7 @@
   "outingByTransit": "Toplu taşımayla",
   "outingByCar": "Arabayla",
   "outingByParkRide": "Park et ve devam et",
+  "outingParkRideNone": "Bu yolculuğa uygun bir park et-devam et yok: gidiş ve dönüş toplu taşımayla.",
   "outingHikersParking": "Yürüyüş otoparkı",
   "outingHow": "Nasıl gidilir",
   "outingEnd": "Geziyi bitir",
