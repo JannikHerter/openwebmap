@@ -115,9 +115,11 @@ the publishers don't offer directly.
    (`registers.test.ts`).
 2. `geocoder conflate --index <OSM index>`: per address, skip it if OSM has the number (same
    street within 150 m, any house within 30 m, or the matching OSM street has the number within
-   1.5 km); otherwise write a Photon dump line, with the address of the OSM street of that
-   name within 1 km (so the build attaches the house to that street) or, without one, the
-   register's own names (a hidden street). Reads the index memory-mapped, in parallel.
+   1.5 km, or a named place within 150 m, such as a shop or a school, has the number and
+   street as its address); otherwise write a Photon dump line, with the address of the OSM
+   street of that name within 1 km (so the build attaches the house to that street) or,
+   without one, the register's own names (a hidden street). Reads the index memory-mapped, in
+   parallel.
 3. `geocoder build` reads the dumps and then these lines. In each street's house numbers a
    register number that OSM has too (within 1.5 km) is dropped (`dedupe_register`): the
    conflated file may be older than the dumps.

@@ -374,6 +374,37 @@ fn adds_register_addresses_osm_lacks() {
     assert_eq!(nines[0]["properties"]["osm_id"], 1009);
 }
 
+#[test]
+fn a_named_place_with_the_address_is_osm_having_it() {
+    use crate::conflate::{Conflater, Outcome};
+    // a hotel at Hauptstraße 13 whose addr:city isn't the street's: its number sits under a
+    // street of its own, not Köln's Hauptstraße, and has no reverse point apart from the hotel
+    let hotel = r#"{"type":"Place","content":[{"object_type":"N","object_id":44,"osm_key":"tourism","osm_value":"hotel","address_type":"other","importance":0.0001,"name":{"name":"Hotel am Dom"},"housenumber":"13;15","address":{"street":"Hauptstraße","city":"Köln-Altstadt","state":"Nordrhein-Westfalen"},"postcode":"50667","country_code":"de","centroid":[6.9541,50.9401]}]}"#;
+    let dir = TempDir::new("conflate-place");
+    let opts = options(&dir);
+    build::build(format!("{FIXTURE}\n{hotel}").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let mut c = Conflater::new(&e);
+    let at = |street: &str, n: &str, lon: f64, lat: f64| -> crate::conflate::Address {
+        serde_json::from_value(serde_json::json!({ "c": "de", "s": { "default": street }, "n": n,
+            "city": { "default": "Köln" }, "lon": lon, "lat": lat }))
+        .unwrap()
+    };
+    // the register's houses a few metres off the hotel (both numbers of its "13;15")
+    assert_eq!(c.conflate(&at("Hauptstraße", "13", 6.95412, 50.94012)), Outcome::DupNear);
+    assert_eq!(c.conflate(&at("Hauptstrasse", "15", 6.9542, 50.9402)), Outcome::DupNear);
+    // the same street 100 m away still counts; another street's 13 at the hotel doesn't (unlike
+    // a plain house there): a search by that name has to find it
+    assert_eq!(c.conflate(&at("Hauptstraße", "13", 6.9555, 50.9403)), Outcome::DupNear);
+    assert!(matches!(c.conflate(&at("Domgasse", "13", 6.95412, 50.94012)), Outcome::Own(_)));
+    // another number at the hotel is a new house of Köln's Hauptstraße
+    assert!(matches!(c.conflate(&at("Hauptstraße", "17", 6.95412, 50.94012)), Outcome::Matched(_)));
+    // and the hotel's 13 in another country's register is that country's (as at Baarle's border)
+    let mut nl = at("Hauptstraße", "13", 6.95412, 50.94012);
+    nl.c = "nl".into();
+    assert!(matches!(c.conflate(&nl), Outcome::Own(_)));
+}
+
 fn first_of(e: &Engine, query: &str) -> Value {
     first(e, query, false)
 }
