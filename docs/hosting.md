@@ -57,7 +57,14 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   on the days it publishes a new file; measured 2026-12-09: live heap 104 MB without it, 213
   MB with it, ~300 MB at the snapshot's peak, peak RSS 699 MiB after a start). The two can
   add up when a new register file arrives late in a snapshot (~0.8 GB, over the 768 MB
-  limit: a restart; rare, the register changes every few weeks).
+  limit: a restart; rare, the register changes every few weeks). Places also reads the big
+  archives now: the terrain for a place's ground height (ADR 0017) and, while a phone
+  downloads an offline region, the basemap, the routing tar and the packed graph (ADR 0018).
+  Their page cache is charged to its container, which then sits at its limit and gives
+  cached pages back there (98 MB of its own in the test, 5,514 reclaims at the 768 MB limit,
+  no OOM kill; docs/research/2026-12-offline-recipes.md). _Not measured_: how its other
+  answers (photos, charging, weather) behave during such a download. If their p95 rises
+  then, raise `PLACES_MEMORY`.
   - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 768, 512 on the 8 GB box;
     `PLACES_HEAP_MB`, default 512, 384 on 8 GB; set in the shell or `.env` for compose). Rule
     of thumb: **cap ≈ 3.5 × the live heap**.
@@ -421,7 +428,13 @@ on the box (which would compile Rust and bundle the app next to the running serv
   search index format 3 (2026-12) can't read a format 3 index and won't start. Going back
   past that change needs a format 2 index with it: the copy kept before the first format 3
   import (`data/geocoder/index.v2`, docs/research/2026-12-search-index-size.md#rollout), or
-  a new search import with the old image, with search down until it is swapped in.
+  a new search import with the old image, with search down until it is swapped in. Before
+  going back past the offline regions' recipes (ADR 0018), build the regions as files
+  (`OFFLINE_FILES=1 scripts/data/build-offline.sh`): the older gateway answers 404 for a
+  recipe. And if a traffic service from before 2026-12 is killed in the middle of a write,
+  swap in a graph build before the newer one starts on that `traffic.tar` again: its reset
+  would skip the tiles the old writer hadn't stamped yet
+  (docs/research/2026-12-traffic-scaling.md).
 - **Access**: the packages follow the repository's visibility. Since the repository is public
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
   once with a token that may only read packages (`docker login ghcr.io -u <user>`, a classic
@@ -913,7 +926,9 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   checks the disk (2× the live index + 6 GB + `DISK_MARGIN_GB` when it is of format 3, 5×
   for format 2, whose build needed ~2.8× its index of temporary files: the temporary files,
   the new index, an OSM-only index to compare the registers with when the live one can't be
-  read, dumps and registers) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
+  read, dumps and registers; once the dumps are downloaded it checks again from their size,
+  2.5× them for format 3, which is what counts when the region grew since the live index
+  was built) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
   containers run with `--cpu-shares 128` (the live services have the default 1024) and in the
   idle I/O class (`ionice -c 3` inside: `nice`/`ionice` on the script wouldn't reach them,
   Docker starts their processes; the box's disk uses mq-deadline, which serves idle I/O last
