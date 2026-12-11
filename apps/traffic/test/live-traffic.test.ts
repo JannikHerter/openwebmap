@@ -44,6 +44,27 @@ describe("LiveTrafficWriter", () => {
     writer.close();
   });
 
+  it("reads only the tiles that may hold speeds when it starts again", () => {
+    const writer = new LiveTrafficWriter(tarPath);
+    writer.init();
+    expect(writer.status.lastReset).toMatchObject({ tilesScanned: 1 }); // a fresh archive
+    writer.apply(new Map([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
+    writer.close(); // a crash: what it wrote stays
+
+    const next = new LiveTrafficWriter(tarPath);
+    next.init();
+    expect(next.status.lastReset).toMatchObject({ tilesScanned: 1, slotsCleared: 1 });
+    expect(readEdge()?.valid).toBe(false);
+    next.apply(new Map([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
+    next.clearAll(); // a clean shutdown marks the archive clean
+    next.close();
+
+    const third = new LiveTrafficWriter(tarPath);
+    third.init();
+    expect(third.status.lastReset).toMatchObject({ tilesScanned: 0, tilesSkipped: 1 });
+    third.close();
+  });
+
   it("removes closures of expired sources from the router (outage: every poll fails)", () => {
     const source: TrafficSource = {
       info: {
@@ -282,7 +303,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
   it("closes the shortcut over a closed edge and opens it again with the edge", () => {
     const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
     writer.init();
-    expect(writer.status.shortcutIndex).toMatchObject({ shortcuts: 2, unrecovered: 0 });
+    expect(writer.status.shortcutIndex).toMatchObject({ tiles: 1, shortcuts: 0 });
 
     writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
     expect(read(id(1))?.closed).toBe(true); // A⇒C over the closed B→C
@@ -293,6 +314,8 @@ describe("LiveTrafficWriter and shortcuts", () => {
       shortcutsWithTraffic: 1,
       closedShortcuts: 1,
     });
+    // looked up for the edge with live data only
+    expect(writer.status.shortcutIndex).toMatchObject({ edgesLookedUp: 1, shortcuts: 1 });
 
     writer.apply(new Map());
     expect(read(id(1))?.valid).toBe(false);
@@ -319,7 +342,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     expect(read(id(1))?.valid).toBe(false);
     writeFileSync(later, buildTar([["0/003/106.gph", tile]]));
     writer.apply(closure);
-    expect(writer.status.shortcutIndex).toMatchObject({ shortcuts: 2 });
+    expect(writer.status.shortcutIndex).toMatchObject({ tiles: 1, shortcuts: 1 });
     expect(read(id(1))?.closed).toBe(true);
     expect(read(id(3))?.closed).toBe(true);
     // the same extract: not indexed again
