@@ -167,6 +167,8 @@ services:
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
       # Swiss and Austrian rain drawn into the radar frames (docs/data-sources/weather.md); 0: DWD's alone
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-1}"
+      # Swiss live charging (docs/data-sources/charging.md#switzerland); 0 turns it off
+      PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"
       # V8 heap cap (MB). Live heap ~210 MB, mostly the charging feeds, ~300 MB while the
       # German live charging snapshot downloads (every 6 h; docs/hosting.md)
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"

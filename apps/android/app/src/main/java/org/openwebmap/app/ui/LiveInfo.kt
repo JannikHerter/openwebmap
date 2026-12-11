@@ -160,7 +160,9 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 val power = c.powerKw.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
                 val plugPrice = if (perPlug) c.price?.let { " · ${price(it)}" } ?: "" else ""
-                Text("${plugName(c.plug)} · $power kW${if (c.dc) " DC" else ""}$plugPrice", Modifier.weight(1f))
+                // 0 kW: the feed has no power for it (many Swiss charge points)
+                val kw = if (c.powerKw > 0) " · $power kW" else ""
+                Text("${plugName(c.plug)}$kw${if (c.dc) " DC" else ""}$plugPrice", Modifier.weight(1f))
                 val available = c.available
                 if (available == null) {
                     Text("${c.total} ×", color = MaterialTheme.colorScheme.onSurfaceVariant)

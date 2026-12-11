@@ -21,7 +21,9 @@ samples along a route). Browsers never contact the weather services.
   municipalities, `wtype` (1 wind, 2 rain, 3 snow, 4 black ice, 5 thunderstorm, 6 heat,
   7 cold; the warning page's own configuration) and `wlevel` (1 yellow, 2 orange, 3 red),
   start and end as Unix times. The automated thunderstorm warnings (`gwa…`, an hour each)
-  come with the others.
+  come with the others, often several back to back over one place: a place gets them as one
+  warning from the first start to the last end (`mergeChains`, for every source: same type,
+  level and text, times that touch).
 - **Projection:** the API answers in EPSG:31287 (MGI / Austria Lambert); `geosphere.ts`
   converts the areas to WGS84 once per poll (checked against GDAL within a metre). GeoSphere
   simplified the outlines by ~375 m.
@@ -38,7 +40,9 @@ samples along a route). Browsers never contact the weather services.
   `imagery-coverage.json`) there.
 - **Every 10 minutes six requests**: one point in each region (Clervaux, Luxembourg City) in
   French, German and English. A warning's French text is its own (`lang: "fr"`), the others
-  are translations; only weather warnings (`group` 0), not floods or air quality.
+  are translations; only weather warnings (`group` 0), not floods or air quality. A point
+  needs one answer per poll (a failed translation only leaves that language out); with none
+  its region keeps the last warnings.
 - `level` 2 yellow, 3 orange, 4 red; `type` as MeteoLux's app names it (2 wind, 3 rain, 4 snow,
   5 black ice, 6 thunderstorm, 9 heat, 10 cold). Times without a zone are read as
   Luxembourg's local time.
@@ -47,7 +51,10 @@ samples along a route). Browsers never contact the weather services.
   warning against it.
 
 Only warnings of severity "moderate" or stronger are shown; "minor" ones (light frost,
-light snow) are left out as noise. The publisher's texts are shown when they are in the UI
+light snow) are left out as noise. The colours don't line up across borders: DWD's yellow is
+"minor" (left out), its orange "moderate", while KNMI's, GeoSphere's and MeteoLux's yellow
+is "moderate" (shown). So at the German–Austrian border a yellow warning shows on the
+Austrian side and not on the German one. The publisher's texts are shown when they are in the UI
 language — DWD's in German, KNMI's in Dutch and English; otherwise the card shows the
 translated warning type and time only.
 

@@ -17,6 +17,7 @@ import {
   WarningText,
   warningLabel,
   warningSource,
+  warningTime,
 } from "../weather/WeatherWarnings.tsx";
 import {
   AREA_MIN_ZOOM,
@@ -54,15 +55,6 @@ const TRAFFIC_REFRESH_MS = 120_000;
 const FORECAST_REFRESH_MS = 900_000;
 /** Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes. */
 const WARNINGS_REFRESH_MS = 300_000;
-
-/** "from Wed 14:00 until Wed 20:00" for one ahead, "until 20:00" for one in force. */
-function warningTime(w: WeatherWarning): string {
-  const parts: string[] = [];
-  if (w.onset && Date.parse(w.onset) > Date.now())
-    parts.push(t("wxFrom", { time: formatDateTime(w.onset) }));
-  if (w.expires) parts.push(t("wxUntil", { time: formatDateTime(w.expires) }));
-  return parts.join(" ");
-}
 
 /** Counts up every `ms` while the page is visible, and when it is shown again. */
 function useRefresh(ms: number): number {

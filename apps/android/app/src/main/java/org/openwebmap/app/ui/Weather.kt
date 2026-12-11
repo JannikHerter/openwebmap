@@ -95,12 +95,13 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OwmIcon(R.drawable.ic_warning, null, size = 18.dp, tint = color)
-                    val until = epochMs(w.expires)?.let {
-                        " · " + stringResource(
-                            R.string.wxUntil,
-                            DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY),
-                        )
-                    }.orEmpty()
+                    // (web: warningTime) "from Wed 14:00 until Wed 20:00" for one ahead
+                    val format = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+                    val from = epochMs(w.onset)?.takeIf { it > System.currentTimeMillis() }?.let {
+                        stringResource(R.string.wxFrom, DateUtils.formatDateTime(context, it, format))
+                    }
+                    val to = epochMs(w.expires)?.let { stringResource(R.string.wxUntil, DateUtils.formatDateTime(context, it, format)) }
+                    val until = listOfNotNull(from, to).joinToString(" ").let { if (it.isEmpty()) "" else " · $it" }
                     Text(
                         "${stringResource(severityWord(w.severity))}: ${stringResource(groupWord(w.group))}$until",
                         Modifier.padding(start = 8.dp),

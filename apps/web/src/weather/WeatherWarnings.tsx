@@ -60,6 +60,15 @@ export function samplesAlong(shape: LngLat[], n = 60): LngLat[] {
   return Array.from({ length: n }, (_, i) => pointAlong(shape, cum, (total * i) / (n - 1)).point);
 }
 
+/** "from Wed 14:00 until Wed 20:00" for one ahead, "until 20:00" for one in force. */
+export function warningTime(w: WeatherWarning): string {
+  const parts: string[] = [];
+  if (w.onset && Date.parse(w.onset) > Date.now())
+    parts.push(t("wxFrom", { time: formatDateTime(w.onset) }));
+  if (w.expires) parts.push(t("wxUntil", { time: formatDateTime(w.expires) }));
+  return parts.join(" ");
+}
+
 /**
  * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
  * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux). The publisher's texts
@@ -88,12 +97,7 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
             <Icon name="warning" size={16} />
             <span>
               <strong>{warningLabel(w)}</strong>
-              {w.expires ? (
-                <span className="muted">
-                  {" "}
-                  · {t("wxUntil", { time: formatDateTime(w.expires) })}
-                </span>
-              ) : null}
+              {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
             </span>
           </summary>
           <WarningText warning={w} />

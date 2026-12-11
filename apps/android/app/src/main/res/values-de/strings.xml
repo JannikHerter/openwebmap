@@ -405,6 +405,7 @@
     <string name="wxSevere">Unwetterwarnung</string>
     <string name="wxExtreme">Extreme Unwetterwarnung</string>
     <string name="wxUntil">bis %1$s</string>
+    <string name="wxFrom">ab %1$s</string>
     <string name="wxSource">Quelle: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Quelle: KNMI (CC BY 4.0)</string>
     <string name="wxSourceGeosphere">Quelle: GeoSphere Austria (CC BY 4.0)</string>

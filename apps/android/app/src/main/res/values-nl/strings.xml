@@ -405,6 +405,7 @@
     <string name="wxSevere">Waarschuwing voor zwaar weer</string>
     <string name="wxExtreme">Waarschuwing voor extreem weer</string>
     <string name="wxUntil">tot %1$s</string>
+    <string name="wxFrom">vanaf %1$s</string>
     <string name="wxSource">Bron: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Bron: KNMI (CC BY 4.0)</string>
     <string name="wxSourceGeosphere">Bron: GeoSphere Austria (CC BY 4.0)</string>

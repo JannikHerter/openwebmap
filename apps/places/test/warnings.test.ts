@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseDwd, WarningStore } from "../src/weather/dwd.ts";
+import { mergeChains, parseDwd, WarningStore } from "../src/weather/dwd.ts";
 
 const fc = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures", "dwd-warnings.json"), "utf8"),
@@ -223,5 +223,64 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
     await store.refreshMeteolux();
     expect(asked).toHaveLength(6);
     expect(store.at([[6.03, 50.055]], Date.parse("2026-12-12T10:00:00Z")).warnings).toHaveLength(2);
+  });
+
+  it("takes a region's warnings when only a translation failed", async () => {
+    const fake = (async (url: string) => {
+      const lang = new URL(url).searchParams.get("lang") as "fr" | "de" | "en";
+      if (lang === "en") throw new Error("timeout");
+      return new Response(JSON.stringify(json[lang] ?? []), { status: 200 });
+    }) as unknown as typeof fetch;
+    const store = new WarningStore("test", fake, lu);
+    await expect(store.refreshMeteolux()).rejects.toThrow(/translations missing/);
+    const at = Date.parse("2026-12-12T10:00:00Z");
+    const warnings = store.at([[6.03, 50.055]], at).warnings;
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]?.translations?.en).toBeUndefined();
+  });
+
+  it("keeps the last warnings when a region has no answer at all", async () => {
+    const ok = (async (url: string) => {
+      const lang = new URL(url).searchParams.get("lang") as "fr" | "de" | "en";
+      return new Response(JSON.stringify(json[lang] ?? []), { status: 200 });
+    }) as unknown as typeof fetch;
+    let down = false;
+    const fake = (async (url: string) => {
+      if (down && url.includes("lat=49.611")) return new Response("", { status: 503 });
+      return ok(url);
+    }) as unknown as typeof fetch;
+    const store = new WarningStore("test", fake, lu);
+    await store.refreshMeteolux();
+    down = true;
+    await expect(store.refreshMeteolux()).rejects.toThrow(/HTTP 503/);
+    const at = Date.parse("2026-12-12T10:00:00Z");
+    expect(store.at([[6.13, 49.611]], at).warnings).toHaveLength(1);
+  });
+});
+
+describe("chains of warnings", () => {
+  const storm = (id: string, onset: string, expires: string, severity = "moderate" as const) => ({
+    id,
+    group: "THUNDERSTORM",
+    severity,
+    headline: "",
+    source: "geosphere" as const,
+    onset,
+    expires,
+  });
+
+  it("makes one warning of hourly links back to back, not of a gap or another level", () => {
+    const merged = mergeChains([
+      storm("b", "2026-12-12T06:00:00Z", "2026-12-12T07:00:00Z"),
+      storm("a", "2026-12-12T05:00:00Z", "2026-12-12T06:00:00Z"),
+      storm("c", "2026-12-12T07:00:00Z", "2026-12-12T08:00:00Z"),
+      storm("d", "2026-12-12T10:00:00Z", "2026-12-12T11:00:00Z"),
+      storm("e", "2026-12-12T06:00:00Z", "2026-12-12T07:00:00Z", "severe" as "moderate"),
+    ]);
+    expect(merged.map((w) => [w.id, w.onset, w.expires])).toEqual([
+      ["a", "2026-12-12T05:00:00Z", "2026-12-12T08:00:00Z"],
+      ["e", "2026-12-12T06:00:00Z", "2026-12-12T07:00:00Z"],
+      ["d", "2026-12-12T10:00:00Z", "2026-12-12T11:00:00Z"],
+    ]);
   });
 });

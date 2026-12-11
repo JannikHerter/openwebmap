@@ -21,7 +21,11 @@ export const BFE_DATA_URL =
 export const BFE_STATUS_URL =
   "https://data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/status/oicp/ch.bfe.ladestellen-elektromobilitaet.json";
 
-/** A charging site and, per connector group, the charge points (EVSE ids) it counts. */
+/**
+ * A charging site and, per connector group, the charge points (EVSE ids) it counts. A charge
+ * point with a CCS and a CHAdeMO plug is in both groups (as in the OCPDB feed): the plug
+ * filters find it under either.
+ */
 export interface BfeSite {
   location: FeedLocation;
   evses: string[][];
@@ -55,30 +59,65 @@ interface BfeOperator {
 const clean = (v: unknown, max = 200) =>
   typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
 
-/** OICP plug names; a charge point with several plugs counts as its fastest standard. */
-function plugOf(plugs: string[]): PlugType {
-  const has = (re: RegExp) => plugs.some((p) => re.test(p));
-  if (has(/^CCS/i)) return "ccs";
-  if (has(/^CHAdeMO/i)) return "chademo";
-  if (has(/^Type 2/i)) return "type2";
-  if (has(/^Type 1/i)) return "type1";
+/** An OICP plug name ("CCS Combo 2 Plug (Cable Attached)", "Type 2 Outlet" …). */
+function plugType(name: string): PlugType {
+  if (/^CCS/i.test(name)) return "ccs";
+  if (/^CHAdeMO/i.test(name)) return "chademo";
+  if (/^Type 2/i.test(name)) return "type2";
+  if (/^Type 1/i.test(name)) return "type1";
   return "other";
 }
 
-/** Power in kW and whether it's DC, from the facilities (the fastest one). */
+/**
+ * The plugs of a charge point, each standard once; a household socket next to a standard plug
+ * is no extra way to charge (as in the OCPDB feed).
+ */
+function plugsOf(names: string[]): PlugType[] {
+  const plugs = [...new Set(names.map(plugType))];
+  const standard = plugs.filter((p) => p !== "other");
+  return standard.length ? standard : ["other"];
+}
+
+/**
+ * kW of a plug, from the charge point's facilities: OICP doesn't say which facility is which
+ * plug, so a DC plug gets the fastest DC facility, an AC plug the fastest AC one, and a
+ * facility without a type counts for both.
+ */
 function powerOf(r: BfeRecord, plug: PlugType): { kw: number; dc: boolean } {
-  let kw = 0;
-  let dc = plug === "ccs" || plug === "chademo";
+  let ac = 0;
+  let dcKw = 0;
+  let any = 0;
   for (const f of r.ChargingFacilities ?? []) {
     let p = Number(f.power);
     if (!Number.isFinite(p) || p <= 0) {
       const phases = f.powertype === "AC_3_PHASE" ? 3 : 1;
       p = ((f.Amperage ?? 0) * (f.Voltage ?? 0) * phases) / 1000;
     }
-    if (p > kw) kw = p;
-    if (f.powertype === "DC") dc = true;
+    if (!Number.isFinite(p) || p <= 0) continue;
+    if (f.powertype === "DC") dcKw = Math.max(dcKw, p);
+    else if (f.powertype?.startsWith("AC")) ac = Math.max(ac, p);
+    else any = Math.max(any, p);
   }
+  const dc = plug === "ccs" || plug === "chademo" || (plug === "other" && dcKw > 0 && !ac);
+  const kw = dc ? dcKw || any : ac || any;
   return { kw: Math.round(kw * 10) / 10, dc };
+}
+
+/** Switzerland and Liechtenstein with a margin: positions outside are errors of the file. */
+const BOX = { w: 5.8, s: 45.7, e: 10.6, n: 47.9 };
+const inBox = (lon: number, lat: number) =>
+  lon >= BOX.w && lon <= BOX.e && lat >= BOX.s && lat <= BOX.n;
+
+/**
+ * "lat lon" as [lon, lat]. Some operators send "lon lat" (26 of 20,000 records in December
+ * 2026): swapped back when only that order lies in the box. Others outside it are dropped.
+ */
+export function bfePosition(google: string): [number, number] | undefined {
+  const [a, b] = google.trim().split(/\s+/).map(Number);
+  if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b)) return;
+  if (inBox(b, a)) return [b, a];
+  if (inBox(a, b)) return [a, b];
+  return undefined;
 }
 
 /**
@@ -96,11 +135,9 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
     for (const r of op.EVSEDataRecord ?? []) {
       if (r.Accessibility === "Restricted access" || r.Accessibility === "Test Station") continue;
       const id = clean(r.EvseID, 100);
-      const [lat, lon] = (r.GeoCoordinates?.Google ?? "").split(/\s+/).map(Number);
-      if (!id || lat === undefined || lon === undefined) continue;
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) continue;
-      const plug = plugOf(r.Plugs ?? []);
-      const { kw, dc } = powerOf(r, plug);
+      const pos = bfePosition(r.GeoCoordinates?.Google ?? "");
+      if (!id || !pos) continue;
+      const [lon, lat] = pos;
       const key = `${op.OperatorID ?? ""}@${lon.toFixed(5)},${lat.toFixed(5)}`;
       let site = sites.get(key);
       if (!site) {
@@ -125,14 +162,17 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
         site = { location, groups: new Map() };
         sites.set(key, site);
       }
-      const gkey = `${plug}:${kw}:${dc}`;
-      const group = site.groups.get(gkey) ?? {
-        conn: { plug, powerKw: kw, dc, total: 0 },
-        evses: [],
-      };
-      group.conn.total += 1;
-      group.evses.push(id);
-      site.groups.set(gkey, group);
+      for (const plug of plugsOf(r.Plugs ?? [])) {
+        const { kw, dc } = powerOf(r, plug);
+        const gkey = `${plug}:${kw}:${dc}`;
+        const group = site.groups.get(gkey) ?? {
+          conn: { plug, powerKw: kw, dc, total: 0 },
+          evses: [],
+        };
+        group.conn.total += 1;
+        group.evses.push(id);
+        site.groups.set(gkey, group);
+      }
     }
   });
   const out: BfeSite[] = [];
@@ -161,18 +201,18 @@ export function parseBfeStatus(json: Uint8Array): Map<string, string> {
 const UNKNOWN = new Set(["Unknown", "EvseNotFound"]);
 
 /**
- * The sites with their live counts: "Available" is free; a group none of whose charge points
- * has a known state shows no count (only its number of points).
+ * The sites with their live counts: "Available" is free. A group with a charge point of
+ * unknown state shows no count, only its number of points ("0 of 2 free" with one of them
+ * unknown would read as full; the OCPDB feed does the same).
  */
 export function withStates(sites: BfeSite[], states: Map<string, string>): FeedLocation[] {
   return sites.map(({ location, evses }) => ({
     ...location,
     connectors: location.connectors.map((c, i) => {
-      const known = (evses[i] ?? [])
-        .map((id) => states.get(id))
-        .filter((s) => s && !UNKNOWN.has(s));
+      const list = (evses[i] ?? []).map((id) => states.get(id));
       const conn: ChargeConnectors = { ...c };
-      if (known.length) conn.available = known.filter((s) => s === "Available").length;
+      if (list.length && list.every((s) => s !== undefined && !UNKNOWN.has(s)))
+        conn.available = list.filter((s) => s === "Available").length;
       return conn;
     }),
   }));
@@ -180,11 +220,16 @@ export function withStates(sites: BfeSite[], states: Map<string, string>): FeedL
 
 const DATA_EVERY_S = 6 * 3600;
 const STATUS_EVERY_S = 120;
+/** States older than this are dropped: counts from a stalled feed would look live. */
+export const BFE_STATES_MAX_AGE_MS = 15 * 60_000;
 
 /** Polls both files and keeps the last good copy of each on disk for a restart. */
 export class BfeFeed {
   private sites: BfeSite[] = [];
   private states = new Map<string, string>();
+  /** When the charge points and the states were fetched (ms). */
+  private dataAt = 0;
+  private statesAt = 0;
 
   private readonly store: ChargingStore;
   private readonly userAgent: string;
@@ -207,8 +252,19 @@ export class BfeFeed {
     return this.cacheDir ? join(this.cacheDir, `charging-bfe-${name}.json`) : undefined;
   }
 
-  private publish(at?: Date): void {
-    if (this.sites.length) this.store.set("bfe", withStates(this.sites, this.states), at);
+  /**
+   * The sites into the store, with counts only from states younger than
+   * BFE_STATES_MAX_AGE_MS; the time the store shows is that of the states behind the counts.
+   */
+  publish(now = Date.now()): void {
+    if (!this.sites.length) return;
+    const fresh = this.statesAt > 0 && now - this.statesAt <= BFE_STATES_MAX_AGE_MS;
+    const states = fresh ? this.states : new Map<string, string>();
+    this.store.set(
+      "bfe",
+      withStates(this.sites, states),
+      new Date(fresh ? this.statesAt : this.dataAt),
+    );
   }
 
   /** The last saved files: charge points up to a week old, states up to an hour. */
@@ -225,9 +281,13 @@ export class BfeFeed {
       const data = read("data", 7 * 86_400_000);
       if (!data) return false;
       this.sites = parseBfeData(data.body);
-      const status = read("status", 3_600_000);
-      if (status) this.states = parseBfeStatus(status.body);
-      this.publish(status?.mtime ?? data.mtime);
+      this.dataAt = data.mtime.getTime();
+      const status = read("status", BFE_STATES_MAX_AGE_MS);
+      if (status) {
+        this.states = parseBfeStatus(status.body);
+        this.statesAt = status.mtime.getTime();
+      }
+      this.publish();
       return this.sites.length > 0;
     } catch {
       return false;
@@ -260,6 +320,7 @@ export class BfeFeed {
     const sites = parseBfeData(body);
     if (!sites.length) throw new Error("BFE charge points: none parsed");
     this.sites = sites;
+    this.dataAt = Date.now();
     this.save("data", body);
     this.publish();
   }
@@ -269,6 +330,7 @@ export class BfeFeed {
     const states = parseBfeStatus(body);
     if (!states.size) throw new Error("BFE states: none parsed");
     this.states = states;
+    this.statesAt = Date.now();
     this.save("status", body);
     this.publish();
   }
@@ -282,7 +344,12 @@ export class BfeFeed {
       this.refreshData()
         .then(() => log(`${this.sites.length} sites`))
         .catch(warn);
-    const status = () => this.refreshStatus().catch(warn);
+    // a failed poll keeps the last counts until they are too old, then the sites go without
+    const status = () =>
+      this.refreshStatus().catch((err: unknown) => {
+        warn(err);
+        this.publish();
+      });
     // states only mean something once the charge points are in
     void data().then(status);
     setInterval(data, DATA_EVERY_S * 1000).unref();

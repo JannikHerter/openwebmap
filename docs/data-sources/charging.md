@@ -149,12 +149,19 @@ map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/char
   but fetched every **6 hours**: sites change rarely. One record per charge point; the service
   groups them into sites by operator and position (to ~1 m) and per plug and power. Records
   with `Accessibility: "Restricted access"` (private and company chargers, ~4,600) and test
-  stations are left out. A charge point with several plugs counts as its fastest standard
-  (CCS before CHAdeMO before Type 2). Power comes from `power`, else amperage × voltage.
+  stations are left out. A charge point with several plugs is in the group of each standard
+  (CCS and CHAdeMO: found by either plug filter; a household socket next to a standard plug
+  doesn't count), as in the OCPDB feed. OICP doesn't say which facility powers which plug: a
+  DC plug gets the fastest DC facility, an AC plug the fastest AC one. Power comes from
+  `power`, else amperage × voltage; ~1,150 records have neither (the cards then show no kW).
+  Positions: some operators send "lon lat" instead of "lat lon" (26 records, swapped back),
+  and a few lie far outside Switzerland (dropped).
 - **States**, ~180 kB gzipped, fetched every **2 minutes**. `Available` is free; a plug group
-  whose charge points are all `Unknown` or `EvseNotFound` shows no live count.
+  with one charge point `Unknown`, `EvseNotFound` or without a state shows no live count (not
+  "0 of 2 free"). When the polls fail for **15 minutes** the counts go (the sites stay): old
+  counts would look live, also after the next download of the charge points.
 - Both files are kept on disk (`charging-bfe-*.json`): after a restart the charge points
-  (up to a week old) and states (up to an hour) are served until the next poll.
+  (up to a week old) and states (up to 15 minutes) are served until the next poll.
   `PLACES_CHARGING_BFE=0` leaves the source out.
 - **Terms.** geocat.ch's metadata says "Opendata BY ASK: free use, the source must be named,
   commercial use only with the data provider's permission". OpenWebMap is non-commercial (no
