@@ -1,3 +1,4 @@
+import { DEFAULT_HIKE_DIFFICULTY, SAC_LEVELS } from "../directions/hiking.ts";
 import type {
   BikeType,
   RouteOptions,
@@ -125,11 +126,25 @@ export function stateFromUrl(search: string): AppState {
 
 const VEHICLES: Vehicle[] = ["car", "motorcycle", "scooter", "truck"];
 const BIKES: BikeType[] = ["city", "road", "mountain", "ebike"];
-const OPTION_KEYS = ["veh", "th", "tw", "bike", "wc", "avoid", "rent", "reg", "ev", "eco"];
+const OPTION_KEYS = [
+  "veh",
+  "th",
+  "tw",
+  "bike",
+  "wc",
+  "walk",
+  "sac",
+  "avoid",
+  "rent",
+  "reg",
+  "ev",
+  "eco",
+];
 
 /**
  * The route options that change the route, so a shared wheelchair, truck or road-bike route
- * opens as one: `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`, `reg=1` (regional transport only),
+ * opens as one: `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`, `walk=hike&sac=4` (a hike up to
+ * SAC T4; `sac` left out: the default), `reg=1` (regional transport only),
  * `avoid=tolls,highways,ferries,planned` (planned: around closures scheduled for the trip).
  */
 export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLSearchParams {
@@ -147,6 +162,11 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   }
   if (mode === "bicycle" && options.bikeType !== "city") p.set("bike", options.bikeType);
   if ((mode === "pedestrian" || mode === "transit") && options.wheelchair) p.set("wc", "1");
+  if (mode === "pedestrian" && !options.wheelchair && options.walkType === "hike") {
+    p.set("walk", "hike");
+    if (options.hikeDifficulty !== DEFAULT_HIKE_DIFFICULTY)
+      p.set("sac", String(options.hikeDifficulty));
+  }
   if (mode === "transit" && options.sharing) p.set("rent", "1");
   if (mode === "transit" && options.regionalOnly) p.set("reg", "1");
   if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
@@ -179,6 +199,11 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
   }
   if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
   if (mode === "pedestrian" || mode === "transit") out.wheelchair = params.get("wc") === "1";
+  if (mode === "pedestrian") {
+    out.walkType = params.get("walk") === "hike" ? "hike" : "walk";
+    const sac = Number(params.get("sac"));
+    out.hikeDifficulty = SAC_LEVELS.find((l) => l === sac) ?? DEFAULT_HIKE_DIFFICULTY;
+  }
   if (mode === "transit") {
     out.sharing = params.get("rent") === "1";
     out.regionalOnly = params.get("reg") === "1";

@@ -151,6 +151,27 @@ describe("road breakdown", () => {
   });
 });
 
+describe("hiking difficulty", () => {
+  it("sums metres per SAC grade, T3 and harder together", async () => {
+    const { breakdownOf, hardestSac, sacPart, SAC_KEYS } = await import("./routeDetails.ts");
+    const edges = [
+      { sac_scale: 0, length: 2 },
+      { length: 1 },
+      { sac_scale: 2, length: 0.5 },
+      { sac_scale: 3, length: 0.25 },
+      { sac_scale: 5, length: 0.25 },
+    ];
+    expect(breakdownOf(edges, sacPart, SAC_KEYS)).toEqual([
+      { key: "sac0", meters: 3000 },
+      { key: "sac1", meters: 0 },
+      { key: "sac2", meters: 500 },
+      { key: "sac3", meters: 500 },
+    ]);
+    expect(hardestSac(edges)).toBe(5);
+    expect(hardestSac([{}])).toBe(0);
+  });
+});
+
 describe("signalPositions", () => {
   it("finds traffic lights on edges (and nodes), one per junction", () => {
     const edges = [

@@ -255,12 +255,18 @@ export type Breakdown = Array<{ key: string; meters: number }>;
 export interface RoadBreakdown {
   surface: Breakdown;
   roads: Breakdown;
+  /** On foot: metres per SAC hiking grade (`SAC_KEYS`). */
+  difficulty: Breakdown;
+  /** The hardest SAC grade on the way: 0 none, 1 = T1 … 6 = T6. */
+  hardestSac: number;
   /** Traffic lights on the way, in metres along the route. */
   signals: number[];
 }
 
 interface EdgeKinds {
   surface?: string;
+  /** OSM `sac_scale` of a path: 0 none, 1 = T1 hiking … 6 = T6 difficult alpine hiking. */
+  sac_scale?: number;
   road_class?: string;
   use?: string;
   cycle_lane?: string;
@@ -295,6 +301,18 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
 export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;
 export const ROAD_KEYS_BIKE = ["cycleway", "quiet", "main", "path"] as const;
 export const ROAD_KEYS_CAR = ["motorway", "main", "local"] as const;
+/** Parts of a hike by SAC grade: none (roads, plain paths), T1, T2, T3 or harder (4 series). */
+export const SAC_KEYS = ["sac0", "sac1", "sac2", "sac3"] as const;
+
+/** An edge's part of a hike's difficulty bar. */
+export function sacPart(e: { sac_scale?: number }): (typeof SAC_KEYS)[number] {
+  return SAC_KEYS[Math.min(3, Math.max(0, e.sac_scale ?? 0))] ?? "sac0";
+}
+
+/** The hardest SAC grade along the edges: 0 none, 1 = T1 … 6 = T6. */
+export function hardestSac(edges: Array<{ sac_scale?: number }>): number {
+  return edges.reduce((hardest, e) => Math.max(hardest, e.sac_scale ?? 0), 0);
+}
 
 /** Valhalla surface → paved / compacted (gravel, fine) / unpaved (dirt, path) / unknown. */
 export function surfaceClass(surface: string | undefined): (typeof SURFACE_KEYS)[number] {
@@ -356,6 +374,8 @@ export function breakdownOf(
 export async function fetchRoadBreakdown(
   route: Route,
   signal?: AbortSignal,
+  /** A hike's SAC limit: matched with it, so the edges are the ones the route took. */
+  hikeDifficulty?: number,
 ): Promise<RoadBreakdown | undefined> {
   const cum = cumulative(route.shape);
   const chunks = chunkShape(route.shape);
@@ -367,9 +387,13 @@ export async function fetchRoadBreakdown(
           encoded_polyline: encodePolyline(points, 6),
           shape_match: "walk_or_snap",
           costing: route.costing,
+          ...(hikeDifficulty !== undefined
+            ? { costing_options: { pedestrian: { max_hiking_difficulty: hikeDifficulty } } }
+            : {}),
           filters: {
             attributes: [
               "edge.surface",
+              "edge.sac_scale",
               "edge.road_class",
               "edge.use",
               "edge.cycle_lane",
@@ -392,6 +416,8 @@ export async function fetchRoadBreakdown(
       signalPositions(p?.edges ?? [], cum[chunks[i]?.start ?? 0] ?? 0),
     ),
     surface: breakdownOf(edges, (e) => surfaceClass(e.surface), SURFACE_KEYS),
+    difficulty: breakdownOf(edges, sacPart, SAC_KEYS),
+    hardestSac: hardestSac(edges),
     roads: breakdownOf(
       edges,
       (e) => roadClass(e, motorised),

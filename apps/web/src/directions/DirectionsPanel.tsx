@@ -34,9 +34,10 @@ import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
+import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { maneuverIcon } from "./maneuvers.ts";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
-import { RoadBreakdownChart } from "./RoadBreakdown.tsx";
+import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import {
   type BikeType,
@@ -180,7 +181,34 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           </select>
         </label>
       ) : null}
-      {mode === "pedestrian" ? (
+      {mode === "pedestrian" && !options.wheelchair ? (
+        <label className="select-row">
+          {t("walkType")}
+          <select
+            value={options.walkType}
+            onChange={(e) => set({ walkType: e.target.value as WalkType })}
+          >
+            <option value="walk">{t("walkTypeWalk")}</option>
+            <option value="hike">{t("walkTypeHike")}</option>
+          </select>
+        </label>
+      ) : null}
+      {mode === "pedestrian" && !options.wheelchair && options.walkType === "hike" ? (
+        <label className="select-row">
+          {t("hikeDifficulty")}
+          <select
+            value={options.hikeDifficulty}
+            onChange={(e) => set({ hikeDifficulty: Number(e.target.value) })}
+          >
+            {SAC_LEVELS.map((level) => (
+              <option key={level} value={level}>
+                {sacLabel(level)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {mode === "pedestrian" && options.walkType !== "hike" ? (
         <label className="check-row">
           <input
             type="checkbox"
@@ -217,6 +245,7 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
     mode === "auto" && options.vehicle !== "truck" && options.eco,
     mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
     mode === "pedestrian" && options.wheelchair,
+    mode === "pedestrian" && !options.wheelchair && options.walkType === "hike",
     // another vehicle or bike than the default counts as one setting
     mode === "auto" && options.vehicle !== "car",
     mode === "bicycle" && options.bikeType !== "city",
@@ -963,7 +992,14 @@ export function DirectionsPanel() {
               ) : null}
             </div>
             <ElevationChart route={route} />
-            <RoadBreakdownChart route={route} />
+            <RoadBreakdownChart
+              route={route}
+              hikeDifficulty={
+                mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"
+                  ? options.hikeDifficulty
+                  : undefined
+              }
+            />
             <AlongRoute route={route} />
             <ol className="maneuvers">
               {route.maneuvers.map((m) => (

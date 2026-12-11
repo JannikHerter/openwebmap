@@ -7,6 +7,7 @@ import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
 import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "./alternatives.ts";
+import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -29,6 +30,9 @@ export interface RouteOptions {
   truckWeightT: number;
   bikeType: BikeType;
   wheelchair: boolean;
+  walkType: WalkType;
+  /** Hike only: the hardest SAC level allowed (`SAC_LEVELS`). */
+  hikeDifficulty: number;
   /** On a trip planned ahead: route around closures scheduled for that time. */
   avoidPlanned: boolean;
   /** Public transport: shared bikes and scooters for the first/last stretch, or all the way. */
@@ -53,6 +57,8 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   truckWeightT: 18,
   bikeType: "city",
   wheelchair: false,
+  walkType: "walk",
+  hikeDifficulty: DEFAULT_HIKE_DIFFICULTY,
   avoidPlanned: false,
   sharing: false,
   regionalOnly: false,
@@ -387,7 +393,21 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
     return { [costing]: vehicle };
   }
   if (mode === "bicycle") return { bicycle: { use_ferry: ferry, ...(BIKE[o.bikeType] ?? {}) } };
-  return { pedestrian: { use_ferry: ferry, ...(o.wheelchair ? { type: "wheelchair" } : {}) } };
+  if (o.wheelchair) return { pedestrian: { use_ferry: ferry, type: "wheelchair" } };
+  return { pedestrian: { use_ferry: ferry, ...(o.walkType === "hike" ? hiking(o) : {}) } };
+}
+
+/**
+ * A hike: mountain paths up to the chosen SAC level (Valhalla's default is T1), forest and
+ * field tracks rather than roads, and climbs taken as they come. `use_hills` only changes
+ * which way is chosen, not the walking time (Valhalla slows down on steep slopes either way).
+ */
+function hiking(o: RouteOptions): Record<string, unknown> {
+  return {
+    max_hiking_difficulty: clamp(Math.round(o.hikeDifficulty), 1, 6),
+    use_tracks: 0.8,
+    use_hills: 0.8,
+  };
 }
 
 function clamp(value: number, min: number, max: number): number {

@@ -19,7 +19,18 @@ const LABELS: Record<string, MessageKey> = {
   path: "roadPath",
   motorway: "roadMotorway",
   local: "roadLocal",
+  sac0: "sacPartNone",
+  sac1: "sacPartT1",
+  sac2: "sacPartT2",
+  sac3: "sacPartT3",
 };
+
+const SAC_NAMES: MessageKey[] = ["sac1", "sac2", "sac3", "sac4", "sac5", "sac6"];
+
+/** "T3 · Demanding mountain hiking" for SAC level 3. */
+export function sacLabel(level: number): string {
+  return `T${level} · ${t(SAC_NAMES[level - 1] ?? "sac1")}`;
+}
 
 /**
  * One whole split into parts: a thin segmented bar (series colours in fixed slot order,
@@ -69,17 +80,27 @@ function SegmentedBar({
   );
 }
 
-/** Surface (bike/walk) and way types of the selected route. */
-export function RoadBreakdownChart({ route }: { route: Route }) {
+/**
+ * Surface (bike/walk) and way types of the selected route; on a hike also the hardest path
+ * and the distance per SAC grade.
+ */
+export function RoadBreakdownChart({
+  route,
+  hikeDifficulty,
+}: {
+  route: Route;
+  /** Set on a hike: its SAC limit. */
+  hikeDifficulty?: number;
+}) {
   const [data, setData] = useState<RoadBreakdown | undefined>();
   useEffect(() => {
     setData(undefined);
     const controller = new AbortController();
-    fetchRoadBreakdown(route, controller.signal)
+    fetchRoadBreakdown(route, controller.signal, hikeDifficulty)
       .then(setData)
       .catch(() => {});
     return () => controller.abort();
-  }, [route]);
+  }, [route, hikeDifficulty]);
   useRouteSignals(route, data?.signals);
   if (!data) return null;
   const motorised = isMotorised(route.costing);
@@ -98,7 +119,25 @@ export function RoadBreakdownChart({ route }: { route: Route }) {
         labels={route.costing === "pedestrian" ? { ...LABELS, cycleway: "roadFootway" } : LABELS}
       />
       {!motorised ? <SegmentedBar title={t("surface")} parts={data.surface} /> : null}
+      {hikeDifficulty !== undefined ? (
+        <Difficulty hardest={data.hardestSac} parts={data.difficulty} />
+      ) : null}
     </div>
+  );
+}
+
+/** A hike's hardest path and its distance per SAC grade. */
+function Difficulty({ hardest, parts }: { hardest: number; parts: Breakdown }) {
+  return (
+    <>
+      <p className="fact route-difficulty">
+        <Icon name="mountain" size={16} />
+        <span>
+          {hardest > 0 ? t("hardestPath", { level: sacLabel(hardest) }) : t("noGradedPaths")}
+        </span>
+      </p>
+      {hardest > 0 ? <SegmentedBar title={t("hikeDifficultyParts")} parts={parts} /> : null}
+    </>
   );
 }
 

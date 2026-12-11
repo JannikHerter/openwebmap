@@ -64,6 +64,26 @@ describe("route options in links", () => {
       avoidHighways: false,
     });
   });
+  it("a hike keeps its SAC limit, the default one stays out of the link", async () => {
+    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
+    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+    const hike = { ...DEFAULT_ROUTE_OPTIONS, walkType: "hike" as const };
+    expect(routeOptionParams(hike, "pedestrian").toString()).toBe("walk=hike");
+    const t4 = routeOptionParams({ ...hike, hikeDifficulty: 4 }, "pedestrian");
+    expect(t4.toString()).toBe("walk=hike&sac=4");
+    expect(routeOptionsFrom(t4, "pedestrian")).toMatchObject({
+      walkType: "hike",
+      hikeDifficulty: 4,
+    });
+    // a walk, a bike link, nonsense: the defaults
+    expect(routeOptionParams(hike, "bicycle").toString()).toBe("");
+    expect(routeOptionsFrom(new URLSearchParams("sac=9"), "pedestrian")).toMatchObject({
+      walkType: "walk",
+      hikeDifficulty: 3,
+    });
+    // a wheelchair route is never a hike
+    expect(routeOptionParams({ ...hike, wheelchair: true }, "pedestrian").toString()).toBe("wc=1");
+  });
   it("adds nothing for the defaults and ignores nonsense", async () => {
     const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
     const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");

@@ -4,6 +4,7 @@ import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type
 import {
   climb,
   closureSpots,
+  costingOptions,
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
   fetchModeDurations,
@@ -93,6 +94,22 @@ describe("pickVia", () => {
         10,
       ),
     ).toEqual(["Hauptstraße"]);
+  });
+});
+
+describe("costingOptions on foot", () => {
+  it("a hike allows mountain paths up to its SAC limit, a walk keeps Valhalla's default", () => {
+    const hike = { ...DEFAULT_ROUTE_OPTIONS, walkType: "hike" as const, hikeDifficulty: 4 };
+    expect(costingOptions("pedestrian", hike, false)).toEqual({
+      pedestrian: { use_ferry: 0.5, max_hiking_difficulty: 4, use_tracks: 0.8, use_hills: 0.8 },
+    });
+    expect(costingOptions("pedestrian", DEFAULT_ROUTE_OPTIONS, false)).toEqual({
+      pedestrian: { use_ferry: 0.5 },
+    });
+    // the wheelchair wins: no mountain paths in a wheelchair
+    expect(costingOptions("pedestrian", { ...hike, wheelchair: true }, false)).toEqual({
+      pedestrian: { use_ferry: 0.5, type: "wheelchair" },
+    });
   });
 });
 

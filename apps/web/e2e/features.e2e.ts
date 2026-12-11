@@ -523,6 +523,23 @@ test("bike route shows way types and surface with shares", async ({ page }) => {
   );
 });
 
+test("a hike takes mountain paths up to its SAC limit and shows its hardest path", async ({
+  page,
+}) => {
+  // Hammersbach → Zugspitzplatt: mountain paths up to T3 (Reintal)
+  await page.goto("/?dir=11.0447,47.4577;10.9853,47.4211&mode=pedestrian&walk=hike&sac=4");
+  const hardest = page.locator(".route-difficulty");
+  await expect(hardest).toContainText(/Hardest path: T[2-4]/, { timeout: 30_000 });
+  await expect(
+    page.locator("figure.breakdown").filter({ hasText: "Difficulty (SAC scale)" }),
+  ).toContainText("T2 mountain hiking");
+  await page
+    .locator(".route-toolbar")
+    .getByRole("button", { name: /^Options/ })
+    .click();
+  await expect(page.getByLabel("Hardest paths")).toHaveValue("4");
+});
+
 test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", async ({
   page,
 }) => {
