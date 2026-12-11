@@ -105,6 +105,11 @@
 #   TRANSIT_IMPORT_MEM  memory limit of the MOTIS import on the build host (default 20g)
 #   BUILD_ENV    extra environment for update-region.sh, e.g. "GEOCODER_THREADS=6"
 #   RSYNC_OPTS   extra rsync options for seed and fetch, e.g. "--bwlimit=50m"
+#   RSYNC_COMPRESS  1: seed and fetch compress what they send (rsync -z, which negotiates zstd
+#                level 3 between rsyncs >= 3.2: the routing graph travels at ~41 % of its size,
+#                its traffic.tar, all zeros, at nearly nothing; ~65 MB/s per core). Default 1
+#                with "local" (a home upload, ~5 MB/s, is the bottleneck), 0 with a build host
+#                (data centre links, where one compressing core could be the slower part)
 #   DISK_MARGIN_GB  free space to keep on the serve host after a fetch or a tiles extract
 #                (default 5)
 #   VALHALLA_CLEAR_RESERVED_MEMORY  passed on to the swap (valhalla-limits.sh)
@@ -155,6 +160,8 @@ SEARCH_ON="${SEARCH_ON:-serve}"
 [[ $SEARCH_ON == serve ]] && BUILD_STEPS="${BUILD_STEPS// search / }"
 LOCAL=0
 [[ $BUILD == local ]] && LOCAL=1
+COMPRESS=()
+[[ ${RSYNC_COMPRESS:-$LOCAL} == 1 ]] && COMPRESS=(-z)
 if [[ $LOCAL == 1 ]]; then BUILD_DIR="${BUILD_DIR:-$ROOT}"; else BUILD_DIR="${BUILD_DIR:-openwebmap}"; fi
 SERVE_DIR="${SERVE_DIR:-openwebmap}"
 BUILD_FROM_SERVE="${BUILD_FROM_SERVE:-$BUILD}"
@@ -313,7 +320,7 @@ pull_header() {
 set -euo pipefail
 cd $(q "$SERVE_DIR"); D=\$PWD/data; TD=\$D
 KEY=~/$(q "$SERVE_KEY")
-RS=(rsync -a --partial --human-readable --info=stats1
+RS=(rsync -a --partial --human-readable --info=stats1 ${COMPRESS[*]}
   -e "${PULL_SSH:-ssh} -i \$KEY -o IdentitiesOnly=yes -o BatchMode=yes -o HostKeyAlias=owm-build -o StrictHostKeyChecking=yes -o UserKnownHostsFile=\$KEY.known_hosts -o ServerAliveInterval=60"
   ${RSYNC_OPTS:-})
 B=$(q "$BUILD_FROM_SERVE")
@@ -334,7 +341,7 @@ set -euo pipefail
 cd $(q "$BUILD_DIR"); L=\$PWD/data
 S=$(q "$SERVE") TD=$(q "$td")
 SSH_S=($(q "${SSH[@]}"))
-RS=(rsync -a --partial --human-readable --info=stats1 -e "\${SSH_S[*]}" ${RSYNC_OPTS:-})
+RS=(rsync -a --partial --human-readable --info=stats1 ${COMPRESS[*]} -e "\${SSH_S[*]}" ${RSYNC_OPTS:-})
 from() { printf '%s' "\$L/\$1"; }
 to() { printf '%s' "\$S:\$TD/\$1"; }
 at_target() { "\${SSH_S[@]}" "\$S" "cd \$(printf '%q' "\$TD") && \$1"; }

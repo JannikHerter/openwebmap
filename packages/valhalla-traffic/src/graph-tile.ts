@@ -23,6 +23,8 @@ const HIGH = 2 ** 32;
 
 /** `Use::kConstruction` (valhalla/baldr/graphconstants.h). */
 export const USE_CONSTRUCTION = 43;
+/** `Use::kEgressConnection`, `kPlatformConnection`, `kTransitConnection`. */
+const USE_TRANSIT_CONNECTIONS = new Set([52, 53, 54]);
 
 /** Random access to little-endian words: a Buffer, or a file read through pages (`PagedFile`). */
 export interface Bytes {
@@ -135,6 +137,10 @@ export class DirectedEdge {
   get sign(): number {
     return (this.u32(28) >>> 15) & 1;
   }
+  /** Leads to or from a bike share station. */
+  get bssConnection(): number {
+    return (this.u32(28) >>> 22) & 1;
+  }
   get destOnlyHgv(): number {
     return (this.u32(28) >>> 28) & 1;
   }
@@ -155,6 +161,16 @@ export class DirectedEdge {
   }
   get link(): number {
     return (this.u32(44) >>> 31) & 1;
+  }
+  /** Can lie under a shortcut (`DirectedEdge::can_form_shortcut`). */
+  get canFormShortcut(): boolean {
+    const use = this.use;
+    return (
+      !this.isShortcut &&
+      this.bssConnection === 0 &&
+      use !== USE_CONSTRUCTION &&
+      !USE_TRANSIT_CONNECTIONS.has(use)
+    );
   }
 }
 
