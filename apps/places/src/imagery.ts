@@ -542,8 +542,135 @@ export function selectSource(
   return sources.find((s) => covers(s, center))?.source;
 }
 
-/** Upstream URL of a tile. Only built from our own source list (no user input but z/x/y). */
-export function upstreamUrl(source: ImagerySource, z: number, x: number, y: number): string {
+/** Whether a source can send tiles that are transparent where it has no photos. */
+export function canBeTransparent(source: ImagerySource): boolean {
+  return source.upstream.kind === "wms" || source.upstream.contentType === "image/png";
+}
+
+/** A source drawn into a tile; `transparent`: fetched as a PNG transparent outside its photos. */
+export interface TileLayer {
+  source: ImagerySource;
+  transparent: boolean;
+}
+
+/**
+ * How far beyond a tile we look for other publishers (degrees of latitude, ~550 m): the
+ * coverage outlines are simplified by ~300 m, so a border can be that far from where they
+ * draw it.
+ */
+const BORDER_MARGIN_DEG = 0.005;
+
+/**
+ * The layers of a tile, bottom first. Inside one publisher's area: that publisher, as
+ * before. At a border, every publisher whose area (plus BORDER_MARGIN_DEG) touches the tile,
+ * each transparent outside its photos, so they are stacked into one tile and their photos
+ * meet at the border; at the region's edge the map shows beside them instead of white (also
+ * where the tile's centre is outside every area). A city state is drawn over the state
+ * around it, as in IMAGERY_SOURCES' order. Sources that only send JPEG (nl, lu: a WMTS of JPEG tiles, white where they have
+ * no photos) can't be stacked: at their borders the tile still comes from the publisher of
+ * its centre, as one layer (transparent where it can be, so the map shows instead of white).
+ */
+export function tileLayers(
+  sources: ResolvedSource[],
+  z: number,
+  x: number,
+  y: number,
+): TileLayer[] {
+  const centre = selectSource(sources, z, x, y);
+  if (z < ORTHO_MIN_ZOOM) return centre ? [{ source: centre, transparent: false }] : [];
+  const [w, s, e, n] = tileBounds(z, x, y);
+  const mLat = BORDER_MARGIN_DEG;
+  const mLon = BORDER_MARGIN_DEG / Math.cos((((s + n) / 2) * Math.PI) / 180);
+  const box: Box = [w - mLon, s - mLat, e + mLon, n + mLat];
+  const touching: ResolvedSource[] = [];
+  let inside = false;
+  for (const src of sources) {
+    if (!src.rings.some((r) => touchesBox(r, box))) continue;
+    touching.push(src);
+    // nothing below a source that has the whole tile (a city state's surroundings)
+    if (src.rings.some((r) => containsBox(r, box))) {
+      inside = touching.length === 1;
+      break;
+    }
+  }
+  if (inside && centre) return [{ source: centre, transparent: false }];
+  const layers = touching.map((r) => r.source);
+  if (layers.length > 0 && layers.every(canBeTransparent))
+    return layers.reverse().map((source) => ({ source, transparent: true }));
+  return centre ? [{ source: centre, transparent: canBeTransparent(centre) }] : [];
+}
+
+type Box = [number, number, number, number];
+
+/** Whether a ring's area overlaps a box. */
+function touchesBox({ ring, bbox: b }: IndexedRing, box: Box): boolean {
+  if (b[0] > box[2] || b[2] < box[0] || b[1] > box[3] || b[3] < box[1]) return false;
+  return crossesBox(ring, box) || inRing([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], ring);
+}
+
+/** Whether a box lies wholly inside a ring. */
+function containsBox({ ring, bbox: b }: IndexedRing, box: Box): boolean {
+  if (b[0] > box[0] || b[2] < box[2] || b[1] > box[1] || b[3] < box[3]) return false;
+  return !crossesBox(ring, box) && inRing([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], ring);
+}
+
+/** Whether any edge of a ring passes through a box (Liang–Barsky clipping). */
+function crossesBox(ring: Ring, [w, s, e, n]: Box): boolean {
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[j];
+    const b = ring[i];
+    if (a && b && segmentInBox(a, b, w, s, e, n)) return true;
+  }
+  return false;
+}
+
+function segmentInBox(
+  a: [number, number],
+  b: [number, number],
+  w: number,
+  s: number,
+  e: number,
+  n: number,
+): boolean {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  let t0 = 0;
+  let t1 = 1;
+  const edges: Array<[number, number]> = [
+    [-dx, a[0] - w],
+    [dx, e - a[0]],
+    [-dy, a[1] - s],
+    [dy, n - a[1]],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+  }
+  return true;
+}
+
+/**
+ * Upstream URL of a tile. Only built from our own source list (no user input but z/x/y).
+ * `transparent` asks a WMS for a PNG that is transparent where it has no photos (every
+ * WMS here does that), instead of a JPEG filled with white there.
+ */
+export function upstreamUrl(
+  source: ImagerySource,
+  z: number,
+  x: number,
+  y: number,
+  transparent = false,
+): string {
   const up = source.upstream;
   if (up.kind === "wmts") {
     return up.template
@@ -564,8 +691,12 @@ export function upstreamUrl(source: ImagerySource, z: number, x: number, y: numb
     BBOX: bbox,
     WIDTH: String(TILE_SIZE),
     HEIGHT: String(TILE_SIZE),
-    FORMAT: up.format ?? "image/jpeg",
-    ...(up.bgcolor ? { BGCOLOR: up.bgcolor } : {}),
+    ...(transparent
+      ? { FORMAT: "image/png", TRANSPARENT: "TRUE" }
+      : {
+          FORMAT: up.format ?? "image/jpeg",
+          ...(up.bgcolor ? { BGCOLOR: up.bgcolor } : {}),
+        }),
   });
   return `${up.url}?${params}`;
 }

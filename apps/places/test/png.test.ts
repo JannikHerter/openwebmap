@@ -1,0 +1,124 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { decodePng, encodePng, PngError, type Rgba, stack } from "../src/png.ts";
+
+const dir = join(import.meta.dirname, "fixtures", "png");
+const read = (name: string) => new Uint8Array(readFileSync(join(dir, `${name}.png`)));
+
+type Pixel = [r: number, g: number, b: number, a: number];
+const W = 37;
+const H = 13;
+const rgb = (x: number, y: number): [number, number, number] => [
+  (x * 7) & 255,
+  (y * 19) & 255,
+  (x * y) & 255,
+];
+const grey = (x: number, y: number) => (x * 5 + y * 3) & 255;
+const palette =
+  (colours: number) =>
+  (x: number, y: number): Pixel => {
+    const i = (x * 3 + y * 7) % colours;
+    return [(i * 13) % 256, (i * 29) % 256, 255 - i, i % 3 === 0 ? 0 : i === 1 ? 128 : 255];
+  };
+
+/** The pixels of apps/places/scripts/make-png-fixtures.py, which wrote the fixtures. */
+const PATTERNS: Record<string, (x: number, y: number) => Pixel> = {
+  rgb: (x, y) => [...rgb(x, y), 255],
+  rgba: (x, y) => [...rgb(x, y), (x * 31 + y * 5) & 255],
+  grey: (x, y) => [grey(x, y), grey(x, y), grey(x, y), 255],
+  "grey-alpha": (x, y) => [grey(x, y), grey(x, y), grey(x, y), (y * 20) & 255],
+  grey16: (x, y) => {
+    const v = Math.round(((x * 1700 + y * 31) * 255) / 65535);
+    return [v, v, v, 255];
+  },
+  "rgb-key": (x, y) => ((x + y) % 3 === 0 ? [10, 20, 30, 0] : [...rgb(x, y), 255]),
+  palette1: palette(2),
+  palette2: palette(4),
+  palette4: palette(16),
+  palette8: palette(200),
+  // hand-written: rows with each of the five filters in turn
+  filters: (x, y) => [...rgb(x, y), (x * 31 + y * 5) & 255],
+};
+
+function pixels(img: Rgba): Pixel[] {
+  return Array.from({ length: img.width * img.height }, (_, i) => [
+    img.data[i * 4] ?? -1,
+    img.data[i * 4 + 1] ?? -1,
+    img.data[i * 4 + 2] ?? -1,
+    img.data[i * 4 + 3] ?? -1,
+  ]);
+}
+
+const expected = (f: (x: number, y: number) => Pixel) =>
+  Array.from({ length: W * H }, (_, i) => f(i % W, Math.floor(i / W)));
+
+describe("PNG decoding", () => {
+  for (const [name, f] of Object.entries(PATTERNS)) {
+    it(name, () => {
+      const img = decodePng(read(name));
+      expect([img.width, img.height]).toEqual([W, H]);
+      expect(pixels(img)).toEqual(expected(f));
+    });
+  }
+
+  it("refuses what isn't a PNG it can read", () => {
+    expect(() => decodePng(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toThrow(PngError);
+    const truncated = read("rgb").subarray(0, 60);
+    expect(() => decodePng(truncated)).toThrow();
+  });
+});
+
+describe("PNG encoding", () => {
+  it("round-trips RGBA, and writes RGB when every pixel is opaque", () => {
+    for (const name of ["rgba", "rgb", "palette8"]) {
+      const img = decodePng(read(name));
+      const again = encodePng(img);
+      expect(again[25]).toBe(name === "rgb" ? 2 : 6); // colour type
+      expect(pixels(decodePng(again))).toEqual(pixels(img));
+    }
+  });
+
+  it("round-trips an image with transparent parts", () => {
+    const width = 64;
+    const height = 40;
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const x = i % width;
+      const y = Math.floor(i / width);
+      data.set([(x * 3 + y) & 255, (y * 5) & 255, (x * y) & 255, x < 20 ? 0 : 255], i * 4);
+    }
+    const img = { width, height, data };
+    expect(decodePng(encodePng(img)).data).toEqual(data);
+  });
+});
+
+describe("stacking", () => {
+  const one = (r: number, g: number, b: number, a: number): Rgba => ({
+    width: 1,
+    height: 1,
+    data: Uint8Array.from([r, g, b, a]),
+  });
+
+  it("draws each layer over the ones below where it has pixels", () => {
+    const below = { width: 2, height: 1, data: Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]) };
+    const above = { width: 2, height: 1, data: Uint8Array.from([0, 0, 0, 0, 9, 9, 9, 255]) };
+    expect(Array.from(stack([below, above]).data)).toEqual([1, 2, 3, 255, 9, 9, 9, 255]);
+  });
+
+  it("blends half-transparent pixels", () => {
+    expect(Array.from(stack([one(0, 0, 0, 255), one(200, 100, 50, 128)]).data)).toEqual([
+      100, 50, 25, 255,
+    ]);
+    // over nothing: the pixel as it is
+    expect(Array.from(stack([one(0, 0, 0, 0), one(200, 100, 50, 128)]).data)).toEqual([
+      200, 100, 50, 128,
+    ]);
+    // where no layer has a pixel the tile stays transparent (the map shows)
+    expect(Array.from(stack([one(1, 1, 1, 0), one(2, 2, 2, 0)]).data)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("refuses layers of different sizes", () => {
+    expect(() => stack([one(0, 0, 0, 0), decodePng(read("rgb"))])).toThrow(PngError);
+  });
+});
