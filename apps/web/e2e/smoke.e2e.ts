@@ -688,12 +688,13 @@ async function oneFixThenSilence(page: Page, speedMps: number) {
   await page.addInitScript((speed) => {
     const geolocation = {
       watchPosition(success: PositionCallback) {
-        setTimeout(() =>
+        setTimeout(() => {
           success({
             coords: { longitude: 6.9603, latitude: 50.9375, accuracy: 5, speed },
             timestamp: Date.now(),
-          } as GeolocationPosition),
-        );
+          } as GeolocationPosition);
+          (window as unknown as { __fixSent: boolean }).__fixSent = true;
+        });
         return 1;
       },
       clearWatch() {},
@@ -704,6 +705,11 @@ async function oneFixThenSilence(page: Page, speedMps: number) {
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
   await expect(page.locator(".navigation")).toBeVisible();
+  // a jump of the clock fires the timers due by then at its end: a position still on its way
+  // would come at the jumped time, and the jump would see no gap
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __fixSent?: boolean }).__fixSent))
+    .toBe(true);
 }
 
 test("standing still at a red light is no lost GPS signal", async ({ page }) => {
