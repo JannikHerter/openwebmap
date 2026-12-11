@@ -1,3 +1,4 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import { RateLimiter } from "../src/limits.ts";
 import { createApp } from "../src/server.ts";
@@ -43,7 +44,11 @@ describe("limits on lookups", () => {
       userAgent: "test",
       fetchJson: async () => ({}),
       images: {} as never,
-      limits: { lookups: new RateLimiter(2, 0.001), tiles: new RateLimiter(2, 0.001) },
+      limits: {
+        lookups: new RateLimiter(2, 0.001),
+        tiles: new RateLimiter(2, 0.001),
+        charging: new RateLimiter(2, 0.001),
+      },
     } as never);
     const get = (ip: string) =>
       app.request("/v1/reviews?name=x&lat=50&lon=6", { headers: { "x-client-ip": ip } });
@@ -55,12 +60,47 @@ describe("limits on lookups", () => {
     expect((await get("203.0.113.6")).status).not.toBe(429);
   });
 
+  it("plans charging stops for a client whose place cards used up the lookups", async () => {
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+      limits: {
+        lookups: new RateLimiter(1, 0.001),
+        tiles: new RateLimiter(1, 0.001),
+        charging: new RateLimiter(2, 0.001),
+      },
+    } as never);
+    const headers = { "x-client-ip": "203.0.113.5" };
+    await app.request("/v1/reviews?name=x&lat=50&lon=6", { headers });
+    expect((await app.request("/v1/reviews?name=x&lat=50&lon=6", { headers })).status).toBe(429);
+    // Köln → Leverkusen
+    const line = encodeURIComponent(
+      encodePolyline(
+        [
+          [6.96, 50.94],
+          [7.0, 51.03],
+        ],
+        5,
+      ),
+    );
+    const along = () => app.request(`/v1/charging/along?line=${line}`, { headers });
+    expect((await along()).status).toBe(200);
+    expect((await along()).status).toBe(200);
+    // with a limit of its own
+    expect((await along()).status).toBe(429);
+  });
+
   it("can't be dodged with a made-up X-Forwarded-For", async () => {
     const app = createApp({
       userAgent: "test",
       fetchJson: async () => ({}),
       images: {} as never,
-      limits: { lookups: new RateLimiter(1, 0.001), tiles: new RateLimiter(1, 0.001) },
+      limits: {
+        lookups: new RateLimiter(1, 0.001),
+        tiles: new RateLimiter(1, 0.001),
+        charging: new RateLimiter(1, 0.001),
+      },
     } as never);
     const get = (spoofed: string) =>
       app.request("/v1/reviews?name=x&lat=50&lon=6", {
