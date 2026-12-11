@@ -379,8 +379,10 @@ test("typing a chain's name offers all its stores, nearest first (IKEA)", async 
   await expect(page.locator(".place-list li").first()).toContainText("Ulm");
   await expect(page.locator(".place-list li").first()).toContainText("km");
 
-  // a route to "IKEA": the nearest store first, no "All locations" (the field picks a place)
-  await page.goto("/?dir=9.4746,48.1554;&names=Riedlingen|");
+  // a route to "IKEA": the nearest store first, no "All locations" (the field picks a place).
+  // The search goes by the map's view: pinned to Riedlingen, the default view depends on the
+  // region's camera bounds
+  await page.goto("/?dir=9.4746,48.1554;&names=Riedlingen|#map=12/48.1554/9.4746");
   const to = page.getByRole("combobox", { name: "Destination" });
   await to.fill("ikea");
   await expect(page.getByRole("option").first()).toContainText("Ulm", { timeout: 15_000 });

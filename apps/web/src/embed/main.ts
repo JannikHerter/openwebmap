@@ -158,7 +158,7 @@ function addRoute(map: MapLibreMap, shape: LngLat[]) {
   container.dataset.route = "drawn";
 }
 
-/** Where the camera starts: the link's view, else the place, the route or the four countries. */
+/** Where the camera starts: the link's view, else the place, the route or our countries. */
 function startCamera(c: EmbedContent) {
   const fromHash = viewFromHash(window.location.hash);
   if (c.kind === "place") return { center: c.lngLat, zoom: fromHash?.zoom ?? 15 };

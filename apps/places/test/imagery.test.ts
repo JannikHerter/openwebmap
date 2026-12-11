@@ -51,6 +51,11 @@ describe("tile → source", () => {
     expect(pick(13.738, 51.05)).toBe("de-sn"); // Dresden
     expect(pick(10.135, 54.323)).toBe("de-sh"); // Kiel
     expect(pick(9.182, 48.776)).toBe("de-bw"); // Stuttgart
+    expect(pick(16.372, 48.208)).toBe("at"); // Wien
+    expect(pick(11.394, 47.268)).toBe("at"); // Innsbruck
+    expect(pick(8.542, 47.377)).toBe("ch"); // Zürich
+    expect(pick(6.143, 46.204)).toBe("ch"); // Genève
+    expect(pick(9.522, 47.141)).toBe("ch"); // Vaduz: SWISSIMAGE covers Liechtenstein
   });
 
   it("prefers city states over the state around them", () => {
@@ -64,6 +69,7 @@ describe("tile → source", () => {
   it("has no imagery where no open source exists, outside the region or zoomed out", () => {
     expect(pick(6.996, 49.234)).toBeUndefined(); // Saarbrücken (disabled source)
     expect(pick(2.35, 48.86)).toBeUndefined(); // Paris
+    expect(pick(14.42, 50.088)).toBeUndefined(); // Praha
     expect(pick(4.9, 52.37, 5)).toBeUndefined();
     expect(pick(4.9, 52.37, 21)).toBeUndefined();
   });
@@ -98,6 +104,10 @@ describe("upstream URLs", () => {
   it("fills WMTS templates", () => {
     expect(upstreamUrl(byId("nl"), 15, 16830, 10768)).toBe(
       "https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/15/16830/10768.jpeg",
+    );
+    // basemap.at's REST path has the row before the column
+    expect(upstreamUrl(byId("at"), 16, 35749, 22724)).toBe(
+      "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/16/22724/35749.jpeg",
     );
     const vl = new URL(upstreamUrl(byId("be-vlg"), 16, 33568, 21876));
     expect(vl.searchParams.get("TILEMATRIX")).toBe("16");

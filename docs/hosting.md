@@ -131,7 +131,7 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   `research/2026-11-hosting-costs.md#update-2026-12-04`. With `local` as the build host it
   builds on your own machine and pushes the results to the box
   ([Building on your own machine](#building-on-your-own-machine)), which is the current plan.
-- **Estimated cost** for the four countries (checked 2026-12-04): **€14 / month excl. VAT**
+- **Estimated cost** for DE, NL, BE and LU (checked 2026-12-04): **€14 / month excl. VAT**
   (€16.66 incl.) for a 16 GB VPS (netcup VPS Lite 3: 8 vCPU, 16 GB, 320 GB SSD, 1 Gbit/s,
   2-month minimum term; throttled to 100 Mbit/s only while the 24-hour average exceeds
   100 Mbit/s, ~30 TB/month) + < €1 for builds (or none, built locally) + ~€16–20 / year for
@@ -711,8 +711,9 @@ the import scripts runs the import too, without the upload. A run from the Actio
 
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
-deployed. A new feed is refused (the box doesn't list it) until the box's checkout has it:
-deploy first. A change that needs a newer service image (like the
+deployed. The box checks only where it would connect to: a new timetable alone goes live, but
+new realtime or shared-vehicle feeds are refused until the box's checkout lists them: deploy
+first. A change that needs a newer service image (like the
 [realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
 `MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
 A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
@@ -860,7 +861,7 @@ scripts/data/hcloud-build-server.sh delete
    renames is repaired on the next run.
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
-python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for the four countries; it must be
+python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
 reachable from the serve host over ssh (except with `local`, below). With `TILES_ON=serve`
 the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
 missing). **Disk on the serve host:** live data ~35–50 GB
@@ -923,7 +924,7 @@ are made from the region's OSM extract (~7 GB), which only the build host has.
 
 #### The search phase
 
-The search index (2.8 GB for the four countries; 5.7 GB in format 2) is built from
+The search index (2.8 GB for DE, NL, BE and LU; 5.7 GB in format 2) is built from
 GraphHopper's Photon dumps (~3.3 GB) and the official address registers (~0.5 GB of
 downloads), not from the OSM extract. With `SEARCH_ON=serve` (the default) the serve host
 downloads them and builds the index itself instead of an upload. Measured on the box on

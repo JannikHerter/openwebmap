@@ -13,7 +13,7 @@
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU).
+# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI).
 #    ~20 GB (incl. 1.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
 #    The road shields' own tiles are built from the basemap right after it (build-shields.sh,
 #    ~14 CPU minutes); a data/tiles from before 2026-12-10 gets them with scripts/data/build-shields.sh.

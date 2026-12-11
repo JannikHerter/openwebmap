@@ -46,8 +46,8 @@ private val ATP = Regex("^lu_000(\\d)")
 /**
  * The country a stop is in: from DELFI's IFOPT ids ("de_de:05315:11201", "de_pl:…"), ATP's ids
  * (Luxembourg's outline is too rough for the Moselle villages), else the rough outlines, which
- * call everything outside NL, BE and LU Germany: a stop of the Dutch feed there (Emmerich) is
- * left unknown.
+ * call everything outside NL, BE, LU, AT, CH and LI Germany: a stop of the Dutch feed there
+ * (Emmerich) is left unknown.
  */
 fun stopCountry(stop: TransitStop): String? {
     IFOPT.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.lowercase()?.let { return it.takeIf { c -> c in setOf("de", "nl", "be", "lu") } }

@@ -103,6 +103,8 @@ Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every depa
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB realtime** (Berlin/Brandenburg) | GTFS-RT | Needs a key (requested from VBB) | VBB timetables are already in DELFI |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
+| **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has the trains of the DE feed |
+| **opentransportdata.swiss** (CH and LI: SBB and every other operator) | GTFS per timetable year ([`timetable-2026-gtfs2020`](https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020), `…/permalink` is the newest file; terms "Commercial Allowed / Reference Not Required"), GTFS-RT with a free key | **Not tried since the import changed.** The 2026 file (290 MB zipped) has 2.6 M trips, 9.4 M `calendar_dates` rows, 1.05 M trip-to-trip transfers and 3.7 GB of `stop_times`. With DE + NL + LU, the CI import of the zip (2026-12-10, PR #131, before the feeds were unpacked) took 87 min instead of 1, hit its 13 GB limit (swapping) and wrote 6.9 GB instead of 2.1 GB. Unpacked and with the window ([below](#memory), docs/research/2026-12-transit-import-scaling.md), CH + DE + NL + LU finished at a 5.80 GB limit in 124 s, with a 2.09 GB `tt.bin` (CH without the window: +0.76 GB) | A PR of its own that adds the feed and reads the transit-import job's memory, time and `tt.bin`; then whether the box's MOTIS limit (2 GB, docs/hosting.md) still fits with ~2.1 GB mapped. Each file holds one timetable year, which changes the day after the second Saturday of December: near the change, import both |
 
 Without SNCB, De Lijn, STIB and TEC, **Belgium only has the international/cross-border
 trains contained in the DE and NL feeds** (ICE/Eurostar to Brussels, IC Amsterdam–Brussels,
@@ -581,7 +583,7 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   `pl:…`). ATP's ids start with a country number (`0001`, `0002`, `0009` Luxembourg, `0003`
   Belgium, `0004` France, `0005` Germany): only Luxembourg's count, the outline is too rough
   along the Moselle (Oberbillig, across from Grevenmacher, lies inside it). Other stops by the
-  outlines in `lib/region.ts`. Those call everything outside NL, BE and LU Germany, so a Dutch
+  outlines in `lib/region.ts`. Those call everything outside NL, BE, LU, AT, CH and LI Germany, so a Dutch
   feed stop there (Emmerich) stays unknown: no label rather than a wrong one. The outlines are
   1–3 km off: 40 of OpenOV's 313 stops abroad lie inside the Dutch one (Wyler near Nijmegen,
   Tüddern and Gangelt in the Selfkant, Kanne and Meersel-Dreef in Belgium), so a bus there gets

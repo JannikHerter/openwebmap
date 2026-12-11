@@ -716,7 +716,7 @@ const BACKDROP_OUTSIDE = new Set([
   "boundaries_country",
   "boundaries",
   "water_label_lakes",
-  // the neutral road numbers (outside our four countries)
+  // the neutral road numbers (outside the countries with shields of their own: DE, NL, BE, LU)
   "roads_shields",
   "places_locality",
   "places_region",

@@ -16,6 +16,28 @@ describe("countryAt", () => {
       [7.0379, 52.2136, "de"], // Gronau
       [6.6441, 49.7499, "de"], // Trier
       [13.405, 52.52, "de"], // Berlin
+      [16.3725, 48.2083, "at"], // Wien
+      [13.055, 47.8095, "at"], // Salzburg
+      [11.3933, 47.2692, "at"], // Innsbruck
+      [9.7471, 47.5031, "at"], // Bregenz
+      [8.5417, 47.3769, "ch"], // Zürich
+      [6.1432, 46.2044, "ch"], // Genève
+      [7.5886, 47.5596, "ch"], // Basel
+      [8.9511, 46.0037, "ch"], // Lugano
+      [9.5215, 47.141, "li"], // Vaduz
+      [9.5022, 47.0667, "li"], // Balzers
+      [7.6614, 47.6143, "de"], // Lörrach
+      [8.7323, 47.6603, "ch"], // Schaffhausen (north of the Rhine)
+      [12.9, 47.72, "de"], // Freilassing
+      [9.6842, 47.5459, "de"], // Lindau
+      [10.2283, 47.4049, "de"], // Oberstdorf
+      [10.62, 47.57, "de"], // Füssen
+      [9.1757, 47.66, "de"], // Konstanz (the land border with Kreuzlingen)
+      [9.1753, 47.6505, "ch"], // Kreuzlingen
+      [7.7871, 47.5609, "de"], // Rheinfelden (Baden), across the Rhine from the Swiss one
+      [9.6382, 47.4532, "ch"], // St. Margrethen (on the Rhine)
+      [9.0311, 45.8322, "ch"], // Chiasso
+      [13.4317, 48.4569, "at"], // Schärding (on the Inn)
     ];
     for (const [lon, lat, country] of cities)
       expect([lon, lat, countryAt([lon, lat])]).toEqual([lon, lat, country]);
@@ -32,12 +54,15 @@ describe("germanStateCode", () => {
 });
 
 describe("inCountries", () => {
-  // a box: also Zürich, Strasbourg, Salzburg and Prague; enough to tell the region from far away
-  it("includes the south of Germany, excludes Paris and Vienna", () => {
+  // a box: also Strasbourg, Prague and Ljubljana; enough to tell the region from far away
+  it("includes Austria and Switzerland, excludes Paris and Milan", () => {
     expect(inCountries([11.576, 48.137])).toBe(true); // München
     expect(inCountries([9.474, 48.155])).toBe(true); // Riedlingen
     expect(inCountries([7.59, 47.56])).toBe(true); // Lörrach border
-    expect(inCountries([2.35, 48.86])).toBe(false);
-    expect(inCountries([16.37, 48.21])).toBe(false);
+    expect(inCountries([16.37, 48.21])).toBe(true); // Wien
+    expect(inCountries([8.951, 46.004])).toBe(true); // Lugano
+    expect(inCountries([6.143, 46.204])).toBe(true); // Genève
+    expect(inCountries([2.35, 48.86])).toBe(false); // Paris
+    expect(inCountries([9.19, 45.46])).toBe(false); // Milano
   });
 });

@@ -17,7 +17,12 @@ function nominatim(lngLat: LngLat, region: HolidayRegion = {}) {
   return {
     lat: String(lngLat[1]),
     lon: String(lngLat[0]),
-    address: { country_code: country, ...(iso ? { "ISO3166-2-lvl4": iso } : {}) },
+    address: {
+      // the parser has no holidays for Liechtenstein (a "PH" rule would fail): Austria's are
+      // the closest (15 August, the Catholic feast days)
+      country_code: country === "li" ? "at" : country,
+      ...(iso ? { "ISO3166-2-lvl4": iso } : {}),
+    },
   };
 }
 
@@ -29,7 +34,7 @@ export interface OpeningInfo {
   week: Array<{ label: string; ranges: string; today: boolean }>;
 }
 
-/** All four countries keep Central European time (with the same summer time). */
+/** All our countries keep Central European time (with the same summer time). */
 const PLACE_ZONE = "Europe/Brussels";
 const zoneParts = new Intl.DateTimeFormat("en-US", {
   timeZone: PLACE_ZONE,

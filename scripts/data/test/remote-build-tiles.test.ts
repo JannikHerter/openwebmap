@@ -24,6 +24,10 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
+/** The region's box, as regions.sh has it. */
+const TILES_BBOX = /^TILES_BBOX="([^"]+)"/m.exec(
+  readFileSync(join(SCRIPTS, "regions.sh"), "utf8"),
+)?.[1];
 
 let root = "";
 const serveData = () => join(root, "serve/openwebmap/data");
@@ -134,7 +138,7 @@ describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
       readdirSync(join(serveData(), "tiles/.next")).filter((f) => f.endsWith(".pmtiles")),
     ).toEqual([]);
     // the region of this checkout, sent along
-    expect(pmtilesCalls()).toMatch(/extract \S+ \S+basemap.pmtiles.tmp --bbox=2.5,47.2,15.1,55.1/);
+    expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${TILES_BBOX}`);
     // the fetch leaves them out (the build host's would be old)
     expect(r.out).not.toContain("include=basemap.pmtiles");
   });

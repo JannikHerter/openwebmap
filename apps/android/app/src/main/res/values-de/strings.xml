@@ -169,7 +169,7 @@
     <string name="opensAt">öffnet um %1$s</string>
     <string name="options">Optionen</string>
     <string name="optionsOn">%1$s aktiv</string>
-    <string name="outsideRegion">Keine Route: OpenWebMap deckt Deutschland, die Niederlande, Belgien und Luxemburg ab.</string>
+    <string name="outsideRegion">Keine Route: OpenWebMap deckt Deutschland, Österreich, die Schweiz, Liechtenstein und die Benelux-Länder ab.</string>
     <string name="parking">Parken</string>
     <string name="pharmacy">Apotheken</string>
     <string name="phone">Telefon</string>
@@ -715,6 +715,8 @@
     <string name="trafficPartlyUnknown">Für einen Teil dieser Route gibt es keine Live-Verkehrsdaten.</string>
     <string name="transitNotInBelgium">Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>
+    <string name="transitNotInAustriaSwitzerland">Öffentlicher Verkehr in Österreich, der Schweiz und Liechtenstein ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
+    <string name="transitPartlyAustriaSwitzerland">Busse, Straßenbahnen und Züge in Österreich, der Schweiz und Liechtenstein sind noch nicht enthalten: hier stehen nur grenzüberschreitende Verbindungen.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
     <string name="networkRegional">Regionale Route</string>

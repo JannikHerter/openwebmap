@@ -678,6 +678,11 @@ export function DirectionsPanel() {
     // the quickest connection listed, not the next one (it may wait or go round)
     mode === "transit" ? shortest(itineraries) : routes[0]?.timeS,
   );
+  // a transit trip from or to a country without timetables of its own
+  const uncovered =
+    mode === "transit"
+      ? outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : [])))
+      : undefined;
   // along a GPX track the other modes' times would be for the direct route
   const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";
   const modeTimes: Partial<Record<TravelMode, number | null>> = following
@@ -760,9 +765,8 @@ export function DirectionsPanel() {
         <p className="status error" role="alert">
           {waypoints.some((w) => w && !inCountries(w.lngLat))
             ? t("outsideRegion")
-            : mode === "transit" &&
-                outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : [])))
-              ? t("transitNotInBelgium")
+            : mode === "transit" && uncovered
+              ? t(uncovered === "be" ? "transitNotInBelgium" : "transitNotInAustriaSwitzerland")
               : t("noRoute")}
         </p>
       ) : null}
@@ -779,13 +783,14 @@ export function DirectionsPanel() {
         </p>
       ) : null}
 
-      {mode === "transit" &&
-      routeStatus !== "no-route" &&
-      outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : []))) ? (
-        // some trains from the Dutch feed may show: say that Belgium's own lines are missing
+      {mode === "transit" && routeStatus !== "no-route" && uncovered ? (
+        // some trains from the neighbours' feeds may show: say that the country's own lines are
+        // missing
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t("transitPartlyBelgium")}</span>
+          <span>
+            {t(uncovered === "be" ? "transitPartlyBelgium" : "transitPartlyAustriaSwitzerland")}
+          </span>
         </p>
       ) : null}
       {mode === "transit" ? <TransitResults actions={<LiveShareSection />} /> : null}

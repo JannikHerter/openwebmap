@@ -8,6 +8,12 @@ describe("OSM notes (report a problem)", () => {
       lat: 50.94,
       lon: 6.96,
     });
+    // München and Wien (south of the old box's edge at 49.2° N)
+    for (const [lat, lon] of [
+      [48.14, 11.58],
+      [48.21, 16.37],
+    ] as const)
+      expect(validateNote({ lat, lon, text: "Café closed permanently" })).toMatchObject({ lat });
     expect(validateNote({ lat: 40.7, lon: -74, text: "somewhere else entirely" })).toBe(
       "outside the region",
     );

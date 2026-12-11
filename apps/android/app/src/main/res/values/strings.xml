@@ -170,7 +170,7 @@
     <string name="opensAt">opens %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">%1$s on</string>
-    <string name="outsideRegion">No route: OpenWebMap covers Germany, the Netherlands, Belgium and Luxembourg.</string>
+    <string name="outsideRegion">No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.</string>
     <string name="parking">Parking</string>
     <string name="pharmacy">Pharmacies</string>
     <string name="phone">Phone</string>
@@ -717,6 +717,8 @@
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotInBelgium">Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>
+    <string name="transitNotInAustriaSwitzerland">Public transport in Austria, Switzerland and Liechtenstein is not available yet: their timetables are not in OpenWebMap.</string>
+    <string name="transitPartlyAustriaSwitzerland">Buses, trams and trains of Austria, Switzerland and Liechtenstein aren\'t included yet: only cross-border connections are shown here.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>

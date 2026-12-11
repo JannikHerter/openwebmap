@@ -3,8 +3,8 @@
  * scripts/data/regions.sh (basemap extract) — outside it there are no map tiles.
  */
 export const REGION_BOUNDS: [[number, number], [number, number]] = [
-  [2.5, 47.2], // west, south
-  [15.1, 55.1], // east, north
+  [2.5, 45.8], // west, south
+  [17.2, 55.1], // east, north
 ];
 
 /**
@@ -25,8 +25,8 @@ export const PHONE_CAMERA_BOUNDS: [[number, number], [number, number]] = [
   [35, 70],
 ];
 
-/** The four countries themselves: the first view of a new visitor. */
+/** The countries themselves: the first view of a new visitor. */
 export const COUNTRIES_BOUNDS: [[number, number], [number, number]] = [
-  [2.54, 49.45],
-  [15.04, 55.06],
+  [2.54, 45.82],
+  [17.16, 55.06],
 ];

@@ -1,6 +1,7 @@
 import { createPublicKey, verify, type webcrypto } from "node:crypto";
 import type { PlaceReview, ReviewSummary, ReviewsResponse } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { regionWithMargin } from "./region.ts";
 
 /**
  * Open reviews from Mangrove (mangrove.reviews, CC BY 4.0). Reviews of places use `geo:`
@@ -173,8 +174,8 @@ export function summarise(r: ReviewsResponse): ReviewSummary | null {
 
 // --- A copy of the region's reviews ----------------------------------------------------------
 
-/** Where we keep reviews and accept new ones: the map's region (DE, NL, BE, LU) with a margin. */
-export const REVIEW_BOUNDS = { west: 2.3, south: 47.1, east: 15.3, north: 55.2 };
+/** Where we keep reviews and accept new ones: the map's region with a margin. */
+export const REVIEW_BOUNDS = regionWithMargin(0.2);
 const inBounds = (lat: number, lon: number) =>
   lon >= REVIEW_BOUNDS.west &&
   lon <= REVIEW_BOUNDS.east &&

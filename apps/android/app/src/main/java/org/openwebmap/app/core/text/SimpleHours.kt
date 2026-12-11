@@ -125,7 +125,7 @@ fun nextChange(week: WeekSchedule, now: Calendar, days: Int = 8): Long? {
     return null
 }
 
-/** All four countries keep Central European time (with the same summer time). */
+/** All our countries keep Central European time (with the same summer time). */
 val PLACE_ZONE: TimeZone = TimeZone.getTimeZone("Europe/Brussels")
 
 /**
