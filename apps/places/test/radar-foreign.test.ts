@@ -104,6 +104,8 @@ describe("GeoSphere nowcast", () => {
       Date.UTC(2026, 11, 11, 16, 45),
     );
     expect(grid.length).toBe(NOWCAST_ROWS * NOWCAST_COLS);
+    // a run the API doesn't have yet: no steps
+    expect(parseNowcast(read("nowcast-empty.nc")).size).toBe(0);
   });
 
   it("asks for a run or one step of it", () => {
@@ -339,6 +341,26 @@ describe("ForeignRadar", () => {
     expect(a.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(2));
     expect(urls.filter((u) => u.endsWith("/metadata"))).toHaveLength(2);
     expect(urls.filter((u) => u.includes("forecast_offset=1"))).toHaveLength(1);
+  });
+
+  it("reads the metadata once more when the newest run answers without steps", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      if (url.endsWith("/metadata"))
+        return Response.json({ last_forecast_reftime: "2026-12-11T17:30+00:00" });
+      if (url.includes("meteoschweiz")) return new Response(files.rzc);
+      return new Response(read("nowcast-empty.nc"));
+    }) as unknown as typeof fetch;
+    const f = await new ForeignRadar("test", fetchImpl).layers(
+      Date.UTC(2026, 11, 11, 17, 30),
+      true,
+    );
+    expect(f.at).toBeUndefined();
+    expect(urls.filter((u) => u.endsWith("/metadata"))).toHaveLength(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/no step for/));
+    vi.restoreAllMocks();
   });
 
   it("takes a step that isn't the run's analysis (a run the API skipped) only for DWD's gaps", async () => {

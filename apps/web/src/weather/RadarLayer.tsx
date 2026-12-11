@@ -24,6 +24,12 @@ const MAX_FRAME_WAIT_MS = 8000;
 const SLOW_MS = 5000;
 const AGAIN_MS = [15_000, 60_000];
 /**
+ * In the first minute after the radar is turned on, any frame shown is asked for again: the
+ * server may have made it (fast, from memory) before GeoSphere's run came, and an image
+ * source can't tell.
+ */
+const COLD_MS = 60_000;
+/**
  * DWD's and GeoSphere Austria's open data are CC BY 4.0, which asks for a link to the licence
  * (`licenses.ts`), and so is MeteoSwiss's (opendatadocs.meteoswiss.ch terms of use). The two drawn into DWD's frames
  * in Switzerland and Austria (apps/places/src/radar/).
@@ -88,6 +94,10 @@ export function RadarLayer() {
   const [selected, setSelected] = useState<string>();
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
+  const onAt = useRef(0);
+  useEffect(() => {
+    if (layers.radar) onAt.current = Date.now();
+  }, [layers.radar]);
   const list = frames?.frames ?? [];
   const frame = selected && list.some((f) => f.id === selected) ? selected : frames?.now;
 
@@ -133,7 +143,13 @@ export function RadarLayer() {
   // loading state, and a fresh list of frames when a tile's frame is no longer offered
   useEffect(() => {
     if (!map || !layers.radar) return;
-    const update = () => setLoading(Boolean(map.getSource(SOURCE)) && !map.isSourceLoaded(SOURCE));
+    // (not while a frame on screen is asked for again)
+    const update = () => {
+      const source = map.getSource(SOURCE) as ImageSource | undefined;
+      setLoading(
+        Boolean(source) && !map.isSourceLoaded(SOURCE) && !source?.url?.includes("&again="),
+      );
+    };
     const onError = (e: MapErrorEvent & { sourceId?: string }) => {
       if (e.sourceId === SOURCE && (e.error as { status?: number })?.status === 404) reload();
     };
@@ -147,7 +163,7 @@ export function RadarLayer() {
     };
   }, [map, layers.radar, reload]);
 
-  // a slow frame, while it stays on screen: once more a little later (see SLOW_MS)
+  // a slow frame (or any in the first minute), while it stays on screen: again a little later
   useEffect(() => {
     if (!map || !frames || !frame || playing) return;
     // already there (the frame list refreshed with the same frame): nothing to time
@@ -158,7 +174,7 @@ export function RadarLayer() {
     const check = () => {
       if (!map.getSource(SOURCE) || !map.isSourceLoaded(SOURCE)) return;
       map.off("sourcedata", check);
-      if (Date.now() - started < SLOW_MS) return;
+      if (Date.now() - started < SLOW_MS && Date.now() - onAt.current > COLD_MS) return;
       AGAIN_MS.forEach((ms, i) => {
         timers.push(
           setTimeout(() => {

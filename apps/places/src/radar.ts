@@ -176,6 +176,8 @@ export class RadarService {
   private end = 0;
   private usedAt = 0;
   private readonly inflight = new Map<string, Promise<RadarImage>>();
+  /** A re-make queued after the one in flight: late products that come meanwhile join it. */
+  private readonly again = new Map<string, Promise<RadarImage>>();
   private active = 0;
   private readonly waiting: Array<() => void> = [];
   private readonly fetchImpl: typeof fetch;
@@ -334,10 +336,19 @@ export class RadarService {
     let pending = this.inflight.get(key);
     // made again while it is being made (a product came late): after that one, which may not
     // have it, not joined to it
-    if (pending && fresh)
-      return pending
-        .catch(() => {})
-        .then(() => this.cached(cache, key, id, frame, used, make, stale, true));
+    if (pending && fresh) {
+      let queued = this.again.get(key);
+      if (!queued) {
+        queued = pending
+          .catch(() => {})
+          .then(() => {
+            this.again.delete(key);
+            return this.cached(cache, key, id, frame, used, make, stale, true);
+          });
+        this.again.set(key, queued);
+      }
+      return queued;
+    }
     if (!pending) {
       pending = make()
         .then(({ image, final, partial = false }): RadarImage => {

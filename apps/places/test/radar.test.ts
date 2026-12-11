@@ -376,12 +376,14 @@ describe("RadarService", () => {
     const rain = new Uint8Array(RZC_ROWS * RZC_COLS).fill(rainClass(6));
     // GeoSphere comes 5 min 20 s on, while the 5-minute re-make waits for DWD
     const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 320_000));
+    // and MeteoSwiss a little later: joins the same queued re-make
+    const late2 = new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 325_000));
     let calls = 0;
     const foreign = {
       radar: {
         layers: async () => {
           calls++;
-          if (calls === 1) return { complete: false, ch: rain, late: [late] };
+          if (calls === 1) return { complete: false, ch: rain, late: [late, late2] };
           if (calls === 2) return { complete: false, ch: rain }; // the re-make, started before
           return { complete: true, ch: rain };
         },
@@ -396,7 +398,7 @@ describe("RadarService", () => {
     await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
     await service.image(now, true, true); // starts the re-make (the old frame answered)
     await vi.advanceTimersByTimeAsync(40_000);
-    // not joined to the running re-make (which had no GeoSphere): one more after it
+    // not joined to the running re-make (which had no GeoSphere): one more after it, not two
     expect(calls).toBe(3);
     expect(await service.image(now, true, true)).toMatchObject({ partial: false });
     vi.useRealTimers();

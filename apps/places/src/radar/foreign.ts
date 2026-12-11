@@ -294,10 +294,15 @@ export class ForeignRadar {
         });
         const step = steps.get(t);
         if (step) {
-          for (const [k, s] of steps) this.keep(this.steps, k, s, MAX_STEPS);
+          // (a step of an older run doesn't replace a newer one's: an answer read earlier)
+          for (const [k, s] of steps)
+            if ((this.steps.get(k)?.run ?? Number.NEGATIVE_INFINITY) <= s.run)
+              this.keep(this.steps, k, s, MAX_STEPS);
           this.failedSteps.delete(t);
+          const kept = this.steps.get(t);
+          const use = kept && kept.run > step.run ? kept : step;
           // (not the analysis it was asked for: a forecast, used only where DWD has no data)
-          return { grid: step.grid, analysis: step.run === t };
+          return { grid: use.grid, analysis: use.run === t };
         }
         // an answer that starts after this step: a new run came out since the metadata was read,
         // the offsets name other runs now. One that holds earlier steps won't change by asking.

@@ -164,12 +164,14 @@ DWD's colours, so the map stays one image per frame:
   if that takes longer (what came by then is drawn in); the one not there in time is left out
   (MeteoSwiss's file comes in about a second, so a frame that needs GeoSphere's new run has
   Switzerland at once), and the frame is made again as soon as it is there (if it brought a
-  grid; after a make of the frame that is running then, not joined to it). A frame made before with both isn't replaced by one
+  grid; after a make of the frame that is running then, not joined to it, and once for all
+products that come meanwhile). A frame made before with both isn't replaced by one
   without them for 15 minutes: it is served (with the short `max-age`) while the new one is
   tried again, at most once a minute. Such a frame (or one a source failed for) goes out with
   `max-age=15` instead of 300, and the web app asks again 15 and 60 s after a frame that took
-  over 5 s (`&again=1`, `&again=2`: new addresses for the browser's cache), while it stays on
-  screen. The Android app gets the full frame
+  over 5 s, or after any frame in the first minute after the radar was turned on (one made
+  from memory may be a partial one), while it stays on screen (`&again=1`, `&again=2`: new
+  addresses for the browser's cache; no loading sign meanwhile). The Android app gets the full frame
   the next time it shows it. A frame a source was missing in is made again after 5 minutes,
   not kept for good; until then (and a forecast frame until its new version is made) the one
   made before is served at once. DWD's images are kept apart from the composites, so a frame

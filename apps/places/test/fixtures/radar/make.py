@@ -3,7 +3,8 @@
 MeteoSwiss's ODIM HDF5 radar composite (rzc.h5) and GeoSphere's NetCDF nowcast, one step
 (nowcast-step.nc: an older run's analysis, as one step comes, its time in days) and the newest
 run from its analysis (nowcast-run.nc: two steps, in minutes), each with its leadtime, and a
-forecast step where an analysis was asked for (nowcast-lead.nc).
+forecast step where an analysis was asked for (nowcast-lead.nc), and an answer without steps
+(nowcast-empty.nc).
 Needs h5py and numpy:  python3 make.py  (in this folder)."""
 import h5py
 import numpy as np
@@ -35,7 +36,7 @@ def nowcast(path, units, steps, leads):
         rr[:, 0, 0] = -999
         # (the real file's rr has scale_factor 0.01 and missing_value -999, but jsfive shows no
         # attributes of it: parseNowcast assumes them, and so does this file, without any)
-        f.create_dataset("rr", data=rr, compression="gzip")
+        f.create_dataset("rr", data=rr, compression="gzip" if steps else None)
         t = f.create_dataset("time", data=np.array([i * (15 if "minutes" in units else 0) for i in range(len(steps))], dtype=np.int64))
         t.attrs["units"] = np.bytes_(units.encode())
         # hours since the run's start: 0 for its analysis
@@ -47,3 +48,5 @@ nowcast("nowcast-step.nc", "days since 2026-12-11 17:00:00", [50], [0])
 nowcast("nowcast-run.nc", "minutes since 2026-12-11 17:15:00", [25, 100], [0, 0.25])
 # what an offset one run too far back gives (a run the API skipped): 16:45's forecast for 17:00
 nowcast("nowcast-lead.nc", "days since 2026-12-11 17:00:00", [75], [0.25])
+# what a run the API doesn't have yet gives: no steps
+nowcast("nowcast-empty.nc", "minutes since 2026-12-11 17:30:00", [], [])

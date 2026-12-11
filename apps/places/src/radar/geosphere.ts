@@ -75,6 +75,9 @@ export function parseNowcast(
   );
   const rr = file.get("rr") as Dataset | undefined;
   const time = file.get("time") as Dataset | undefined;
+  // no steps (a run the API doesn't have yet answers with an empty file): the caller reads the
+  // metadata again
+  if (rr && rr.shape[0] === 0) return new Map();
   if (!rr || rr.shape[1] !== NOWCAST_ROWS || rr.shape[2] !== NOWCAST_COLS || !time)
     throw new Error(`nowcast: unexpected grid ${rr?.shape}`);
   // "minutes since 2026-12-11 15:45:00" (or days, for a single step)
