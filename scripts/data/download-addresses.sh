@@ -97,10 +97,11 @@ source_one() { # id url member args
   log "$id: $n addresses"
 }
 
-failed=() missing=()
+asked=0 failed=() missing=()
 for s in "${SOURCES[@]}"; do
   IFS='|' read -r id url member args <<<"$s"
   if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
+  asked=$((asked + 1))
   source_one "$id" "$url" "$member" "$args" && continue
   failed+=("$id")
   if [[ -s $DIR/jsonl/$id.jsonl ]]; then
@@ -109,6 +110,7 @@ for s in "${SOURCES[@]}"; do
     missing+=("$id")
   fi
 done
+((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
 # Rheinland-Pfalz's source note names the year of the download (docs/data-sources/addresses.md)
 rp="$DIR/raw/de-rp/HAUSKOORDINATEN_RP.zip"

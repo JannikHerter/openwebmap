@@ -83,11 +83,14 @@ function serve(member: string, text: string) {
   writeFileSync(join(root, "served/HKO_EPSG25833.zip"), zip(member, text));
 }
 
-function download(env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
+function download(
+  env: Record<string, string> = {},
+  source = "de-be",
+): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
     execFile(
       "bash",
-      [SCRIPT, "de-be"],
+      [SCRIPT, source],
       {
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
@@ -140,6 +143,12 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("WARNING: no conversion of: de-be");
     expect(existsSync(jsonl())).toBe(false);
+  });
+
+  it("fails for a source it doesn't know", async () => {
+    const r = await download({}, "de-berlin");
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("ERROR: no such source: de-berlin");
   });
 
   it("keeps the previous conversion of a register that fails", async () => {
