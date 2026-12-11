@@ -1,0 +1,156 @@
+// scripts/data/download-addresses.sh: which file of a register's zip it converts, and what a
+// register that fails does to the run. Runs the real script (unzip, the converter) against a
+// stub curl that serves zips written here, for the "de-be" source alone.
+import { execFile } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { crc32 } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const SCRIPT = resolve(import.meta.dirname, "../download-addresses.sh");
+
+/** A zip of one uncompressed file, as `unzip` reads it. */
+function zip(name: string, text: string): Buffer {
+  const file = Buffer.from(name);
+  const data = Buffer.from(text);
+  const sizes = Buffer.alloc(12);
+  sizes.writeUInt32LE(crc32(data), 0);
+  sizes.writeUInt32LE(data.length, 4);
+  sizes.writeUInt32LE(data.length, 8);
+  // version 2.0, no flags, stored, no time, date 2026-01-01
+  const common = Buffer.from([20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0x5c]);
+  const nameLength = Buffer.alloc(4);
+  nameLength.writeUInt16LE(file.length, 0);
+  const local = Buffer.concat([Buffer.from("PK\x03\x04"), common, sizes, nameLength, file, data]);
+  const central = Buffer.concat([
+    Buffer.from("PK\x01\x02"),
+    Buffer.from([20, 0]),
+    common,
+    sizes,
+    nameLength,
+    Buffer.alloc(14), // no comment, disk 0, no attributes; the local header is at offset 0
+    file,
+  ]);
+  const end = Buffer.alloc(22);
+  end.write("PK\x05\x06", 0, "latin1");
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(local.length, 16);
+  return Buffer.concat([local, central, end]);
+}
+
+/** Hauskoordinaten lines in Berlin's layout (hand-written: one made-up street, n houses). */
+const houses = (n: number) =>
+  Array.from(
+    { length: n },
+    (_, i) =>
+      `;DEBE00TEST${i};A;11;Berlin;0;;00;;002;Friedrichshain-Kreuzberg;0201;Friedrichshain;10633;Teststraße;${i + 1};;33;392931.938;5820647.869;10249;;;;;2026-10-01`,
+  ).join("\n");
+
+let root = "";
+const jsonl = () => join(root, "addresses/jsonl/de-be.jsonl");
+const lines = (path: string) => readFileSync(path, "utf8").trimEnd().split("\n").length;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "owm-addresses-"));
+  mkdirSync(join(root, "bin"));
+  // curl … -o <file> <url>: the zip the test put in served/, or 404
+  writeFileSync(
+    join(root, "bin/curl"),
+    `#!/bin/bash
+out=""; while [[ $# -gt 1 ]]; do [[ $1 == -o ]] && { out=$2; shift; }; shift; done
+[[ -n $out && -f "${root}/served/$(basename "$1")" ]] || exit 22
+cp "${root}/served/$(basename "$1")" "$out"
+`,
+  );
+  chmodSync(join(root, "bin/curl"), 0o755);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+/** Berlin's portal serves this zip. */
+function serve(member: string, text: string) {
+  mkdirSync(join(root, "served"), { recursive: true });
+  writeFileSync(join(root, "served/HKO_EPSG25833.zip"), zip(member, text));
+}
+
+function download(env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
+  return new Promise((done) => {
+    execFile(
+      "bash",
+      [SCRIPT, "de-be"],
+      {
+        env: {
+          PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
+          ADDRESSES_DIR: join(root, "addresses"),
+          ...env,
+        },
+        timeout: 60_000,
+      },
+      (err, stdout, stderr) =>
+        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
+    );
+  });
+}
+
+describe("download-addresses.sh", { timeout: 30_000 }, () => {
+  it("converts Berlin's file from the folder its zip has had since 2026-12-09", async () => {
+    serve("HKO_EPSG25833/adressen-be.txt", houses(1200));
+    const r = await download();
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("de-be: 1200 addresses");
+    expect(lines(jsonl())).toBe(1200);
+  });
+
+  it("converts it from the zip's top level too, as before", async () => {
+    serve("adressen-be.txt", houses(1200));
+    const r = await download();
+    expect(r.code, r.out).toBe(0);
+    expect(lines(jsonl())).toBe(1200);
+  });
+
+  it("fails when a register has no conversion, and says what the zip holds", async () => {
+    serve("HKO_EPSG25833/addresses.txt", houses(1200));
+    const r = await download();
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("the zip holds: HKO_EPSG25833/addresses.txt");
+    expect(r.out).toContain("ERROR: no conversion of: de-be");
+    expect(existsSync(jsonl())).toBe(false);
+    // not kept, so the next run downloads it again
+    expect(existsSync(join(root, "addresses/raw/de-be/HKO_EPSG25833.zip"))).toBe(false);
+  });
+
+  it("fails when the download fails and there is no previous conversion", async () => {
+    const r = await download();
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("ERROR: no conversion of: de-be");
+  });
+
+  it("goes on without the register with ADDRESSES_ALLOW_MISSING=1", async () => {
+    const r = await download({ ADDRESSES_ALLOW_MISSING: "1" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("WARNING: no conversion of: de-be");
+    expect(existsSync(jsonl())).toBe(false);
+  });
+
+  it("keeps the previous conversion of a register that fails", async () => {
+    serve("adressen-be.txt", houses(1200));
+    expect((await download()).code).toBe(0);
+    // a month later the portal serves a file that converts to too little
+    serve("adressen-be.txt", houses(5));
+    const r = await download({ FORCE: "1" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("only 5 addresses converted");
+    expect(r.out).toContain("WARNING: de-be failed, its previous conversion stays in use");
+    expect(lines(jsonl())).toBe(1200);
+  });
+});

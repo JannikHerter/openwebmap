@@ -9,10 +9,15 @@
 # ~500 MB of downloads, ~2 GB converted, ~3 min. A file younger than ADDRESSES_MAX_AGE_DAYS
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
-# being down doesn't stop the import; the script fails only when no source is usable.
+# being down doesn't stop the import. A source that fails and has no previous conversion
+# fails the script (exit 1): the index would be built without its house numbers, and the
+# import can't tell (on 2026-12-11 production's index lost Berlin's that way, after the
+# publisher had moved the file into a folder of the zip). ADDRESSES_ALLOW_MISSING=1 goes on
+# without such a source.
 #
 # Env: ADDRESSES_DIR (default data/addresses), ADDRESSES_MAX_AGE_DAYS, FORCE=1 (download
-#      everything again)
+#      everything again), ADDRESSES_ALLOW_MISSING=1 (exit 0 although a source has no
+#      conversion: the import then builds the index without it)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,7 +31,8 @@ CURL=(curl -fL --retry 3 --max-redirs 5 --connect-timeout 30 --speed-limit 10000
 
 # A new source needs its licence checked and its source note on the legal notice pages and in
 # the Android about screen (docs/data-sources/addresses.md#licences-and-our-use).
-# id | download URL ("lu": looked up, the file's URL changes weekly) | file in the zip | convert arguments
+# id | download URL ("lu": looked up, the file's URL changes weekly) | file in the zip (an unzip
+# pattern, whose * also matches a folder) | convert arguments
 SOURCES=(
   "lu|lu||lu"
   "be-vlg|https://opendata.bosa.be/download/best/openaddress-bevlg.zip|*.csv|best"
@@ -36,7 +42,7 @@ SOURCES=(
   "de-rp|https://geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip|HAUSKOORDINATEN_RP_hk.csv|hk-de"
   "de-nw|https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip|gebref.txt|hk-de"
   "de-sn|https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/B3HnXbDDgAkw69a/hk_sn_ascii.zip|*adressen*.txt|hk-de"
-  "de-be|https://gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip|adressen-be.txt|hk-de --city Berlin"
+  "de-be|https://gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip|*adressen-be.txt|hk-de --city Berlin"
 )
 
 log() { echo "==> $(date +%H:%M:%S) $*"; }
@@ -77,7 +83,12 @@ source_one() { # id url member args
     unzip -p "$file" "$member" | node "$CONVERT" $args --src "$id" >"$out.part"
   else
     node "$CONVERT" $args --src "$id" <"$file" >"$out.part"
-  fi || { bad "conversion failed"; return 1; }
+  fi || {
+    # what the zip holds instead, before it is deleted: a publisher renamed or moved the file
+    [[ -z $member ]] || echo "$id: looked for $member; the zip holds: $(unzip -Z1 "$file" 2>/dev/null | head -n 10 | tr '\n' ' ')" >&2
+    bad "conversion failed"
+    return 1
+  }
   # a format change would leave the file nearly empty: keep the previous conversion then
   local n
   n=$(wc -l <"$out.part")
@@ -86,16 +97,16 @@ source_one() { # id url member args
   log "$id: $n addresses"
 }
 
-ok=0 failed=()
+failed=() missing=()
 for s in "${SOURCES[@]}"; do
   IFS='|' read -r id url member args <<<"$s"
   if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
-  if source_one "$id" "$url" "$member" "$args"; then
-    ok=$((ok + 1))
+  source_one "$id" "$url" "$member" "$args" && continue
+  failed+=("$id")
+  if [[ -s $DIR/jsonl/$id.jsonl ]]; then
+    echo "WARNING: $id failed, its previous conversion stays in use" >&2
   else
-    failed+=("$id")
-    [[ -s $DIR/jsonl/$id.jsonl ]] && ok=$((ok + 1)) &&
-      echo "WARNING: $id failed, its previous conversion stays in use" >&2
+    missing+=("$id")
   fi
 done
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
@@ -105,5 +116,14 @@ if [[ -s $rp ]] && ! grep -q "LVermGeoRP$(date -r "$rp" +%Y)" "$ROOT/apps/web/pu
   echo "WARNING: the RP data is from $(date -r "$rp" +%Y): update the year in its source note" \
     "(legal-notice.html, impressum.html, aboutAddresses in the Android strings)" >&2
 fi
-((ok > 0)) || { echo "ERROR: no address register usable" >&2; exit 1; }
+if ((${#missing[@]} > 0)); then
+  if [[ ${ADDRESSES_ALLOW_MISSING:-0} != 1 ]]; then
+    echo "ERROR: no conversion of: ${missing[*]}. An index built now would lack their house" \
+      "numbers. Fix the source (see above; the publisher may have changed the download), or" \
+      "go on without it: ADDRESSES_ALLOW_MISSING=1" >&2
+    exit 1
+  fi
+  echo "WARNING: no conversion of: ${missing[*]} (ADDRESSES_ALLOW_MISSING=1: the index is built" \
+    "without their house numbers)" >&2
+fi
 log "address registers ready: $DIR/jsonl"

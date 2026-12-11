@@ -71,7 +71,12 @@ case "$*" in
   # like the real one: the usage text, exit code 2
   *--help*) echo "usage:"; [[ -z $STUB_NO_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
   *download-addresses.sh*)
-    a=$(mount /addresses); mkdir -p "$a/jsonl"; echo '{"housenumber":"1"}' >"$a/jsonl/lu.jsonl" ;;
+    # STUB_ADDRESSES=missing: a register failed and has no previous conversion (exit 1
+    # unless ADDRESSES_ALLOW_MISSING=1 came through)
+    a=$(mount /addresses); mkdir -p "$a/jsonl"; echo '{"housenumber":"1"}' >"$a/jsonl/lu.jsonl"
+    if [[ $STUB_ADDRESSES == missing && $* != *"-e ADDRESSES_ALLOW_MISSING=1 "* ]]; then
+      echo "ERROR: no conversion of: de-be" >&2; exit 1
+    fi ;;
   *"geocoder build"*)
     [[ $STUB_BUILD == fail ]] && { echo "build failed" >&2; exit 1; }
     g=$(mount /data); out=$(echo "$*" | sed -n 's/.*--out \\/data\\/\\([a-z]*\\).*/\\1/p')
@@ -191,6 +196,27 @@ describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
     expect(calls()).not.toContain("download-addresses.sh");
     expect(calls()).not.toContain("geocoder build");
     expect(existsSync(join(serveData(), "geocoder/index.next"))).toBe(false);
+  });
+
+  it("builds no index when a register has no conversion, and keeps the live one", async () => {
+    const r = await remoteBuild({ STUB_ADDRESSES: "missing", STUB_TRIGGER: "later" });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("ERROR: no conversion of: de-be");
+    expect(r.out).toContain("address registers failed (see above): no index built");
+    expect(calls()).not.toContain("geocoder build");
+    expect(existsSync(join(serveData(), "geocoder/index.next"))).toBe(false);
+    expect(build("index")).toBe("old");
+    // the job still ends as always: the transit refresh it made skip is started
+    expect(calls()).toContain("systemctl --user start --no-block owm-transit-refresh.service");
+  });
+
+  it("builds without that register with ADDRESSES_ALLOW_MISSING=1", async () => {
+    const r = await remoteBuild({ STUB_ADDRESSES: "missing", ADDRESSES_ALLOW_MISSING: "1" }, [
+      "search",
+    ]);
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).toMatch(/-e ADDRESSES_ALLOW_MISSING=1 node:24-bookworm/);
+    expect(build("index.next")).toBe("new");
   });
 
   it("builds OSM's house numbers only with SEARCH_OSM_ONLY=1", async () => {

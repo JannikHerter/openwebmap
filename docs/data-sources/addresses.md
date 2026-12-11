@@ -73,7 +73,7 @@ for (dl-de/by-2.0 and CC BY 4.0: name the publisher, the licence, link the data)
 | `de-nw` | Nordrhein-Westfalen | Geobasis NRW, Gebäudereferenzen | `opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip` | dl-de/zero-2.0 (Geobasis NRW terms; CKAN open.nrw) | 4,506,382 | street names abbreviated ("Ückendorfer Str."): spelled out |
 | `de-rp` | Rheinland-Pfalz | LVermGeo RP, Hauskoordinaten | `geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip` | dl-de/by-2.0 | 1,404,183 | no postcodes |
 | `de-sn` | Sachsen | GeoSN, Hauskoordinaten | `geodaten.sachsen.de/downloadbereich-hauskoordinaten-4172.html` (link to `hk_sn_ascii.zip`, quarterly) | dl-de/by-2.0 | 990,962 | UTM zone 33; with postcodes and postal town names |
-| `de-be` | Berlin | Geoportal Berlin, Hauskoordinaten | `gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip` | dl-de/zero-2.0 | 394,860 | `gmd` is the borough: city = "Berlin", locality = Ortsteil |
+| `de-be` | Berlin | Geoportal Berlin, Hauskoordinaten | `gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip` | dl-de/zero-2.0 | 394,860 | `gmd` is the borough: city = "Berlin", locality = Ortsteil; since 2026-12-09 the files sit in a folder of the zip (`HKO_EPSG25833/adressen-be.txt`) |
 | (not yet) | Bremen | LGB Bremen, ALKIS Gebäudeadressen | shapefile | CC BY 4.0 | ~176,000 | needs a shapefile reader |
 | (not yet) | Thüringen | TLBG, Hauskoordinaten | `geoportal.geoportal-th.de/hausko_umr/HK-TH.zip` | CC BY 4.0 | ~620,000 | portal under maintenance on 2026-12-06 |
 | (not yet) | Hessen, Schleswig-Holstein | HVBG; LVermGeo SH | HK-DE downloads | dl-de/by-2.0; CC BY 4.0 | ~1.6 M; ~955,000 | same format, not downloaded yet |
@@ -131,7 +131,15 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   `ADDRESSES_MAX_AGE_DAYS`; BOSA and LU publish weekly, the German states quarterly) into
   `data/addresses/raw/<id>` and converts it into `data/addresses/jsonl/<id>.jsonl`. A source
   that fails (a portal under maintenance, a format change that leaves < 1000 addresses) keeps
-  its previous conversion; the script fails only when no source is usable.
+  its previous conversion, with a warning. **A source that fails and has none fails the
+  script**, and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
+  the import takes the `*.jsonl` that are there and can't tell that one is missing, and its
+  check before the swap counts documents (a register adds house numbers to streets, hardly
+  any documents). On 2026-12-11 production's index lost Berlin's 17,392 house numbers that
+  way: Berlin had moved the file into a folder of its zip two days before, the member name
+  no longer matched, and the run went on with one `WARNING` line and exit code 0. On such a
+  failure the script now prints what the zip holds. `ADDRESSES_ALLOW_MISSING=1` goes on
+  without the source (a publisher that is gone for good: take it out of `SOURCES` instead).
 - `import-geocoder.sh` conflates them against the live index, then builds the dumps plus the
   conflated lines. The live index holds the previous import's register houses: conflate counts
   only OSM's houses (with an OSM id), so those are written again, not dropped as duplicates of
@@ -142,7 +150,8 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   import, a fresh `remote-build.sh` build host, an older index format) it builds an OSM-only
   index first and conflates against that (+~18 min). `GEOCODER_ADDRESSES=` (empty) builds
   without registers. `update-region.sh` runs `download-addresses.sh` in its search step; when
-  that fails, the import goes on with what is there.
+  that fails (a register without a conversion, see above), the step fails before the import
+  and the live index stays.
 - Android offline search: the offline files are cut from the index (`geocoder offline`), so
   they get the register houses without changes; their format already has "no OSM object" for a
   house number (`osm_key` 0; `OfflineGeocoder` then gives the result an id from its street
