@@ -132,4 +132,35 @@ class NearbyRankTest {
         assertTrue(matchesFilters(belfort, setOf(NearbyFilter(FilterGroup.KIND, "museum"))))
         assertTrue(matchesFilters(belfort, setOf(NearbyFilter(FilterGroup.KIND, "attraction"))))
     }
+
+    // what the lookup finds within each radius (nearest first), and whether each is open
+    private val within = mapOf(
+        1.0 to List(20) { "closed$it" to false },
+        3.0 to List(20) { "closed$it" to false } + ("station" to true),
+        8.0 to List(20) { "closed$it" to false } + ("station" to true) + ("late" to true),
+    )
+
+    @Test
+    fun widenUntilStopsAtTheFirstRadiusWithEnough() {
+        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { within.getValue(it) }, { it.size }, 20)
+        assertEquals(1.0, km, 0.0)
+        assertEquals(20, answer.size)
+    }
+
+    @Test
+    fun widenUntilCountsOnlyTheOpenOnesWithOpenNow() {
+        // Sunday: the 20 nearest are all closed, the station's supermarket a step further is open
+        val asked = ArrayList<Double>()
+        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { asked += it; within.getValue(it) }, { a -> a.count { it.second } }, 1)
+        assertEquals(3.0, km, 0.0)
+        assertEquals(listOf(1.0, 3.0), asked)
+        assertTrue(answer.any { it.first == "station" })
+    }
+
+    @Test
+    fun widenUntilKeepsTheRadiusCap() {
+        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { within.getValue(it) }, { a -> a.count { it.second } }, 20)
+        assertEquals(8.0, km, 0.0)
+        assertEquals(22, answer.size)
+    }
 }

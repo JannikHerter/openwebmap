@@ -186,3 +186,20 @@ const val AREA_MIN_ZOOM = 11.0
  */
 fun movedAway(searched: LngLat?, now: LngLat, zoom: Double): Boolean =
     if (searched == null) zoom >= AREA_MIN_ZOOM else distanceM(searched, now) > AREA_MOVED_M
+
+/**
+ * The list's lookup, wider and wider (`stepsKm`) until `enough` of its places count, or the widest
+ * step's answer, with its radius. `counted` is what the list will show of an answer: with "open
+ * now" on, only the open places, so a first step full of closed supermarkets on a Sunday doesn't
+ * end the search before the open one at the station (web: `widenUntil`).
+ */
+inline fun <T> widenUntil(stepsKm: List<Double>, lookup: (Double) -> T, counted: (T) -> Int, enough: Int): Pair<T, Double> {
+    require(stepsKm.isNotEmpty()) { "widenUntil: no radius" }
+    var last: Pair<T, Double>? = null
+    for (km in stepsKm) {
+        val answer = lookup(km)
+        last = answer to km
+        if (counted(answer) >= enough) break
+    }
+    return last!!
+}

@@ -10,6 +10,7 @@ import {
   notability,
   photoCredit,
   relevance,
+  widenUntil,
 } from "./nearbyRank.ts";
 
 // Tags as the geocoder returns them (Mehringdamm, Berlin, 2026-12-06), trimmed
@@ -203,4 +204,54 @@ it("asks for a branch's media without its brand's item, and shows only creditabl
   // GFDL-only asks for the licence text, more than a row's credit gives
   expect(creditable({ author: "A", license: "GFDL" })).toBe(false);
   expect(creditable({ author: "A", license: "GFDL 1.2" })).toBe(false);
+});
+
+describe("widenUntil", () => {
+  // what the lookup finds within each radius (nearest first), and whether each is open
+  const within: Record<number, Array<{ id: string; open: boolean }>> = {
+    1: Array.from({ length: 20 }, (_, i) => ({ id: `closed${i}`, open: false })),
+    3: [
+      ...Array.from({ length: 20 }, (_, i) => ({ id: `closed${i}`, open: false })),
+      { id: "station", open: true },
+    ],
+    8: [
+      ...Array.from({ length: 20 }, (_, i) => ({ id: `closed${i}`, open: false })),
+      { id: "station", open: true },
+      { id: "late", open: true },
+    ],
+  };
+  const lookup = async (km: number) => within[km] ?? [];
+
+  it("stops at the first radius with enough places", async () => {
+    const { answer, km } = await widenUntil([1, 3, 8], lookup, (a) => a.length, 20);
+    expect(km).toBe(1);
+    expect(answer).toHaveLength(20);
+  });
+
+  it("with open now, counts only the open ones (Sunday: all 20 nearest closed)", async () => {
+    const asked: number[] = [];
+    const { answer, km } = await widenUntil(
+      [1, 3, 8],
+      (k) => {
+        asked.push(k);
+        return lookup(k);
+      },
+      async (a) => a.filter((p) => p.open).length,
+      1,
+    );
+    expect(km).toBe(3);
+    expect(asked).toEqual([1, 3]);
+    expect(answer.some((p) => p.id === "station")).toBe(true);
+  });
+
+  it("keeps the radius cap: the widest answer when never enough", async () => {
+    const { answer, km } = await widenUntil(
+      [1, 3, 8],
+      lookup,
+      (a) => a.filter((p) => p.open).length,
+      20,
+    );
+    expect(km).toBe(8);
+    expect(answer).toHaveLength(22);
+  });
 });
