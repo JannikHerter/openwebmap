@@ -8,6 +8,7 @@ import { t } from "../lib/i18n.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { AGAIN_MS, asksAgain } from "./radar-again.ts";
 
 const SOURCE = "owm-radar";
 const LAYER = "owm-radar";
@@ -17,22 +18,9 @@ const PLAY_STEP_MS = 1000;
 /** A frame DWD hasn't rendered for us yet takes seconds; playing waits, but not forever. */
 const MAX_FRAME_WAIT_MS = 8000;
 /**
- * A frame that took this long may be DWD's alone: the server gives the Swiss and Austrian data
- * 6 s, then draws them in once they are there (apps/places radar.ts). Asked again after each
- * of AGAIN_MS (GeoSphere's first answer for a run takes 20–47 s).
- */
-const SLOW_MS = 5000;
-const AGAIN_MS = [15_000, 60_000];
-/**
- * In the first minute after the radar is turned on, any frame shown is asked for again: the
- * server may have made it (fast, from memory) before GeoSphere's run came, and an image
- * source can't tell.
- */
-const COLD_MS = 60_000;
-/**
  * DWD's and GeoSphere Austria's open data are CC BY 4.0, which asks for a link to the licence
- * (`licenses.ts`), and so is MeteoSwiss's (opendatadocs.meteoswiss.ch terms of use). The two drawn into DWD's frames
- * in Switzerland and Austria (apps/places/src/radar/).
+ * (`licenses.ts`), and so is MeteoSwiss's (opendatadocs.meteoswiss.ch terms of use). The two
+ * are drawn into DWD's frames in Switzerland and Austria (apps/places/src/radar/).
  */
 const attribution = (): string => {
   const cc = `<a href="${licenseUrl("CC BY 4.0")}" target="_blank" rel="license noopener">CC BY 4.0</a>`;
@@ -86,7 +74,10 @@ function useRadarFrames(on: boolean): [RadarFramesResponse | undefined, () => vo
   return [on ? frames : undefined, load, on && failed];
 }
 
-/** Rain radar overlay (DWD) with a time slider: last hour and two-hour forecast. */
+/**
+ * Rain radar overlay (DWD, with MeteoSwiss and GeoSphere Austria drawn in) with a time slider:
+ * last hour and two-hour forecast.
+ */
 export function RadarLayer() {
   const map = useMap();
   const [layers] = useMapLayers();
@@ -98,6 +89,9 @@ export function RadarLayer() {
   useEffect(() => {
     if (layers.radar) onAt.current = Date.now();
   }, [layers.radar]);
+  // (read when a frame is asked for again: a refreshed frame list doesn't cancel that)
+  const bounds = useRef(frames?.bounds);
+  bounds.current = frames?.bounds;
   const list = frames?.frames ?? [];
   const frame = selected && list.some((f) => f.id === selected) ? selected : frames?.now;
 
@@ -164,8 +158,9 @@ export function RadarLayer() {
   }, [map, layers.radar, reload]);
 
   // a slow frame (or any in the first minute), while it stays on screen: again a little later
+  const hasFrames = Boolean(frames);
   useEffect(() => {
-    if (!map || !frames || !frame || playing) return;
+    if (!map || !hasFrames || !frame || playing) return;
     // already there (the frame list refreshed with the same frame): nothing to time
     const shown = map.getSource(SOURCE) as ImageSource | undefined;
     if (shown?.url?.startsWith(imageOf(frame)) && map.isSourceLoaded(SOURCE)) return;
@@ -174,15 +169,16 @@ export function RadarLayer() {
     const check = () => {
       if (!map.getSource(SOURCE) || !map.isSourceLoaded(SOURCE)) return;
       map.off("sourcedata", check);
-      if (Date.now() - started < SLOW_MS && Date.now() - onAt.current > COLD_MS) return;
+      if (!asksAgain(Date.now() - started, Date.now() - onAt.current)) return;
       AGAIN_MS.forEach((ms, i) => {
         timers.push(
           setTimeout(() => {
             const source = map.getSource(SOURCE) as ImageSource | undefined;
+            if (!bounds.current) return;
             // (another address: the browser keeps the first answer; the server ignores `again`)
             source?.updateImage({
               url: `${imageOf(frame)}&again=${i + 1}`,
-              coordinates: cornersOf(frames.bounds),
+              coordinates: cornersOf(bounds.current),
             });
           }, ms),
         );
@@ -193,7 +189,7 @@ export function RadarLayer() {
       map.off("sourcedata", check);
       for (const t of timers) clearTimeout(t);
     };
-  }, [map, frames, frame, playing]);
+  }, [map, hasFrames, frame, playing]);
 
   // off: remove the overlay
   useEffect(() => {

@@ -363,6 +363,37 @@ describe("ForeignRadar", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps a newer run's step when an older run's answer comes later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 40));
+    let newest = "2026-12-11T17:15+00:00";
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith("/metadata")) return Response.json({ last_forecast_reftime: newest });
+      if (url.includes("meteoschweiz")) return new Response(files.rzc);
+      // the run of 17:15 from its analysis, or the run of 17:00 from its own
+      return new Response(
+        read(url.includes("start=2026-12-11T17%3A00") ? "nowcast-old.nc" : "nowcast-run.nc"),
+      );
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    const cell = nowcastCell(330_000, 300_000);
+    expect((await radar.layers(Date.UTC(2026, 11, 11, 17, 30), true)).at?.[cell]).toBe(
+      rainClass(4),
+    );
+    // metadata that names the run of 17:00 as the newest (read by a slower server, say): its
+    // answer has 17:15 and 17:30 too, of the older run
+    newest = "2026-12-11T17:00+00:00";
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 46));
+    expect(rainClass(2)).not.toBe(rainClass(4));
+    expect((await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false)).at?.[cell]).toBe(
+      rainClass(2),
+    );
+    expect((await radar.layers(Date.UTC(2026, 11, 11, 17, 30), true)).at?.[cell]).toBe(
+      rainClass(4),
+    );
+    vi.useRealTimers();
+  });
+
   it("takes a step that isn't the run's analysis (a run the API skipped) only for DWD's gaps", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetchImpl = (async (url: string) => {

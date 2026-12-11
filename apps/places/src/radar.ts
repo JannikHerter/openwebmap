@@ -273,15 +273,19 @@ export class RadarService {
     return this.composite(id, frame, used);
   }
 
-  /** `fresh`: made again now, whatever is cached (once the national products came in late). */
+  /**
+   * `fresh`: made again now, whatever is cached (once a national product came in late, at
+   * `since`: not if a frame with all of them was made after that).
+   */
   private composite(
     id: string,
     frame: { time: string; forecast: boolean },
     used: boolean,
     fresh = false,
+    since?: number,
   ) {
     const make = () => this.render(id, frame);
-    return this.cached(this.composites, `all:${id}`, id, frame, used, make, true, fresh);
+    return this.cached(this.composites, `all:${id}`, id, frame, used, make, true, fresh, since);
   }
 
   /** `stale`: a forecast frame made a few minutes ago may be answered while it is made again. */
@@ -314,6 +318,7 @@ export class RadarService {
     make: () => Promise<Made>,
     stale = true,
     fresh = false,
+    since?: number,
   ): Promise<RadarImage> {
     const hit = cache.get(id);
     const age = hit ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
@@ -331,6 +336,9 @@ export class RadarService {
       (hit.final || age < FORECAST_TTL_MS || Date.now() < (hit.keepUntil ?? 0))
     )
       return answer(hit);
+    // (made again for a late product, which a complete frame made since then has already)
+    if (fresh && since !== undefined && hit && same && !hit.partial && hit.at >= since)
+      return answer(hit);
     if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS)
       return hit && same ? answer(hit) : { status: "error" };
     let pending = this.inflight.get(key);
@@ -343,7 +351,7 @@ export class RadarService {
           .catch(() => {})
           .then(() => {
             this.again.delete(key);
-            return this.cached(cache, key, id, frame, used, make, stale, true);
+            return this.cached(cache, key, id, frame, used, make, stale, true, since);
           });
         this.again.set(key, queued);
       }
@@ -405,6 +413,7 @@ export class RadarService {
     pending?.catch(() => {});
     // (not a stale DWD forecast: the composite is kept as new for 5 minutes)
     const image = await this.dwd(id, frame, true, false);
+    const dwdAt = Date.now();
     if (image.status !== "ok" || !foreign || !pending) return { image, final: false };
     let timer: NodeJS.Timeout | undefined;
     let layers = await Promise.race([
@@ -419,13 +428,13 @@ export class RadarService {
       void pending
         .then((late) => {
           if (!late.ch && !late.at) return;
-          return this.composite(id, frame, false, true);
+          return this.composite(id, frame, false, true, Date.now());
         })
         .catch(() => {});
       return { image, final: false, partial: true };
     }
     // DWD's image came after the deadline: what came meanwhile is drawn in too (from memory)
-    if (layers.late && Date.now() > deadline) {
+    if (layers.late && dwdAt > deadline) {
       const now = await foreign.radar
         .layers(Date.parse(frame.time), frame.forecast, Date.now())
         .catch(() => undefined);
@@ -435,7 +444,7 @@ export class RadarService {
     for (const late of layers.late ?? [])
       void late
         .then((brought) => {
-          if (brought) return this.composite(id, frame, false, true);
+          if (brought) return this.composite(id, frame, false, true, Date.now());
         })
         .catch(() => {});
     const final = !frame.forecast && layers.complete;

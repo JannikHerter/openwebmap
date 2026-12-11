@@ -165,7 +165,7 @@ DWD's colours, so the map stays one image per frame:
   (MeteoSwiss's file comes in about a second, so a frame that needs GeoSphere's new run has
   Switzerland at once), and the frame is made again as soon as it is there (if it brought a
   grid; after a make of the frame that is running then, not joined to it, and once for all
-products that come meanwhile). A frame made before with both isn't replaced by one
+  products that come meanwhile). A frame made before with both isn't replaced by one
   without them for 15 minutes: it is served (with the short `max-age`) while the new one is
   tried again, at most once a minute. Such a frame (or one a source failed for) goes out with
   `max-age=15` instead of 300, and the web app asks again 15 and 60 s after a frame that took

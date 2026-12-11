@@ -272,7 +272,8 @@ test("rain radar shows one DWD image per frame with a time slider", async ({ pag
 
 test("rain radar asks again for a frame that loaded slowly", async ({ page }) => {
   // the server gives the Swiss and Austrian data 6 s, then answers with DWD's image alone and
-  // draws them in afterwards: a slow first answer is asked for again after 15 and 60 s
+  // draws them in afterwards: a slow first answer is asked for again after 15 and 60 s (any
+  // frame in the radar's first minute is too; radar-again.test.ts tells the two rules apart)
   test.setTimeout(120_000);
   const time = "2026-11-24T15:00:00.000Z";
   const frames = [{ id: "202611241500", time, forecast: false }];

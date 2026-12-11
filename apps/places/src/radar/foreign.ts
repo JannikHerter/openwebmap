@@ -311,8 +311,9 @@ export class ForeignRadar {
         this.meta = undefined;
       }
     } catch (err) {
-      if (!(err instanceof Quiet))
-        console.warn(`radar: GeoSphere ${new Date(t).toISOString()}: ${(err as Error).message}`);
+      // (a metadata failure remembered: no step failed, nothing to wait for once it's back)
+      if (err instanceof Quiet) return undefined;
+      console.warn(`radar: GeoSphere ${new Date(t).toISOString()}: ${(err as Error).message}`);
       this.keep(this.failedSteps, t, Date.now(), MAX_STEPS);
       return undefined;
     }

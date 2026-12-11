@@ -404,6 +404,44 @@ describe("RadarService", () => {
     vi.useRealTimers();
   });
 
+  it("doesn't make a frame again for a late product a frame made since then has", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
+    for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
+    const dwd = encodePng(grey);
+    const fetchImpl = (async (url: string) => {
+      if (url.includes("GetCapabilities"))
+        return new Response(CAPS.replace("2026-11-24T17:15", end));
+      return new Response(new Uint8Array(dwd), { headers: { "content-type": "image/png" } });
+    }) as unknown as typeof fetch;
+    const rain = new Uint8Array(RZC_ROWS * RZC_COLS).fill(rainClass(6));
+    // MeteoSwiss comes after 7 s, GeoSphere after 16 s: the frame made for MeteoSwiss's waits
+    // for GeoSphere too, and each of the two makes hears of it
+    const ch = new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 7_000));
+    const at = new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 16_000));
+    let calls = 0;
+    const foreign = {
+      radar: {
+        layers: async () => {
+          calls++;
+          if (calls === 1) return { complete: false, late: [ch, at] };
+          if (calls === 2) return { complete: false, ch: rain, late: [at] };
+          return { complete: true, ch: rain };
+        },
+      } as unknown as ForeignRadar,
+      outlines: {},
+    };
+    const service = new RadarService("test", fetchImpl, foreign);
+    const { frames } = await service.frames();
+    const id = frames.find((f) => f.forecast)?.id ?? "";
+    expect(await service.image(id, true, true)).toMatchObject({ partial: true });
+    await vi.advanceTimersByTimeAsync(20_000);
+    // the first make, one for MeteoSwiss, one for GeoSphere: not a second one for it
+    expect(calls).toBe(3);
+    expect(await service.image(id, true, true)).toMatchObject({ partial: false });
+    vi.useRealTimers();
+  });
+
   it("draws the national products in only for a client that credits them", async () => {
     const { createApp } = await import("../src/server.ts");
     const asked: boolean[] = [];
