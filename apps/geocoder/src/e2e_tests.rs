@@ -426,6 +426,11 @@ fn house_numbers_in_street_names() {
     dump.push(house(3001, "Rue du 9 mai 1944", "50B", "Hesperange", 6.1405, 49.5802));
     dump.push(house(3002, "Rue du 9 mai 1944", "50", "Hesperange", 6.1406, 49.5803));
     dump.push(house(3003, "Rue du 9 mai 1944", "50/1", "Hesperange", 6.1407, 49.5803));
+    // two years in the name, both read as house numbers and as postcodes too
+    let years = "Allée de la Jeunesse Sacrifiée 1940-1945";
+    dump.push(street(400, years, "Alzingen", 0.05, 6.16, 49.57));
+    dump.push(house(4000, years, "22A", "Alzingen", 6.1595, 49.5702));
+    dump.push(house(4001, years, "22", "Alzingen", 6.1596, 49.5702));
     let dump = dump.join("\n") + "\n";
 
     let dir = TempDir::new("hn-names");
@@ -450,6 +455,18 @@ fn house_numbers_in_street_names() {
     for q in ["q=Rue+du+9+mai+1944+9&lang=fr", "q=Rue+du+9+mai+1944+9%2C+Hesperange&lang=fr"] {
         let p = first(&e, q, false);
         assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3000), Some("9")), "{q}: {p}");
+    }
+    // the number after the name's numbers is still read with a postcode typed after it
+    let p = first(&e, "q=Rue+du+9+mai+1944+50B%2C+5880+Hesperange&lang=fr", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("50B")), "{p}");
+    // … and after two years in the name
+    for (q, id, hn) in [
+        ("q=All%C3%A9e+de+la+Jeunesse+Sacrifi%C3%A9e+1940-1945+22A&lang=fr", 4000, "22A"),
+        ("q=All%C3%A9e+de+la+Jeunesse+Sacrifi%C3%A9e+1940-1945+22A%2C+Alzingen&lang=fr", 4000, "22A"),
+        ("q=All%C3%A9e+de+la+Jeunesse+Sacrifi%C3%A9e+1940-1945+22%2C+Alzingen&lang=fr", 4001, "22"),
+    ] {
+        let p = first(&e, q, false);
+        assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(id), Some(hn)), "{q}: {p}");
     }
 }
 
