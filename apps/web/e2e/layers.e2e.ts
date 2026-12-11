@@ -263,6 +263,79 @@ test("rain radar shows one DWD image per frame with a time slider", async ({ pag
   await expect(slider).toBeHidden();
 });
 
+test("air quality layer: a dot per station, a legend, and what was measured on click", async ({
+  page,
+}) => {
+  const station = (id: string, name: string, lon: number, lat: number, index: number) => ({
+    id,
+    name,
+    lon,
+    lat,
+    index,
+    measuredAt: new Date(Date.now() - 3600_000).toISOString(),
+    components: [{ code: "NO2", value: 61, unit: "µg/m³" }],
+    source: "Umweltbundesamt",
+    license: "dl-de/by-2-0",
+  });
+  await page.route("**/api/places/v1/air/stations", (route) =>
+    route.fulfill({
+      json: {
+        stations: [
+          station("uba:1", "Köln Turiner Straße", 6.9583, 50.9413, 2),
+          station("uba:2", "Köln-Chorweiler", 6.8869, 51.0193, 0),
+        ],
+      },
+    }),
+  );
+  await page.goto("/#map=12/50.9413/6.9583");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Air quality", exact: true }).click();
+  await expect.poll(() => hasLayer(page, "owm-air-stations")).toBe(true);
+  const legend = page.getByRole("region", { name: "Air quality" });
+  await expect(legend).toContainText("Very good");
+  await expect(legend).toContainText("Very poor");
+  await expect(legend).toContainText("Nothing is estimated between them");
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("IRCEL-CELINE");
+  // on phones the credits are folded away: the link, not its role
+  await expect(
+    page.locator(".maplibregl-ctrl-attrib a", { hasText: "dl-de/by-2-0" }),
+  ).toHaveAttribute("href", "https://www.govdata.de/dl-de/by-2-0");
+  await page.keyboard.press("Escape"); // close the layer picker
+  // the station in the middle of the map
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __owmMap: { queryRenderedFeatures: (o: { layers: string[] }) => unknown[] };
+            }
+          ).__owmMap.queryRenderedFeatures({ layers: ["owm-air-stations"] }).length,
+      ),
+    )
+    .toBeGreaterThan(0);
+  const box = await page.locator(".maplibregl-canvas").boundingBox();
+  if (!box) throw new Error("no map");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const popup = page.locator(".air-popup");
+  await expect(popup).toContainText("Air quality: Moderate");
+  await expect(popup).toContainText("Köln Turiner Straße");
+  await expect(popup).toContainText("NO2 61 µg/m³");
+  await expect(popup).toContainText("Umweltbundesamt");
+  // the licence's name links to its text, as CC BY and Datenlizenz Deutschland ask
+  await expect(popup.getByRole("link", { name: "dl-de/by-2-0" })).toHaveAttribute(
+    "href",
+    "https://www.govdata.de/dl-de/by-2-0",
+  );
+  // the click is the station's, not a dropped pin
+  await expect(page).not.toHaveURL(/[?&]place=/);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Air quality", exact: true }).click();
+  await expect.poll(() => hasLayer(page, "owm-air-stations")).toBe(false);
+  await expect(legend).toBeHidden();
+});
+
 test("terrain hillshade and contour lines appear", async ({ page }) => {
   await page.goto("/#map=12/47.47/11.06"); // Garmisch-Partenkirchen
   await mapReady(page);

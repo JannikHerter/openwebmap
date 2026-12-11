@@ -109,6 +109,26 @@ describe("UBA air quality", () => {
   });
 });
 
+describe("UBA stations for the map layer", () => {
+  it("lists every station with a recent reading, ids prefixed with the source", async () => {
+    const now = Date.parse("2026-11-24T14:00:00Z");
+    const fetchJson = async (url: string) => (url.includes("/stations/") ? stations : readings);
+    const store = new AirQualityStore("test", fetchJson, () => now);
+    await store.refresh();
+    const list = store.recent();
+    expect(list.map((s) => s.id).sort()).toEqual(["uba:2201", "uba:666"]);
+    expect(list.find((s) => s.id === "uba:2201")).toMatchObject({
+      name: "Köln-Chorweiler",
+      index: 1,
+      source: "Umweltbundesamt",
+      license: "dl-de/by-2-0",
+    });
+    const later = new AirQualityStore("test", fetchJson, () => now + 6 * 3600_000);
+    await later.refresh();
+    expect(later.recent()).toEqual([]);
+  });
+});
+
 describe("IRCEL-CELINE (Belgium)", () => {
   const no2 = JSON.parse(
     readFileSync(join(import.meta.dirname, "fixtures/irceline-no2.json"), "utf8"),
@@ -153,6 +173,26 @@ describe("IRCEL-CELINE (Belgium)", () => {
     expect(store.at(2.92, 51.23)).toBeUndefined();
   });
 
+  it("lists recent stations for the map layer", async () => {
+    const { IrcelStore } = await import("../src/air/irceline.ts");
+    const store = new IrcelStore(
+      "test",
+      async (url) => (url.includes("phenomenon=8&") ? no2 : []),
+      () => now,
+    );
+    await store.refresh();
+    const mechelen = store.recent().find((s) => s.name === "Mechelen (Hendrik Speecqvest)");
+    expect(mechelen).toMatchObject({ source: "IRCEL-CELINE", license: "CC BY 4.0", index: 1 });
+    expect(mechelen?.id).toMatch(/^ircel:/);
+    const stale = new IrcelStore(
+      "test",
+      async () => no2,
+      () => now + 5 * 3600_000,
+    );
+    await stale.refresh();
+    expect(stale.recent()).toEqual([]);
+  });
+
   it("drops readings older than four hours", async () => {
     const { IrcelStore } = await import("../src/air/irceline.ts");
     const store = new IrcelStore(
@@ -162,5 +202,36 @@ describe("IRCEL-CELINE (Belgium)", () => {
     );
     await store.refresh();
     expect(store.at(4.4833, 51.0204)).toBeUndefined();
+  });
+});
+
+describe("GET /v1/air/stations", () => {
+  it("joins the stations of every country, cacheable for ten minutes", async () => {
+    const { createApp } = await import("../src/server.ts");
+    const station = (id: string, source: string) => ({
+      id,
+      name: id,
+      lon: 6,
+      lat: 50,
+      index: 1,
+      measuredAt: "2026-11-24T13:00:00.000Z",
+      components: [],
+      source,
+      license: "x",
+    });
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+      air: [
+        { at: () => undefined, recent: () => [station("uba:1", "Umweltbundesamt")] },
+        { at: () => undefined, recent: () => [station("ircel:2", "IRCEL-CELINE")] },
+      ],
+    } as never);
+    const res = await app.request("/v1/air/stations");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=600");
+    const body = (await res.json()) as { stations: { id: string }[] };
+    expect(body.stations.map((s) => s.id)).toEqual(["uba:1", "ircel:2"]);
   });
 });

@@ -185,6 +185,51 @@ class AppFlowTest {
         compose.onAllNodesWithText(query, substring = true)[result].performClick()
     }
 
+    /**
+     * Where the map draws the air quality dot of a station, on the screen, once it is drawn
+     * (the camera's target sits in the middle of what the panels and buttons leave of the map,
+     * not in the middle of the screen).
+     */
+    private fun airDotOnScreen(spot: org.maplibre.android.geometry.LatLng, clearOf: androidx.compose.ui.geometry.Rect? = null): android.graphics.PointF {
+        val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+        while (true) {
+            val found = java.util.concurrent.CompletableFuture<android.graphics.PointF?>()
+            scenario!!.onActivity { activity ->
+                fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
+                    v as? org.maplibre.android.maps.MapView
+                        ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+                val view = find(activity.window.decorView)!!
+                val onScreen = IntArray(2).also(view::getLocationOnScreen)
+                view.getMapAsync { map ->
+                    val p = map.projection.toScreenLocation(spot)
+                    val drawn = map.queryRenderedFeatures(p, "owm-air-stations").isNotEmpty()
+                    val at = android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1])
+                    if (drawn && clearOf != null && clearOf.contains(Offset(at.x, at.y))) {
+                        // under it: the map moved so that the dot is at a third of the view's width and height
+                        map.scrollBy(view.width / 3f - p.x, view.height / 3f - p.y)
+                        found.complete(null)
+                    } else {
+                        found.complete(if (drawn) at else null)
+                    }
+                }
+            }
+            found.get(5, java.util.concurrent.TimeUnit.SECONDS)?.let { return it }
+            check(android.os.SystemClock.uptimeMillis() < deadline) { "the station's dot was never drawn" }
+            Thread.sleep(250)
+        }
+    }
+
+    /** A finger's tap at a point of the screen, through the system's input (as MapLibre gets it). */
+    private fun tapScreen(p: android.graphics.PointF) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val t = android.os.SystemClock.uptimeMillis()
+        for ((action, time) in listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 50)) {
+            val e = android.view.MotionEvent.obtain(t, time, action, p.x, p.y, 0)
+            instrumentation.sendPointerSync(e)
+            e.recycle()
+        }
+    }
+
     /** How many nodes carry the tag, also inside buttons (which read as one node otherwise). */
     private fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
@@ -987,6 +1032,42 @@ class AppFlowTest {
         compose.onNodeWithTag("measureDone").performClick()
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)
+    }
+
+    @Test
+    fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        // the map at a station in Köln
+        app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.9473,12").commit()
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("layerAir").performScrollTo().performClick()
+        // (the sheet is a window of its own: the key goes to it)
+        Espresso.pressBack()
+        waitForTag("airLegend")
+        waitForText(app.getString(R.string.airLayerNote))
+        // the Belgian reading is almost three hours old: faded, and the legend says what that means
+        waitForText(app.getString(R.string.airOld))
+        compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
+        // (on a phone the legend sits over the middle of the map, as the radar's bar does: the
+        // dot is moved clear of it first)
+        val legend = compose.onNodeWithTag("airLegend").fetchSemanticsNode().boundsInWindow
+        tapScreen(airDotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576), clearOf = legend))
+        waitForTag("airStation", 5_000)
+        waitForText("Köln Turiner Straße")
+        waitForText("NO2 32 µg/m³")
+        waitForText("(dl-de/by-2-0)")
+        // not a pin dropped as well
+        assertNull(vm.ui.value.place)
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+        // off: no legend
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("layerAir").performScrollTo().performClick()
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { shown("airLegend") == 0 }
+        assertNull(vm.air.value.stations)
     }
 
     @Test

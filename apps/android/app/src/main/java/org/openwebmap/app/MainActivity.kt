@@ -239,6 +239,7 @@ class MainActivity : ComponentActivity() {
         // the timeline, if it is on and Android ended its recording (only from here may it start)
         (application as OwmApp).container.timeline.onAppVisible()
         checkLocalNetwork()
+        vm.onStarted()
     }
 
     override fun onNewIntent(intent: Intent) {

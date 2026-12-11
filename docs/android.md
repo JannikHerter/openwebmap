@@ -233,6 +233,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
   image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
   play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
+- **Air quality** (layers menu): a dot per measuring station in the index colour (Germany,
+  Belgium; `/api/places/v1/air/stations`), faded where the reading is over two hours old, a
+  legend above the radar's bar, and a tap on a dot opens what was measured there. Asked again
+  every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
 - **Map layers** (layers menu: a sheet from below on the phone and in tabletop, a menu at the
   button beside a side panel; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
   `map/layers.ts`): relief (hillshade), public transport lines over a dimmed map (web:

@@ -44,6 +44,8 @@ export const OVERLAY_LAYERS = [
   "owm-street-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",
+  // a station of the air quality layer opens its own popup
+  "owm-air-stations",
 ];
 
 /**

@@ -276,6 +276,8 @@ fun MapButtons(
     onRadar: (Boolean) -> Unit = {},
     /** The rain radar's time bar, while the radar is on. */
     radarBar: @Composable () -> Unit = {},
+    /** The air quality layer's legend, while it is on. */
+    airLegend: @Composable () -> Unit = {},
     onLayers: (MapLayers) -> Unit = {},
     /** The map is tilted: buildings in 3D. */
     tilted: Boolean = false,
@@ -294,6 +296,8 @@ fun MapButtons(
     var layersOpen by remember { mutableStateOf(false) }
     val layers = prefs.layers
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+        // (above the radar's bar, as the web app's)
+        if (prefs.layers.air) airLegend()
         if (prefs.radar) radarBar()
         if (indoorLevels.size >= 2 && indoorLevel != null) IndoorLevelPicker(indoorLevels, indoorLevel, onIndoorLevel)
         // (comes and goes with offline mode, faded)
@@ -322,7 +326,7 @@ fun MapButtons(
                     Text(licensed(imageryNote), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
                 }
             }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
@@ -399,6 +403,7 @@ private fun LayerList(
         onBaseLayer(if (satellite) BaseLayer.MAP else BaseLayer.SATELLITE)
     }
     LayerSwitch(R.string.layerRadar, R.drawable.ic_rain, prefs.radar, "layerRadar") { onRadar(!prefs.radar) }
+    LayerSwitch(R.string.airQuality, R.drawable.ic_wind, layers.air, "layerAir") { onLayers(layers.copy(air = !layers.air)) }
     if (satellite) {
         // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
         Text(
@@ -477,9 +482,9 @@ private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (Stri
  * imagery and can't be placed clear of the panels). Small to look at, 48 dp to touch.
  */
 @Composable
-fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: Boolean = false) {
+fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: Boolean = false, air: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    if (open) MapCreditsDialog(satellite, radar) { open = false }
+    if (open) MapCreditsDialog(satellite, radar, air) { open = false }
     val label = stringResource(R.string.mapCredits)
     Box(
         modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
@@ -498,7 +503,7 @@ fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: B
 
 /** The sources of what the map shows now; with aerial photos, their publishers too. */
 @Composable
-private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, onClose: () -> Unit) {
+private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
@@ -513,6 +518,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, onClose: () -> 
                 }
                 Text(stringResource(R.string.aboutTraffic))
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0)"))
+                if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
             }
         },
     )

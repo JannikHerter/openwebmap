@@ -27,6 +27,8 @@ data class MapLayers(
     val imageryYear: Int = 0,
     /** Where open street-level photos exist (Panoramax); a tap on one opens the nearest. */
     val streetPhotos: Boolean = false,
+    /** Air quality measured at stations (Germany, Belgium): a dot per station. */
+    val air: Boolean = false,
 ) {
     /** A stored choice made sound (an older or garbled value). */
     fun checked(): MapLayers = if (imageryYear == 0 || imageryYear in IMAGERY_YEARS) this else copy(imageryYear = 0)

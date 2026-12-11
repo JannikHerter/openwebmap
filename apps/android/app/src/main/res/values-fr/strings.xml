@@ -416,6 +416,13 @@
     <string name="airStation">Station %1$s, à %2$s</string>
     <string name="airAttribution">Umweltbundesamt avec les données des réseaux de mesure des Länder et de l\'État fédéral</string>
     <string name="airAttributionBe">IRCEL-CELINE (Cellule interrégionale de l\'Environnement)</string>
+    <string name="attrAir">Qualité de l\'air :</string>
+    <string name="airLegend">Indice de qualité de l\'air, de très bonne à très mauvaise</string>
+    <string name="airLayerNote">Mesures horaires des stations en Allemagne et en Belgique. Rien n\'est estimé entre elles.</string>
+    <string name="airMeasuredAt">Mesuré à %1$s</string>
+    <string name="airLatest">Dernière mesure à %1$s</string>
+    <string name="airOld">Points pâles : mesure de plus de 2 heures</string>
+    <string name="airUnavailable">La qualité de l\'air est indisponible pour le moment.</string>
     <string name="layerRadar">Radar de pluie</string>
     <string name="radarUnavailable">Le radar de pluie ne peut pas être chargé pour le moment.</string>
     <string name="radarFramesLoading">Chargement du radar de pluie…</string>

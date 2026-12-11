@@ -235,6 +235,23 @@ data class AirQuality(
 @Serializable
 private data class AirQualityResponse(val air: AirQuality? = null)
 
+/** A measuring station's latest reading, for the air quality layer (packages/shared AirStation). */
+@Serializable
+data class AirStation(
+    val id: String,
+    val name: String = "",
+    val lon: Double,
+    val lat: Double,
+    val index: Int,
+    val measuredAt: String = "",
+    val components: List<AirComponent> = emptyList(),
+    val source: String = "",
+    val license: String = "",
+)
+
+@Serializable
+private data class AirStationsResponse(val stations: List<AirStation> = emptyList())
+
 /** A frame of the rain radar: `id` ("202611241500") names its image; `forecast`: a nowcast, not measured. */
 @Serializable
 data class RadarFrame(val id: String, val time: String = "", val forecast: Boolean = false)
@@ -369,6 +386,10 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
     suspend fun air(at: LngLat): AirQuality? =
         get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, 5), "lon" to coord(at.lon, 5)))?.air
+
+    /** The stations with a recent reading (Germany, Belgium); null when the service has no answer. */
+    suspend fun airStations(): List<AirStation>? =
+        get<AirStationsResponse>("/api/places/v1/air/stations", emptyList())?.stations
 
     /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
     suspend fun radarFrames(): RadarFrames? =

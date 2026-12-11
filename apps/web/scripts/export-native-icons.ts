@@ -46,6 +46,7 @@ const ICONS: Record<string, string> = {
   image: "image",
   cloud: "cloud-sun",
   rain: "cloud-rain",
+  wind: "wind",
   accessibility: "accessibility",
   home: "house",
   work: "briefcase-business",

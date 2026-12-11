@@ -123,6 +123,7 @@ import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.simpleSchedule
 import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.AirQuality
+import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.api.RadarFrame
 import org.openwebmap.app.core.api.RadarFrames
 import org.openwebmap.app.core.api.WeatherWarning
@@ -528,6 +529,16 @@ data class RadarUi(val frames: RadarFrames? = null, val failed: Boolean = false,
         get() = frames?.let { f -> f.frames.firstOrNull { it.id == selected } ?: f.frames.firstOrNull { it.id == f.now } ?: f.frames.lastOrNull() }
 }
 
+/** How often the air quality layer's stations are asked for again (web: AirQualityLayer.tsx REFRESH_MS). */
+const val AIR_REFRESH_MS = 15 * 60_000L
+
+/**
+ * The air quality layer while it is on: the stations (null: on their way, or `failed`) and
+ * when they were last asked for (what "old" is measured from, also after a failed refresh:
+ * readings kept from before a pause are faded as what they are). 0: not yet.
+ */
+data class AirUi(val stations: List<AirStation>? = null, val failed: Boolean = false, val atMs: Long = 0)
+
 /** Panels of a route being planned or looked at: a tap on the map's empty spots leaves them be. */
 private val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.TRANSIT_TRIP)
 
@@ -752,6 +763,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    // ---- the air quality layer ---------------------------------------------------------------
+
+    private val _air = MutableStateFlow(AirUi())
+    val air: StateFlow<AirUi> = _air.asStateFlow()
+    private var airJob: Job? = null
+
+    init {
+        syncAir()
+    }
+
+    /**
+     * On: the stations now and every quarter hour (the places service polls them hourly).
+     * `keep`: the stations there are stay shown until the new ones are there.
+     */
+    private fun syncAir(keep: Boolean = false) {
+        airJob?.cancel()
+        _air.update { if (keep) it.copy(failed = false) else AirUi() }
+        if (!prefs.value.layers.air) return
+        airJob = viewModelScope.launch {
+            while (true) {
+                loadAirStations()
+                delay(AIR_REFRESH_MS)
+            }
+        }
+    }
+
+    private suspend fun loadAirStations() {
+        val stations = c.placeInfo.airStations()
+        // a refresh that fails keeps the stations there are
+        _air.update {
+            if (stations != null) AirUi(stations, failed = false, atMs = now()) else it.copy(failed = it.stations == null, atMs = now())
+        }
+    }
+
+    fun retryAir() = syncAir(keep = true)
+
+    /**
+     * The app is on the screen again: stations of more than a quarter hour ago are asked for
+     * again (the loop's delay doesn't count while the phone sleeps).
+     */
+    fun onStarted() {
+        val at = _air.value.atMs
+        // (0: the first answer is still on its way)
+        if (prefs.value.layers.air && at > 0 && now() - at > AIR_REFRESH_MS) syncAir(keep = true)
     }
 
     val hasLocationPermission: Boolean get() = c.location.hasPermission
@@ -3270,7 +3327,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(baseLayer = layer) }
         refreshImagery()
     }
-    fun setMapLayers(layers: MapLayers) = c.settings.update { it.copy(layers = layers.checked()) }
+    fun setMapLayers(layers: MapLayers) {
+        val air = prefs.value.layers.air
+        c.settings.update { it.copy(layers = layers.checked()) }
+        if (layers.air != air) syncAir()
+    }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
 
     /** Saves the server address if it is one (and says so); false for one that is not. */
@@ -3282,6 +3343,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rowMediaCache.clear()
         trafficFeed.reset()
         syncRadar()
+        syncAir()
         _notices.trySend(Notice.SERVER_SAVED)
         return true
     }

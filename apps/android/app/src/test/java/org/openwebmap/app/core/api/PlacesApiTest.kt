@@ -206,6 +206,21 @@ class PlacesApiTest {
     }
 
     @Test
+    fun `the air quality layer's stations, German and Belgian`() = runTest {
+        http.on("/api/places/v1/air/stations") { ok(org.openwebmap.app.testing.fixture("places/air-stations.json")) }
+        val stations = api.airStations()!!
+        assertEquals(listOf("uba:42", "uba:43", "ircel:1744"), stations.map { it.id })
+        val cottbus = stations.first()
+        assertEquals(14.328, cottbus.lon, 1e-9)
+        assertEquals(1, cottbus.index)
+        assertEquals("NO2", cottbus.components.last().code)
+        assertEquals("IRCEL-CELINE", stations.last().source)
+        // no answer: nothing to show, not an empty map
+        http.on("/api/places/v1/air/stations") { HttpResponse(502, "") }
+        assertNull(api.airStations())
+    }
+
+    @Test
     fun `a list row asks briefly and takes the first photo's thumbnail, its credit and Wikidata's line`() = runTest {
         http.on("/api/places/v1/media") {
             ok(

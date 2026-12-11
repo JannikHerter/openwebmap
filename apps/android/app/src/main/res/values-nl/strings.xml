@@ -416,6 +416,13 @@
     <string name="airStation">Meetstation %1$s, op %2$s</string>
     <string name="airAttribution">Umweltbundesamt met gegevens van de meetnetten van de deelstaten en de Bond</string>
     <string name="airAttributionBe">IRCEL-CELINE (Intergewestelijke Cel voor het Leefmilieu)</string>
+    <string name="attrAir">Luchtkwaliteit:</string>
+    <string name="airLegend">Luchtkwaliteitsindex, van zeer goed tot zeer slecht</string>
+    <string name="airLayerNote">Elk uur gemeten bij meetstations in Duitsland en België. Daartussen wordt niets geschat.</string>
+    <string name="airMeasuredAt">Gemeten %1$s</string>
+    <string name="airLatest">Laatste meting %1$s</string>
+    <string name="airOld">Vage stippen: meting ouder dan 2 uur</string>
+    <string name="airUnavailable">Luchtkwaliteit is nu niet beschikbaar.</string>
     <string name="layerRadar">Buienradar</string>
     <string name="radarUnavailable">De buienradar kan nu niet worden geladen.</string>
     <string name="radarFramesLoading">Buienradar wordt geladen…</string>

@@ -3,10 +3,9 @@ import { useEffect, useState } from "react";
 import { formatDistance, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { t } from "../lib/i18n.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
-
-const LEVELS: MessageKey[] = ["airVeryGood", "airGood", "airModerate", "airPoor", "airVeryPoor"];
+import { AIR_LEVELS } from "./air.ts";
 
 /** "Air quality: Good" from the nearest German measuring station (Umweltbundesamt). */
 export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
@@ -26,7 +25,7 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
   }, [key]);
 
   if (!air) return null;
-  const level = LEVELS[air.index] ?? "airModerate";
+  const level = AIR_LEVELS[air.index] ?? "airModerate";
   return (
     <details className="air-quality">
       <summary>

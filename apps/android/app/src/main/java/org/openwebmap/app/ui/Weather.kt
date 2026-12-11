@@ -42,6 +42,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.AirQuality
+import org.openwebmap.app.core.api.AirStation
+import org.openwebmap.app.core.model.isOldReading
+import org.openwebmap.app.core.model.newestReading
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.draw.alpha
 import org.openwebmap.app.core.api.WeatherWarning
 import org.openwebmap.app.core.text.formatDistance
 import java.time.Instant
@@ -124,8 +131,107 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
 
 private val AIR_LEVELS = listOf(R.string.airVeryGood, R.string.airGood, R.string.airModerate, R.string.airPoor, R.string.airVeryPoor)
 
-/** The UBA index's colours, very good to very poor (as the web app's `.air-0` … `.air-4`). */
-private val AIR_COLORS = listOf(Color(0xFF16A34A), Color(0xFF65A30D), Color(0xFFCA8A04), Color(0xFFEA580C), Color(0xFFDC2626))
+/** The UBA index's colours, very good to very poor (as the web app's `.air-0` … `.air-4`, and the map's dots). */
+private val AIR_COLORS = org.openwebmap.app.core.model.AIR_COLORS.map { Color(("FF" + it.removePrefix("#")).toLong(16)) }
+
+/** "NO2 21 µg/m³ · PM10 12 µg/m³" (whole numbers without ".0"). */
+private fun componentsText(components: List<org.openwebmap.app.core.api.AirComponent>) =
+    components.joinToString(" · ") { "${it.code} ${if (it.value == Math.floor(it.value)) it.value.toLong() else it.value} ${it.unit}" }
+
+/** The publisher of a station's reading, as the place card names it. */
+@Composable
+private fun airSource(source: String, license: String) =
+    stringResource(if (source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " ($license)"
+
+/** A level's swatch: light ones need an edge on a light surface, very poor one on a dark. */
+@Composable
+private fun AirSwatch(index: Int, modifier: Modifier, faded: Boolean = false) {
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier
+            .alpha(if (faded) 0.4f else 1f)
+            .background(AIR_COLORS.getOrElse(index) { AIR_COLORS[2] }, shape)
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), shape),
+    )
+}
+
+/**
+ * The air quality layer's legend (web: AirQualityLayer.tsx): the five levels, that the dots are
+ * measurements at stations and nothing between them, the newest reading's time, and what a
+ * faded dot means when there is one.
+ */
+@Composable
+internal fun AirLegend(air: AirUi, onRetry: () -> Unit) {
+    val context = LocalContext.current
+    Surface(
+        Modifier.widthIn(max = 340.dp).testTag("airLegend"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+        shadowElevation = 2.dp,
+    ) {
+        val stations = air.stations
+        if (stations == null && air.failed) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.airUnavailable), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.tryAgain)) }
+            }
+            return@Surface
+        }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val legend = stringResource(R.string.airLegend)
+            Row(Modifier.semantics { contentDescription = legend }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AIR_LEVELS.forEachIndexed { i, level ->
+                    Column(Modifier.weight(1f)) {
+                        AirSwatch(i, Modifier.fillMaxWidth().height(8.dp))
+                        Text(stringResource(level), Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+            val latest = stations?.let(::newestReading)?.let(::epochMs)?.let {
+                " · " + stringResource(R.string.airLatest, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME))
+            }.orEmpty()
+            Text(stringResource(R.string.airLayerNote) + latest, style = MaterialTheme.typography.labelSmall, color = muted)
+            if (stations.orEmpty().any { isOldReading(it, air.atMs) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AirSwatch(2, Modifier.size(8.dp), faded = true)
+                    Text(stringResource(R.string.airOld), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall, color = muted)
+                }
+            }
+        }
+    }
+}
+
+/** What was measured at a station of the layer (web: AirQualityLayer.tsx `stationPopup`). */
+@Composable
+internal fun AirStationDialog(station: AirStation, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(14.dp).background(AIR_COLORS.getOrElse(station.index) { AIR_COLORS[2] }, CircleShape))
+                Text(
+                    "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(station.index) { R.string.airModerate })}",
+                    Modifier.padding(start = 8.dp),
+                )
+            }
+        },
+        text = {
+            // (the publishers' names: plain text)
+            Column(Modifier.testTag("airStation"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(station.name, fontWeight = FontWeight.SemiBold)
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                epochMs(station.measuredAt)?.let {
+                    Text(stringResource(R.string.airMeasuredAt, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME)), color = muted)
+                }
+                if (station.components.isNotEmpty()) Text(componentsText(station.components), color = muted)
+                Text(licensed(airSource(station.source, station.license)), style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
+    )
+}
 
 /** "Air quality: Good" from the nearest measuring station; opens to the values and the source (web: AirQualityInfo.tsx). */
 @Composable
@@ -148,15 +254,14 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale) {
         if (open) {
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
             Text(
-                air.components.joinToString(" · ") { "${it.code} ${if (it.value == Math.floor(it.value)) it.value.toLong() else it.value} ${it.unit}" },
+                componentsText(air.components),
                 Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,
             )
             Text(
                 licensed(
-                    stringResource(R.string.airStation, air.station, formatDistance(air.distanceM, locale)) + " · " +
-                        stringResource(if (air.source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " (${air.license})",
+                    stringResource(R.string.airStation, air.station, formatDistance(air.distanceM, locale)) + " · " + airSource(air.source, air.license),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,

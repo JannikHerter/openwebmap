@@ -42,6 +42,7 @@ import { SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
+import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
 import { RadarLayer } from "./weather/RadarLayer.tsx";
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
@@ -472,6 +473,7 @@ export function App() {
           <ImageryCredit />
           <OfflineNotice />
           <RadarLayer />
+          <AirQualityLayer />
           <StreetPhotosLayer />
           <IndoorLevels />
           <RoutePopups />
