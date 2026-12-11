@@ -3,6 +3,8 @@ package org.openwebmap.app
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -13,7 +15,8 @@ import org.openwebmap.app.core.geo.LngLat
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -72,6 +75,7 @@ import kotlin.math.abs
  */
 @RunWith(AndroidJUnit4::class)
 class AppFlowTest {
+    // the v2 rule: the screens' coroutines run on the main thread, as in the app (docs/android.md)
     @get:Rule
     val compose = createEmptyComposeRule()
 
@@ -145,6 +149,21 @@ class AppFlowTest {
     private fun launch(intent: Intent? = null) {
         scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("root").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /**
+     * Scrolls to a node in the panel and, when the phone's sheet at its middle stop cuts it off,
+     * opens the sheet all the way with its grip, as a user would. The sheet lays its content out
+     * at its own height and clips it, so `performScrollTo` alone can leave the node below the
+     * sheet's edge, where a click misses it (Sheet.kt).
+     */
+    private fun scrollToInSheet(tag: String): SemanticsNodeInteraction {
+        val node = compose.onNodeWithTag(tag).performScrollTo()
+        if (!node.isDisplayed()) {
+            compose.onNodeWithContentDescription(app.getString(R.string.expandPanel)).performClick()
+            node.performScrollTo()
+        }
+        return node.assertIsDisplayed()
     }
 
     private fun waitForTag(tag: String, timeoutMs: Long = 20_000) =
@@ -341,7 +360,7 @@ class AppFlowTest {
         compose.onNodeWithText(app.getString(R.string.fuelExample)).assertExists()
         compose.onNodeWithText(price(1.659)).assertExists()
         // wrong data goes to the complaints office (§ 7 MTSKraftV)
-        compose.onNodeWithTag("fuelReport").performScrollTo().performClick()
+        scrollToInSheet("fuelReport").performClick()
         waitForTag("fuelReportDialog")
         compose.onNodeWithTag("fuelReportValue").performTextInput("1,709")
         compose.onNodeWithTag("fuelReportSend").performClick()
@@ -413,6 +432,136 @@ class AppFlowTest {
         assertEquals(listOf("""{"minutes":15}""", """{"minutes":15}"""), fakeHttp().liveCreated.toList())
         assertEquals(0, compose.onAllNodesWithText(app.getString(R.string.liveEnded)).fetchSemanticsNodes().size)
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.stopLive() }
+    }
+
+    /** Watches a live share while the map shows the sharer in Berlin, and opens "Restaurants". */
+    private fun restaurantsWhileWatchingBerlin(vm: AppViewModel) {
+        val berlin = LngLat(13.405, 52.52)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // (the fake relay has no such share: it has ended, and the banner stays)
+            vm.watchLive(org.openwebmap.app.core.live.LiveLink("LiveShareTest0001", "key"))
+            // the view follows the sharer
+            vm.onViewChanged(berlin, 15.0, org.openwebmap.app.core.geo.BBox(13.39, 52.51, 13.42, 52.53))
+            vm.openCategory(org.openwebmap.app.core.model.Category.RESTAURANT)
+        }
+    }
+
+    @Test
+    fun aWatchedLiveShareIsNotWhereTheNearbyListLooks() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        launch()
+        restaurantsWhileWatchingBerlin(vm())
+        // around the phone (in Cologne), not the sharer: the server isn't told where they are
+        compose.waitUntil(10_000) { fakeHttp().nearbyAsked.isNotEmpty() }
+        for (asked in fakeHttp().nearbyAsked) {
+            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
+            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+        }
+    }
+
+    @Test
+    fun withoutAPositionAWatchedLiveShareGetsNoNearbyList() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app,
+                httpOverride = FakeHttp(InstrumentationRegistry.getInstrumentation().context),
+                locationOverride = FakeLocation(null),
+                onlineOverride = true,
+                offlineDirOverride = File(app.cacheDir, "offline-test"),
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        val vm = vm()
+        restaurantsWhileWatchingBerlin(vm)
+        waitForText(app.getString(R.string.locationUnavailable))
+        assertTrue(fakeHttp().nearbyAsked.isEmpty())
+        assertTrue(vm.ui.value.categories.isEmpty())
+    }
+
+    /** Where the map came to rest, each time it does (after the app's own listeners have heard of it). */
+    private fun watchRests(): java.util.concurrent.atomic.AtomicReference<LngLat?> {
+        val rested = java.util.concurrent.atomic.AtomicReference<LngLat?>(null)
+        var map: org.maplibre.android.maps.MapLibreMap? = null
+        compose.waitUntil(20_000) {
+            scenario!!.onActivity { activity ->
+                fun find(v: android.view.View): org.maplibre.android.maps.MapView? = when (v) {
+                    is org.maplibre.android.maps.MapView -> v
+                    is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
+                    else -> null
+                }
+                // (called at once once the map is there)
+                find(activity.window.decorView)?.getMapAsync { m ->
+                    if (map == null) m.addOnCameraIdleListener { rested.set(m.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) }) }
+                    map = m
+                }
+            }
+            map != null
+        }
+        return rested
+    }
+
+    @Test
+    fun aLiveLinkThatStartedTheAppLeavesTheSharersAreaOnClosing() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        // the map was last in Cologne; the sharer is in Munich
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
+        val munich = LngLat(11.5755, 48.1374)
+        val key = org.openwebmap.app.core.live.newLiveKey()
+        fakeHttp().liveShared = org.openwebmap.app.core.live.encryptPosition(
+            key.first,
+            org.openwebmap.app.core.live.LivePosition(munich.lat, munich.lon, 10.0, System.currentTimeMillis()),
+        )
+        // (the sharer's position waits until the test watches the map)
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().liveHeld = held
+        // the link starts the app: it is read before the map has a view
+        val link = "${app.container.settings.serverUrl}/?live=LiveShareTest001#k=${key.second}"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        val rested = watchRests()
+        held.complete(Unit)
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        fun near(a: LngLat?, b: LngLat) = a != null && abs(a.lon - b.lon) < 0.01 && abs(a.lat - b.lat) < 0.01
+        compose.waitUntil(20_000) { vm.ui.value.liveView?.status == org.openwebmap.app.ui.LiveViewStatus.LIVE }
+        compose.waitUntil(20_000) { near(rested.get(), munich) }
+        // the map rests at the sharer: nothing of that view to the traffic overlay or into the saved camera
+        val inMunich = { box: String ->
+            val (w, s, e, n) = box.split(',').map(String::toDouble)
+            munich.lon in w..e && munich.lat in s..n
+        }
+        assertTrue(fakeHttp().trafficBoxes.toList().toString(), fakeHttp().trafficBoxes.none(inMunich))
+        assertTrue(near(app.container.settings.prefs.value.camera?.let { LngLat(it.first, it.second) }, COLOGNE))
+
+        compose.onNodeWithTag("liveClose").performClick()
+        // back to where the app opened, and the traffic of that view (asked once the map rests)
+        compose.waitUntil(20_000) { near(rested.get(), COLOGNE) }
+        compose.waitUntil(20_000) { fakeHttp().trafficBoxes.isNotEmpty() }
+        assertTrue(fakeHttp().trafficBoxes.toList().toString(), fakeHttp().trafficBoxes.none(inMunich))
+    }
+
+    @Test
+    fun navigateToWordsWhileWatchingALiveShareDoesNotSearchAroundTheSharer() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // (the fake relay has no such share: it has ended, and it stays watched)
+            vm.watchLive(org.openwebmap.app.core.live.LiveLink("LiveShareTest0001", "key"))
+            // the view follows the sharer in Berlin
+            vm.onViewChanged(LngLat(13.405, 52.52), 15.0, org.openwebmap.app.core.geo.BBox(13.39, 52.51, 13.42, 52.53))
+            // "navigate to Bahnhof" from an assistant (google.navigation:q=Bahnhof)
+            vm.onIncoming(org.openwebmap.app.core.text.Incoming.Query("Bahnhof", navigate = true))
+        }
+        // the best match is looked for (limit 1) beside the typed search
+        compose.waitUntil(10_000) { fakeHttp().searchAsked.any { it["limit"] == "1" } }
+        // around the phone (in Cologne), never the sharer: the server isn't told where they are
+        for (asked in fakeHttp().searchAsked.filter { it.containsKey("lat") }) {
+            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
+            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+        }
+        assertTrue(fakeHttp().searchAsked.any { it["limit"] == "1" && it.containsKey("lat") })
     }
 
     @Test
@@ -523,6 +672,31 @@ class AppFlowTest {
         compose.onNodeWithTag("transferAdd").performClick()
         compose.waitUntil(5_000) { app.container.places.places.value.saved.size == MAX_SAVED }
         assertEquals("Kölner Dom", app.container.places.places.value.saved.last().place.name)
+    }
+
+    @Test
+    fun aSharedListLinkShowsTheListAndSavesACopy() {
+        // made by the web app's encodeList + linkOfJson: "Köln" with the Dom (a note) and a pin
+        val value = "Nc5BCoJAFIDhqzze-iHj6JhKrXIXncBENF455MzIOCQRXasLdLHAaPmv_u-JdyxjQoslHj7v0SLhhGVd_4o9VM4gZVGh8liSElGRxjInXFKVSCElEnaGrQ6P3TR2Z27dpV2cnwc9IWHlzG10c2APKYESWbaB_2Y_atNDGBiCW9ifbM8X5xligQ3VeGQO2l5hctoG2CYrYgU0zesL"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#list=$value")).setClass(app, MainActivity::class.java))
+        waitForTag("sharedListPanel")
+        waitForText("Kölner Dom")
+        waitForText("Climb the tower")
+        compose.onNodeWithTag("sharedListSave").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.size == 2 }
+        val saved = app.container.places.places.value.saved
+        assertEquals(listOf("Köln", "Köln"), saved.map { it.list })
+        assertEquals("Climb the tower\nbefore 10", saved.first { it.place.name == "Kölner Dom" }.note)
+        waitForTag("sharedListMessage")
+        // all saved now: nothing more to copy
+        compose.onNodeWithTag("sharedListSave").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aDamagedSharedListLinkSaysSo() {
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#list=Nc5BCoJAFIDhqzze-iHj6JhKrXIXnc")).setClass(app, MainActivity::class.java))
+        waitForTag("sharedListPanel")
+        waitForText("the link is incomplete or damaged")
     }
 
     @Test
@@ -726,7 +900,19 @@ class AppFlowTest {
         waitForTag("placeDescription")
         waitForTag("placePhotos")
         waitForTag("placeForecast")
+        // the credits link their licences' texts (CC BY and CC BY-SA ask for it)
+        assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
     }
+
+    /** The URLs the texts containing `text` link to. */
+    private fun licenceLinks(text: String): List<String> =
+        compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
+            node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.flatMap { s ->
+                s.getLinkAnnotations(0, s.length).mapNotNull { (it.item as? androidx.compose.ui.text.LinkAnnotation.Url)?.url }
+            }
+        }
 
     @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {

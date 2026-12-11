@@ -10,7 +10,7 @@ re-architecting.
 | Web app | static files (~3.2 MB of text; the build writes Brotli copies, ~690 kB for all of it instead of ~825 kB gzipped, which the gateway serves as they are; no source maps) | — | CDN |
 | Basemap | one static file (~9 GB PMTiles) + fonts/sprites | storage only | CDN |
 | Search | geocoder service | see `research/2026-11-cost-reduction.md` | more replicas |
-| Valhalla | C++ service | ~3 GB RAM: 0.5–1 GB process + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
+| Valhalla | C++ service | ~3 GB RAM: 1–1.5 GB process ([with jemalloc](#valhalla-memory)) + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.3–0.6 GB RAM (heap cap 512 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 1.5 GB limit for full speed with realtime; 2.1 GB disk | more replicas |
@@ -27,9 +27,10 @@ fetch the new versions sit next to the live ones, so expect a peak of **~70–80
 [Updating data](#updating-data)). The 64 GB of the earlier plan were rebuild headroom, not
 serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
 
-- **Valhalla** needs ~3 GB: its process (0.5–1 GB) plus the page cache for the parts of
-  `valhalla_tiles.tar` that requests touch. With less, routes get slower (2 GB: p50 22 ms
-  instead of 6 ms in our benchmark; 1 GB is unusable with parallel requests). A memory limit
+- **Valhalla** needs ~3 GB: its process (1–1.5 GB, [Valhalla memory](#valhalla-memory))
+  plus the page cache for the parts of `valhalla_tiles.tar` that requests touch. With less,
+  routes get slower (2 GB: p50 22 ms instead of 6 ms in our benchmark; 1 GB is unusable
+  with parallel requests). A memory limit
   must leave that much page cache above the process (5.25 GB in `infra/compose.16gb.yml`,
   see [A 16 GB box](#a-16-gb-box)). `scripts/data/valhalla-limits.sh` sets
   `thor.clear_reserved_memory`, so that search memory is freed after each request instead
@@ -191,6 +192,32 @@ scripts restart services with `docker compose start`/`restart`, which keep the l
 (`TRANSIT_STREET_GRAPH=1`, see `data-sources/transit.md#import`) MOTIS needs 7 GB: then
 `MOTIS_MEMORY=7g VALHALLA_MEMORY=5.25g` (the limits before the transit service).
 
+**The gateway's 128 MB and downloads.** The limit covers Caddy (~22 MB on openwebmap.org),
+the page cache it brought in (tiles, the web app) and the kernel's buffers of its sockets.
+The last part is what many downloads at once cost: the Android app's offline regions are
+files of up to 2 GB, and by default Linux lets Caddy queue up to `tcp_wmem`'s maximum for
+each slow client (4 MB, or what the host's `/etc/sysctl.d` says: 32 MB on openwebmap.org),
+which got a gateway at this limit killed: by 16 phones downloading at 50 Mbit/s each with
+the 32 MB maximum, by 10–15 slow readers over plain HTTP. So the gateway service
+sets two sysctls for its own network namespace and one variable
+(`infra/docker-compose.yml`): `net.ipv4.tcp_notsent_lowat=131072` (Caddy may queue 128 KB
+that are not sent yet; what is on its way to a fast phone is not counted, so nothing gets
+slower), `GODEBUG=multipathtcp=0` (without it the kernel ignores that sysctl for Caddy's
+connections) and `net.ipv4.tcp_wmem` with Linux' default maximum of 4 MB, which bounds
+what is on its way: a fast phone behind a deep queue (mobile networks) held 3.7 MB instead
+of 6.1 MB. A download then costs 0.2 MB of socket memory on a slow line, 1.1 MB at
+50 Mbit/s and up to 3.7 MB behind a deep queue (the highest measured), plus 0.2–0.4 MB of Caddy's own: 128 MB hold
+100 slow downloads at once comfortably and 200 at the limit (the 8 GB file's 64 MB: 50),
+and about 25 of the worst kind _(estimate)_ (`research/2026-12-gateway-send-buffer.md`,
+`scripts/bench/gateway-send-buffer.sh`). For more, raise `GATEWAY_MEMORY`. The maximum is
+also a speed limit (the buffer has to hold what is on its way for one round trip).
+Measured: 4 MB carry 400 Mbit/s at 50 ms and ~205 Mbit/s at 100 ms (a host with 32 MB,
+like openwebmap.org before: 350), 1 MB only ~135 Mbit/s at 50 ms, so don't go lower. A serve host gets the settings with the next
+`docker compose … up -d` (it recreates the gateway); check with
+`docker exec openwebmap-gateway-1 cat /proc/sys/net/ipv4/tcp_notsent_lowat`. What the
+sockets hold right now is `sock` in the container's `memory.stat`
+(`/sys/fs/cgroup/system.slice/docker-<id>.scope/`).
+
 **Upgrading a serve host to the transit service** (MOTIS without street graph, ADR 0012):
 `git pull`, then `docker compose … up -d` with the override file (recreates `gateway` with
 the new Caddyfile and `TRANSIT_PLAN_UPSTREAM`, starts `transit`), then swap in a transit
@@ -260,6 +287,52 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
 
+### Valhalla memory
+
+Valhalla runs from `infra/valhalla/Dockerfile`: the upstream image with jemalloc preloaded
+(`LD_PRELOAD`) and `MALLOC_CONF=background_thread:true`. With glibc's malloc the process on
+openwebmap.org grew to 3.46 GB of anonymous memory in four days (2026-12-09), of which
+~1.1 GB is data it uses. Four of its 14 malloc arenas held 3.2 GB: glibc keeps memory a
+request frees in the middle of a thread's arena there, for that thread's next requests.
+jemalloc returns freed pages after ~10 s. Its background thread does that work, not the
+request threads; without it, p95 at 8 parallel clients was 5–8 % worse than glibc's in
+most runs.
+
+Measured with `scripts/bench/valhalla-compare.sh` on openwebmap.org: a second Valhalla
+next to the live one (same tiles, read-only, `--cpus 4 --memory 5g`), 600 requests in the
+production mix (`scripts/bench/valhalla-requests.ts`: the traffic service's map matching,
+the transit service's trees, the app's routes, isochrones and elevation). Speed in 5
+rounds of glibc and jemalloc back to back, memory over 2 h of load: 10-minute cycles of
+2 min with 8 clients, 3 min with 2, 5 min idle.
+
+| | glibc (before) | jemalloc + background thread |
+|---|---|---|
+| Anonymous memory under load, average (max) | 1,778 MB (1,891) | 1,335 MB (1,552) |
+| Anonymous memory idle | 1,752 MB, never lower | 1,140 MB |
+| Throughput at 1 / 4 / 8 clients, median of 5 rounds | | −1 % / +11 % / +7 % |
+| p95 at 1 / 4 / 8 clients | | +6 % / −6 % / +3 % |
+
+The speed changes are inside glibc's own spread between rounds (the box served the live
+site at the same time): no measurable loss.
+
+In 2 h glibc wastes ~0.6 GB. On the live box it was ~2.3 GB after four days, so expect
+more there. Not worth it: THP off for Valhalla (1,689 MB after 2 h, no faster),
+`glibc.malloc.arena_max=4` (1,540 MB, still never lower when idle), a fixed
+`glibc.malloc.mmap_threshold` (−60 % throughput). Details:
+`research/2026-12-server-limits.md#finding-1-valhallas-anonymous-memory-is-allocator-waste`.
+
+The memory limits stay as they are. Valhalla's (9.5 GB on 16 GB) is mostly page cache for
+the tiles (6.9 GB) and the elevation data (2.3 GB), and what the process no longer holds
+goes to that cache under the same limit. The 16 GB limits add up to 15.2 GB: if the OS needs
+more room, Valhalla's is the one to lower, once a process with a week of uptime has stayed
+near 1.5 GB. Every deploy restarts Valhalla (its image is tagged with the commit, see
+[Deploying](#deploying)), so that takes a week without a deploy. The traffic service's limit
+(1,088 MB) is its own Node heap and doesn't depend on Valhalla's allocator.
+
+To see it on the box, as the user the stack runs as:
+`grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
+again, set `LD_PRELOAD: ""` in its environment.
+
 ## Setting up the server
 
 A fresh Debian 13 server (netcup's "Debian 13 minimal" image) becomes the serve host with
@@ -301,10 +374,11 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
 - **What CI does** (`.github/workflows/ci.yml`, job `images`): for every commit on main that
   passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
-  `transit` and `gateway` (Caddy with the Caddyfile and the built web app in it), the gateway
-  image is checked with `scripts/ci/smoke-gateway.sh`, and all five are pushed as
-  `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like `latest`: what
-  runs is one known commit.
+  `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
+  memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
+  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are
+  pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
+  `latest`: what runs is one known commit.
 - **On the box** (`infra/compose.images.yml` on top of the other files). The settings live
   in `infra/.env`, which compose reads for every command (so a later `restart` or `up` uses
   the same ones). openwebmap.org's:
@@ -331,8 +405,13 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
   (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
   hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
-  instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust.
+  instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust. Every
+  service whose image changed is recreated; since PR #155 that includes Valhalla (our
+  image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
+  page cache).
 - **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
+  To a commit from before PR #155, check that commit out too: its compose files run the
+  upstream Valhalla, for which CI pushed no `valhalla` image.
 - **Access**: the packages follow the repository's visibility. Since the repository is public
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
   once with a token that may only read packages (`docker login ghcr.io -u <user>`, a classic
@@ -430,7 +509,10 @@ of the static files is the answer.
   then 20 / s. Above that it answers 429, so one client can't keep Wikimedia, Mangrove or
   Panoramax busy for everyone.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
-  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops).
+  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops, 300 km
+  by bike and on foot, measured as the crow flies). The web and Android apps keep a copy of these
+  limits (`valhalla.ts`, `Router.kt`) to name them and to skip requests beyond them; a box set up
+  before 2026-12-10 still refuses walks over 100 km: run the script again and restart Valhalla.
   It also lets requests set map matching's `breakage_distance`, which the traffic service
   needs for feed lines with points several km apart (a box set up before 2026-12-03: run it
   again and restart Valhalla).
@@ -969,6 +1051,8 @@ set it to private ranges on a Docker host: Docker's userland proxy (used for IPv
 example) connects from a private address, and anyone could then pick their own identity.
 
 That same proxy means that, without a CDN in front, **all IPv6 clients look like one** (the
-Docker bridge address) and share one limit. Serve IPv6 straight to the gateway instead: run
-it with `network_mode: host`, or enable IPv6 in Docker with `"userland-proxy": false` (and
-`ip6tables`) in `/etc/docker/daemon.json`, so the real client address reaches Caddy.
+Docker bridge address) and share one limit. Serve IPv6 straight to the gateway instead:
+enable IPv6 in Docker with `"userland-proxy": false` (and `ip6tables`) in
+`/etc/docker/daemon.json`, so the real client address reaches Caddy. (`network_mode: host`
+does that too, but Docker then refuses the gateway's `sysctls`: the override would have to
+clear them with `sysctls: !reset {}` and the host set them for everything on it.)

@@ -28,6 +28,9 @@ interface AppStrings {
     val minAbbr: String
     val hourAbbr: String
     val rerouting: String
+
+    /** "Route from your location…": the first route from where the car is, for a trip planned from elsewhere. */
+    val routeFromHere: String
     val arrived: String
     val closedAheadSpoken: String
 
@@ -45,6 +48,9 @@ interface AppStrings {
 
     /** "Near Aral." after a turn prompt (web: `landmarkSpoken`). */
     fun landmarkSpoken(name: String): String
+
+    /** "near Paulus Potterstraat": a place's street without a house number, the geocoder's guess (web: `nearStreet`). */
+    fun nearStreet(street: String): String
 
     /** A feed's measure code ("roadClosed") in words, or null if we have none for it. */
     fun measure(code: String): String?

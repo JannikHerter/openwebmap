@@ -64,7 +64,7 @@ openly · **N** = native app only.
 |---|---|---|---|
 | Search along route ("fuel on the way") | G, A, W, K | A | Route shape buffer + Photon `osm_tag` / tile POIs |
 | Better category search in 3 languages ("Apotheke", "pinautomaat") | all | A | iD tagging-schema preset `terms` (ISC) → `osm_tag` filters; no LLM needed |
-| Natural-language search ("quiet café with terrace open now") | G Ask Maps, A, W | B | Presets first; optional self-hosted open-weights LLM that only emits OSM tag filters |
+| Natural-language search ("quiet café with terrace open now") | G Ask Maps, A, W | B | ✅ rule-based query understanding in both apps: "pizza near me", "Apotheke mit Notdienst", "café met terras in Utrecht" → category + filters + place ([2026-12-natural-language-search.md](2026-12-natural-language-search.md)). Open: an optional self-hosted open-weights LLM for free phrasing, more categories (ice cream, playgrounds) |
 | Isochrones, "reachable in 15 min" | none of the big ones | A | Valhalla `/isochrone`, 0.1–0.3 s; gateway route needed |
 | Explore / trending / guides | G, A | B / D | Trending needs telemetry (D). Wikivoyage + Wikidata "notable" (B) |
 | Meeting point for several people | – | A | ✅ fair meeting place (lowest longest journey) for everyone on the trip. Matrix over candidate POIs or isochrone intersection (not `/centroid`) |
@@ -160,7 +160,7 @@ openly · **N** = native app only.
 | Import/export saved places (backup) | OM, OsmAnd | A | GPX/KML/GeoJSON file; our substitute for sync |
 | Sync between devices without accounts | G, A, OsmAnd Cloud | C | ✅ one-off transfer of saved places by link or QR code (data in the URL fragment, no server). Continuous sync open |
 | Live location / ETA sharing | G, A, W, H | C | ✅ location sharing through an end-to-end encrypted relay in `apps/places` (ADR 0009). ETA sharing open |
-| Collaborative lists | G | C | Same relay pattern |
+| Shared and collaborative lists | G | C | ✅ a list shared read-only by link, the list in the link's fragment (2026-12-06). Lists that stay up to date and collaborative lists: encrypted store + client-side merge, designed in [2026-12-shared-lists.md](2026-12-shared-lists.md), ADR 0017 deferred (snapshots only for now) |
 | Offline maps | G, A, H, ME, Mapy, OM, OsmAnd | B | ✅ save the current view (basemap tiles, labels, icons) via a service worker; installable app shell. Offline routing and search open |
 | Track recording | OM, OsmAnd, K | N | The browser stops GPS when the screen is off |
 | Timeline / visited places | G, A (on-device) | N | Background location is native only. Android app: prototype, recorded and kept on the phone (research/2026-12-timeline.md) |

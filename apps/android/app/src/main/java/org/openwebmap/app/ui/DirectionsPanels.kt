@@ -115,6 +115,7 @@ import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.LezZone
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
+import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
@@ -265,7 +266,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     },
                 ),
             )
-            ui.routeLoad == RouteLoad.TOO_FAR -> StatusRow(stringResource(R.string.routeTooFar))
+            ui.routeLoad == RouteLoad.TOO_FAR ->
+                StatusRow(stringResource(R.string.routeTooFar, formatDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
             ui.routeLoad == RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
             ui.routeLoad == RouteLoad.ERROR ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
@@ -1229,6 +1231,19 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // a trip planned from elsewhere: Start guides from where the phone is, not from
+                    // there (a simulated drive does start there)
+                    val from = ui.from?.takeIf { !it.isMyLocation && !prefs.simulate }
+                    if (from != null) {
+                        Text(
+                            stringResource(R.string.startsFromHere, from.name),
+                            Modifier.padding(top = 4.dp).testTag("startsFromHere"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

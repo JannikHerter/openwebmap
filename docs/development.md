@@ -361,6 +361,9 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   `?simulate=offroute` leaves the route once to test rerouting.
 - Right-click (long-press on touch) on the map — directions from/to here, what's here.
 - `TRAFFIC_SOURCES=autobahn pnpm dev:traffic` — only run some sources.
+- `TRAFFIC_PORT=18090 TRAFFIC_TAR=off pnpm dev:traffic`, then
+  `OWM_TRAFFIC=http://127.0.0.1:18090 pnpm dev:web` — try a traffic service change in the web
+  app next to the stack's own service (in a worktree: no lock, nothing written to the router).
 
 ## Tests
 
@@ -384,8 +387,8 @@ changes format, refresh the fixture and fix the parser.
 
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
-loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
-busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
+loaded all of its lazily loaded code (and loads the page again when the network dropped one
+of its modules), so an assertion's 5 s only wait for the app, however busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
 clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
 tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (seen
 in bursts while other worktrees ran Docker containers), or a service's rate limit answered

@@ -7,6 +7,7 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 |---|---|---|---|
 | Photos | Wikimedia Commons: OSM `image` and `wikimedia_commons`, Wikidata P18; files that depict the item (structured data P180) taken within 1 km, if the item's coordinates are within 5 km (a chain's item has none, or its head office's); without any of these the Wikipedia articles' lead images (the picked article's, then the OSM tag's), the tagged Commons category, or a file taken within 100 m whose title names the place (labelled "Taken nearby"). Panoramax: the pictures of OSM's `panoramax` tag (and `panoramax:0`…`:3`, which MapComplete adds), and street-level pictures within 25 m that look at the place (±25°) | per file, shown with author and licence | Images through the signed proxy. The lead image only if it is a JPEG on Commons (otherwise usually a locator map or a coat of arms). A place with only a `wikipedia` tag gets its Wikidata item from the article. Commons searches run one at a time (CirrusSearch refuses parallel ones: "too busy"); their answers are kept 3 days. Coverage and precision per category: research/2026-12-place-photos.md |
 | Description | Wikipedia summary, else Wikidata description | CC BY-SA 4.0 / CC0 | Two sentences at most. The article in the UI language, else English, else the OSM `wikipedia` tag's language (usually the local one), else de/nl/fr; the answer has the text's `lang` and the card names a language that isn't the UI's ("Wikipedia (in German)"). A Wikidata description only in the UI language or English: they are short ("museum in Germany") |
+| Address, phone | Wikidata P6375 (street address, in the UI language if there are several), P281 (postcode), P1329 (phone), from the item the photos already fetch, if it is the place's own (its coordinates within 5 km, as for the photos: a brand's item has none, or its head office's) | CC0 | Only for places (not towns: a municipality's item can carry its town hall's address and phone) where OSM has none: the card shows the geocoder's address when it has a house number, else Wikidata's, else "near ‹street›" (the geocoder's nearest named way, often wrong for areas and stations); OSM's `phone`/`contact:phone`/`contact:mobile`/`mobile` before Wikidata's, which only places without an OSM house number get (a wikidata tag that names the brand would give a shop the head office's number). Shown with a "Wikidata" link to the item. Measured on 98 well-known places: see "Addresses and phone numbers" below |
 | Travel guide | Wikivoyage summary, via the Wikidata sitelink (`<lang>wikivoyage`) | CC BY-SA 4.0 | Only towns and sights with an article. Languages in the same order as the description, also named |
 | Reviews | [Mangrove Reviews](https://mangrove.reviews) REST API | CC BY 4.0 | A copy of the region's reviews in memory; matched by name (also with the town: "Rijksmuseum Amsterdam") and a 150 m radius, or by `metadata.osm_id`. See [Reviews](#reviews) |
 | Street photos | Panoramax federated catalogue (`api.panoramax.xyz`), files from each picture's instance | mostly CC BY-SA 4.0, shown per picture; non-commercial (NC) and no-derivatives (ND) pictures are left out | Nearest picture in a box of 30 m, else 150 m (any direction, not `place_position`); its sequence neighbours and `related` pictures (side streets, other dates) with positions; 360° pictures' full-resolution tiles at `/v1/street/<collection>/<id>/tiles/<col>/<row>`. The image proxy allows the federation's instances (`/api/instances`, refreshed daily, NC instances excluded). [Research 2026-12](../research/2026-12-street-imagery.md) |
@@ -37,6 +38,28 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
   their own texts, published by them under CC BY 4.0.
 - Hotel classification (OSM `stars` on places to stay, "4 stars superior") is shown next to
   the kind of place; it is the official classification, not a rating by visitors.
+
+## Addresses and phone numbers
+
+The geocoder's address of a place comes from the Photon/Nominatim dumps: a place without its
+own `addr:*` gets the nearest named way as its street, and no house number. Checked on
+2026-12-06 with 117 well-known places (museums, stations, town halls, hospitals,
+universities, malls: the 10 with the most sitelinks per country and kind, Wikidata) of which
+98 were found in our index by their `wikidata` tag:
+
+- 47 had a house number of their own (24 the same as Wikidata's P6375, 14 with none in
+  Wikidata to compare, 9 different, mostly the visitors' vs. the postal address).
+- 51 had none. Of the 32 of those with an address in Wikidata, 21 showed the **wrong street**
+  (stations: "Middentunnel", "Stationshal", "Passage souterrain", a cycle path); all 32 now
+  show Wikidata's. The other 19 show "near ‹street›".
+- Phone: 31 had one in OSM, Wikidata adds 6; 61 have none in either.
+
+Taking the address from inside the place instead (house-numbered buildings or entrances
+inside its area, or an addressed building around a station node), tried on the same places
+with the dumps' geometries: 4 of the 21 wrong streets get better (Kröller-Müller Museum →
+Houtkampweg 6), none worse when only a single street inside counts. Station nodes have no
+addressed building around them (Dutch and Belgian addresses are separate nodes) and
+campuses span 5–33 streets, so it isn't built (it would be a spatial join in the index build).
 
 ## Writing reviews
 

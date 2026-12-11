@@ -1,0 +1,323 @@
+[
+  {
+    "q": "pizza near me",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true },
+    "search": "pizza"
+  },
+  {
+    "q": "cafe open now",
+    "intent": { "categories": ["cafe"], "filters": ["open"] },
+    "search": "cafe"
+  },
+  {
+    "q": "cheap Italian restaurant",
+    "intent": { "categories": ["restaurant"], "cuisine": "italian", "notes": ["price"] }
+  },
+  {
+    "q": "Apotheke mit Notdienst",
+    "intent": { "categories": ["pharmacy"], "filters": ["open"], "notes": ["duty"] },
+    "search": "Apotheke"
+  },
+  { "q": "Apotheke", "intent": { "categories": ["pharmacy"] } },
+  { "q": "pharmacy nearby", "intent": { "categories": ["pharmacy"], "nearMe": true } },
+  { "q": "vegan restaurant", "intent": { "categories": ["restaurant"], "filters": ["vegan"] } },
+  { "q": "vegan", "intent": { "categories": ["restaurant"], "filters": ["vegan"] } },
+  {
+    "q": "vegan in Berlin",
+    "intent": { "categories": ["restaurant"], "filters": ["vegan"], "location": "Berlin" }
+  },
+  {
+    "q": "Notdienst in Köln",
+    "intent": {
+      "categories": ["pharmacy"],
+      "filters": ["open"],
+      "notes": ["duty"],
+      "location": "Köln"
+    }
+  },
+  { "q": "italian pizza", "intent": { "categories": ["restaurant"], "cuisine": "italian" } },
+  {
+    "q": "pizza or Italian near me",
+    "intent": { "categories": ["restaurant"], "cuisine": "italian", "nearMe": true }
+  },
+  { "q": "pizza or kebab near me", "intent": null, "search": "pizza or kebab" },
+  { "q": "coffee with wifi", "intent": { "categories": ["cafe"], "filters": ["wifi"] } },
+  {
+    "q": "wheelchair accessible restaurant",
+    "intent": { "categories": ["restaurant"], "filters": ["wheelchair"] }
+  },
+  {
+    "q": "restaurant with a terrace open now",
+    "intent": { "categories": ["restaurant"], "filters": ["outdoor", "open"] }
+  },
+  {
+    "q": "sushi near me",
+    "intent": { "categories": ["restaurant"], "cuisine": "sushi", "nearMe": true }
+  },
+  {
+    "q": "best burger",
+    "intent": { "categories": ["restaurant"], "cuisine": "burger", "notes": ["rating"] }
+  },
+  { "q": "atm near me", "intent": { "categories": ["atm"], "nearMe": true } },
+  { "q": "gas station open 24 hours", "intent": { "categories": ["fuel"], "filters": ["allDay"] } },
+  {
+    "q": "takeaway pizza",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "filters": ["takeaway"] }
+  },
+  {
+    "q": "pizza in Köln",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "location": "Köln" }
+  },
+  {
+    "q": "hotel near Alexanderplatz",
+    "intent": { "categories": ["hotel"], "location": "Alexanderplatz" }
+  },
+  {
+    "q": "Cafés in Essen open now",
+    "intent": { "categories": ["cafe"], "filters": ["open"], "location": "Essen" }
+  },
+  { "q": "café in Best", "intent": { "categories": ["cafe"], "location": "Best" } },
+  {
+    "q": "café in Den Haag",
+    "intent": { "categories": ["cafe"], "location": "Den Haag" }
+  },
+  {
+    "q": "café near Van Gogh Museum",
+    "intent": { "categories": ["cafe"], "location": "Van Gogh Museum" }
+  },
+  {
+    "q": "cafe in Utrecht open now",
+    "intent": { "categories": ["cafe"], "filters": ["open"], "location": "Utrecht" }
+  },
+  {
+    "q": "nearest pharmacy",
+    "intent": { "categories": ["pharmacy"], "nearMe": true, "nearest": true }
+  },
+  { "q": "bakery or cafe", "intent": { "categories": ["bakery", "cafe"] } },
+  {
+    "q": "chinese restaurant delivery",
+    "intent": { "categories": ["restaurant"], "cuisine": "chinese", "filters": ["delivery"] }
+  },
+  {
+    "q": "pizza near",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true }
+  },
+
+  {
+    "q": "Pizza in der Nähe",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true }
+  },
+  { "q": "Café jetzt geöffnet", "intent": { "categories": ["cafe"], "filters": ["open"] } },
+  {
+    "q": "italienisches Restaurant",
+    "intent": { "categories": ["restaurant"], "cuisine": "italian" }
+  },
+  {
+    "q": "günstiges italienisches Restaurant",
+    "intent": { "categories": ["restaurant"], "cuisine": "italian", "notes": ["price"] }
+  },
+  { "q": "Café mit Terrasse", "intent": { "categories": ["cafe"], "filters": ["outdoor"] } },
+  {
+    "q": "vegane Restaurants in Berlin",
+    "intent": { "categories": ["restaurant"], "filters": ["vegan"], "location": "Berlin" }
+  },
+  {
+    "q": "rollstuhlgerechtes Restaurant",
+    "intent": { "categories": ["restaurant"], "filters": ["wheelchair"] }
+  },
+  {
+    "q": "Döner in der Nähe",
+    "intent": { "categories": ["restaurant"], "cuisine": "kebab", "nearMe": true }
+  },
+  {
+    "q": "nächste Tankstelle",
+    "intent": { "categories": ["fuel"], "nearMe": true, "nearest": true }
+  },
+  {
+    "q": "la pizzeria la plus proche",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true, "nearest": true }
+  },
+  {
+    "q": "Tankstelle rund um die Uhr",
+    "intent": { "categories": ["fuel"], "filters": ["allDay"] }
+  },
+  {
+    "q": "Notdienst",
+    "intent": { "categories": ["pharmacy"], "filters": ["open"], "notes": ["duty"] }
+  },
+  {
+    "q": "Geldautomat in der Nähe von Kölner Dom",
+    "intent": { "categories": ["atm"], "location": "Kölner Dom" }
+  },
+  {
+    "q": "Supermarkt hat jetzt offen",
+    "intent": { "categories": ["supermarket"], "filters": ["open"] }
+  },
+  {
+    "q": "Bäckerei bei Hauptbahnhof",
+    "intent": { "categories": ["bakery"], "location": "Hauptbahnhof" }
+  },
+  {
+    "q": "Restaurant mit Kartenzahlung",
+    "intent": { "categories": ["restaurant"], "filters": ["cards"] }
+  },
+  {
+    "q": "glutenfreie Pizza",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "filters": ["glutenFree"] }
+  },
+  { "q": "Chinarestaurant", "intent": { "categories": ["restaurant"], "cuisine": "chinese" } },
+  {
+    "q": "Pizza zum Mitnehmen",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "filters": ["takeaway"] }
+  },
+
+  {
+    "q": "pizza in de buurt",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true }
+  },
+  { "q": "café geopend", "intent": { "categories": ["cafe"], "filters": ["open"] } },
+  {
+    "q": "apotheek van dienst",
+    "intent": { "categories": ["pharmacy"], "filters": ["open"], "notes": ["duty"] }
+  },
+  {
+    "q": "goedkope pizzeria",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "notes": ["price"] }
+  },
+  {
+    "q": "restaurant met terras",
+    "intent": { "categories": ["restaurant"], "filters": ["outdoor"] }
+  },
+  {
+    "q": "vegetarisch restaurant in Amsterdam",
+    "intent": { "categories": ["restaurant"], "filters": ["vegetarian"], "location": "Amsterdam" }
+  },
+  { "q": "pinautomaat dichtbij", "intent": { "categories": ["atm"], "nearMe": true } },
+  { "q": "supermarkt nu open", "intent": { "categories": ["supermarket"], "filters": ["open"] } },
+  { "q": "italiaans restaurant", "intent": { "categories": ["restaurant"], "cuisine": "italian" } },
+  {
+    "q": "laadpaal bij het station",
+    "intent": { "categories": ["charging"], "location": "station" }
+  },
+  {
+    "q": "dichtstbijzijnde tankstation",
+    "intent": { "categories": ["fuel"], "nearMe": true, "nearest": true }
+  },
+  {
+    "q": "rolstoeltoegankelijk café",
+    "intent": { "categories": ["cafe"], "filters": ["wheelchair"] }
+  },
+  {
+    "q": "shoarma afhalen",
+    "intent": { "categories": ["restaurant"], "cuisine": "kebab", "filters": ["takeaway"] }
+  },
+
+  {
+    "q": "pharmacie de garde",
+    "intent": { "categories": ["pharmacy"], "filters": ["open"], "notes": ["duty"] }
+  },
+  {
+    "q": "restaurant italien pas cher",
+    "intent": { "categories": ["restaurant"], "cuisine": "italian", "notes": ["price"] }
+  },
+  { "q": "café ouvert maintenant", "intent": { "categories": ["cafe"], "filters": ["open"] } },
+  {
+    "q": "pizza à proximité",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true }
+  },
+  {
+    "q": "restaurant avec terrasse",
+    "intent": { "categories": ["restaurant"], "filters": ["outdoor"] }
+  },
+  { "q": "boulangerie près de moi", "intent": { "categories": ["bakery"], "nearMe": true } },
+  { "q": "distributeur près de la gare", "intent": { "categories": ["atm"], "location": "gare" } },
+  {
+    "q": "restaurant végétarien à Bruxelles",
+    "intent": { "categories": ["restaurant"], "filters": ["vegetarian"], "location": "Bruxelles" }
+  },
+  {
+    "q": "station-service ouverte 24h/24",
+    "intent": { "categories": ["fuel"], "filters": ["allDay"] }
+  },
+  {
+    "q": "kebab à emporter",
+    "intent": { "categories": ["restaurant"], "cuisine": "kebab", "filters": ["takeaway"] }
+  },
+  {
+    "q": "meilleur restaurant japonais",
+    "intent": { "categories": ["restaurant"], "cuisine": "japanese", "notes": ["rating"] }
+  },
+
+  { "q": "Pizza Hut", "intent": null, "search": "Pizza Hut" },
+  { "q": "Hotel Adlon", "intent": null, "search": "Hotel Adlon" },
+  { "q": "Café de Paris", "intent": null, "search": "Café de Paris" },
+  { "q": "Hotel am Dom", "intent": null, "search": "Hotel am Dom" },
+  { "q": "Café im Park", "intent": null, "search": "Café im Park" },
+  { "q": "Frans Hals Museum", "intent": null, "search": "Frans Hals Museum" },
+  { "q": "Kölner Dom", "intent": null, "search": "Kölner Dom" },
+  { "q": "Amsterdam", "intent": null, "search": "Amsterdam" },
+  { "q": "Metz", "intent": null, "search": "Metz" },
+  { "q": "Hauptstraße 5", "intent": null, "search": "Hauptstraße 5" },
+  { "q": "IKEA in der Nähe", "intent": null, "search": "IKEA" },
+  { "q": "Starbucks near me", "intent": null, "search": "Starbucks" },
+  { "q": "Albert Heijn open now", "intent": null, "search": "Albert Heijn" },
+  { "q": "Lidl jetzt geöffnet", "intent": null, "search": "Lidl" },
+  { "q": "Open Air Kino", "intent": null, "search": "Open Air Kino" },
+  { "q": "Bank of Scotland", "intent": null, "search": "Bank of Scotland" },
+  { "q": "Bar Centrale", "intent": null, "search": "Bar Centrale" },
+  { "q": "emergency", "intent": null, "search": "emergency" },
+  {
+    "q": "pizza bij mij in de buurt",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true },
+    "search": "pizza"
+  },
+  { "q": "cafe with a view", "intent": null, "search": "cafe with a view" },
+  {
+    "q": "pizza à Lyon",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "location": "Lyon" }
+  },
+  { "q": "sushi bar", "intent": { "categories": ["restaurant"], "cuisine": "sushi" } },
+  {
+    "q": "bar open now",
+    "intent": { "categories": ["bar"], "filters": ["open"] },
+    "search": "bar"
+  },
+  {
+    "q": "Kneipe in der Nähe",
+    "intent": { "categories": ["bar"], "nearMe": true },
+    "search": "Kneipe"
+  },
+  {
+    "q": "Biergarten in Köln",
+    "intent": { "categories": ["bar"], "location": "Köln" },
+    "search": "Biergarten"
+  },
+  { "q": "kroeg met terras", "intent": { "categories": ["bar"], "filters": ["outdoor"] } },
+  { "q": "bar à vin ouvert", "intent": { "categories": ["bar"], "filters": ["open"] } },
+
+  {
+    "q": "pizza Köln",
+    "intent": null,
+    "search": "pizza Köln",
+    "gap": "a place without a preposition: could be a name (\"Pizza Hut\"), left to the name search"
+  },
+  {
+    "q": "Eisdiele mit Außenplätzen",
+    "intent": null,
+    "search": "Eisdiele mit Außenplätzen",
+    "gap": "ice cream shops have no category of their own; plural Außenplätzen unknown"
+  },
+  {
+    "q": "restaurant open late",
+    "intent": null,
+    "search": "restaurant open late",
+    "gap": "\"open late\" needs an opening-hours question at a later time"
+  },
+  { "q": "quiet cafe", "intent": null, "search": "quiet cafe", "gap": "OSM has no tag for quiet" },
+  {
+    "q": "Spielplatz in der Nähe",
+    "intent": null,
+    "search": "Spielplatz",
+    "gap": "only the app's nearby categories are understood"
+  }
+]

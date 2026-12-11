@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
+import { SharedListSection, ShareListDialog, useSharedList } from "../place/SharedList.tsx";
 import { groupByList, type SavedPlace, useSaved } from "../place/saved.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
@@ -15,16 +17,33 @@ function PlaceList({
   title,
   places,
   onRemove,
+  onShare,
 }: {
   title: string;
   places: Place[];
   onRemove?: (p: Place) => void;
+  onShare?: () => void;
 }) {
   const dispatch = useDispatch();
   if (!places.length) return null;
   return (
     <section className="place-list">
-      <h3>{title}</h3>
+      {onShare ? (
+        <div className="place-list-header">
+          <h3>{title}</h3>
+          <button
+            type="button"
+            className="icon-button small"
+            aria-label={t("shareListNamed", { name: title })}
+            title={t("shareList")}
+            onClick={onShare}
+          >
+            <Icon name="share" size={14} />
+          </button>
+        </div>
+      ) : (
+        <h3>{title}</h3>
+      )}
       <ul>
         {places.map((p) => (
           <li key={p.id}>
@@ -147,20 +166,36 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
 export function HomePanel() {
   const [saved, setSaved] = useSaved();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
+  /** The list whose "Share list" dialog is open ("" for the general one). */
+  const [sharing, setSharing] = useState<string>();
+  const sharedList = useSharedList();
+  const groups = groupByList(saved);
+  const sharingGroup = groups.find((g) => (g.list ?? "") === sharing);
 
   return (
     <div className="home">
-      <AreaCard />
+      <SharedListSection />
+      {/* (not under a shared list: it would grow the panel over the list's fitted dots) */}
+      {sharedList?.status === "ready" ? null : <AreaCard />}
       <Shortcuts saved={saved} />
       <ParkedCar />
-      {groupByList(saved).map((g) => (
+      {groups.map((g) => (
         <PlaceList
           key={g.list ?? ""}
           title={g.list ?? t("savedPlaces")}
           places={g.places}
           onRemove={(p) => setSaved((prev) => prev.filter((s) => s.id !== p.id))}
+          // home and work alone: nothing to share
+          {...(g.places.some((p) => !p.label) ? { onShare: () => setSharing(g.list ?? "") } : {})}
         />
       ))}
+      {sharingGroup ? (
+        <ShareListDialog
+          {...(sharingGroup.list ? { name: sharingGroup.list } : {})}
+          places={sharingGroup.places}
+          onClose={() => setSharing(undefined)}
+        />
+      ) : null}
       <PlaceList
         title={t("recent")}
         places={recent.slice(0, 5)}

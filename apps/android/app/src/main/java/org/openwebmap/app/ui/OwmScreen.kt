@@ -182,6 +182,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.TRANSFER_NONE -> R.string.transferNone
                         Notice.LOOKUP_FAILED -> R.string.timelineLookUpFailed
                         Notice.LOOKUP_NOTHING -> R.string.timelineLookUpNothing
+                        Notice.PLACE_NOT_FOUND -> R.string.placeNotFound
                     },
                 ),
             )
@@ -206,8 +207,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     // not while the routes are being replaced (their cards can't be chosen either)
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
                     is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind)
-                    is MapTap.Marker -> vm.ui.value.let { u -> u.categoryPlaces + u.along?.places.orEmpty().map { it.place } }
-                        .firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
+                    is MapTap.Marker -> {
+                        val u = vm.ui.value
+                        // a shared list's dot: the user's own saved place, if it is saved
+                        val shared = vm.sharedList.value?.list?.places.orEmpty().takeIf { Panel.SHARED_LIST in u.stack }.orEmpty().map { it.place }
+                        (u.categoryPlaces + u.along?.places.orEmpty().map { it.place }).firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
+                            ?: shared.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(vm.ownOr(it), moveMap = false) }
+                    }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     // not while navigating (web: RoutePopups)
                     is MapTap.Routes -> if (nav == null) tappedRoutes = tap.routes
@@ -227,7 +233,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 bearing = controller.map.cameraPosition.bearing
                 tilted = controller.tilted
                 zoom = controller.zoom
-                vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds)
+                vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds, controller.map.cameraPosition.tilt > 0)
             }
         }
     }
@@ -259,7 +265,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val heading = headings.collectAsStateWithLifecycle(initialValue = null)
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
+        val sharedList by vm.sharedList.collectAsStateWithLifecycle()
+        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, sketch, sharedList?.list, vm::contourTiles)
         // the levels come with the tiles, which go on loading after the map stopped moving
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
             val c = controller ?: return@LaunchedEffect
@@ -538,6 +545,8 @@ private fun MapEffects(
     language: String,
     radar: RadarUi,
     sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
+    // the shared list that was opened (web: SharedList.tsx's store)
+    sharedList: org.openwebmap.app.core.text.SharedList?,
     contourTiles: (server: String) -> org.openwebmap.app.core.contours.ContourTiles,
 ) {
     val c = controller ?: return
@@ -595,7 +604,9 @@ private fun MapEffects(
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
     // (the markers: which places, not their order, so `nearestFirst` and `categoryAt` aren't keys)
     val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position) {
+    // a shared list's places: while its panel is open, also under a place opened from it
+    val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position, sharedShown) {
         val markers = buildList {
             // the watched live location, with or without a trip (web: LiveView's blue dot)
             ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
@@ -605,6 +616,8 @@ private fun MapEffects(
                 if (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null)) {
                     categoryShown.forEach { add(it to "result") }
                 }
+                // (web: SharedListMarkers' purple dots)
+                sharedShown.forEach { add(it.place to "shared") }
                 if (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.STEPS || ui.panel == Panel.TRANSIT_TRIP) {
                     ui.from?.let { add(it to "start") }
                     // a train plan goes from start to destination: the stops on the way are the car's
@@ -673,7 +686,8 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
         vm.camera.collect { command ->
             when (command) {
                 is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
-                is CameraCommand.Fit -> c.fit(command.box, margin)
+                is CameraCommand.JumpTo -> c.jumpTo(command.at, command.zoom)
+                is CameraCommand.Fit -> c.fit(command.box, margin, command.animate)
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)
                 is CameraCommand.Reveal -> c.reveal(command.at)

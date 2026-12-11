@@ -136,10 +136,10 @@ class AppContainer(
         offlineFirst = { offlineActive },
         serverOf = { settings.serverUrl },
     )
-    val geocoder = Geocoder(searchHttp, searchHttp::answersOnPhone, searchHttp.serverOnly) { strings.language }
+    val geocoder = Geocoder(searchHttp, searchHttp::answersOnPhone, searchHttp.serverOnly, strings::nearStreet) { strings.language }
 
     /** The server's search alone, never the phone's regions: what the user asks the server for explicitly (a timeline visit's name). */
-    val serverGeocoder = Geocoder(searchHttp.serverOnly) { strings.language }
+    val serverGeocoder = Geocoder(searchHttp.serverOnly, nearStreet = strings::nearStreet) { strings.language }
     val traffic = TrafficApi(http)
     val router = Router(
         RoutingHttp(
@@ -209,7 +209,7 @@ class AppContainer(
             hasIndex = { offlineSearch.available().isNotEmpty() },
             offlineFirst = { true },
         )
-        val phoneGeocoder = Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly) { strings.language }
+        val phoneGeocoder = Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly, strings::nearStreet) { strings.language }
         org.openwebmap.app.core.timeline.VisitNames({ places.places.value.saved }, { timeline.positions.names() }, { strings.language }, phoneGeocoder::reverse)
     }
 

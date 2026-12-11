@@ -1,0 +1,69 @@
+package org.openwebmap.app.core.text
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** A port of packages/shared/src/licenses.test.ts. */
+class LicensesTest {
+    private val by4 = "https://creativecommons.org/licenses/by/4.0/"
+    private fun plain(text: String) = LicensePart.Plain(text)
+    private fun lic(text: String, url: String) = LicensePart.Licence(text, url)
+    private fun urls(text: String) = licenseParts(text).filterIsInstance<LicensePart.Licence>().map { it.text to it.url }
+
+    @Test
+    fun `links the licence in an attribution line`() {
+        assertEquals(
+            listOf(plain("Bundesnetzagentur ("), lic("CC BY 4.0", by4), plain(")")),
+            licenseParts("Bundesnetzagentur (CC BY 4.0)"),
+        )
+    }
+
+    @Test
+    fun `links each of several licences`() {
+        assertEquals(
+            listOf(
+                plain("via MobiData BW ("),
+                lic("DL-DE-BY-2.0", "https://www.govdata.de/dl-de/by-2-0"),
+                plain(", "),
+                lic("CC BY 4.0", by4),
+                plain(", "),
+                lic("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+                plain(")"),
+            ),
+            licenseParts("via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)"),
+        )
+    }
+
+    @Test
+    fun `knows the spellings the feeds and Commons use`() {
+        assertEquals(listOf("CC BY-SA 3.0 de" to "https://creativecommons.org/licenses/by-sa/3.0/de/"), urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons"))
+        assertEquals(listOf("CC BY-SA 3.0 igo" to "https://creativecommons.org/licenses/by-sa/3.0/igo/"), urls("CC BY-SA 3.0 igo"))
+        assertEquals(listOf("CC BY-SA 2.5 nl" to "https://creativecommons.org/licenses/by-sa/2.5/nl/"), urls("CC BY-SA 2.5 nl"))
+        assertEquals(listOf("CC-BY 4.0" to by4), urls("Creative Commons Namensnennung - 4.0 International (CC-BY 4.0)"))
+        assertEquals(listOf("CC 0 1.0" to "https://creativecommons.org/publicdomain/zero/1.0/"), urls("CC 0 1.0"))
+        assertEquals(listOf("dl-de/by-2-0" to "https://www.govdata.de/dl-de/by-2-0"), urls("dl-de/by-2-0"))
+        assertEquals("https://www.govdata.de/dl-de/by-2-0", urls("Datenlizenz Deutschland – Namensnennung – 2.0").single().second)
+        assertEquals("https://www.govdata.de/dl-de/zero-2-0", urls("dl-de/zero-2-0").single().second)
+        assertEquals(
+            listOf("Modellicentie Gratis Hergebruik" to "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0"),
+            urls("Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)"),
+        )
+    }
+
+    @Test
+    fun `leaves a word after the version out of the licence`() {
+        assertEquals(
+            listOf(lic("CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"), plain(" or GFDL")),
+            licenseParts("CC BY-SA 3.0 or GFDL"),
+        )
+        assertEquals(listOf(lic("CC BY 4.0", by4), plain(" de")), licenseParts("CC BY 4.0 de"))
+    }
+
+    @Test
+    fun `doesn't link what it doesn't know`() {
+        assertEquals(listOf(plain("Public domain")), licenseParts("Public domain"))
+        assertEquals(listOf(plain("CC BY-NC 4.0")), licenseParts("CC BY-NC 4.0"))
+        assertEquals(listOf(plain("CC BY 5.0")), licenseParts("CC BY 5.0"))
+        assertEquals(listOf(plain("")), licenseParts(""))
+    }
+}

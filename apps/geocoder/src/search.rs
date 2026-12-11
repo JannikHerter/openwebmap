@@ -112,6 +112,46 @@ pub fn tags_pass(filters: &[TagFilter], k: &str, v: &str) -> bool {
     !has_include || included
 }
 
+/// Our addition to Photon's API, for "pizza near me" or "café with a terrace":
+/// `osm_extra=cuisine:pizza,italian` passes places whose extra tag (an OSM `;` list) has one of
+/// the values; `|` separates alternatives (`diet:vegan:yes,only|cuisine:vegan`). The key is
+/// everything before the last `:` (`diet:vegan`). Several `osm_extra` parameters all apply.
+/// Only the extra tags the index was built with can be asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtraFilter(pub Vec<(String, Vec<String>)>);
+
+impl ExtraFilter {
+    pub fn parse(s: &str) -> Option<ExtraFilter> {
+        let mut alternatives = Vec::new();
+        for alt in s.split('|') {
+            let (key, values) = alt.rsplit_once(':')?;
+            let key = key.trim();
+            let values: Vec<String> =
+                values.split(',').map(|v| v.trim().to_lowercase()).filter(|v| !v.is_empty()).collect();
+            if key.is_empty() || values.is_empty() {
+                return None;
+            }
+            alternatives.push((key.to_string(), values));
+        }
+        Some(ExtraFilter(alternatives))
+    }
+
+    pub fn passes(&self, extra: &std::collections::BTreeMap<String, String>) -> bool {
+        self.0.iter().any(|(key, values)| {
+            extra.get(key).is_some_and(|v| v.split(';').any(|part| values.contains(&part.trim().to_lowercase())))
+        })
+    }
+}
+
+/// Whether the document passes every extra-tag filter (reads its stored details only if asked).
+fn extras_pass(e: &Engine, d: &store::DocRec, filters: &[ExtraFilter]) -> bool {
+    if filters.is_empty() {
+        return true;
+    }
+    let Some(info) = e.info(d) else { return false };
+    filters.iter().all(|f| f.passes(&info.x))
+}
+
 pub struct SearchParams {
     pub q: String,
     pub bias: Option<(f64, f64)>,
@@ -1284,6 +1324,7 @@ fn score(
         hn_wanted.push((hn_of.get(*i).copied().unwrap_or(*i), hn));
     }
     let qq = format!(" {} ", q.norm);
+    let codes = airport_codes_count(p);
     let wimp = if bias.is_some() { p.scale } else { 1.0 };
     let idf = Idf::new(e, &e.searcher(), &ctx.words);
     let all_words: f64 = idf.name_word.iter().sum();
@@ -1337,10 +1378,13 @@ fn score(
                 continue;
             }
         }
-        let Some(info) = e.info(&d) else { continue };
+        let Some(mut info) = e.info(&d) else { continue };
         let (k, v) = e.kv(&d);
         if !tags_pass(&p.tags, k, v) {
             continue;
+        }
+        if !codes {
+            info.n.retain(|k, _| k != "iata" && k != "icao");
         }
         // (a house's street is this document)
         if !ctx.phrases.is_empty() {
@@ -1632,6 +1676,17 @@ fn score(
     Scored { hits, strong, near, off_phrase }
 }
 
+/// Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for
+/// a query in capitals or a tag-filtered one (the apps' airport lookup, `aeroway:aerodrome`). In small letters "ber"
+/// and "ams" are the start of "Berlin" and "Amsterdam", which an exact code match would beat.
+fn airport_codes_count(p: &SearchParams) -> bool {
+    let q = p.q.trim();
+    p.tags.iter().any(|t| t.kind != TagKind::Exclude)
+        || ((3..=4).contains(&q.len())
+            && q.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            && q.chars().any(|c| c.is_ascii_uppercase()))
+}
+
 /// What `score` found: the hits, whether one matched well (no typo search), whether one near the
 /// map did, and the candidates left out for not having the words written apart next to each
 /// other (`Ctx.phrases`).
@@ -1843,6 +1898,7 @@ pub struct ReverseParams {
     pub limit: usize,
     pub tags: Vec<TagFilter>,
     pub layers: Vec<String>,
+    pub extra: Vec<ExtraFilter>,
 }
 
 /// Nearest documents and house numbers within the radius (Photon's /reverse: distance order).
@@ -1963,12 +2019,16 @@ pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
                         continue;
                     }
                     let target = if r.r & store::REV_HN != 0 {
-                        if !want_house || !p.tags.is_empty() && !tags_pass(&p.tags, "place", "house") {
+                        // house numbers have no extra tags
+                        if !want_house
+                            || !p.extra.is_empty()
+                            || !p.tags.is_empty() && !tags_pass(&p.tags, "place", "house")
+                        {
                             continue;
                         }
                         Target::Hn((r.r & !store::REV_HN) as u64)
                     } else {
-                        if !p.tags.is_empty() || !p.layers.is_empty() {
+                        if !p.tags.is_empty() || !p.layers.is_empty() || !p.extra.is_empty() {
                             let Some(doc) = e.doc(r.r) else { continue };
                             let (k, v) = e.kv(&doc);
                             if !tags_pass(&p.tags, k, v) {
@@ -1977,6 +2037,9 @@ pub fn reverse(e: &Engine, p: &ReverseParams) -> Vec<Hit> {
                             if !p.layers.is_empty()
                                 && !p.layers.iter().any(|l| l == store::kind_name(doc.kind))
                             {
+                                continue;
+                            }
+                            if !extras_pass(e, &doc, &p.extra) {
                                 continue;
                             }
                         }
@@ -2059,6 +2122,9 @@ fn reverse_by_tags(e: &Engine, p: &ReverseParams, radius: f64) -> Vec<Hit> {
             continue;
         }
         if !p.layers.is_empty() && !p.layers.iter().any(|l| l == store::kind_name(d.kind)) {
+            continue;
+        }
+        if !extras_pass(e, &d, &p.extra) {
             continue;
         }
         best.push(dist, Hit { target: Target::Doc(id), score: -dist, lon, lat, debug: None });
@@ -2156,6 +2222,27 @@ mod tests {
     #[test]
     fn tag_filters() {
         let f = |s: &str| TagFilter::parse(s).unwrap();
+        let x = |s: &str| ExtraFilter::parse(s);
+        assert_eq!(x("cuisine:pizza,italian"), Some(ExtraFilter(vec![("cuisine".into(), vec!["pizza".into(), "italian".into()])])));
+        assert_eq!(
+            x("diet:vegan:yes,only|cuisine:vegan"),
+            Some(ExtraFilter(vec![
+                ("diet:vegan".into(), vec!["yes".into(), "only".into()]),
+                ("cuisine".into(), vec!["vegan".into()])
+            ]))
+        );
+        assert_eq!(x("cuisine"), None);
+        assert_eq!(x("cuisine:"), None);
+        assert_eq!(x(":pizza"), None);
+        let tags = |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let pizza = x("cuisine:pizza").unwrap();
+        assert!(pizza.passes(&tags(&[("cuisine", "italian; Pizza")])));
+        assert!(!pizza.passes(&tags(&[("cuisine", "pizzeria")])));
+        assert!(!pizza.passes(&tags(&[("name", "pizza")])));
+        let vegan = x("diet:vegan:yes,only|cuisine:vegan").unwrap();
+        assert!(vegan.passes(&tags(&[("diet:vegan", "only")])));
+        assert!(vegan.passes(&tags(&[("cuisine", "vegan")])));
+        assert!(!vegan.passes(&tags(&[("diet:vegan", "no")])));
         assert_eq!(f("amenity:restaurant").kind, TagKind::Include);
         assert_eq!(f("amenity:!restaurant").kind, TagKind::ExcludeValue);
         assert_eq!(f("!amenity").kind, TagKind::Exclude);

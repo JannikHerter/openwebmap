@@ -6,8 +6,10 @@ import {
   closureSpots,
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
+  fetchModeDurations,
   fetchRoutes,
   pickVia,
+  routeLimitM,
   smoothHeights,
   valhallaDateTime,
 } from "./valhalla.ts";
@@ -420,5 +422,39 @@ describe("fetchRoutes: wheelchair alternatives", () => {
     expect(rest).toHaveLength(3);
     expect(rest.every((b) => b.exclude_locations?.length && b.elevation_interval)).toBe(true);
     expect(rest.some((b) => b.costing_options.pedestrian.walkway_factor !== undefined)).toBe(false);
+  });
+});
+
+describe("fetchModeDurations: the router's distance limits", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  /** Asks for the tabs' times and answers every request; returns the costings asked for. */
+  async function asked(to: [number, number]) {
+    const costings: string[] = [];
+    vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
+      costings.push((JSON.parse(init.body as string) as { costing: string }).costing);
+      return new Response(JSON.stringify({ trip: { summary: { time: 3600, length: 1 } } }));
+    });
+    const times = await fetchModeDurations([[9.1829, 48.7758], to], DEFAULT_ROUTE_OPTIONS);
+    return { costings: costings.sort(), times };
+  }
+
+  it("asks for a walk of 150 km in a straight line (Stuttgart → Frankfurt)", async () => {
+    const { costings, times } = await asked([8.6821, 50.1109]);
+    expect(costings).toEqual(["auto", "bicycle", "pedestrian"]);
+    expect(times.pedestrian).toBe(3600);
+  });
+
+  it("doesn't ask for a walk or a ride of 500 km (Stuttgart → Hamburg)", async () => {
+    const { costings, times } = await asked([9.9937, 53.5511]);
+    expect(costings).toEqual(["auto"]);
+    expect(times).toEqual({ auto: 3600, bicycle: null, pedestrian: null });
+  });
+
+  it("names the limit of each vehicle (valhalla-limits.sh)", () => {
+    const o = DEFAULT_ROUTE_OPTIONS;
+    expect(routeLimitM("pedestrian", o)).toBe(300_000);
+    expect(routeLimitM("bicycle", o)).toBe(300_000);
+    expect(routeLimitM("auto", o)).toBe(1_500_000);
+    expect(routeLimitM("auto", { ...o, vehicle: "scooter" })).toBe(300_000);
   });
 });

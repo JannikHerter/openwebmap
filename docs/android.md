@@ -315,9 +315,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   a place card is open, and look around that place ("Search near Nordsee", supermarkets
   there); a wide screen has the chips in the card. Back from a result goes to the list, back
   from the list to the place. A word for a kind of place in the search ("Metzger",
-  "Apotheke", `matchCategory` in `core/model/Categories.kt`, the web app's word lists) puts
-  "Butchers nearby" first. Butchers, bakeries, hairdressers, doctors and banks are such
-  search-only categories (no chip). A category list with fewer than three places widens its
+  "Apotheke") or a question for one ("pizza near me"; `parseQuery` in
+  `core/model/QueryIntent.kt`, the web app's word lists) puts "Butchers nearby" first.
+  Butchers, bakeries, hairdressers, doctors, banks, museums and bars are such search-only
+  categories (no chip). A category list with fewer than three places widens its
   radius up to 25 km.
 - **What a route says about traffic and coverage** (`core/model/TrafficSummary.kt`,
   `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Region.kt`; the web app's
@@ -367,6 +368,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   The web app's QR code for it is left out: the phone shares the link instead. A saved place
   has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
   card, which the files and links carry along.
+- **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
+  `docs/research/2026-12-shared-lists.md`): the share button on a list in Saved places (the
+  general list's in the header) shares it read-only as a `#list=` link, compressed in the
+  link's fragment and never stored on a server; home and work are left out, notes only with
+  "Include my notes". A list link, from the phone or a browser, opens its own panel with the
+  places as purple dots on the map; a dot or row opens the place (the user's own saved one, if
+  it is saved), "Save a copy" adds the new places to a list of its name and never pushes out
+  the user's own at the 100-place limit. Back closes the list. The web app's QR code is left
+  out (the phone shares the link), and the list isn't kept when Android ends the app.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
@@ -444,8 +454,8 @@ with no change to the website. Another repository's releases:
 
 The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&mode=…`, with
 their route options and time; the options are the trip's, not stored as the phone's, as in
-the web app), live locations (`/?live=…#k=…`) and saved places from another device
-(`/#import=…`). The directions panel shares its trip as such a link and saves the route as a
+the web app), live locations (`/?live=…#k=…`), saved places from another device
+(`/#import=…`) and shared lists (`/#list=…`). The directions panel shares its trip as such a link and saves the route as a
 GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`). Two ways in:
 
 - **Opened** (a tap on a link): an intent filter for the server the build is made for (its
@@ -582,6 +592,11 @@ Things that cost runs before:
   helper both use UiAutomation. After a `snapshot` on that device, run
   `adb shell am force-stop com.callstack.agentdevice.snapshothelper` first. For the same reason,
   tests don't use UiAutomator or `GrantPermissionRule`.
+- **"Detected multithreaded access to SnapshotStateObserver"** now and then: the test uses
+  the old Compose rules (`androidx.compose.ui.test.junit4.createComposeRule`, deprecated). They
+  continue a screen's coroutine on the thread that resumed it, e.g. after
+  `withContext(Dispatchers.IO)`, so the screen gets laid out from two threads. Use the `v2` rules
+  (`androidx.compose.ui.test.junit4.v2.*`): they run it on the main thread, as the app does.
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at

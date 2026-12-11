@@ -536,7 +536,19 @@ private fun tripTime(body: String): Double? = runCatching {
 private const val EDGE_WALK_FAILED = 443
 
 /** Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh), straight line. */
-private val COSTING_LIMIT_M = mapOf("bicycle" to 300_000.0, "pedestrian" to 100_000.0, "motor_scooter" to 300_000.0)
+private val COSTING_LIMIT_M = mapOf(
+    "auto" to 1_500_000.0,
+    "truck" to 1_500_000.0,
+    "motorcycle" to 1_500_000.0,
+    "motor_scooter" to 300_000.0,
+    "bicycle" to 300_000.0,
+    "pedestrian" to 300_000.0,
+)
+
+/** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
+fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
+    // every costing is listed; an unknown one gets the car's limit
+    COSTING_LIMIT_M[costingFor(mode, options)] ?: 1_500_000.0
 
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
 private val STEPS = setOf(40, 41)
@@ -736,7 +748,7 @@ class Router(
         val straight = waypoints.zipWithNext { a, b -> distanceM(a, b) }.sum()
         // beyond the router's limit for this mode it answers 400 anyway: don't ask
         val costing = costingFor(mode, options)
-        if (straight > (COSTING_LIMIT_M[costing] ?: Double.POSITIVE_INFINITY)) {
+        if (straight > routeLimitM(mode, options)) {
             throw RoutingException("too far for $costing", tooFar = true)
         }
         val avoid = if (plannedCar != null && options.avoidPlanned) closuresToAvoid(waypoints, mode, options, plannedCar) else Avoid()
@@ -860,7 +872,7 @@ class Router(
         TravelMode.entries.filter { it != skip }.map { m ->
             m to async {
                 // beyond the router's limit for this mode it answers 400 anyway: don't ask
-                if (straight > (COSTING_LIMIT_M[costingFor(m, options)] ?: Double.POSITIVE_INFINITY)) null
+                if (straight > routeLimitM(m, options)) null
                 else try {
                     // a trip planned ahead: as its car route is asked (no live traffic then)
                     val carPlanned = planned?.takeIf { m == TravelMode.CAR }

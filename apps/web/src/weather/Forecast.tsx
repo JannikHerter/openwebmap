@@ -5,6 +5,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 
 export const SKY: Record<ForecastSky, MessageKey> = {
   clear: "skyClear",
@@ -90,10 +91,12 @@ export function Forecast({ lngLat }: { lngLat: LngLat }) {
         ))}
       </ol>
       <p className="muted">
-        {t("forecastSource", {
-          station: stationName(forecast.station.name),
-          distance: forecast.station.distanceKm,
-        })}
+        <LicensedText
+          text={t("forecastSource", {
+            station: stationName(forecast.station.name),
+            distance: forecast.station.distanceKm,
+          })}
+        />
       </p>
     </details>
   );

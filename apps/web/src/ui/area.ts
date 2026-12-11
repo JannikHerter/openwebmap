@@ -91,6 +91,34 @@ export function summaryBBox(
   return snapToGrid(clamped, Math.min(zoom + 2, 20));
 }
 
+/**
+ * The view's centre for the same request (the map's centre isn't the bbox's middle when a
+ * panel covers part of the map or the view is tilted), on half the bbox's grid: at most an
+ * eighth of a tile off, and a small pan still stays on the same request.
+ */
+export const summaryCenter = (center: LngLat, zoom: number): LngLat =>
+  snapPoint(center, 720 / 2 ** Math.min(Math.floor(zoom) + 3, 21));
+
+/**
+ * Whether counts made for the box `counted.bbox` at `counted.zoom` speak for a view (its
+ * `summaryBBox`, centre and zoom): they are its own (the same box, also zoomed far in on a
+ * street, where the boxes no longer shrink), or its centre (the place the card names) lies in
+ * what was counted, at about the same scale (a zoom level: four times the area). So while the
+ * next answer loads, a pan within a town keeps the town's counts and the card doesn't jump;
+ * another town doesn't get the last one's, nor a town the whole state's.
+ */
+export function summaryCovers(
+  counted: { bbox: [number, number, number, number]; zoom: number },
+  bbox: [number, number, number, number],
+  center: LngLat,
+  zoom: number,
+): boolean {
+  if (counted.bbox.join() === bbox.join()) return true;
+  const [w, s, e, n] = counted.bbox;
+  const [lon, lat] = center;
+  return lon >= w && lon <= e && lat >= s && lat <= n && Math.abs(zoom - counted.zoom) <= 1;
+}
+
 /** Address parts of a reverse geocoding result (Photon's properties). */
 export interface AreaAddress {
   name?: string;
@@ -121,17 +149,24 @@ type Flow = TrafficSummaryResponse["flow"];
 const UNMEASURED: Flow = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 };
 
 /**
- * The measured flow that speaks for the place at the centre: only the Netherlands publishes
- * live speeds (NDW). Aachen or Kleve with Dutch motorways in view would otherwise read
- * "Traffic flowing · From live speed measurements" though none of their own roads is measured.
+ * The measured flow that speaks for the place at the centre: what the feeds of its own country
+ * measure at the centre of the view (`flowAtCenter`). Aachen or Kleve with Dutch motorways in
+ * view would otherwise read "Traffic flowing · From live speed measurements" though none of
+ * their own roads is measured, and Liège would be as busy as Antwerp at the edge of the view
+ * (only the Netherlands, Flanders, Luxembourg's motorways and Hamburg publish live speeds).
  * The country of the name shown (`countrycode` of the reverse geocode) where known: right at
  * the border the rough outline of `countryAt` puts Selfkant in the Netherlands.
  */
-export const flowAt = (flow: Flow, center: LngLat, countrycode?: string): Flow =>
-  (countrycode ? countrycode.toLowerCase() : countryAt(center)) === "nl" ? flow : UNMEASURED;
+export const flowAt = (
+  summary: Pick<TrafficSummaryResponse, "flowAtCenter">,
+  center: LngLat,
+  countrycode?: string,
+): Flow =>
+  // (a traffic service older than `flowAtCenter` sends none)
+  summary.flowAtCenter?.[countrycode?.toLowerCase() || countryAt(center)] ?? UNMEASURED;
 
 /**
- * How the traffic is, going by the measured road segments in view: the share of them slow or
+ * How the traffic is, going by measured road segments (`flowAt`): the share of them slow or
  * jammed (below 55 % of free flow). Undefined without enough measurements to say.
  */
 export function trafficLevel(flow: TrafficSummaryResponse["flow"]): TrafficLevel | undefined {
