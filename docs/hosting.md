@@ -41,8 +41,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
-  cache: full speed from a 2 GB limit with the Swiss timetable (1.5 GB without it; with it
-  1.5 GB still runs, departures a little slower), slower at 1 GB. The transit service ~0.2 GB, up to
+  cache: 2 GB is fine with the Swiss timetable, 1.5 GB works a little slower (departures;
+  measured 2026-12-11, data-sources/transit.md), 1 GB is slow. The transit service ~0.2 GB, up to
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).

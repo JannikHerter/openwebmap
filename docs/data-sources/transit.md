@@ -142,10 +142,13 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   | Limit | with CH: plan p50 / p95 | departures p95 | heap | without CH: plan p50 / p95 | departures p95 |
   |---|---|---|---|---|---|
   | 1.5 GB | 867 ms / 3.7 s | 12 ms | 0.22 → 0.38 GB | 979 ms / 3.2 s | 7.7 ms |
-  | 2 GB | 1,010 ms / 2.9 s | 8.5 ms | 0.29 → 0.40 GB | 612 ms / 3.1 s | 0.9 ms |
-  | 2.5 GB | 630 ms / 2.3 s | 1.0 ms | 0.29 → 0.48 GB | 1,025 ms / 3.4 s | 5.9 ms |
+  | 2 GB | 1,010 ms / 2.9 s | 8.5 ms | 0.29 → 0.40 GB | 612 ms / 3.1 s¹ | 0.9 ms¹ |
+  | 2.5 GB | 630 ms / 2.3 s¹ | 1.0 ms¹ | 0.29 → 0.48 GB | 1,025 ms / 3.4 s¹ | 5.9 ms¹ |
 
-  (heap: after 3 minutes of realtime → after the benchmark.) No OOM kill at any limit; every
+  (heap: after 3 minutes of realtime → after the benchmark. ¹ OpenOV's last update before the
+  benchmark failed to parse (its rate limit: this test fetched it directly, not through the
+  transit service's relay); whether the earlier minutes' updates applied isn't in the kept
+  log, so these runs may have had little or no realtime.) No OOM kill at any limit; every
   run filled its limit with page cache. Plan times vary ±40 % from run to run on this shared
   host (see the baseline's non-monotonic column), so CH costs no measurable plan time; what
   the smaller limits show is departures and trips getting slower (p95 12 and 34 ms at 1.5 GB

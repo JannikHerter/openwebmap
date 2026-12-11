@@ -146,6 +146,20 @@ def unrollable_seated(z):
     return out
 
 
+def links_across_blocks(z, drop):
+    """How many stay-seated transfers from a trip of `drop` link trips that don't share a
+    block_id: MOTIS joins trips of one block itself, so only these links are really lost."""
+    block = {r.get("trip_id"): r.get("block_id", "") for r in read_rows(z, "trips.txt")
+             if r.get("trip_id") in drop}
+    n = 0
+    for r in read_rows(z, "transfers.txt"):
+        a = r.get("from_trip_id")
+        if trim(r.get("transfer_type", "")) == "4" and a in drop:
+            b = block.get(a)
+            n += not b or b != block.get(r.get("to_trip_id"))
+    return n
+
+
 def filter_seated(src, dst, drop):
     """Copies transfers.txt (binary files) without the stay-seated rows from a trip of
     `drop`, byte for byte. Returns how many it left out."""
@@ -299,7 +313,9 @@ def prepare(feed, out, first_day=None, days=None):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     left = filter_seated(io.BufferedReader(raw, 1 << 20), dst, unrollable)
                 print(f"    {left} stay-seated transfers left out: their {len(unrollable)} trips"
-                      f" chain in more than {SEATED_MAX_CHAINS:,} ways or in a circle (see 4.)")
+                      f" chain in more than {SEATED_MAX_CHAINS:,} ways or in a circle (see 4.);"
+                      f" {links_across_blocks(z, unrollable)} of them link trips of different blocks"
+                      " (MOTIS joins a block's trips itself)")
             else:
                 with z.open(name) as src, open(path, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
