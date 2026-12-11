@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,6 +76,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
@@ -460,12 +462,24 @@ private fun LayerSwitch(@StringRes label: Int, @DrawableRes icon: Int, on: Boole
 private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (String) -> Unit) {
     val title = stringResource(R.string.indoorLevel)
     Surface(
-        Modifier.width(48.dp).testTag("indoorLevels").semantics { contentDescription = title },
+        // as wide as its header needs ("Verdieping"), 48 dp at least
+        Modifier.width(IntrinsicSize.Max).widthIn(min = 48.dp).testTag("indoorLevels").semantics { contentDescription = title },
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 2.dp,
     ) {
         Column {
+            // what the buttons are (their group already says it to a screen reader)
+            Column(
+                Modifier.fillMaxWidth().clearAndSetSemantics {}.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                OwmIcon(R.drawable.ic_indoor, null, size = 16.dp, tint = muted)
+                Text(title, color = muted, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1)
+            }
+            HorizontalDivider()
             for (level in levels.reversed()) {
                 val label = stringResource(R.string.indoorLevelN, level)
                 Box(
