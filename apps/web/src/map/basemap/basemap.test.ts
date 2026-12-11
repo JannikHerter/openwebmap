@@ -7,7 +7,7 @@ import {
   type StylePropertySpecification,
   validateStyleMin,
 } from "@maplibre/maplibre-gl-style-spec";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { boxesOf } from "../../../scripts/build-country-boxes.ts";
 import { crossings } from "../../../scripts/build-country-outlines.ts";
 import { buildStyle, type StyleOptions } from "../style.ts";
@@ -25,6 +25,12 @@ import {
   shieldSprites,
 } from "./shields.ts";
 import { SPRITE_VERSION } from "./sprite-version.ts";
+
+// CPU-bound tests: they parse the shield layers' large expressions (country outlines included)
+// for each road, and rebuild country-boxes.ts from the outlines. Alone they take up to 1.5 s,
+// but on the shared machine under load (pnpm check in other worktrees) they took 5-8.5 s and
+// failed Vitest's 5 s default. A hanging test still fails, after a minute.
+vi.setConfig({ testTimeout: 60_000 });
 
 type Props = Record<string, string | number | boolean>;
 
