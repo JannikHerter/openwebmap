@@ -5331,6 +5331,22 @@ body:has(.measure-bar) .offline-notice {
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 36px);
   }
 }
+.indoor-levels-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 4px;
+  border-block-end: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 10px;
+  line-height: 1.1;
+  text-align: center;
+}
+.indoor-levels-head svg {
+  width: 16px;
+  height: 16px;
+}
 .indoor-levels button {
   min-width: 40px;
   min-height: 36px;

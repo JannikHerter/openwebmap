@@ -1,8 +1,72 @@
 import { describe, expect, it } from "vitest";
-import { levelsOf } from "./indoor.ts";
+import {
+  type IndoorFeature,
+  isOnLevel,
+  levelsOf,
+  nearestGround,
+  otherFloorPois,
+} from "./indoor.ts";
 
 describe("levelsOf", () => {
   it("splits level lists and sorts them, lowest first", () => {
     expect(levelsOf(["0", "-1;0", "1", "", "2;3", "1"])).toEqual(["-1", "0", "1", "2", "3"]);
+  });
+});
+
+describe("nearestGround", () => {
+  it("takes the ground floor, else the one nearest it", () => {
+    expect(nearestGround(["-1", "0", "1"])).toBe("0");
+    expect(nearestGround(["-3", "-2", "-1"])).toBe("-1");
+    expect(nearestGround(["-2", "1", "2"])).toBe("1");
+    expect(nearestGround([])).toBeUndefined();
+  });
+});
+
+describe("isOnLevel", () => {
+  it("finds a level in a list, not in a longer one", () => {
+    expect(isOnLevel("-1;0", "0")).toBe(true);
+    expect(isOnLevel("-1", "1")).toBe(false);
+    expect(isOnLevel("10", "1")).toBe(false);
+  });
+});
+
+const square = (x: number, y: number, size = 1): GeoJSON.Polygon => ({
+  type: "Polygon",
+  coordinates: [
+    [
+      [x, y],
+      [x + size, y],
+      [x + size, y + size],
+      [x, y + size],
+      [x, y],
+    ],
+  ],
+});
+
+describe("otherFloorPois", () => {
+  const room = (name: string, level: string, x = 0): IndoorFeature => ({
+    name,
+    level,
+    indoor: "room",
+    geometry: square(x, 0),
+  });
+
+  it("hides the shops of rooms on other floors, inside those rooms", () => {
+    const filter = otherFloorPois([room("Bakery", "-1"), room("Shoes", "0", 2)], "0");
+    expect(filter).toEqual([
+      "all",
+      ["in", ["get", "name"], ["literal", ["Bakery"]]],
+      ["within", { type: "MultiPolygon", coordinates: [square(0, 0).coordinates] }],
+    ]);
+  });
+
+  it("keeps a name that also has a room on the shown floor or spans it", () => {
+    expect(otherFloorPois([room("Café", "-1"), room("Café", "0", 2)], "0")).toBeUndefined();
+    expect(otherFloorPois([room("Store", "-1;0")], "0")).toBeUndefined();
+  });
+
+  it("ignores corridors and areas: a station's has the name of the stops above it", () => {
+    const area: IndoorFeature = { ...room("Hauptbahnhof", "-2"), indoor: "area" };
+    expect(otherFloorPois([area], "0")).toBeUndefined();
   });
 });

@@ -46,6 +46,10 @@ const LAST_GROUND_LAYER = "landuse_pier";
 /** Our own OSM layers (scripts/data/build-overlays.sh): hiking/cycling routes, indoor. */
 export const OVERLAY_SOURCE = "owm-overlays";
 export const INDOOR_LAYERS = ["owm-indoor-fill", "owm-indoor-line", "owm-indoor-labels"];
+/** Dims the map under a floor plan off the ground floor; IndoorLevels switches it on. */
+export const INDOOR_DIM_LAYER = "owm-indoor-dim";
+/** All floors, invisible: what the floor picker finds in view. */
+export const INDOOR_HIT_LAYER = "owm-indoor-hit";
 
 /** Sources that belong to the style itself (rebuilt by buildStyle, not carried over). */
 const STYLE_SOURCES = new Set([
@@ -260,10 +264,32 @@ function junctionLayer(kind: keyof typeof ROUTE_KINDS): LayerSpecification {
   };
 }
 
-/** Rooms, areas and corridors; IndoorLevels sets which level is shown. */
+/**
+ * Rooms, areas and corridors; IndoorLevels sets which level is shown. Each kind has its own
+ * colour, apart from the ground: corridors lighter than the rooms, areas (platforms, waiting
+ * areas) bluish; a whole floor's outline (`indoor=level`) is only a line.
+ */
 function indoorLayers(dark: boolean): LayerSpecification[] {
   const level: FilterSpecification = ["==", ["get", "level"], "0"];
   return [
+    {
+      id: INDOOR_DIM_LAYER,
+      type: "background",
+      minzoom: 17,
+      layout: { visibility: "none" },
+      paint: {
+        "background-color": dark ? "#1d2025" : "#f3eee4",
+        "background-opacity": dark ? 0.6 : 0.7,
+      },
+    },
+    {
+      id: INDOOR_HIT_LAYER,
+      type: "fill",
+      source: OVERLAY_SOURCE,
+      "source-layer": "indoor",
+      minzoom: 17,
+      paint: { "fill-opacity": 0 },
+    },
     {
       id: "owm-indoor-fill",
       type: "fill",
@@ -276,8 +302,12 @@ function indoorLayers(dark: boolean): LayerSpecification[] {
           "match",
           ["get", "indoor"],
           "corridor",
-          dark ? "#2a3340" : "#eef2f7",
-          dark ? "#33302a" : "#fbf4e6",
+          dark ? "#454c58" : "#ffffff",
+          "area",
+          dark ? "#2e3f52" : "#dce8f4",
+          "level",
+          "rgba(0, 0, 0, 0)",
+          dark ? "#4a4031" : "#f1e3cc",
         ],
         "fill-outline-color": dark ? "#6b7280" : "#a8a29e",
       },
