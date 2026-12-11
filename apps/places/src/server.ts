@@ -298,8 +298,17 @@ export function createApp(
   });
 
   /**
-   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy) in a bbox
-   * `?bbox=w,s,e,n` — at most 0.25 square degrees (a city), so it's no bulk download.
+   * The publishers a client can credit (`?sources=ndw,chargy,…`). Without the parameter only
+   * those clients built before BFE knew: an older Android build would credit a Swiss site
+   * as "Source: bfe" instead of the author, title and link BFE's terms ask for.
+   */
+  const chargingSources = (q: string | undefined) =>
+    new Set((q ?? "ndw,chargy,ocpdb,bnetza").split(","));
+
+  /**
+   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH: BFE, whose file
+   * has only a couple of sites in LI) in a bbox `?bbox=w,s,e,n` — at most 0.25 square degrees
+   * (a city), so it's no bulk download. `?sources=`: see `chargingSources`.
    */
   app.get("/v1/charging", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
@@ -312,12 +321,15 @@ export function createApp(
     c.header("cache-control", "public, max-age=60");
     // the EV planner wants fast chargers only (`minKw=50`)
     const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
-    return c.json(deps.charging.inBbox(W, S, E, N, 500, minKw));
+    return c.json(
+      deps.charging.inBbox(W, S, E, N, 500, minKw, chargingSources(c.req.query("sources"))),
+    );
   });
 
   /**
    * Fast chargers along a stretch of a route, for the EV planner: `line` is an encoded
    * polyline (precision 5) of up to ~300 km, `within` metres from it (at most 5 km).
+   * `?sources=` as for `/v1/charging`.
    */
   app.get("/v1/charging/along", (c) => {
     const encoded = c.req.query("line") ?? "";
@@ -341,7 +353,9 @@ export function createApp(
     const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
     if (!deps.charging) return c.json({ locations: [], fetched: {} });
     c.header("cache-control", "public, max-age=60");
-    return c.json(deps.charging.along(line, within, minKw));
+    return c.json(
+      deps.charging.along(line, within, minKw, 300, chargingSources(c.req.query("sources"))),
+    );
   });
 
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
@@ -409,8 +423,11 @@ export function createApp(
   });
 
   /**
-   * Official weather warnings (DE: DWD) at points: `?points=lon,lat;lon,lat…` (≤ 200 points,
-   * e.g. a place or samples along a route).
+   * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux) at points:
+   * `?points=lon,lat;lon,lat…` (≤ 200 points, e.g. a place or samples along a route). A client
+   * names the publishers it can credit (`&sources=dwd,knmi,…`); one that names none is an app
+   * from before GeoSphere and MeteoLux, which would show their warnings under DWD's credit:
+   * it gets DWD's and KNMI's.
    */
   app.get("/v1/warnings", (c) => {
     const points = (c.req.query("points") ?? "")
@@ -424,8 +441,10 @@ export function createApp(
     if (!points.length || points.length > 200)
       return c.json({ error: "1–200 points required" }, 400);
     if (!deps.warnings) return c.json({ warnings: [] });
+    const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
+    const res = deps.warnings.at(points);
     c.header("cache-control", "public, max-age=120");
-    return c.json(deps.warnings.at(points));
+    return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
   });
 
   /** Weather forecast of the nearest DWD MOSMIX station: `?lon=&lat=`. */

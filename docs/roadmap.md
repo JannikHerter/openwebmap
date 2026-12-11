@@ -54,6 +54,9 @@
 - Public transport in Switzerland and Liechtenstein: the national timetable
   (opentransportdata.swiss), with the timetable year chosen by date
   ([data-sources/transit.md](data-sources/transit.md#opentransportdataswiss-ch)) (2026-12-11)
+- Live charging in Switzerland (BFE), weather warnings in Austria (GeoSphere) and Luxembourg
+  (MeteoLux); what each country still lacks and where to get it:
+  [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 

@@ -405,8 +405,11 @@
     <string name="wxSevere">Waarschuwing voor zwaar weer</string>
     <string name="wxExtreme">Waarschuwing voor extreem weer</string>
     <string name="wxUntil">tot %1$s</string>
+    <string name="wxFrom">vanaf %1$s</string>
     <string name="wxSource">Bron: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Bron: KNMI (CC BY 4.0)</string>
+    <string name="wxSourceGeosphere">Bron: GeoSphere Austria (CC BY 4.0)</string>
+    <string name="wxSourceMeteolux">Bron: MeteoLux (CC0)</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>
@@ -443,7 +446,7 @@
     <string name="plugType1">Type 1</string>
     <string name="plugOther">Andere stekker</string>
     <string name="chargingFree">%1$s van %2$s vrij</string>
-    <string name="chargingBusy">alle %1$s bezet</string>
+    <string name="chargingBusy">geen van %1$s vrij</string>
     <string name="chargingReported">gemeld %1$s</string>
     <string name="chargingSource">Bron</string>
     <string name="chargingAdHoc">Zonder abonnement</string>

@@ -557,7 +557,9 @@ test("charging stations show live availability (NL feed) in the list and on the 
   await page.goto("/#map=16/52.3739/4.8951"); // Amsterdam, Dam
   await page.getByRole("button", { name: "Charging" }).first().click();
   const badge = page.locator(".category .charging-badge").first();
-  await expect(badge).toHaveText(/(\d+ of \d+ free|all \d+ in use)/, { timeout: 20_000 });
+  await expect(badge).toHaveText(/(\d+ of \d+ free|none of \d+ free)/, { timeout: 20_000 });
+  // the counts name their publisher under the list
+  await expect(page.locator(".category .charging-source")).toContainText("Source: NDW (DOT-NL)");
   await page
     .locator(".category .list-item")
     .filter({ has: page.locator(".charging-badge") })
@@ -579,7 +581,7 @@ test("charging stations in Germany show live availability and prices (MobiData B
   await page.goto("/#map=16/52.5096/13.3760"); // Berlin, Potsdamer Platz
   await page.getByRole("button", { name: "Charging" }).first().click();
   const badge = page.locator(".category .charging-badge").first();
-  await expect(badge).toHaveText(/(\d+ of \d+ free|all \d+ in use)/, { timeout: 20_000 });
+  await expect(badge).toHaveText(/(\d+ of \d+ free|none of \d+ free)/, { timeout: 20_000 });
   await page
     .locator(".category .list-item")
     .filter({ has: page.locator(".charging-badge") })

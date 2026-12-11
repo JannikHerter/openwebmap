@@ -1,0 +1,18 @@
+{
+  "EVSEStatuses": [
+    {
+      "OperatorID": "CH*EXA",
+      "OperatorName": "Example Energie AG",
+      "EVSEStatusRecord": [
+        { "EvseID": "CH*EXA*E1001", "EVSEStatus": "Available" },
+        { "EvseID": "CH*EXA*E1002", "EVSEStatus": "Occupied" },
+        { "EvseID": "CH*EXA*E1003", "EVSEStatus": "Unknown" }
+      ]
+    },
+    {
+      "OperatorID": "CH*EXB",
+      "OperatorName": "Beispiel Laden GmbH",
+      "EVSEStatusRecord": [{ "EvseID": "CH*EXB*E1", "EVSEStatus": "OutOfService" }]
+    }
+  ]
+}

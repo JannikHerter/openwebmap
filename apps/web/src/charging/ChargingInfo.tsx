@@ -20,13 +20,19 @@ const SOURCES: Record<ChargeLocation["source"], string> = {
   chargy: "Chargy",
   ocpdb: "MobiData BW (OCPDB)",
   bnetza: "Bundesnetzagentur (CC BY 4.0)",
+  bfe: 'Bundesamt für Energie BFE, "Ladestationen für Elektroautos" (Opendata BY ASK)',
 };
+
+/** "Source: …" for the lists and the EV planner, each publisher once (the terms ask for it). */
+export function chargingSourcesLine(sources: Iterable<ChargeLocation["source"]>): string {
+  return `${t("chargingSource")}: ${[...new Set(sources)].map((s) => SOURCES[s] ?? s).join("; ")}`;
+}
 
 export function isChargingStation(place: Place): boolean {
   return place.category === "amenity=charging_station";
 }
 
-/** Live availability for a charging station (NL, LU, DE feeds), refreshed every minute. */
+/** Live availability for a charging station (NL, LU, DE, CH feeds), refreshed every minute. */
 export function ChargingInfo({ place }: { place: Place }) {
   const [loc, setLoc] = useState<ChargeLocation | undefined>();
   const [fetched, setFetched] = useState<string | undefined>();
@@ -72,10 +78,18 @@ export function ChargingInfo({ place }: { place: Place }) {
           // two rows can share plug and power, with another tariff
           <li key={`${c.plug}-${c.powerKw}-${c.dc}-${JSON.stringify(c.price ?? null)}`}>
             <span className="plug">
-              {t(PLUGS[c.plug])} ·{" "}
-              <bdi>
-                {c.powerKw} kW{c.dc ? " DC" : ""}
-              </bdi>
+              {/* 0 kW: the feed has no power for it (many Swiss charge points) */}
+              {t(PLUGS[c.plug])}
+              {c.powerKw > 0 ? (
+                <>
+                  {" · "}
+                  <bdi>
+                    {c.powerKw} kW{c.dc ? " DC" : ""}
+                  </bdi>
+                </>
+              ) : c.dc ? (
+                " DC"
+              ) : null}
               {perPlug && c.price ? ` · ${formatChargePrice(c.price)}` : ""}
             </span>
             {c.available === undefined ? (

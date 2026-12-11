@@ -405,8 +405,11 @@
     <string name="wxSevere">Alerte météo sévère</string>
     <string name="wxExtreme">Alerte météo extrême</string>
     <string name="wxUntil">jusqu\'à %1$s</string>
+    <string name="wxFrom">à partir de %1$s</string>
     <string name="wxSource">Source : Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Source : KNMI (CC BY 4.0)</string>
+    <string name="wxSourceGeosphere">Source : GeoSphere Austria (CC BY 4.0)</string>
+    <string name="wxSourceMeteolux">Source : MeteoLux (CC0)</string>
     <string name="airQuality">Qualité de l\'air</string>
     <string name="airVeryGood">Très bonne</string>
     <string name="airGood">Bonne</string>
@@ -443,7 +446,7 @@
     <string name="plugType1">Type 1</string>
     <string name="plugOther">Autre prise</string>
     <string name="chargingFree">%1$s sur %2$s libres</string>
-    <string name="chargingBusy">les %1$s sont occupés</string>
+    <string name="chargingBusy">aucun sur %1$s libre</string>
     <string name="chargingReported">signalé %1$s</string>
     <string name="chargingSource">Source</string>
     <string name="chargingAdHoc">Sans abonnement</string>

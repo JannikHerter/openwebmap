@@ -62,7 +62,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   chain's own places carries the word ("praxis" in Cologne: the doctors, not Dutch DIY stores
   70 km away, at any zoom), and only those up to 100 km beyond the nearest (`chainLeads`, `nearStores` in `search/photon.ts`).
   "Nearby" categories ask its tag search around the place; for charging stations the
-  live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
+  live feeds (NL, LU, DE, CH) are added, since many stations have no name in OSM and are missing
   from the search index.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
   (`speed_types` incl. `current`) and without, to show "X min slower due to traffic". The
