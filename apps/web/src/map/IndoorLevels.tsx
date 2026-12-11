@@ -40,9 +40,11 @@ function indoorFeatures(map: MapLibreMap): IndoorFeature[] {
   }));
 }
 
-/** The panel over the map (sidebar, bottom sheet), in page pixels like the map's canvas. */
-function panel(): DOMRect | undefined {
-  return document.querySelector(".panel")?.getBoundingClientRect();
+/** The UI over the map, in page pixels like the map's canvas. */
+function covers(): DOMRect[] {
+  // the search bar and chips are fixed at the top of a phone outside the panel's box
+  const all = document.querySelectorAll(".panel, .search-bar, .search-chips");
+  return [...all].map((el) => el.getBoundingClientRect());
 }
 
 interface InView {
@@ -90,7 +92,7 @@ export function IndoorLevels() {
       // not under the panel (the hit layer has all of them), the rooms those loaded while
       // a building is in view
       const drawn = map.getLayer(INDOOR_HIT_LAYER)
-        ? freeBoxes(map.getCanvas().clientWidth, map.getCanvas().clientHeight, panel()).flatMap(
+        ? freeBoxes(map.getCanvas().clientWidth, map.getCanvas().clientHeight, covers()).flatMap(
             (box) => map.queryRenderedFeatures(box, { layers: [INDOOR_HIT_LAYER] }),
           )
         : [];

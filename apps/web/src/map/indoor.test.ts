@@ -112,7 +112,7 @@ describe("freeBoxes", () => {
     ({ left, top, right, bottom }) as DOMRectReadOnly;
 
   it("the sidebar's corner: beside it and below it", () => {
-    expect(freeBoxes(1400, 900, rect(12, 12, 412, 130))).toEqual([
+    expect(freeBoxes(1400, 900, [rect(12, 12, 412, 130)])).toEqual([
       [
         [0, 0],
         [1400, 12],
@@ -132,14 +132,35 @@ describe("freeBoxes", () => {
     ]);
   });
 
+  it("a sheet and a search bar fixed at the top: the strip between them", () => {
+    expect(freeBoxes(390, 844, [rect(0, 500, 390, 844), rect(16, 10, 374, 70)])).toEqual([
+      [
+        [0, 0],
+        [390, 10],
+      ],
+      [
+        [0, 70],
+        [390, 500],
+      ],
+      [
+        [0, 10],
+        [16, 70],
+      ],
+      [
+        [374, 10],
+        [390, 70],
+      ],
+    ]);
+  });
+
   it("a bottom sheet: above it; no panel: the whole map", () => {
-    expect(freeBoxes(390, 844, rect(0, 500, 390, 844))).toEqual([
+    expect(freeBoxes(390, 844, [rect(0, 500, 390, 844)])).toEqual([
       [
         [0, 0],
         [390, 500],
       ],
     ]);
-    expect(freeBoxes(390, 844)).toEqual([
+    expect(freeBoxes(390, 844, [])).toEqual([
       [
         [0, 0],
         [390, 844],

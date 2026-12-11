@@ -22,40 +22,45 @@ export function isOnLevel(value: string, level: string): boolean {
 
 type Box = [[number, number], [number, number]];
 
-/**
- * The map without the panel over it, as boxes in pixels (for queryRenderedFeatures): the
- * strips above, below and beside the panel's rectangle; the whole map without one.
- */
-export function freeBoxes(width: number, height: number, panel?: DOMRectReadOnly): Box[] {
-  const whole: Box = [
-    [0, 0],
-    [width, height],
-  ];
-  if (!panel) return [whole];
-  const left = Math.max(0, panel.left);
-  const top = Math.max(0, panel.top);
-  const right = Math.min(width, panel.right);
-  const bottom = Math.min(height, panel.bottom);
-  if (right <= left || bottom <= top) return [whole];
-  const boxes: Box[] = [
+/** The parts of the box that `cover` leaves: the strips above, below and beside it. */
+function around(box: Box, cover: DOMRectReadOnly): Box[] {
+  const [[x0, y0], [x1, y1]] = box;
+  const left = Math.max(x0, cover.left);
+  const top = Math.max(y0, cover.top);
+  const right = Math.min(x1, cover.right);
+  const bottom = Math.min(y1, cover.bottom);
+  if (right <= left || bottom <= top) return [box];
+  const parts: Box[] = [
     [
-      [0, 0],
-      [width, top],
+      [x0, y0],
+      [x1, top],
     ],
     [
-      [0, bottom],
-      [width, height],
+      [x0, bottom],
+      [x1, y1],
     ],
     [
-      [0, top],
+      [x0, top],
       [left, bottom],
     ],
     [
       [right, top],
-      [width, bottom],
+      [x1, bottom],
     ],
   ];
-  return boxes.filter(([[x0, y0], [x1, y1]]) => x1 > x0 && y1 > y0);
+  return parts.filter(([[a0, b0], [a1, b1]]) => a1 > a0 && b1 > b0);
+}
+
+/**
+ * The map without the UI over it (sidebar or sheet, a search bar fixed at the top), as boxes
+ * in pixels for queryRenderedFeatures.
+ */
+export function freeBoxes(width: number, height: number, covers: DOMRectReadOnly[]): Box[] {
+  const whole: Box = [
+    [0, 0],
+    [width, height],
+  ];
+  return covers.reduce<Box[]>((boxes, cover) => boxes.flatMap((b) => around(b, cover)), [whole]);
 }
 
 /** A room more than about 2 km from the point, by a corner of it (degrees at our latitudes). */
