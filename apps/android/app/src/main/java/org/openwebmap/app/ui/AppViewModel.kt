@@ -116,6 +116,7 @@ import org.openwebmap.app.core.live.fetchLive
 import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.model.NearbyFilter
 import org.openwebmap.app.core.model.byRelevance
+import org.openwebmap.app.core.model.widenUntil
 import org.openwebmap.app.core.model.matchesFilters
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.placeNow
@@ -177,6 +178,11 @@ import org.openwebmap.app.core.text.MergedPlaces
 import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.parsePlaces
 import org.openwebmap.app.core.text.readTransfer
+import org.openwebmap.app.core.text.SavedCopy
+import org.openwebmap.app.core.text.SharedList
+import org.openwebmap.app.core.text.placeKey
+import org.openwebmap.app.core.text.readSharedList
+import org.openwebmap.app.core.text.withSavedCopy
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.withDetails
@@ -194,12 +200,13 @@ import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
 import org.openwebmap.app.data.normalizeServerUrl
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST }
 
 /**
  * The street photo viewer (web: street/StreetViewer.tsx): near `at` (a place's name, or null
@@ -418,7 +425,7 @@ data class UiState(
         else {
             val now = placeNow()
             categoryPlaces.filter { p ->
-                (!openOnly || p.tags["opening_hours"]?.let(::simpleSchedule)?.let { openAt(it, now) } == true) &&
+                (!openOnly || openNow(p, now)) &&
                     // the plug filters are the charging stations': the other kinds stay
                     (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
             }
@@ -472,6 +479,13 @@ fun parkedPlace(parked: ParkedCar, name: String, since: String) =
     Place(id = PARKED_ID, name = name, lngLat = parked.lngLat, address = since, category = "amenity=parking")
 
 const val PARKED_ID = "parking"
+
+/** Places per nearby lookup (the geocoder's most, as the web app's `LIMIT`). */
+private const val NEARBY_LIMIT = 50
+
+/** Open now by its opening hours (only the simple ones: as the list's line, `openAt`). */
+fun openNow(place: Place, now: Calendar = placeNow()): Boolean =
+    place.tags["opening_hours"]?.let(::simpleSchedule)?.let { openAt(it, now) } == true
 
 fun isChargingStation(place: Place) = place.category == "amenity=charging_station"
 
@@ -856,8 +870,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshImagery() {
         imageryJob?.cancel()
         val bounds = viewBounds
-        // while someone's live location is watched, the view follows them: no area to our APIs
-        if (prefs.value.baseLayer != BaseLayer.SATELLITE || _ui.value.liveView != null || _ui.value.offline || bounds == null) {
+        // also while someone's live location is watched (ADR 0009): the aerial tiles of the view
+        // come from the places service as well, so asking for their publishers tells it nothing new
+        if (prefs.value.baseLayer != BaseLayer.SATELLITE || _ui.value.offline || bounds == null) {
             _imagery.value = null
             return
         }
@@ -1667,23 +1682,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // place: a few streets' walk, more where there is little)
                 val radiusKm = if (near != null) 3.0 else (20_000 / 2.0.pow(zoom)).coerceIn(1.0, 25.0)
                 // too few there (a village has no butcher of its own, the next is in the next
-                // town): wider, up to those 25 km, rather than "nothing found"
-                var answer = Found(emptyList())
-                var usedKm = radiusKm
-                // a search's cuisine and filters: asked of the geocoder (osm_extra) and checked
-                // here too, for the phone's own index and servers without the parameter
+                // town): wider, up to those 25 km, rather than "nothing found". With "open now"
+                // the open ones count: on a Sunday the nearest supermarkets can all be closed.
+                // A search's cuisine and filters: asked of the geocoder (osm_extra) and checked
+                // here too, for the phone's own index and servers without the parameter.
                 val ask = _ui.value.nearbyAsk
                 val cuisine = ask?.activeCuisine
                 val filters = ask?.activeFilters.orEmpty()
                 val extra = extraParams(cuisine, filters)
-                for (r in listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct()) {
-                    usedKm = r
-                    // as many as the web app asks for: the order (notable first) and the tag
-                    // chips are made from them
-                    answer = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = 50, extra = extra)
-                    if (extra.isNotEmpty()) answer = Found(answer.places.filter { matchesIntent(it.name, it.tags, cuisine, filters) }, answer.fromPhone)
-                    if (answer.places.size >= 3) break
-                }
+                val openOnly = _ui.value.openOnly
+                val now = placeNow()
+                val (widest, usedKm) = widenUntil(
+                    listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct(),
+                    { r ->
+                        // as many as the web app asks for: the order (notable first) and the tag
+                        // chips are made from them
+                        val a = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = NEARBY_LIMIT, extra = extra)
+                        if (extra.isEmpty()) a else Found(a.places.filter { matchesIntent(it.name, it.tags, cuisine, filters) }, a.fromPhone)
+                    },
+                    // (a full answer is the nearest: a wider one would be the same places)
+                    { a -> if (openOnly && a.places.size < NEARBY_LIMIT) a.places.count { openNow(it, now) } else a.places.size },
+                    3,
+                )
+                var answer = widest
                 // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another
                 // cuisine ("italian"), which the geocoder's tag filter leaves out (matchesCuisine);
                 // one lookup per name: "pizza" doesn't find "Pizzeria Roma"
@@ -1703,7 +1724,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val found = if (answer.fromPhone || extra.isNotEmpty()) answer.places else withFeedPlaces(categories, answer.places, center, usedKm)
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
-                if (fit && found.isNotEmpty() && userGestures == gesturesBefore) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
+                // (with "open now": the open ones, perhaps a few km further than the closed ones)
+                val fitTo = if (openOnly) found.filter { openNow(it, now) } else found
+                if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore) _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
                 if (!answer.fromPhone) {
                     launch { loadCategoryRatings(found) }
                     loadCategoryLive(categories, found)
@@ -1721,7 +1744,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(chargerFilters = if (filter in it.chargerFilters) it.chargerFilters - filter else it.chargerFilters + filter)
     }
 
-    fun setOpenOnly(on: Boolean) = _ui.update { it.copy(openOnly = on) }
+    /** "Open now" on or off: the list asked again, as wide as it then needs (web: the same). */
+    fun setOpenOnly(on: Boolean) {
+        _ui.update { it.copy(openOnly = on) }
+        val s = _ui.value
+        val (center, zoom) = categoryCenter ?: return
+        if (s.categories.isEmpty() || s.categoryLoad == Load.ERROR) return
+        // ("searching" over the rows meanwhile, not "none found" for a list of closed ones)
+        _ui.update { it.copy(categoryLoad = Load.LOADING) }
+        loadCategory(s.categories, s.near, center, zoom, fit = true)
+    }
 
     /** A chip of the nearby list's tags (cuisine, vegan …) on or off. */
     fun toggleNearbyFilter(filter: NearbyFilter) = _ui.update {
@@ -1979,6 +2011,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (new.isEmpty()) _notices.trySend(Notice.TRANSFER_NONE) else _importOffer.value = new
         }
     }
+
+    /**
+     * A list someone shared by link (web: place/SharedList.tsx): its panel, and its places as
+     * dots on the map, while the panel is open (Back closes it). `list` null: the link was cut
+     * short or damaged.
+     */
+    data class OpenedList(val list: SharedList?)
+
+    private val _sharedList = MutableStateFlow<OpenedList?>(null)
+    val sharedList: StateFlow<OpenedList?> = _sharedList.asStateFlow()
+
+    private fun openSharedList(value: String) {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.Default) { readSharedList(value) }
+            _sharedList.value = OpenedList(list)
+            push(Panel.SHARED_LIST)
+            // the list, not where the phone is: no longer following it
+            if (list != null) _ui.update { it.copy(following = false) }
+            // the whole list once, when it is opened
+            if (list != null) _camera.trySend(CameraCommand.Fit(bboxOf(list.places.map { it.place.lngLat })))
+        }
+    }
+
+    /** "Save a copy" of the opened list (`fallbackName` for a list without a name); null without one. */
+    fun saveSharedCopy(fallbackName: String): SavedCopy? {
+        val list = _sharedList.value?.list ?: return null
+        var copy: SavedCopy? = null
+        c.places.update { places -> withSavedCopy(places.saved, list, fallbackName).also { copy = it }.let { places.copy(saved = it.saved) } }
+        return copy
+    }
+
+    /** The user's own saved place for one of a shared list's, if any: its card then shows it saved. */
+    fun ownOr(place: Place): Place =
+        c.places.places.value.saved.firstOrNull { placeKey(it.place) == placeKey(place) }?.place ?: place
 
     fun openSaved() = push(Panel.SAVED)
     fun openSettings() = push(Panel.SETTINGS)
@@ -3253,6 +3319,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         home()
         when (incoming) {
             is Incoming.Live, is Incoming.Import -> Unit
+            is Incoming.PlaceList -> openSharedList(incoming.value)
             is Incoming.Open -> showPlace(incoming.place)
             is Incoming.Directions -> openTrip(incoming)
             is Incoming.Spot -> {

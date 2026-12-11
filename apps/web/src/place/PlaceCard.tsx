@@ -24,6 +24,7 @@ import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx";
 import { AtThisPlace } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
+import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
@@ -89,6 +90,51 @@ function wheelchairLabel(value: string): string {
   }
 }
 
+/** A small button that copies `text`; "Copied" next to it for a moment (and to screen readers). */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  async function copy() {
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(text);
+      setDone(true);
+      setTimeout(() => setDone(false), 2000);
+    } catch {
+      window.prompt(label, text);
+    }
+  }
+  // one flex item with its status: an empty status adds no gap to the row
+  return (
+    <span className="copy-control">
+      <button
+        type="button"
+        className="icon-button small copy-button"
+        aria-label={label}
+        title={label}
+        onClick={() => void copy()}
+      >
+        <Icon name="copy" size={16} />
+      </button>
+      <span className="muted" role="status">
+        {done ? t("copied") : ""}
+      </span>
+    </span>
+  );
+}
+
+/** "· Wikidata" after a value the card took from there (OSM had none). */
+function ContactSource({ source }: { source: CardAddress["source"] }) {
+  if (!source) return null;
+  return (
+    <>
+      {" · "}
+      <a className="muted" href={source.url} target="_blank" rel="noopener noreferrer">
+        {source.name}
+      </a>
+    </>
+  );
+}
+
 export function shareUrl(place: Place): string {
   const url = new URL(window.location.href);
   url.search = "";
@@ -104,7 +150,6 @@ export function PlaceCard({ place }: { place: Place }) {
   const [saved, setSaved] = useSaved();
   const [opening, setOpening] = useState<OpeningInfo | undefined>();
   const [copied, setCopied] = useState(false);
-  const [codeCopied, setCodeCopied] = useState(false);
   const [lookupFailed, setLookupFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   // a chosen search result leaves focus nowhere (the field closes): continue on the card
@@ -115,7 +160,6 @@ export function PlaceCard({ place }: { place: Place }) {
   const isSaved = saved.some((p) => p.id === place.id);
   const tags = place.tags ?? {};
   const website = tags.website ?? tags["contact:website"];
-  const phone = tags.phone ?? tags["contact:phone"];
 
   // from a link or a reload only the name, position and OSM id are known: look up the rest
   useEffect(() => {
@@ -129,9 +173,13 @@ export function PlaceCard({ place }: { place: Place }) {
             type: "enrichPlace",
             place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
           });
+        // not found: no tags to wait for (PlaceMedia)
+        else dispatch({ type: "lookedUp", id: place.id });
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setLookupFailed(true);
+        if ((err as Error).name === "AbortError") return;
+        setLookupFailed(true);
+        dispatch({ type: "lookedUp", id: place.id });
       });
     return () => controller.abort();
   }, [place, dispatch]);
@@ -181,19 +229,11 @@ export function PlaceCard({ place }: { place: Place }) {
   }
 
   const plusCode = plusCodeOf(place.lngLat);
-  async function copyPlusCode() {
-    try {
-      if (!navigator.clipboard) throw new Error("no clipboard");
-      await navigator.clipboard.writeText(plusCode);
-      setCodeCopied(true);
-      setTimeout(() => setCodeCopied(false), 2000);
-    } catch {
-      window.prompt(t("plusCode"), plusCode);
-    }
-  }
 
   const media = usePlaceMedia(place);
   const addPhoto = addPhotoUrl(place);
+  const address = cardAddress(place, media?.contact);
+  const phones = cardPhones(place, media?.contact);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
   const menu = menuUrl(tags);
@@ -353,10 +393,14 @@ export function PlaceCard({ place }: { place: Place }) {
       ) : null}
 
       <ul className="place-details">
-        {place.address ? (
+        {address ? (
           <li>
             <Icon name="pin" />
-            <span>{place.address}</span>
+            <span className="detail-text">
+              {address.text}
+              <ContactSource source={address.source} />
+            </span>
+            <CopyButton text={address.text} label={t("copyAddress")} />
           </li>
         ) : null}
         <li className="place-plus-code">
@@ -365,18 +409,7 @@ export function PlaceCard({ place }: { place: Place }) {
             <span className="visually-hidden">{t("plusCode")}: </span>
             {plusCode}
           </span>
-          <button
-            type="button"
-            className="icon-button small"
-            aria-label={t("copyPlusCode")}
-            title={t("copyPlusCode")}
-            onClick={() => void copyPlusCode()}
-          >
-            <Icon name="copy" size={16} />
-          </button>
-          <span className="muted" role="status">
-            {codeCopied ? t("copied") : ""}
-          </span>
+          <CopyButton text={plusCode} label={t("copyPlusCode")} />
         </li>
         {tags.opening_hours ? (
           <li>
@@ -454,12 +487,16 @@ export function PlaceCard({ place }: { place: Place }) {
             </button>
           </li>
         ) : null}
-        {phone ? (
-          <li>
+        {phones.numbers.map((phone) => (
+          <li key={phone}>
             <Icon name="phone" />
-            <a href={`tel:${phone.replaceAll(" ", "")}`}>{phone}</a>
+            <span className="detail-text">
+              <a href={telUrl(phone)}>{phone}</a>
+              <ContactSource source={phones.source} />
+            </span>
+            <CopyButton text={phone} label={t("copyPhone")} />
           </li>
-        ) : null}
+        ))}
         {email ? (
           <li>
             <Icon name="mail" />

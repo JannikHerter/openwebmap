@@ -210,6 +210,14 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
     )
 }
 
+/**
+ * A truck's stop that only low or closed roads lead to (Berlin Hbf: its car park, 2 m high,
+ * and a closed forecourt): the stop on a road this near a truck may use, and not in a tunnel
+ * (a ramp under the station). Valhalla allows up to 200 m (service_limits.max_radius).
+ * Web: valhalla.ts `TRUCK_NEARBY`.
+ */
+private const val TRUCK_NEARBY_M = 150
+
 /** Sample spacing for elevation profiles (Valhalla `elevation_interval`). */
 private const val ELEVATION_INTERVAL_M = 30.0
 
@@ -607,7 +615,10 @@ class Router(
         weights: Map<String, Double> = emptyMap(),
         /** The heights along a bike or walking route (always with alternates: routes to show). */
         elevation: Boolean = false,
+        /** A truck's stops on a road nearby (`TRUCK_NEARBY_M`). */
+        nearby: Boolean = false,
     ): VResponse {
+        val costing = costingFor(mode, options)
         val body = buildJsonObject {
             putJsonArray("locations") {
                 waypoints.forEachIndexed { i, p ->
@@ -625,11 +636,14 @@ class Router(
                             // (a stop in a dead end). Valhalla's "break_through" makes the leg
                             // but forbids the U-turn
                             put("type", "break")
+                            if (nearby) {
+                                put("radius", TRUCK_NEARBY_M)
+                                putJsonObject("search_filter") { put("exclude_tunnel", true) }
+                            }
                         },
                     )
                 }
             }
-            val costing = costingFor(mode, options)
             put("costing", costing)
             val costingOptions = costingOptions(mode, options, live)
             put(
@@ -683,9 +697,19 @@ class Router(
         }
         val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
             ?: throw RoutingException("routing failed: HTTP ${res.status}")
+        // a truck's stop that only low or closed roads lead to: from and to a road nearby. Before
+        // the try without the time below (which tries nearby again itself)
+        if (data.error_code == 442 && costing == "truck" && !nearby) {
+            val near = try {
+                request(waypoints, mode, options, live, alternates, timed = timed, headingDeg = headingDeg, exclude = exclude, probe = probe, planned = planned, weights = weights, elevation = elevation, nearby = true)
+            } catch (_: RoutingException) {
+                null
+            }
+            if (near?.trip != null) return near
+        }
         // a start or destination in a pedestrian zone only open to cars at certain hours: no
         // path now. The route outside those hours beats "no route found".
-        if (data.error_code == 442 && mode == TravelMode.CAR && timed && !probe) {
+        if (data.error_code == 442 && mode == TravelMode.CAR && timed && !probe && !nearby) {
             val untimed = try {
                 request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude, planned = planned, weights = weights, elevation = elevation)
             } catch (_: RoutingException) {

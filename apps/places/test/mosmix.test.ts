@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   daysOf,
   ForecastService,
+  firstHeight,
   nearestStations,
   parseMosmix,
   skyOf,
@@ -114,6 +115,22 @@ describe("MOSMIX", () => {
       throw new Error("connection refused");
     }) as typeof fetch;
     expect(await valhallaHeight("http://v", down)(10.66, 51.765)).toBeUndefined();
+  });
+
+  it("takes the first height a source knows; a failing source counts as unknown", async () => {
+    const none = async () => undefined;
+    const broken = async (): Promise<number | undefined> => {
+      throw new Error("bad tile");
+    };
+    expect(await firstHeight(none, async () => 612)(10.66, 51.765)).toBe(612);
+    expect(
+      await firstHeight(
+        async () => 640,
+        async () => 612,
+      )(10.66, 51.765),
+    ).toBe(640);
+    expect(await firstHeight(broken, async () => 612)(10.66, 51.765)).toBe(612);
+    expect(await firstHeight(none, async () => Number.NaN)(10.66, 51.765)).toBeUndefined();
   });
 
   it("answers from the nearest station that has a forecast, from now on", async () => {

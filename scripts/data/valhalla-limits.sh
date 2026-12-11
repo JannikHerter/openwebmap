@@ -46,7 +46,12 @@ sl["max_alternates"] = 2
 # for one client, ~5 % less throughput with 4 parallel clients (memory is re-allocated per
 # request). VALHALLA_CLEAR_RESERVED_MEMORY=0 keeps Valhalla's default (false).
 c["thor"]["clear_reserved_memory"] = os.environ.get("VALHALLA_CLEAR_RESERVED_MEMORY", "1") != "0"
-json.dump(c, open(path, "w"), indent=2)
+# a new file renamed into place, with the old one's mode: the running Valhalla (and a
+# restart in the middle of this) reads the whole old file or the whole new one, never half
+with open(path + ".part", "w") as f:
+    json.dump(c, f, indent=2)
+os.chmod(path + ".part", os.stat(path).st_mode & 0o777)
+os.replace(path + ".part", path)
 print("service_limits updated:", {k: sl[k] for k in ("auto", "bicycle", "pedestrian")})
 print("thor.clear_reserved_memory:", c["thor"]["clear_reserved_memory"])
 PY

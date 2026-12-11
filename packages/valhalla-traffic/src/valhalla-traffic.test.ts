@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  CLEAN_MARK,
   congestionFromRatio,
   decodeGraphId,
   decodeTrafficSpeed,
@@ -111,16 +112,19 @@ describe("TrafficArchive", () => {
     archive.writeRaw(other, encodeTrafficSpeed({ speedKph: 0 }));
     expect(archive.read(other)?.closed).toBe(true);
     const cleared = archive.clearAllTiles();
-    expect(cleared.slotsScanned).toBe(105);
+    expect(cleared.slotsScanned).toBe(105); // a fresh archive: every tile is read once
     expect(cleared.slotsCleared).toBe(1);
     expect(cleared.bytesWritten).toBe(5 * 8); // only the one dirty chunk (tile B's slots)
     expect(archive.read(other)?.valid).toBe(false);
-    // a clean archive is scanned but not written
+    // a clean archive is neither read nor written
     expect(archive.clearAllTiles()).toEqual({
-      slotsScanned: 105,
+      slotsScanned: 0,
       slotsCleared: 0,
       bytesWritten: 0,
+      tilesScanned: 0,
+      tilesSkipped: 2,
     });
+    archive.touch([edge], new Date(1_700_000_000_000));
     archive.close();
 
     // file size never changes and the headers on disk survive the reset
@@ -134,5 +138,92 @@ describe("TrafficArchive", () => {
     expect(reopened.lastUpdate(edge)).toBe(1_700_000_000);
     expect(reopened.read(edge)?.valid).toBe(false);
     reopened.close();
+  });
+
+  describe("reset of the tiles that may hold speeds", () => {
+    const tileA = encodeGraphId({ level: 2, tileId: 753001, id: 0 });
+    const tileB = encodeGraphId({ level: 0, tileId: 3015, id: 0 });
+    const inA = encodeGraphId({ level: 2, tileId: 753001, id: 7 });
+    const inB = encodeGraphId({ level: 0, tileId: 3015, id: 2 });
+    const closed = encodeTrafficSpeed({ speedKph: 0 });
+    let path: string;
+    /** The header field at `at` of tile A (offset 512: its data follows the tar header). */
+    const headerA = (at: number) => readFileSync(path).readUInt32LE(512 + at);
+
+    function fresh(): TrafficArchive {
+      dir = mkdtempSync(join(tmpdir(), "owm-traffic-"));
+      path = join(dir, "traffic.tar");
+      writeFileSync(
+        path,
+        buildTar([
+          ["2/000/753/001.gph", trafficTile(tileA, 100)],
+          ["0/003/015.gph", trafficTile(tileB, 5)],
+        ]),
+      );
+      const archive = TrafficArchive.open(path);
+      archive.clearAllTiles(); // the first reset reads everything and marks the tiles
+      return archive;
+    }
+
+    it("marks the tiles clean without touching the version Valhalla checks", () => {
+      fresh().close();
+      expect(headerA(24)).toBe(CLEAN_MARK);
+      expect(headerA(8)).toBe(0); // last_update
+      expect(headerA(20)).toBe(3); // traffic_tile_version
+      expect(TrafficArchive.open(path).clearAllTiles()).toMatchObject({ tilesSkipped: 2 });
+    });
+
+    it("reads only the tiles that got speeds since", () => {
+      let archive = fresh();
+      expect(archive.markDirty([inA, inA])).toBe(1);
+      expect(archive.markDirty([inA])).toBe(0); // already marked: no second sync
+      expect(headerA(8)).toBeGreaterThan(0);
+      archive.writeRaw(inA, closed);
+      archive.close(); // a crash: nothing cleared
+      archive = TrafficArchive.open(path);
+      expect(archive.clearAllTiles()).toEqual({
+        slotsScanned: 100,
+        slotsCleared: 1,
+        bytesWritten: 800,
+        tilesScanned: 1,
+        tilesSkipped: 1,
+      });
+      expect(archive.read(inA)?.valid).toBe(false);
+      archive.close();
+    });
+
+    it("marks a tile before writing a speed into it, even without markDirty", () => {
+      let archive = fresh();
+      archive.writeRaw(inB, closed);
+      archive.close();
+      archive = TrafficArchive.open(path);
+      expect(archive.clearAllTiles()).toMatchObject({ tilesScanned: 1, slotsCleared: 1 });
+      archive.close();
+    });
+
+    it("reads a tile written by a writer that doesn't mark (its last_update is set, or not)", () => {
+      const archive = fresh();
+      archive.close();
+      // an older writer: the speed in, the header as it was (cleared last_update, no mark)
+      const bytes = readFileSync(path);
+      bytes.writeUInt32LE(0, 512 + 24);
+      bytes.writeBigUInt64LE(closed, 512 + 32 + 7 * 8);
+      writeFileSync(path, bytes);
+      const reopened = TrafficArchive.open(path);
+      expect(reopened.clearAllTiles()).toMatchObject({ tilesScanned: 1, slotsCleared: 1 });
+      reopened.close();
+    });
+
+    it("can be marked clean by the writer that cleared what it wrote", () => {
+      let archive = fresh();
+      archive.writeRaw(inA, closed);
+      archive.touch([inA]);
+      archive.clear(inA);
+      archive.markAllClean();
+      archive.close();
+      archive = TrafficArchive.open(path);
+      expect(archive.clearAllTiles()).toMatchObject({ tilesScanned: 0, tilesSkipped: 2 });
+      archive.close();
+    });
   });
 });

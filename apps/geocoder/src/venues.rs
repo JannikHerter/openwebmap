@@ -498,17 +498,6 @@ const MAX_POINTS: usize = 200_000;
 
 /// Documents with a point in the box (house numbers left out), from the reverse grid.
 fn docs_in_box(e: &Engine, [w, s, east, n]: [f64; 4]) -> Vec<u32> {
-    let Some(rev) = e.rev.as_ref() else { return Vec::new() };
-    let count = rev.len() / store::REV_SIZE;
-    let rec = |i: usize| store::Rev::read(&rev[i * store::REV_SIZE..(i + 1) * store::REV_SIZE]);
-    let lower = |cell: u32| {
-        let (mut lo, mut hi) = (0usize, count);
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            if rec(mid).cell < cell { lo = mid + 1 } else { hi = mid }
-        }
-        lo
-    };
     let z = store::REV_ZOOM;
     // tile rows grow southwards
     let (x0, y0) = store::tile(w, n, z);
@@ -516,15 +505,12 @@ fn docs_in_box(e: &Engine, [w, s, east, n]: [f64; 4]) -> Vec<u32> {
     let (wi, si, ei, ni) = (store::enc_coord(w), store::enc_coord(s), store::enc_coord(east), store::enc_coord(n));
     let mut out = Vec::new();
     let mut read = 0usize;
+    // (each column is one contiguous range in rev.bin, whatever the index's version)
     for x in x0..=x1 {
-        let end = store::rev_cell(x, y1);
-        let mut i = lower(store::rev_cell(x, y0));
-        while i < count {
-            let r = rec(i);
-            if r.cell > end || read > MAX_POINTS {
+        for r in e.rev_column(x, y0, y1) {
+            if read > MAX_POINTS {
                 break;
             }
-            i += 1;
             read += 1;
             if r.r & store::REV_HN != 0 || r.lon < wi || r.lon > ei || r.lat < si || r.lat > ni {
                 continue;

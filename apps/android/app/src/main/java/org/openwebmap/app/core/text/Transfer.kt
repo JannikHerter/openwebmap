@@ -2,6 +2,8 @@ package org.openwebmap.app.core.text
 
 import org.openwebmap.app.core.model.SavedPlace
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.Base64
 import java.util.zip.Deflater
 import java.util.zip.Inflater
@@ -20,20 +22,21 @@ private const val MAX_UNPACKED = 2_000_000
 
 private val VALUE = Regex("^[A-Za-z0-9_-]{8,2000000}$")
 
-fun transferLink(places: List<SavedPlace>, origin: String): String {
+/** Text compressed for a link's fragment: raw deflate, base64url (web: lib/transfer.ts `packText`). */
+fun packText(text: String): String {
     val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true)
-    deflater.setInput(toGeoJSON(places).toByteArray(Charsets.UTF_8))
+    deflater.setInput(text.toByteArray(Charsets.UTF_8))
     deflater.finish()
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8192)
     while (!deflater.finished()) out.write(buffer, 0, deflater.deflate(buffer))
     deflater.end()
-    return "${origin.trimEnd('/')}/#$TRANSFER_PARAM=${Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray())}"
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray())
 }
 
-/** The places in a transfer value; empty for anything broken (it's user input). */
-fun readTransfer(value: String): List<SavedPlace> {
-    if (!VALUE.matches(value)) return emptyList()
+/** The text in a packed value; null for anything broken or cut off (it's user input). */
+fun unpackText(value: String): String? {
+    if (!VALUE.matches(value)) return null
     val inflater = Inflater(true)
     return try {
         inflater.setInput(Base64.getUrlDecoder().decode(value))
@@ -41,17 +44,28 @@ fun readTransfer(value: String): List<SavedPlace> {
         val buffer = ByteArray(8192)
         while (!inflater.finished()) {
             val n = inflater.inflate(buffer)
-            if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) return emptyList()
+            if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) return null
             out.write(buffer, 0, n)
-            if (out.size() > MAX_UNPACKED) return emptyList()
+            if (out.size() > MAX_UNPACKED) return null
         }
-        parsePlaces(out.toByteArray().toString(Charsets.UTF_8))
+        // (no replacement characters for broken bytes: the web's TextDecoder is fatal too)
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(out.toByteArray()))
+            .toString()
     } catch (_: Exception) {
-        emptyList()
+        null
     } finally {
         inflater.end()
     }
 }
+
+fun transferLink(places: List<SavedPlace>, origin: String): String =
+    "${origin.trimEnd('/')}/#$TRANSFER_PARAM=${packText(toGeoJSON(places))}"
+
+/** The places in a transfer value; empty for anything broken (it's user input). */
+fun readTransfer(value: String): List<SavedPlace> = unpackText(value)?.let(::parsePlaces) ?: emptyList()
 
 private val IMPORT_IN_LINK = Regex("\\bhttps?://[^\\s#]*#(?:[^\\s]*&)?$TRANSFER_PARAM=([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
 

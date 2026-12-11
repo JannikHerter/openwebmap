@@ -345,9 +345,11 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   islands, so NL roads had no country until 2026-11-20. Check:
   `sqlite3 data/valhalla/admins.sqlite "select name from admins where admin_level=2"` —
   `build-routing.sh` warns when a country is missing.
-- **Elevation** — `/height`, `elevation_interval` on routes, `use_hills` for bike/foot.
-  Skadi tiles from the public AWS bucket `elevation-tiles-prod`, stored in
-  `data/valhalla-elevation` (mounted read-only into the Valhalla container).
+- **Elevation** — `use_hills` for bike/foot and `elevation_interval` on routes (the
+  profiles): the build samples Skadi tiles from the public AWS bucket `elevation-tiles-prod`
+  (kept in `data/valhalla-elevation`) and stores the heights in the graph, so the running
+  Valhalla needs no elevation tiles (ADR 0017; its `/height` answers `null`). The weather
+  card's ground height comes from the terrain archive (`apps/places/src/terrain`).
   `BUILD_ELEVATION=0 scripts/data/build-routing.sh` builds without.
 
 ## Useful things
@@ -425,9 +427,13 @@ of its modules), so an assertion's 5 s only wait for the app, however busy the m
 clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
 tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (seen
 in bursts while other worktrees ran Docker containers), or a service's rate limit answered
-429 (all tests are one client; raise `TRANSIT_PLAN_BURST` in `.env` for `--repeat-each` runs
-of the transit tests, and `LIVE_SHARES_PER_HOUR`, 10 by default, when you run the whole suite
-more than five times an hour: the live-location test starts two shares per run).
+429 (all tests are one client; raise `TRANSIT_PLAN_BURST` in `infra/.env` for `--repeat-each`
+runs of the transit tests, and `LIVE_SHARES_PER_HOUR`, 10 by default, when the machine runs the
+whole suite more than five times an hour, all worktrees together: the live-location test starts
+two shares per run). Compose reads these two only from `infra/.env`, not from the repo `.env`;
+recreate their containers afterwards (`docker compose -f infra/docker-compose.yml up -d places
+transit`,
+with the same `-f` files the stack runs with, e.g. `-f infra/compose.16gb.yml`).
 
 ## Troubleshooting
 

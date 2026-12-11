@@ -8,9 +8,10 @@
 # order (default: all seven):
 #   push    rsync this checkout to the build host (tracked and untracked files that git
 #           doesn't ignore; never .env files or data/)
-#   seed    the serve host copies its elevation tiles (and with TILES_ON=build its terrain
-#           extract) to the build host, so that they are not downloaded again (they are kept
-#           for good / for 90 days)
+#   seed    the serve host copies its elevation tiles, if it still has some (from before
+#           ADR 0017; else the build downloads them, ~1 GB for DE + NL + BE + LU), and with
+#           TILES_ON=build its terrain extract (kept for 90 days) to the build host, so that
+#           they are not downloaded again
 #   tiles   (TILES_ON=serve, the default) the serve host downloads the basemap, the world
 #           overview and the terrain itself (pure downloads: Protomaps and Mapterhorn
 #           extracts) with this checkout's download.sh, download-terrain.sh and regions.sh,
@@ -105,6 +106,11 @@
 #   TRANSIT_IMPORT_MEM  memory limit of the MOTIS import on the build host (default 20g)
 #   BUILD_ENV    extra environment for update-region.sh, e.g. "GEOCODER_THREADS=6"
 #   RSYNC_OPTS   extra rsync options for seed and fetch, e.g. "--bwlimit=50m"
+#   RSYNC_COMPRESS  1: seed and fetch compress what they send (rsync -z, which negotiates zstd
+#                level 3 between rsyncs >= 3.2: the routing graph travels at ~41 % of its size,
+#                its traffic.tar, all zeros, at nearly nothing; ~65 MB/s per core). Default 1
+#                with "local" (a home upload, ~5 MB/s, is the bottleneck), 0 with a build host
+#                (data centre links, where one compressing core could be the slower part)
 #   DISK_MARGIN_GB  free space to keep on the serve host after a fetch or a tiles extract
 #                (default 5)
 #   VALHALLA_CLEAR_RESERVED_MEMORY  passed on to the swap (valhalla-limits.sh)
@@ -155,6 +161,8 @@ SEARCH_ON="${SEARCH_ON:-serve}"
 [[ $SEARCH_ON == serve ]] && BUILD_STEPS="${BUILD_STEPS// search / }"
 LOCAL=0
 [[ $BUILD == local ]] && LOCAL=1
+COMPRESS=()
+[[ ${RSYNC_COMPRESS:-$LOCAL} == 1 ]] && COMPRESS=(-z)
 if [[ $LOCAL == 1 ]]; then BUILD_DIR="${BUILD_DIR:-$ROOT}"; else BUILD_DIR="${BUILD_DIR:-openwebmap}"; fi
 SERVE_DIR="${SERVE_DIR:-openwebmap}"
 BUILD_FROM_SERVE="${BUILD_FROM_SERVE:-$BUILD}"
@@ -313,7 +321,7 @@ pull_header() {
 set -euo pipefail
 cd $(q "$SERVE_DIR"); D=\$PWD/data; TD=\$D
 KEY=~/$(q "$SERVE_KEY")
-RS=(rsync -a --partial --human-readable --info=stats1
+RS=(rsync -a --partial --human-readable --info=stats1 ${COMPRESS[*]}
   -e "${PULL_SSH:-ssh} -i \$KEY -o IdentitiesOnly=yes -o BatchMode=yes -o HostKeyAlias=owm-build -o StrictHostKeyChecking=yes -o UserKnownHostsFile=\$KEY.known_hosts -o ServerAliveInterval=60"
   ${RSYNC_OPTS:-})
 B=$(q "$BUILD_FROM_SERVE")
@@ -334,7 +342,7 @@ set -euo pipefail
 cd $(q "$BUILD_DIR"); L=\$PWD/data
 S=$(q "$SERVE") TD=$(q "$td")
 SSH_S=($(q "${SSH[@]}"))
-RS=(rsync -a --partial --human-readable --info=stats1 -e "\${SSH_S[*]}" ${RSYNC_OPTS:-})
+RS=(rsync -a --partial --human-readable --info=stats1 ${COMPRESS[*]} -e "\${SSH_S[*]}" ${RSYNC_OPTS:-})
 from() { printf '%s' "\$L/\$1"; }
 to() { printf '%s' "\$S:\$TD/\$1"; }
 at_target() { "\${SSH_S[@]}" "\$S" "cd \$(printf '%q' "\$TD") && \$1"; }
@@ -349,7 +357,8 @@ seed() {
     what="terrain + elevation"
   fi
   script="$(pull_header)
-# terrain is kept for 90 days, elevation tiles for good: give the build host ours
+# terrain is kept for 90 days: give the build host ours (and elevation tiles of a serve host
+# from before ADR 0017, which needs none)
 $terrain
 if [ -d \$D/valhalla-elevation ]; then \"\${RS[@]}\" --size-only \$D/valhalla-elevation/ \"\$B:valhalla-elevation/\"; fi
 echo seeded"
@@ -503,16 +512,39 @@ if [ "\$osm_only" != 1 ] && [[ "\$(docker run --rm --entrypoint geocoder "\$imag
   echo 'deploy a newer version first, or set SEARCH_OSM_ONLY=1 for OSM house numbers only' >&2
   exit 1
 fi
-# disk: temporary files ~2.8x the index, the new index, an OSM-only one to compare the
-# registers with when the live one is of an older format, the dumps and the registers
-idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1); [ -n "\$idx" ] || idx=\$((6 * G))
-need=\$((5 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+# disk: temporary files, the new index, an OSM-only one to compare the registers with when the
+# live one can't be read, the dumps and the registers. An index of format 3 (2026-12) is built
+# with ~0.3x its size of temporary files; format 2's build (a box still serving an image from
+# before it) needed ~2.8x (docs/research/2026-12-search-index-size.md). A box without an index
+# yet (no folder: 6 GB assumed; no meta.json) counts as format 2. Sized from the live index,
+# before any download; the dumps size it a second time below
+idx=\$(du -sb "\$D/geocoder/index" 2>/dev/null | cut -f1 || true); [ -n "\$idx" ] || idx=\$((6 * G))
+fmt=\$(sed -n 's/^  "version": \([0-9]*\),\$/\1/p' "\$D/geocoder/index/meta.json" 2>/dev/null | head -n 1 || true)
+if [ "\${fmt:-2}" -ge 3 ]; then
+  need=\$((2 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+else
+  need=\$((5 * idx + 6 * G + ${DISK_MARGIN_GB:-5} * G))
+fi
 mkdir -p "\$D/geocoder" "\$D/addresses" "\$D/transit"
 avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
 echo "==> disk: the import needs \$((need / G)) GB (margin included), \$((avail / G)) GB free"
 [ \$need -le \$avail ] || { echo 'not enough disk on the serve host (DISK_MARGIN_GB): delete e.g. data/valhalla-old or an old *.failed' >&2; exit 1; }
 low=(nice -n 19 ionice -c 3)
 "\${low[@]}" bash "\$X/scripts/data/download.sh" photon
+# The same check again from the dumps, now that they are here: an import of many more
+# countries than the live index holds is sized by them. On the four countries (3.4 GB of
+# dumps) format 3's files peak at 1.3x the dumps with the index in them, plus 0.8x for an
+# OSM-only index: 2.5x asked for; format 2's at 9x (docs/research/2026-12-search-index-size.md).
+# Every dump in the folder counts, also one of a country taken out of the region: delete it
+dumps=\$(du -sbc "\$D"/photon/*.jsonl.zst 2>/dev/null | tail -n 1 | cut -f1 || true)
+if [ "\${fmt:-2}" -ge 3 ]; then
+  need=\$((\${dumps:-0} * 5 / 2 + ${DISK_MARGIN_GB:-5} * G))
+else
+  need=\$((\${dumps:-0} * 9 + ${DISK_MARGIN_GB:-5} * G))
+fi
+avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
+echo "==> disk: by the dumps (\$((\${dumps:-0} / G)) GB) the import needs \$((need / G)) GB, \$((avail / G)) GB free"
+[ \$need -le \$avail ] || { echo 'not enough disk on the serve host for these dumps (DISK_MARGIN_GB): delete e.g. data/valhalla-old or an old *.failed' >&2; exit 1; }
 # One memory-heavy job at a time (the register conversion and the import): the daily
 # timetable refresh takes this lock too (and skips its run while it is held: caught up below)
 exec 9>"\$D/transit/.lock"
@@ -651,10 +683,8 @@ build() {
 #   files rarely changed files, updated in place at the end of their transfer (rsync
 #         --delay-updates); a running service keeps reading its open copies
 transfers() {
-  if has routing; then
-    echo "files valhalla-elevation valhalla-elevation"
-    echo "dir valhalla-next valhalla-next"
-  fi
+  # (not the elevation tiles: the graph has its heights built in, ADR 0017)
+  if has routing; then echo "dir valhalla-next valhalla-next"; fi
   if built search; then echo "dir $SEARCH_DATA $SEARCH_DATA.next"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
@@ -728,14 +758,11 @@ at_target 'mkdir -p tiles .incoming-tiles'
         [[ $src == valhalla-next ]] && extra=(--exclude=/region.osm.pbf --exclude=/valhalla_tiles/ --exclude=/file_hashes.txt)
         script+="
 pull_dir $(q "$src" "$dst" "${extra[@]}")" ;;
-      # no --delete: a build without elevation must not remove the serve host's tiles
+      # no --delete: files the build doesn't have stay
       files)
-        # elevation tiles never change: sizes only (a re-download has new mtimes, same content)
-        local cmp=""
-        [[ $src == valhalla-elevation ]] && cmp=--size-only
         script+="
 echo '==> $src/ → data/$dst/'
-at_target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates $cmp \"\$(from $src)/\" \"\$(to $dst)/\"" ;;
+at_target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates \"\$(from $src)/\" \"\$(to $dst)/\"" ;;
     esac
   done < <(transfers)
   script+="

@@ -285,6 +285,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               placeholder={label}
               ariaLabel={label}
               allowMyLocation
+              // the panel is only as tall as its fields: the list goes past its bottom edge
+              floating
               suggestions={suggestions}
               // the first field still to fill in (keyboard users land there)
               autoFocus={i === waypoints.findIndex((w) => !w)}

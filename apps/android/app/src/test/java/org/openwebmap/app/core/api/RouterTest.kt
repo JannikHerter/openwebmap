@@ -459,6 +459,45 @@ class RouterTest {
         assertNull(costingOptions(TravelMode.CAR, RouteOptions(truckHeightM = 3.0), live = true).at("auto", "height"))
     }
 
+    // Berlin Hbf snaps to its car park (2 m high) and a closed forecourt: no way out for a truck
+    private val berlinHbf = LngLat(13.369545, 52.525083)
+    private val potsdamHbf = LngLat(13.066642, 52.39167)
+    private val Request.nearby
+        get() = json["locations"]!!.jsonArray.all {
+            it.jsonObject["radius"].text == "150" && it.jsonObject.at("search_filter", "exclude_tunnel").text == "true"
+        }
+    private val Request.timed get() = json["date_time"] != null
+
+    /** "No path" unless `finds` says the request finds one; the requests with live traffic. */
+    private fun answerTruck(finds: (Request) -> Boolean): () -> List<Pair<Boolean, Boolean>> {
+        http.on("/api/route/route") { r -> if (finds(r)) ok(fixture("route/koeln-car.json")) else error(442) }
+        return { routeRequests().filter { it.live }.map { it.timed to it.nearby } }
+    }
+
+    @Test
+    fun `a truck's stop that only low or closed roads lead to starts and ends on a road nearby`() = runTest {
+        val asked = answerTruck { it.nearby }
+        val route = router.routes(listOf(berlinHbf, potsdamHbf), TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK)).first()
+        assertFalse(route.timeRestricted)
+        // (timed, nearby)
+        assertEquals(listOf(true to false, true to true), asked())
+    }
+
+    @Test
+    fun `a truck tries nearby before the route outside a pedestrian zone's hours, then both`() = runTest {
+        val asked = answerTruck { it.nearby && !it.timed }
+        val route = router.routes(listOf(berlinHbf, potsdamHbf), TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK)).first()
+        assertTrue(route.timeRestricted)
+        assertEquals(listOf(true to false, true to true, false to false, false to true), asked())
+    }
+
+    @Test
+    fun `a car's stops stay where they are`() = runTest {
+        val asked = answerTruck { it.nearby }
+        assertTrue(failure { router.routes(listOf(berlinHbf, potsdamHbf), TravelMode.CAR, RouteOptions()) }.noRoute)
+        assertTrue(asked().none { it.second })
+    }
+
     @Test
     fun `fuel-saving plans at no more than 100 km per hour`() {
         assertEquals("100", costingOptions(TravelMode.CAR, RouteOptions(eco = true), live = true).at("auto", "top_speed").text)

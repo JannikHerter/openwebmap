@@ -1,4 +1,12 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
@@ -9,6 +17,7 @@ import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { searchDelay, stillMatching } from "./asYouType.ts";
 import { parseCoordinates } from "./coords.ts";
+import { placeList } from "./floatingList.ts";
 import { parseQuery, type QueryIntent } from "./intent.ts";
 import { intentDetails, intentTitle } from "./intentLabels.ts";
 import { withOwnMatches } from "./order.ts";
@@ -38,6 +47,8 @@ interface Props {
   onBrand?: (brand: BrandMatch) => void;
   /** Text to search for when the field appears (shared from another app). */
   initialQuery?: string | undefined;
+  /** The results list floats over the page, not cut off by a panel that scrolls. */
+  floating?: boolean;
 }
 
 const BRAND_PREFIX = "brand:";
@@ -102,6 +113,7 @@ export function PlaceInput({
   onCategory,
   onBrand,
   initialQuery,
+  floating,
 }: Props) {
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
@@ -118,6 +130,8 @@ export function PlaceInput({
   const [located, setLocated] = useState<{ query: string; place: Place } | undefined>();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   /** The query the shown results are for; Enter on older ones would pick the wrong place. */
   const resultsFor = useRef("");
   const enterPending = useRef(false);
@@ -339,6 +353,45 @@ export function PlaceInput({
     focused &&
     (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
 
+  // a floating list follows its field: placed before it is painted, again when the panel
+  // scrolls, the window or the sheet changes size, or the list gets more results
+  const floats = floating && open && options.length > 0;
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    const list = listRef.current;
+    if (!floats || !field || !list) return;
+    const scroller = field.closest(".panel-body");
+    const place = () => {
+      const box = field.getBoundingClientRect();
+      // the field scrolled out of the panel (under its header): its list goes with it
+      const view = scroller?.getBoundingClientRect();
+      const hidden = view && (box.bottom <= view.top || box.top >= view.bottom);
+      list.style.visibility = hidden ? "hidden" : "";
+      const at = placeList(box, list.scrollHeight, window.innerHeight);
+      list.style.left = `${box.left}px`;
+      list.style.width = `${box.width}px`;
+      list.style.maxHeight = `${at.maxHeight}px`;
+      list.style.top = at.side === "below" ? `${at.top}px` : "auto";
+      list.style.bottom = at.side === "above" ? `${at.bottom}px` : "auto";
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(field);
+    resized.observe(list);
+    const panel = field.closest(".panel");
+    if (panel) resized.observe(panel);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      // the same element may stay, in the layout ("No results"): without the placement
+      for (const prop of ["left", "width", "max-height", "top", "bottom", "visibility"])
+        list.style.removeProperty(prop);
+    };
+  }, [floats]);
+
   const chooseRef = useRef<(place: Place, anchor?: Place) => Promise<void>>(async () => {});
   chooseRef.current = choose;
 
@@ -387,7 +440,7 @@ export function PlaceInput({
 
   return (
     <div className={`place-input${focused ? " focused" : ""}`}>
-      <div className="place-input-field">
+      <div className="place-input-field" ref={fieldRef}>
         {leading}
         <input
           ref={inputRef}
@@ -455,7 +508,8 @@ export function PlaceInput({
       ) : null}
       {open ? (
         <div
-          className={`place-results${options.length === 0 ? " inline" : ""}`}
+          ref={listRef}
+          className={`place-results${options.length === 0 ? " inline" : floats ? " floating" : ""}`}
           id={listId}
           role="listbox"
           aria-busy={status === "loading"}

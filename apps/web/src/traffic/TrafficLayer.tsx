@@ -11,6 +11,7 @@ import { formatAgo, formatDateTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
+import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
 import { joinFlow, needsNewShapes } from "./flow.ts";
@@ -502,7 +503,8 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     map.on("moveend", schedule);
     refreshRef.current = () => void refresh(true);
 
-    const popup = new gl.Popup({ closeButton: true, maxWidth: "320px" });
+    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(320) });
+    keepPopupInView(popup, map);
     // the layer has brief events (no texts): the popup loads the one clicked
     let popupRequest: AbortController | undefined;
     const onEventClick = (e: MapLayerMouseEvent) => {

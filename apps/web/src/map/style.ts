@@ -392,7 +392,7 @@ function contourLayers(dark: boolean, satellite: boolean): LayerSpecification[] 
  * Below this map zoom there is no imagery (apps/places/src/imagery.ts): the normal map shows.
  * Up to about 10.5 the tiles are a Sentinel-2 mosaic, from there aerial photos.
  */
-const IMAGERY_FROM = 5;
+export const IMAGERY_FROM = 5;
 
 function imageryLayer(): LayerSpecification {
   return { id: IMAGERY_LAYER, type: "raster", source: IMAGERY_SOURCE, minzoom: IMAGERY_FROM };
