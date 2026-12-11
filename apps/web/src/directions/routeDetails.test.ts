@@ -32,6 +32,15 @@ describe("chunkShape", () => {
     expect(chunks.at(-1)?.points.at(-1)).toEqual(line.at(-1));
   });
 
+  it("ends a piece at every stop it is given", () => {
+    const chunks = chunkShape(line, 50_000, [40, 70]);
+    expect(chunks.map((c) => [c.start, c.start + c.points.length - 1])).toEqual([
+      [0, 40],
+      [40, 70],
+      [70, 100],
+    ]);
+  });
+
   it("adds points where the shape's are more than 1 km apart, as map matching needs", () => {
     // a straight motorway: vertices 3.6 km and 2.2 km apart (the E17 near Gent), then 111 m
     const shape: LngLat[] = [

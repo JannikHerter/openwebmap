@@ -533,11 +533,36 @@ test("a hike takes mountain paths up to its SAC limit and shows its hardest path
   await expect(
     page.locator("figure.breakdown").filter({ hasText: "Difficulty (SAC scale)" }),
   ).toContainText("T2 mountain hiking");
+  // T4 gets there
+  await expect(page.locator(".route-ends-short")).toHaveCount(0);
   await page
     .locator(".route-toolbar")
     .getByRole("button", { name: /^Options/ })
     .click();
   await expect(page.getByLabel("Hardest paths")).toHaveValue("4");
+});
+
+test("a hike whose limit stops it short of the destination says so", async ({ page }) => {
+  // at T1 the paths end ~2 km below the Zugspitzplatt: Valhalla "arrives" there
+  await page.goto("/?dir=11.0447,47.4577;10.9853,47.4211&mode=pedestrian&walk=hike&sac=1");
+  await expect(page.locator(".route-ends-short")).toContainText(
+    "the way on is harder than you allowed",
+    { timeout: 30_000 },
+  );
+});
+
+test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {
+  await page.goto("/?dir=6.9583,50.9413;6.9389,50.9366&mode=pedestrian&walk=hike&wc=1");
+  await page
+    .locator(".route-toolbar")
+    .getByRole("button", { name: /^Options/ })
+    .click();
+  const wheelchair = page.getByLabel("Wheelchair-accessible route");
+  await expect(wheelchair).toBeChecked();
+  // (the switch goes away with it: a hike has none)
+  await wheelchair.click();
+  // back to the hike the link asked for
+  await expect(page.getByLabel("Hardest paths")).toHaveValue("3");
 });
 
 test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", async ({

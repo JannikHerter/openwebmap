@@ -199,8 +199,9 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
   }
   if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
   if (mode === "pedestrian" || mode === "transit") out.wheelchair = params.get("wc") === "1";
-  if (mode === "pedestrian") {
-    out.walkType = params.get("walk") === "hike" ? "hike" : "walk";
+  if (mode === "pedestrian") out.walkType = params.get("walk") === "hike" ? "hike" : "walk";
+  // a plain walk says nothing about a hike's limit: the device's own stays
+  if (mode === "pedestrian" && out.walkType === "hike") {
     const sac = Number(params.get("sac"));
     out.hikeDifficulty = SAC_LEVELS.find((l) => l === sac) ?? DEFAULT_HIKE_DIFFICULTY;
   }

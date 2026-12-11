@@ -54,6 +54,8 @@ const MAX_GAP_M = 1_000;
 export function chunkShape(
   shape: LngLat[],
   maxM = CHUNK_M,
+  /** Shape indices a chunk must end at (the stops: a turnaround matched as one confuses the match). */
+  breaks: number[] = [],
 ): Array<{ start: number; points: LngLat[] }> {
   const cum = cumulative(shape);
   const chunks: Array<{ start: number; points: LngLat[] }> = [];
@@ -61,7 +63,8 @@ export function chunkShape(
   while (start < shape.length - 1) {
     let end = start + 1;
     const limit = (cum[start] ?? 0) + maxM;
-    while (end < shape.length - 1 && (cum[end + 1] ?? 0) <= limit) end++;
+    const stop = Math.min(...breaks.filter((b) => b > start), shape.length - 1);
+    while (end < stop && (cum[end + 1] ?? 0) <= limit) end++;
     chunks.push({ start, points: densify(shape.slice(start, end + 1), MAX_GAP_M) });
     start = end;
   }
@@ -378,7 +381,10 @@ export async function fetchRoadBreakdown(
   hikeDifficulty?: number,
 ): Promise<RoadBreakdown | undefined> {
   const cum = cumulative(route.shape);
-  const chunks = chunkShape(route.shape);
+  // leg by leg: a hike up and back down matched as one line went astray at the turnaround
+  // (4 m of T4 on a T3 hike)
+  const stops = route.maneuvers.flatMap((m) => (m.stop !== undefined ? [m.beginShapeIndex] : []));
+  const chunks = chunkShape(route.shape, undefined, stops);
   const parts = await Promise.all(
     chunks.map(({ points }) =>
       post<{ edges?: EdgeKinds[] }>(

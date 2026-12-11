@@ -595,6 +595,8 @@
   "sacPartT3": "T3 veya daha zor",
   "hardestPath": "En zor patika: {level}",
   "noGradedPaths": "Dereceli dağ patikası yok",
+  "routeEndsShort": "Rota hedefe {distance} kala bitiyor: izin verilen hiçbir yol daha yakına gitmiyor.",
+  "routeEndsShortHike": "Rota hedefe {distance} kala bitiyor: devamı izin verdiğinizden daha zor.",
   "hikeDifficultyParts": "Zorluk (SAC ölçeği)",
   "optimizeStops": "Durak sırasını optimize et",
   "optimizing": "Optimize ediliyor…",

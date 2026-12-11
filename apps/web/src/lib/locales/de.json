@@ -595,6 +595,8 @@
   "sacPartT3": "T3 oder schwerer",
   "hardestPath": "Schwierigster Weg: {level}",
   "noGradedPaths": "Keine bewerteten Bergwege",
+  "routeEndsShort": "Die Route endet {distance} vor dem Ziel: Kein erlaubter Weg führt näher heran.",
+  "routeEndsShortHike": "Die Route endet {distance} vor dem Ziel: Der weitere Weg ist schwieriger als erlaubt.",
   "hikeDifficultyParts": "Schwierigkeit (SAC-Skala)",
   "optimizeStops": "Reihenfolge der Stopps optimieren",
   "optimizing": "Wird optimiert …",

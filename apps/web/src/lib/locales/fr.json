@@ -595,6 +595,8 @@
   "sacPartT3": "T3 ou plus difficile",
   "hardestPath": "Sentier le plus difficile : {level}",
   "noGradedPaths": "Aucun sentier de montagne coté",
+  "routeEndsShort": "L’itinéraire s’arrête à {distance} de la destination : aucun chemin autorisé ne va plus près.",
+  "routeEndsShortHike": "L’itinéraire s’arrête à {distance} de la destination : la suite est plus difficile que permis.",
   "hikeDifficultyParts": "Difficulté (échelle CAS)",
   "optimizeStops": "Optimiser l'ordre des étapes",
   "optimizing": "Optimisation…",

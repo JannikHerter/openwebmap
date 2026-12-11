@@ -10,6 +10,7 @@ import {
 } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import { distanceM, type LngLat } from "../lib/geo.ts";
 import { type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
@@ -208,7 +209,8 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           </select>
         </label>
       ) : null}
-      {mode === "pedestrian" && options.walkType !== "hike" ? (
+      {/* a wheelchair route (from public transport's options or a link) is never a hike */}
+      {mode === "pedestrian" && (options.wheelchair || options.walkType !== "hike") ? (
         <label className="check-row">
           <input
             type="checkbox"
@@ -250,6 +252,37 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
     mode === "auto" && options.vehicle !== "car",
     mode === "bicycle" && options.bikeType !== "city",
   ].filter(Boolean).length;
+}
+
+/** A walk or bike route this far short of its destination says so. */
+const ENDS_SHORT_M = 200;
+
+/**
+ * The router took the nearest way the trip may use, which can be far from the destination: a
+ * hike limited to T1 that "arrives" 2 km below the Zugspitzplatt. Say so, and why.
+ */
+function EndsShort({
+  route,
+  destination,
+  hike,
+  street,
+}: {
+  route: Route;
+  destination: LngLat | undefined;
+  hike: boolean;
+  street: boolean;
+}) {
+  const end = route.shape.at(-1);
+  if (!street || !end || !destination) return null;
+  const short = distanceM(end, destination);
+  if (short < ENDS_SHORT_M) return null;
+  const distance = formatDistance(short);
+  return (
+    <p className="fact bad route-ends-short">
+      <Icon name="pin" size={16} />
+      <span>{t(hike ? "routeEndsShortHike" : "routeEndsShort", { distance })}</span>
+    </p>
+  );
 }
 
 type Extra = "options" | "tools";
@@ -925,6 +958,12 @@ export function DirectionsPanel() {
               {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
                 <EvStops route={route} rangeKm={options.evRangeKm} />
               ) : null}
+              <EndsShort
+                route={route}
+                destination={waypoints.filter(Boolean).at(-1)?.lngLat}
+                hike={mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"}
+                street={mode === "pedestrian" || mode === "bicycle"}
+              />
               {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
                 <p className="fact bad">
                   <Icon name="wheelchair" size={16} />

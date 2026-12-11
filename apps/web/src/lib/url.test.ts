@@ -77,10 +77,12 @@ describe("route options in links", () => {
     });
     // a walk, a bike link, nonsense: the defaults
     expect(routeOptionParams(hike, "bicycle").toString()).toBe("");
-    expect(routeOptionsFrom(new URLSearchParams("sac=9"), "pedestrian")).toMatchObject({
-      walkType: "walk",
+    expect(routeOptionsFrom(new URLSearchParams("walk=hike&sac=9"), "pedestrian")).toMatchObject({
+      walkType: "hike",
       hikeDifficulty: 3,
     });
+    // a plain walk leaves the device's own limit alone
+    expect(routeOptionsFrom(new URLSearchParams(""), "pedestrian").hikeDifficulty).toBeUndefined();
     // a wheelchair route is never a hike
     expect(routeOptionParams({ ...hike, wheelchair: true }, "pedestrian").toString()).toBe("wc=1");
   });

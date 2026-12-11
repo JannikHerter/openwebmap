@@ -663,6 +663,8 @@
   "sacPartT3": "T3 أو أصعب",
   "hardestPath": "أصعب مسار: {level}",
   "noGradedPaths": "لا توجد مسارات جبلية مصنّفة",
+  "routeEndsShort": "ينتهي المسار على بعد {distance} من الوجهة: لا يقترب أي طريق مسموح أكثر.",
+  "routeEndsShortHike": "ينتهي المسار على بعد {distance} من الوجهة: الطريق بعده أصعب مما سمحت به.",
   "hikeDifficultyParts": "الصعوبة (مقياس SAC)",
   "optimizeStops": "تحسين ترتيب محطات التوقف",
   "optimizing": "جارٍ التحسين…",

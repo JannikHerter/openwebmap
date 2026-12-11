@@ -41,21 +41,24 @@ function SegmentedBar({
   title,
   parts,
   labels = LABELS,
+  minShare = 0.005,
 }: {
   title: string;
   parts: Breakdown;
   labels?: Record<string, MessageKey>;
+  /** Parts smaller than this share are left out (a few metres of a kind say nothing). */
+  minShare?: number;
 }) {
   const total = parts.reduce((sum, p) => sum + p.meters, 0);
   if (total <= 0) return null;
-  const shown = parts.filter((p) => p.meters / total >= 0.005);
+  const shown = parts.filter((p) => p.meters > 0 && p.meters / total >= minShare);
   const slot = (key: string, i: number) => (key === "unknown" ? "neutral" : String(i + 1));
   return (
     <figure className="breakdown">
       <figcaption>{title}</figcaption>
       <div className="breakdown-bar" aria-hidden="true">
         {parts.map((p, i) =>
-          p.meters / total >= 0.005 ? (
+          p.meters > 0 && p.meters / total >= minShare ? (
             <span
               key={p.key}
               className={`series-${slot(p.key, i)}`}
@@ -136,7 +139,10 @@ function Difficulty({ hardest, parts }: { hardest: number; parts: Breakdown }) {
           {hardest > 0 ? t("hardestPath", { level: sacLabel(hardest) }) : t("noGradedPaths")}
         </span>
       </p>
-      {hardest > 0 ? <SegmentedBar title={t("hikeDifficultyParts")} parts={parts} /> : null}
+      {/* every grade, however short: 40 m of T3 on a 10 km hike matter */}
+      {hardest > 0 ? (
+        <SegmentedBar title={t("hikeDifficultyParts")} parts={parts} minShare={0} />
+      ) : null}
     </>
   );
 }

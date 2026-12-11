@@ -595,6 +595,8 @@
   "sacPartT3": "T3 or harder",
   "hardestPath": "Hardest path: {level}",
   "noGradedPaths": "No graded mountain paths",
+  "routeEndsShort": "The route ends {distance} from the destination: no way it may use goes closer.",
+  "routeEndsShortHike": "The route ends {distance} from the destination: the way on is harder than you allowed.",
   "hikeDifficultyParts": "Difficulty (SAC scale)",
   "optimizeStops": "Optimise stop order",
   "optimizing": "Optimising…",
