@@ -6,7 +6,7 @@
   Node 25.0.0 crashes the Vite dev server under load ("Lazy deopt after a fast API call…" in
   `Buffer.byteLength`), which e2e runs then see as `ERR_CONNECTION_REFUSED`.
 - Docker with the Compose plugin (`docker compose version`)
-- ~45 GB free disk, 16 GB RAM (32 GB recommended while building the routing graph)
+- ~75 GB free disk (~100 GB with public transport), 16 GB RAM (32 GB recommended while building the routing graph)
 
 ## First-time setup
 

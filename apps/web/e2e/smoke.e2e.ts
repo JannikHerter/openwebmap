@@ -660,6 +660,57 @@ test("a module dropped while the page loads doesn't leave a test on the boot scr
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
 });
 
+test("a lazily loaded view dropped while the page loads: the app's reload and the test's don't clash", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "the dev build's modules; e2e/fixtures.ts loads the page again");
+  // What a network change did: the open directions view's code was dropped, so the app loaded
+  // the page again (src/lib/lazy.ts), and the fixture, whose wait for the views' code failed
+  // too, did the same while the app's page load was still on its way. Here in that order.
+  let documents = 0;
+  let appReloads: () => void = () => {};
+  const appReloading = new Promise<void>((resolve) => {
+    appReloads = resolve;
+  });
+  let testReloads: () => void = () => {};
+  const testReloading = new Promise<void>((resolve) => {
+    testReloads = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === "/",
+    async (route) => {
+      const n = ++documents;
+      if (n === 2) {
+        appReloads();
+        // the app's page load is still on its way when the fixture loads the page again
+        await Promise.race([testReloading, new Promise((resolve) => setTimeout(resolve, 10_000))]);
+      }
+      if (n === 3) testReloads();
+      // (Chrome has cancelled the app's by now)
+      await route.continue().catch(() => {});
+    },
+  );
+  let directions = 0;
+  await page.route(
+    (url) => url.pathname === "/src/directions/DirectionsPanel.tsx",
+    (route) => (directions++ === 0 ? route.abort("internetdisconnected") : route.continue()),
+  );
+  // the fixture's wait for the views' code fails once the app reloads: on the place card's
+  let placeCard = 0;
+  await page.route(
+    (url) => url.pathname === "/src/place/PlaceCard.tsx",
+    async (route) => {
+      if (placeCard++ > 0) return route.continue();
+      await appReloading;
+      return route.abort("internetdisconnected");
+    },
+  );
+  await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
+  expect(documents).toBeGreaterThanOrEqual(3);
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+});
+
 // the basemap's requests carry their byte range in the URL (src/map/pmtiles.ts)
 const BASEMAP = /\/tiles\/basemap\.pmtiles(\?|$)/;
 

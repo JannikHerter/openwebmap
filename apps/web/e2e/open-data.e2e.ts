@@ -267,7 +267,13 @@ test("a city route counts the traffic lights on the way", async ({ page }) => {
 });
 
 test("car parks show free spaces from the operators' feeds", async ({ page }) => {
-  const probe = await page.request.get("/api/places/v1/parking?bbox=7.83,47.98,7.87,48.01");
+  // (a 429, the rate limit all tests share, is no answer: not "no live data", ask again)
+  const freiburg = "/api/places/v1/parking?bbox=7.83,47.98,7.87,48.01";
+  let probe = await page.request.get(freiburg);
+  while (probe.status() === 429) {
+    await page.waitForTimeout(1_000);
+    probe = await page.request.get(freiburg);
+  }
   const { sites } = (await probe.json()) as { sites?: Array<{ free?: number }> };
   test.skip(!sites?.some((s) => s.free !== undefined), "no live parking data for Freiburg yet");
   await page.goto("/#map=16/47.9950/7.8490"); // Freiburg centre
