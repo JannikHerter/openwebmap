@@ -1,6 +1,6 @@
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { language } from "../lib/i18n.ts";
+import { language, t } from "../lib/i18n.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -9,8 +9,8 @@ export interface Place {
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
-  /** Its own house number, when the place has an address of its own. */
-  housenumber?: string;
+  /** The geocoder's address in parts (the card puts a better one in its place, see place/address.ts). */
+  addr?: { street?: string; housenumber?: string; postcode?: string; city?: string };
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
@@ -69,14 +69,33 @@ const countryNames = (() => {
   }
 })();
 
+/** The country's name in the UI language ("de" → "Germany"), if the browser knows it. */
+export function countryName(code: string | undefined): string | undefined {
+  try {
+    return (code && countryNames?.of(code.toUpperCase())) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A place (not an address or a street) whose address has no house number: the street is the
+ * geocoder's guess, the nearest named way (the Rijksmuseum's area has no `addr:*`, its nearest
+ * street is Paulus Potterstraat, its address Museumstraat 1; a station's is often a tunnel or a
+ * platform). Shown as "near Paulus Potterstraat", not as if it were the address.
+ */
+export const isNearStreet = (p: { type?: string; street?: string; housenumber?: string }) =>
+  p.type === "house" && !!p.street && !p.housenumber;
+
 export function formatAddress(p: PhotonProperties, includeName = false): string {
-  const street = [p.street, p.housenumber].filter(Boolean).join(" ");
+  const street = isNearStreet(p)
+    ? t("nearStreet", { street: p.street ?? "" })
+    : [p.street, p.housenumber].filter(Boolean).join(" ");
   const city = [p.postcode, p.city ?? p.locality ?? p.district].filter(Boolean).join(" ");
   const parts = [includeName ? p.name : undefined, street, city];
   if (!p.city && !p.street) parts.push(p.county, p.state);
   // the own-language query answers "Deutschland" in an English UI
-  const code = p.countrycode?.toUpperCase();
-  parts.push((code && countryNames?.of(code)) || p.country);
+  parts.push(countryName(p.countrycode) || p.country);
   return [...new Set(parts.filter((x): x is string => !!x && x !== p.name))].join(", ");
 }
 
@@ -95,7 +114,13 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   };
   const address = formatAddress(p);
   if (address) place.address = address;
-  if (p.housenumber) place.housenumber = p.housenumber;
+  const addr = {
+    ...(p.street ? { street: p.street } : {}),
+    ...(p.housenumber ? { housenumber: p.housenumber } : {}),
+    ...(p.postcode ? { postcode: p.postcode } : {}),
+    ...((p.city ?? p.locality) ? { city: p.city ?? p.locality } : {}),
+  };
+  if (Object.keys(addr).length) place.addr = addr;
   if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();

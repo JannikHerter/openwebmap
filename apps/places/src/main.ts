@@ -20,14 +20,16 @@ import { TileCache } from "./imagery-cache.ts";
 import { LiveShares } from "./live.ts";
 import { NoteLimiter } from "./notes.ts";
 import { OccupancyHistory } from "./occupancy-history.ts";
+import { OfflineFiles } from "./offline-files.ts";
 import { ParkingStore } from "./parking.ts";
 import { ImageCache } from "./proxy.ts";
 import { RadarService } from "./radar.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
+import { terrainHeight } from "./terrain/height.ts";
 import { WarningStore } from "./weather/dwd.ts";
-import { ForecastService, valhallaHeight } from "./weather/mosmix.ts";
+import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
@@ -75,6 +77,8 @@ if (process.env.PLACES_AIR !== "0") {
   air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 }
+// the ground height of a place, for its weather station (ADR 0017)
+const terrain = terrainHeight(config.terrainFile);
 // a copy of the region's open reviews (Mangrove), so place cards and result lists don't each
 // search Mangrove; PLACES_REVIEWS_MIRROR=0 goes back to a search per place card
 const reviewMirror =
@@ -93,6 +97,8 @@ const tiles = new TileCache({
 });
 void tiles.prune();
 const app = createApp({
+  // the offline region files that are recipes (PLACES_OFFLINE_DIR)
+  offline: new OfflineFiles(config.offlineDir),
   charging,
   parking,
   fuel,
@@ -112,7 +118,11 @@ const app = createApp({
   ...(reviewMirror ? { reviewMirror } : {}),
   radar: new RadarService(config.userAgent),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
-  forecast: new ForecastService(config.userAgent, fetch, valhallaHeight(config.valhallaUrl)),
+  forecast: new ForecastService(
+    config.userAgent,
+    fetch,
+    firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
+  ),
   userAgent: config.userAgent,
   secret: config.secret,
   publicPrefix: config.publicPrefix,

@@ -26,7 +26,10 @@ x-logging: &logging
 
 services:
   valhalla:
-    image: ghcr.io/valhalla/valhalla-scripted:3.9.3
+    # the upstream image with jemalloc as the allocator: glibc's kept up to 3.5 GB of freed
+    # memory (infra/valhalla/Dockerfile, docs/hosting.md#valhalla-memory)
+    build: ./valhalla
+    image: openwebmap/valhalla:local
     # Run as the host user so the traffic service (and you) can write traffic.tar
     user: "${UID:-1000}:${GID:-1000}"
     environment:
@@ -34,9 +37,11 @@ services:
       use_tiles_ignore_pbf: "True"
       build_admins: "True"
       build_time_zones: "True"
-      # Elevation tiles come from scripts/data/build-routing.sh (data/valhalla-elevation,
-      # mounted below). Keep "False" here: with "True" and an empty elevation directory the
-      # image would rebuild the whole graph on start.
+      # The graph's heights (bike/foot grades, route elevation profiles) are built in by
+      # scripts/data/build-routing.sh from data/valhalla-elevation; serving needs no elevation
+      # tiles (ADR 0017: the weather card's ground height comes from the terrain archive).
+      # Keep "False" here: with "True" and an empty elevation directory the image would
+      # rebuild the whole graph on start.
       build_elevation: "False"
       # Builds traffic.tar next to the tiles; the traffic service writes live speeds into it
       # the image appends ".tar" itself → data/valhalla/traffic.tar
@@ -44,8 +49,6 @@ services:
       server_threads: "${VALHALLA_THREADS:-4}"
     volumes:
       - ../data/valhalla:/custom_files
-      # /height, route elevation_interval (valhalla.json additional_data.elevation)
-      - ../data/valhalla-elevation:/custom_files/elevation_data:ro
     ports:
       - "127.0.0.1:8002:8002"
     restart: unless-stopped
@@ -153,8 +156,12 @@ services:
     environment:
       PLACES_HOST: "0.0.0.0"
       PLACES_CACHE_DIR: "/data/places-cache"
+      PLACES_OFFLINE_DIR: "/srv/tiles/offline"
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
-      # the ground height of a place, for its forecast station (apps/places/src/weather/mosmix.ts)
+      # the ground height of a place, for its forecast station (apps/places/src/terrain/height.ts):
+      # the terrain archive the map's hillshade uses (a directory mount, so that a terrain
+      # update's new file is seen); Valhalla's /height only where it has no height
+      PLACES_TERRAIN_FILE: "/srv/tiles/terrain.pmtiles"
       PLACES_VALHALLA_URL: "http://valhalla:8002"
       # German live charging (docs/data-sources/charging.md#germany-live); 0 turns it off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
@@ -163,6 +170,8 @@ services:
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"
     volumes:
       - ../data/places-cache:/data/places-cache
+      # the map data, read-only, at the path the gateway has it
+      - ../data/tiles:/srv/tiles:ro
     ports:
       - "127.0.0.1:8091:8091"
     restart: unless-stopped
@@ -288,9 +297,15 @@ services:
     # for one round trip). Measured: 4 MB carry 400 Mbit/s at 50 ms and ~205 Mbit/s at
     # 100 ms (32 MB: 350), 1 MB only ~135 Mbit/s at 50 ms
     # (docs/research/2026-12-gateway-send-buffer.md)
+    # And what they may hold of what they receive: Linux lets a receive buffer grow to
+    # tcp_rmem's maximum (6–32 MB), and a proxied download to a slow phone (the offline
+    # regions' recipes, ADR 0018) held that much of what the places service had sent, each;
+    # 1 MB is enough for full speed from a service next door
+    # (docs/research/2026-12-offline-recipes.md)
     sysctls:
       net.ipv4.tcp_notsent_lowat: "131072"
       net.ipv4.tcp_wmem: "4096 16384 4194304"
+      net.ipv4.tcp_rmem: "4096 131072 1048576"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ../data/tiles:/srv/tiles:ro

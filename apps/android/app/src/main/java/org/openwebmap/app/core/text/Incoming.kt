@@ -26,6 +26,9 @@ sealed interface Incoming {
     /** Saved places sent from another device (`#import=…`, see Transfer.kt): added when the user says so. */
     data class Import(val value: String) : Incoming
 
+    /** A list of places someone shared (`#list=…`, see SharedList.kt): shown on the map, saved when the user says so. */
+    data class PlaceList(val value: String) : Incoming
+
     /**
      * A trip of the web app (`?dir=…&mode=…`, see Share.kt `directionsLink`): start (null: the
      * device's position), stops, destination; the web app's `mode`; the link's other parameters

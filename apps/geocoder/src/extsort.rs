@@ -1,6 +1,7 @@
 //! External merge sort of `key \t payload` lines with a fixed memory budget, so that a planet
 //! build doesn't need the planet in RAM. Keys and payloads must not contain '\t' or '\n'
-//! (payloads are JSON, which escapes both).
+//! (payloads are JSON, which escapes both). The sorted runs on disk are zstd streams (level 1:
+//! the JSON lines shrink ~6x, which is most of the build's temporary disk).
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -48,15 +49,16 @@ impl Sorter {
             return Ok(());
         }
         self.buf.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let path = self.dir.join(format!("{}-{:04}.run", self.name, self.runs.len()));
-        let mut w = BufWriter::with_capacity(1 << 20, File::create(&path)?);
+        let path = self.dir.join(format!("{}-{:04}.run.zst", self.name, self.runs.len()));
+        let mut w =
+            BufWriter::with_capacity(1 << 20, zstd::stream::write::Encoder::new(File::create(&path)?, 1)?);
         for (k, p) in self.buf.drain(..) {
             w.write_all(k.as_bytes())?;
             w.write_all(b"\t")?;
             w.write_all(p.as_bytes())?;
             w.write_all(b"\n")?;
         }
-        w.flush()?;
+        w.into_inner().map_err(|e| e.into_error())?.finish()?;
         self.runs.push(path);
         self.bytes = 0;
         self.buf.shrink_to(0);
@@ -71,7 +73,8 @@ impl Sorter {
         let mut readers = Vec::new();
         let mut heap = BinaryHeap::new();
         for (i, path) in self.runs.iter().enumerate() {
-            let mut r = BufReader::with_capacity(1 << 18, File::open(path)?);
+            let mut r =
+                BufReader::with_capacity(1 << 18, zstd::stream::read::Decoder::new(File::open(path)?)?);
             if let Some(line) = read_line(&mut r)? {
                 heap.push(Reverse((line, i)));
             }
@@ -81,7 +84,9 @@ impl Sorter {
     }
 }
 
-fn read_line(r: &mut BufReader<File>) -> io::Result<Option<String>> {
+type Run = BufReader<zstd::stream::read::Decoder<'static, BufReader<File>>>;
+
+fn read_line(r: &mut Run) -> io::Result<Option<String>> {
     let mut s = String::new();
     if r.read_line(&mut s)? == 0 {
         return Ok(None);
@@ -93,7 +98,7 @@ fn read_line(r: &mut BufReader<File>) -> io::Result<Option<String>> {
 }
 
 pub struct Merged {
-    readers: Vec<BufReader<File>>,
+    readers: Vec<Run>,
     heap: BinaryHeap<Reverse<(String, usize)>>,
     runs: Vec<PathBuf>,
 }

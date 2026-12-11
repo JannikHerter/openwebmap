@@ -1,3 +1,5 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import type { AirQuality, ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
@@ -22,6 +24,7 @@ import {
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
+import type { OfflineFiles } from "./offline-files.ts";
 
 export { clientKey, isPrivateAddress };
 
@@ -110,6 +113,8 @@ export function createApp(
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter };
+    /** The Android app's offline region files that are recipes (offline-files.ts). */
+    offline?: Pick<OfflineFiles, "serve" | "head">;
   },
 ): Hono {
   const app = new Hono();
@@ -198,6 +203,28 @@ export function createApp(
   app.get("/health", (c) => c.json({ ok: true }));
 
   /**
+   * A region file of the Android app that is assembled from the main archives (ADR 0018): the
+   * gateway asks here for /tiles/offline/<file> when there is only its recipe. Written to the
+   * response directly (Range, HEAD), as a file server would.
+   */
+  if (deps.offline) {
+    const offline = deps.offline;
+    app.get("/v1/offline/:name", async (c) => {
+      const env = c.env as { incoming?: IncomingMessage; outgoing?: ServerResponse } | undefined;
+      if (!env?.incoming || !env.outgoing) return c.text("Not found", 404);
+      // HEAD: Hono answers it from this handler's response and writes that itself, so the
+      // file's headers are returned, not written (headers written twice end in
+      // ERR_HTTP_HEADERS_SENT and a destroyed connection)
+      if (env.incoming.method === "HEAD") {
+        const { status, headers } = await offline.head(c.req.param("name"), env.incoming);
+        return new Response(null, { status, headers });
+      }
+      await offline.serve(c.req.param("name"), env.incoming, env.outgoing);
+      return RESPONSE_ALREADY_SENT;
+    });
+  }
+
+  /**
    * The web app's "download the Android app" link: a redirect to the newest release's APK
    * on GitHub, or to the releases page while none is known.
    */
@@ -211,7 +238,8 @@ export function createApp(
 
   /**
    * Photos + description for a place. Inputs are the place's OSM tags and position. `brief=1`:
-   * for a list row (a thumbnail and one line; no street photos, no travel guide).
+   * for a list row (a thumbnail and one line; no street photos, no travel guide). `hero=small`
+   * or `full`: the size of the first photo the card shows (fetched ahead).
    */
   app.get("/v1/media", async (c) => {
     const q = c.req.query();
@@ -238,6 +266,17 @@ export function createApp(
       logUpstream("media", err);
       return c.json({ photos: [] }, 503);
     }
+    // the card's first photo, in the size it shows (`hero`): fetched from Wikimedia/Panoramax
+    // now, while the answer travels to the browser, not after the browser asks for it
+    const first = media.photos[0];
+    const hero =
+      q.hero === "small"
+        ? (first?.smallUrl ?? first?.url)
+        : q.hero === "full"
+          ? first?.url
+          : undefined;
+    const heroSrc = hero && new URL(hero, "http://x").searchParams.get("src");
+    if (heroSrc && allowedSource(heroSrc)) deps.images.warm(heroSrc);
     // (one that lacks a source that didn't answer: not kept anywhere, asked again)
     // (one whose search was skipped: the browser keeps it a few minutes, not the hour the
     // service keeps it on top)

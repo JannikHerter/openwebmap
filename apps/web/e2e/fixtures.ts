@@ -121,8 +121,9 @@ async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<v
           await app.__owmLoadAll();
           return true;
         }
-        // not the app's page (the embed, the production build) or the entry did not run
-        return !document.querySelector('script[type="module"][src="/src/main.tsx"]');
+        // not the app's page (the embed, the production build) or the entry did not run. A dev
+        // server that saw a file change since it started names it "/src/main.tsx?t=<time>".
+        return !document.querySelector('script[type="module"][src^="/src/main.tsx"]');
       });
       if (entryRan) return;
       if (attempt === 3)

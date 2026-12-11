@@ -10,7 +10,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
  Browser            │                                                                                   │
  apps/web  ───────► │  /            static web app (apps/web/dist)                                       │
  (React,            │  /tiles/*     basemap.pmtiles, terrain.pmtiles (HTTP range requests, CDN-cacheable) │
-  MapLibre)         │  /map-assets/* fonts       /map-sprites/* the style's sprite (part of the app)      │
+  MapLibre)         │  /tiles/offline/* the app's regions; map + routing assembled by places (ADR 0018)   │
+                    │  /map-assets/* fonts       /map-sprites/* the style's sprite (part of the app)      │
                     │  /api/search  ──► geocoder      (apps/geocoder: Rust + tantivy, Photon API)         │
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
@@ -205,10 +206,19 @@ A small Node process, designed to run as a **single instance per routing graph**
    otherwise it gets the speed that keeps the travel time of its edges (live speed where
    there is one, the edge's default speed elsewhere). Which edges a shortcut stands for comes
    from Valhalla's tile extract (`ShortcutIndex`, a port of Valhalla's shortcut recovery that
-   reads the frozen tile format: 724 k shortcuts over 6.7 M edges for DE+NL+BE+LU, 56 MB,
-   rebuilt with the graph). Building it takes ~6 s and blocks the event loop, at startup and
-   after a graph rebuild; as a sanity check it is skipped when the tile extract and
+   reads the frozen tile format). It is looked up per edge, the first time the edge has live
+   data: a walk back along its road to where the shortcut over it begins (as Valhalla's
+   `GetShortcut`), then that shortcut's recovery. So it costs what the feeds cover, not what
+   the graph has: ~15 MB for the ~120 k edges with live data in DE+NL+BE+LU (a full index of
+   all 724 k shortcuts over 6.7 M edges was 56 MB and 10–20 s at every start, and would grow
+   with every country). The first write after a start looks up all edges (~5 s, blocking);
+   later writes only new ones. As a sanity check it is skipped when the tile extract and
    `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
+   On startup the writer resets what a crashed predecessor left in the archive. It reads only
+   the tiles that may hold speeds: a tile's `last_update` is set before its first speed and
+   cleared (with a mark in the header's unused `spare2`) once all its slots are 0 again, at
+   the reset and at a clean shutdown. Valhalla reads neither field. A fresh archive is read
+   whole once.
 5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
    `/v1/events/:id`, `/v1/summary` (counts in a view, for the area card), `/v1/flow/shapes`,
    `/v1/flow/speeds`, `/v1/sources`, `/health`. The two
@@ -268,13 +278,21 @@ are Nominatim's:
   words of all names (default, de/nl/en/fr, alt/old/…) and of the address (street for POIs,
   district, city, county, state, postcode, country), tags (`kv:amenity=cafe`, type, flags)
   and map cells at z4/7/10/12/14. Unnamed shops, ATMs … with an address are documents too.
-- House numbers are no text documents (in Photon they are 80 % of the index): each is 32
-  bytes in `hn.bin`, grouped under its street and looked up by number once the street
+- House numbers are no text documents (in Photon they are 80 % of the index): they are
+  records in `hn.bin`, grouped under their street and looked up by number once the street
   matched. A street whose houses name it but that has no named way of its own becomes a
   hidden street document. The OSM ways of a street (same name and city, touching) are merged.
 - Document ids are ranks by importance; besides tantivy everything is a fixed-size or offset
-  table: `docs.bin` (32 bytes per document), `info.bin` (output fields as JSON), `rev.bin`
-  (16-byte points sorted by z16 cell, for reverse geocoding), interned address parts.
+  table, all memory-mapped: `docs.bin` (32 bytes per document), `info.bin` (output fields as
+  JSON, each record compressed on its own with zstd and a dictionary trained on the index's
+  records, `info.dict`), `hn.bin` (house numbers in blocks of 16, each coded as the
+  difference to the one before: ~11 bytes a house; their streets in `hnstreets.bin`),
+  `rev.bin` (8-byte points sorted by z16 cell, coordinates relative to their cell's, for
+  reverse geocoding; the cells in `revcells.bin`), interned address parts and the
+  rescoring terms of an address (`terms.*`, shared by every place with that address).
+  Format version 3 (2026-12): 43 % of version 2's size with the same answers
+  ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
+  geocoder still reads version 2 indexes.
 - House numbers OSM lacks can come from the official address registers (LU, BE, German
   states; `docs/data-sources/addresses.md`): `geocoder conflate` skips what the index already
   has and writes the rest as dump lines under the address of the OSM street they belong to;
@@ -413,12 +431,12 @@ limit, Photon 1.3 with 4 GB heap and no limit):
 
 | | Photon | geocoder |
 |---|---|---|
-| index on disk | 14.7 GB (+ 3.3 GB dumps) | 5.7 GB |
+| index on disk | 14.7 GB (+ 3.3 GB dumps) | 5.7 GB (format 2; format 3: ~43 % of it, measured on BE + LU) |
 | memory | 2.6–3.8 GB process + 5–6 GB page cache for good latency | ~10–130 MB process, the rest of the limit is page cache |
 | typing round (up to 4 parallel requests), 1 client, p50 / p95 / p99 | 12.6 / 32.1 / 48.3 ms | 3.9 / 15.1 / 33.9 ms |
 | `/reverse` and nearby (`osm_tag`), 1 client, p95 | 9.8 / 9.4 ms | 4.6 / 6.0 ms |
 | throughput, 8 clients | 413 req/s | 1,905 req/s (2,450–2,630 when its index stays in the page cache) |
-| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk |
+| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk (format 2; format 3: ~0.3× its index, measured on BE + LU) |
 
 Recall (R@1 / R@5, %), same queries and hit rules, tuning set | holdout:
 
@@ -443,7 +461,9 @@ Where the geocoder is behind (a few variants), it is by one or two queries, most
 between distinct objects of the same name (which of two equal "Pizza Hut"s comes first) and
 one bilingual street ("Malmedyer Straße" answered with its French name "Route de Malmedy"). Photon was warm for hours; the geocoder ran a
 warm-up pass after a cold start. **Planet** (not built yet; extrapolated from Photon's 95 GB
-planet index, ×6.5): ~36 GB index, ~2.5 h build on 5 threads, ~140 GB disk while building.
+planet index, ×6.5, for format 2): ~36 GB index, ~2.5 h build on 5 threads, ~140 GB disk while
+building; format 3 should take less than half of the index and a fifth of that disk
+([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)).
 Its memory should stay near the measured ~1.5× `GEOCODER_MEM_MB` (the sort buffers, the
 indexing heap and the string tables are fractions of it; what isn't — one street's houses at a
 time, the country names — is small), but that is a design bound, not a measurement.
@@ -455,7 +475,9 @@ time, the country names — is small), but that is a design bound, not a measure
   The web app draws them under translucent roads and light labels (hybrid style).
 - **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.5 GB):
   hillshade, 3D relief while tilted, and contour lines computed in the browser
-  (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`.
+  (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`. The places service reads
+  ground heights from it too (the weather card's station), so the serve host keeps no
+  elevation tiles: route elevation profiles come from the routing graph (ADR 0017).
 - **Rain radar**: the DWD composite with its two-hour nowcast, proxied and cached by the
   places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object

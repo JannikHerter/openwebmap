@@ -1,0 +1,86 @@
+{
+  "entities": {
+    "Q190804": {
+      "id": "Q190804",
+      "descriptions": {
+        "en": {
+          "language": "en",
+          "value": "museum in Amsterdam, Netherlands"
+        },
+        "nl": {
+          "language": "nl",
+          "value": "museum in Amsterdam, Nederland"
+        },
+        "de": {
+          "language": "de",
+          "value": "historisches Museum in Amsterdam, Niederlande"
+        }
+      },
+      "claims": {
+        "P1329": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P1329",
+              "datavalue": {
+                "value": "+31-20-674-7352",
+                "type": "string"
+              }
+            },
+            "rank": "normal"
+          }
+        ],
+        "P6375": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P6375",
+              "datavalue": {
+                "value": {
+                  "text": "Museumstraat 1",
+                  "language": "nl"
+                },
+                "type": "monolingualtext"
+              }
+            },
+            "rank": "normal"
+          }
+        ],
+        "P281": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P281",
+              "datavalue": {
+                "value": "1071XX",
+                "type": "string"
+              }
+            },
+            "rank": "normal"
+          }
+        ],
+        "P18": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P18",
+              "datavalue": {
+                "value": "Rijksmuseum in Amsterdam.jpg",
+                "type": "string"
+              }
+            },
+            "rank": "normal"
+          }
+        ]
+      },
+      "sitelinks": {
+        "nlwiki": {
+          "title": "Rijksmuseum Amsterdam"
+        },
+        "enwiki": {
+          "title": "Rijksmuseum"
+        }
+      }
+    }
+  }
+}

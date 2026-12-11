@@ -325,6 +325,23 @@ export interface PlaceDescription {
   lang?: string;
 }
 
+/**
+ * Address and phone of the place's Wikidata item (CC0). The card uses them where OSM has none:
+ * a museum mapped as an area without `addr:*` gets the nearest street from the geocoder, often
+ * the wrong one (the Rijksmuseum: "Paulus Potterstraat" instead of "Museumstraat 1").
+ */
+export interface PlaceContact {
+  /** The street address as Wikidata writes it (P6375): "Museumstraat 1", "Hachmannplatz 16, 20099 Hamburg". */
+  address?: string;
+  /** P281 */
+  postcode?: string;
+  /** P1329, as written there: "+31-20-674-7352" */
+  phone?: string;
+  source: "Wikidata";
+  /** The item, to check or correct the values: https://www.wikidata.org/wiki/Q190804 */
+  url: string;
+}
+
 export interface PlaceMediaResponse {
   photos: PlacePhoto[];
   description?: PlaceDescription;
@@ -336,6 +353,8 @@ export interface PlaceMediaResponse {
   incomplete?: boolean;
   /** A search for more photos was left out (Commons busy): kept an hour, not a day. */
   skipped?: boolean;
+  /** Address and phone from Wikidata, when its item has them. */
+  contact?: PlaceContact;
 }
 
 // --- Reviews (apps/places /v1/reviews) -----------------------------------------------------

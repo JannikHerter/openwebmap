@@ -199,7 +199,7 @@ export function LayersPanel({
             <span className="layer-thumb">
               <Icon name={o.icon} size={20} />
             </span>
-            {o.label}
+            <span className="layer-label">{o.label}</span>
           </button>
         ))}
       </div>

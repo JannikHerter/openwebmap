@@ -10,9 +10,19 @@
       Departure time: 07:30 Berlin time on the first Wednesday at least 3 days after the
       timetable starts (DATA_DIR/timetable_metrics.json, e.g. data/transit/live), so runs on
       the same data use the same time; without DATA_DIR the next Wednesday from today.
-  scripts/data/bench-transit.py compare DIR_A DIR_B
+  scripts/data/bench-transit.py direct [--per-feed N] MOTIS_API OUT_DIR DATA_DIR TAG=FEED …
+      Straight to MOTIS (e.g. http://localhost:8095/api), for comparing two imports of the
+      same feeds: plans between stops (stop ids, no street legs, so no transit service or
+      Valhalla needed), the trips of their itineraries and departures. The stops are drawn
+      from each feed's stops.txt (FEED: the .gtfs.zip or an unpacked folder; TAG: its dataset
+      name in the MOTIS config) with a fixed seed: N plans and N departures per feed (default
+      40), plus 5 plans for each pair of feeds.
+      Saves and times one response per query like `run`.
+  scripts/data/bench-transit.py compare [--ignore-source] DIR_A DIR_B
       Compares two runs (same files, same departure time); only `debugOutput` (timings)
-      may differ.
+      may differ. --ignore-source: also each leg's and stop time's `source` (the GTFS file
+      and lines a trip was read from, a debug field no client reads), for two imports of
+      the same feeds from different paths or with rows left out.
 
 Results only compare between servers with the same data and without realtime/GBFS
 (their updates change answers from minute to minute): use a copy of the data with the
@@ -20,14 +30,18 @@ Results only compare between servers with the same data and without realtime/GBF
 (TRANSIT_GBFS_SNAPSHOT, apps/transit/scripts/gbfs-snapshot.ts --save).
 """
 
+import csv
 import datetime as dt
+import io
 import json
 import os
 import sys
 import time
 import urllib.error
 import urllib.parse
+import random
 import urllib.request
+import zipfile
 import zoneinfo
 
 # plans that may legitimately find nothing (the 15 min walk reaches no stop; the
@@ -188,7 +202,91 @@ def run(base, out, passes, data_dir=None):
     return not failures
 
 
-def compare(a, b):
+def feed_stations(path):
+    """Stop ids of a feed's stations (stops without a parent), sorted."""
+    if os.path.isdir(path):
+        raw = open(os.path.join(path, "stops.txt"), encoding="utf-8-sig", newline="").read()
+    else:
+        with zipfile.ZipFile(path) as z:
+            raw = z.read("stops.txt").decode("utf-8-sig")
+    rows = csv.DictReader(io.StringIO(raw))
+    return sorted(r["stop_id"] for r in rows
+                  if r.get("location_type", "0") in ("", "0", "1") and not r.get("parent_station"))
+
+
+def direct(base, out, data_dir, feeds, per_feed=40):
+    os.makedirs(out, exist_ok=True)
+    base = base.rstrip("/")
+    t = departure(data_dir)
+    print("departure", t)
+    rnd = random.Random(20261210)
+    picked = {}
+    for spec in feeds:
+        tag, path = spec.split("=", 1)
+        stations = feed_stations(path)
+        picked[tag] = [f"{tag}_{s}" for s in rnd.sample(stations, min(2 * per_feed, len(stations)))]
+    qs = {}
+    for tag, ids in picked.items():
+        for i in range(0, len(ids) - 1, 2):
+            q = dict(fromPlace=ids[i], toPlace=ids[i + 1], time=t, numItineraries="5",
+                     searchWindow="3600", detailedTransfers="false", language="en")
+            qs[f"plan-{tag}-{i // 2:02d}"] = f"{base}/v6/plan?{urllib.parse.urlencode(q)}"
+        for i, s in enumerate(ids[:per_feed]):
+            q = dict(stopId=s, time=t, n="20", language="en")
+            qs[f"stop-{tag}-{i:02d}"] = f"{base}/v6/stoptimes?{urllib.parse.urlencode(q)}"
+    tags = sorted(picked)
+    for a in tags:  # across feeds (cross-border trips, merged duplicates)
+        for b in tags:
+            if a != b:
+                for i in range(min(5, len(picked[a]), len(picked[b]))):
+                    q = dict(fromPlace=picked[a][i], toPlace=picked[b][i], time=t,
+                             numItineraries="5", searchWindow="3600",
+                             detailedTransfers="false", language="en")
+                    qs[f"plan-{a}-{b}-{i}"] = f"{base}/v6/plan?{urllib.parse.urlencode(q)}"
+    times, failures, found = {}, [], 0
+    for k, u in qs.items():
+        secs, status, body = get(u)
+        times[k] = [secs]
+        open(os.path.join(out, f"{k}.json"), "wb").write(body)
+        if status != 200:
+            failures.append(f"{k}: HTTP {status}")
+            continue
+        j = json.loads(body)
+        if k.startswith("plan-") and j.get("itineraries"):
+            found += 1
+            tid = next((leg["tripId"] for leg in j["itineraries"][0]["legs"]
+                        if leg.get("tripId")), None)
+            if tid:
+                tu = f"{base}/v6/trip?{urllib.parse.urlencode(dict(tripId=tid, language='en'))}"
+                secs, status, body = get(tu)
+                times[f"trip-{k}"] = [secs]
+                open(os.path.join(out, f"trip-{k}.json"), "wb").write(body)
+                if status != 200:
+                    failures.append(f"trip-{k}: HTTP {status}")
+    json.dump({"departure": t, "times": times}, open(os.path.join(out, "_times.json"), "w"),
+              indent=1)
+    n_plans = sum(k.startswith("plan-") for k in qs)
+    print(f"{len(times)} answers: {found} of {n_plans} plans with itineraries")
+    for kind in ("plan-", "stop-", "trip-"):
+        xs = [x for k, v in times.items() if k.startswith(kind) for x in v]
+        if xs:
+            print(f"{kind:9} n={len(xs):3} p50={pct(xs, 50) * 1000:7.1f} ms"
+                  f"  p95={pct(xs, 95) * 1000:7.1f} ms  max={max(xs) * 1000:7.1f} ms")
+    for f in failures:
+        print("FAIL", f)
+    return not failures and found > 0
+
+
+def compare(a, b, ignore_source=False):
+    def drop_source(j):
+        if isinstance(j, dict):
+            j.pop("source", None)
+            for v in j.values():
+                drop_source(v)
+        elif isinstance(j, list):
+            for v in j:
+                drop_source(v)
+
     def norm(raw):
         try:
             j = json.loads(raw)
@@ -196,6 +294,8 @@ def compare(a, b):
             return raw
         if isinstance(j, dict):
             j.pop("debugOutput", None)
+        if ignore_source:
+            drop_source(j)
         return j
 
     def departure_of(d):
@@ -231,8 +331,14 @@ if __name__ == "__main__":
         ok = run(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 3,
                  sys.argv[5] if len(sys.argv) > 5 else None)
         sys.exit(0 if ok else 1)
+    elif len(sys.argv) >= 8 and sys.argv[1:3] == ["direct", "--per-feed"]:
+        sys.exit(0 if direct(*sys.argv[4:7], sys.argv[7:], per_feed=int(sys.argv[3])) else 1)
+    elif len(sys.argv) >= 6 and sys.argv[1] == "direct":
+        sys.exit(0 if direct(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]) else 1)
     elif len(sys.argv) == 4 and sys.argv[1] == "compare":
         sys.exit(0 if compare(sys.argv[2], sys.argv[3]) else 1)
+    elif len(sys.argv) == 5 and sys.argv[1:3] == ["compare", "--ignore-source"]:
+        sys.exit(0 if compare(sys.argv[3], sys.argv[4], ignore_source=True) else 1)
     else:
         print(__doc__)
         sys.exit(2)

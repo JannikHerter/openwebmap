@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeGraphId, tileKeyOf } from "./graph-id.ts";
-import { GraphTile } from "./graph-tile.ts";
+import { GraphTile, USE_CONSTRUCTION } from "./graph-tile.ts";
 import { recoverShortcut, ShortcutIndex, type TileLookup } from "./shortcuts.ts";
 import { graphTile, type TestEdge } from "./testing.ts";
 
@@ -19,7 +19,9 @@ const edge = (id: number) => encodeGraphId({ level: 0, tileId: 3106, id });
  *   D: 7 D→C, 8 D⇒A (shortcut)
  *   E: 9 E→B
  */
-function motorway(overrides: { bc?: Partial<TestEdge> } = {}): TileLookup {
+function motorway(
+  overrides: { bc?: Partial<TestEdge>; side?: Partial<TestEdge> } = {},
+): TileLookup {
   const road = { classification: 0, use: 0 };
   const tile = graphTile(TILE, [
     [
@@ -29,7 +31,15 @@ function motorway(overrides: { bc?: Partial<TestEdge> } = {}): TileLookup {
     [
       { ...road, endNode: node(0), oppIndex: 0, length: 1000, speed: 120 },
       { ...road, endNode: node(2), oppIndex: 0, length: 1000, speed: 120, ...overrides.bc },
-      { classification: 4, use: 0, endNode: node(4), oppIndex: 0, length: 1000, speed: 50 },
+      {
+        classification: 4,
+        use: 0,
+        endNode: node(4),
+        oppIndex: 0,
+        length: 1000,
+        speed: 50,
+        ...overrides.side,
+      },
     ],
     [
       { ...road, endNode: node(1), oppIndex: 1, length: 1000, speed: 120 },
@@ -39,7 +49,17 @@ function motorway(overrides: { bc?: Partial<TestEdge> } = {}): TileLookup {
       { ...road, endNode: node(2), oppIndex: 1, length: 1000, speed: 120, superseded: 1 },
       { ...road, endNode: node(0), oppIndex: 1, length: 3000, isShortcut: true, shortcut: 1 },
     ],
-    [{ classification: 4, use: 0, endNode: node(1), oppIndex: 2, length: 1000, speed: 50 }],
+    [
+      {
+        classification: 4,
+        use: 0,
+        endNode: node(1),
+        oppIndex: 2,
+        length: 1000,
+        speed: 50,
+        ...overrides.side,
+      },
+    ],
   ]);
   const parsed = GraphTile.fromBuffer(tile);
   return (key) => (key === TILE ? parsed : undefined);
@@ -67,10 +87,45 @@ describe("recoverShortcut", () => {
 });
 
 describe("ShortcutIndex", () => {
-  const index = () => ShortcutIndex.build([TILE], motorway());
+  // the side road at B is under construction: B has two roads that can form a shortcut, the
+  // only kind of node Valhalla contracts
+  const graph = () => motorway({ side: { use: USE_CONSTRUCTION } });
+  const index = () => new ShortcutIndex([TILE], graph());
+  const live = (...ids: number[]) => new Map(ids.map((id) => [id, { speedKph: 50 }]));
 
-  it("indexes every shortcut of the tile", () => {
-    expect(index().stats).toMatchObject({ tiles: 1, shortcuts: 2, unrecovered: 0, baseEdges: 6 });
+  it("looks up shortcuts only for the edges with live data, once", () => {
+    const i = index();
+    expect(i.stats).toMatchObject({ tiles: 1, shortcuts: 0, edgesLookedUp: 0 });
+    // C→D is the last edge of A⇒D: found by walking back C → B → A
+    expect([...i.shortcutSpeeds(live(edge(6))).keys()]).toEqual([edge(1)]);
+    expect(i.stats).toMatchObject({
+      edgesLookedUp: 1,
+      edgesCovered: 1,
+      shortcuts: 1,
+      baseEdges: 3,
+    });
+    i.shortcutSpeeds(live(edge(6), edge(3)));
+    expect(i.stats).toMatchObject({ edgesLookedUp: 2, shortcuts: 1 });
+  });
+
+  it("finds the shortcut over each edge of a chain, in its direction", () => {
+    const i = index();
+    for (const e of [0, 3, 6])
+      expect([...i.shortcutSpeeds(live(edge(e))).keys()]).toEqual([edge(1)]);
+    for (const e of [7, 5, 2])
+      expect([...i.shortcutSpeeds(live(edge(e))).keys()]).toEqual([edge(8)]);
+  });
+
+  it("doesn't put roads that can't form a shortcut under one", () => {
+    expect(index().shortcutSpeeds(live(edge(4), edge(9))).size).toBe(0);
+  });
+
+  it("walks back only through nodes Valhalla contracts", () => {
+    // a drivable side road at B: Valhalla wouldn't build A⇒D over B. Its first edge still
+    // finds it (at A, where it begins); the edges behind B don't
+    const i = new ShortcutIndex([TILE], motorway());
+    expect([...i.shortcutSpeeds(live(edge(0))).keys()]).toEqual([edge(1)]);
+    expect(i.shortcutSpeeds(live(edge(3))).size).toBe(0);
   });
 
   it("closes a shortcut when one of its edges is closed, only in that direction", () => {
@@ -98,9 +153,15 @@ describe("ShortcutIndex", () => {
     expect(index().tiles()).toEqual([{ tileKey: TILE, edgeCount: 10 }]);
   });
 
+  it("closes the extract with the index", () => {
+    let closed = 0;
+    new ShortcutIndex([TILE], motorway(), () => closed++).close();
+    expect(closed).toBe(1);
+  });
+
   it("skips tiles above level 1 (they have no shortcuts)", () => {
     const level2 = encodeGraphId({ level: 2, tileId: 753001, id: 0 });
-    expect(ShortcutIndex.build([level2], motorway()).stats.tiles).toBe(0);
+    expect(new ShortcutIndex([level2], motorway()).stats.tiles).toBe(0);
     expect(tileKeyOf(edge(1))).toBe(TILE);
   });
 });

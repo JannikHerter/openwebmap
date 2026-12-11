@@ -397,6 +397,12 @@ function clamp(value: number, min: number, max: number): number {
 const MAX_TRACK_POINTS = 1500;
 /** Valhalla's default limit is 50; a planned trip rarely meets more than a few closures. */
 const MAX_EXCLUDED = 20;
+/**
+ * A truck's stop that only low or closed roads lead to (Berlin Hbf: its car park, 2 m high,
+ * and a closed forecourt): the stop on a road nearby a truck may use, and not in a tunnel
+ * (a ramp under the station). Valhalla allows up to 200 m (service_limits.max_radius).
+ */
+const TRUCK_NEARBY = { radius: 150, search_filter: { exclude_tunnel: true } };
 
 /**
  * Valhalla reads `date_time` as local time at the start of the route. All countries we
@@ -437,8 +443,9 @@ async function request(
   /**
    * `weights`: costing options over the chosen ones (`reweighed`). `elevation`: the heights
    * along a bike or walking route (always with alternates: those are routes to show).
+   * `nearby`: a truck's stops on a road nearby (`TRUCK_NEARBY`).
    */
-  extra: { weights?: Record<string, unknown>; elevation?: boolean } = {},
+  extra: { weights?: Record<string, unknown>; elevation?: boolean; nearby?: boolean } = {},
 ): Promise<ValhallaResponse> {
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
@@ -452,6 +459,7 @@ async function request(
       // allowed (a stop in a dead end). "through" would route past it, and Valhalla's
       // "break_through" makes the leg but forbids the U-turn
       type: "break",
+      ...(extra.nearby ? TRUCK_NEARBY : {}),
     })),
     costing,
     costing_options: costingOpts,
@@ -476,6 +484,24 @@ async function request(
     data = (await res.json()) as ValhallaResponse;
   } catch {
     throw new RoutingError(`routing failed: HTTP ${res.status}`, false);
+  }
+  // a truck's stop that only low or closed roads lead to: from and to a road nearby. Before
+  // the try without the time below (which tries nearby again itself)
+  if (data.error_code === 442 && costing === "truck" && !extra.nearby) {
+    const nearby = await request(
+      waypoints,
+      mode,
+      options,
+      live,
+      alternates,
+      signal,
+      when,
+      exclude,
+      timed,
+      false,
+      { ...extra, nearby: true },
+    ).catch(() => undefined);
+    if (nearby?.trip) return nearby;
   }
   // a start or destination in a pedestrian zone only open to cars at certain hours: no path
   // now. The route outside those hours, with a note, beats "no route found".

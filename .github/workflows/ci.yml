@@ -21,6 +21,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      # the offline recipes' test compares its map cut with `pmtiles extract`: the tool, in
+      # the version the data scripts install
+      - run: |
+          v="$(sed -n 's/^PMTILES_VERSION="\(.*\)"$/\1/p' scripts/data/download.sh)"
+          mkdir -p data/bin
+          curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${v}/go-pmtiles_${v}_Linux_x86_64.tar.gz" |
+            tar -xz -C data/bin pmtiles
+          data/bin/pmtiles version
       - run: pnpm test
       - run: pnpm --filter @openwebmap/web build
       # built app served through the real gateway config (Docker is available on ubuntu runners)

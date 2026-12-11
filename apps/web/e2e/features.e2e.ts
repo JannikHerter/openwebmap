@@ -1198,7 +1198,18 @@ test("place card shows open reviews, the description and travel guide as plain t
 
 test("place card asks for photos by the place's name and shows where they come from", async ({
   page,
-}) => {
+}, testInfo) => {
+  // a 1×1 PNG in both sizes, so the test needs no image service (not as data: URLs, which
+  // Chromium's srcset choice treats as already loaded)
+  await page.route("**/test-photo/*", (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
+  );
   let asked: URL | undefined;
   await page.route("**/api/places/v1/media?*", (route) => {
     asked = new URL(route.request().url());
@@ -1212,8 +1223,8 @@ test("place card asks for photos by the place's name and shows where they come f
             sourceUrl: "https://commons.wikimedia.org/wiki/File:Dom.jpg",
             author: "A. Author",
             license: "CC BY-SA 4.0",
-            // a 1×1 PNG, so the test needs no image service
-            url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+            url: "/test-photo/full.png",
+            smallUrl: "/test-photo/small.png",
             width: 1,
             height: 1,
           },
@@ -1236,6 +1247,13 @@ test("place card asks for photos by the place's name and shows where they come f
     "https://creativecommons.org/licenses/by-sa/4.0/",
   );
   expect(asked?.searchParams.get("name")).toBe("Kölner Dom");
+  // the size the service fetches ahead is the one the card shows: the small one in the
+  // desktop panel, the full one across a phone's screen (2.6 device pixels per pixel)
+  const hero = asked?.searchParams.get("hero");
+  expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
+  await expect
+    .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
+    .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));
 });
 
 test("place card asks for the pictures of all of an object's panoramax keys", async ({ page }) => {
@@ -1303,10 +1321,32 @@ test("place card shows air quality from the nearest station", async ({ page }) =
   );
 });
 
+/**
+ * A live-location relay of the test's own, for `route()`: the stack's allows 10 new shares an
+ * hour, for all the test runs on the machine together. Like the real one it hands out the
+ * share, keeps the last encrypted position and forgets it on a DELETE (then 404, "ended").
+ */
+function fakeLiveRelay(id: string) {
+  let blob: { iv?: string; data?: string } | undefined = {};
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  return async (route: Route) => {
+    const method = route.request().method();
+    if (method === "POST")
+      return route.fulfill({ status: 201, json: { id, token: "t", expiresAt } });
+    if (!blob) return route.fulfill({ status: 404, json: { error: "ended" } });
+    if (method === "PUT") blob = route.request().postDataJSON();
+    if (method === "DELETE") blob = undefined;
+    if (method !== "GET") return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { expiresAt, ...blob } });
+  };
+}
+
 test("live location: the link shows the sharer's position, then the end", async ({
   page,
   browser,
 }) => {
+  const relay = fakeLiveRelay("e2eLinkLive00001");
+  await page.route("**/api/places/v1/live**", relay);
   await page.goto("/#map=12/52.52/13.405");
   // started from the settings (or directions); the home screen only shows a running share
   await page.getByRole("button", { name: "Settings" }).click();
@@ -1319,6 +1359,7 @@ test("live location: the link shows the sharer's position, then the end", async 
   expect(link).toMatch(/\?live=[\w-]{16}#k=[\w-]{43}$/);
 
   const viewer = await browser.newPage();
+  await viewer.route("**/api/places/v1/live**", relay);
   // what the viewer asks our APIs about the area in view: nothing, while watching (ADR 0009)
   const aboutTheArea: string[] = [];
   const areaApis = [
@@ -1348,7 +1389,7 @@ test("live location: the link shows the sharer's position, then the end", async 
     let deletes = 0;
     await page.route("**/api/places/v1/live/*", (route) => {
       if (route.request().method() === "DELETE" && deletes++ === 0) return route.abort();
-      return route.continue();
+      return route.fallback();
     });
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(page.getByText("Stopping…")).toBeVisible();
@@ -1375,22 +1416,7 @@ test("live location: the link shows the sharer's position, then the end", async 
 });
 
 test("live location: the nearby list doesn't look around the sharer", async ({ page, browser }) => {
-  // a relay of the test's own: the stack's allows 10 new shares an hour, for all the test runs
-  // on the machine together (the link test above uses the real one)
-  let blob: { iv?: string; data?: string } = {};
-  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
-  const relay = async (route: Route) => {
-    const method = route.request().method();
-    if (method === "POST") {
-      return route.fulfill({
-        status: 201,
-        json: { id: "e2eNearbyLive001", token: "t", expiresAt },
-      });
-    }
-    if (method === "PUT") blob = route.request().postDataJSON();
-    if (method !== "GET") return route.fulfill({ status: 204 });
-    return route.fulfill({ json: { expiresAt, ...blob } });
-  };
+  const relay = fakeLiveRelay("e2eNearbyLive001");
   await page.context().route("**/api/places/v1/live**", relay);
   // the sharer in Berlin (the config's position)
   await page.goto("/#map=12/52.52/13.405");

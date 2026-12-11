@@ -51,13 +51,23 @@ export const config = {
    * Docker bridge), so a test run needs more.
    */
   liveSharesPerHour: Number(env("LIVE_SHARES_PER_HOUR", "10")),
+  /**
+   * The Android app's offline region files (data/tiles/offline): those that are recipes are
+   * assembled here (offline-files.ts, ADR 0018).
+   */
+  offlineDir: env("PLACES_OFFLINE_DIR", resolve(repoRoot, "data/tiles/offline")),
   /** Path prefix under which the gateway exposes this service (for proxy URLs). */
   publicPrefix: env("PLACES_PUBLIC_PREFIX", "/api/places"),
   /** GitHub repository (owner/name) whose `android-v*` releases the web app offers. */
   androidRepo: env("PLACES_ANDROID_REPO", "JannikHerter/openwebmap"),
   /**
-   * Valhalla, for the ground height of a place (`/height`): its weather forecast comes from a
-   * station at about the same height. Without it the nearest station is used.
+   * The terrain archive (Mapterhorn, the map's hillshade), for the ground height of a place:
+   * its weather forecast comes from a station at about the same height (ADR 0017).
+   */
+  terrainFile: env("PLACES_TERRAIN_FILE", resolve(repoRoot, "data/tiles/terrain.pmtiles")),
+  /**
+   * Valhalla's `/height`, asked where the terrain archive has no height (no file, or outside
+   * it): useful only with elevation tiles mounted. Without any height the nearest station is used.
    */
   valhallaUrl: env("PLACES_VALHALLA_URL", "http://localhost:8002"),
   /** OSM API for "report a problem" notes (the dev API for testing: master.apis.dev.openstreetmap.org). */
