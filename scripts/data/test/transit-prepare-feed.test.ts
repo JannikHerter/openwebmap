@@ -250,7 +250,7 @@ describe("transit-prepare-feed.py", () => {
       "58 stay-seated transfers left out: their 32 trips chain in more than 10,000 ways or in a circle",
     );
     // (no block_id in this feed: every link left out is lost)
-    expect(log).toContain("58 of them are lost");
+    expect(log).toContain("at least 58 of them are lost");
     expect(out("transfers.txt")).toBe(head + kept);
     // the small chain's trip is still kept outside the imported days, the big group's not
     expect(out("trips.txt")).toContain("r2,later,t3,x\n");
@@ -273,7 +273,7 @@ describe("transit-prepare-feed.py", () => {
         .join("");
     const log = run(feed({ ...FILES, "trips.txt": trips, "transfers.txt": transfers }));
     expect(log).toContain("6 stay-seated transfers left out: their 6 trips");
-    expect(log).toContain("4 of them are lost");
+    expect(log).toContain("at least 4 of them are lost");
     expect(out("transfers.txt")).toBe(`${head}s1,s2,04,e1,e2\n`);
   });
 

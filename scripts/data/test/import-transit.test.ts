@@ -16,7 +16,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A zip with a transfers.txt of this text (none if undefined). */
-function zip(transfers: string | undefined): string {
+function zip(transfers: string | Buffer | undefined): string {
   const path = join(dir, `${Math.random().toString(36).slice(2)}.zip`);
   const text = join(dir, "transfers.txt");
   if (transfers !== undefined) writeFileSync(text, transfers);
@@ -43,6 +43,14 @@ describe("seated_transfers", () => {
     expect(fn).not.toBe("");
     expect(seated(zip(`${head}s1,s2,4,t1,t2\n`))).toBe(true);
     expect(seated(zip(`\ufeff${head}s1,s2,1,,\r\n"s1","s2"," 04 ","t1","t2"\r\n`))).toBe(true);
+    // header names with blanks (MOTIS trims them), a byte that isn't UTF-8 before the row
+    const spaced = "from_stop_id, to_stop_id , transfer_type ,from_trip_id,to_trip_id\n";
+    const bad = Buffer.concat([
+      Buffer.from(`${spaced}s1,s`),
+      Buffer.from([0xff]),
+      Buffer.from(",1,,\ns1,s2,4,t1,t2\n"),
+    ]);
+    expect(seated(zip(bad))).toBe(true);
   });
 
   it("lets a feed without one, without transfers.txt or not a zip be imported from the zip", () => {

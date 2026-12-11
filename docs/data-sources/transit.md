@@ -132,7 +132,8 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   link (bus 301 Tengen → Singen) stays one leg without a change even in an import with no
   type 4 row at all. CH alone with the window: 2026's file 16 s, 2.16 GB heap, 384 MB
   `tt.bin` (without any type 4 row: 22 s, 2.06 GB, 374 MB); 2027's (first day 13 December)
-  prepared in 100 s at 168 MB, imported in 22 s, 1.5 GB heap, 301 MB `tt.bin`. Zürich HB →
+  prepared in 61 s at 220 MB (2026's: 178 s at 422 MB; `transit-prepare-feed.py` at this
+  PR's head), imported in 22 s, 1.5 GB heap, 301 MB `tt.bin`. Zürich HB →
   Bern, Genève → St. Gallen, Lausanne → Chur and Chur → Zermatt plan with both files. Once
   MOTIS ships a nigiri with the fix, the step can go; nigiri's own limit isn't free either
   (where it stops, it adds the group's trips singly and doesn't join their block), so compare
@@ -168,7 +169,17 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   needs the memory from elsewhere (its limits add up to 15.2 of 16 GB): lower
   `VALHALLA_MEMORY` by as much as `MOTIS_MEMORY` goes up.
 - Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
-  ids look like IFOPT ids, so their country stays unknown).
+  ids look like IFOPT ids, so their country stays unknown). The feed also has 525 German
+  stations (UIC numbers 80…, "ch_8014586" is Konstanz), and MOTIS sometimes shows its copy of a
+  German train: the S62 Konstanz → Singen at 16:06 on 2026-12-15 came as `ch_8014586 →
+  ch_8014558` (other trains there and at Lörrach as DELFI's; departure boards only DELFI's).
+  `stopCountry` reads the country from the UIC number (80 Germany, 84, 88, 82), so such a ride
+  keeps its Deutschlandticket.
+- **After a merge that adds or drops a feed's country notes or credit:** the timetable comes
+  with the next import, the web app only with its deployment (`OWM_VERSION`,
+  [hosting.md](../hosting.md)): until then the old build shows its notes and credits above the
+  new results. Deploy the web app with the import; installed Android apps keep theirs until
+  they update.
 - The 2026-12-10 attempt (PR #131) imported the zip as it was: 87 min instead of 1, the 13 GB
   limit hit (swapping) and a 6.9 GB `tt.bin` instead of 2.1 GB. That was before the import
   unpacked feeds (PR #127).
@@ -623,6 +634,10 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
   between Köln and Düsseldorf: MOTIS merges it with the DE feed's copy and the plan showed
   the Dutch one. Domestic trains stay regional, the Intercity direct (with its
   supplement) too: the option is about German tickets.
+- **CH (opentransportdata.swiss):** the feed's own classes, left as they are (2026-12-11
+  file): TGV 101; IC, EC, ICE and Railjet 102; IR 103; panorama trains (Glacier and Bernina
+  Express) 107; rack railways 116; special trains (EXT) 117. The option is about German
+  tickets, so Swiss trains aren't sorted further.
 
 The app says this next to the option and asks to check the ticket's conditions.
 

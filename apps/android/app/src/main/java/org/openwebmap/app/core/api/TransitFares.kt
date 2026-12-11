@@ -43,6 +43,10 @@ private val IFOPT = Regex("^[a-z0-9-]+_([a-z]{2}):", RegexOption.IGNORE_CASE)
 /** ATP's ids start with a country number: 0001, 0002, 0009 Luxembourg (0003 BE, 0004 FR, 0005 DE). */
 private val ATP = Regex("^lu_000(\\d)")
 
+/** The Swiss feed's stations abroad: UIC numbers (80 Germany, 84 Netherlands, 88 Belgium, 82 Luxembourg). */
+private val UIC = Regex("^ch_(?:Parent)?(8\\d)\\d{5}(?:_|$)")
+private val UIC_COUNTRIES = mapOf("80" to "de", "84" to "nl", "88" to "be", "82" to "lu")
+
 /**
  * The country a stop is in: from DELFI's IFOPT ids ("de_de:05315:11201", "de_pl:…"), ATP's ids
  * (Luxembourg's outline is too rough for the Moselle villages), else the rough outlines, which
@@ -52,6 +56,7 @@ private val ATP = Regex("^lu_000(\\d)")
 fun stopCountry(stop: TransitStop): String? {
     IFOPT.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.lowercase()?.let { return it.takeIf { c -> c in setOf("de", "nl", "be", "lu") } }
     ATP.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.let { return if (it in setOf("1", "2", "9")) "lu" else null }
+    UIC.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.let { return UIC_COUNTRIES[it] }
     if (!COUNTRIES_BOUNDS.contains(stop.lngLat)) return null
     val country = countryAt(stop.lngLat)
     return if (country == "de" && stop.stopId != null) null else country

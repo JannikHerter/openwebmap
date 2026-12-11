@@ -146,9 +146,12 @@ seated_transfers() { # zip
 import csv, io, sys, zipfile
 try:
     with zipfile.ZipFile(sys.argv[1]) as z, z.open("transfers.txt") as f:
-        rows = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig"))
+        # (a byte it can't read doesn't end the search: that would import the zip)
+        rows = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace"))
+        head = [h.strip() for h in next(rows, [])]
+        ty = head.index("transfer_type") if "transfer_type" in head else -1
         seated = lambda v: v.isascii() and v.isdigit() and int(v) == 4  # "04" too, as MOTIS
-        sys.exit(0 if any(seated((r.get("transfer_type") or "").strip()) for r in rows) else 1)
+        sys.exit(0 if ty >= 0 and any(len(r) > ty and seated(r[ty].strip()) for r in rows) else 1)
 except (KeyError, OSError, zipfile.BadZipFile, UnicodeDecodeError, csv.Error):
     # no transfers.txt (none to fear), or one this can't read: imported from the zip, as before
     sys.exit(1)

@@ -803,9 +803,9 @@ GitHub, more code on the box (the API and the artifact's zip), and a token that 
 
 **When the import outgrows the runner.** A public repository's standard Linux runner has
 4 vCPU, 16 GB RAM and 14 GB of SSD (checked 2026-12-09; 84 GB were free); the import needs
-5.2 GB of heap for DE + NL + LU + CH (4.6 GB without CH; 7.8 GB before the feeds were
+5.2 GB of heap for DE + NL + LU + CH (4.7 GB without CH on 2026-12-11; 7.8 GB before the feeds were
 unpacked into folders), so
-`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria, Switzerland or France each add
+`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria or France each add
 their timetable to the same import. How far that goes:
 [research/2026-12-transit-import-scaling.md](research/2026-12-transit-import-scaling.md). Beyond ~13 GB: run the same three steps
 (`download-transit.sh`, `import-transit.sh build`, `upload-transit.sh`) on an hourly cloud

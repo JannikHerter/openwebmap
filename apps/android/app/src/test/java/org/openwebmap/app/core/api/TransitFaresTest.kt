@@ -71,6 +71,11 @@ class TransitFaresTest {
         assertNull(stopCountry(oberbillig))
         assertNull(stopCountry(stop("Thionville, Gare", 6.17, 49.354, "lu_000400000098")))
         assertEquals("lu", stopCountry(stop("Colmar-Berg", 6.09, 49.8, "lu_000100000001")))
+        // the Swiss feed's stations abroad by UIC number (the Swiss copy of the S62 Konstanz–Singen)
+        assertEquals("de", stopCountry(stop("Konstanz", 9.177, 47.659, "ch_8014586")))
+        assertEquals("de", stopCountry(stop("Singen", 8.84, 47.758, "ch_8014558_gen:missingSLOID_pf:1")))
+        assertNull(stopCountry(stop("Zürich HB", 8.54, 47.378, "ch_8503000")))
+        assertNull(stopCountry(stop("Basel SBB", 7.589, 47.547, "ch_ch:1:sloid:7000:3:5")))
     }
 
     @Test

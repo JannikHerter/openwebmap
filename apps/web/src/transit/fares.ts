@@ -49,11 +49,15 @@ const LONG_DISTANCE_MODES: ReadonlySet<MotisMode> = new Set([
  * The country a stop is in. DELFI's stop ids are IFOPT ids and start with the country
  * ("de:05315:11201", "pl:…"; MOTIS puts the feed's tag in front: "de_de:…"). ATP's ids start
  * with a country number: 0001, 0002 and 0009 Luxembourg, 0003 Belgium, 0004 France, 0005 Germany
- * (only Luxembourg's are of use: its outline is too rough for the Moselle villages). Otherwise
+ * (only Luxembourg's are of use: its outline is too rough for the Moselle villages). The Swiss
+ * feed's stations abroad have UIC numbers: 80 Germany, 84 Netherlands, 88 Belgium, 82
+ * Luxembourg ("ch_8014586" is Konstanz: MOTIS shows the Swiss copy of a German S-Bahn). Otherwise
  * the rough outlines of region.ts, which call everything outside NL, BE, LU, AT, CH and LI
  * Germany: a stop of the Dutch feed there (Emmerich) is left unknown. (OpenOV's station ids are IFOPT ids too:
  * "nl_DE:S:…" is Aachen Hbf.)
  */
+const UIC_COUNTRIES: Readonly<Record<string, Country>> = { 80: "de", 84: "nl", 88: "be", 82: "lu" };
+
 export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Country | undefined {
   const id = stop.stopId ?? "";
   const ifopt = /^[a-z0-9-]+_([a-z]{2}):/i.exec(id)?.[1]?.toLowerCase();
@@ -61,6 +65,8 @@ export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Count
     return ifopt === "de" || ifopt === "nl" || ifopt === "be" || ifopt === "lu" ? ifopt : undefined;
   const atp = /^lu_000(\d)/.exec(id)?.[1];
   if (atp) return atp === "1" || atp === "2" || atp === "9" ? "lu" : undefined;
+  const uic = /^ch_(?:Parent)?(8\d)\d{5}(?:_|$)/.exec(id)?.[1];
+  if (uic) return UIC_COUNTRIES[uic];
   if (!inCountries(stop.lngLat)) return undefined;
   const country = countryAt(stop.lngLat);
   return country === "de" && stop.stopId ? undefined : country;
