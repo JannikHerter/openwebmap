@@ -301,6 +301,37 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
   return out;
 }
 
+/** A stop this far from where the route reaches it was moved by the router: the UI says so. */
+export const MISSED_STOP_M = 200;
+
+/**
+ * The stop the route misses most, when by `MISSED_STOP_M` or more. The router takes the nearest
+ * way the trip may use, which can be far away: a hike limited to T1 turns round 2 km below the
+ * Zugspitzplatt. `stops` are the trip's points (start first, destination last); a null one
+ * isn't checked. `index` is the stop's position in that list.
+ */
+export function missedStop(
+  route: Pick<Route, "shape" | "maneuvers">,
+  stops: Array<LngLat | null>,
+): { index: number; meters: number } | undefined {
+  const reached: Array<[number, LngLat | undefined]> = [
+    [0, route.shape[0]],
+    ...route.maneuvers.flatMap(
+      (m): Array<[number, LngLat | undefined]> =>
+        m.stop === undefined ? [] : [[m.stop, route.shape[m.beginShapeIndex]]],
+    ),
+    [stops.length - 1, route.shape.at(-1)],
+  ];
+  let worst: { index: number; meters: number } | undefined;
+  for (const [index, at] of reached) {
+    const stop = stops[index];
+    if (!stop || !at) continue;
+    const meters = distanceM(at, stop);
+    if (meters >= MISSED_STOP_M && meters > (worst?.meters ?? 0)) worst = { index, meters };
+  }
+  return worst;
+}
+
 export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;
 export const ROAD_KEYS_BIKE = ["cycleway", "quiet", "main", "path"] as const;
 export const ROAD_KEYS_CAR = ["motorway", "main", "local"] as const;

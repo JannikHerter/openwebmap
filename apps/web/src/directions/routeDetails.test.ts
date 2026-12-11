@@ -3,6 +3,8 @@ import { cumulative, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import {
   chunkShape,
   laneIcon,
+  MISSED_STOP_M,
+  missedStop,
   signalPositions,
   speedLimitAt,
   speedLimitSpans,
@@ -192,5 +194,32 @@ describe("signalPositions", () => {
       { length: 0.3, end_node: { traffic_signal: true } },
     ];
     expect(signalPositions(edges, 1000).map(Math.round)).toEqual([1100, 1350, 1670]);
+  });
+});
+
+describe("missedStop", () => {
+  const a: LngLat = [11, 47.4];
+  const b: LngLat = [11.01, 47.4];
+  const c: LngLat = [11.02, 47.4];
+  // a stop maneuver where the route reaches stop 1 (shape index 1)
+  const route = (shape: LngLat[]) => ({
+    shape,
+    maneuvers: [{ beginShapeIndex: 1, stop: 1 }] as never,
+  });
+  const off = (p: LngLat, m: number): LngLat => [p[0], p[1] + m / 111_320];
+
+  it("finds the stop the router moved, also one on the way", () => {
+    expect(missedStop(route([a, b, c]), [a, b, c])).toBeUndefined();
+    const moved = missedStop(route([a, off(b, -2000), c]), [a, b, c]);
+    expect(moved?.index).toBe(1);
+    expect(moved?.meters).toBeGreaterThan(1900);
+    expect(missedStop(route([off(a, 500), b, c]), [a, b, c])?.index).toBe(0);
+    expect(missedStop(route([a, b, off(c, 900)]), [a, b, c])?.index).toBe(2);
+  });
+
+  it("names the worst one, skips unchecked stops and keeps small moves quiet", () => {
+    expect(missedStop(route([off(a, 500), off(b, 900), c]), [a, b, c])?.index).toBe(1);
+    expect(missedStop(route([a, off(b, 900), c]), [a, null, c])).toBeUndefined();
+    expect(missedStop(route([a, off(b, MISSED_STOP_M - 20), c]), [a, b, c])).toBeUndefined();
   });
 });

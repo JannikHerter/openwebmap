@@ -546,9 +546,19 @@ test("a hike whose limit stops it short of the destination says so", async ({ pa
   // at T1 the paths end ~2 km below the Zugspitzplatt: Valhalla "arrives" there
   await page.goto("/?dir=11.0447,47.4577;10.9853,47.4211&mode=pedestrian&walk=hike&sac=1");
   await expect(page.locator(".route-ends-short")).toContainText(
-    "the way on is harder than you allowed",
+    "may be harder than your hiking limit allows",
     { timeout: 30_000 },
   );
+});
+
+test("a hike that turns round below its summit stop says so", async ({ page }) => {
+  // there and back: the destination is reached, but the summit (stop 1) is 2 km away
+  await page.goto(
+    "/?dir=11.0447,47.4577;10.9853,47.4211;11.0447,47.4577&mode=pedestrian&walk=hike&sac=1",
+  );
+  await expect(page.locator(".route-ends-short")).toContainText("from stop 1", {
+    timeout: 30_000,
+  });
 });
 
 test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {

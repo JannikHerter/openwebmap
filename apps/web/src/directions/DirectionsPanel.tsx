@@ -10,7 +10,6 @@ import {
 } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import { distanceM, type LngLat } from "../lib/geo.ts";
 import { type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
@@ -40,6 +39,7 @@ import { maneuverIcon } from "./maneuvers.ts";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
+import { missedStop } from "./routeDetails.ts";
 import {
   type BikeType,
   fetchModeDurations,
@@ -254,33 +254,41 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
   ].filter(Boolean).length;
 }
 
-/** A walk or bike route this far short of its destination says so. */
-const ENDS_SHORT_M = 200;
-
 /**
- * The router took the nearest way the trip may use, which can be far from the destination: a
- * hike limited to T1 that "arrives" 2 km below the Zugspitzplatt. Say so, and why.
+ * The router took the nearest way the trip may use, which can be far from a stop: a hike
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt. Say so; on a hike below the
+ * highest grade, its limit may be why.
  */
-function EndsShort({
+function MissedStop({
   route,
-  destination,
+  waypoints,
   hike,
-  street,
 }: {
   route: Route;
-  destination: LngLat | undefined;
+  waypoints: Place[];
   hike: boolean;
-  street: boolean;
 }) {
-  const end = route.shape.at(-1);
-  if (!street || !end || !destination) return null;
-  const short = distanceM(end, destination);
-  if (short < ENDS_SHORT_M) return null;
-  const distance = formatDistance(short);
+  // a round trip's stops are points on a circle: any path near them will do
+  const roundTripPoint = t("roundTripPoint");
+  const missed = missedStop(
+    route,
+    waypoints.map((w) => (w.isPin && w.name === roundTripPoint ? null : w.lngLat)),
+  );
+  if (!missed) return null;
+  const distance = formatDistance(missed.meters);
+  const text =
+    missed.index === 0
+      ? t("routeStartsFar", { distance })
+      : missed.index === waypoints.length - 1
+        ? t("routeEndsShort", { distance })
+        : t("routeMissesStop", { distance, n: missed.index });
   return (
     <p className="fact bad route-ends-short">
       <Icon name="pin" size={16} />
-      <span>{t(hike ? "routeEndsShortHike" : "routeEndsShort", { distance })}</span>
+      <span>
+        {text}
+        {hike ? ` ${t("routeShortHike")}` : null}
+      </span>
     </p>
   );
 }
@@ -958,12 +966,18 @@ export function DirectionsPanel() {
               {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
                 <EvStops route={route} rangeKm={options.evRangeKm} />
               ) : null}
-              <EndsShort
-                route={route}
-                destination={waypoints.filter(Boolean).at(-1)?.lngLat}
-                hike={mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"}
-                street={mode === "pedestrian" || mode === "bicycle"}
-              />
+              {mode === "pedestrian" || mode === "bicycle" ? (
+                <MissedStop
+                  route={route}
+                  waypoints={waypoints.filter((w): w is Place => !!w)}
+                  hike={
+                    mode === "pedestrian" &&
+                    !options.wheelchair &&
+                    options.walkType === "hike" &&
+                    options.hikeDifficulty < 6
+                  }
+                />
+              ) : null}
               {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
                 <p className="fact bad">
                   <Icon name="wheelchair" size={16} />
