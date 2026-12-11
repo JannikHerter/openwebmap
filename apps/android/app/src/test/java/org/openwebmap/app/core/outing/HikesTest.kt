@@ -47,6 +47,13 @@ class HikesTest {
     }
 
     @Test
+    fun `tells a route the service doesn't know apart from a service without routes`() {
+        assertEquals(true to false, HikesException(404).let { it.unknownRoute to it.unavailable })
+        assertEquals(false to true, HikesException(503).let { it.unknownRoute to it.unavailable })
+        assertEquals(false to false, HikesException(500).let { it.unknownRoute to it.unavailable })
+    }
+
+    @Test
     fun `reads the service's answer`() {
         val json = """{"stages":[{"route":{"id":"r1","name":"Eifelsteig"},"from":{"stopId":"a","name":"Kerpen","lat":50.3,"lon":6.7,"travelS":3600},
             "to":{"stopId":"b","name":"Roth","lat":50.2,"lon":6.6},"lengthM":16000,"ascentM":360,"descentM":330,"hikeS":18000,"shape":"abc"}]}"""

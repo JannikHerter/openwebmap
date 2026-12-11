@@ -860,6 +860,7 @@
     <string name="hikesBusy">Wandelingen zoeken…</string>
     <string name="hikesFailed">Wandelingen konden niet worden gezocht.</string>
     <string name="hikesUnavailable">Wandelingen met trein en bus zijn hier niet beschikbaar.</string>
+    <string name="hikesRouteUnknown">Deze route heeft geen etappes tussen haltes: ze is te kort of nog niet bekend.</string>
     <string name="hikesNone">Geen etappe van die lengte tussen twee haltes gevonden.</string>
     <string name="hikesStage">Ongeveer %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
     <string name="hikesThere">%1$s heenreis</string>

@@ -862,6 +862,7 @@
     <string name="hikesBusy">Looking for hikes…</string>
     <string name="hikesFailed">Hikes couldn’t be looked for.</string>
     <string name="hikesUnavailable">Hikes by train and bus aren’t available here.</string>
+    <string name="hikesRouteUnknown">This route has no stages between stops: it is too short, or not known yet.</string>
     <string name="hikesNone">No stage of that length between two stops was found.</string>
     <string name="hikesStage">About %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
     <string name="hikesThere">%1$s there</string>

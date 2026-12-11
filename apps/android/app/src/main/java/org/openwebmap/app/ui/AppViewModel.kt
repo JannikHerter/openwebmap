@@ -271,7 +271,7 @@ data class TourDesign(
 )
 
 /** Stages being asked, there, or why not (no home known, failed, the service has no hiking routes). */
-enum class HikesStatus { BUSY, DONE, NO_START, FAILED, UNAVAILABLE }
+enum class HikesStatus { BUSY, DONE, NO_START, FAILED, UNAVAILABLE, UNKNOWN_ROUTE }
 
 /**
  * Hikes by public transport (web: outing/HikesPanel.tsx): Stages of waymarked routes reached from
@@ -2761,12 +2761,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setHikesLength(i: Int) {
-        _ui.update { u -> u.copy(hikes = u.hikes?.takeIf { it.length != i }?.copy(length = i) ?: u.hikes) }
+        // (the chosen chip again: nothing to ask)
+        if (_ui.value.hikes?.length == i) return
+        _ui.update { u -> u.copy(hikes = u.hikes?.copy(length = i)) }
         loadHikes()
     }
 
     fun setHikesTravel(i: Int) {
-        _ui.update { u -> u.copy(hikes = u.hikes?.takeIf { it.travel != i }?.copy(travel = i) ?: u.hikes) }
+        if (_ui.value.hikes?.travel == i) return
+        _ui.update { u -> u.copy(hikes = u.hikes?.copy(travel = i)) }
         loadHikes()
     }
 
@@ -2792,7 +2795,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: HikesException) {
-                done(if (e.unavailable) HikesStatus.UNAVAILABLE else HikesStatus.FAILED)
+                done(
+                    when {
+                        e.unknownRoute -> HikesStatus.UNKNOWN_ROUTE
+                        e.unavailable -> HikesStatus.UNAVAILABLE
+                        else -> HikesStatus.FAILED
+                    },
+                )
             } catch (_: Exception) {
                 done(HikesStatus.FAILED)
             }

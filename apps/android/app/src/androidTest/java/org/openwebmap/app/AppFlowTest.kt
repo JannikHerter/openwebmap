@@ -874,6 +874,27 @@ class AppFlowTest {
     }
 
     @Test
+    fun theHikesChipListsStagesAndOneBecomesAHikeAlongTheRouteWithAnOuting() {
+        org.junit.Assume.assumeFalse("reads the fake server's answers", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        // (on a phone the chips are over the map and in the panel)
+        waitForTag("hikesChip")
+        compose.onAllNodesWithTag("hikesChip")[0].performScrollTo().performClick()
+        waitForTag("hikesStage0")
+        compose.onNodeWithTag("hikesStage0").performScrollTo().performClick()
+        // the Stage's stops as start and end, its line as the track, a hike with an Outing by
+        // public transport around it
+        compose.waitUntil(10_000) { vm.ui.value.outing != null }
+        assertEquals(ApproachMode.TRANSIT, vm.ui.value.outing?.approach)
+        assertEquals(listOf("stop:a", "stop:b"), listOfNotNull(vm.ui.value.from?.id, vm.ui.value.to?.id))
+        assertEquals(5, vm.ui.value.track?.size)
+        assertEquals(TravelMode.WALK, app.container.settings.prefs.value.mode)
+        assertEquals(WalkType.HIKE, vm.ui.value.linkOptions?.walkType)
+    }
+
+    @Test
     fun aStopOnTheWayIsAskedOfTheRouterAndCanBeTakenOutAgain() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()

@@ -93,6 +93,7 @@ internal fun HikesPanel(vm: AppViewModel, hikes: HikesUi) {
             HikesStatus.NO_START -> Text(stringResource(R.string.outingNoStart), status, color = error)
             HikesStatus.FAILED -> Text(stringResource(R.string.hikesFailed), status, color = error)
             HikesStatus.UNAVAILABLE -> Text(stringResource(R.string.hikesUnavailable), status, color = error)
+            HikesStatus.UNKNOWN_ROUTE -> Text(stringResource(R.string.hikesRouteUnknown), status, color = muted)
             HikesStatus.DONE -> if (hikes.stages.isEmpty()) Text(stringResource(R.string.hikesNone), status, color = muted)
         }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

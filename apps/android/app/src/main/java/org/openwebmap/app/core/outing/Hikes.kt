@@ -78,9 +78,13 @@ fun hikesRequest(length: Span, route: HikesRoute?, home: LngLat?, timeMs: Long?,
     return "/api/transit/v1/hikes" to q
 }
 
-/** Stages couldn't be had; `unavailable`: the service has no hiking routes (503) or doesn't know the route (404). */
+/**
+ * Stages couldn't be had. `unavailable`: the service has no hiking routes (503);
+ * `unknownRoute`: it doesn't know the route (404: shorter than a Stage, or newer than its data).
+ */
 class HikesException(status: Int, cause: Throwable? = null) : Exception("hikes $status", cause) {
-    val unavailable: Boolean = status == 503 || status == 404
+    val unavailable: Boolean = status == 503
+    val unknownRoute: Boolean = status == 404
 }
 
 /** The Stage's line. */

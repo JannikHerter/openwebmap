@@ -862,6 +862,7 @@
     <string name="hikesBusy">Recherche de randonnées…</string>
     <string name="hikesFailed">Impossible de rechercher des randonnées.</string>
     <string name="hikesUnavailable">Les randonnées en train et bus ne sont pas disponibles ici.</string>
+    <string name="hikesRouteUnknown">Cet itinéraire n’a pas d’étapes entre deux arrêts : il est trop court ou pas encore connu.</string>
     <string name="hikesNone">Aucune étape de cette durée entre deux arrêts n’a été trouvée.</string>
     <string name="hikesStage">Environ %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
     <string name="hikesThere">%1$s aller</string>
