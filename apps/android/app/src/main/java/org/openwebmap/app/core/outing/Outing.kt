@@ -93,6 +93,8 @@ private const val BACK_TO_CAR_WALK_M = 300.0
 const val PARKING_RADIUS_KM = 1.0
 /** A car route ending this close to the Tour's start needs no walk from the car. */
 private const val NO_WALK_M = 50.0
+/** Walking back to the car this much longer than the last bus would have taken is worth a warning. */
+private const val LATE_WALK_EXTRA_S = 30 * 60
 
 
 /** The itinerary that arrives first (leaving at a time) or leaves last (arriving by one). */
@@ -220,7 +222,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
             val walked = walkBack.await()?.let { OutingLeg(tourEnd, tourEnd + (it.timeS * 1000).roundToLong(), walk = it) }
             val ride = transit.await()
             val chosen = if (walked != null && (ride == null || walked.end <= ride.end)) walked else ride ?: walked
-            // also when the walk was chosen: after the last bus it is a long one, and the hiker should know
+            // also when the walk was chosen: after the last bus it may be a long one
             lastBack = last.await().takeIf(::hasRide)
             chosen
         }
@@ -241,7 +243,9 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
         tourDin = tourDin,
         ret = ret,
         lastReturn = lastBack,
-        late = lastBack?.let { it.start < tourEnd } == true,
+        // late only when missing the last bus costs a long walk, not one a little slower than the bus
+        late = lastBack != null && lastBack.start < tourEnd && back.walk != null &&
+            back.walk.timeS > (lastBack.end - lastBack.start) / 1000.0 + LATE_WALK_EXTRA_S,
         parking = parking,
     )
 }

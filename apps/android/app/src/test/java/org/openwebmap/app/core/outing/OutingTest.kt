@@ -197,4 +197,17 @@ class OutingTest {
         assertNotNull(plan.ret?.walk)
         assertTrue(plan.late)
     }
+
+    @Test
+    fun `doesn't warn when the walk back is only a little slower than the missed bus`() = runTest {
+        // the last bus (34 min) left before the Tour's end, the walk takes 43 min
+        val fakes = Fakes(
+            { q -> if (q.arriveBy) listOf(itinerary(t0 + 3 * h, t0 + 3 * h + 34 * 60_000)) else emptyList() },
+            carRoutes + (TravelMode.WALK to route(emptyList(), 43 * 60.0)),
+        )
+        val plan = planOuting(input(ApproachMode.CAR, t0), fakes)
+        assertNotNull(plan.ret?.walk)
+        assertNotNull(plan.lastReturn)
+        assertFalse(plan.late)
+    }
 }
