@@ -541,6 +541,12 @@ details[open] > summary:not(.plain)::after {
   background: var(--bg-hover);
 }
 
+/* over the page, past the edge of the panel it is in (search/floatingList.ts places it) */
+.place-results.floating {
+  position: fixed;
+  inset: auto;
+}
+
 /* Status messages (searching / no results / not available) flow in the layout instead of
    covering what is below the search box. */
 .place-results.inline {
