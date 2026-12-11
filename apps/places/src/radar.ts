@@ -1,9 +1,17 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
+import { buildLookup, composite, type Lookup } from "./radar/composite.ts";
+import type { ForeignRadar } from "./radar/foreign.ts";
+import { decodePng, encodePng } from "./radar/png.ts";
 
 /**
  * Rain radar from DWD Open Data: the German radar composite with its two-hour nowcast
  * (`dwd:Niederschlagsradar`, 1 km, every 5 minutes). Licence: GeoNutzV / CC BY 4.0, source
  * "Deutscher Wetterdienst". The composite reaches into NL, BE and LU near the border.
+ *
+ * Switzerland's and Austria's own products are drawn into DWD's images (`radar/`): DWD's
+ * composite has no data south of the Alps and east of ~14° E. MeteoSwiss's radar (OGD) in
+ * Switzerland and Liechtenstein, GeoSphere Austria's nowcast (CC BY 4.0) in Austria, and both
+ * where DWD has none.
  *
  * Browsers only see our frames, each one image of the whole radar area (DWD takes seconds
  * per request, tile by tile the overlay took ~20 s to appear). Only frames in the product's
@@ -121,20 +129,32 @@ export function radarImageUrl(time: string): string {
 
 export type RadarImage = { status: "ok"; body: Buffer } | { status: "unknown-frame" | "error" };
 
+/** Country outlines (rings of lon/lat) for the national products' areas. */
+export type RadarOutlines = Partial<Record<"CH" | "LI" | "AT", Array<Array<[number, number]>>>>;
+
 export class RadarService {
   private capabilities: { at: number; frames: RadarFramesResponse } | undefined;
+  /** `forecast`: asked again after FORECAST_TTL_MS (also a frame a national source was missing in). */
   private readonly images = new Map<string, { body: Buffer; at: number; forecast: boolean }>();
   private end = 0;
   private usedAt = 0;
-  private readonly inflight = new Map<string, Promise<RadarImage>>();
+  private readonly inflight = new Map<string, Promise<{ image: RadarImage; complete: boolean }>>();
   private active = 0;
   private readonly waiting: Array<() => void> = [];
   private readonly fetchImpl: typeof fetch;
   private readonly userAgent: string;
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = globalThis.fetch) {
+  private readonly foreign: { radar: ForeignRadar; outlines: RadarOutlines } | undefined;
+  private lookup: Lookup | undefined;
+
+  constructor(
+    userAgent: string,
+    fetchImpl: typeof fetch = globalThis.fetch,
+    foreign?: { radar: ForeignRadar; outlines: RadarOutlines },
+  ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
+    this.foreign = foreign;
   }
 
   private refreshing: Promise<RadarFramesResponse> | undefined;
@@ -204,19 +224,49 @@ export class RadarService {
     if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS) return { status: "error" };
     let pending = this.inflight.get(id);
     if (!pending) {
-      pending = this.download(frame.time).finally(() => this.inflight.delete(id));
+      pending = this.render(frame).finally(() => this.inflight.delete(id));
       this.inflight.set(id, pending);
     }
-    const result = await pending;
+    const { image: result, complete } = await pending;
     if (result.status === "ok") {
       this.images.delete(id);
       if (this.images.size >= MAX_IMAGES) {
         const oldest = this.images.keys().next().value;
         if (oldest !== undefined) this.images.delete(oldest);
       }
-      this.images.set(id, { body: result.body, at: Date.now(), forecast: frame.forecast });
+      this.images.set(id, {
+        body: result.body,
+        at: Date.now(),
+        forecast: frame.forecast || !complete,
+      });
     }
     return result;
+  }
+
+  /**
+   * DWD's image of the frame with the national products drawn in. `complete`: false when one
+   * of them didn't answer (the frame is made again in a few minutes, not kept for good). A
+   * failed composite serves DWD's image as it is.
+   */
+  private async render(frame: {
+    time: string;
+    forecast: boolean;
+  }): Promise<{ image: RadarImage; complete: boolean }> {
+    const [image, layers] = await Promise.all([
+      this.download(frame.time),
+      this.foreign?.radar.layers(Date.parse(frame.time), frame.forecast),
+    ]);
+    if (image.status !== "ok" || !this.foreign || !layers) return { image, complete: true };
+    try {
+      const rgba = decodePng(image.body);
+      if (this.lookup?.width !== rgba.width || this.lookup.height !== rgba.height)
+        this.lookup = buildLookup(rgba.width, rgba.height, RADAR_BOUNDS, this.foreign.outlines);
+      if (!composite(rgba, this.lookup, layers)) return { image, complete: layers.complete };
+      return { image: { status: "ok", body: encodePng(rgba) }, complete: layers.complete };
+    } catch (err) {
+      console.warn(`radar: composite ${frame.time}: ${(err as Error).message}`);
+      return { image, complete: false };
+    }
   }
 
   private async download(time: string): Promise<RadarImage> {

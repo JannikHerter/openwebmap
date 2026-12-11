@@ -16,9 +16,15 @@ const REFRESH_MS = 5 * 60_000;
 const PLAY_STEP_MS = 1000;
 /** A frame DWD hasn't rendered for us yet takes seconds; playing waits, but not forever. */
 const MAX_FRAME_WAIT_MS = 8000;
-/** DWD's open data is CC BY 4.0, which asks for a link to the licence (`licenses.ts`). */
-const attribution = (): string =>
-  `${t("attrRadar")} Deutscher Wetterdienst (<a href="${licenseUrl("CC BY 4.0")}" target="_blank" rel="license noopener">CC BY 4.0</a>)`;
+/**
+ * DWD's and GeoSphere Austria's open data are CC BY 4.0, which asks for a link to the licence
+ * (`licenses.ts`); MeteoSwiss's open data asks for the source. The two drawn into DWD's frames
+ * in Switzerland and Austria (apps/places/src/radar/).
+ */
+const attribution = (): string => {
+  const cc = `<a href="${licenseUrl("CC BY 4.0")}" target="_blank" rel="license noopener">CC BY 4.0</a>`;
+  return `${t("attrRadar")} Deutscher Wetterdienst (${cc}), MeteoSwiss, GeoSphere Austria (${cc})`;
+};
 
 /** One image per frame, covering the whole radar area (apps/places/src/radar.ts). */
 const imageOf = (frame: string) => `${window.location.origin}/api/places/v1/radar/${frame}/image`;

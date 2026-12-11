@@ -23,7 +23,8 @@ import { OccupancyHistory } from "./occupancy-history.ts";
 import { OfflineFiles } from "./offline-files.ts";
 import { ParkingStore } from "./parking.ts";
 import { ImageCache } from "./proxy.ts";
-import { RadarService } from "./radar.ts";
+import { ForeignRadar } from "./radar/foreign.ts";
+import { type RadarOutlines, RadarService } from "./radar.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
@@ -116,7 +117,17 @@ const app = createApp({
   // a review is public for good: few per person, and a daily cap across everyone
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
   ...(reviewMirror ? { reviewMirror } : {}),
-  radar: new RadarService(config.userAgent),
+  // Switzerland's and Austria's own rain products drawn in; PLACES_RADAR_FOREIGN=0: DWD's alone
+  radar: new RadarService(
+    config.userAgent,
+    undefined,
+    process.env.PLACES_RADAR_FOREIGN !== "0"
+      ? {
+          radar: new ForeignRadar(config.userAgent),
+          outlines: { CH: coverage.CH, LI: coverage.LI, AT: coverage.AT } as RadarOutlines,
+        }
+      : undefined,
+  ),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
   forecast: new ForecastService(
     config.userAgent,

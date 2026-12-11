@@ -538,7 +538,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, o
                     Text(stringResource(R.string.attrImagerySources))
                 }
                 Text(stringResource(R.string.aboutTraffic))
-                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0)"))
+                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss, GeoSphere Austria (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
             }
         },

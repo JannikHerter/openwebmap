@@ -46,6 +46,10 @@
   photos (basemap.at, swisstopo), forecasts; no public transport or live traffic there yet
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-10, live after the next data rebuild)
+- Rain radar in Switzerland, Liechtenstein and Austria: MeteoSwiss's radar composite and
+  GeoSphere Austria's nowcast drawn into DWD's frames
+  ([data-sources/weather.md](data-sources/weather.md#switzerland-liechtenstein-and-austria))
+  (2026-12-11)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 

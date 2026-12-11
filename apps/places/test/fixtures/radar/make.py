@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Writes the radar test files, hand-made in the structure of the real ones (2026-12-11):
+MeteoSwiss's ODIM HDF5 radar composite (rzc.h5) and GeoSphere's NetCDF nowcast, one step as
+an older run's (nowcast-step.nc) and two steps as the newest run's (nowcast-run.nc).
+Needs h5py and numpy:  python3 make.py  (in this folder)."""
+import h5py
+import numpy as np
+
+# MeteoSwiss RZC: 640 × 710 cells of 1 km, the first row the northern one (LV95 N 1,480 km)
+rate = np.full((640, 710), np.nan)
+rate[:, :] = 0.0
+rate[280:300, 340:360] = 5.0  # rain around LV95 E 2,600 km, N 1,190 km (Bern)
+rate[0, 0] = np.nan  # no measurement
+with h5py.File("rzc.h5", "w") as f:
+    f.attrs["Conventions"] = np.bytes_(b"ODIM_H5/V2_4")
+    d = f.create_dataset("dataset1/data1/data", data=rate, dtype=">f8", compression="gzip")
+    d.attrs["CLASS"] = np.bytes_(b"IMAGE")
+    w = f["dataset1/data1"].create_group("what")
+    w.attrs["gain"] = 1.0
+    w.attrs["offset"] = 0.0
+    w.attrs["nodata"] = np.nan
+    w.attrs["undetect"] = 0.0
+    w.attrs["quantity"] = np.bytes_(b"RATE")
+    w.attrs["unit"] = np.bytes_(b"mm/h")
+
+
+def nowcast(path, units, steps):
+    """rr: precipitation sum of the 15 minutes before, int16 in 0.01 kg m-2, rows from the south."""
+    with h5py.File(path, "w") as f:
+        rr = np.zeros((len(steps), 431, 701), dtype=np.int16)
+        for s, value in enumerate(steps):
+            rr[s, 100:120, 300:320] = value  # Austria Lambert x 320–339 km, y 290–309 km
+        rr[:, 0, 0] = -999
+        d = f.create_dataset("rr", data=rr, compression="gzip")
+        d.attrs["scale_factor"] = np.array([0.01])
+        d.attrs["missing_value"] = np.array([-999], dtype=np.int16)
+        d.attrs["units"] = np.bytes_(b"kg m-2")
+        t = f.create_dataset("time", data=np.array([i * (15 if "minutes" in units else 0) for i in range(len(steps))], dtype=np.int64))
+        t.attrs["units"] = np.bytes_(units.encode())
+
+
+nowcast("nowcast-step.nc", "days since 2026-12-11 17:00:00", [50])
+nowcast("nowcast-run.nc", "minutes since 2026-12-11 17:15:00", [25, 100])

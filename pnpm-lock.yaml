@@ -201,6 +201,9 @@ importers:
       hono:
         specifier: 4.13.19
         version: 4.13.19
+      jsfive:
+        specifier: 0.4.2
+        version: 0.4.2
 
   apps/traffic:
     dependencies:
@@ -783,6 +786,9 @@ packages:
       typescript:
         optional: true
 
+  jsfive@0.4.2:
+    resolution: {integrity: sha512-OLcs8QNnk/p2kUGjTLAB7GzVS0+5+oClrl2bCLfL7dl0/vIB13902oDINJhQM++QT9QQdP+tiZTxT4oX5YkdjQ==}
+
   json-stringify-pretty-compact@4.0.0:
     resolution: {integrity: sha512-3CNZ2DnrpByG9Nqj6Xo8vqbjT4F6N+tb4Gb28ESAZjYZ5yqvmc56J+/kuIwkaAMOyblTQhUW7PxMkUb8Q36N3Q==}
 
@@ -900,6 +906,9 @@ packages:
   opening_hours@3.16.0:
     resolution: {integrity: sha512-OWe77vRpe0fOr0mpKINLiJ4TRTwznXI8avC4lxDwSvhNNRG35g5jHZ5U6B/zNzc8a7Y7zE3EOlR8znAPC1YBAQ==}
     engines: {node: '>=14'}
+
+  pako@2.2.0:
+    resolution: {integrity: sha512-zJq6RP/5q+TO2OpFV3FHzlPnFjmkb7Nc99a5SNjJE+uu/PkpChs+NIZSSzbBoD+6kjiISXjfYdwj1ZRQ81dz/w==}
 
   pbf@5.2.0:
     resolution: {integrity: sha512-R6YptaRZl0t9SVO6MllszYq1IkaOQawzprndmvQxEoFrtvX7fT+oNIPoVD152NOllmLWEC3ThxzUTqBX12q5FQ==}
@@ -1443,6 +1452,10 @@ snapshots:
     optionalDependencies:
       typescript: 7.0.2
 
+  jsfive@0.4.2:
+    dependencies:
+      pako: 2.2.0
+
   json-stringify-pretty-compact@4.0.0: {}
 
   kdbush@4.1.0: {}
@@ -1549,6 +1562,8 @@ snapshots:
       suncalc: 2.1.4
     transitivePeerDependencies:
       - typescript
+
+  pako@2.2.0: {}
 
   pbf@5.2.0:
     dependencies:

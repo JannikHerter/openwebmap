@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { ForeignRadar } from "../src/radar/foreign.ts";
+import { RZC_COLS, RZC_ROWS } from "../src/radar/meteoswiss.ts";
+import { decodePng, encodePng } from "../src/radar/png.ts";
 import {
   frameId,
   frameInWindow,
@@ -86,6 +89,42 @@ describe("RadarService", () => {
     expect((await service.image(now)).status).toBe("ok");
     expect(calls.filter((u) => u.includes("GetMap"))).toHaveLength(1);
     expect((await service.image("199901010000")).status).toBe("unknown-frame");
+  });
+
+  it("draws the national products into DWD's image, and serves DWD's as it is when that fails", async () => {
+    // DWD's frame: 60 × 40, all "no data" grey
+    const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
+    for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
+    let dwd: Buffer = encodePng(grey);
+    const fetchImpl = (async (url: string) =>
+      url.includes("GetCapabilities")
+        ? new Response(CAPS.replace("2026-11-24T17:15", end))
+        : new Response(new Uint8Array(dwd), {
+            headers: { "content-type": "image/png" },
+          })) as unknown as typeof fetch;
+    const rain = new Float32Array(RZC_ROWS * RZC_COLS).fill(6);
+    const foreign = {
+      radar: { layers: async () => ({ complete: true, ch: rain }) } as unknown as ForeignRadar,
+      outlines: {},
+    };
+    const service = new RadarService("test", fetchImpl, foreign);
+    const { frames } = await service.frames();
+    const [first, second] = frames.filter((f) => !f.forecast);
+    const out = await service.image(first?.id ?? "");
+    if (out.status !== "ok") throw new Error(out.status);
+    const img = decodePng(out.body);
+    // DWD's 5–7.5 mm/h yellow wherever MeteoSwiss's grid reaches (outside the countries: DWD has no data)
+    let yellow = 0;
+    for (let i = 0; i < img.data.length; i += 4)
+      if (img.data[i] === 0xff && img.data[i + 1] === 0xff && img.data[i + 2] === 0x01) yellow++;
+    expect(yellow).toBeGreaterThan(0);
+    expect(yellow).toBeLessThan(60 * 40);
+    // not a PNG it can read: DWD's body unchanged
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    dwd = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const raw = await service.image(second?.id ?? "");
+    expect(raw).toEqual({ status: "ok", body: dwd });
+    vi.restoreAllMocks();
   });
 
   it("fetches all frames ahead while the radar is in use", async () => {
