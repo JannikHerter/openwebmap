@@ -1256,13 +1256,13 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
 internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
     ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
 
-/** Whether the panel has the route summary pinned at its bottom (directions by car, bike, on foot). */
 /**
  * A walk or ride with an Outing: it starts when the Outing's Approach arrives, not now, and
  * the Outing card says when, so the route's own "arrive" is left out (web: `outingRoute`).
  */
 internal fun withOuting(ui: UiState, prefs: Prefs): Boolean = ui.outing != null && !prefs.transit && prefs.mode != TravelMode.CAR
 
+/** Whether the panel has the route summary pinned at its bottom (directions by car, bike, on foot). */
 internal fun hasDirectionsFooter(ui: UiState, prefs: Prefs): Boolean = ui.panel == Panel.DIRECTIONS && !prefs.transit
 
 /**
