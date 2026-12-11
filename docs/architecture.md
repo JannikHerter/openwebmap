@@ -269,6 +269,18 @@ are Nominatim's:
   records in `hn.bin`, grouped under their street and looked up by number once the street
   matched. A street whose houses name it but that has no named way of its own becomes a
   hidden street document. The OSM ways of a street (same name and city, touching) are merged.
+- An address in the dump has the street name of its own `addr:street`, but the translated
+  names (`street:de` …) of the street Nominatim put it under: another street when none nearby
+  has that name (Photon shows the house on that street then). The name Photon replaced is in
+  the address's context. When it, or one half of it ("Rue de la Gare - Stationstraat"), is one
+  of the translations, and the address's street name is neither among them nor a half of it,
+  the translations become context too: search terms of a place at that address, no longer
+  shown, no longer a hidden street's names (`dump.rs`, `translations_of_another_street`:
+  1,650 hidden streets and 2,100 places with an address in DE/NL/BE/LU). Real translations
+  stay, those of the streets of Luxembourg, East Belgium and Brussels ("Rue du Noyer -
+  Notelaarsstraat"), with two exceptions: 17 of 354,000 such addresses, and an address whose
+  street name is spelt unlike its street's ("Dorpstraat" on "Dorpsstraat"), which looks like
+  another street.
 - Document ids are ranks by importance; besides tantivy everything is a fixed-size or offset
   table, all memory-mapped: `docs.bin` (32 bytes per document), `info.bin` (output fields as
   JSON, each record compressed on its own with zstd and a dictionary trained on the index's
