@@ -37,9 +37,10 @@ straight from MOTIS.
 | `de` | [DELFI e.V.](https://www.opendata-oepnv.de) — "Deutschlandweite Sollfahrplandaten (GTFS)" | All of Germany: DB long-distance + regional, all transport associations, buses, trams, ferries | CC BY 4.0 | weekly | **service alerts only** (community mirror, see below), CC BY-SA 4.0 — no delays |
 | `nl` | [OpenOV](https://gtfs.openov.nl) (formerly OVapi) | All Dutch public transport incl. NS, Arriva, Keolis, GVB, RET, HTM, ferries; international trains | CC0 1.0 | daily | GTFS-RT `tripUpdates`, `trainUpdates`, `alerts` (CC0), every 60 s |
 | `lu` | [Administration des transports publics](https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/) (ATP, via data.public.lu) | All of Luxembourg: RGTR, AVL, TICE buses, CFL trains, Luxtram | CC BY 4.0 | weekly | none published openly |
+| `ch` | [opentransportdata.swiss](https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 
 Attribution: the app shows "Timetables: DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP
-Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every departures list
+Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" under every transit result and every departures list
 (`apps/web/src/transit/sources.ts` and, for the Android app, `TRANSIT_SOURCES` in
 `apps/android/.../core/api/Transit.kt` — keep both in sync with the feed list).
 
@@ -92,6 +93,30 @@ Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every depa
 - mobiliteit.lu has realtime departure boards, but only through an API that needs a key
   (see "Not included").
 
+### opentransportdata.swiss (CH)
+
+- One dataset per timetable year (`timetable-2026-gtfs2020`, `timetable-2027-gtfs2020`, …),
+  each file only that year: 2026 runs until Saturday 12 December 2026, 2027 from Sunday 13
+  December (the day after the second Saturday of December). The next year's file is
+  published weeks ahead. `download-transit.sh` takes the year that runs today
+  (`opentransportdata.swiss:` URLs with `{year}`, through the dataset's `permalink`, which
+  redirects to the newest upload) and downloads a new address even when its file is older
+  than the last one.
+- **Known gap at the change:** in the last 60 days of a timetable year (the import window),
+  trips after the change aren't planned in Switzerland, and the first import after the change
+  switches files. The daily refresh runs at 05:00 UTC (`owm-transit-refresh.timer`; the CI
+  import at 05:05), so on the morning of the change Swiss trips are missing until then. Importing both files would need
+  them merged into one feed (both use the same stop ids, as two feeds MOTIS would show each
+  stop twice); not done yet.
+- ~290 MB zipped: 2.6 M trips, 9.4 M `calendar_dates` rows, 1.05 M trip-to-trip transfers,
+  3.7 GB of `stop_times.txt`. The import unpacks it and keeps the trips of its 60 days
+  ([Import](#import)). Its cost: [Memory](#memory), "With Switzerland".
+- Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
+  ids look like IFOPT ids, so their country stays unknown).
+- The 2026-12-10 attempt (PR #131) imported the zip as it was: 87 min instead of 1, the 13 GB
+  limit hit (swapping) and a 6.9 GB `tt.bin` instead of 2.1 GB. That was before the import
+  unpacked feeds (PR #127).
+
 ## Not included (owner must register / sign)
 
 | Source | What | Why not | What to do |
@@ -104,7 +129,7 @@ Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every depa
 | **VBB realtime** (Berlin/Brandenburg) | GTFS-RT | Needs a key (requested from VBB) | VBB timetables are already in DELFI |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
 | **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has the trains of the DE feed |
-| **opentransportdata.swiss** (CH and LI: SBB and every other operator) | GTFS per timetable year ([`timetable-2026-gtfs2020`](https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020), `…/permalink` is the newest file; terms "Commercial Allowed / Reference Not Required"), GTFS-RT with a free key | **Not tried since the import changed.** The 2026 file (290 MB zipped) has 2.6 M trips, 9.4 M `calendar_dates` rows, 1.05 M trip-to-trip transfers and 3.7 GB of `stop_times`. With DE + NL + LU, the CI import of the zip (2026-12-10, PR #131, before the feeds were unpacked) took 87 min instead of 1, hit its 13 GB limit (swapping) and wrote 6.9 GB instead of 2.1 GB. Unpacked and with the window ([below](#memory), docs/research/2026-12-transit-import-scaling.md), CH + DE + NL + LU finished at a 5.80 GB limit in 124 s, with a 2.09 GB `tt.bin` (CH without the window: +0.76 GB) | A PR of its own that adds the feed and reads the transit-import job's memory, time and `tt.bin`; then whether the box's MOTIS limit (2 GB, docs/hosting.md) still fits with ~2.1 GB mapped. Each file holds one timetable year, which changes the day after the second Saturday of December: near the change, import both |
+| **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 
 Without SNCB, De Lijn, STIB and TEC, **Belgium only has the international/cross-border
 trains contained in the DE and NL feeds** (ICE/Eurostar to Brussels, IC Amsterdam–Brussels,

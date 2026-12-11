@@ -6,7 +6,8 @@
 #   scripts/data/download-transit.sh nl lu    only these feeds
 #
 # Feeds are only downloaded again when the server has a newer file (If-Modified-Since),
-# so running this daily is cheap. ~880 MB for DE + NL + LU (DELFI alone is ~590 MB).
+# so running this daily is cheap. ~1.2 GB for DE + NL + LU + CH (DELFI alone is ~590 MB,
+# the Swiss feed ~290 MB).
 # Exit 1 if a feed failed (its older file, if any, is kept). TRANSIT_FAILED_FILE=<file>: also
 # writes the ids of the feeds that failed there, one per line (empty if none did).
 set -euo pipefail
@@ -19,10 +20,28 @@ source "$ROOT/scripts/data/transit-lock.sh"
 transit_lock "$ROOT/data/transit" 7200 || exit 1
 UA="OpenWebMap-data-scripts"
 
-# data.public.lu: the dataset API lists resources newest first
+# The Swiss timetable year runs from the day after the second Saturday of December (00:00)
+# to the second Saturday of the next December: its GTFS is a new dataset each year, and the
+# year's file holds only that year (MOTIS imports from today on, so the year running today).
+# TODAY (YYYY-MM-DD) overrides the date for tests.
+swiss_timetable_year() {
+  python3 -I -c '
+import datetime, sys
+today = datetime.date.fromisoformat(sys.argv[1])
+first = datetime.date(today.year, 12, 1)
+second_saturday = first + datetime.timedelta(days=(5 - first.weekday()) % 7 + 7)
+print(today.year + 1 if today > second_saturday else today.year)' "${TODAY:-$(date -u +%F)}"
+}
+
+# The address of a feed's file: opentransportdata.swiss: and data.public.lu: names resolved
 resolve_url() {
   local url=$1
-  if [[ $url == data.public.lu:* ]]; then
+  if [[ $url == opentransportdata.swiss:* ]]; then
+    # the dataset's permalink redirects to its newest file
+    url=${url#opentransportdata.swiss:}
+    echo "https://data.opentransportdata.swiss/dataset/${url//\{year\}/$(swiss_timetable_year)}/permalink"
+  elif [[ $url == data.public.lu:* ]]; then
+    # the dataset API lists resources newest first
     curl -fsS --retry 3 --connect-timeout 30 --max-time 60 -A "$UA" "https://data.public.lu/api/1/datasets/${url#data.public.lu:}/" |
       python3 -I -c '
 import json, sys
@@ -58,7 +77,11 @@ for line in "${TRANSIT_FEEDS[@]}"; do
   # (a server that stops sending fails the feed after 2 min, so its older file is used)
   args=(-fsSL --retry 3 --retry-delay 10 --connect-timeout 30 --speed-limit 1000 --speed-time 120
     -A "$UA" -o "$file.part" --remote-time)
-  [[ -s "$file" && "${FORCE:-0}" != 1 ]] && args+=(-z "$file")
+  # only for the same address: a new one (the next Swiss timetable year, a newer LU resource)
+  # is a new file, whatever its date
+  if [[ -s "$file" && "${FORCE:-0}" != 1 && "$(cat "$OUT/$id.source" 2>/dev/null)" == "$real" ]]; then
+    args+=(-z "$file")
+  fi
   if ! curl "${args[@]}" -w '    HTTP %{http_code}, %{size_download} bytes\n' "$real"; then
     echo "    download failed (an older file is kept)" >&2
     rm -f "$file.part"

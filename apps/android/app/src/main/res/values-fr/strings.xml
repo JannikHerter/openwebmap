@@ -716,8 +716,8 @@
     <string name="trafficPartlyUnknown">Pas de données de trafic en direct pour une partie de cet itinéraire.</string>
     <string name="transitNotInBelgium">Les transports en commun en Belgique ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
     <string name="transitPartlyBelgium">Les bus, trams et trains belges ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.</string>
-    <string name="transitNotInAustriaSwitzerland">Les transports en commun en Autriche, en Suisse et au Liechtenstein ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
-    <string name="transitPartlyAustriaSwitzerland">Les bus, trams et trains d\'Autriche, de Suisse et du Liechtenstein ne sont pas encore inclus : seules les liaisons transfrontalières sont affichées ici.</string>
+    <string name="transitNotInAustria">Les transports en commun en Autriche ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
+    <string name="transitPartlyAustria">Les bus, trams et trains autrichiens ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>
