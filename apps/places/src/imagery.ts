@@ -738,13 +738,18 @@ export function sourcesInView(
     lo < ORTHO_MIN_ZOOM && inOverview(sources, [w - pad, s - pad, e + pad, n + pad])
       ? [OVERVIEW_SOURCE]
       : [];
-  const photos = hi >= ORTHO_MIN_ZOOM ? photosInView(sources, bbox) : [];
+  // the photos' tiles also reach up to their width beyond the view
+  const photos =
+    hi >= ORTHO_MIN_ZOOM
+      ? photosInView(sources, bbox, 360 / 2 ** Math.max(lo, ORTHO_MIN_ZOOM))
+      : [];
   return [...photos, ...overview];
 }
 
 function photosInView(
   sources: ResolvedSource[],
   bbox: [number, number, number, number],
+  tileWidth: number,
 ): ImagerySource[] {
   const [w, s, e, n] = bbox;
   const steps = 8;
@@ -758,9 +763,10 @@ function photosInView(
     if (first) found.add(first);
   }
   // small areas between the samples: a source whose border runs through the view, or as
-  // close to it as tiles stack a neighbour's photos in (tileLayers)
-  const mLon = BORDER_MARGIN_DEG / Math.cos((((s + n) / 2) * Math.PI) / 180);
-  const near: Box = [w - mLon, s - BORDER_MARGIN_DEG, e + mLon, n + BORDER_MARGIN_DEG];
+  // close to it as the view's tiles stack a neighbour's photos in (tileLayers)
+  const m = tileWidth + BORDER_MARGIN_DEG;
+  const mLon = m / Math.cos((((s + n) / 2) * Math.PI) / 180);
+  const near: Box = [w - mLon, s - m, e + mLon, n + m];
   for (const src of sources) {
     const border = src.rings.some(
       ({ ring, bbox: b }) =>

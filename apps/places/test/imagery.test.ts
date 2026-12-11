@@ -215,6 +215,11 @@ describe("attribution in view", () => {
     expect(
       sourcesInView(sources, [lon - d, lat - d, lon + d, lat + d], 18).map((s) => s.id),
     ).toEqual(["be-vlg", "be-wal"]);
+    // a view west of Ulm whose zoom-14 tiles reach across the Danube into Bayern
+    expect(sourcesInView(sources, [9.92, 48.34, 9.96, 48.36], 13).map((s) => s.id)).toEqual([
+      "de-bw",
+      "de-by",
+    ]);
     // Berlin centre: Berlin's own imagery, not Brandenburg's
     expect(sourcesInView(sources, [13.38, 52.51, 13.42, 52.53], 15).map((s) => s.id)).toEqual([
       "de-be",
@@ -325,7 +330,7 @@ describe("tile cache", () => {
   it("doesn't keep a stacked tile made with an outdated part", async () => {
     const by = IMAGERY_SOURCES.find((s) => s.id === "de-by") as ImagerySource;
     const bw = IMAGERY_SOURCES.find((s) => s.id === "de-bw") as ImagerySource;
-    const png = encodePng({ width: 1, height: 1, data: Uint8Array.from([9, 9, 9, 255]) });
+    const png = encodePng({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) });
     let now = Date.now();
     let bwDown = false;
     const c = cache(
@@ -349,6 +354,11 @@ describe("tile cache", () => {
     bwDown = false;
     const fresh = await c.getStacked(layers, 17, 7, 7);
     expect(fresh.status === "ok" && fresh.complete).toBe(true);
+    // the stack outdated too, and a publisher down: the old stack, asked for again soon
+    now += 120_000;
+    bwDown = true;
+    const outdated = await c.getStacked(layers, 17, 7, 7);
+    expect(outdated.status === "ok" && outdated.complete).toBe(false);
   });
 
   it("rejects non-image answers (e.g. WMS exception XML)", async () => {

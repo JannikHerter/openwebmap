@@ -25,7 +25,8 @@ export function isPng(body: Uint8Array): boolean {
   return body.length >= 8 && SIGNATURE.equals(body.subarray(0, 8));
 }
 
-export function decodePng(body: Uint8Array): Rgba {
+/** `size`: the image must be size × size pixels (checked before its data is inflated). */
+export function decodePng(body: Uint8Array, size?: number): Rgba {
   const buf = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
   if (!isPng(buf)) throw new PngError("not a PNG");
   let width = 0;
@@ -53,6 +54,8 @@ export function decodePng(body: Uint8Array): Rgba {
     else if (kind === "IEND") break;
   }
   const channels = CHANNELS[type];
+  if (size !== undefined && (width !== size || height !== size))
+    throw new PngError(`${width}×${height}, not ${size}×${size}`);
   if (!channels || width < 1 || height < 1 || width * height > MAX_PIXELS)
     throw new PngError(`unsupported PNG (type ${type}, ${width}×${height})`);
   if (![1, 2, 4, 8, 16].includes(depth) || (depth < 8 && type !== 0 && type !== 3))

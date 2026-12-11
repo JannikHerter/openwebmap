@@ -69,6 +69,12 @@ describe("PNG decoding", () => {
     expect(() => decodePng(truncated)).toThrow();
   });
 
+  it("refuses an image of another size than asked for, before inflating it", () => {
+    const square = encodePng({ width: 4, height: 4, data: new Uint8Array(64) });
+    expect(decodePng(square, 4).width).toBe(4);
+    expect(() => decodePng(read("rgb"), 256)).toThrow(PngError);
+  });
+
   it("inflates no more than the image needs", () => {
     // a 1×1 RGB image whose data inflates to 64 MB
     const png = Buffer.from(

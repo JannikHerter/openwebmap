@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type ImagerySource, type TileLayer, upstreamUrl } from "./imagery.ts";
+import { type ImagerySource, TILE_SIZE, type TileLayer, upstreamUrl } from "./imagery.ts";
 import { decodePng, encodePng, type Rgba, stack } from "./png.ts";
 
 /**
@@ -133,20 +133,17 @@ export class TileCache {
     const ids = layers.map((l) => l.source.id).reverse();
     const key = `stacked/${ids.join("+")}-${z}-${x}-${y}`;
     const cached = await this.read(key);
-    const stale = cached && {
-      status: "ok" as const,
-      tile: cached.tile,
-      drawn: ids,
-      complete: true,
-    };
-    if (stale && this.opts.now() - (cached?.mtimeMs ?? 0) < this.opts.ttlMs) return stale;
+    if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs)
+      return { status: "ok", tile: cached.tile, drawn: ids, complete: true };
     let pending = this.stacking.get(key);
     if (!pending) {
       pending = this.stack(key, layers, z, x, y).finally(() => this.stacking.delete(key));
       this.stacking.set(key, pending);
     }
     const result = await pending;
-    if (stale && (result.status !== "ok" || !result.complete)) return stale;
+    // outdated: served, but asked for again soon (as incomplete)
+    if (cached && (result.status !== "ok" || !result.complete))
+      return { status: "ok", tile: cached.tile, drawn: ids, complete: false };
     return result;
   }
 
@@ -166,7 +163,7 @@ export class TileCache {
       const id = layers[i]?.source.id;
       if (r.status !== "ok" || !id) return;
       try {
-        drawn.push({ id, image: decodePng(r.tile.body) });
+        drawn.push({ id, image: decodePng(r.tile.body, TILE_SIZE) });
       } catch (err) {
         console.warn(`imagery ${id} ${z}/${x}/${y}: ${(err as Error).message}`);
       }
