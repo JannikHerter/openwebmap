@@ -923,13 +923,15 @@ are made from the region's OSM extract (~7 GB), which only the build host has.
 
 #### The search phase
 
-The search index (5.7 GB for the four countries) is built from GraphHopper's Photon dumps
-(~3.3 GB) and the official address registers (~0.5 GB of downloads), not from the OSM
-extract. With `SEARCH_ON=serve` (the default) the serve host downloads them and builds the
-index itself instead of a 5.7 GB upload. Measured on the box on 2026-12-09 (DE + NL + BE +
-LU, with the registers): 88 min in all, 14 min of Photon downloads, 5 min of registers, 69
-min of import at its low CPU weight (18–24 min on an idle desktop); the import's own memory
-peaked at 4.1 GB (RSS with the mapped files 5.2 GB, its container with cache 5.5 GB). The
+The search index (2.8 GB for the four countries; 5.7 GB in format 2) is built from
+GraphHopper's Photon dumps (~3.3 GB) and the official address registers (~0.5 GB of
+downloads), not from the OSM extract. With `SEARCH_ON=serve` (the default) the serve host
+downloads them and builds the index itself instead of an upload. Measured on the box on
+2026-12-09 (DE + NL + BE + LU, with the registers, format 2): 88 min in all, 14 min of
+Photon downloads, 5 min of registers, 69 min of import at its low CPU weight (18–24 min on
+an idle desktop); the import's own memory peaked at 4.1 GB (RSS with the mapped files
+5.2 GB, its container with cache 5.5 GB). With format 3 on 2026-12-11 (dumps already
+there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The
 home machine then neither downloads the dumps nor builds the index, and its peak drops from
 ~18 GB to the routing graph's ~12 GB.
 

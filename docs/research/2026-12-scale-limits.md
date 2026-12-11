@@ -157,9 +157,9 @@ routing build (two ways lost in Luxembourg), dropping the graph's bounding circl
 
 ### The comparison
 
-Served data on the serve host, GB, the projection of the baseline next to the same projection
-with the changes _(estimate: today's column is the box's baseline with each measured ratio
-applied, not a measurement on the box; nothing here is deployed yet)_:
+Served data on the serve host, GB. Today's column is measured on the box after the changes
+were deployed (2026-12-11, `footprint.py --stack`); the other columns are that measurement
+projected the same way as the baseline _(estimates)_:
 
 | | DE NL BE LU | + AT CH | + FR DK CZ PL | Europe |
 |---|---|---|---|---|
@@ -169,14 +169,18 @@ applied, not a measurement on the box; nothing here is deployed yet)_:
 | Search index | 2.8 | 3.3 | 5.6 | 11.0 |
 | Offline regions: one packed graph | 2.9 | 3.4 | 6.9 | 14.4 |
 | Offline regions: search | 2.0 | 2.3 | 4.0 | 7.8 |
-| **All, after** | **27.1** | **34.6** | **71.6** | **135.6** |
+| Offline regions: recipes, and two older regions still as files | 0.5 | 0.6 | 1.3 | 2.6 |
+| **All, after** | **27.7** | **35.2** | **72.9** | **138.3** |
 | All, before | 58.6 | 73.1 | 152.0 | 308.0 |
-| Share of the 320 GB disk, before → after | 18 → 8 % | 23 → 11 % | 47 → 22 % | 96 → 42 % |
+| Share of the 320 GB disk, before → after | 18 → 9 % | 23 → 11 % | 47 → 23 % | 96 → 43 % |
 
-(Timetables left out on both sides, 2.2 GB today.) After a monthly update the recipes keep
-the previous basemap, graph and packed graph until the offline regions are listed again:
-19 GB today, ~92 GB for Europe, for the length of that run. Even then Europe stays near
-230 GB.
+(Timetables left out on both sides, 2.2 GB today.) The last offline row is two extra regions
+(Köln, Tübingen) added by hand with `REGION=…` in November: a run builds such a region again
+only when it names it, so these are still the files of their old builds. They don't grow
+with the countries (the projection only scales them like everything else), and built again
+that way they become recipes too. After a monthly update the recipes keep the previous
+basemap, graph and packed graph until the offline regions are listed again: 19 GB today,
+~92 GB for Europe, for the length of that run. Even then Europe stays near 230 GB.
 
 The other limits:
 
@@ -185,9 +189,46 @@ The other limits:
 | Daily timetable import (16 GB runner) | 7.8 GB heap for DE + NL + LU | 4.6 GB; ten countries ~6–9 GB _(estimate)_ |
 | Routing graph build (31 GB build machine) | ~12 GB for the four countries | ~3–4 GB _(estimate from Belgium: the cache is per thread, not per GB of data)_ |
 | Upload of the graph (40 Mbit/s) | 7.5 GB, ~30 min | ~3 GB, ~12 min _(estimate from the measured ratio)_ |
-| Search import: its files on disk while it runs | Belgium + Luxembourg 1.65 GB | 0.34 GB; the four countries 4.2 GB, index included (25 min with 5 threads, 4.3 GB of memory, on the build machine) |
-| Offline regions, monthly | 1–3 h for 17 regions | ~16 min once per graph, then ~1.5 s per region |
-| Traffic service memory | at its 832 MB limit while starting | what grew with the graph is gone; the ~530 MB process is the feeds |
+| Search import: its files on disk while it runs | Belgium + Luxembourg 1.65 GB | 0.34 GB; the four countries 4.2 GB, index included (25 min with 5 threads, 4.3 GB of memory, on the build machine; 68 min and the same 4.3 GB on the serve host) |
+| Offline regions, monthly | 1–3 h for 17 regions | 42 min on the serve host: the graph packed once, a region's map and routing ~1.5 s; the rest is each region's search file and place texts, which the recipes don't change |
+| Traffic service memory | at its 832 MB limit while starting | what grew with the graph is gone; the ~530 MB process is the feeds (see "Deployed" for the serve host) |
+
+### Deployed
+
+2026-12-11, on the serve host (16 GB, 8 cores), at the commit that merged the last of the
+changes. Raw numbers: `data/research/scale-2026-12/baseline-box.*` and `after-box.*`.
+
+| | Before | After |
+|---|---|---|
+| All served data, with timetables | 60.9 GB | 29.9 GB |
+| Search index (rebuilt on the box in format 3) | 6.17 GB | 2.80 GB |
+| Offline regions: maps and routing of 17 regions | 28.5 GB | 3.4 GB (15 regions are recipes: 45 files, 5.4 MB, and the packed graph of 2.85 GB) |
+| Elevation tiles | 2.44 GB | 0 |
+| Disk in use | 88.9 GB | 59.0 GB (6.2 GB of it the old index, kept as `index.v2` to go back) |
+| Valhalla, its process | 3.5 GB | 1.1 GB (the image with jemalloc, from its own thread) |
+
+- **Same answers on the box**: Luxembourg's map and routing files through the gateway have the
+  SHA-256 of the files the recipe writes to disk; a ranged request answers 206 with the right
+  range; the Android app (release 0.4.0) downloaded the region from the box and its three
+  files have the server's SHA-256. Route profiles still carry their heights without the elevation
+  tiles (609 samples on a bike route in the Alps).
+- **The search index was built on the box**, by the search phase: 68 min of import at its
+  low CPU weight, 4.3 GB of its own memory (RSS 5.3 GB), 6,995,887 documents and
+  36,608,090 house numbers. Berlin's address register is not in it: its download changed
+  its layout two days before and the conversion failed with only a warning. That is not
+  from these changes (any build since then loses it), and is being fixed on its own.
+- **The traffic service's first start read the whole archive** (1,424 tiles, 8.2 s): the old
+  writer left no mark of which tiles may hold speeds. In that start the container reached its
+  1,088 MB limit 853 times (page cache given back, nothing killed), and not once in the two
+  hours after. The shortcut lookup opened in 0.8 s. _Not measured on the box:_ a start after a
+  clean stop, which reads 0 tiles on the development machine.
+- **The traffic process is not smaller on the box**: 667–834 MB in a 1,088 MB limit, against
+  551 MB in the 832 MB limit of the baseline (224 MB of it is JavaScript heap, the same two
+  hours later). The limit was raised in between, and Node sizes its heap by the limit, so
+  the two are not the same measurement; _which part is the limit and which the feeds is not
+  looked into_. It is the container closest to its limit.
+- **Places** peaked at 733 MB of its 768 MB while regions were downloaded (the archives' page
+  cache counts as its memory) and was never held at the limit.
 
 ### What is left
 
@@ -200,6 +241,7 @@ The other limits:
   than the build machine has. A rented machine by the hour is the way (`docs/hosting.md`).
 - **The basemap** is what remains biggest: 43 GB for Europe as one box, less with a box per
   country group (`2026-12-expansion-audit.md`).
-- **Not verified on the serve host.** Every number above is from the development machine
-  (the timetable import also from a GitHub runner) or projected from the box's baseline. The first deployment should run `footprint.py --stack`
-  before and after.
+- **Verified on the serve host only for the four countries.** The sizes and memory in
+  "Deployed" are measured; every column for more countries is a projection, and the routing
+  build, the upload and the timetable import are measured on the development machine and a
+  GitHub runner.
