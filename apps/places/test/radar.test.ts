@@ -523,6 +523,49 @@ describe("RadarService", () => {
     vi.useRealTimers();
   });
 
+  it("downloads a frame someone asks for before the frames fetched ahead", async () => {
+    // DWD answers each image only when the test lets it (a slow DWD)
+    const held: Array<{ time: string; answer: () => void }> = [];
+    const fetchImpl = (async (url: string) => {
+      if (url.includes("GetCapabilities"))
+        return new Response(CAPS.replace("2026-11-24T17:15", end), { status: 200 });
+      const time = new URL(url).searchParams.get("TIME") ?? "";
+      await new Promise<void>((answer) => held.push({ time, answer }));
+      return new Response(png, { status: 200, headers: { "content-type": "image/png" } });
+    }) as typeof fetch;
+    const service = new RadarService("test", fetchImpl);
+    const { frames } = await service.frames();
+    service.warm();
+    // the frame list queued every frame; two are downloaded at once, the last forecasts first
+    await expect.poll(() => held.length).toBe(2);
+    const times = () => held.map((h) => h.time);
+    const [first, second] = frames;
+    if (!first || !second) throw new Error("no frames");
+    expect(times()).not.toContain(first.time);
+    // the oldest frame, queued last, is asked for: downloaded now, not after the others
+    const asked = service.image(first.id);
+    await expect.poll(times).toContain(first.time);
+    expect(held).toHaveLength(3);
+    // a second one asked meanwhile is next, before the frames fetched ahead
+    const asked2 = service.image(second.id);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(times()).not.toContain(second.time);
+    held[0]?.answer();
+    await expect.poll(times).toContain(second.time);
+    expect(held).toHaveLength(4);
+    held.find((h) => h.time === first.time)?.answer();
+    expect((await asked).status).toBe("ok");
+    held.find((h) => h.time === second.time)?.answer();
+    expect((await asked2).status).toBe("ok");
+    // the rest are still fetched ahead
+    await expect
+      .poll(() => {
+        for (const h of held) h.answer();
+        return new Set(times()).size;
+      })
+      .toBe(frames.length);
+  });
+
   it("fetches all frames ahead while the radar is in use", async () => {
     const { calls, service } = fake();
     const { frames } = await service.frames();

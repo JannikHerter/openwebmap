@@ -34,8 +34,14 @@ export const RADAR_BOUNDS: [number, number, number, number] = [1.5, 45.5, 18.5, 
 const CAPS_TTL_MS = 2 * 60_000;
 /** Frames of the last hour, the forecast and some slack after the product moved on. */
 const MAX_IMAGES = 40;
-/** DWD answers one image at a time in seconds; two at once is plenty. */
+/**
+ * DWD answers one image at a time in seconds; two at once is plenty for fetching ahead. One more
+ * is kept for a frame someone asked for, which goes before the frames fetched ahead (a frame list
+ * queues all of them: a frame shown behind them took ~50 s).
+ */
 const PARALLEL = 2;
+/** A frame asked for this recently goes first when its download is queued. */
+const ASKED_MS = 60_000;
 const FORECAST_TTL_MS = 5 * 60_000;
 /** A frame made this recently is answered at once while it is made again (a forecast). */
 const STALE_MS = 15 * 60_000;
@@ -179,7 +185,9 @@ export class RadarService {
   /** A re-make queued after the one in flight: late products that come meanwhile join it. */
   private readonly again = new Map<string, Promise<RadarImage>>();
   private active = 0;
-  private readonly waiting: Array<() => void> = [];
+  private readonly waiting: Array<{ time: string; start: () => void }> = [];
+  /** Frame times someone asked for (not fetched ahead), and when. */
+  private readonly asked = new Map<string, number>();
   private readonly fetchImpl: typeof fetch;
   private readonly userAgent: string;
 
@@ -269,6 +277,11 @@ export class RadarService {
     await this.frames();
     const frame = frameInWindow(id, this.end);
     if (!frame) return { status: "unknown-frame" };
+    if (used) {
+      // (also when it is already queued to be fetched ahead: this request joins that download)
+      this.asked.set(frame.time, Date.now());
+      this.dispatch();
+    }
     if (!foreign || !this.foreign) return this.dwd(id, frame, used);
     return this.composite(id, frame, used);
   }
@@ -461,10 +474,32 @@ export class RadarService {
     }
   }
 
+  private isAsked(time: string): boolean {
+    const at = this.asked.get(time);
+    if (at === undefined) return false;
+    if (Date.now() - at < ASKED_MS) return true;
+    this.asked.delete(time);
+    return false;
+  }
+
+  /** Starts queued downloads: frames asked for first (in the slot kept for them), then the rest. */
+  private dispatch(): void {
+    while (this.waiting.length > 0) {
+      const i = this.waiting.findIndex((w) => this.isAsked(w.time));
+      if (this.active >= (i >= 0 ? PARALLEL + 1 : PARALLEL)) return;
+      const [next] = this.waiting.splice(Math.max(i, 0), 1);
+      if (!next) return;
+      this.asked.delete(next.time);
+      this.active += 1;
+      next.start();
+    }
+  }
+
   private async download(time: string): Promise<RadarImage> {
-    while (this.active >= PARALLEL)
-      await new Promise<void>((resolve) => this.waiting.push(resolve));
-    this.active += 1;
+    await new Promise<void>((start) => {
+      this.waiting.push({ time, start });
+      this.dispatch();
+    });
     try {
       const res = await this.fetchImpl(radarImageUrl(time), {
         headers: { "user-agent": this.userAgent },
@@ -477,7 +512,7 @@ export class RadarService {
       return { status: "error" };
     } finally {
       this.active -= 1;
-      this.waiting.shift()?.();
+      this.dispatch();
     }
   }
 }
