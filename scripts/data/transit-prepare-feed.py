@@ -23,18 +23,21 @@ what it changed. Four reasons (docs/data-sources/transit.md#import-memory):
 4. **Stay-seated transfers that can't be unrolled.** nigiri joins the trips that stay-seated
    transfers (type 4) link into every possible chain. Where trips are listed twice and linked
    to both copies of the next one (overlapping calendars in the Swiss feed), the chains are
-   exponentially many: the import of the Swiss feed took an hour and 10 GB instead of 22 s and
-   2 GB. nigiri stops after 10,000 steps since motis-project/nigiri#433 (after MOTIS 2.11.4),
+   exponentially many: the CI import with the Swiss feed took an hour at a 10 GB heap (a minute
+   without it), and the Swiss feed alone stayed in "Stay Seated" for over 10 minutes (22 s and
+   2 GB without type 4 rows). nigiri stops after 10,000 steps since motis-project/nigiri#433 (after MOTIS 2.11.4),
    each step a chain from a first trip, whole or begun, whose days overlap. Here the same
    chains are counted, without their days (so this may catch a few more groups than nigiri),
    and instead of cutting the walk short, the type 4 transfers of a group with more than
-   SEATED_MAX_CHAINS chains, or a cycle, are all left out (Swiss feed of 2026-12-11: 12 of 230,474 groups,
-   1,401 of 339,743 rows; their trips all have a block_id, which MOTIS joins too).
+   SEATED_MAX_CHAINS chains, or a cycle, are all left out (Swiss feed of 2026-12-11: 12 of
+   230,474 groups, 1,401 of 339,743 rows; their trips all have a block_id, which MOTIS joins
+   too).
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
-MOTIS would get the groups that can't be unrolled too: the import stops instead). A feed none of whose trips would be kept (not started
-yet, ended, or read differently here than by MOTIS) is unpacked whole.
+MOTIS would get the groups that can't be unrolled too: the import stops instead). A feed none
+of whose trips would be kept (not started yet, ended, or read differently here than by MOTIS)
+is unpacked whole.
 
 The files are read as MOTIS reads them (nigiri's GTFS loader at the commit MOTIS 2.11.4
 pins): a row is a line (a quote never joins lines), header names are trimmed, ids are

@@ -97,6 +97,11 @@ describe("stopCountry", () => {
     expect(
       stopCountry({ stopId: "ch_8014558_gen:missingSLOID_pf:1", lngLat: [8.84, 47.758] }),
     ).toBe("de");
+    // its German bus stops: SLOIDs of the DiDok country 11 (Schönau, the Südbadenbus 7300)
+    expect(stopCountry({ stopId: "ch_ch:1:sloid:1100018", lngLat: [7.894, 47.786] })).toBe("de");
+    expect(stopCountry({ stopId: "ch_ch:1:sloid:1100018:0:1", lngLat: [7.894, 47.786] })).toBe(
+      "de",
+    );
     // Swiss stations (85) and Swiss stops (SLOIDs): no fare
     expect(stopCountry({ stopId: "ch_8503000", lngLat: [8.54, 47.378] })).toBeUndefined();
     expect(

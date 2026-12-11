@@ -67,7 +67,7 @@ sys.exit(f"missing {sorted(missing)}" if missing else 0)' "$1"
 
 # Whether to ask only for a newer file (If-Modified-Since): only for the address the file came
 # from. A new one (the next Swiss timetable year, a newer LU resource) is a new file, whatever
-# its date: 2027's first file was older than 2026's last.
+# its date: it can be older (on 10 December 2026, 2027's first file was older than 2026's last).
 if_modified_since() { # file, its .source, the address now
   [[ -s $1 && ${FORCE:-0} != 1 && "$(cat "$2" 2>/dev/null)" == "$3" ]]
 }

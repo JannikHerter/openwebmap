@@ -140,10 +140,13 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   the plans before dropping it.
 - **When the Swiss file can't be prepared** (`transit-prepare-feed.py` fails on it), the import
   stops with an error instead of importing the zip (an hour and 10 GB, see above) and the
-  live timetable stays the last day's, for every country. To import the others meanwhile,
-  take the `ch` line out of `scripts/data/transit-feeds.sh` until the script reads the file
-  again.
-- **Cost with DE + NL + LU** (2026-12-11): the CI import took 1 min at a peak of 5.9 GB (heap
+  live timetable stays the last day's, for every country (and NL's realtime matches fewer trips
+  each day: OpenOV gives its trips new ids every night, ~40 % after a few days instead of
+  ~95 %). The import workflow fails and the box's monitor alerts. To import the others
+  meanwhile, take the `ch` line out of `scripts/data/transit-feeds.sh` until the script reads
+  the file again. (Not done automatically on purpose: that would drop a whole country from
+  the live data until someone looks.)
+- **Cost of adding CH to DE + NL + LU** (2026-12-11): the CI import took 1 min at a peak of 5.9 GB (heap
   5.2 GB; without CH 4.7 GB) and wrote 2.4 GB (without CH 2.0 GB; `tt.bin` 1.7 instead of
   1.3 GB; the 2027 file is smaller, 301 instead of 384 MB of CH). Served by the patched image
   **with realtime** (NL's three GTFS-RT feeds and DE's, applied every minute), the page cache
@@ -169,12 +172,20 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   needs the memory from elsewhere (its limits add up to 15.2 of 16 GB): lower
   `VALHALLA_MEMORY` by as much as `MOTIS_MEMORY` goes up.
 - Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
-  ids look like IFOPT ids, so their country stays unknown). The feed also has 525 German
-  stations (UIC numbers 80…, "ch_8014586" is Konstanz), and MOTIS sometimes shows its copy of a
-  German train: the S62 Konstanz → Singen at 16:06 on 2026-12-15 came as `ch_8014586 →
-  ch_8014558` (other trains there and at Lörrach as DELFI's; departure boards only DELFI's).
-  `stopCountry` reads the country from the UIC number (80 Germany, 84, 88, 82), so such a ride
-  keeps its Deutschlandticket.
+  ids look like IFOPT ids, so their country stays unknown). The feed also has German stations
+  (823 in the 2026 file, 525 in 2027's; UIC numbers 80…, "ch_8014586" is Konstanz) and German
+  bus stops (4,890 in 2027's: SLOIDs with the DiDok country 11, "ch:1:sloid:1100018" is
+  Schönau; ~19,000 trips of Südbadenbus, RAB and others run only on them), and MOTIS sometimes
+  shows its copy of a German ride: the S62 Konstanz → Singen at 16:06 on 2026-12-15 came as
+  `ch_8014586 → ch_8014558` (other trains there and at Lörrach as DELFI's). A bus stop is there
+  twice, DELFI's and the Swiss feed's, a few metres apart: plans from DELFI's (Zell → Schönau,
+  bus 7300) used DELFI's buses, the Swiss stop's departure board lists the Swiss copies.
+  `stopCountry` reads both kinds as German (and UIC 84, 88, 82 as NL, BE, LU), so such a ride
+  keeps its Deutschlandticket. Likewise 1,767 Austrian bus stops (DiDok 12, Vorarlberg mostly)
+  with ~8,900 trips: Austria's "only lines crossing the border" note undersells them there.
+  MOTIS takes a transfer row's time for the stop, whatever trips the row names (the smallest
+  per stop): 67 stops of the 2027 file, nearly all German border bus stops, get 0–1 instead of
+  1–5 min.
 - **After a merge that adds or drops a feed's country notes or credit:** the timetable comes
   with the next import, the web app only with its deployment (`OWM_VERSION`,
   [hosting.md](../hosting.md)): until then the old build shows its notes and credits above the
