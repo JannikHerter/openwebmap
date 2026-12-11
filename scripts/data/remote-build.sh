@@ -92,6 +92,9 @@
 #   SEARCH_OSM_ONLY=1  build the index without the address registers, OSM's house numbers
 #                only (the phase refuses to start when the served geocoder can't add the
 #                registers, `geocoder conflate`, unless this is set)
+#   ADDRESSES_ALLOW_MISSING=1  build the index although a register failed and has no
+#                previous conversion there, without its house numbers (the job fails
+#                before the import otherwise: scripts/data/download-addresses.sh)
 #   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home;
 #                with "local": this checkout)
 #   SERVE_DIR    checkout on the serve host (default: openwebmap, relative to its home)
@@ -572,21 +575,23 @@ since=\$(date +%s)
 avail=\$(awk '/MemAvailable/ { print int(\$2 / 1024 / 1024) }' /proc/meminfo)
 echo "==> memory: \$avail GB available"
 [ "\$avail" -ge ${SEARCH_MIN_MEM_GB:-7} ] || { echo "only \$avail GB of RAM available on the serve host, the import needs up to 6 (SEARCH_MIN_MEM_GB=${SEARCH_MIN_MEM_GB:-7})" >&2; exit 1; }
-addresses=()
+addresses=() rc=0
 if [ "\$osm_only" = 1 ]; then
   echo '==> SEARCH_OSM_ONLY=1: OSM house numbers only, no address registers'
   addresses=(GEOCODER_ADDRESSES=)
 else
   # Node and unzip in a container (the box has neither); a register that fails keeps its
-  # previous conversion, none at all: OSM's house numbers only (as update-region.sh)
+  # previous conversion. Without one the job fails before the import (as update-region.sh):
+  # the index would be staged without that register's house numbers and the swap would
+  # quietly replace a live index that has them (ADDRESSES_ALLOW_MISSING=1 goes on without it)
   docker run --rm --cpu-shares 128 --memory 3g -e NODE_OPTIONS=--max-old-space-size=2560 \\
     --user "\$(id -u):\$(id -g)" -e HOME=/tmp \\
     -v "\$X:/owm:ro" -v "\$D/addresses:/addresses" -e ADDRESSES_DIR=/addresses \\
-    $(q1 "${ADDRESSES_IMAGE:-node:24-bookworm}") ionice -c 3 bash /owm/scripts/data/download-addresses.sh ||
-    echo 'WARNING: address registers failed (see above)' >&2
+    -e ADDRESSES_ALLOW_MISSING=$(q1 "${ADDRESSES_ALLOW_MISSING:-0}") \\
+    $(q1 "${ADDRESSES_IMAGE:-node:24-bookworm}") ionice -c 3 bash /owm/scripts/data/download-addresses.sh || rc=\$?
+  [ \$rc = 0 ] || echo 'ERROR: address registers failed (see above): no index built, the live one stays' >&2
 fi
-rc=0
-env GEOCODER_STAGE=1 GEOCODER_NICE=1 GEOCODER_IMAGE="\$image" "\${addresses[@]}" ${SEARCH_BUILD_ENV:-} \\
+[ \$rc != 0 ] || env GEOCODER_STAGE=1 GEOCODER_NICE=1 GEOCODER_IMAGE="\$image" "\${addresses[@]}" ${SEARCH_BUILD_ENV:-} \\
   "\${low[@]}" bash "\$X/scripts/data/import-geocoder.sh" || rc=\$?
 # which build this job staged (a rename keeps the directory's inode): swap tells by it
 # whether that build is live, staged or was rolled back

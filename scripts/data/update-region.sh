@@ -94,12 +94,17 @@ if has download; then
   has search && read -r _ photon_code <"$LOGS/.download-photon.result"
   [[ $osm_code == 0 && $photon_code == 0 ]] || { echo "downloads failed — stopping"; wait; exit 1; }
 fi
-# the address registers first (house numbers OSM lacks): if they fail, the import keeps the
-# previous conversions or builds OSM's house numbers only, and only says so in its log
+# the address registers first (house numbers OSM lacks): one that fails keeps its previous
+# conversion. Without one the step stops here and the live index stays: the import would
+# build an index without that register's house numbers and swap it in
+# (ADDRESSES_ALLOW_MISSING=1 goes on without it)
 # shellcheck disable=SC2329 # called by step
 search_step() {
   if has download && [[ $SEARCH_IMPORT == */import-geocoder.sh ]]; then
-    "$ROOT/scripts/data/download-addresses.sh" || echo "WARNING: address registers failed (see above)" >&2
+    "$ROOT/scripts/data/download-addresses.sh" || {
+      echo "ERROR: address registers failed (see above): search index not rebuilt" >&2
+      return 1
+    }
   fi
   "$SEARCH_IMPORT"
 }
