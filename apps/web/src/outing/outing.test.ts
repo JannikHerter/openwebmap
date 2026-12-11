@@ -270,6 +270,29 @@ describe("planOuting by car", () => {
     expect(plan.late).toBe(true);
   });
 
+  it("doesn't warn when the walk back is only a little slower than the missed bus", async () => {
+    // the last bus (34 min) left before the Tour's end, the walk takes 43 min
+    const { deps } = fakes(
+      (q) => (q.arriveBy ? [itinerary(T0 + 3 * H, T0 + 3 * H + 34 * 60_000)] : []),
+      { ...routes, pedestrian: route([], 43 * 60) },
+    );
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour,
+        tourMode: "pedestrian",
+        approach: "car",
+        time: { arriveBy: false, time: T0 },
+        options: DEFAULT_ROUTE_OPTIONS,
+      },
+      undefined,
+      deps,
+    );
+    expect(plan.ret?.walk).toBeDefined();
+    expect(plan.lastReturn).toBeDefined();
+    expect(plan.late).toBe(false);
+  });
+
   it("arriving by a time leaves as much earlier as the drive and the walk take", async () => {
     const { deps } = fakes(() => [], routes);
     const at = T0 + 3 * H;

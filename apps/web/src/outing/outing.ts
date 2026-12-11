@@ -86,6 +86,8 @@ const BACK_TO_CAR_WALK_M = 300;
 const PARKING_RADIUS_KM = 1;
 /** A car route ending this close to the Tour's start needs no walk from the car. */
 const NO_WALK_M = 50;
+/** Walking back to the car this much longer than the last bus would have taken is worth a warning. */
+const LATE_WALK_EXTRA_S = 30 * 60;
 
 const leg = (it: TransitItinerary): OutingLeg => ({ start: it.start, end: it.end, itinerary: it });
 
@@ -291,7 +293,7 @@ export async function planOuting(
       ? { start: tourEnd, end: tourEnd + walkBack.timeS * 1000, walk: walkBack }
       : undefined;
     back = walked && (!transit || walked.end <= transit.end) ? walked : (transit ?? walked);
-    // also when the walk was chosen: after the last bus it is a long one, and the hiker should know
+    // also when the walk was chosen: after the last bus it may be a long one
     if (last?.itinerary?.legs.some((l) => l.kind === "transit")) lastBack = last;
   } else if (distanceM(tourTo, car) > NO_WALK_M) {
     const walkBack = await firstRoute(deps, [tourTo, car], "pedestrian", walking, signal);
@@ -319,7 +321,12 @@ export async function planOuting(
     tourDin,
     ret,
     ...(lastBack ? { lastReturn: lastBack } : {}),
-    late: lastBack !== undefined && lastBack.start < tourEnd,
+    // late only when missing the last bus costs a long walk, not one a little slower than the bus
+    late:
+      lastBack !== undefined &&
+      lastBack.start < tourEnd &&
+      back.walk !== undefined &&
+      back.walk.timeS > (lastBack.end - lastBack.start) / 1000 + LATE_WALK_EXTRA_S,
     ...(parking ? { parking } : {}),
   };
 }
