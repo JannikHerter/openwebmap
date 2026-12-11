@@ -635,7 +635,7 @@ class OfflineSearch(val index: RegionIndex) {
         }
         // streets for "street number" readings (hidden streets too)
         val readings = hnReadings(words)
-        for ((_, _, rest) in readings) {
+        for ((i, _, rest) in readings) {
             val each = intersectAll(rest.map(sets::nameOrCtx))
             val oneName = unionAll(rest.map(sets::namePrefix))
             val streets = intersect(each, oneName).filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
@@ -650,6 +650,18 @@ class OfflineSearch(val index: RegionIndex) {
             // nearer to the map, the pre-selection: they come first, as the name prefixes they are)
             if (!complete && rest.size > 1) {
                 val named = intersectAll(rest.map(sets::namePrefix)).filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
+                run(filtered(named, p, includes, true), 2, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
+            }
+            // "street number, city": the words before the number in the street's name, those after
+            // it in its name or address. A house whose address city isn't its street's ("Rue de
+            // Luxembourg 187, Rollingen" on Mersch's street) is on a hidden street of its own with
+            // no importance: the first pool keeps the most important streets of the town, the one
+            // with all the words in the street's name needs the city in it.
+            val street = rest.subList(0, minOf(i, rest.size))
+            val city = rest.subList(minOf(i, rest.size), rest.size)
+            if (!complete && street.isNotEmpty() && city.isNotEmpty()) {
+                val named = intersectAll(street.map(sets::namePrefix) + city.map(sets::nameOrCtx))
+                    .filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
                 run(filtered(named, p, includes, true), 2, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
             }
         }
