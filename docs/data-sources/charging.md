@@ -8,6 +8,13 @@ per plug ("CCS · 150 kW DC · 2 of 4 free") and, where the operator publishes i
 endpoint is no bulk download. The app matches an OSM charging station to the nearest feed
 location within 60 m. Browsers never contact the operators.
 
+Both charging endpoints take `&sources=ndw,chargy,…`: the publishers the client can credit.
+Without it they answer with those known before BFE (`ndw,chargy,ocpdb,bnetza`), so an
+Android build from before Switzerland never shows a Swiss site as "Source: bfe" instead of
+the author, title and link BFE's terms ask for. A new publisher is added to the clients'
+lists (web: `charging.ts` `CREDITED`, Android: `Charging.kt` `CHARGING_SOURCE_IDS`) with its
+credit line.
+
 | Country | Source | Licence | Live? | Notes |
 |---|---|---|---|---|
 | NL | NDW DOT-NL (national access point under AFIR): `https://opendata.ndw.nu/charging_point_locations.geojson.gz` | CC0 | ✅ per connector type: `total` / `available`, `power_max`, `connector_type` | ~85,000 locations, ~5 MB gz, refreshed every few minutes. A bbox API exists too (`dotnl.ndw.nu/…/charge-point-data/v1/features`, ≤ 1 deg², 10 req/s), still "under development". OCPI 2.2.1 locations/tariffs snapshots on the same host. |

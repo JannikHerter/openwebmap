@@ -55,6 +55,8 @@ export function berlinToIso(local: string): string | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(local);
   if (!m) return undefined;
   const [, y, mo, d, h, mi] = m.map(Number) as [number, number, number, number, number, number];
+  // UBA ends a day at 24:00
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 24 || mi > 59) return undefined;
   // Germany is UTC+1 in winter, +2 in summer: find the offset that formats back to this time
   for (const offset of [1, 2]) {
     const t = Date.UTC(y, mo - 1, d, h - offset, mi);
@@ -66,7 +68,8 @@ export function berlinToIso(local: string): string | undefined {
     if (Number(back) === h % 24) return new Date(t).toISOString();
   }
   // a time the clocks skip (02:00–02:59 on the last Sunday of March): read as winter time,
-  // which is the same moment as an hour later in summer time
+  // which is the same moment as an hour later in summer time. Any other miss is no time.
+  if (h !== 2 || mo !== 3) return undefined;
   return new Date(Date.UTC(y, mo - 1, d, h - 1, mi)).toISOString();
 }
 

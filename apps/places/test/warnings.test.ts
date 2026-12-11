@@ -206,13 +206,17 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
       description: "Rafales",
     };
     const stats = { unknown: 0 };
+    const odd = [
+      { ...w, type: 5, group: 7 },
+      { ...w, type: 6, region: "east", group: 0 },
+    ];
     const areas = parseMeteolux(
-      { fr: [w, { ...w, type: 5, group: 7 }, { ...w, type: 6, region: "east", group: 0 }] },
+      { fr: [w, ...odd], de: odd.map((v) => ({ ...v, description: "Böen" })) },
       lu,
       stats,
     );
     expect(areas.map((a) => a.warning.id)).toEqual(["meteolux:north:2:3:2026-12-12T06:00:00"]);
-    // the unknown group, and the region "east" (no area to show it in)
+    // the unknown group, and the region "east" (no area to show it in): once, in two languages
     expect(stats.unknown).toBe(2);
   });
 

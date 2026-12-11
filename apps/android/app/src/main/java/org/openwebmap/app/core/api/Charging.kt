@@ -136,6 +136,7 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
             val res = fetch("/api/places/v1/charging", buildList {
                 add("bbox" to bbox)
                 if (minKw > 0) add("minKw" to number(minKw))
+                add("sources" to CHARGING_SOURCE_IDS.joinToString(","))
             })
             pending.complete(res)
             // a full answer (the service sends at most 500) may have left some out: not reusable
@@ -158,8 +159,16 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
             add("line" to encodePolyline(line, 5))
             add("within" to number(withinM))
             if (minKw > 0) add("minKw" to number(minKw))
+            add("sources" to CHARGING_SOURCE_IDS.joinToString(","))
         })
 }
+
+/**
+ * The publishers this build credits (ui/LiveInfo.kt `CHARGING_SOURCES`; web: charging.ts
+ * `CREDITED`): the service sends only theirs, so a publisher added later never shows up
+ * without its credit line.
+ */
+val CHARGING_SOURCE_IDS = listOf("ndw", "chargy", "ocpdb", "bnetza", "bfe")
 
 private fun number(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
 

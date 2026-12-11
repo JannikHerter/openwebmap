@@ -74,6 +74,8 @@ describe("UBA air quality", () => {
     expect(berlinToIso("2026-07-01 14:00:00")).toBe("2026-07-01T12:00:00.000Z");
     // the hour the clocks skip in spring: as winter time (03:30 in summer time)
     expect(berlinToIso("2027-03-28 02:30:00")).toBe("2027-03-28T01:30:00.000Z");
+    // no time at all: not read as one
+    expect(berlinToIso("2027-03-28 99:30:00")).toBeUndefined();
   });
 
   it("takes each station's latest hour with its components", () => {

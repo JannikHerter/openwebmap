@@ -123,6 +123,12 @@ export function parseMeteolux(
     }
   const out: Area[] = [];
   const seen = new Set<string>();
+  // left out for an unknown value: counted once, not once per language
+  const skipped = new Set<string>();
+  const skip = (k: string) => {
+    if (!skipped.has(k)) stats.unknown++;
+    skipped.add(k);
+  };
   for (const lang of METEOLUX_LANGS)
     for (const v of byLang[lang] ?? []) {
       const k = key(v);
@@ -132,13 +138,13 @@ export function parseMeteolux(
       const group = v.group == null ? 0 : Number(v.group);
       if (v.group == null || ![0, 1, 2].includes(group)) unknown("group", v.group);
       if (seen.has(k) || group !== 0) {
-        if (!seen.has(k) && ![1, 2].includes(group)) stats.unknown++;
+        if (!seen.has(k) && ![1, 2].includes(group)) skip(k);
         continue;
       }
       if (!severity) {
         if (Number(v.level) !== 1) {
           unknown("level", v.level);
-          stats.unknown++;
+          skip(k);
         }
         continue;
       }

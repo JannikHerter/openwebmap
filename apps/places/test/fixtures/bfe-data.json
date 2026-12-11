@@ -78,8 +78,9 @@
           "Address": {
             "City": "Genève",
             "Country": "CHE",
+            "HouseNum": "3",
             "PostalCode": "1201",
-            "Street": "Rue de l'Exemple 3"
+            "Street": "Rue de l'Exemple"
           },
           "ChargingFacilities": [
             { "Amperage": 16, "Voltage": 230, "power": null, "powertype": "AC_1_PHASE" }

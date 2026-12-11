@@ -6,6 +6,7 @@ import {
   BFE_STATES_MAX_AGE_MS,
   BfeFeed,
   bfePosition,
+  bfeStreet,
   parseBfeData,
   parseBfeStatus,
   withStates,
@@ -43,6 +44,8 @@ describe("Swiss charging points (BFE, OICP)", () => {
       { plug: "type2", powerKw: 3.7, dc: false, total: 1 },
     ]);
     expect(geneva?.location.name).toBe("Exemple");
+    // OICP's separate house number
+    expect(geneva?.location.address).toBe("Rue de l'Exemple 3, 1201 Genève");
   });
 
   it("joins an operator's charge points a few metres apart into one site", () => {
@@ -145,6 +148,18 @@ describe("Swiss charging points (BFE, OICP)", () => {
     expect(bfePosition("7.873597 46.6691")).toEqual([7.873597, 46.6691]);
     expect(bfePosition("47.141 9.5215")).toEqual([9.5215, 47.141]); // Vaduz
     expect(bfePosition("50 -15")).toBeUndefined();
+    // OICP's "Google" format allows a comma too
+    expect(bfePosition("46.6691,7.873597")).toEqual([7.873597, 46.6691]);
+    expect(bfePosition("46.6691, 7.873597")).toEqual([7.873597, 46.6691]);
+  });
+
+  it("adds the house number where it is one and the street doesn't end in it", () => {
+    expect(bfeStreet("Via vers Mulins", "5")).toBe("Via vers Mulins 5");
+    expect(bfeStreet("Hauptstrasse", "12a")).toBe("Hauptstrasse 12a");
+    expect(bfeStreet("Bahnhofstrasse 12", "12")).toBe("Bahnhofstrasse 12");
+    for (const junk of ["n/a", ".", "nan", "/", "A9", undefined])
+      expect(bfeStreet("Passo del Bernina", junk)).toBe("Passo del Bernina");
+    expect(bfeStreet(undefined, "5")).toBeUndefined();
     expect(bfePosition("35.9 14.5")).toBeUndefined(); // Malta
     expect(bfePosition("0 0")).toBeUndefined();
     expect(bfePosition("")).toBeUndefined();
@@ -257,6 +272,31 @@ describe("Swiss charging points (BFE, OICP)", () => {
     feed.publish(Date.now() + BFE_STATES_MAX_AGE_MS + 1000);
     expect(free()).toEqual([undefined, undefined, undefined]);
     expect(store.inBbox(8.5, 47.3, 8.6, 47.4).locations).toHaveLength(1);
+  });
+
+  it("sends a client only the publishers it can credit; one that names none gets no BFE sites", async () => {
+    const store = new ChargingStore("test");
+    const feed = new BfeFeed(
+      store,
+      "test",
+      (async () => new Response(new Uint8Array(read("bfe-data.json")))) as unknown as typeof fetch,
+    );
+    await feed.refreshData();
+    const { createApp } = await import("../src/server.ts");
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+      charging: store,
+    } as never);
+    const count = async (path: string) =>
+      ((await (await app.request(path)).json()) as { locations: unknown[] }).locations.length;
+    const bbox = "/v1/charging?bbox=8.5,47.3,8.6,47.4";
+    const line = "/v1/charging/along?line=_hu_H_d{r@_vJ_vJ"; // (8.5,47.3) → (8.56,47.36)
+    expect(await count(bbox)).toBe(0);
+    expect(await count(`${bbox}&sources=ndw,chargy,ocpdb,bnetza,bfe`)).toBe(1);
+    expect(await count(line)).toBe(0);
+    expect(await count(`${line}&within=5000&sources=bfe`)).toBe(1);
   });
 
   it("downloads the charge points when the cached file is due, not at each start", async () => {

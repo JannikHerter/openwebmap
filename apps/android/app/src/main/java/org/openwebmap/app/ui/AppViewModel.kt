@@ -1925,8 +1925,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (parks.isNotEmpty()) {
-            // each feed on its own: a failed one doesn't keep the others' old counts (charging's
-            // go at once, as on the web after its limit)
+            // each feed on its own: a failed one doesn't blank the other's counts. The car parks'
+            // go with a failed lookup (the charging counts above stay a while)
             val sites = try {
                 c.parking.inBox(boxOf(parks))
             } catch (_: ApiException) {

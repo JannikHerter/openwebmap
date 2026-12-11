@@ -5,7 +5,20 @@ import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 
-/** Live charging locations in a bbox (our places service: NL, LU, DE, CH, LI). */
+/**
+ * The publishers this build credits (ChargingInfo.tsx `SOURCES`): the service sends only
+ * theirs, so a publisher added later never shows up without its credit line.
+ */
+const CREDITED: Record<ChargeLocation["source"], true> = {
+  ndw: true,
+  chargy: true,
+  ocpdb: true,
+  bnetza: true,
+  bfe: true,
+};
+const SOURCES_PARAM = Object.keys(CREDITED).join(",");
+
+/** Live charging locations in a bbox (our places service: NL, LU, DE, CH). */
 export async function fetchCharging(
   [w, s, e, n]: [number, number, number, number],
   signal?: AbortSignal,
@@ -33,9 +46,12 @@ export async function fetchCharging(
     return { ...res, locations };
   }
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
-  const request = fetch(`/api/places/v1/charging?bbox=${bbox}${minKw ? `&minKw=${minKw}` : ""}`, {
-    signal: withTimeout(signal),
-  }).then(async (res) => {
+  const request = fetch(
+    `/api/places/v1/charging?bbox=${bbox}${minKw ? `&minKw=${minKw}` : ""}&sources=${SOURCES_PARAM}`,
+    {
+      signal: withTimeout(signal),
+    },
+  ).then(async (res) => {
     // an error isn't "no chargers here": callers decide what to say
     if (!res.ok) throw new Error(`charging: HTTP ${res.status}`);
     return (await res.json()) as ChargingResponse;
@@ -70,7 +86,11 @@ export async function fetchChargingAlong(
   minKw = 0,
   withinM = 2000,
 ): Promise<ChargingResponse> {
-  const params = new URLSearchParams({ line: encodePolyline(line, 5), within: String(withinM) });
+  const params = new URLSearchParams({
+    line: encodePolyline(line, 5),
+    within: String(withinM),
+    sources: SOURCES_PARAM,
+  });
   if (minKw) params.set("minKw", String(minKw));
   const res = await fetch(`/api/places/v1/charging/along?${params}`, {
     signal: withTimeout(signal),

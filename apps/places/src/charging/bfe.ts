@@ -34,7 +34,12 @@ export interface BfeSite {
 interface BfeRecord {
   EvseID?: string;
   Accessibility?: string;
-  Address?: { Street?: string | null; PostalCode?: string | null; City?: string | null };
+  Address?: {
+    Street?: string | null;
+    HouseNum?: string | null;
+    PostalCode?: string | null;
+    City?: string | null;
+  };
   ChargingFacilities?: Array<{
     power?: string | number | null;
     powertype?: string | null;
@@ -127,11 +132,23 @@ const inBox = (lon: number, lat: number) =>
   lon >= BOX.w && lon <= BOX.e && lat >= BOX.s && lat <= BOX.n;
 
 /**
- * "lat lon" as [lon, lat]. Some operators send "lon lat" (26 of 20,000 records in December
+ * The street with OICP's separate house number (2,182 of 20,194 records in December 2026),
+ * where it is one ("5", "12a"; not "n/a", ".", "nan", "A9") and the street doesn't end in it.
+ */
+export function bfeStreet(street?: string, number?: string): string | undefined {
+  if (!street || !number || !/^\d/.test(number) || street.endsWith(number)) return street;
+  return `${street} ${number}`;
+}
+
+/**
+ * "lat lon" as [lon, lat] (OICP's "Google" format: a space or a comma between them). Some operators send "lon lat" (26 of 20,000 records in December
  * 2026): swapped back when only that order lies in the box. Others outside it are dropped.
  */
 export function bfePosition(google: string): [number, number] | undefined {
-  const [a, b] = google.trim().split(/\s+/).map(Number);
+  const [a, b] = google
+    .trim()
+    .split(/\s*[\s,]\s*/)
+    .map(Number);
   if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b)) return;
   if (inBox(b, a)) return [b, a];
   if (inBox(a, b)) return [a, b];
@@ -226,7 +243,9 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
       if (name) location.name = name;
       const a = r.Address && typeof r.Address === "object" ? r.Address : {};
       const town = [clean(a.PostalCode, 10), clean(a.City, 100)].filter(Boolean).join(" ");
-      const address = [clean(a.Street), town].filter(Boolean).join(", ");
+      const address = [bfeStreet(clean(a.Street), clean(a.HouseNum, 20)), town]
+        .filter(Boolean)
+        .join(", ");
       if (address) location.address = address;
       site = { location, groups: new Map() };
       sites.set(key, site);
