@@ -1,6 +1,6 @@
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { language } from "../lib/i18n.ts";
+import { language, t } from "../lib/i18n.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -9,8 +9,8 @@ export interface Place {
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
-  /** Its own house number, when the place has an address of its own. */
-  housenumber?: string;
+  /** The geocoder's address in parts (the card puts a better one in its place, see place/address.ts). */
+  addr?: { street?: string; housenumber?: string; postcode?: string; city?: string };
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
@@ -69,14 +69,33 @@ const countryNames = (() => {
   }
 })();
 
+/** The country's name in the UI language ("de" → "Germany"), if the browser knows it. */
+export function countryName(code: string | undefined): string | undefined {
+  try {
+    return (code && countryNames?.of(code.toUpperCase())) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A place (not an address or a street) whose address has no house number: the street is the
+ * geocoder's guess, the nearest named way (the Rijksmuseum's area has no `addr:*`, its nearest
+ * street is Paulus Potterstraat, its address Museumstraat 1; a station's is often a tunnel or a
+ * platform). Shown as "near Paulus Potterstraat", not as if it were the address.
+ */
+export const isNearStreet = (p: { type?: string; street?: string; housenumber?: string }) =>
+  p.type === "house" && !!p.street && !p.housenumber;
+
 export function formatAddress(p: PhotonProperties, includeName = false): string {
-  const street = [p.street, p.housenumber].filter(Boolean).join(" ");
+  const street = isNearStreet(p)
+    ? t("nearStreet", { street: p.street ?? "" })
+    : [p.street, p.housenumber].filter(Boolean).join(" ");
   const city = [p.postcode, p.city ?? p.locality ?? p.district].filter(Boolean).join(" ");
   const parts = [includeName ? p.name : undefined, street, city];
   if (!p.city && !p.street) parts.push(p.county, p.state);
   // the own-language query answers "Deutschland" in an English UI
-  const code = p.countrycode?.toUpperCase();
-  parts.push((code && countryNames?.of(code)) || p.country);
+  parts.push(countryName(p.countrycode) || p.country);
   return [...new Set(parts.filter((x): x is string => !!x && x !== p.name))].join(", ");
 }
 
@@ -95,7 +114,13 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   };
   const address = formatAddress(p);
   if (address) place.address = address;
-  if (p.housenumber) place.housenumber = p.housenumber;
+  const addr = {
+    ...(p.street ? { street: p.street } : {}),
+    ...(p.housenumber ? { housenumber: p.housenumber } : {}),
+    ...(p.postcode ? { postcode: p.postcode } : {}),
+    ...((p.city ?? p.locality) ? { city: p.city ?? p.locality } : {}),
+  };
+  if (Object.keys(addr).length) place.addr = addr;
   if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
@@ -689,6 +714,29 @@ export async function search(
   return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };
 }
 
+/**
+ * Places of given OSM tags with a word in their name ("Pizzeria Roma" for pizza), near a point:
+ * a search's cuisine finds places without a cuisine tag too.
+ */
+export async function namedNearby(
+  center: LngLat,
+  word: string,
+  osmTags: string[],
+  signal?: AbortSignal,
+): Promise<Place[]> {
+  const params = new URLSearchParams({
+    q: word,
+    limit: "50",
+    lang: photonLang,
+    lon: center[0].toFixed(5),
+    lat: center[1].toFixed(5),
+    zoom: "16",
+    location_bias_scale: "1",
+  });
+  for (const tag of osmTags) params.append("osm_tag", tag);
+  return photonSearch(params, signal);
+}
+
 export async function reverseGeocode(
   lngLat: LngLat,
   signal?: AbortSignal,
@@ -746,7 +794,13 @@ export async function reverseArea(
 export async function nearbyPlaces(
   center: LngLat,
   osmTags: string[],
-  opts: { radiusKm?: number; limit?: number; signal?: AbortSignal } = {},
+  opts: {
+    radiusKm?: number;
+    limit?: number;
+    signal?: AbortSignal;
+    /** Filters on extra tags (`osm_extra`, our geocoder's addition): "cuisine:pizza". */
+    extra?: string[];
+  } = {},
 ): Promise<Place[]> {
   const limit = opts.limit ?? 50;
   // more tags than one question takes (things to do, restaurants, cafés and hotels together):
@@ -764,6 +818,7 @@ export async function nearbyPlaces(
         lang: photonLang,
       });
       for (const tag of chunk) params.append("osm_tag", tag);
+      for (const extra of opts.extra ?? []) params.append("osm_extra", extra);
       const res = await fetch(`/api/search/reverse?${params}`, {
         signal: withTimeout(opts.signal),
       });

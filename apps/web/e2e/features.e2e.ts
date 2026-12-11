@@ -387,6 +387,62 @@ test("typing a chain's name offers all its stores, nearest first (IKEA)", async 
   await expect(page.getByRole("option").filter({ hasText: "All locations" })).toHaveCount(0);
 });
 
+test("natural-language search: pizza near me lists pizza places around the user", async ({
+  page,
+}) => {
+  // the user is in Berlin (playwright.config.ts), the map elsewhere
+  await page.goto("/#map=14/50.9413/6.9583");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("pizza near me");
+  const option = page.getByRole("option").first();
+  await expect(option).toContainText("Pizza");
+  await expect(option).toContainText("Nearby");
+  await option.click();
+  await expect(page.locator(".category")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pizza", pressed: true })).toBeVisible();
+  const items = page.locator(".category .list-item");
+  await expect(items.first()).toBeVisible({ timeout: 20_000 });
+  // around Berlin's centre, each one a pizza place (by cuisine or name)
+  for (const text of await items.allTextContents()) expect(text).toMatch(/pizz/i);
+  // (once the map has flown there from Köln)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const m = /map=[\d.]+\/([\d.]+)\//.exec(window.location.hash);
+        return m ? Number(m[1]) : 0;
+      }),
+    )
+    .toBeGreaterThan(52);
+});
+
+test("natural-language search: modifiers become filters, words OSM can't answer a note", async ({
+  page,
+}) => {
+  await page.goto("/#map=15/50.9413/6.9583");
+  const search = page.getByRole("combobox", { name: "Search places and addresses" });
+  await search.fill("günstiges Café mit Terrasse jetzt geöffnet");
+  const option = page.getByRole("option").first();
+  await expect(option).toContainText("Cafés");
+  await expect(option).toContainText("Outdoor seating");
+  await expect(option).toContainText("Open now");
+  await option.click();
+  await expect(page.getByRole("button", { name: "Open now", pressed: true })).toBeVisible();
+  const terrace = page.getByRole("button", { name: "Outdoor seating", pressed: true });
+  await expect(terrace).toBeVisible();
+  await expect(page.locator(".intent-note")).toContainText("Prices aren't in OpenStreetMap");
+  // a filter can be switched off again
+  await terrace.click();
+  await expect(page.getByRole("button", { name: "Outdoor seating", pressed: false })).toBeVisible();
+});
+
+test("natural-language search: a name with a category word stays a name search", async ({
+  page,
+}) => {
+  await page.goto("/#map=15/50.9413/6.9583");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Pizza Hut");
+  await expect(page.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("option", { name: /Nearby/ })).toHaveCount(0);
+});
+
 test("route: send to phone (QR), GPX export and print", async ({ page, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.addInitScript(() => {
@@ -1142,7 +1198,18 @@ test("place card shows open reviews, the description and travel guide as plain t
 
 test("place card asks for photos by the place's name and shows where they come from", async ({
   page,
-}) => {
+}, testInfo) => {
+  // a 1×1 PNG in both sizes, so the test needs no image service (not as data: URLs, which
+  // Chromium's srcset choice treats as already loaded)
+  await page.route("**/test-photo/*", (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
+  );
   let asked: URL | undefined;
   await page.route("**/api/places/v1/media?*", (route) => {
     asked = new URL(route.request().url());
@@ -1156,8 +1223,8 @@ test("place card asks for photos by the place's name and shows where they come f
             sourceUrl: "https://commons.wikimedia.org/wiki/File:Dom.jpg",
             author: "A. Author",
             license: "CC BY-SA 4.0",
-            // a 1×1 PNG, so the test needs no image service
-            url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+            url: "/test-photo/full.png",
+            smallUrl: "/test-photo/small.png",
             width: 1,
             height: 1,
           },
@@ -1180,6 +1247,13 @@ test("place card asks for photos by the place's name and shows where they come f
     "https://creativecommons.org/licenses/by-sa/4.0/",
   );
   expect(asked?.searchParams.get("name")).toBe("Kölner Dom");
+  // the size the service fetches ahead is the one the card shows: the small one in the
+  // desktop panel, the full one across a phone's screen (2.6 device pixels per pixel)
+  const hero = asked?.searchParams.get("hero");
+  expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
+  await expect
+    .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
+    .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));
 });
 
 test("place card asks for the pictures of all of an object's panoramax keys", async ({ page }) => {
@@ -1437,6 +1511,31 @@ test("saved places move to another device with a link", async ({ page, browser }
   } finally {
     await other.close();
   }
+});
+
+test("a transfer link shared to the installed app opens as that link", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "owm:saved",
+      JSON.stringify([{ id: "n1", name: "Kölner Dom", lngLat: [6.958, 50.941] }]),
+    ),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Send to another device" }).click();
+  await expect(page.getByRole("dialog", { name: "Send to phone" })).toBeVisible();
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".qr-dialog")?.dataset.url ?? "",
+  );
+  expect(link).toContain("#import=");
+  // the share target's text, moved into the fragment by the service worker
+  await page.goto("about:blank");
+  await page.goto(`/#share_text=${encodeURIComponent(`My places: ${link}`)}`);
+  const ask = page.getByRole("dialog", { name: "Places from another device" });
+  // the app reloads with the link: a load of the dev build the fixture's goto doesn't wait for
+  await expect(ask).toContainText("Add 1 place to your saved places", { timeout: 20_000 });
+  await expect(page.locator(".search-bar input")).toHaveValue("");
+  expect(page.url()).not.toContain("share_");
 });
 
 test("a transfer link into a full list says what doesn't fit", async ({ page, browser }) => {

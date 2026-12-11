@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Builds the images of our own services and the gateway with the web app, named
-# <prefix>/<service>:<tag>, and pushes them with --push. CI runs it for every commit on main
-# (.github/workflows/ci.yml); a host that pulls them uses infra/compose.images.yml with
-# OWM_IMAGES=<prefix> and OWM_VERSION=<tag> (docs/hosting.md#deploying).
+# Builds the images of our own services, Valhalla with jemalloc and the gateway with the web
+# app, named <prefix>/<service>:<tag>, and pushes them with --push. CI runs it for every
+# commit on main (.github/workflows/ci.yml); a host that pulls them uses
+# infra/compose.images.yml with OWM_IMAGES=<prefix> and OWM_VERSION=<tag>
+# (docs/hosting.md#deploying).
 #
 #   scripts/ci/build-images.sh ghcr.io/owner/openwebmap "$(git rev-parse HEAD)" [--push]
 #
@@ -36,4 +37,5 @@ build geocoder infra/geocoder/Dockerfile apps/geocoder
 build traffic infra/traffic/Dockerfile .
 build places infra/places/Dockerfile .
 build transit infra/transit/Dockerfile .
+build valhalla infra/valhalla/Dockerfile infra/valhalla
 build gateway infra/gateway/Dockerfile .

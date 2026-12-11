@@ -205,11 +205,16 @@ export type SummaryEvent = Pick<
  * hundred bytes instead of the view's events and speeds.
  */
 export interface TrafficSummaryResponse {
-  /**
-   * Measured road segments in view by level. `segments: 0` means no live speeds here (all of
-   * Germany, Belgium and Luxembourg today): only reports.
-   */
+  /** Measured road segments in view by level. `segments: 0`: no live speeds, only reports. */
   flow: { segments: number; moderate: number; slow: number; jam: number; closed: number };
+  /**
+   * Those of them at the centre of the view, per country of the feed that measures them
+   * ("nl", "be" …): in the box 10 km around the centre (`?center=`), or in the middle half
+   * of a wider view. Speeds from across a border or from the far edge of the view say nothing about the
+   * place in the middle: Aachen's roads aren't measured, the Dutch ones next to it are;
+   * Hamburg's are, Munich's aren't.
+   */
+  flowAtCenter: Record<string, TrafficSummaryResponse["flow"]>;
   /** Active reports in view: jams and slow traffic, accidents, closed roads, roadworks. */
   jams: number;
   accidents: number;
@@ -320,6 +325,23 @@ export interface PlaceDescription {
   lang?: string;
 }
 
+/**
+ * Address and phone of the place's Wikidata item (CC0). The card uses them where OSM has none:
+ * a museum mapped as an area without `addr:*` gets the nearest street from the geocoder, often
+ * the wrong one (the Rijksmuseum: "Paulus Potterstraat" instead of "Museumstraat 1").
+ */
+export interface PlaceContact {
+  /** The street address as Wikidata writes it (P6375): "Museumstraat 1", "Hachmannplatz 16, 20099 Hamburg". */
+  address?: string;
+  /** P281 */
+  postcode?: string;
+  /** P1329, as written there: "+31-20-674-7352" */
+  phone?: string;
+  source: "Wikidata";
+  /** The item, to check or correct the values: https://www.wikidata.org/wiki/Q190804 */
+  url: string;
+}
+
 export interface PlaceMediaResponse {
   photos: PlacePhoto[];
   description?: PlaceDescription;
@@ -331,6 +353,8 @@ export interface PlaceMediaResponse {
   incomplete?: boolean;
   /** A search for more photos was left out (Commons busy): kept an hour, not a day. */
   skipped?: boolean;
+  /** Address and phone from Wikidata, when its item has them. */
+  contact?: PlaceContact;
 }
 
 // --- Reviews (apps/places /v1/reviews) -----------------------------------------------------

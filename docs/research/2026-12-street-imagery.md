@@ -79,7 +79,7 @@ figure is one long 360° drive through a small sample: don't read it as typical.
 | **Wikimedia Commons** 360° (`{{Pano360}}`) | Free licences (CC BY-SA, CC0) | 528 within 2 km of Berlin Mitte, 725 in Amsterdam, none found in Brussels, Luxembourg, Riedlingen. Includes Mapillary 360° sequences re-published on Commons (CC BY-SA, e.g. "Mapillary (eserte)") and a CC0 16384 × 8192 panorama at the Konzerthaus on Gendarmenmarkt (Poly Haven) | **Use** (done 2026-12-09): when Panoramax has no 360° picture near the point, Commons' 360° pictures within 30 m, else 150 m, compete with Panoramax's flat one (`street-commons.ts`). Commons has no camera heading and no sequence: no view cone on the map, no arrows to walk |
 | **Mapillary** (Meta) | Images CC BY-SA 4.0, but API access needs a registered app (client token) and is governed by Mapillary's Terms: apps must "materially supplement" Mapillary and "not merely redistribute Content"; serving downloaded images from your own servers requires the Mapillary logo and a link per image; §5 forbids copying/distributing the Services except as permitted; commercial use falls under §12 (purposes that don't clearly include a consumer map app); tiles limited to 50,000 requests a day | By far the largest set in Germany (not measured: needs a token) | **No** (asked 2026-12-09): Mapillary won't allow it because OpenWebMap has turn-by-turn navigation (§5(a)), no exception possible; measured coverage and the answer in [2026-12-mapillary.md](2026-12-mapillary.md). Mapillary contributors own their pictures and can upload them to Panoramax too |
 | **KartaView** (Grab) | Images CC BY-SA 4.0 | `api.openstreetcam.org` didn't answer on 2026-12-06; development stalled since 2021 | No |
-| **Berlin Straßenbefahrung** (new 360° survey 2025) | Senate says the derived geodata will be open data; the 2021/22 images are not public (OSM wiki) | Berlin | Watch: if Berlin publishes the panoramas (dl-de/by or zero), import them into Panoramax like Amsterdam's |
+| **Berlin Straßenbefahrung** (new 360° survey 2025) | Senate says the derived geodata will be open data; the 2021/22 images are not public, but OSM contributors may use them for OSM (SenMVKU, 2025-05-20, OSM wiki) | Berlin | Asked 2026-12-10 for the panoramas: not a no, but a legal check (privacy) comes first, and Berlin would publish on its own platform before any Panoramax import ([licence-requests.md](../data-sources/licence-requests.md)). Watch: if Berlin publishes them (dl-de/by or zero), import them into Panoramax like Amsterdam's |
 | **Flanders 360° image database** (AGIV/Digitaal Vlaanderen) | Only for GDI-Vlaanderen participants, not public | Flanders | No |
 | Cyclomedia, Google, Apple, HERE | Proprietary | – | No |
 
@@ -138,9 +138,9 @@ figure onto the map) is covered by clicking the coverage layer and "Street photo
    German OSM community lends 360° cameras (OSM wiki "DE:Kameraverleih"). A link in
    Settings or the coverage layer's hint could say so.
 3. **Public panoramas.** The Amsterdam model: a city publishes its survey panoramas openly
-   and Panoramax imports them. Berlin promised open data from its 2025 survey; the
-   panoramas themselves would be worth asking for (dl-de/zero or CC BY), as would
-   Hamburg's, NRW's and Luxembourg's.
+   and Panoramax imports them. Berlin promised open data from its 2025 survey; asked for the
+   panoramas themselves on 2026-12-10, it answered "not a no" (a legal check first, its own
+   platform before Panoramax). Hamburg's, NRW's and Luxembourg's would be worth asking for too.
 4. **Mapillary contributors** own their pictures: they can upload them to Panoramax as
    well (some re-publish on Commons).
 5. **Commons 360°** as a second source (done 2026-12-09): fills landmarks and squares in

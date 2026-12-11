@@ -5,7 +5,8 @@ import type { LngLat } from "./geo.ts";
 /**
  * What another app hands to the installed web app: a `geo:` link (the manifest's protocol
  * handler opens `/?geo=<uri>`) or a shared text or link (its share target opens
- * `/?share_title=…&share_text=…&share_url=…`). Either a spot on the map, or words to search for.
+ * `/?share_title=…&share_text=…&share_url=…`, see `addressForShare`). Either a spot on the
+ * map, or words to search for.
  */
 export type Incoming = { lngLat: LngLat; name?: string } | { query: string };
 
@@ -116,17 +117,61 @@ export function parseShared(title: string, text: string, link: string): Incoming
   return query ? { query } : undefined;
 }
 
+const SHARE_KEYS = ["share_title", "share_text", "share_url"];
+
+/** A link to this app's page (`origin`) among what was shared: opened as it is. */
+function ownLink(text: string, link: string, origin: string): URL | undefined {
+  // a link in a sentence ("… (https://…#k=…).") ends before the punctuation: the app's links
+  // (ids, keys, packed places) don't end in any
+  const inText = (text.match(URL_IN_TEXT) ?? []).map((l) => l.replace(/[)\].,;:!?'"»]+$/, ""));
+  for (const l of [link, ...inText]) {
+    try {
+      const url = new URL(l);
+      if (url.origin === origin && url.pathname === "/") return url;
+    } catch {
+      // not a link
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The address a start URL with a share (the manifest's share target) continues at, or
+ * undefined if it has none. The share comes in the fragment (public/sw.js moves it there: it
+ * can hold a private link's fragment, which must not reach a server), or in the query when no
+ * service worker answered. A shared link of this app (`own`: a live location `?live=…#k=…`,
+ * saved places `#import=…`, a place) becomes the address itself, to be opened as it is; a
+ * spot becomes `?place=`, words to search for `?q=` (both replaced at once by the app's URL).
+ */
+export function addressForShare(href: string): { address: string; own: boolean } | undefined {
+  const url = new URL(href);
+  const hash = new URLSearchParams(url.hash.slice(1));
+  const from = [hash, url.searchParams].find((p) => SHARE_KEYS.some((k) => p.has(k)));
+  if (!from) return undefined;
+  const [title = "", text = "", link = ""] = SHARE_KEYS.map((k) => from.get(k) ?? "");
+  const own = ownLink(text, link, url.origin);
+  if (own) return { address: `${own.pathname}${own.search}${own.hash}`, own: true };
+  for (const k of SHARE_KEYS) {
+    hash.delete(k);
+    url.searchParams.delete(k);
+  }
+  const shared = parseShared(title, text, link);
+  if (shared && "lngLat" in shared) {
+    const [lon, lat] = shared.lngLat;
+    url.searchParams.set("place", `${lon.toFixed(6)},${lat.toFixed(6)}`);
+    if (shared.name) url.searchParams.set("name", shared.name);
+  } else if (shared) {
+    url.searchParams.set("q", shared.query);
+  }
+  const rest = hash.toString();
+  return { address: `${url.pathname}${url.search}${rest ? `#${rest}` : ""}`, own: false };
+}
+
 /** The incoming spot or search of a start URL's query string, if it has one. */
 export function incomingFromSearch(search: string): Incoming | undefined {
   const params = new URLSearchParams(search);
   const geo = params.get("geo");
   if (geo) return parseGeoUri(geo);
-  if (params.has("share_text") || params.has("share_url") || params.has("share_title"))
-    return parseShared(
-      params.get("share_title") ?? "",
-      params.get("share_text") ?? "",
-      params.get("share_url") ?? "",
-    );
   const q = params.get("q")?.trim();
   return q ? { query: q.slice(0, 200) } : undefined;
 }

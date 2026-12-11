@@ -26,7 +26,10 @@ x-logging: &logging
 
 services:
   valhalla:
-    image: ghcr.io/valhalla/valhalla-scripted:3.9.3
+    # the upstream image with jemalloc as the allocator: glibc's kept up to 3.5 GB of freed
+    # memory (infra/valhalla/Dockerfile, docs/hosting.md#valhalla-memory)
+    build: ./valhalla
+    image: openwebmap/valhalla:local
     # Run as the host user so the traffic service (and you) can write traffic.tar
     user: "${UID:-1000}:${GID:-1000}"
     environment:

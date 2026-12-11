@@ -92,7 +92,7 @@
             </intent-filter>
             <!--
               links of the app's server: places (?place=), live locations (?live=), saved places
-              from another device (#import=). Opened without asking when the server vouches for
+              from another device (#import=), shared lists (#list=). Opened without asking when the server vouches for
               the app in /.well-known/assetlinks.json (docs/android.md#links); other servers'
               links reach the app when they are shared to it.
             -->

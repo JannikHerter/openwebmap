@@ -49,6 +49,9 @@ interface AppStrings {
     /** "Near Aral." after a turn prompt (web: `landmarkSpoken`). */
     fun landmarkSpoken(name: String): String
 
+    /** "near Paulus Potterstraat": a place's street without a house number, the geocoder's guess (web: `nearStreet`). */
+    fun nearStreet(street: String): String
+
     /** A feed's measure code ("roadClosed") in words, or null if we have none for it. */
     fun measure(code: String): String?
 }

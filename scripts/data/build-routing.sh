@@ -36,7 +36,9 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="$ROOT/data"
 source "$ROOT/scripts/data/regions.sh"
 COMPOSE=(docker compose -f "$ROOT/infra/docker-compose.yml")
-IMAGE="ghcr.io/valhalla/valhalla-scripted:3.9.3"
+# the upstream image builds the graph; the service runs it with jemalloc (infra/valhalla)
+IMAGE="$(sed -n 's/^ARG BASE=//p' "$ROOT/infra/valhalla/Dockerfile")"
+[[ -n $IMAGE ]] || { echo "no ARG BASE in infra/valhalla/Dockerfile" >&2; exit 1; }
 CUR="$DATA/valhalla" NEXT="$DATA/valhalla-next" OLD="$DATA/valhalla-old"
 ELEVATION="$DATA/valhalla-elevation"
 # Bump when the way admins.sqlite is built changes, to force one rebuild

@@ -177,7 +177,26 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `places of a kind with an extra tag (osm_extra, as the server)`() {
+        val near = arrayOf(marktplatz, marktplatzLat, "osm_tag" to "amenity:restaurant", "radius" to "1", "limit" to "50")
+        fun JsonObject.cuisines() = this["extra"]?.jsonObject?.get("cuisine")?.jsonPrimitive?.content
+            ?.split(';')?.map { it.trim().lowercase() }.orEmpty()
+        val all = ask("/reverse", *near)
+        // the old town's most common cuisine, whatever it is in this cut of the data
+        val cuisine = all.flatMap { it.cuisines() }.groupingBy { it }.eachCount().maxBy { it.value }.key
+        val some = ask("/reverse", *near, "osm_extra" to "cuisine:$cuisine")
+        assertTrue(some.isNotEmpty() && some.size < all.size)
+        assertTrue(some.all { cuisine in it.cuisines() })
+        assertTrue(some.map { it.s("osm_id") }.containsAll(all.filter { cuisine in it.cuisines() }.map { it.s("osm_id") }))
+        // an alternative of another tag: those too; a value no place has: none
+        val either = ask("/reverse", *near, "osm_extra" to "cuisine:$cuisine|wheelchair:yes")
+        assertTrue(either.size >= some.size)
+        assertTrue(ask("/reverse", *near, "osm_extra" to "cuisine:no_such_cuisine").isEmpty())
+    }
+
+    @Test
     fun `refuses what the server refuses`() {
+        assertEquals(400, geocoder.answer("/reverse", listOf("lon" to "9", "lat" to "48", "osm_extra" to "cuisine")).status)
         assertEquals(400, geocoder.answer("/api", emptyList()).status)
         assertEquals(400, geocoder.answer("/api", listOf("q" to "x", "osm_tag" to "a:b:c")).status)
         assertEquals(400, geocoder.answer("/api", listOf("q" to "x", "layer" to "planet")).status)
