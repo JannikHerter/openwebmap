@@ -89,15 +89,16 @@ the routing engine's live traffic memory.
 | | 🇳🇱 Netherlands | 🇩🇪 Germany |
 |---|---|---|
 | Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg and Hamburg |
-| Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities (2026-11-20) | ⚠️ only in and around Hamburg (~20,000 segments, 2026-12-06); elsewhere none yet (the few motorway jam warnings come from INRIX and are off by default, ADR 0010) |
+| Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities (2026-11-20) | ⚠️ traffic levels (four classes, km/h estimated) only for Hamburg and the motorways from it to Bremen, Hannover, Lübeck and Flensburg (~20,000 segments in the feed, 2026-12-06); jam reports from the police in Baden-Württemberg and Hamburg; no measured flow elsewhere yet (the few motorway jam warnings from INRIX are off by default, ADR 0010) |
 | City streets | ✅ travel times + municipal closures | ⚠️ Hamburg's traffic state; closures and police reports in Baden-Württemberg and Hamburg |
 
 Belgium (Flanders) and Luxembourg have measured speeds on their motorways (Meten-in-Vlaanderen,
 CITA) and closures from their road authorities.
 
-Germany's measured traffic flow outside Hamburg is published as DATEX II on
-[Mobilithek](https://mobilithek.info), which needs a registration. That is the main
-missing piece for German coverage (see [docs/roadmap.md](docs/roadmap.md)).
+More German traffic data (jams with delay times on all motorways, flow in some cities and
+regions) is published as DATEX II on [Mobilithek](https://mobilithek.info), which needs an
+approved organisation and a client certificate. That is the main missing piece for German
+coverage (status in [docs/roadmap.md](docs/roadmap.md)).
 
 See [docs/data-sources/traffic.md](docs/data-sources/traffic.md) for details and the list
 of sources we want to add next.
