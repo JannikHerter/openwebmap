@@ -640,7 +640,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
      * walk to the train beats "no route".
      */
     suspend fun plan(q: TransitQuery): TransitPlan {
-        suspend fun ask(query: TransitQuery) = parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(query, language())))
+        suspend fun ask(query: TransitQuery) = planOnce(query)
         val plan = ask(q)
         // a page of a plan with long walks: the pages after it need the same limits
         if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
@@ -659,6 +659,10 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             laterCursor = long(far.laterCursor),
         )
     }
+
+    /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
+    suspend fun planOnce(q: TransitQuery): TransitPlan =
+        parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())))
 
     /**
      * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's
@@ -680,7 +684,10 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     suspend fun tourStarts(goal: LngLat, sac: Int): org.openwebmap.app.core.outing.TourStartsDto =
         get(
             "/api/transit/v1/tour-starts",
-            listOf("lat" to "%.6f".format(Locale.ROOT, goal.lat), "lon" to "%.6f".format(Locale.ROOT, goal.lon), "sac" to sac.toString()),
+            listOf(
+                "lat" to "%.6f".format(Locale.ROOT, goal.lat), "lon" to "%.6f".format(Locale.ROOT, goal.lon),
+                "sac" to sac.toString(), "min" to org.openwebmap.app.core.outing.MIN_HIKE_S.toString(),
+            ),
         )
 
     /** Next departures at the stop(s) around a point: a station's platforms are grouped. */

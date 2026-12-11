@@ -3,6 +3,7 @@ package org.openwebmap.app.core.outing
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.LegKind
@@ -35,17 +36,23 @@ class DesignTest {
         realTime = false, cancelled = false,
     )
 
-    private class Deps(val stops: List<TourStartDto>, val carParks: List<TourStartDto>, val answer: (TransitQuery, String) -> List<TransitItinerary>) : DesignDeps {
+    private open class Deps(
+        val stops: List<TourStartDto>,
+        val carParks: List<TourStartDto>,
+        val hikeS: (String, String) -> Double = { _, _ -> 0.0 },
+        val answer: (TransitQuery, String) -> List<TransitItinerary>,
+    ) : DesignDeps {
         val queries = mutableListOf<TransitQuery>()
+        private fun idAt(p: LngLat) = (stops + carParks).firstOrNull { it.lon == p.lon && it.lat == p.lat }?.id.orEmpty()
+        private fun route(mode: TravelMode, timeS: Double) =
+            Route("r", mode, shape = emptyList(), maneuvers = emptyList(), lengthM = 0.0, timeS = timeS)
         override suspend fun starts(goal: LngLat, sac: Int) = TourStartsDto(stops, carParks)
         override suspend fun plan(q: TransitQuery): TransitPlan {
             synchronized(queries) { queries += q }
-            val at = if (q.from == HOME) q.to else q.from
-            val id = stops.firstOrNull { it.lon == at.lon && it.lat == at.lat }?.id.orEmpty()
-            return TransitPlan(answer(q, id))
+            return TransitPlan(answer(q, idAt(if (q.from == HOME) q.to else q.from)))
         }
-        override suspend fun drive(from: LngLat, to: LngLat) =
-            Route("d", TravelMode.CAR, shape = listOf(from, to), maneuvers = emptyList(), lengthM = 0.0, timeS = if (to.lat > 51.85) 7200.0 else 3600.0)
+        override suspend fun drive(from: LngLat, to: LngLat) = route(TravelMode.CAR, if (to.lat > 51.85) 7200.0 else 3600.0)
+        override suspend fun hike(points: List<LngLat>, options: RouteOptions) = route(TravelMode.WALK, hikeS(idAt(points.first()), idAt(points.last())))
         companion object { val HOME = LngLat(10.0, 52.0) }
     }
 
@@ -58,45 +65,66 @@ class DesignTest {
         fun at(day: Int, hour: Int, min: Int = 0) = LocalDateTime.of(2026, 12, day, hour, min).atZone(zone).toInstant().toEpochMilli()
         assertEquals(at(12, 7, 30), hikingDay(at(12, 7, 30), zone))
         assertEquals(at(13, 8), hikingDay(at(12, 18, 20), zone))
+        assertEquals(at(12, 8), hikingDay(at(12, 0, 30), zone))
     }
 
     @Test
-    fun `by public transport, every start is paired with every end by the time door to door`() = runTest {
-        // A: 1 h there, 2 h hike; B: 2 h there, 1 h hike; the way back from B is quick
+    fun `the quickest hikes of at least 20 min are candidates, one per place`() {
+        val list = listOf(
+            dto("summit", 5 * 60.0, lon = 10.6),
+            dto("Königswinter Bf", 33 * 60.0, lon = 7.2),
+            dto("Königswinter Fähre", 39 * 60.0, lon = 7.201),
+            dto("Rhöndorf", 50 * 60.0, lon = 7.22),
+        )
+        assertEquals(listOf("Königswinter Bf", "Rhöndorf"), spread(list, false, "P").map { it.place.name })
+    }
+
+    @Test
+    fun `by public transport, a start and an end are paired only when the way back priced is caught`() = runTest {
+        // A: 1 h there, 2 h hike; B: 2.5 h there, 1 h hike. The ways back are asked for from
+        // when the quickest (via A) reaches the goal: 3 h, so from A at 5 h and from B at 4 h
         val a = dto("A", 2 * 3600.0, lon = 10.5)
         val b = dto("B", 3600.0, lon = 10.7)
         val summit = dto("S", 5 * 60.0, lon = 10.6)
-        val deps = Deps(listOf(summit, a, b), emptyList()) { q, id ->
-            if (q.from == home) listOf(itinerary(t0, t0 + (if (id == "A") 1 else 2) * h))
-            else listOf(itinerary(q.time!!, q.time!! + if (id == "A") 2 * h else h / 2))
+        // with heights every hike takes 4 h: A → B misses B's way back at 4 h
+        val deps = Deps(listOf(summit, a, b), emptyList(), { _, _ -> 4 * 3600.0 }) { q, id ->
+            val t = q.time!!
+            if (q.from == home) listOf(itinerary(t, t + (if (id == "A") 2 else 5) * h / 2))
+            else listOf(itinerary(t, t + if (id == "A") 2 * h else h / 2))
         }
         val found = designTour(input(ApproachMode.TRANSIT), deps, "P", t0)
         assertEquals(
-            listOf(Triple("A", "B", 4.5), Triple("B", "B", 4.5), Triple("A", "A", 7.0)),
+            listOf(Triple("A", "B", 5.5), Triple("A", "A", 7.0)),
             found.map { Triple(it.start.place.name, it.end.place.name, it.totalS / 3600) },
         )
+        assertEquals(4 * 3600.0, found[0].hikeS, 0.0)
         assertEquals(t0, found[0].leave)
-        // a stop at the summit is no start; the way back is asked for from the earliest arrival
+        // a stop at the summit is no start; B's way back asked from the quickest arrival (via A),
+        // then again after the longer hike
         assertFalse(deps.queries.any { it.to.lon == 10.6 || it.from.lon == 10.6 })
-        assertEquals(t0 + 3 * h + h, deps.queries.first { it.from.lon == 10.7 }.time)
+        assertEquals(listOf(t0 + 4 * h, t0 + 5 * h), deps.queries.filter { it.from.lon == 10.7 }.map { it.time })
         // no sharing, P+R or bike on a hike's public transport
         assertTrue(deps.queries.all { !it.sharing && !it.parkRide && !it.bike })
     }
 
     @Test
-    fun `by public transport, nothing is offered when no start can be reached`() = runTest {
-        val deps = Deps(listOf(dto("A", 2 * 3600.0)), emptyList()) { _, _ -> emptyList() }
-        assertEquals(emptyList<TourSuggestion>(), designTour(input(ApproachMode.TRANSIT), deps, "P", t0))
+    fun `by public transport, nothing is offered when no start is reached, and it fails when no plan came`() = runTest {
+        val none = Deps(listOf(dto("A", 2 * 3600.0)), emptyList()) { _, _ -> emptyList() }
+        assertEquals(emptyList<TourSuggestion>(), designTour(input(ApproachMode.TRANSIT), none, "P", t0))
+        val broken = object : Deps(listOf(dto("A", 2 * 3600.0)), emptyList(), answer = { _, _ -> emptyList() }) {
+            override suspend fun plan(q: TransitQuery): TransitPlan = throw IllegalStateException("429")
+        }
+        assertThrows(DesignFailed::class.java) { kotlinx.coroutines.runBlocking { designTour(input(ApproachMode.TRANSIT), broken, "P", t0) } }
     }
 
     @Test
     fun `by car, a Tour comes back to the same hikers' car park, the quickest drive and hike first`() = runTest {
         val near = dto("P1", 2 * 3600.0, lat = 51.8)
         val far = dto("P2", 3600.0, lat = 51.9)
-        val deps = Deps(emptyList(), listOf(far, near)) { _, _ -> emptyList() }
+        val deps = Deps(emptyList(), listOf(far, near), { from, _ -> if (from == "P1") 5 * 3600.0 else 2 * 3600.0 }) { _, _ -> emptyList() }
         val found = designTour(input(ApproachMode.CAR), deps, "P", t0)
         assertEquals(
-            listOf(Triple("P2", "P2", 6.0), Triple("P1", "P1", 6.0)),
+            listOf(Triple("P2", "P2", 2 * 2 + 2.0), Triple("P1", "P1", 2 * 1 + 5.0)),
             found.map { Triple(it.start.place.name, it.end.place.name, it.totalS / 3600) },
         )
         assertEquals("yes", found[0].start.place.tags["hiking"])

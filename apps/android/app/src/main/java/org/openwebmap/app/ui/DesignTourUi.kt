@@ -83,7 +83,7 @@ internal fun DesignTourCard(vm: AppViewModel, design: TourDesign) {
                                 Text(
                                     stringResource(
                                         R.string.designTourTimes,
-                                        formatDuration(s.start.hikeS + s.end.hikeS, vm.strings),
+                                        formatDuration(s.hikeS, vm.strings),
                                         formatDuration(s.totalS, vm.strings),
                                         leave,
                                     ),

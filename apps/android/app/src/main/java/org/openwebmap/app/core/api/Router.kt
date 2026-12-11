@@ -1041,8 +1041,10 @@ class Router(
         headingDeg: Double? = null,
         /** A drive planned for a time (an Outing's): no live traffic, the usual one then. */
         planned: PlannedTime? = null,
+        /** With the heights along a bike or walking route (a designed Tour's DIN 33466 time). */
+        elevation: Boolean = false,
     ): Route {
-        var data = request(waypoints, mode, options, live = planned == null, alternates = 0, headingDeg = headingDeg, planned = planned)
+        var data = request(waypoints, mode, options, live = planned == null, alternates = 0, headingDeg = headingDeg, planned = planned, elevation = elevation)
         // a reroute in a wheelchair goes round steps as the first route did
         if (mode == TravelMode.WALK && options.wheelchair) data = withoutSteps(data, waypoints, mode, options)
         return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)

@@ -1361,6 +1361,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the place card and moves the map there. */
     fun showPlace(place: Place, replaceSearch: Boolean = false, moveMap: Boolean = true) {
+        // another place: the Tours designed to the last one go
+        if (_ui.value.tourDesign?.goal?.id != place.id) designTourTo(null)
         _ui.update {
             val stack = it.stack.filterNot { p -> p == Panel.PLACE || (replaceSearch && p == Panel.SEARCH) }
             it.copy(stack = stack + Panel.PLACE, place = place, collapsed = false, following = false, query = if (replaceSearch) "" else it.query)
@@ -2635,9 +2637,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val designDeps = object : DesignDeps {
         override suspend fun starts(goal: LngLat, sac: Int) = c.transit.tourStarts(goal, sac)
-        override suspend fun plan(q: TransitQuery) = c.transit.plan(q)
+        override suspend fun plan(q: TransitQuery) = c.transit.planOnce(q)
         override suspend fun drive(from: LngLat, to: LngLat) =
             c.router.liveRoute(listOf(from, to), TravelMode.CAR, RouteOptions(), id = "design")
+        override suspend fun hike(points: List<LngLat>, options: RouteOptions) =
+            c.router.liveRoute(points, TravelMode.WALK, options, id = "design", elevation = true)
     }
 
     private var designJob: Job? = null

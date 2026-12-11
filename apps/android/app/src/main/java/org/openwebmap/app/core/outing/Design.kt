@@ -8,9 +8,11 @@ import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.WalkType
 import java.time.Instant
 import java.time.ZoneId
 
@@ -41,33 +43,42 @@ data class TourEnd(val place: Place, val hikeS: Double)
 data class TourSuggestion(
     val start: TourEnd,
     val end: TourEnd,
-    /** Approach + hike up and down + Return, in seconds (waiting times left out). */
+    /** The hike, start → goal → end: DIN 33466 with heights where the route has them (s). */
+    val hikeS: Double,
+    /** Door to door, waits included (s). */
     val totalS: Double,
     /** The Approach's start, epoch ms. */
     val leave: Long,
 )
 
 /** A side of the hike shorter than this is no hike (a stop at the summit). */
-private const val MIN_HIKE_S = 20 * 60
-/** Starts and ends asked for an Approach / a Return (the quickest hikes). */
-private const val CANDIDATES = 5
+const val MIN_HIKE_S = 20 * 60
+/** Starts and ends asked for an Approach / a Return (the quickest hikes, one per place). */
+private const val CANDIDATES = 4
+/** Candidates closer than this are one place (a village's stops): the quickest stands for it. */
+private const val SAME_PLACE_M = 1000.0
 /** Suggestions offered. */
 private const val SUGGESTIONS = 3
-/** Without a time chosen, a Tour starts the next morning at 08:00 once it's this late. */
+/** Without a time chosen, a Tour starts at 08:00 (the next day once it's this late). */
 private const val LATE_START_HOUR = 10
+private const val EARLY_START_HOUR = 6
 
-/** When a Tour leaves without a time chosen: now in the morning, else 08:00 the next day. */
+/** When a Tour leaves without a time chosen: now in the morning, else 08:00 (the next day after 10:00). */
 fun hikingDay(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
     val t = Instant.ofEpochMilli(now).atZone(zone)
-    if (t.hour < LATE_START_HOUR) return now
-    return t.plusDays(1).withHour(8).withMinute(0).withSecond(0).withNano(0).toInstant().toEpochMilli()
+    if (t.hour in EARLY_START_HOUR until LATE_START_HOUR) return now
+    val day = if (t.hour >= LATE_START_HOUR) t.plusDays(1) else t
+    return day.withHour(8).withMinute(0).withSecond(0).withNano(0).toInstant().toEpochMilli()
 }
 
 /** The requests a designed Tour needs (AppViewModel: the transit service and the router). */
 interface DesignDeps {
     suspend fun starts(goal: LngLat, sac: Int): TourStartsDto
+    /** One request (no second try with long walks): a design asks for several. */
     suspend fun plan(q: TransitQuery): TransitPlan
     suspend fun drive(from: LngLat, to: LngLat): Route
+    /** The hike through these points (with heights, for DIN 33466). */
+    suspend fun hike(points: List<LngLat>, options: RouteOptions): Route
 }
 
 data class DesignInput(
@@ -93,7 +104,18 @@ private fun endOf(dto: TourStartDto, carPark: Boolean, unnamed: String) = TourEn
     dto.timeS,
 )
 
-private fun duration(it: TransitItinerary?) = it?.let { (it.end - it.start) / 1000.0 }
+/** The quickest hikes (the list comes quickest first), one per place. */
+fun spread(list: List<TourStartDto>, carPark: Boolean, unnamed: String): List<TourEnd> {
+    val out = ArrayList<TourEnd>()
+    for (dto in list) {
+        if (dto.timeS < MIN_HIKE_S) continue
+        val end = endOf(dto, carPark, unnamed)
+        if (out.any { distanceM(it.place.lngLat, end.place.lngLat) < SAME_PLACE_M }) continue
+        out += end
+        if (out.size >= CANDIDATES) break
+    }
+    return out
+}
 
 /** A request that may fail without failing the design (a cancelled one still cancels it). */
 private suspend fun <T> orNull(block: suspend () -> T): T? = try {
@@ -104,46 +126,76 @@ private suspend fun <T> orNull(block: suspend () -> T): T? = try {
     null
 }
 
+/** Every request for a way there failed: the caller says so, not "none found". */
+class DesignFailed : Exception("no way there")
+
 /**
  * Up to three Tours to the goal, the quickest door to door first. By public transport a Tour
- * may end at another stop than it starts; by car it comes back to the car park.
+ * may end at another stop than it starts; by car it comes back to the car park. Throws
+ * [DesignFailed] when every request for a way there failed.
  * `unnamed`: the name of a car park without one.
  */
 suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, now: Long = System.currentTimeMillis()): List<TourSuggestion> = coroutineScope {
     val found = deps.starts(input.goal.lngLat, input.options.hikeDifficulty)
     val time = input.timeMs ?: hikingDay(now)
     val arriveBy = input.arriveBy && input.timeMs != null
+    val hikeOptions = input.options.copy(walkType = WalkType.HIKE, wheelchair = false)
+    // DIN 33466 for the hike start → goal → end, else the flat estimate
+    suspend fun din(a: TourEnd, b: TourEnd): Double =
+        orNull { deps.hike(listOf(a.place.lngLat, input.goal.lngLat, b.place.lngLat), hikeOptions) }
+            ?.let { tourDuration(it).first } ?: (a.hikeS + b.hikeS)
+
+    if (input.approach == ApproachMode.CAR) {
+        val parks = spread(found.carParks, true, unnamed)
+        val drives = parks.map { p -> async { orNull { deps.drive(input.home, p.place.lngLat) } } }.awaitAll()
+        if (parks.isNotEmpty() && drives.all { it == null }) throw DesignFailed()
+        val best = parks.zip(drives).mapNotNull { (p, d) -> d?.let { p to it } }
+            .sortedBy { (p, d) -> d.timeS + p.hikeS }.take(SUGGESTIONS)
+        return@coroutineScope best.map { (p, d) ->
+            async {
+                val hikeS = din(p, p)
+                // arriving by a time: at the car park then, and up the hill from there
+                val leave = if (arriveBy) time - (d.timeS * 1000).toLong() else time
+                TourSuggestion(p, p, hikeS, 2 * d.timeS + hikeS, leave)
+            }
+        }.awaitAll().sortedBy { it.totalS }
+    }
+
     // no sharing, P+R or bike on a hike's public transport; a wheelchair doesn't hike up
     fun query(from: LngLat, to: LngLat, at: Long, by: Boolean) =
         TransitQuery(from, to, at, by, regionalOnly = input.regionalOnly)
+    // null: failed; an empty answer: no itinerary
+    suspend fun ask(q: TransitQuery): Result<TransitItinerary?> =
+        orNull { Result.success(bestItinerary(deps.plan(q).itineraries, q.arriveBy)) } ?: Result.failure(DesignFailed())
+    val ms = { s: Double -> (s * 1000).toLong() }
 
-    if (input.approach == ApproachMode.CAR) {
-        val parks = found.carParks.filter { it.timeS >= MIN_HIKE_S }.take(CANDIDATES).map { endOf(it, true, unnamed) }
-        val drives = parks.map { p -> async { orNull { deps.drive(input.home, p.place.lngLat) } } }.awaitAll()
-        return@coroutineScope parks.zip(drives).mapNotNull { (p, d) ->
-            d ?: return@mapNotNull null
-            // arriving by a time: at the car park then, and up the hill from there
-            val leave = if (arriveBy) time - (d.timeS * 1000).toLong() else time
-            TourSuggestion(p, p, 2 * (d.timeS + p.hikeS), leave)
-        }.sortedBy { it.totalS }.take(SUGGESTIONS)
-    }
-
-    val stops = found.stops.filter { it.timeS >= MIN_HIKE_S }.take(CANDIDATES).map { endOf(it, false, unnamed) }
-    // there: one plan per start; back: one per end, from when the quickest Tour would end
-    val there = stops.map { s ->
-        async { orNull { bestItinerary(deps.plan(query(input.home, s.place.lngLat, time, arriveBy)).itineraries, arriveBy) } }
-    }.awaitAll()
-    val atGoal = there.mapIndexedNotNull { i, it -> it?.let { it.end + (stops[i].hikeS * 1000).toLong() } }.minOrNull()
+    val stops = spread(found.stops, false, unnamed)
+    // there: one plan per start; back: one per end, from when the quickest Tour gets there
+    val there = stops.map { s -> async { ask(query(input.home, s.place.lngLat, time, arriveBy)) } }.awaitAll()
+    if (stops.isNotEmpty() && there.all { it.isFailure }) throw DesignFailed()
+    val atGoal = there.mapIndexedNotNull { i, r -> r.getOrNull()?.let { it.end + ms(stops[i].hikeS) } }.minOrNull()
         ?: return@coroutineScope emptyList()
-    val back = stops.map { s ->
-        async { orNull { bestItinerary(deps.plan(query(s.place.lngLat, input.home, atGoal + (s.hikeS * 1000).toLong(), false)).itineraries, false) } }
-    }.awaitAll()
-    val pairs = ArrayList<TourSuggestion>()
+    val back = stops.map { s -> async { ask(query(s.place.lngLat, input.home, atGoal + ms(s.hikeS), false)).getOrNull() } }.awaitAll()
+    // a pair counts only when its end is reached before the way back priced for it leaves
+    data class Candidate(val i: Int, val j: Int, val totalS: Double)
+    val pairs = ArrayList<Candidate>()
     for ((i, start) in stops.withIndex()) for ((j, end) in stops.withIndex()) {
-        val upIt = there[i] ?: continue
-        val up = duration(upIt) ?: continue
-        val down = duration(back[j]) ?: continue
-        pairs += TourSuggestion(start, end, up + start.hikeS + end.hikeS + down, upIt.start)
+        val up = there[i].getOrNull() ?: continue
+        val down = back[j] ?: continue
+        if (up.end + ms(start.hikeS + end.hikeS) > down.start) continue
+        pairs += Candidate(i, j, (down.end - up.start) / 1000.0)
     }
-    pairs.sortedBy { it.totalS }.take(SUGGESTIONS)
+    pairs.sortedBy { it.totalS }.take(SUGGESTIONS).map { (i, j) ->
+        async {
+            val start = stops[i]
+            val end = stops[j]
+            val up = there[i].getOrNull()!!
+            val hikeS = din(start, end)
+            // with heights the hike may miss that way back: the next one then
+            var down = back[j]!!
+            val atEnd = up.end + ms(hikeS)
+            if (atEnd > down.start) down = ask(query(end.place.lngLat, input.home, atEnd, false)).getOrNull() ?: return@async null
+            TourSuggestion(start, end, hikeS, (down.end - up.start) / 1000.0, up.start)
+        }
+    }.awaitAll().filterNotNull().sortedBy { it.totalS }
 }
