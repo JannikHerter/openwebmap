@@ -42,7 +42,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Reads the entry the android job of ci.yml saves (same key, see the comment there) and
+      # writes none: two more writers saved ~1.1 GB of transforms per push to main. The UI
+      # tests' own dependencies (androidx.test, the test APK's transforms) are fetched each run.
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+        env:
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
       # Gradle downloads the system image each run (not cached: with the emulator's files that
       # is 6–8 GB per device, most of the repository's 10 GB of caches). No GPU on the runner:
       # the emulator draws in software.
