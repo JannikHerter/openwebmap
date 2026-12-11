@@ -220,7 +220,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
-  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI;
+  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language) and the air quality of the nearest
   measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
   (Wikivoyage) and open reviews (Mangrove, `core/api/Reviews.kt`). A review is written without

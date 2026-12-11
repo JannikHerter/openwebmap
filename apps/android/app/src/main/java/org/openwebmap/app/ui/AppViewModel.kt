@@ -455,8 +455,10 @@ data class LiveViewUi(
 /** Starting a share: what went wrong, if anything. */
 enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 
-/** "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no total). */
-/** `source`: the charging feed's id ("bfe"), for the list's credit line. */
+/**
+ * "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no
+ * total). `source`: the charging feed's id ("bfe"), for the list's credit line.
+ */
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
 
 /** A gas station's price in the list: its own (MTS-K), or the country's maximum price (`max`). */
@@ -1918,12 +1920,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (parks.isNotEmpty()) {
-            for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, c.parking.inBox(boxOf(parks)))) {
+            // each feed on its own: a failed one doesn't keep the others' old counts (charging's
+            // go at once, as on the web after its limit)
+            val sites = try {
+                c.parking.inBox(boxOf(parks))
+            } catch (_: ApiException) {
+                emptyList()
+            }
+            for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)) {
                 freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true) }
             }
         }
         val fuel = HashMap<String, FuelBadge>()
-        val res = if (stations.isNotEmpty()) c.fuel.inBox(boxOf(stations)) else null
+        val res = if (stations.isNotEmpty()) {
+            try {
+                c.fuel.inBox(boxOf(stations))
+            } catch (_: ApiException) {
+                null
+            }
+        } else {
+            null
+        }
         if (res != null) {
             // feed stations added to the list carry their own id: theirs, and not an OSM one's
             val listed = stations.map { it.id }.toSet()

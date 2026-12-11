@@ -167,8 +167,11 @@ map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/char
   report some points too (459 ids twice, mostly Energie 360° copying Move, its copy often
   `Unknown`): a known state wins, of two known ones the owning operator's (the EVSE id begins
   with its OperatorID), which gives ~170 more sites a count (4,800 of 5,200). In the charge
-  points' file the same copies (548 ids) are dropped: the owner's record is kept if it is
-  public and has a position, else the first one that is. When the polls fail for **15 minutes** the counts go (the sites stay): old
+  points' file the same copies (548 ids) are dropped: the owner's record is kept (also a
+  "Restricted access" one: a company charger isn't public because a partner lists it) unless
+  it has no position, else the first public one with a position. A record of an unexpected
+  shape is skipped (logged), not the file. Power from amperage × voltage: three phases at
+  400 V count √3 × U × I (32 A: 22 kW). When the polls fail for **15 minutes** the counts go (the sites stay): old
   counts would look live, also after the next download of the charge points.
 - Without charge points (a first start whose download failed, no cache) the states aren't
   fetched; the charge points are tried again every 10 minutes instead of in 6 hours.

@@ -121,7 +121,10 @@ export function parseMeteolux(
     for (const v of byLang[lang] ?? []) {
       const k = key(v);
       const severity = LEVEL[Number(v.level)];
-      if (seen.has(k) || v.group !== 0) continue;
+      // group 0: weather; 1 floods, 2 air quality (left out)
+      const group = Number(v.group);
+      if (![0, 1, 2].includes(group)) unknown("group", v.group);
+      if (seen.has(k) || group !== 0) continue;
       if (!severity) {
         if (Number(v.level) !== 1) unknown("level", v.level);
         continue;

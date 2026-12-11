@@ -87,6 +87,60 @@ describe("Swiss charging points (BFE, OICP)", () => {
     expect(merged[0]?.location.connectors[0]?.total).toBe(3);
   });
 
+  it("lets the owner's private copy win, skips records of an odd shape, computes three phases", () => {
+    const op = (operator: string, records: unknown[]) => ({
+      OperatorID: operator,
+      OperatorName: operator,
+      EVSEDataRecord: records,
+    });
+    const rec = (id: string, access: string, extra: object = {}) => ({
+      EvseID: id,
+      Accessibility: access,
+      GeoCoordinates: { Google: "47.37524 8.53512" },
+      Plugs: ["Type 2 Outlet"],
+      ChargingFacilities: [{ power: "11", powertype: "AC_3_PHASE" }],
+      ...extra,
+    });
+    const parse = (data: unknown[]) =>
+      parseBfeData(new TextEncoder().encode(JSON.stringify({ EVSEData: data })));
+    // a partner's public copy of a company charger: not public
+    for (const order of [
+      [
+        op("CH*360", [rec("CH*EXA*E1", "Free publicly accessible")]),
+        op("CH*EXA", [rec("CH*EXA*E1", "Restricted access")]),
+      ],
+      [
+        op("CH*EXA", [rec("CH*EXA*E1", "Restricted access")]),
+        op("CH*360", [rec("CH*EXA*E1", "Free publicly accessible")]),
+      ],
+    ])
+      expect(parse(order)).toEqual([]);
+    // records of an unexpected shape: what can be read of them is kept, a broken one is
+    // skipped, never the whole file
+    const odd = parse([
+      op("CH*EXA", [
+        rec("CH*EXA*E1", "Free publicly accessible", { Plugs: "Type 2 Outlet" }),
+        rec("CH*EXA*E2", "Free publicly accessible", { ChargingFacilities: { power: 1 } }),
+        null,
+        rec("CH*EXA*E3", "Free publicly accessible", {
+          ChargingFacilities: [{ Amperage: 32, Voltage: 400, powertype: "AC_3_PHASE" }],
+        }),
+      ]),
+    ]);
+    expect(odd.flatMap((s) => s.evses.flat()).sort()).toEqual([
+      "CH*EXA*E1",
+      "CH*EXA*E2",
+      "CH*EXA*E3",
+    ]);
+    // 32 A at 400 V between phases: 22 kW, not 38
+    expect(odd[0]?.location.connectors).toContainEqual({
+      plug: "type2",
+      powerKw: 22.2,
+      dc: false,
+      total: 1,
+    });
+  });
+
   it("swaps positions sent as longitude, latitude and drops those outside Switzerland", () => {
     expect(bfePosition("46.6691 7.873597")).toEqual([7.873597, 46.6691]);
     expect(bfePosition("7.873597 46.6691")).toEqual([7.873597, 46.6691]);

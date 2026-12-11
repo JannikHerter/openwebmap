@@ -86,16 +86,16 @@ const SOCKET_TAG: Record<string, string> = {
   type1: "socket:type1",
 };
 
-/**
- * A feed location as a place for the charging list: many stations in the NL/LU feeds have no
- * name in OSM and so aren't in the search index. Plugs and power become OSM-style tags, so
- * the plug filters work for them too.
- */
 /** The feed a list row was made from (`placeFromLocation`'s id), for the list's credit line. */
 export function feedSourceOf(placeId: string): ChargeLocation["source"] | undefined {
   return /^charging:([a-z]+):/.exec(placeId)?.[1] as ChargeLocation["source"] | undefined;
 }
 
+/**
+ * A feed location as a place for the charging list: many stations in the NL/LU feeds have no
+ * name in OSM and so aren't in the search index. Plugs and power become OSM-style tags, so
+ * the plug filters work for them too.
+ */
 export function placeFromLocation(loc: ChargeLocation, fallbackName: string): Place {
   const tags: Record<string, string> = {};
   for (const c of loc.connectors) {

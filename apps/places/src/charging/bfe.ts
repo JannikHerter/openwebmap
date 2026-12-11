@@ -87,11 +87,14 @@ function powerOf(r: BfeRecord, plug: PlugType): { kw: number; dc: boolean } {
   let ac = 0;
   let dcKw = 0;
   let any = 0;
-  for (const f of r.ChargingFacilities ?? []) {
+  for (const f of Array.isArray(r.ChargingFacilities) ? r.ChargingFacilities : []) {
     let p = Number(f.power);
     if (!Number.isFinite(p) || p <= 0) {
-      const phases = f.powertype === "AC_3_PHASE" ? 3 : 1;
-      p = ((f.Amperage ?? 0) * (f.Voltage ?? 0) * phases) / 1000;
+      // three phases: √3 × U × I with the voltage between phases (400 V), 3 × U × I with the
+      // voltage of one (230 V); 32 A at 400 V is 22 kW, not 38
+      const u = Number(f.Voltage ?? 0);
+      const factor = f.powertype === "AC_3_PHASE" ? (u >= 380 ? Math.sqrt(3) : 3) : 1;
+      p = Math.round((Number(f.Amperage ?? 0) * u * factor) / 100) / 10;
     }
     if (!Number.isFinite(p) || p <= 0) continue;
     if (f.powertype === "DC") dcKw = Math.max(dcKw, p);
@@ -132,32 +135,55 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
   >();
   // Roaming partners list some charge points too (548 ids under two operators in December
   // 2026, a median 19 m apart, sometimes one copy "Restricted access"): one record per id,
-  // the owning operator's (the id begins with its OperatorID) if public with a position,
-  // else the first public one with a position, whatever the files' order
+  // the owning operator's (the id begins with its OperatorID), also when it is "Restricted
+  // access" (a company charger isn't public because a partner lists it), unless it has no
+  // position; else the first public one with a position, whatever the files' order. A record
+  // of an unexpected shape is skipped, not the whole file.
   const records = new Map<
     string,
     { op: BfeOperator; r: BfeRecord; pos: [number, number] | undefined }
   >();
   const hidden = (r: BfeRecord) =>
     r.Accessibility === "Restricted access" || r.Accessibility === "Test Station";
+  let skipped = 0;
   forEachJsonArrayItem(json, "EVSEData", (text) => {
     const { EVSEDataRecord, ...op } = JSON.parse(text) as BfeOperator;
-    for (const r of EVSEDataRecord ?? []) {
-      const id = clean(r.EvseID, 100);
-      if (!id) continue;
-      const seen = records.get(id);
-      const pos = hidden(r) ? undefined : bfePosition(r.GeoCoordinates?.Google ?? "");
-      const usable = (x: { r: BfeRecord; pos: unknown }) => !hidden(x.r) && !!x.pos;
-      const better = !seen
-        ? true
-        : usable(seen)
-          ? !!pos && ownedBy(id, op.OperatorID) && !ownedBy(id, seen.op.OperatorID)
-          : !!pos || (hidden(seen.r) && !hidden(r));
-      if (better) records.set(id, { op, r, pos });
+    for (const r of Array.isArray(EVSEDataRecord) ? EVSEDataRecord : []) {
+      try {
+        const id = clean(r.EvseID, 100);
+        if (!id) continue;
+        const seen = records.get(id);
+        const pos = hidden(r) ? undefined : bfePosition(String(r.GeoCoordinates?.Google ?? ""));
+        // whether a copy counts: hidden (it hides the point) or public with a position
+        const counts = (x: { r: BfeRecord; pos: unknown }) => hidden(x.r) || !!x.pos;
+        const mine = ownedBy(id, op.OperatorID);
+        const theirs = seen ? ownedBy(id, seen.op.OperatorID) : false;
+        const better = !seen
+          ? true
+          : mine !== theirs
+            ? mine
+              ? counts({ r, pos }) || !counts(seen)
+              : !counts(seen) && !!pos
+            : !(!hidden(seen.r) && seen.pos) && (!!pos || (hidden(seen.r) && !hidden(r)));
+        if (better) records.set(id, { op, r, pos });
+      } catch {
+        skipped++;
+      }
     }
   });
   for (const [id, { op, r, pos }] of records) {
     if (hidden(r) || !pos) continue;
+    // the plugs first: a record they fail on adds no empty site
+    let plugs: Array<{ plug: PlugType; kw: number; dc: boolean }>;
+    try {
+      plugs = plugsOf(Array.isArray(r.Plugs) ? r.Plugs : []).map((plug) => ({
+        plug,
+        ...powerOf(r, plug),
+      }));
+    } catch {
+      skipped++;
+      continue;
+    }
     const [lon, lat] = pos;
     const key = `${op.OperatorID ?? ""}@${lon.toFixed(5)},${lat.toFixed(5)}`;
     let site = sites.get(key);
@@ -171,18 +197,19 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
       const operator = clean(op.OperatorName);
       if (operator) location.operator = operator;
       const raw = r.ChargingStationNames;
-      const names = Array.isArray(raw) ? raw : raw ? [raw] : [];
-      const name = clean((names.find((n) => n.lang === "de") ?? names.find((n) => n.value))?.value);
+      const names = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];
+      const name = clean(
+        (names.find((n) => n?.lang === "de") ?? names.find((n) => n?.value))?.value,
+      );
       if (name) location.name = name;
-      const a = r.Address ?? {};
+      const a = r.Address && typeof r.Address === "object" ? r.Address : {};
       const town = [clean(a.PostalCode, 10), clean(a.City, 100)].filter(Boolean).join(" ");
       const address = [clean(a.Street), town].filter(Boolean).join(", ");
       if (address) location.address = address;
       site = { location, groups: new Map() };
       sites.set(key, site);
     }
-    for (const plug of plugsOf(r.Plugs ?? [])) {
-      const { kw, dc } = powerOf(r, plug);
+    for (const { plug, kw, dc } of plugs) {
       const gkey = `${plug}:${kw}:${dc}`;
       const group = site.groups.get(gkey) ?? {
         conn: { plug, powerKw: kw, dc, total: 0 },
@@ -193,6 +220,8 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
       site.groups.set(gkey, group);
     }
   }
+  if (skipped)
+    console.warn(`charging bfe: ${skipped} charge point records of an unexpected shape skipped`);
   const out: BfeSite[] = [];
   for (const { location, groups } of mergeNearby([...sites.values()])) {
     const list = [...groups.values()].sort((a, b) => b.conn.powerKw - a.conn.powerKw);
