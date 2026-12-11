@@ -20,7 +20,7 @@ pnpm install
 scripts/data/download.sh
 
 # 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps, plus the
-#    house numbers of the official address registers if downloaded first (optional, ~500 MB,
+#    house numbers of the official address registers if downloaded first (optional, ~760 MB,
 #    docs/data-sources/addresses.md: scripts/data/download-addresses.sh; without a live
 #    index the import then builds an OSM-only index first to compare them with, +18 min;
 #    Austria's register only once its record date is in the source notes, so after BEV's next

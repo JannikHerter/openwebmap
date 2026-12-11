@@ -950,7 +950,7 @@ are made from the region's OSM extract (~7 GB), which only the build host has.
 #### The search phase
 
 The search index (2.8 GB for DE, NL, BE and LU; 5.7 GB in format 2) is built from
-GraphHopper's Photon dumps (~3.3 GB) and the official address registers (~0.5 GB of
+GraphHopper's Photon dumps (~3.3 GB) and the official address registers (~0.76 GB of
 downloads), not from the OSM extract. With `SEARCH_ON=serve` (the default) the serve host
 downloads them and builds the index itself instead of an upload. Measured on the box on
 2026-12-09 (DE + NL + BE + LU, with the registers, format 2): 88 min in all, 14 min of

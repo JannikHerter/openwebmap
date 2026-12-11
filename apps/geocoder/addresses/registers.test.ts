@@ -205,6 +205,10 @@ describe("parsers", () => {
     expect(
       bevStreet("Hauptstraße, Mannersdorf", "Mannersdorf", "Mannersdorf an der Rabnitz"),
     ).toEqual({ street: "Hauptstraße", place: "Mannersdorf" });
+    expect(bevStreet("Heide, 2.a Straße", "Heide", "Wiener Neustadt")).toEqual({
+      street: "2.a Straße",
+      place: "Heide",
+    });
     // a comma that is part of the name
     expect(bevStreet("Südostautobahn bei km 27,6")).toEqual({
       street: "Südostautobahn bei km 27,6",
@@ -221,6 +225,8 @@ describe("parsers", () => {
     expect(bevExpand("Robert Stolz-Siedlg.")).toBe("Robert Stolz-Siedlung");
     expect(bevExpand("Feistritz a. Kbg.")).toBe("Feistritz a. Kbg.");
     expect(bevExpand("Kirchweg.")).toBe("Kirchweg.");
+    expect(bevExpand("Evang. Kirchenplatz")).toBe("Evang. Kirchenplatz");
+    expect(bevExpand("Kleing. Hochau")).toBe("Kleing. Hochau");
     expect(bevLocality("Wien,Donaustadt", "Wien")).toBe("Donaustadt");
     expect(bevLocality("Graz,12.Bez.:Andritz", "Graz")).toBe("Andritz");
     expect(bevLocality("Klagenfurt,05.Bez.:St.Veiter Vorstadt", "Klagenfurt am Wörthersee")).toBe(

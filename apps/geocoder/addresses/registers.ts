@@ -620,7 +620,7 @@ export function bevStreet(
   const comma = /^([^,()]+),\s*([^,()]+)$/u.exec(name);
   const a = comma?.[1]?.trim();
   const b = comma?.[2]?.trim();
-  if (a && b && !/\d$/u.test(a) && !/^(km\b|\d)/iu.test(b)) {
+  if (a && b && !/\d$/u.test(a) && !/^km\b/iu.test(b) && !/^\d+$/u.test(b)) {
     const places = [locality, bevLocality(locality, municipality), municipality]
       .map(placeKey)
       .filter(Boolean);
@@ -642,13 +642,14 @@ function placeKey(s: string): string {
 
 /**
  * A BEV street name spelled out ("Fridtjof-Nansen-Str.", "Anton Dreherg.", "Robert
- * Stolz-Siedlg."), as OSM and the index have it.
+ * Stolz-Siedlg."), as OSM and the index have it. "…g." only at the end: "Evang.
+ * Kirchenplatz", "Kleing. Hochau" (Kleingarten) are no lanes.
  */
 export function bevExpand(s: string): string {
   return expandStreet(s)
     .replace(/(^|[\s-])Siedlg\.(?=\s|$)/gu, "$1Siedlung")
     .replace(/(\p{Ll})siedlg\.(?=\s|$)/gu, "$1siedlung")
-    .replace(/(\p{L}{2}\p{Ll})(?<![Ww]e)g\.(?=\s|$)/gu, "$1gasse");
+    .replace(/(\p{L}{2}\p{Ll})(?<![Ww]e)g\.$/u, "$1gasse");
 }
 
 /**

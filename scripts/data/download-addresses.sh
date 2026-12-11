@@ -91,12 +91,15 @@ source_one() { # id url member args
     stichtag=$(unzip -p "$file" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
       grep -o '[0-9][0-9]\.[0-9][0-9]\.[0-9]\{4\}' | head -n 1 || true)
     [[ -n $stichtag ]] || { echo "$id: no record date in Aktualitaetsstand.txt" >&2; return 1; }
-    # every copy of the note: the six legal pages and the Android app's four languages
+    # every copy of the note this checkout has: the six legal pages and the Android app's four
+    # languages (the search build on the server gets them sent with the scripts; a test keeps
+    # their dates equal), at least the English legal notice
     local note stale=()
     for note in "$ROOT"/apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html \
       "$ROOT"/apps/web/public/impressum.html \
       "$ROOT"/apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml; do
-      grep -q "Stichtagsdaten vom $stichtag" "$note" 2>/dev/null || stale+=("${note#"$ROOT"/}")
+      [[ -e $note || $note == */public/legal-notice.html ]] || continue
+      grep -qF "Stichtagsdaten vom $stichtag" "$note" 2>/dev/null || stale+=("${note#"$ROOT"/}")
     done
     if ((${#stale[@]})); then
       echo "$id: the new data are of $stichtag: update the date in their source note first," \
