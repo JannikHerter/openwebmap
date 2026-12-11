@@ -654,6 +654,63 @@ test("a summit's card designs a Tour to it and makes it a hike with an Outing", 
   expect(name).toMatch(/Schierke|Torfhaus/);
 });
 
+test("hikes by train and bus: a Stage of a waymarked route becomes a hike with an Outing", async ({
+  page,
+}) => {
+  // the Stages the transit service found (fixed: a real answer for Bonn); plans are real
+  const stage = {
+    route: {
+      id: "r11173945",
+      name: "Rheinsteig Etappe 01 [Bonn - Königswinter]",
+      ref: "R",
+      network: "rwn",
+    },
+    from: {
+      stopId: "de_de:05314:61101",
+      name: "Bonn Hbf",
+      lat: 50.73200800000001,
+      lon: 7.097135999999999,
+      travelS: 46,
+    },
+    to: {
+      stopId: "de_de:05382:56510:2:81",
+      name: "Königswinter Oberdollendorf Nord",
+      lat: 50.700821,
+      lon: 7.1838630000000006,
+      travelS: 2467,
+    },
+    lengthM: 11886,
+    ascentM: 261,
+    descentM: 194,
+    hikeS: 12962,
+    shape:
+      "mgttHoajj@|F}MXcHmB{GHaHeM`D{BlAm@`C_E}k@ZtCnIaA~YkJjJqFbK_MrR}a@hKid@rBwBjOu}@g@gCaDHXeB{@gDg@hBoEaCmY}]mF}JeDbDyDOcBmIdA_GxFaMgLyPvFqQtDpCpCMOuH}BgM\\eDiAiF`@oDbA]~BzDzDoObFyFfJoArDtBrNcF~G{OvCoB`BsKzFs@vEaFd@cFlEmInAaJ_AcDmBAHuBnA{CpEzAtE_ErKc^@iFoAyFtIu@rI{EfGhF~QfG",
+  };
+  const asked: URL[] = [];
+  await page.route("**/api/transit/v1/hikes?*", (route) => {
+    asked.push(new URL(route.request().url()));
+    return route.fulfill({ json: { stages: [stage] } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Hikes" }).click();
+  const panel = page.getByRole("region", { name: "Hikes by train and bus" });
+  const option = panel.locator(".design-tour-option");
+  await expect(option).toContainText("Bonn Hbf → Königswinter", { timeout: 30_000 });
+  // the trip there of 1–2 h by default, a Stage of 3–6 h
+  expect(asked[0]?.searchParams.get("mintravel")).toBe("3600");
+  expect(asked[0]?.searchParams.get("max")).toBe("21600");
+  await panel.getByRole("button", { name: "up to 1 h" }).click();
+  await expect.poll(() => asked.at(-1)?.searchParams.get("mintravel") ?? null).toBe(null);
+  await option.click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("transit");
+  const url = new URL(page.url());
+  expect(url.searchParams.get("mode")).toBe("pedestrian");
+  expect(url.searchParams.get("walk")).toBe("hike");
+  expect(url.searchParams.get("names")).toBe("Bonn Hbf|Königswinter Oberdollendorf Nord");
+  // along the route: the track's route, not the shortest way (about 12 km, not 8)
+  await expect(page.locator(".route-summary").first()).toBeVisible({ timeout: 45_000 });
+});
+
 test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {
   await page.goto("/?dir=6.9583,50.9413;6.9389,50.9366&mode=pedestrian&walk=hike&wc=1");
   await page

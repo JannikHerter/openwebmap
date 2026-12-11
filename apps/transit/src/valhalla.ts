@@ -91,6 +91,16 @@ export class Valhalla {
     return {};
   }
 
+  /** Heights along a line every `resampleM` metres (Valhalla's /height; none where it has no data). */
+  async heights(shape: LatLon[], resampleM: number, signal?: AbortSignal): Promise<number[]> {
+    const res = (await this.post(
+      "/height",
+      { shape: shape.map((p) => ({ lat: p.lat, lon: p.lon })), resample_distance: resampleM },
+      signal,
+    )) as { height?: Array<number | null> };
+    return (res.height ?? []).filter((h): h is number => typeof h === "number");
+  }
+
   private async post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
     return JSON.parse((await this.postBytes(path, body, signal)).toString("utf8"));
   }

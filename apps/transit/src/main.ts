@@ -4,6 +4,7 @@ import { RateLimiter } from "@openwebmap/shared/limits";
 import { config } from "./config.ts";
 import { GbfsPoller, loadFeedList } from "./gbfs/poller.ts";
 import { GbfsStore } from "./gbfs/store.ts";
+import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
 import { CarParks } from "./parkride.ts";
 import { loadRtFeedList, RtRelay } from "./realtime.ts";
@@ -44,6 +45,14 @@ log(
     : `park and ride: no car parks at ${config.carParks}`,
 );
 
+// Hikes by public transport: the waymarked hiking routes (scripts/data/build-overlays.sh)
+const hikingRoutes = await HikingRoutes.load(config.hikingRoutes);
+log(
+  hikingRoutes.size
+    ? `hikes: ${hikingRoutes.size} hiking routes`
+    : `hikes: no hiking routes at ${config.hikingRoutes}`,
+);
+
 // Realtime feeds for MOTIS, fetched one after another per publisher (realtime.ts)
 let realtime: RtRelay | undefined;
 if (config.rtFeeds && existsSync(config.rtFeeds)) {
@@ -70,6 +79,7 @@ const deps: AppDeps = {
     : {}),
   ...(realtime ? { realtime } : {}),
   ...(carParks.size ? { carParks } : {}),
+  ...(hikingRoutes.size ? { hikingRoutes } : {}),
   limits: {
     plans: new RateLimiter(config.limits.planBurst, config.limits.planRate),
     sharing: new RateLimiter(config.limits.sharingBurst, config.limits.sharingRate),
@@ -82,6 +92,11 @@ watchFile(config.carParks, { interval: 10 * 60_000, persistent: false }, async (
   const next = await CarParks.load(config.carParks);
   deps.carParks = next.size ? next : undefined;
   log(`park and ride: reloaded, ${next.size} car parks`);
+});
+watchFile(config.hikingRoutes, { interval: 10 * 60_000, persistent: false }, async () => {
+  const next = await HikingRoutes.load(config.hikingRoutes);
+  deps.hikingRoutes = next.size ? next : undefined;
+  log(`hikes: reloaded, ${next.size} hiking routes`);
 });
 const app = createApp(deps);
 

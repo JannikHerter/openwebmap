@@ -1705,6 +1705,10 @@ details[open] > summary:not(.plain)::after {
   background: var(--bg-hover);
 }
 
+.hikes .outing-approach {
+  margin-block-end: 8px;
+}
+
 .outing-timeline {
   list-style: none;
   display: grid;
@@ -1886,7 +1890,8 @@ details[open] > summary:not(.plain)::after {
 .settings-panel h2,
 .traffic-panel h2,
 .category h2,
-.reach h2 {
+.reach h2,
+.hikes h2 {
   font-size: 1.3em;
   line-height: 1.25;
   padding-top: 8px;

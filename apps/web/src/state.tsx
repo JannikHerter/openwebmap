@@ -48,6 +48,7 @@ export type View =
   | "traffic"
   | "settings"
   | "reach"
+  | "hikes"
   | "navigating";
 
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "too-far" | "error";
@@ -138,6 +139,11 @@ export interface AppState {
    * (Android: `linkOptions`).
    */
   beforeTour?: { options: RouteOptions; transitTime: TransitTime };
+  /**
+   * Hikes by public transport (outing/HikesPanel.tsx): Stages of the waymarked routes a trip
+   * reaches, or, with `route`, the Stages of that route around `at` (picked on the map).
+   */
+  hikes?: { route?: { id: string; name: string }; at?: LngLat };
 }
 
 export interface TransitTime {
@@ -173,7 +179,15 @@ export type Action =
   | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
   /** A designed Tour (outing/design.ts): start → goal → end as a hike, with an Outing. */
-  | { type: "planTour"; waypoints: Place[]; outing: OutingSettings; leave: number }
+  /** A designed Tour or a Stage (`track`: the waymarked route it follows) as the trip. */
+  | {
+      type: "planTour";
+      waypoints: Place[];
+      outing: OutingSettings;
+      leave: number;
+      track?: LngLat[];
+    }
+  | { type: "showHikes"; route?: { id: string; name: string }; at?: LngLat }
   | { type: "setWaypoint"; index: number; place: Place | null }
   /** The start, unless the user has chosen one meanwhile (a position that came in late). */
   | { type: "fillStart"; place: Place }
@@ -385,9 +399,10 @@ export function reducer(state: AppState, action: Action): AppState {
       const { outing: _outing, ...rest } = clearRoutes(afterTour(state));
       return { ...rest, view: "directions", waypoints };
     }
-    case "planTour":
+    case "planTour": {
+      const { track: _track, ...rest } = clearRoutes(state);
       return {
-        ...clearRoutes(state),
+        ...rest,
         view: "directions",
         waypoints: action.waypoints,
         mode: "pedestrian",
@@ -396,6 +411,17 @@ export function reducer(state: AppState, action: Action): AppState {
         // the Outing leaves when the Tour was designed to
         transitTime: { arriveBy: false, time: action.leave },
         beforeTour: state.beforeTour ?? { options: state.options, transitTime: state.transitTime },
+        ...(action.track ? { track: action.track } : {}),
+      };
+    }
+    case "showHikes":
+      return {
+        ...state,
+        view: "hikes",
+        hikes: {
+          ...(action.route ? { route: action.route } : {}),
+          ...(action.at ? { at: action.at } : {}),
+        },
       };
     case "showPlace": {
       const { lookedUp: _lookedUp, lookingUp: _lookingUp, ...rest } = state;

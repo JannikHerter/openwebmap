@@ -163,7 +163,7 @@ export default defineConfig({
       ...(transitPlan || transit
         ? {
             // the transit service's own endpoints (infra/caddy/Caddyfile, @plan and @transitService)
-            "^/api/transit/(v6/plan|v1/carparks|v1/tour-starts)": {
+            "^/api/transit/(v6/plan|v1/carparks|v1/tour-starts|v1/hikes)": {
               target: transitPlan ?? gateway,
               ...(transitPlan
                 ? { rewrite: (path: string) => path.replace(/^\/api\/transit\//, "/api/") }

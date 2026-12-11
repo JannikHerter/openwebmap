@@ -239,6 +239,7 @@ services:
       # park-and-ride and hiking car parks (import-transit.sh)
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"
+      TRANSIT_HIKING_ROUTES_FILE: "/tiles/hiking-routes.json"
       # realtime feeds MOTIS fetches from here (one request at a time per publisher)
       TRANSIT_RT_FEEDS_FILE: "/transit/live/gtfsrt-feeds.json"
       # seconds between two requests to one realtime publisher (more after errors)

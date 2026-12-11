@@ -153,9 +153,10 @@ http://:8080 {$OWM_SITE} {
 			header_down -Access-Control-Allow-Methods
 		}
 	}
-	# Park-and-ride and hiking car parks near a point, and where a Tour to a goal can start
-	# (the transit service, OSM data; per-client limits there)
-	@transitService path /api/transit/v1/carparks /api/transit/v1/tour-starts
+	# Park-and-ride and hiking car parks near a point, where a Tour to a goal can start, and
+	# hikes by public transport (the transit service, OSM data; per-client limits there).
+	# MOTIS' one-to-all, which hikes ask, stays inside: its limits are set for that
+	@transitService path /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/hikes /api/transit/v1/hikes/route
 	handle @transitService {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {

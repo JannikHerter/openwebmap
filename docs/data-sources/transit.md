@@ -666,6 +666,57 @@ Checked against the local stack (2026-12-11):
 | Feldberg, Black Forest (2) | 20: Feldberg Hebelhof 46 min, … | 5: Wanderparkplatz Rinken 56 min, … | 0.08 s |
 | Zugspitze (4) | 1: Zugspitzplatt 34 min (a cable car) | none | 0.13 s |
 
+## Hikes
+
+Hikes by public transport (GLOSSARY.md: Stage; #179): the waymarked hiking routes a trip from
+home reaches, cut into Stages between two stops, or the Stages of one route picked on the map.
+
+- **Data.** `scripts/data/hiking-routes.ts` makes the route relations of the overlays build
+  (`build-overlays.sh`'s `routes.raw.geojsonl`, `route=hiking|foot`, named, at least 5 km) one
+  line each: a relation's ways chained end to end from the longest (spurs and variants left
+  out), simplified to 20 m. `data/tiles/hiking-routes.json`, delivered with the tiles
+  (`remote-build.sh`); the transit service reloads it when it changes. The region:
+  33,712 routes, 2.6 M points, 13.7 MB; built from the extract in ~1 min.
+- **In memory.** The lines as typed arrays and a grid of 0.01° cells (`apps/transit/src/hikes.ts`
+  `HikingRoutes`): 69 MB, loaded in ~3 s, a lookup under 1 ms. As objects they took 550 MB.
+- `GET /api/transit/v1/hikes?lat&lon&time[&min][&max][&travel][&mintravel]`: from the 2
+  nearest stops (one per name, within a 20 min walk) MOTIS' one-to-all gives every stop a trip
+  reaches within `travel` (≤ 4 h; `onetoall_max_travel_minutes: 240` in
+  `import-transit.sh`, not routed by the gateway). The routes passing within 600 m of those
+  stops give the candidate Stages: two stops on a route, starting at the one reached first and
+  no sooner than `mintravel` (out of town), between `min` and `max` hours on the flat (DIN
+  33466 at 4 km/h; default 3–6 h). Ranked by the trips there and back (the way back assumed
+  as long as the way there to the end), bigger networks a little ahead; the best 24 get
+  heights from Valhalla (`/height` every 50 m, ups and downs under 5 m ignored) and their DIN
+  time, those within `[min, max]` are kept, one per route, ten at most.
+- `GET /api/transit/v1/hikes/route?id&lat&lon[&min][&max]`: the stops along the route within
+  reach of a Stage around the point (circles every 2.5 km), pairs over the point, the one
+  centred on it first; three, one per pair of places (stops within 1 km along the route are one).
+- Both are limited like plans with shared vehicles (per client), and two run at once: a
+  one-to-all answer is ~10 MB of JSON for 40,000 stops. It is read with `node:http`, not
+  `fetch`: Node 24's undici fails an assertion that ends the process when a large answer ends
+  with the connection, as MOTIS' do (no Content-Length).
+- **Web** (`outing/HikesPanel.tsx`, the "Hikes" chip; a hiking route's popup has "Stages by
+  train and bus"): the Stage's length (2–4, 3–6, 5–8 h) and the trip there (up to 1 h, 1–2 h,
+  2–3 h), the Stages on the map. Choosing one makes it the Tour of an Outing by public
+  transport: from its first stop along the route to its last (the route as a track to follow,
+  with heights for its DIN time), leaving at the time chosen for trips or the hiking day's.
+
+Checked against the local stack with MOTIS' limits raised (2026-12-11, Saturday 08:00, trip
+there up to 2 h, Stages of 3–6 h):
+
+| From | Stages | Answer | First |
+| --- | --- | --- | --- |
+| Köln Hbf | 8 | 2.7 s | Jakobs-Pilgerweg Köln – Aachen, Köln Hbf → Frechen Königsdorf, 20 km, 5.3 h |
+| Bonn | 8 | 1.2 s | Rheinsteig Etappe 01, Bonn Hbf → Königswinter, 12 km, 3.6 h, ↑ 261 m |
+| München | 8 | 0.7 s | Traumpfad München–Venedig, Marienplatz → Pullach, 12 km, 3.4 h |
+| Zürich | 10 | 0.3 s | Hochrhein-Höhenweg, Lottstetten → Neuhausen Rheinfall, 13 km, 3.8 h |
+| Innsbruck | 5 | 1.0 s | Innsbruck Hbf → Leithen b. Seefeld, 19 km, 5.7 h, ↑ 596 m |
+| Berlin (1–2 h there) | 10 | 0.8 s | E11 Wilhelmstrand → Seelingstr., 18 km, 4.8 h |
+
+The Eifelsteig picked near Gerolstein: Kerpen → Roth, 16 km, 5.0 h, in 0.3 s. Without a
+band for the trip there the nearest Stages come first, which in a city are walks through it.
+
 ## Fares and "every N min"
 
 **None of the timetables has fare data** (checked 2026-12-06): DELFI, OpenOV and ATP ship no

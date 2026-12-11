@@ -66,6 +66,36 @@ describe("reducer", () => {
     ).toBeUndefined();
   });
 
+  it("a Stage becomes a hike along its route, a designed Tour drops a track left over", () => {
+    const track: [number, number][] = [
+      [6.7, 50.3],
+      [6.6, 50.2],
+    ];
+    const stage = reducer(initialState, {
+      type: "planTour",
+      waypoints: [place(1), place(2)],
+      outing: { approach: "transit" },
+      leave: 5,
+      track,
+    });
+    expect(stage.track).toBe(track);
+    expect(stage.mode).toBe("pedestrian");
+    const tour = reducer(stage, {
+      type: "planTour",
+      waypoints: [place(1), place(2), place(3)],
+      outing: { approach: "transit" },
+      leave: 5,
+    });
+    expect(tour.track).toBeUndefined();
+    const hikes = reducer(initialState, {
+      type: "showHikes",
+      route: { id: "r1", name: "R" },
+      at: [1, 2],
+    });
+    expect(hikes.view).toBe("hikes");
+    expect(hikes.hikes).toEqual({ route: { id: "r1", name: "R" }, at: [1, 2] });
+  });
+
   it("a card's lookup of tags belongs to that card only (its photos wait for it)", () => {
     const tapped = reducer(initialState, { type: "showPlace", place: place(7), lookingUp: true });
     expect(tapped.lookingUp).toBe("p7");

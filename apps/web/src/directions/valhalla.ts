@@ -584,6 +584,8 @@ export async function fetchTrackRoute(
       costing_options: costingOptions(mode, options, false),
       shape_match: "map_snap",
       directions_options: { units: "kilometers", language: speechLocale },
+      // on foot and by bike with heights: a Stage's time is DIN 33466 (outing.ts tourDuration)
+      ...(mode !== "auto" ? { elevation_interval: ELEVATION_INTERVAL_M } : {}),
     }),
     signal: withTimeout(signal),
   });

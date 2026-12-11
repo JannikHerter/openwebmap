@@ -1,3 +1,5 @@
+import { get as httpGet } from "node:http";
+import { get as httpsGet } from "node:https";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
@@ -94,6 +96,60 @@ export class Motis {
     const text = await res.text();
     if (!res.ok) throw new MotisError(res.status, text);
     return JSON.parse(text);
+  }
+
+  /**
+   * A GET whose answer may be megabytes, with node:http: undici's fetch (Node 24) fails an
+   * assertion that ends the process when a large answer is ended by closing the connection,
+   * as MOTIS' are (no Content-Length).
+   */
+  private getLarge(path: string, signal?: AbortSignal): Promise<unknown> {
+    const url = `${this.base}${path}`;
+    const get = url.startsWith("https:") ? httpsGet : httpGet;
+    return new Promise((resolve, reject) => {
+      const req = get(url, { signal: withTimeout(signal, 10_000) }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("error", reject);
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          const status = res.statusCode ?? 0;
+          if (status < 200 || status > 299) reject(new MotisError(status, text));
+          else {
+            try {
+              resolve(JSON.parse(text));
+            } catch (e) {
+              reject(e);
+            }
+          }
+        });
+      });
+      req.on("error", reject);
+    });
+  }
+
+  /**
+   * Every stop reachable from stop `stopId` leaving at `time` within `maxMinutes` (MOTIS'
+   * one-to-all, limited by `onetoall_max_travel_minutes` and `onetoall_max_results`): the
+   * hikes a trip can reach (hikes.ts).
+   */
+  async oneToAll(
+    stopId: string,
+    time: Date,
+    maxMinutes: number,
+    signal?: AbortSignal,
+  ): Promise<Array<{ stop: MotisStop; minutes: number }>> {
+    const q = new URLSearchParams({
+      one: stopId,
+      time: time.toISOString(),
+      maxTravelTime: String(Math.floor(maxMinutes)),
+    });
+    const res = (await this.getLarge(`/api/v1/one-to-all?${q}`, signal)) as {
+      all?: Array<{ place: MotisStop; duration: number }>;
+    };
+    return (res.all ?? [])
+      .filter((r) => r.place.stopId)
+      .map((r) => ({ stop: r.place, minutes: r.duration }));
   }
 
   /**

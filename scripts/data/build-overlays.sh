@@ -8,7 +8,9 @@
 # their numbers, and data/tiles/boundaries.pmtiles, the outlines of the admin boundaries
 # (countries to districts) that the web app draws around a selected place, and
 # data/tiles/carparks.json, the park-and-ride and hikers' car parks the transit service drives
-# to (docs/data-sources/transit.md#park-and-ride; it reloads the file when it changes).
+# to (docs/data-sources/transit.md#park-and-ride; it reloads the file when it changes), and
+# data/tiles/hiking-routes.json, the hiking routes as one line each for hikes by public
+# transport (docs/data-sources/transit.md#hikes; reloaded the same way).
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap). Traffic lights on a route
 # come from the routing graph (Valhalla), not from these tiles.
 #
@@ -44,6 +46,8 @@ echo "==> routes"
 run ogr2ogr -f GeoJSONSeq routes.raw.geojsonl filtered.osm.pbf multilinestrings \
   -where "route IN ('hiking','foot','bicycle','mtb')" -overwrite
 node "$ROOT/scripts/data/overlay-zooms.ts" <"$OUT/routes.raw.geojsonl" >"$OUT/routes.geojsonl"
+# the hiking routes as one line each, for hikes by public transport (transit service)
+node "$ROOT/scripts/data/hiking-routes.ts" "$OUT/routes.raw.geojsonl" "$DATA/tiles/hiking-routes.json"
 
 echo "==> indoor"
 run ogr2ogr -f GeoJSONSeq indoor.geojsonl filtered.osm.pbf multipolygons \
