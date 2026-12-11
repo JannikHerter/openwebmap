@@ -6,7 +6,7 @@
 #   scripts/data/download-addresses.sh          all sources
 #   scripts/data/download-addresses.sh lu de-bw only these
 #
-# ~500 MB of downloads, ~2 GB converted, ~3 min. A file younger than ADDRESSES_MAX_AGE_DAYS
+# ~760 MB of downloads, ~2.8 GB converted, ~4 min. A file younger than ADDRESSES_MAX_AGE_DAYS
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
 # being down doesn't stop the import. A source that fails and has no previous conversion
@@ -32,7 +32,8 @@ CURL=(curl -fL --retry 3 --max-redirs 5 --connect-timeout 30 --speed-limit 10000
 # A new source needs its licence checked and its source note on the legal notice pages and in
 # the Android about screen (docs/data-sources/addresses.md#licences-and-our-use).
 # id | download URL ("lu": looked up, the file's URL changes weekly) | file in the zip (an unzip
-# pattern, whose * also matches a folder) | convert arguments
+# pattern, whose * also matches a folder) | convert arguments ("@tables@": the folder the zip's
+# small tables are unpacked to, for "bev")
 SOURCES=(
   "lu|lu||lu"
   "be-vlg|https://opendata.bosa.be/download/best/openaddress-bevlg.zip|*.csv|best"
@@ -43,9 +44,19 @@ SOURCES=(
   "de-nw|https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip|gebref.txt|hk-de"
   "de-sn|https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/B3HnXbDDgAkw69a/hk_sn_ascii.zip|*adressen*.txt|hk-de"
   "de-be|https://gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip|*adressen-be.txt|hk-de --city Berlin"
+  # Austria (BEV, CC BY 4.0, a new record date twice a year) and Switzerland + Liechtenstein
+  # (swisstopo OGD, daily)
+  "at|https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip|ADRESSE.csv|bev --tables @tables@"
+  "ch|https://data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_ch/amtliches-gebaeudeadressverzeichnis_ch_2056.csv.zip|*.csv|swiss"
+  "li|https://data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_li/amtliches-gebaeudeadressverzeichnis_li_2056.csv.zip|*.csv|swiss --country li"
 )
 
 log() { echo "==> $(date +%H:%M:%S) $*"; }
+# the record date of a BEV zip ("01.10.2026"), from its line "Aktualitätsstand (Stichtag) …"
+bev_date() {
+  unzip -p "$1" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
+    grep -m 1 Stichtag | grep -o '[0-9][0-9]\.[0-9][0-9]\.[0-9]\{4\}' | head -n 1 || true
+}
 fresh() {
   [[ "${FORCE:-0}" != "1" && -s "$1" && -n "$(find "$1" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]]
 }
@@ -64,7 +75,15 @@ source_one() { # id url member args
   local raw="$DIR/raw/$id" out="$DIR/jsonl/$id.jsonl" file
   mkdir -p "$raw" "$DIR/jsonl"
   if [[ $id == lu ]]; then file="$raw/addresses.csv"; else file="$raw/$(basename "$url")"; fi
-  if fresh "$file"; then
+  # Austria: a kept download of another date than the source note names (the note was updated
+  # for BEV's next date) is downloaded again, else its data would go on under the new date
+  local again=0
+  if [[ $id == at && -s $file ]] && fresh "$file" &&
+    ! grep -qF "Stichtagsdaten vom $(bev_date "$file")" "$ROOT/apps/web/public/legal-notice.html" 2>/dev/null; then
+    log "$id: the kept download is of $(bev_date "$file"), the source note names another date: downloading again"
+    again=1
+  fi
+  if ((!again)) && fresh "$file"; then
     log "$id: download is fresh, kept"
   else
     [[ $id == lu ]] && { url="$(lu_url)" || { echo "$id: dataset lookup failed" >&2; return 1; }; }
@@ -75,14 +94,55 @@ source_one() { # id url member args
   # a download that doesn't convert (a portal's maintenance page sent with 200) is not kept,
   # so the next run tries again instead of keeping it for MAX_AGE_DAYS
   bad() { echo "$id: $1" >&2; rm -f "$out.part" "$file"; return 1; }
-  [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] &&
-    { log "$id: conversion up to date"; return 0; }
+  local current=0
+  [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] && current=1
+  # (Austria: only a conversion of the date the source note names; else the gate below decides)
+  if ((current)) && [[ $id == at ]] &&
+    ! grep -qF "Stichtagsdaten vom $(bev_date "$file")" "$ROOT/apps/web/public/legal-notice.html" 2>/dev/null; then
+    current=0
+  fi
+  ((current)) && { log "$id: conversion up to date"; return 0; }
+  # Austria's source note names the data's record date (a new one twice a year): new data
+  # only with a source note that names its date. The download is kept, the previous
+  # conversion (of the date the note names) stays in use until the note is updated.
+  if [[ $id == at ]]; then
+    local stichtag
+    stichtag=$(bev_date "$file")
+    # (no date: not BEV's zip, e.g. an error page sent with 200; not kept, as any download that
+    # doesn't convert)
+    [[ -n $stichtag ]] || { bad "no record date in Aktualitaetsstand.txt"; return 1; }
+    # every copy of the note this checkout has: the six legal pages and the Android app's four
+    # languages (the search build on the server gets them sent with the scripts; a test keeps
+    # their dates equal), at least the English legal notice
+    local note stale=()
+    for note in "$ROOT"/apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html \
+      "$ROOT"/apps/web/public/impressum.html \
+      "$ROOT"/apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml; do
+      [[ -e $note || $note == */public/legal-notice.html ]] || continue
+      grep -qF "Stichtagsdaten vom $stichtag" "$note" 2>/dev/null || stale+=("${note#"$ROOT"/}")
+    done
+    if ((${#stale[@]})); then
+      echo "$id: the data are of $stichtag, the source note names another date in ${stale[*]}" \
+        "(new data: update the note first; a note updated ahead of BEV: the data come once BEV" \
+        "publishes them; a note updated before the kept download is ${MAX_AGE_DAYS} days old:" \
+        "FORCE=1 $0 $id)" >&2
+      return 1
+    fi
+  fi
   log "$id: converting"
-  # shellcheck disable=SC2086 # args are several words
+  # the arguments as words (a data folder with spaces stays one word)
+  local -a argv
+  read -ra argv <<<"$args"
+  if [[ $args == *@tables@* ]]; then
+    unzip -o -q "$file" STRASSE.csv GEMEINDE.csv ORTSCHAFT.csv -d "$raw/tables" ||
+      { bad "the zip's tables (STRASSE, GEMEINDE, ORTSCHAFT) are missing"; return 1; }
+    local i
+    for i in "${!argv[@]}"; do [[ ${argv[i]} != @tables@ ]] || argv[i]=$raw/tables; done
+  fi
   if [[ -n $member ]]; then
-    unzip -p "$file" "$member" | node "$CONVERT" $args --src "$id" >"$out.part"
+    unzip -p "$file" "$member" | node "$CONVERT" "${argv[@]}" --src "$id" >"$out.part"
   else
-    node "$CONVERT" $args --src "$id" <"$file" >"$out.part"
+    node "$CONVERT" "${argv[@]}" --src "$id" <"$file" >"$out.part"
   fi || {
     # what the zip holds instead, before it is deleted: a publisher renamed or moved the file
     [[ -z $member ]] || echo "$id: looked for $member; the zip holds: $(unzip -Z1 "$file" 2>/dev/null | head -n 10 | tr '\n' ' ')" >&2
