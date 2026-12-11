@@ -343,6 +343,8 @@ export interface HistorySnapshot {
   reachMinutes?: number;
   transitTime?: TransitTime;
   outing?: AppState["outing"];
+  /** A Tour's trip: the device's options to go back to (back there must not store its hike). */
+  beforeTour?: AppState["beforeTour"];
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
@@ -363,6 +365,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.areaFrom) snap.areaFrom = state.areaFrom;
   if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
   if (state.outing) snap.outing = state.outing;
+  if (state.beforeTour) snap.beforeTour = state.beforeTour;
   return snap;
 }
 

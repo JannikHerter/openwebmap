@@ -55,6 +55,15 @@ describe("reducer", () => {
       expect(next.transitTime).toBe(driving.transitTime);
       expect(next.beforeTour).toBeUndefined();
     }
+    // back (browser history) to the Tour's trip: still the Tour's, the device's options with it
+    const left = reducer(tour, { type: "home" });
+    const back = reducer(left, { type: "restore", snapshot: snapshotOf(tour) });
+    expect(back.options.walkType).toBe("hike");
+    expect(back.beforeTour?.options).toEqual(driving.options);
+    // and back from it to before: no Tour any more
+    expect(
+      reducer(back, { type: "restore", snapshot: snapshotOf(driving) }).beforeTour,
+    ).toBeUndefined();
   });
 
   it("a card's lookup of tags belongs to that card only (its photos wait for it)", () => {

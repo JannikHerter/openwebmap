@@ -704,6 +704,7 @@ export function reducer(state: AppState, action: Action): AppState {
         lookingUp: _lookingUp,
         lookedUp: _lookedUp,
         outing: _outing,
+        beforeTour: _beforeTour,
         ...rest
       } = state;
       // Same route inputs (e.g. back from navigation to directions): keep the routes, the
@@ -734,6 +735,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.brand) next.brand = action.snapshot.brand;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
+      if (action.snapshot.beforeTour) next.beforeTour = action.snapshot.beforeTour;
       return next;
     }
   }
