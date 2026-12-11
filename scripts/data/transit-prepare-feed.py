@@ -27,8 +27,8 @@ what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
    2 GB. nigiri stops after 10,000 steps since motis-project/nigiri#433 (after MOTIS 2.11.4):
    the same is done here by counting a group's chains (without their days, so this may catch
    a few more groups than nigiri): the type 4 transfers of a group with more than
-   SEATED_MAX_CHAINS chains are left out, and its trips stay trips of their own (Swiss feed
-   of 2026-12-12: 12 of 230,474 groups, 1,401 of 339,743 rows).
+   SEATED_MAX_CHAINS chains are left out (Swiss feed of 2026-12-11: 12 of 230,474 groups,
+   1,401 of 339,743 rows; their trips all have a block_id, which MOTIS joins too).
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is. A feed none of whose trips would be kept (not started

@@ -120,9 +120,18 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   [nigiri#433](https://github.com/motis-project/nigiri/pull/433) (October 2026, not in 2.11.4).
   `transit-prepare-feed.py` does the same before the import: 12 of 230,474 groups chain in
   more than 10,000 ways (1,401 rows, 1,001 trips; 2026-12-11). Their type 4 rows are left
-  out, so their trips stay trips of their own: a rider changes there instead of staying
-  seated. CH alone with the window: 16 s, 2.16 GB heap, 384 MB `tt.bin` (without any type 4
-  row: 22 s, 2.06 GB, 374 MB). Once MOTIS ships a nigiri with the fix, the step can go.
+  out. All 1,001 trips also carry a `block_id`, which MOTIS joins as well: a sampled ride
+  across such a link (bus 301 Tengen → Singen) stays one leg without a change even in an
+  import with no type 4 row at all. CH alone with the window: 16 s, 2.16 GB heap, 384 MB
+  `tt.bin` (without any type 4 row: 22 s, 2.06 GB, 374 MB); Zürich HB → Bern and
+  Genève → St. Gallen plan as before. Once MOTIS ships a nigiri with the fix, the step can go.
+- **Cost with DE + NL + LU** (2026-12-11): the CI import took 1 min at a peak of 5.9 GB (heap
+  5.2 GB; without CH 4.7 GB) and wrote 2.4 GB (without CH 2.0 GB; `tt.bin` 1.7 instead of
+  1.3 GB). Served by the patched image without realtime (`bench-transit.py direct`, 220 plans,
+  160 departures, 207 trips, page cache warm): at the box's 2 GB limit plan p50 629 ms / p95
+  2.6 s, at 4 GB 719 ms / 2.9 s, no OOM kill; the cgroup fills its 2 GB with page cache (1.3 GB
+  at 4 GB). Realtime adds ~0.4 GB of heap (hosting.md): not measured with CH, watch the MOTIS
+  container's memory after the deploy and raise `MOTIS_MEMORY` to 2.5g if it gets slow.
 - Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
   ids look like IFOPT ids, so their country stays unknown).
 - The 2026-12-10 attempt (PR #131) imported the zip as it was: 87 min instead of 1, the 13 GB
