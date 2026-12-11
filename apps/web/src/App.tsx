@@ -24,6 +24,7 @@ import { focusReturn } from "./map/mapA11y.ts";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
+import { SharedListMarkers } from "./place/SharedList.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import type { Place } from "./search/photon.ts";
@@ -431,6 +432,7 @@ export function App() {
           <RouteLayer />
           <TransitLayer />
           <PlaceOutline />
+          <SharedListMarkers />
           <Markers />
           <MapInteractions />
           <MapKeyboard />

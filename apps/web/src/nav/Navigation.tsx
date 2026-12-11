@@ -28,6 +28,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { gpsLost } from "./gps.ts";
 import {
   remainingTime,
   snapAhead,
@@ -202,9 +203,11 @@ function useGeolocation(
       return;
     }
     let last = Date.now();
+    let lastSpeed: number | undefined;
     const id = navigator.geolocation.watchPosition(
       (pos) => {
         last = Date.now();
+        lastSpeed = pos.coords.speed ?? undefined;
         setProblem(undefined);
         cb.current({
           lngLat: [pos.coords.longitude, pos.coords.latitude],
@@ -212,16 +215,29 @@ function useGeolocation(
           accuracyM: pos.coords.accuracy,
         });
       },
-      (err) => setProblem(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"),
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 20_000 },
+      (err) => {
+        // (no `timeout` is asked for: a gap is the check's below, which knows a car standing)
+        if (err.code === err.TIMEOUT) return;
+        setProblem(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable");
+      },
+      { enableHighAccuracy: true, maximumAge: 1000 },
     );
-    // no fix for 15 s (tunnel, indoors, a phone that hasn't found satellites yet)
+    // no fix for a while (tunnel, indoors, a phone that hasn't found satellites yet)
     const check = setInterval(() => {
-      if (Date.now() - last > 15_000) setProblem((p) => p ?? "waiting");
+      // in the background the browser sends no positions: that gap is no lost signal (and a
+      // car standing when the page comes back would get none to clear it)
+      if (document.hidden) return;
+      if (gpsLost(Date.now() - last, lastSpeed)) setProblem((p) => p ?? "waiting");
     }, 5000);
+    // … and back on the page the gap starts now, not with the last position before it
+    const onVisible = () => {
+      if (!document.hidden) last = Math.max(last, Date.now());
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       navigator.geolocation.clearWatch(id);
       clearInterval(check);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [enabled, attempt]);
   return { problem, retry: () => setAttempt((n) => n + 1) };
@@ -1021,7 +1037,7 @@ export function Navigation() {
           <div className="nav-eta">{simulate ? t("simulation") : t("locate")}</div>
         )}
         {!following ? (
-          <button type="button" className="action" onClick={() => setFollowing(true)}>
+          <button type="button" className="action nav-recenter" onClick={() => setFollowing(true)}>
             <Icon name="locate" size={16} />
             <span>{t("recenter")}</span>
           </button>

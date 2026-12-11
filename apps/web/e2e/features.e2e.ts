@@ -1198,7 +1198,18 @@ test("place card shows open reviews, the description and travel guide as plain t
 
 test("place card asks for photos by the place's name and shows where they come from", async ({
   page,
-}) => {
+}, testInfo) => {
+  // a 1×1 PNG in both sizes, so the test needs no image service (not as data: URLs, which
+  // Chromium's srcset choice treats as already loaded)
+  await page.route("**/test-photo/*", (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
+  );
   let asked: URL | undefined;
   await page.route("**/api/places/v1/media?*", (route) => {
     asked = new URL(route.request().url());
@@ -1212,8 +1223,8 @@ test("place card asks for photos by the place's name and shows where they come f
             sourceUrl: "https://commons.wikimedia.org/wiki/File:Dom.jpg",
             author: "A. Author",
             license: "CC BY-SA 4.0",
-            // a 1×1 PNG, so the test needs no image service
-            url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+            url: "/test-photo/full.png",
+            smallUrl: "/test-photo/small.png",
             width: 1,
             height: 1,
           },
@@ -1236,6 +1247,13 @@ test("place card asks for photos by the place's name and shows where they come f
     "https://creativecommons.org/licenses/by-sa/4.0/",
   );
   expect(asked?.searchParams.get("name")).toBe("Kölner Dom");
+  // the size the service fetches ahead is the one the card shows: the small one in the
+  // desktop panel, the full one across a phone's screen (2.6 device pixels per pixel)
+  const hero = asked?.searchParams.get("hero");
+  expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
+  await expect
+    .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
+    .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));
 });
 
 test("place card asks for the pictures of all of an object's panoramax keys", async ({ page }) => {

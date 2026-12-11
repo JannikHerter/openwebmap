@@ -6,6 +6,23 @@ import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
 describe("reducer", () => {
+  it("a card's lookup of tags belongs to that card only (its photos wait for it)", () => {
+    const tapped = reducer(initialState, { type: "showPlace", place: place(7), lookingUp: true });
+    expect(tapped.lookingUp).toBe("p7");
+    // a lookup that ended for a card no longer shown changes nothing
+    expect(reducer(tapped, { type: "lookedUp", id: "p8" })).toBe(tapped);
+    const missed = reducer(tapped, { type: "lookedUp", id: "p7" });
+    expect(missed.lookedUp).toBe("p7");
+    // the next card, or one brought back by Back/Forward, starts without them
+    for (const next of [
+      reducer(missed, { type: "showPlace", place: place(7) }),
+      reducer(missed, { type: "restore", snapshot: snapshotOf(missed) }),
+    ]) {
+      expect(next.lookingUp).toBeUndefined();
+      expect(next.lookedUp).toBeUndefined();
+    }
+  });
+
   it("'Search this area' in a place's list is a list of the area, a page of its own", () => {
     const around = reducer(initialState, {
       type: "showCategory",

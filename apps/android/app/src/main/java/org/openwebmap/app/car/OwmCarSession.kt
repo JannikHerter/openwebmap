@@ -154,7 +154,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         return when (val incoming = parseGeoUri(uri) ?: parseNavigationUri(uri)) {
             is Incoming.Spot -> RoutePreviewScreen.Target.Known(pinPlace(incoming.lngLat, incoming.name))
             is Incoming.Query -> RoutePreviewScreen.Target.Query(incoming.query)
-            is Incoming.Live, is Incoming.Open, is Incoming.Import, is Incoming.Directions, null -> null
+            is Incoming.Live, is Incoming.Open, is Incoming.Import, is Incoming.PlaceList, is Incoming.Directions, null -> null
         }
     }
 
