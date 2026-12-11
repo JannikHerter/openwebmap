@@ -4,10 +4,11 @@
  * (convert.ts writes them as JSONL; the geocoder's `addresses` step conflates them with OSM).
  *
  * Pure functions, no I/O. Coordinates are converted to WGS84 here (ETRS89 is close enough to
- * WGS84 for a geocoder: < 1 m in our region).
+ * WGS84 for a geocoder: < 1 m in our region; Austria's MGI and Switzerland's CH1903+ are
+ * datum-shifted).
  */
 
-export type AddressCountry = "de" | "nl" | "be" | "lu";
+export type AddressCountry = "de" | "nl" | "be" | "lu" | "at" | "ch" | "li";
 
 /** Street or place names per language; `default` is the one people use locally. */
 export interface LocalNames {
@@ -75,9 +76,137 @@ function round7(v: number): number {
   return Math.round(v * 1e7) / 1e7;
 }
 
-/** Inside the four countries' box (a wrong zone or swapped columns lands far outside). */
+/**
+ * Inside the region's box, DE NL BE LU AT CH LI (a wrong zone or swapped columns lands far
+ * outside).
+ */
 export function inRegion(lon: number, lat: number): boolean {
-  return lon > 2.3 && lon < 15.2 && lat > 47.2 && lat < 55.2;
+  return lon > 2.3 && lon < 17.3 && lat > 45.7 && lat < 55.2;
+}
+
+const DEG = Math.PI / 180;
+
+/**
+ * Austria's MGI / Gauss-Krüger zones (EPSG:31254 West, 31255 Central, 31256 East: central
+ * meridians 10°20', 13°20', 16°20' E, false northing −5,000 km, Bessel ellipsoid) → WGS84:
+ * the inverse projection, then MGI's 7-parameter shift (EPSG:1618, position vector, as
+ * PROJ's towgs84). Checked against GDAL within 0.1 m.
+ */
+export function mgiGkToWgs84(
+  east: number,
+  north: number,
+  epsg: number,
+): [number, number] | undefined {
+  const lon0 = { 31254: 10 + 1 / 3, 31255: 13 + 1 / 3, 31256: 16 + 1 / 3 }[epsg];
+  if (lon0 === undefined) return undefined;
+  const [lon, lat] = tmInverse(east, north + 5_000_000, lon0, 6377397.155, 1 / 299.1528128);
+  return helmertToWgs84(
+    lon,
+    lat,
+    6377397.155,
+    1 / 299.1528128,
+    [577.326, 90.129, 463.919, 5.137, 1.474, 5.297, 2.4232],
+  );
+}
+
+/** Transverse Mercator (scale 1, false easting 0) inverse by Krüger's series, in degrees. */
+function tmInverse(
+  east: number,
+  north: number,
+  lon0: number,
+  a: number,
+  f: number,
+): [number, number] {
+  const n = f / (2 - f);
+  const A = (a / (1 + n)) * (1 + (n * n) / 4 + n ** 4 / 64);
+  const beta = [
+    n / 2 - (2 / 3) * n * n + (37 / 96) * n ** 3,
+    (1 / 48) * n * n + (1 / 15) * n ** 3,
+    (17 / 480) * n ** 3,
+  ];
+  const delta = [
+    2 * n - (2 / 3) * n * n - 2 * n ** 3,
+    (7 / 3) * n * n - (8 / 5) * n ** 3,
+    (56 / 15) * n ** 3,
+  ];
+  const xi = north / A;
+  const eta = east / A;
+  let xi1 = xi;
+  let eta1 = eta;
+  for (let j = 1; j <= 3; j++) {
+    const b = beta[j - 1] ?? 0;
+    xi1 -= b * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta);
+    eta1 -= b * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta);
+  }
+  const chi = Math.asin(Math.sin(xi1) / Math.cosh(eta1));
+  let lat = chi;
+  for (let j = 1; j <= 3; j++) lat += (delta[j - 1] ?? 0) * Math.sin(2 * j * chi);
+  const lon = lon0 * DEG + Math.atan(Math.sinh(eta1) / Math.cos(xi1));
+  return [lon / DEG, lat / DEG];
+}
+
+/**
+ * Longitude, latitude on a local datum → WGS84 through geocentric coordinates: a 7-parameter
+ * Helmert shift [dx, dy, dz m, rx, ry, rz arc seconds, scale ppm], position vector convention.
+ */
+function helmertToWgs84(
+  lonDeg: number,
+  latDeg: number,
+  a: number,
+  f: number,
+  p: [number, number, number, number, number, number, number],
+): [number, number] {
+  const e2 = f * (2 - f);
+  const lon = lonDeg * DEG;
+  const lat = latDeg * DEG;
+  const N = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
+  const x = N * Math.cos(lat) * Math.cos(lon);
+  const y = N * Math.cos(lat) * Math.sin(lon);
+  const z = N * (1 - e2) * Math.sin(lat);
+  const sec = DEG / 3600;
+  const [dx, dy, dz, rx, ry, rz, ppm] = [
+    p[0],
+    p[1],
+    p[2],
+    p[3] * sec,
+    p[4] * sec,
+    p[5] * sec,
+    p[6] * 1e-6,
+  ];
+  const m = 1 + ppm;
+  const X = dx + m * (x - rz * y + ry * z);
+  const Y = dy + m * (rz * x + y - rx * z);
+  const Z = dz + m * (-ry * x + rx * y + z);
+  // geocentric → geographic on WGS84 (Bowring, then two refinements)
+  const A = 6378137;
+  const E2 = (1 / 298.257223563) * (2 - 1 / 298.257223563);
+  const pp = Math.hypot(X, Y);
+  let phi = Math.atan2(Z, pp * (1 - E2));
+  for (let i = 0; i < 4; i++) {
+    const Nw = A / Math.sqrt(1 - E2 * Math.sin(phi) ** 2);
+    const h = pp / Math.cos(phi) - Nw;
+    phi = Math.atan2(Z, pp * (1 - (E2 * Nw) / (Nw + h)));
+  }
+  return [round7(Math.atan2(Y, X) / DEG), round7(phi / DEG)];
+}
+
+/**
+ * Switzerland's and Liechtenstein's LV95 (EPSG:2056) → WGS84 by swisstopo's approximate
+ * formulas ("Approximate formulas for the transformation between Swiss projection
+ * coordinates and WGS84"): accurate to about a metre, plenty for a geocoder.
+ */
+export function lv95ToWgs84(east: number, north: number): [number, number] {
+  const y = (east - 2_600_000) / 1e6;
+  const x = (north - 1_200_000) / 1e6;
+  const lon = 2.6779094 + 4.728982 * y + 0.791484 * y * x + 0.1306 * y * x * x - 0.0436 * y ** 3;
+  const lat =
+    16.9023892 +
+    3.238272 * x -
+    0.270978 * y * y -
+    0.002528 * x * x -
+    0.0447 * y * y * x -
+    0.014 * x ** 3;
+  return [round7((lon * 100) / 36), round7((lat * 100) / 36)];
 }
 
 // ---- text ----
@@ -288,6 +417,135 @@ export function bestParser(src: string): Parser {
         (region === "BE-VLG" ? get("postname_nl") : get("postname_fr")) || get("postname_nl");
       const loc = post.split("/").pop()?.trim();
       if (loc && norm(loc) !== norm(city.default)) a.loc = titleCase(loc);
+      return a;
+    },
+  };
+}
+
+/**
+ * Switzerland and Liechtenstein, swisstopo's "Amtliches Verzeichnis der Gebäudeadressen"
+ * CSV (OGD, source "swisstopo"): ADR_EGAID;STR_ESID;BDG_EGID;ADR_EDID;STN_LABEL;ADR_NUMBER;
+ * BDG_CATEGORY;BDG_NAME;ZIP_LABEL;COM_FOSNR;COM_NAME;COM_CANTON;ADR_STATUS;ADR_OFFICIAL;
+ * ADR_MODIFIED;ADR_EASTING;ADR_NORTHING (LV95). Only `real` addresses (not planned or
+ * outdated), and sub-numbers ("14.1") only of residential buildings. The town is the postal locality ("8001 Zürich"): what people write, and what
+ * OSM's addr:city holds; street names are in the local language.
+ */
+/** swisstopo's building categories where people live. */
+const LIVED_IN = new Set(["residential", "partly_residential", "other_residential"]);
+
+export function swissParser(src: string, country: "ch" | "li" = "ch"): Parser {
+  let col: Record<string, number> | undefined;
+  return {
+    line(line) {
+      const f = splitCsv(line.replace(/^\uFEFF/, ""), ";");
+      if (!col) {
+        col = Object.fromEntries(f.map((name, i) => [name.trim(), i]));
+        return undefined;
+      }
+      const get = (k: string) => f[col?.[k] ?? -1]?.trim() ?? "";
+      if (get("ADR_STATUS") !== "real") return undefined;
+      const street = get("STN_LABEL");
+      const number = get("ADR_NUMBER");
+      // "14.1": a further building on the plot, nine in ten a shed or garage (650,000 of
+      // 720,000), which nobody looks for; kept where people live
+      if (/\.\d+$/.test(number) && !LIVED_IN.has(get("BDG_CATEGORY"))) return undefined;
+      const e = Number(get("ADR_EASTING"));
+      const n = Number(get("ADR_NORTHING"));
+      if (!street || !number || !(e > 2e6) || !(n > 1e6)) return undefined;
+      const [lon, lat] = lv95ToWgs84(e, n);
+      if (!inRegion(lon, lat)) return undefined;
+      const zip = /^(\d{4})\s+(.+)$/.exec(get("ZIP_LABEL"));
+      const town = zip?.[2] ?? get("COM_NAME");
+      if (!town) return undefined;
+      const a: Address = {
+        c: country,
+        s: { default: street },
+        n: houseNumber(number),
+        city: { default: town },
+        lon,
+        lat,
+        src,
+      };
+      if (zip?.[1]) a.pc = zip[1];
+      return a;
+    },
+  };
+}
+
+/** Lookup tables of Austria's address register (the small files of the zip), by key. */
+export interface BevTables {
+  /** SKZ → street name */
+  streets: Map<string, string>;
+  /** GKZ → municipality */
+  municipalities: Map<string, string>;
+  /** GKZ + OKZ → locality (Ortschaft) */
+  localities: Map<string, string>;
+}
+
+/** Reads one of the register's small tables ("…";"…" lines with a header) into a map. */
+export function bevTable(
+  text: string,
+  key: (row: Record<string, string>) => string,
+  value: string,
+) {
+  const out = new Map<string, string>();
+  let head: string[] | undefined;
+  for (const raw of text.split(/\r?\n/)) {
+    if (!raw.trim()) continue;
+    const f = splitCsv(raw.replace(/^\uFEFF/, ""), ";").map((v) => v.trim());
+    if (!head) {
+      head = f;
+      continue;
+    }
+    const row = Object.fromEntries(head.map((h, i) => [h, f[i] ?? ""]));
+    const v = row[value];
+    if (v) out.set(key(row), v);
+  }
+  return out;
+}
+
+/**
+ * Austria, BEV "Adresse Relationale Tabellen – Stichtagsdaten" (CC BY 4.0), ADRESSE.csv:
+ * ADRCD;GKZ;OKZ;PLZ;SKZ;ZAEHLSPRENGEL;HAUSNRTEXT;HAUSNRZAHL1;…;HNR_ADR_ZUSAMMEN;GNRADRESSE;
+ * HOFNAME;RW;HW;EPSG;QUELLADRESSE;BESTIMMUNGSART, with the street (SKZ), municipality (GKZ)
+ * and locality (GKZ + OKZ) from the other tables. Coordinates in the three MGI Gauss-Krüger
+ * zones. Addresses by parcel number (GNRADRESSE 1) are no house numbers and are skipped.
+ * Villages without street names number their houses per locality: the locality is the
+ * "street" then, as the register's own address lines write it.
+ */
+export function bevParser(src: string, tables: BevTables): Parser {
+  let col: Record<string, number> | undefined;
+  return {
+    line(line) {
+      const f = splitCsv(line.replace(/^\uFEFF/, ""), ";");
+      if (!col) {
+        col = Object.fromEntries(f.map((name, i) => [name.trim(), i]));
+        return undefined;
+      }
+      const get = (k: string) => f[col?.[k] ?? -1]?.trim() ?? "";
+      if (get("GNRADRESSE") === "1") return undefined;
+      const number = get("HNR_ADR_ZUSAMMEN");
+      if (!number || !/^\d/.test(number)) return undefined;
+      const gkz = get("GKZ");
+      const municipality = tables.municipalities.get(gkz);
+      const locality = tables.localities.get(`${gkz}:${get("OKZ")}`);
+      const skz = get("SKZ");
+      const street = (skz && tables.streets.get(skz)) || locality;
+      if (!street || !municipality) return undefined;
+      const pos = mgiGkToWgs84(Number(get("RW")), Number(get("HW")), Number(get("EPSG")));
+      if (!pos || !inRegion(pos[0], pos[1])) return undefined;
+      const a: Address = {
+        c: "at",
+        s: { default: street },
+        n: number.replace(/\s+/g, ""),
+        city: { default: municipality },
+        lon: pos[0],
+        lat: pos[1],
+        src,
+      };
+      const pc = get("PLZ");
+      if (/^\d{4}$/.test(pc)) a.pc = pc;
+      if (locality && locality !== municipality && locality !== street) a.loc = locality;
       return a;
     },
   };

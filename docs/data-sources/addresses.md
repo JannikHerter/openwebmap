@@ -30,6 +30,27 @@ the registers (`geocoder conflate` against the live index, then `geocoder build`
 | Brussels | 99.2 → 100.0 | 97.2 → 98.0 | 98.0 → 98.8 |
 | Netherlands (not imported) | 95.0 → 95.0 | 89.8 → 91.0 | 90.0 → 91.2 |
 
+### Austria, Switzerland, Liechtenstein (measured 2026-12-11)
+
+Same tool, 400 addresses per register, against openwebmap.org's index of then (OSM only;
+`coverage.ts --engine https://openwebmap.org/api/search`). The "registers" side follows with
+the next data rebuild, which imports them.
+
+| register | covered (OSM) | R@1 | R@5 | addresses |
+|---|---|---|---|---|
+| Switzerland | 70.8 (88.6 without sub-numbers) | 69.5 | 69.5 | 2,472,947 |
+| Austria | 93.5 | 93.8 | 93.8 | 2,509,114 |
+| Liechtenstein | 96.8 | 88.3 | 88.3 | 12,733 |
+
+- **Switzerland:** 84 of the 400 were sub-numbers ("Vorderbergstrasse 14.1"): a further
+  building on the plot, which the register numbers too; nine in ten are sheds and garages
+  (654,689 non-residential of 717,000). Those are left out, except of residential buildings
+  (3,600). Without them OSM has 88.6 %: the gap of ~11 % is BW's. The misses left are mostly
+  numbers with a letter ("Alpenstrasse 35a") and rural houses.
+- **Austria:** OSM lacks 6.5 % (~160,000 houses), less than BW but as many as RP adds. BEV's
+  register also numbers ~17,500 addresses by parcel ("Grundstücksnummer"): left out.
+- **Liechtenstein:** in the same swisstopo directory (`_li` file), 3 % missing.
+
 - Of 15.03 M register addresses, 13.74 M are already OSM houses nearby and 0.26 M are on the
   matching OSM street elsewhere; **0.98 M are added under an OSM street and 42,000 under a
   street OSM doesn't have** (+2.9 % house numbers: 35.56 M → 36.59 M; index 5.7 → 5.8 GB,
@@ -81,6 +102,8 @@ for (dl-de/by-2.0 and CC BY 4.0: name the publisher, the licence, link the data)
 | (not yet) | Brandenburg, Mecklenburg-Vorpommern, Hamburg, Saarland | INSPIRE WFS / OGC API only | | dl-de/by-2.0 | | paged services, no file; Brandenburg switched its house-coordinate download off in 10/2026 |
 | — | Bayern | no open house coordinates (sold) | | | | OSM only |
 | — | Sachsen-Anhalt | open file without postcodes, full data on request only | | dl-de/by-2.0 | ~660,000 | |
+| `at` | Austria | BEV, "Adresse Relationale Tabellen – Stichtagsdaten" | `data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` (118 MB, a new record date each April and October) | CC BY 4.0 | 2,509,114 | relational: ADRESSE.csv with the streets, municipalities and localities of STRASSE/GEMEINDE/ORTSCHAFT.csv; MGI Gauss-Krüger in three zones (EPSG:31254–31256, converted with EPSG:1618's shift); parcel-number addresses skipped; locality as `loc` |
+| `ch`, `li` | Switzerland, Liechtenstein | swisstopo, "Amtliches Verzeichnis der Gebäudeadressen" (STAC collection `ch.swisstopo.amtliches-gebaeudeadressverzeichnis`) | `data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_{ch,li}/…_2056.csv.zip` (144 MB / 0.4 MB, daily) | swisstopo OGD terms (free use, source required) | 2,472,947 / 12,733 | LV95 (swisstopo's approximate formulas, ~1 m); only `ADR_STATUS=real`; town = the postal locality ("4054 Basel"); street names in the local language; sub-numbers only of residential buildings |
 | `nl` | Netherlands | Kadaster, BAG | national extract `service.pdok.nl/kadaster/bag-adressen/atom/downloads/lvbag-extract-nl.zip` (3.7 GB XML, monthly); OGC API `api.pdok.nl/kadaster/bag/ogc/v2` | CC0 | ~9.9 M | OSM NL imported the BAG; only measured with an API sample (`sample-bag.ts`) |
 
 OpenAddresses collects most of these, but its downloads need an account and it adds nothing
@@ -98,7 +121,10 @@ the publishers don't offer directly.
   the dataset (dl-de/by-2.0 asks for both; CC BY 4.0 for the dataset where practicable).
   LGL: "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0"; RP: "©GeoBasis-DE / LVermGeoRP<year>,
   dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]" (the year of the download: update it
-  once a year); BeST: the three regions are the licensors, BOSA publishes.
+  once a year); BeST: the three regions are the licensors, BOSA publishes. BEV: "©
+  Österreichisches Adressregister, Stichtagsdaten vom DD.MM.YYYY" (the record date of the
+  data, in `Aktualitaetsstand.txt` of the zip: `download-addresses.sh` warns when the pages
+  name another one); swisstopo: the office and the dataset, its OGD terms linked.
 - `import-geocoder.sh` takes every `*.jsonl` in `data/addresses/jsonl`: a source dropped from
   `download-addresses.sh` must have its file deleted there too.
 - **Mixing with OSM (ODbL)**: the index is a derivative database of OSM; adding CC BY / dl-de
