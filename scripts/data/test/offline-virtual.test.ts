@@ -254,7 +254,7 @@ print(json.dumps({"header": h, "tiles": out}))
     expect(ours.tiles.some(([, , t]) => t === "tile 1/1/0".repeat(3))).toBe(true);
   });
 
-  // (shown as skipped where the pmtiles tool isn't installed, as in CI)
+  // (shown as skipped where the pmtiles tool isn't installed; CI's check job installs it)
   it.skipIf(!existsSync(PMTILES))("cuts the map as pmtiles extract does, same bytes", () => {
     execFileSync(
       PMTILES,
