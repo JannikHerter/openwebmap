@@ -476,9 +476,10 @@ export interface ChargeLocation {
   updated?: string;
   /**
    * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
-   * bnetza: the German register (locations, no live state).
+   * bnetza: the German register (locations, no live state); bfe: Switzerland's charging
+   * points with their live state (Swiss Federal Office of Energy).
    */
-  source: "ndw" | "chargy" | "ocpdb" | "bnetza";
+  source: "ndw" | "chargy" | "ocpdb" | "bnetza" | "bfe";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
@@ -608,14 +609,17 @@ export interface WeatherWarning {
   /** DWD EC_GROUP, e.g. WIND, RAIN, FROST, SNOWFALL, THUNDERSTORM, FOG, HEAT … */
   group: string;
   severity: WarningSeverity;
-  /** Official headline (German for DWD). */
+  /** Official headline (German for DWD); "" when the publisher sends no text. */
   headline: string;
   description?: string;
   instruction?: string;
   onset?: string;
   expires?: string;
-  source: "dwd" | "knmi";
-  /** Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI). */
+  source: "dwd" | "knmi" | "geosphere" | "meteolux";
+  /**
+   * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
+   * with German and English as translations). GeoSphere's have none: headline "".
+   */
   lang?: string;
   /** The same texts in other languages, where the publisher provides them. */
   translations?: Partial<Record<string, { headline: string; description?: string }>>;

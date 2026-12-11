@@ -715,6 +715,8 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, rangeKm: Int,
                 Text(stringResource(R.string.evAddStops), Modifier.padding(start = 6.dp))
             }
             Text(stringResource(R.string.evNote), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // the stations' publishers, linked (the BFE's terms ask for the source)
+            Text(licensed(chargingSourcesLine(stops.map { it.location.source })), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

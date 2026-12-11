@@ -405,8 +405,11 @@
     <string name="wxSevere">Unwetterwarnung</string>
     <string name="wxExtreme">Extreme Unwetterwarnung</string>
     <string name="wxUntil">bis %1$s</string>
+    <string name="wxFrom">ab %1$s</string>
     <string name="wxSource">Quelle: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Quelle: KNMI (CC BY 4.0)</string>
+    <string name="wxSourceGeosphere">Quelle: GeoSphere Austria (CC BY 4.0)</string>
+    <string name="wxSourceMeteolux">Quelle: MeteoLux (CC0)</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>
     <string name="airGood">Gut</string>
@@ -443,7 +446,7 @@
     <string name="plugType1">Typ 1</string>
     <string name="plugOther">Anderer Stecker</string>
     <string name="chargingFree">%1$s von %2$s frei</string>
-    <string name="chargingBusy">alle %1$s belegt</string>
+    <string name="chargingBusy">keiner von %1$s frei</string>
     <string name="chargingReported">gemeldet %1$s</string>
     <string name="chargingSource">Quelle</string>
     <string name="chargingAdHoc">Ohne Vertrag</string>

@@ -48,6 +48,13 @@ class LicensesTest {
             listOf("Modellicentie Gratis Hergebruik" to "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0"),
             urls("Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)"),
         )
+        assertEquals(
+            listOf(
+                "Ladestationen für Elektroautos" to "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos",
+                "Opendata BY ASK" to "https://opendata.swiss/en/terms-of-use#terms_by_ask",
+            ),
+            urls("Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)"),
+        )
     }
 
     @Test

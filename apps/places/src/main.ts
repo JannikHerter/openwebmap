@@ -4,6 +4,7 @@ import { serve } from "@hono/node-server";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
+import { BfeFeed } from "./charging/bfe.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
@@ -41,6 +42,9 @@ if (process.env.PLACES_CHARGING !== "0") {
   // Germany's live states via MobiData BW (ocpdb.ts); PLACES_CHARGING_OCPDB=0 leaves it out
   if (process.env.PLACES_CHARGING_OCPDB !== "0")
     new OcpdbFeed(charging, config.userAgent, fetch, config.cacheDir).start();
+  // Switzerland's charge points and live states (BFE); PLACES_CHARGING_BFE=0 leaves it out
+  if (process.env.PLACES_CHARGING_BFE !== "0")
+    new BfeFeed(charging, config.userAgent, fetch, config.cacheDir).start();
 }
 // live parking occupancy (DE: MobiData BW, NL: RDW, BE: Ghent); PLACES_PARKING=0 disables it.
 // The counts also teach the "usually busy" charts (parking-history.json): all RDW facilities
@@ -68,9 +72,6 @@ if (process.env.PLACES_FUEL !== "0")
   fuel.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 if (process.env.PLACES_FUEL_EXAMPLE)
   console.log(`fuel example: ${fuel.loadExample(process.env.PLACES_FUEL_EXAMPLE)} stations`);
-// official weather warnings (DE: DWD); PLACES_WARNINGS=0 disables polling
-const warnings = new WarningStore(config.userAgent);
-if (process.env.PLACES_WARNINGS !== "0") warnings.start();
 // air quality (DE: Umweltbundesamt, BE: IRCEL-CELINE), hourly; PLACES_AIR=0 disables polling
 const air = new AirQualityStore(config.userAgent);
 const airBe = new IrcelStore(config.userAgent);
@@ -88,6 +89,10 @@ reviewMirror?.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "imagery-coverage.json"), "utf8"),
 ) as Coverage;
+// official weather warnings (DE: DWD, NL: KNMI, AT: GeoSphere, LU: MeteoLux, whose two
+// regions divide the country's outline); PLACES_WARNINGS=0 disables polling
+const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? []);
+if (process.env.PLACES_WARNINGS !== "0") warnings.start();
 const tiles = new TileCache({
   dir: join(config.cacheDir, "imagery"),
   maxBytes: config.imagery.cacheMaxBytes,
