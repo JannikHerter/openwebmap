@@ -662,7 +662,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
 
     /**
      * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's
-     * car parks (scripts/data/import-transit.sh); search doesn't know the tag. `unnamed`: the
+     * car parks (scripts/data/build-overlays.sh); search doesn't know the tag. `unnamed`: the
      * name of one without (web: motis.ts `hikersCarParks`).
      */
     suspend fun hikersCarParks(near: LngLat, radiusM: Int, unnamed: String): List<Place> =
