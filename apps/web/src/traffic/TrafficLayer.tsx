@@ -453,37 +453,60 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         const empty = { type: "FeatureCollection" as const, features: [] };
         // below zoom 8 flow lines are hardly visible; don't download them
         const withFlow = atZoom >= 8;
-        const [cachedShapes, speeds, events] = await Promise.all([
-          withFlow ? (keep?.shapes ?? fetchFlowShapes(bbox, atZoom, signal)) : undefined,
-          withFlow ? fetchFlowSpeeds(bbox, atZoom, signal) : undefined,
+        const loadFlow = async () => {
+          if (!withFlow) return { flow: empty, shapesAt: now };
+          const [cachedShapes, speeds] = await Promise.all([
+            keep?.shapes ?? fetchFlowShapes(bbox, atZoom, signal),
+            fetchFlowSpeeds(bbox, atZoom, signal),
+          ]);
+          let shapes = cachedShapes;
+          let shapesAt = keep?.shapesAt ?? now;
+          if (needsNewShapes(shapes, speeds)) {
+            shapes = await fetchFlowShapes(bbox, atZoom, signal, true);
+            shapesAt = now;
+          }
+          return { flow: joinFlow(shapes, speeds), shapes, shapesAt };
+        };
+        // each on its own: the reports (closures!) show when the flow lines time out or are
+        // refused, and the other way round
+        const [flow, events] = await Promise.allSettled([
+          loadFlow(),
           atZoom < EVENTS_MIN_ZOOM
             ? Promise.resolve(empty)
             : fetchEvents(bbox, signal, atZoom, undefined, true),
         ]);
-        let shapes = cachedShapes;
-        let shapesAt = keep?.shapesAt ?? now;
-        if (shapes && speeds && needsNewShapes(shapes, speeds)) {
-          shapes = await fetchFlowShapes(bbox, atZoom, signal, true);
-          shapesAt = now;
+        if (signal.aborted) return; // a newer request replaces this one
+        if (flow.status === "fulfilled") {
+          (map.getSource(FLOW_SOURCE) as GeoJSONSource | undefined)?.setData(
+            flow.value.flow as never,
+          );
         }
-        const flow = shapes && speeds ? joinFlow(shapes, speeds) : empty;
-        (map.getSource(FLOW_SOURCE) as GeoJSONSource | undefined)?.setData(flow as never);
-        (map.getSource(EVENTS_SOURCE) as GeoJSONSource | undefined)?.setData(events as never);
-        (map.getSource(EVENT_POINTS_SOURCE) as GeoJSONSource | undefined)?.setData(
-          eventPoints(events) as never,
-        );
+        if (events.status === "fulfilled") {
+          (map.getSource(EVENTS_SOURCE) as GeoJSONSource | undefined)?.setData(
+            events.value as never,
+          );
+          (map.getSource(EVENT_POINTS_SOURCE) as GeoJSONSource | undefined)?.setData(
+            eventPoints(events.value) as never,
+          );
+        }
+        // traffic is optional: keep the last data of what failed, but tell the user it isn't
+        // live. What's drawn is no longer one view's: the next move asks again.
+        if (flow.status === "rejected" || events.status === "rejected") {
+          loaded = undefined;
+          setFailed(true);
+          return;
+        }
         loaded = {
           bbox,
           band,
           zoom: atZoom,
           at: Date.now(),
-          shapesAt,
-          ...(shapes ? { shapes } : {}),
+          shapesAt: flow.value.shapesAt,
+          ...(flow.value.shapes ? { shapes: flow.value.shapes } : {}),
         };
         setFailed(false);
-      } catch (err) {
-        // traffic is optional; keep the last data, but tell the user it isn't live
-        if ((err as Error).name !== "AbortError") setFailed(true);
+      } catch {
+        if (!signal.aborted) setFailed(true);
       } finally {
         if (pending === asked) pending = undefined;
       }
