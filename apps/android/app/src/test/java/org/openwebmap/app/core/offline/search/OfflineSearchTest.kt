@@ -80,6 +80,27 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `finds a house whose city is not its street's by street, number and city`() {
+        // search.rs `house_whose_city_is_not_its_streets`: the shop and the house next to it have
+        // Rollingen as their city, the street Mersch (a hidden street of their own), and the
+        // town has more streets with house numbers and every word of the query in their
+        // address than the house-number pool keeps
+        val file = File("src/test/resources/fixtures/offline/hn-city.search.sqlite")
+        val local = OfflineGeocoder { listOf(open(file)) }
+        for ((q, id) in listOf(
+            "Rue de Luxembourg 187, Rollingen" to "2001",
+            "Rue de Luxembourg 187 Rollingen" to "2001",
+            "Rue de Luxembourg 189, Rollingen" to "2002",
+            "Rue de Luxembourg 187" to "2001",
+        )) {
+            val answer = local.answer("/api", listOf("q" to q, "lang" to "fr"))
+            assertEquals(answer.body, 200, answer.status)
+            val first = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.first()
+            assertEquals(q, id, first.jsonObject["properties"]!!.jsonObject.s("osm_id"))
+        }
+    }
+
+    @Test
     fun `finds a street typed as one word written apart, after the same name as typed`() {
         val hit = ask("/api", "q" to "Hechingerstraße", marktplatz, marktplatzLat).first()
         assertEquals("Hechinger Straße", hit.s("name"))

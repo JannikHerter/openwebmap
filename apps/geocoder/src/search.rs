@@ -649,7 +649,7 @@ fn gather(
     }
     // streets for "street number" readings
     let readings = hn_readings(words);
-    for (_, _, rest) in &readings {
+    for (i, _, rest) in &readings {
         // hidden streets too (hn = true)
         let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_or_ctx(w)).collect();
         let x = all(vec![term(f.t, "hn"), any(rest.iter().map(|w| ctx.name_prefix(w)).collect())]);
@@ -667,6 +667,20 @@ fn gather(
         // nearer to the map, the pre-selection: they come first, as the name prefixes they are)
         if !complete && rest.len() > 1 {
             let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_prefix(w)).collect();
+            run(&mut found, must, Some(term(f.t, "hn")), 2, true, K_GLOBAL / 2, K_LOCAL * 2);
+        }
+        // "street number, city": the words before the number in the street's name, those after
+        // it in its name or address. A house whose address city isn't its street's ("Rue de
+        // Luxembourg 187, Rollingen" on Mersch's street) is on a hidden street of its own with
+        // no importance: the first pool keeps the most important streets of the town, the one
+        // with all the words in the street's name needs the city in it.
+        let (street, city) = rest.split_at((*i).min(rest.len()));
+        if !complete && !street.is_empty() && !city.is_empty() {
+            let must: Vec<Box<dyn Query>> = street
+                .iter()
+                .map(|w| ctx.name_prefix(w))
+                .chain(city.iter().map(|w| ctx.name_or_ctx(w)))
+                .collect();
             run(&mut found, must, Some(term(f.t, "hn")), 2, true, K_GLOBAL / 2, K_LOCAL * 2);
         }
     }

@@ -336,7 +336,10 @@ word in name or address — each globally, in the 3×3 cells around the location
 around the point — plus streets with house numbers for "street number" readings (a number
 split by the query's word splitting is read whole too: "14/1", "15-17"; streets with all
 the other words in their name are a pool of their own, so that "Rue de Strassen 14" isn't
-lost among the town of Strassen's numbers 14). Each number typed that a street has is a
+lost among the town of Strassen's numbers 14, and so are streets with the words before the
+number in their name and those after it in name or address: "Rue de Luxembourg 187,
+Rollingen" finds a house whose address city isn't its street's, on a hidden street of its own
+that would be cut as the least important of the town's streets). Each number typed that a street has is a
 candidate of its own ("Rue du 9 mai 1944 50B"); of one number, only its first reading the
 street has ("12 a": 12a, not 12 too). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add

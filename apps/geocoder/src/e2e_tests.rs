@@ -447,6 +447,72 @@ fn house_numbers_in_street_names() {
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3003), Some("50/1")), "{p}");
 }
 
+/// A house whose address city isn't its street's (Rollingen, on the street of Mersch's district
+/// Rollingen) is on a hidden street of its own: found by "street number, city" although the
+/// town has more streets with house numbers and every word of the query in their address than
+/// the house-number pool keeps.
+#[test]
+fn house_whose_city_is_not_its_streets() {
+    let place = |id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"lu"}}]}}"#)
+    };
+    let street = |id: u64, name: &str, lon: f64, lat: f64| {
+        place(
+            id,
+            format!(
+                r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.06,"name":{{"name":"{name}"}},"address":{{"city":"Mersch","suburb":"Rollingen"}},"centroid":[{lon},{lat}],"bbox":[{},{},{},{}]"#,
+                lon - 0.0005,
+                lat + 0.0005,
+                lon + 0.0005,
+                lat - 0.0005
+            ),
+        )
+    };
+    let house = |id: u64, name: Option<&str>, street: &str, hn: &str, city: &str, lon: f64, lat: f64| {
+        let (kv, name) = match name {
+            Some(n) => (r#""osm_key":"shop","osm_value":"trade""#, format!(r#""name":{{"name":"{n}"}},"#)),
+            None => (r#""osm_key":"building","osm_value":"yes""#, String::new()),
+        };
+        place(
+            id,
+            format!(
+                r#"{kv},"address_type":"house","importance":0.00001,{name}"housenumber":"{hn}","address":{{"street":"{street}","city":"{city}","suburb":"Rollingen"}},"centroid":[{lon},{lat}]"#
+            ),
+        )
+    };
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        // "luxembourg" in every address: the country
+        r#"{"type":"CountryInfo","content":[{"country_code":"lu","name":{"name":"Lëtzebuerg","name:fr":"Luxembourg"}}]}"#.to_string(),
+    ];
+    for i in 0..40u64 {
+        let (lon, lat) = (6.10 + i as f64 * 0.002, 49.74);
+        let name = format!("Rue de la Paix B{}{}", char::from(b'a' + (i / 26) as u8), char::from(b'a' + (i % 26) as u8));
+        dump.push(street(100 + i, &name, lon, lat));
+        dump.push(house(1000 + i, None, &name, "1", "Mersch", lon, lat + 0.0002));
+    }
+    dump.push(street(200, "Rue de Luxembourg", 6.11, 49.73));
+    dump.push(house(2000, None, "Rue de Luxembourg", "1", "Mersch", 6.11, 49.7302));
+    // the shop and the house next to it: Rollingen, the street's district, as their city
+    dump.push(house(2001, Some("Materiaux Adam"), "Rue de Luxembourg", "187", "Rollingen", 6.1105, 49.7302));
+    dump.push(house(2002, None, "Rue de Luxembourg", "189", "Rollingen", 6.1107, 49.7302));
+    let dump = dump.join("\n") + "\n";
+
+    let dir = TempDir::new("hn-city");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("q=Rue+de+Luxembourg+187%2C+Rollingen", 2001),
+        ("q=Rue+de+Luxembourg+187+Rollingen", 2001),
+        ("q=Rue+de+Luxembourg+189%2C+Rollingen", 2002),
+        ("q=Rue+de+Luxembourg+187", 2001),
+    ] {
+        let p = first(&e, &format!("{q}&lang=fr"), false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+}
+
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
 /// the first of them in the dump, also when the parser threads deliver a later one first: they
 /// take 1024 lines each, the first batch here is slow to parse and the second has one line.
