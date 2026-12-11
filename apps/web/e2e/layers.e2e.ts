@@ -270,6 +270,37 @@ test("rain radar shows one DWD image per frame with a time slider", async ({ pag
   await expect(slider).toBeHidden();
 });
 
+test("rain radar asks once more for a frame that loaded slowly", async ({ page }) => {
+  // the server gives the Swiss and Austrian data 6 s, then answers with DWD's image alone and
+  // draws them in afterwards: a slow first answer is asked for again a little later
+  test.setTimeout(60_000);
+  const time = "2026-11-24T15:00:00.000Z";
+  const frames = [{ id: "202611241500", time, forecast: false }];
+  await page.route("**/api/places/v1/radar/frames", (route) =>
+    route.fulfill({
+      json: { frames, now: "202611241500", minZoom: 4, maxZoom: 10, bounds: [1.5, 45.5, 18.5, 56] },
+    }),
+  );
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const asked: Array<{ url: string; at: number }> = [];
+  await page.route(/\/api\/places\/v1\/radar\/\d{12}\//, async (route) => {
+    asked.push({ url: route.request().url(), at: Date.now() });
+    if (asked.length === 1) await new Promise((r) => setTimeout(r, 6000));
+    await route.fulfill({ status: 200, contentType: "image/png", body: png });
+  });
+  await page.goto("/#map=8/51.0/7.0");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Rain radar", exact: true }).click();
+  await expect.poll(() => asked.length, { timeout: 40_000 }).toBe(2);
+  expect(asked[1]?.url).toMatch(/\/image\?sources=meteoswiss,geosphere&again=1$/);
+  // after the slow answer, not at once
+  expect((asked[1]?.at ?? 0) - (asked[0]?.at ?? 0)).toBeGreaterThan(15_000);
+});
+
 test("air quality layer: a dot per station, a legend, and what was measured on click", async ({
   page,
 }) => {

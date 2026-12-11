@@ -135,7 +135,13 @@ export function radarImageUrl(time: string): string {
   return `${RADAR_WMS}?${params}`;
 }
 
-export type RadarImage = { status: "ok"; body: Buffer } | { status: "unknown-frame" | "error" };
+/**
+ * `partial`: the national products aren't (all) in it yet (late or failed): clients should
+ * ask again soon rather than keep it for the usual 5 minutes.
+ */
+export type RadarImage =
+  | { status: "ok"; body: Buffer; partial?: boolean }
+  | { status: "unknown-frame" | "error" };
 
 /**
  * The national products' ids in `?sources=` (the credits a client shows): the frames with them
@@ -149,9 +155,10 @@ interface CachedImage {
   at: number;
   forecast: boolean;
   final: boolean;
+  partial: boolean;
 }
 
-type Made = { image: RadarImage; final: boolean };
+type Made = { image: RadarImage; final: boolean; partial?: boolean };
 
 /** Country outlines (rings of lon/lat) for the national products' areas. */
 export type RadarOutlines = Partial<Record<"CH" | "LI" | "AT", Array<Array<[number, number]>>>>;
@@ -258,11 +265,20 @@ export class RadarService {
     return this.cached(this.composites, `all:${id}`, id, frame, used, () => this.render(id, frame));
   }
 
-  private dwd(id: string, frame: { time: string; forecast: boolean }, used: boolean) {
-    return this.cached(this.images, `dwd:${id}`, id, frame, used, async () => {
-      const image = await this.download(frame.time);
-      return { image, final: !frame.forecast };
-    });
+  /** `stale`: a forecast frame made a few minutes ago may be answered while it is made again. */
+  private dwd(id: string, frame: { time: string; forecast: boolean }, used: boolean, stale = true) {
+    return this.cached(
+      this.images,
+      `dwd:${id}`,
+      id,
+      frame,
+      used,
+      async () => {
+        const image = await this.download(frame.time);
+        return { image, final: !frame.forecast };
+      },
+      stale,
+    );
   }
 
   /**
@@ -277,34 +293,45 @@ export class RadarService {
     frame: { forecast: boolean },
     used: boolean,
     make: () => Promise<Made>,
+    stale = true,
   ): Promise<RadarImage> {
     const hit = cache.get(id);
     const age = hit ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
     const same = hit?.forecast === frame.forecast;
-    if (hit && same && (hit.final || age < FORECAST_TTL_MS))
-      return { status: "ok", body: hit.body };
+    const answer = (h: CachedImage): RadarImage => ({
+      status: "ok",
+      body: h.body,
+      partial: h.partial,
+    });
+    if (hit && same && (hit.final || age < FORECAST_TTL_MS)) return answer(hit);
     if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS)
-      return hit && same ? { status: "ok", body: hit.body } : { status: "error" };
+      return hit && same ? answer(hit) : { status: "error" };
     let pending = this.inflight.get(key);
     if (!pending) {
       pending = make()
-        .then(({ image, final }) => {
-          if (image.status === "ok") {
-            cache.delete(id);
-            if (cache.size >= MAX_IMAGES) {
-              const oldest = cache.keys().next().value;
-              if (oldest !== undefined) cache.delete(oldest);
-            }
-            cache.set(id, { body: image.body, at: Date.now(), forecast: frame.forecast, final });
+        .then(({ image, final, partial = false }) => {
+          if (image.status !== "ok") return image;
+          cache.delete(id);
+          if (cache.size >= MAX_IMAGES) {
+            const oldest = cache.keys().next().value;
+            if (oldest !== undefined) cache.delete(oldest);
           }
-          return image;
+          const entry = {
+            body: image.body,
+            at: Date.now(),
+            forecast: frame.forecast,
+            final,
+            partial,
+          };
+          cache.set(id, entry);
+          return answer(entry);
         })
         .finally(() => this.inflight.delete(key));
       this.inflight.set(key, pending);
     }
-    if (hit && same && age < STALE_MS) {
+    if (stale && hit && same && age < STALE_MS) {
       pending.catch(() => {});
-      return { status: "ok", body: hit.body };
+      return answer(hit);
     }
     return pending;
   }
@@ -319,7 +346,8 @@ export class RadarService {
     const deadline = Date.now() + FOREIGN_DEADLINE_MS;
     const pending = foreign?.radar.layers(Date.parse(frame.time), frame.forecast);
     pending?.catch(() => {});
-    const image = await this.dwd(id, frame, true);
+    // (not a stale DWD forecast: the composite is kept as new for 5 minutes)
+    const image = await this.dwd(id, frame, true, false);
     if (image.status !== "ok" || !foreign || !pending) return { image, final: false };
     let timer: NodeJS.Timeout | undefined;
     const layers = await Promise.race([
@@ -337,18 +365,19 @@ export class RadarService {
           return this.image(id, false, true);
         })
         .catch(() => {});
-      return { image, final: false };
+      return { image, final: false, partial: true };
     }
     const final = !frame.forecast && layers.complete;
+    const partial = !layers.complete;
     try {
       const rgba = decodePng(image.body);
       if (this.lookup?.width !== rgba.width || this.lookup.height !== rgba.height)
         this.lookup = buildLookup(rgba.width, rgba.height, RADAR_BOUNDS, foreign.outlines);
-      if (!composite(rgba, this.lookup, layers)) return { image, final };
-      return { image: { status: "ok", body: encodePng(rgba) }, final };
+      if (!composite(rgba, this.lookup, layers)) return { image, final, partial };
+      return { image: { status: "ok", body: encodePng(rgba) }, final, partial };
     } catch (err) {
       console.warn(`radar: composite ${frame.time}: ${(err as Error).message}`);
-      return { image, final: false };
+      return { image, final: false, partial: true };
     }
   }
 

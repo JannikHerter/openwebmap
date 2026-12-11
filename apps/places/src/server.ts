@@ -614,8 +614,9 @@ export function createApp(
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
     return c.body(new Uint8Array(result.body), 200, {
       "content-type": "image/png",
-      // a forecast frame is recomputed every few minutes
-      "cache-control": "public, max-age=300",
+      // a forecast frame is recomputed every few minutes; one the national products aren't
+      // in yet (late, or a source down) is asked again soon
+      "cache-control": `public, max-age=${result.partial ? 15 : 300}`,
     });
   });
 

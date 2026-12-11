@@ -170,20 +170,29 @@ export class ForeignRadar {
     }
   }
 
+  private metaFailedAt = 0;
+
   private async newestRun(): Promise<number> {
     if (this.meta && Date.now() - this.meta.at < META_TTL_MS) return this.meta.ref;
+    // (a failure is remembered: frames made again don't each ask while GeoSphere is down)
+    if (Date.now() - this.metaFailedAt < RETRY_MS) throw new Error("metadata failed recently");
     return this.once("meta", async () => {
-      const res = await this.geosphere(() =>
-        this.fetchImpl(NOWCAST_META, {
-          headers: { "user-agent": this.userAgent },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }),
-      );
-      if (!res.ok) throw new Error(`metadata: HTTP ${res.status}`);
-      const ref = parseNowcastRef((await res.json()) as { last_forecast_reftime?: string });
-      if (ref === undefined) throw new Error("metadata without a run time");
-      this.meta = { at: Date.now(), ref };
-      return ref;
+      try {
+        const res = await this.geosphere(() =>
+          this.fetchImpl(NOWCAST_META, {
+            headers: { "user-agent": this.userAgent },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          }),
+        );
+        if (!res.ok) throw new Error(`metadata: HTTP ${res.status}`);
+        const ref = parseNowcastRef((await res.json()) as { last_forecast_reftime?: string });
+        if (ref === undefined) throw new Error("metadata without a run time");
+        this.meta = { at: Date.now(), ref };
+        return ref;
+      } catch (err) {
+        this.metaFailedAt = Date.now();
+        throw err;
+      }
     });
   }
 

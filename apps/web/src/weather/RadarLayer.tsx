@@ -17,6 +17,13 @@ const PLAY_STEP_MS = 1000;
 /** A frame DWD hasn't rendered for us yet takes seconds; playing waits, but not forever. */
 const MAX_FRAME_WAIT_MS = 8000;
 /**
+ * A frame that took this long may be DWD's alone: the server gives the Swiss and Austrian data
+ * 6 s, then draws them in once they are there (apps/places radar.ts). Asked once more after
+ * AGAIN_MS.
+ */
+const SLOW_MS = 5000;
+const AGAIN_MS = 15_000;
+/**
  * DWD's and GeoSphere Austria's open data are CC BY 4.0, which asks for a link to the licence
  * (`licenses.ts`), and so is MeteoSwiss's (opendatadocs.meteoswiss.ch terms of use). The two drawn into DWD's frames
  * in Switzerland and Austria (apps/places/src/radar/).
@@ -138,6 +145,31 @@ export function RadarLayer() {
       map.off("error", onError);
     };
   }, [map, layers.radar, reload]);
+
+  // a slow frame, while it stays on screen: once more a little later (see SLOW_MS)
+  useEffect(() => {
+    if (!map || !frames || !frame || playing) return;
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      if (!map.getSource(SOURCE) || !map.isSourceLoaded(SOURCE)) return;
+      map.off("sourcedata", check);
+      if (Date.now() - started < SLOW_MS) return;
+      timer = setTimeout(() => {
+        const source = map.getSource(SOURCE) as ImageSource | undefined;
+        // (another address: the browser keeps the first answer; the server ignores `again`)
+        source?.updateImage({
+          url: `${imageOf(frame)}&again=1`,
+          coordinates: cornersOf(frames.bounds),
+        });
+      }, AGAIN_MS);
+    };
+    map.on("sourcedata", check);
+    return () => {
+      map.off("sourcedata", check);
+      clearTimeout(timer);
+    };
+  }, [map, frames, frame, playing]);
 
   // off: remove the overlay
   useEffect(() => {

@@ -149,7 +149,10 @@ DWD's colours, so the map stays one image per frame:
   (60 s timeout: GeoSphere answered in up to 47 s on 2026-12-11, and no frame waits for it). When the metadata is behind a new run (the offsets then name other runs),
   it is read again once.
 - **Never slower than DWD:** a frame waits at most 6 s (or DWD's own download) for the two;
-  without them in time it is DWD's alone, and made again as soon as they are there. A frame a
+  without them in time it is DWD's alone, and made again as soon as they are there. Such a
+  frame (or one a source failed for) goes out with `max-age=15` instead of 300, and the web
+  app asks once more 15 s after a frame that took over 5 s (`&again=1`, a new address for
+  the browser's cache). The Android app gets the full frame the next time it shows it. A frame a
   source was missing in is made again after 5 minutes, not kept for good; until then (and a
   forecast frame until its new version is made) the one made before is served at once. DWD's
   images are kept apart from the composites, so making a frame again doesn't download DWD's.
@@ -164,7 +167,9 @@ DWD's colours, so the map stays one image per frame:
   frames every minute, then 11 idle): RSS 87 → at most 200 MB, 143 MB at the end; the V8
   heap stayed at 11–12 MB (the grids and images are outside it). Off in `compose.8gb.yml`.
 - **Off switch:** `PLACES_RADAR_FOREIGN=0` (in the shell or `infra/.env`, compose passes it to
-  the places container) serves DWD's frames as they are.
+  the places container) serves DWD's frames as they are. The apps still credit MeteoSwiss and
+  GeoSphere then (they don't ask the server what it draws in): more credit than needed,
+  harmless for the licences.
 
 ## Air quality
 

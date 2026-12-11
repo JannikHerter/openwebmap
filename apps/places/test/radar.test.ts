@@ -112,7 +112,11 @@ describe("RadarService", () => {
     const { frames } = await service.frames();
     const [first, second] = frames.filter((f) => !f.forecast);
     // a client that doesn't credit MeteoSwiss and GeoSphere: DWD's frame as it is
-    expect(await service.image(first?.id ?? "")).toEqual({ status: "ok", body: dwd });
+    expect(await service.image(first?.id ?? "")).toEqual({
+      status: "ok",
+      body: dwd,
+      partial: false,
+    });
     const out = await service.image(first?.id ?? "", true, true);
     if (out.status !== "ok") throw new Error(out.status);
     const img = decodePng(out.body);
@@ -126,7 +130,7 @@ describe("RadarService", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     dwd = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
     const raw = await service.image(second?.id ?? "", true, true);
-    expect(raw).toEqual({ status: "ok", body: dwd });
+    expect(raw).toEqual({ status: "ok", body: dwd, partial: true });
     vi.restoreAllMocks();
   });
 
@@ -163,7 +167,7 @@ describe("RadarService", () => {
     const pending = service.image(now, true, true);
     await vi.advanceTimersByTimeAsync(6_000);
     // after 6 s: DWD's frame alone
-    expect(await pending).toEqual({ status: "ok", body: dwd });
+    expect(await pending).toEqual({ status: "ok", body: dwd, partial: true });
     // MeteoSwiss answers: the frame is made again (DWD's image from memory) and kept
     arrive?.();
     await expect.poll(() => asked).toBe(2);
@@ -198,6 +202,22 @@ describe("RadarService", () => {
     for (const q of ["", "?sources=meteoswiss", "?sources=meteoswiss,geosphere"])
       expect((await app.request(`/v1/radar/202612111500/image${q}`)).status).toBe(200);
     expect(asked).toEqual([false, false, true]);
+  });
+
+  it("lets clients keep a frame for 5 minutes, one without all national products for 15 s", async () => {
+    const { createApp } = await import("../src/server.ts");
+    let partial = false;
+    const radar = { image: async () => ({ status: "ok", body: Buffer.from([1]), partial }) };
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+      radar,
+    } as never);
+    const url = "/v1/radar/202612111500/image?sources=meteoswiss,geosphere";
+    expect((await app.request(url)).headers.get("cache-control")).toBe("public, max-age=300");
+    partial = true;
+    expect((await app.request(url)).headers.get("cache-control")).toBe("public, max-age=15");
   });
 
   it("makes an incomplete frame again after 5 minutes, keeps a complete one, and trims when unused", async () => {
