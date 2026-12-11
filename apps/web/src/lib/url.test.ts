@@ -43,6 +43,9 @@ describe("route options in links", () => {
     expect(regional.toString()).toBe("reg=1");
     expect(routeOptionsFrom(regional, "transit").regionalOnly).toBe(true);
     expect(routeOptionsFrom(new URLSearchParams(), "transit").regionalOnly).toBe(false);
+    const bike = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, bikeOnBoard: true }, "transit");
+    expect(bike.toString()).toBe("bikes=1");
+    expect(routeOptionsFrom(bike, "transit").bikeOnBoard).toBe(true);
     // only a transit option
     expect(
       routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, regionalOnly: true }, "auto").toString(),

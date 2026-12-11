@@ -890,5 +890,7 @@
   "outingLastReturn": "Laatste verbinding naar huis vertrekt om {time}",
   "outingLastToCar": "Laatste verbinding terug naar de auto vertrekt om {time}",
   "outingLate": "De route eindigt na de laatste verbinding terug. Vertrek eerder of kort haar in.",
-  "outingTotal": "{duration} van deur tot deur"
+  "outingTotal": "{duration} van deur tot deur",
+  "transitBike": "Fiets meenemen",
+  "transitBikeNote": "Alleen verbindingen die fietsen meenemen. Waar de vervoerder niets aangeeft, nemen we aan: stoptreinen, S-Bahn en trams wel, langeafstandstreinen en bussen niet. Controleer dit bij de vervoerder, ook of je een fietskaartje nodig hebt."
 }

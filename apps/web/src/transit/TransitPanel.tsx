@@ -430,9 +430,19 @@ export function TransitOptions() {
         />
         {t("transitWheelchair")}
       </label>
-      {options.wheelchair ? (
-        <p className="dialog-note">{t("transitWheelchairNote")}</p>
-      ) : (
+      {options.wheelchair ? <p className="dialog-note">{t("transitWheelchairNote")}</p> : null}
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={options.bikeOnBoard}
+          onChange={(e) =>
+            dispatch({ type: "setOptions", options: { bikeOnBoard: e.target.checked } })
+          }
+        />
+        {t("transitBike")}
+      </label>
+      {options.bikeOnBoard ? <p className="dialog-note">{t("transitBikeNote")}</p> : null}
+      {options.wheelchair || options.bikeOnBoard ? null : (
         <label className="check-row">
           <input
             type="checkbox"
@@ -576,6 +586,7 @@ function usePaging() {
         ...(options.sharing ? { sharing: true } : {}),
         ...(options.wheelchair ? { wheelchair: true } : {}),
         ...(options.regionalOnly ? { regionalOnly: true } : {}),
+        ...(options.bikeOnBoard ? { bike: true } : {}),
       },
       controller.signal,
     )

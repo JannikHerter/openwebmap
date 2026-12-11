@@ -33,6 +33,7 @@ export interface OutingLeg {
   end: number;
   itinerary?: TransitItinerary;
   drive?: Route;
+  /** The way on foot between the car and the Tour (ridden, on a bike Tour: its `costing` says). */
   walk?: Route;
 }
 
@@ -153,6 +154,7 @@ async function transitLeg(
       arriveBy,
       wheelchair: options.wheelchair,
       regionalOnly: options.regionalOnly,
+      ...(options.bikeOnBoard ? { bike: true } : {}),
     },
     signal,
   );
@@ -211,25 +213,22 @@ export async function planOuting(
   const time = input.time.time ?? now;
   const arriveBy = input.time.arriveBy && input.time.time !== undefined;
   const walking: RouteOptions = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: input.options.wheelchair };
+  // a bike Tour: the bike goes along on public transport, and back to the car it is ridden
+  const bike = input.tourMode === "bicycle";
+  const riding: RouteOptions = bike ? { ...input.options, bikeOnBoard: true } : input.options;
+  const backMode: StreetMode = bike ? "bicycle" : "pedestrian";
+  const backOptions = bike ? input.options : walking;
 
   if (input.approach === "transit") {
-    const approach = await transitLeg(
-      deps,
-      input.home,
-      tourFrom,
-      time,
-      arriveBy,
-      input.options,
-      signal,
-    );
+    const approach = await transitLeg(deps, input.home, tourFrom, time, arriveBy, riding, signal);
     if (!approach) throw new OutingError("approach");
     const tourStart = approach.end;
     const tourEnd = tourStart + tourS * 1000;
     // the day of the Outing is the day it starts: a connection the next morning is no way back
     const dayEnd = endOfDay(approach.start);
     const [ret, lastReturn] = await Promise.all([
-      transitLeg(deps, tourTo, input.home, tourEnd, false, input.options, signal, dayEnd),
-      transitLeg(deps, tourTo, input.home, dayEnd, true, input.options, signal),
+      transitLeg(deps, tourTo, input.home, tourEnd, false, riding, signal, dayEnd),
+      transitLeg(deps, tourTo, input.home, dayEnd, true, riding, signal),
     ]);
     // the last one that day: a walk home (no connection at all) is no "last connection"
     const last = lastReturn?.itinerary?.legs.some((l) => l.kind === "transit")
@@ -260,7 +259,7 @@ export async function planOuting(
   const car = drive.shape.at(-1) ?? driveTo;
   const walkIn =
     distanceM(car, tourFrom) > NO_WALK_M
-      ? await firstRoute(deps, [car, tourFrom], "pedestrian", walking, signal)
+      ? await firstRoute(deps, [car, tourFrom], backMode, backOptions, signal)
       : undefined;
   let start = time;
   if (arriveBy) {
@@ -283,11 +282,9 @@ export async function planOuting(
   let lastBack: OutingLeg | undefined;
   if (distanceM(tourTo, car) > BACK_TO_CAR_WALK_M) {
     const [walkBack, transit, last] = await Promise.all([
-      firstRoute(deps, [tourTo, car], "pedestrian", walking, signal).catch(() => undefined),
-      transitLeg(deps, tourTo, car, tourEnd, false, input.options, signal, dayEnd).catch(
-        () => undefined,
-      ),
-      transitLeg(deps, tourTo, car, dayEnd, true, input.options, signal).catch(() => undefined),
+      firstRoute(deps, [tourTo, car], backMode, backOptions, signal).catch(() => undefined),
+      transitLeg(deps, tourTo, car, tourEnd, false, riding, signal, dayEnd).catch(() => undefined),
+      transitLeg(deps, tourTo, car, dayEnd, true, riding, signal).catch(() => undefined),
     ]);
     const walked = walkBack
       ? { start: tourEnd, end: tourEnd + walkBack.timeS * 1000, walk: walkBack }
@@ -296,7 +293,7 @@ export async function planOuting(
     // also when the walk was chosen: after the last bus it may be a long one
     if (last?.itinerary?.legs.some((l) => l.kind === "transit")) lastBack = last;
   } else if (distanceM(tourTo, car) > NO_WALK_M) {
-    const walkBack = await firstRoute(deps, [tourTo, car], "pedestrian", walking, signal);
+    const walkBack = await firstRoute(deps, [tourTo, car], backMode, backOptions, signal);
     back = { start: tourEnd, end: tourEnd + walkBack.timeS * 1000, walk: walkBack };
   } else {
     back = { start: tourEnd, end: tourEnd };

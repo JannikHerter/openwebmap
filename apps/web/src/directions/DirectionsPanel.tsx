@@ -240,8 +240,9 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
   if (mode === "transit")
     return [
       options.wheelchair,
-      options.sharing && !options.wheelchair,
+      options.sharing && !options.wheelchair && !options.bikeOnBoard,
       options.regionalOnly,
+      options.bikeOnBoard,
     ].filter(Boolean).length;
   return [
     ...avoidKeys(mode, options).map((key) => options[key]),
@@ -616,6 +617,7 @@ function useModeDurations(
           ...(options.sharing ? { sharing: true } : {}),
           ...(options.wheelchair ? { wheelchair: true } : {}),
           ...(options.regionalOnly ? { regionalOnly: true } : {}),
+          ...(options.bikeOnBoard ? { bike: true } : {}),
         },
         controller.signal,
       )

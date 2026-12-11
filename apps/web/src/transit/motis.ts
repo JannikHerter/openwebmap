@@ -618,6 +618,8 @@ export interface TransitQuery {
   wheelchair?: boolean;
   /** Local and regional transport only (REGIONAL_MODES). */
   regionalOnly?: boolean;
+  /** Own bike along: only trips that carry bikes (MOTIS' `requireBikeTransport`). */
+  bike?: boolean;
 }
 
 /**
@@ -651,7 +653,8 @@ const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
 
 export function planUrl(query: TransitQuery): string {
   // shared bikes and scooters are no option in a wheelchair
-  const q = query.wheelchair ? { ...query, sharing: false } : query;
+  // (nor with a bike of one's own)
+  const q = query.wheelchair || query.bike ? { ...query, sharing: false } : query;
   const long = q.longWalk || q.cursor?.startsWith(LONG_WALK);
   const walk = long ? "2700" : "900";
   const params = new URLSearchParams({
@@ -680,6 +683,7 @@ export function planUrl(query: TransitQuery): string {
   }
   if (q.wheelchair) params.set("pedestrianProfile", "WHEELCHAIR");
   if (q.regionalOnly) params.set("transitModes", REGIONAL_MODES.join(","));
+  if (q.bike) params.set("requireBikeTransport", "true");
   return `${BASE}/v6/plan?${params}`;
 }
 

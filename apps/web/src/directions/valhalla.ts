@@ -42,6 +42,11 @@ export interface RouteOptions {
    * long-distance coaches (tickets such as the Deutschlandticket).
    */
   regionalOnly: boolean;
+  /**
+   * Public transport: take your own bike along, only on trips that carry bikes (where a feed
+   * doesn't say: regional trains, S-Bahn and trams, docs/data-sources/transit.md#bikes).
+   */
+  bikeOnBoard: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
   evRangeKm: number;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
@@ -62,6 +67,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   avoidPlanned: false,
   sharing: false,
   regionalOnly: false,
+  bikeOnBoard: false,
   evRangeKm: 0,
   eco: false,
 };

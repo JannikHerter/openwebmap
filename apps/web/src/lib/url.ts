@@ -156,6 +156,7 @@ const OPTION_KEYS = [
   "th",
   "tw",
   "bike",
+  "bikes",
   "wc",
   "walk",
   "sac",
@@ -194,6 +195,7 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   }
   if (mode === "transit" && options.sharing) p.set("rent", "1");
   if (mode === "transit" && options.regionalOnly) p.set("reg", "1");
+  if (mode === "transit" && options.bikeOnBoard) p.set("bikes", "1");
   if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
     p.set("ev", String(options.evRangeKm));
   if (mode === "auto" && options.eco) p.set("eco", "1");
@@ -233,6 +235,7 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
   if (mode === "transit") {
     out.sharing = params.get("rent") === "1";
     out.regionalOnly = params.get("reg") === "1";
+    out.bikeOnBoard = params.get("bikes") === "1";
   }
   return out;
 }

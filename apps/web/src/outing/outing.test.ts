@@ -316,3 +316,38 @@ describe("planOuting by car", () => {
     expect(plan.ret?.end).toBe(plan.tourEnd + H);
   });
 });
+
+describe("an Outing by bike", () => {
+  it("takes the bike on public transport, and rides back to the car", async () => {
+    const asked: TransitQuery[] = [];
+    const modes: string[] = [];
+    const deps: OutingDeps = {
+      plan: async (q) => {
+        asked.push(q);
+        return { itineraries: [itinerary((q.time ?? 0) + 0.1 * H, (q.time ?? 0) + H)] };
+      },
+      route: async (waypoints, mode) => {
+        modes.push(mode);
+        const r = route([waypoints[0] as LngLat, waypoints.at(-1) as LngLat], 600, {
+          costing: mode === "auto" ? "auto" : mode,
+        });
+        return [r];
+      },
+      parkings: async () => [],
+    };
+    const input = {
+      home: HOME,
+      tour: { ...tour, costing: "bicycle" },
+      tourMode: "bicycle" as const,
+      approach: "transit" as const,
+      time: { arriveBy: false, time: T0 },
+      options: DEFAULT_ROUTE_OPTIONS,
+    };
+    await planOuting(input, undefined, deps);
+    expect(asked.length).toBe(3);
+    expect(asked.every((q) => q.bike)).toBe(true);
+    const byCar = await planOuting({ ...input, approach: "car" }, undefined, deps);
+    expect(byCar.ret?.walk?.costing).toBe("bicycle");
+    expect(modes).not.toContain("pedestrian");
+  });
+});

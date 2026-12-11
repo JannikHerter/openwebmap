@@ -890,5 +890,7 @@
   "outingLastReturn": "Letzte Verbindung nach Hause fährt um {time}",
   "outingLastToCar": "Letzte Verbindung zurück zum Auto fährt um {time}",
   "outingLate": "Die Route endet nach der letzten Verbindung zurück. Starte früher oder kürze sie.",
-  "outingTotal": "{duration} von Tür zu Tür"
+  "outingTotal": "{duration} von Tür zu Tür",
+  "transitBike": "Fahrrad mitnehmen",
+  "transitBikeNote": "Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn und Straßenbahnen ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst."
 }

@@ -890,5 +890,7 @@
   "outingLastReturn": "Eve son bağlantı {time}",
   "outingLastToCar": "Arabaya son bağlantı {time}",
   "outingLate": "Rota son dönüş bağlantısından sonra bitiyor. Daha erken başlayın veya kısaltın.",
-  "outingTotal": "Kapıdan kapıya {duration}"
+  "outingTotal": "Kapıdan kapıya {duration}",
+  "transitBike": "Bisikletimi yanıma al",
+  "transitBikeNote": "Yalnızca bisiklet taşıyan bağlantılar. İşletmecinin bilgi vermediği yerlerde bölgesel trenlerin, S-Bahn ve tramvayların taşıdığını, uzun mesafe trenleri ve otobüslerin taşımadığını varsayıyoruz: işletmeciyle ve bisiklet bileti gerekip gerekmediğini kontrol edin."
 }

@@ -56,7 +56,7 @@ export function RouteController() {
     const [pts, m, opts, when] = JSON.parse(key) as [
       LngLat[],
       typeof mode,
-      // for transit only `{ sharing, wheelchair, regionalOnly }` (see `key`)
+      // for transit only `{ sharing, wheelchair, regionalOnly, bikeOnBoard }` (see `key`)
       RouteOptions,
       TransitTime | null,
     ];
@@ -72,6 +72,7 @@ export function RouteController() {
           ...(opts.sharing ? { sharing: true } : {}),
           ...(opts.wheelchair ? { wheelchair: true } : {}),
           ...(opts.regionalOnly ? { regionalOnly: true } : {}),
+          ...(opts.bikeOnBoard ? { bike: true } : {}),
         },
         controller.signal,
       )

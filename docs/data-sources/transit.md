@@ -542,6 +542,34 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
 
 The app says this next to the option and asks to check the ticket's conditions.
 
+## Bikes
+
+"Take my bike along" (web `bikes=1`, Android "Bike along") asks MOTIS for trips that carry
+bikes (`requireBikeTransport`). An Outing whose Tour is a bike ride asks for it by itself,
+there and back (GLOSSARY.md). Leaving the bike at the station is not planned: there is no
+data on bike parking at stops.
+
+Few feeds say whether a trip takes bikes. In DELFI 3,339,041 of ~3.4 M trips have
+`bikes_allowed` 0 ("no information") and 67k say yes; LU has no data; NL has real data for
+~95k trips. MOTIS reads "no information" as no (`default_bikes_allowed: false`), so Köln →
+Bonn with a bike on a Monday morning found only night trains. `import-transit.sh` therefore
+sets defaults by class of transport (`clasz_bikes_allowed`, `BIKES_ON_BOARD`):
+
+| Class (MOTIS `clasz`) | Bikes where the feed says nothing |
+| --- | --- |
+| `REGIONAL` (RE, RB, the ICs coded as regional) | yes |
+| `SUBURBAN` (S-Bahn) | yes |
+| `TRAM` | yes |
+| everything else (ICE, IC/EC, night trains, coaches, buses, U-Bahn, ferries …) | no |
+
+A feed's own yes (1) or no (2) wins over these. The rules are a guess about the usual case
+(regional trains in Germany carry bikes, with a ticket and outside rush hours in places), so
+the app says that it assumes them and asks to check with the operator.
+
+Checked with the LU feed alone (no bike data) in a test MOTIS, Luxembourg → Ettelbruck on a
+Saturday morning: without the defaults no trip with a bike, with them the same 5 trains as
+without a bike.
+
 ## Fares and "every N min"
 
 **None of the timetables has fare data** (checked 2026-12-06): DELFI, OpenOV and ATP ship no

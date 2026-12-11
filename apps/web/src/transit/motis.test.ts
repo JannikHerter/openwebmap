@@ -287,6 +287,22 @@ describe("helpers", () => {
     expect(regional.searchParams.get("pageCursor")).toBe("abc");
   });
 
+  it("asks only for trips that carry bikes with a bike along, and then no shared ones", () => {
+    const trip = {
+      from: [6.9583, 50.943] as [number, number],
+      to: [7.0982, 50.7323] as [number, number],
+    };
+    const plain = new URL(planUrl({ ...trip, arriveBy: false, sharing: true }), "http://x");
+    expect(plain.searchParams.get("requireBikeTransport")).toBeNull();
+    const bike = new URL(
+      planUrl({ ...trip, arriveBy: false, sharing: true, bike: true }),
+      "http://x",
+    );
+    expect(bike.searchParams.get("requireBikeTransport")).toBe("true");
+    expect(bike.searchParams.get("preTransitModes")).toBeNull();
+    expect(bike.searchParams.get("directModes")).toBe("WALK");
+  });
+
   it("keeps the long walks of a retried plan when paging", () => {
     const trip = {
       from: [13.4, 52.47] as [number, number],

@@ -56,7 +56,8 @@ function LegLine({ leg, back }: { leg: OutingLeg; back?: boolean }) {
   ) : null;
   const walk = leg.walk ? (
     <span key="walk" className="outing-part">
-      <Icon name="walk" size={14} /> {formatDuration(leg.walk.timeS)}
+      <Icon name={leg.walk.costing === "bicycle" ? "bike" : "walk"} size={14} />{" "}
+      {formatDuration(leg.walk.timeS)}
     </span>
   ) : null;
   const transit = leg.itinerary ? <LegChips key="transit" itinerary={leg.itinerary} /> : null;
@@ -248,6 +249,9 @@ export function OutingCard({
       {status === "noApproach" ? <p className="status error">{t("outingNoApproach")}</p> : null}
       {status === "noReturn" ? <p className="status error">{t("outingNoReturn")}</p> : null}
       {status === "failed" ? <p className="status error">{t("outingFailed")}</p> : null}
+      {plan && status === "done" && mode === "bicycle" && outing.approach === "transit" ? (
+        <p className="muted">{t("transitBikeNote")}</p>
+      ) : null}
       {plan && status === "done" ? (
         <Timeline plan={plan} approach={outing.approach} homeName={homeName} />
       ) : null}

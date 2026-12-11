@@ -121,6 +121,24 @@ test("other place cards don't ask for departures", async ({ page }) => {
   expect(requests).toEqual([]);
 });
 
+test("a bike along asks only for trips that carry bikes and says how that is known", async ({
+  page,
+}) => {
+  const plans = planRequests(page);
+  await page.goto(KOELN_DUESSELDORF);
+  await expect(page.locator(".itinerary-option, .route-error, .status").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  const asked = plans.length;
+  await page.locator(".options-toggle").click();
+  await page.getByLabel("Take my bike along").check();
+  await expect(page.getByText("Where the operator says nothing")).toBeVisible();
+  await expect(page).toHaveURL(/bikes=1/);
+  const bike = (u: URL) => u.searchParams.get("requireBikeTransport") === "true";
+  await expect.poll(() => plans.slice(asked).filter(bike).length).toBeGreaterThan(0);
+  expect(plans.slice(asked).filter((u) => !bike(u))).toEqual([]);
+});
+
 test("local and regional transport only leaves out ICE, IC and Flix", async ({ page, browser }) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);

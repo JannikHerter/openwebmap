@@ -168,6 +168,9 @@ prepare_feed() { # feed id
   fi
 }
 
+# The classes of transport (MOTIS' clasz) that take bikes when a feed doesn't say.
+BIKES_ON_BOARD="REGIONAL SUBURBAN TRAM"
+
 write_config() { # file, with_timetable (1/0)
   local out=$1 with_tt=$2
   {
@@ -229,6 +232,11 @@ YAML
       CONFIG_DATASETS+=("$id")
       echo "    $id:"
       echo "      path: $(prepare_feed "$id")"
+      # bikes on board where the feed says nothing (GTFS bikes_allowed 0, nearly all of DELFI):
+      # regional trains, S-Bahn and trams take them, long-distance trains and buses don't
+      # (docs/data-sources/transit.md#bikes). A feed's own yes or no wins.
+      echo "      clasz_bikes_allowed:"
+      for clasz in $BIKES_ON_BOARD; do echo "        $clasz: true"; done
       rt=()
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then

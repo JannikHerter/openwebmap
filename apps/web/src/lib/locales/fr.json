@@ -890,5 +890,7 @@
   "outingLastReturn": "Dernière correspondance pour rentrer à {time}",
   "outingLastToCar": "Dernière correspondance pour revenir à la voiture à {time}",
   "outingLate": "L’itinéraire se termine après la dernière correspondance. Partez plus tôt ou raccourcissez-le.",
-  "outingTotal": "{duration} de porte à porte"
+  "outingTotal": "{duration} de porte à porte",
+  "transitBike": "Emporter mon vélo",
+  "transitBikeNote": "Uniquement les trajets qui acceptent les vélos. Là où l’exploitant ne dit rien, nous supposons que les trains régionaux, S-Bahn et tramways les acceptent, mais pas les grandes lignes ni les bus : vérifiez auprès de l’exploitant, et s’il faut un billet vélo."
 }
