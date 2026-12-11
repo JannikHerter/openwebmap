@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, openSync } from "node:fs";
 import { decodeGraphId, encodeGraphId, tileKeyOf } from "./graph-id.ts";
-import { GraphTile, PagedFile, USE_CONSTRUCTION } from "./graph-tile.ts";
+import { type DirectedEdge, GraphTile, PagedFile, USE_CONSTRUCTION } from "./graph-tile.ts";
 import { listTarTiles, type TarTile } from "./tar.ts";
 
 /**
@@ -119,181 +119,142 @@ function startNode(tileOf: TileLookup, edgeId: number): number | undefined {
   return endTile.edge(opp).endNode;
 }
 
-export interface ShortcutIndexStats {
-  tiles: number;
-  shortcuts: number;
-  /** Shortcuts whose regular edges couldn't be recovered (they get no live traffic). */
-  unrecovered: number;
-  /** Regular edges covered by the recovered shortcuts. */
-  baseEdges: number;
-  /** Size of the index in memory (typed arrays, outside the JS heap). */
-  bytes: number;
-  buildMs: number;
-}
-
 /** Live state of one edge, as `shortcutSpeeds` reads and writes it. */
 export interface EdgeLive {
   speedKph: number;
   closed?: boolean;
 }
 
-/** Marks a regular edge stored in `crossTile` (it lies in another tile than its shortcut). */
-const CROSS_TILE = 0x80000000;
-const LONG_EDGE = 0xffff;
+export interface ShortcutIndexStats {
+  /** Level 0/1 tiles in the extract (the levels that have shortcuts). */
+  tiles: number;
+  /** Regular edges with live data looked up so far, and how many of them a shortcut covers. */
+  edgesLookedUp: number;
+  edgesCovered: number;
+  /** Shortcuts recovered so far: the ones over edges that had live data. */
+  shortcuts: number;
+  /** Shortcuts found whose regular edges couldn't be recovered (they get no live traffic). */
+  unrecovered: number;
+  /** Regular edges under the recovered shortcuts. */
+  baseEdges: number;
+  /** Walks back along a road given up after `MAX_WALK` edges (expected: none). */
+  walksCut: number;
+  /** Memory the lookups hold, estimated (it grows with the edges that ever had live data). */
+  bytes: number;
+  /** Time to open the extract and check its tiles, and spent in lookups so far. */
+  openMs: number;
+  lookupMs: number;
+}
+
 const EDGE_ID_UNIT = 2 ** 25; // GraphId: the edge index starts at bit 25
+/** Far more edges than a chain under one shortcut has (a shortcut is at most ~16.7 km). */
+const MAX_WALK = 10_000;
+const NONE = -1;
+
+/** A shortcut's place in `EdgePool`: `start × SPAN + count`; NONE if it can't be recovered. */
+const SPAN = 2 ** 20;
 
 /**
- * Shortcut → regular edges, compact: ~8 bytes per regular edge (6.7 M of them under 724 k
- * shortcuts for DE+NL+BE+LU, 56 MB).
+ * The regular edges of the recovered shortcuts, back to back: id, length (m) and default
+ * speed (km/h) of each, in driving order. A few large arrays instead of small ones per
+ * shortcut (each typed array costs ~200 bytes of its own).
+ */
+class EdgePool {
+  ids = new Float64Array(1024);
+  lengths = new Uint32Array(1024);
+  speeds = new Uint8Array(1024);
+  size = 0;
+
+  add(id: number, length: number, speed: number): void {
+    if (this.size === this.ids.length) {
+      const grow = <T extends Float64Array | Uint32Array | Uint8Array>(
+        a: T,
+        make: new (n: number) => T,
+      ) => {
+        const b = new make(a.length * 2);
+        b.set(a);
+        return b;
+      };
+      this.ids = grow(this.ids, Float64Array);
+      this.lengths = grow(this.lengths, Uint32Array);
+      this.speeds = grow(this.speeds, Uint8Array);
+    }
+    this.ids[this.size] = id;
+    this.lengths[this.size] = length;
+    this.speeds[this.size] = speed;
+    this.size++;
+  }
+
+  get bytes(): number {
+    return this.ids.byteLength + this.lengths.byteLength + this.speeds.byteLength;
+  }
+}
+
+/**
+ * Shortcut → regular edges, looked up on demand: only for the regular edges that have live
+ * data, once per edge, and kept for the life of the index (one graph build). Memory and work
+ * grow with the edges the feeds cover, not with the size of the graph; opening reads only
+ * the tar headers and the level 0/1 tile headers.
+ *
+ * To find the shortcuts over an edge it walks back along the road the edge is on, the way
+ * Valhalla's `GraphReader::GetShortcut` does: through nodes with exactly two regular edges
+ * (the only ones Valhalla contracts, `shortcutbuilder.cc` `CanContract`) and no shortcut
+ * leaving them, until a node where shortcuts begin. Every shortcut found there is recovered
+ * with `recoverShortcut`, and kept if its edges include the edge. So the edges of a shortcut
+ * are exactly what a full index of the graph would hold for it (checked on the whole
+ * DE+NL+BE+LU graph: same shortcuts for every level 0/1 edge).
  */
 export class ShortcutIndex {
   readonly stats: ShortcutIndexStats;
-  /** Tile keys of the indexed tiles; a tile's position here is its ordinal. */
-  private readonly tileKeys: Float64Array;
-  private readonly ordinals: Map<number, number>;
-  /** First bit of each tile in the live-edge bitmap (`edgeBits`). */
-  private readonly bitOffsets: Uint32Array;
-  /** Shortcut k: edge `scEdge[k]` of tile `scTile[k]`. */
-  private readonly scTile: Uint16Array;
-  private readonly scEdge: Uint32Array;
-  /** Shortcut k's regular edges are at positions `start[k] .. start[k + 1] - 1`. */
-  private readonly start: Uint32Array;
-  /** Edge index in the shortcut's tile, or CROSS_TILE | index into `crossTile`. */
-  private readonly bases: Uint32Array;
-  private readonly crossTile: Float64Array;
-  /** Meters; LONG_EDGE means look in `longEdges` (by position). */
-  private readonly lengths: Uint16Array;
-  private readonly longEdges: Map<number, number>;
-  /** Default speed of each regular edge in km/h (from the tile). */
-  private readonly speeds: Uint8Array;
-  /** Scratch bitmap: which edges of the indexed tiles have live data (one bit each). */
-  private readonly edgeBits: Uint8Array;
+  private readonly tileOf: TileLookup;
+  private readonly keys: number[];
+  private readonly edgeCounts: number[];
+  private readonly release: () => void;
+  /** Regular edge → the shortcut over it, NONE, or several (two directions of a ferry, …). */
+  private readonly covering = new Map<number, number | number[]>();
+  /** Shortcut → its edges in `pool` (see SPAN), or NONE; recovered once each. */
+  private readonly recovered = new Map<number, number>();
+  private readonly pool = new EdgePool();
 
-  private constructor(parts: {
-    tileKeys: number[];
-    edgeCounts: number[];
-    scTile: Uint16Array;
-    scEdge: Uint32Array;
-    start: Uint32Array;
-    bases: Uint32Array;
-    crossTile: number[];
-    lengths: Uint16Array;
-    longEdges: Map<number, number>;
-    speeds: Uint8Array;
-    stats: Omit<ShortcutIndexStats, "baseEdges" | "bytes">;
-  }) {
-    this.tileKeys = Float64Array.from(parts.tileKeys);
-    this.ordinals = new Map(parts.tileKeys.map((key, i) => [key, i]));
-    this.bitOffsets = new Uint32Array(parts.tileKeys.length + 1);
-    parts.edgeCounts.forEach((n, i) => {
-      this.bitOffsets[i + 1] = (this.bitOffsets[i] as number) + n;
-    });
-    this.edgeBits = new Uint8Array(Math.ceil((this.bitOffsets.at(-1) as number) / 8));
-    this.scTile = parts.scTile;
-    this.scEdge = parts.scEdge;
-    this.start = parts.start;
-    this.bases = parts.bases;
-    this.crossTile = Float64Array.from(parts.crossTile);
-    this.lengths = parts.lengths;
-    this.longEdges = parts.longEdges;
-    this.speeds = parts.speeds;
-    const bytes = [
-      this.tileKeys,
-      this.bitOffsets,
-      this.edgeBits,
-      this.scTile,
-      this.scEdge,
-      this.start,
-      this.bases,
-      this.crossTile,
-      this.lengths,
-      this.speeds,
-    ].reduce((sum, a) => sum + a.byteLength, 0);
-    this.stats = { ...parts.stats, baseEdges: this.bases.length, bytes };
-  }
-
-  /** Recovers every shortcut of the given tiles (levels 0 and 1; others have none). */
-  static build(tileKeys: Iterable<number>, tileOf: TileLookup): ShortcutIndex {
+  /**
+   * @param tileKeys  the tiles of the graph (only levels 0 and 1 are used)
+   * @param tileOf    tiles by key
+   * @param release   called by `close()` (closes the extract)
+   */
+  constructor(tileKeys: Iterable<number>, tileOf: TileLookup, release: () => void = () => {}) {
     const t0 = performance.now();
-    const keys: number[] = [];
-    const edgeCounts: number[] = [];
+    this.tileOf = tileOf;
+    this.release = release;
+    this.keys = [];
+    this.edgeCounts = [];
     for (const key of tileKeys) {
       if (decodeGraphId(key).level > 1) continue;
       const tile = tileOf(key);
       if (!tile) continue;
-      keys.push(key);
-      edgeCounts.push(tile.edgeCount);
+      this.keys.push(key);
+      this.edgeCounts.push(tile.edgeCount);
     }
-    const ordinals = new Map(keys.map((key, i) => [key, i]));
-    if (keys.length > 0xffff) throw new Error("too many level 0/1 tiles for the shortcut index");
-
-    const scTile = new Grow(Uint16Array);
-    const scEdge = new Grow(Uint32Array);
-    const start = new Grow(Uint32Array);
-    const bases = new Grow(Uint32Array);
-    const lengths = new Grow(Uint16Array);
-    const speeds = new Grow(Uint8Array);
-    const crossTile: number[] = [];
-    const longEdges = new Map<number, number>();
-    start.push(0);
-    let shortcuts = 0;
-    let unrecovered = 0;
-    keys.forEach((key, ordinal) => {
-      const tile = tileOf(key) as GraphTile;
-      for (let i = 0; i < tile.edgeCount; i++) {
-        if (!tile.edge(i).isShortcut) continue;
-        shortcuts++;
-        const edges = recoverShortcut(tileOf, key + i * EDGE_ID_UNIT);
-        if (!edges) {
-          unrecovered++;
-          continue;
-        }
-        scTile.push(ordinal);
-        scEdge.push(i);
-        for (const e of edges) {
-          const edgeTileKey = tileKeyOf(e);
-          const edgeIndex = decodeGraphId(e).id;
-          const edge = (tileOf(edgeTileKey) as GraphTile).edge(edgeIndex);
-          if (edgeTileKey === key) bases.push(edgeIndex);
-          else {
-            bases.push(CROSS_TILE | crossTile.length);
-            crossTile.push(e);
-          }
-          if (edge.length >= LONG_EDGE) longEdges.set(lengths.length, edge.length);
-          lengths.push(Math.min(edge.length, LONG_EDGE));
-          speeds.push(edge.speed);
-        }
-        start.push(bases.length);
-      }
-    });
-    // edges in other tiles must be in the index's tiles too, for the live-edge bitmap
-    for (const e of crossTile)
-      if (!ordinals.has(tileKeyOf(e))) throw new Error("shortcut leaves the level 0/1 tiles");
-    return new ShortcutIndex({
-      tileKeys: keys,
-      edgeCounts,
-      scTile: scTile.done(),
-      scEdge: scEdge.done(),
-      start: start.done(),
-      bases: bases.done(),
-      crossTile,
-      lengths: lengths.done(),
-      longEdges,
-      speeds: speeds.done(),
-      stats: {
-        tiles: keys.length,
-        shortcuts,
-        unrecovered,
-        buildMs: Math.round(performance.now() - t0),
-      },
-    });
+    this.stats = {
+      tiles: this.keys.length,
+      edgesLookedUp: 0,
+      edgesCovered: 0,
+      shortcuts: 0,
+      unrecovered: 0,
+      baseEdges: 0,
+      walksCut: 0,
+      bytes: 0,
+      openMs: Math.round(performance.now() - t0),
+      lookupMs: 0,
+    };
   }
 
   /**
-   * Builds the index from Valhalla's tile extract (`valhalla_tiles.tar`): the nodes and edges
-   * of the level 0 and 1 tiles, read through 8 MB of pages.
+   * Opens Valhalla's tile extract (`valhalla_tiles.tar`): lists its level 0 and 1 tiles and
+   * checks their headers (the constructor, one page of the file per tile: 97 tiles and 25 MB
+   * for the four countries). Edges are read later, through 8 MB of pages, as lookups need them.
    */
   static fromTar(path: string): ShortcutIndex {
+    const t0 = performance.now();
     const fd = openSync(path, "r");
     try {
       const entries = new Map<number, TarTile>();
@@ -301,41 +262,37 @@ export class ShortcutIndex {
         if (decodeGraphId(t.tileKey).level <= 1) entries.set(t.tileKey, t);
       const file = new PagedFile(fd);
       const tiles = new Map<number, GraphTile>();
-      for (const [key, entry] of entries)
-        tiles.set(key, new GraphTile(file, entry.offset, entry.size));
-      const tileOf: TileLookup = (key) => tiles.get(key);
-      return ShortcutIndex.build(
+      const tileOf: TileLookup = (key) => {
+        let tile = tiles.get(key);
+        if (!tile) {
+          const entry = entries.get(key);
+          if (!entry) return undefined;
+          tile = new GraphTile(file, entry.offset, entry.size);
+          tiles.set(key, tile);
+        }
+        return tile;
+      };
+      const index = new ShortcutIndex(
         [...entries.keys()].sort((a, b) => a - b),
         tileOf,
+        () => closeSync(fd),
       );
-    } finally {
+      index.stats.openMs = Math.round(performance.now() - t0);
+      return index;
+    } catch (err) {
       closeSync(fd);
+      throw err;
     }
   }
 
-  /** GraphId of the regular edge at position p of shortcut k. */
-  private baseId(k: number, p: number): number {
-    const b = this.bases[p] as number;
-    if (b & CROSS_TILE) return this.crossTile[b & ~CROSS_TILE] as number;
-    return (this.tileKeys[this.scTile[k] as number] as number) + b * EDGE_ID_UNIT;
+  /** Closes the tile extract. */
+  close(): void {
+    this.release();
   }
 
-  /** The edge's bit in `edgeBits`; undefined for edges outside the indexed tiles. */
-  private bitOf(edgeId: number): number | undefined {
-    const ordinal = this.ordinals.get(tileKeyOf(edgeId));
-    if (ordinal === undefined) return undefined;
-    const first = this.bitOffsets[ordinal] as number;
-    const bit = first + decodeGraphId(edgeId).id;
-    // an id past the tile's edges (from another graph build) would mark another tile's edge
-    return bit < (this.bitOffsets[ordinal + 1] as number) ? bit : undefined;
-  }
-
-  /** The indexed tiles and their number of edges (to check them against traffic.tar). */
+  /** The level 0/1 tiles and their number of edges (to check them against traffic.tar). */
   tiles(): { tileKey: number; edgeCount: number }[] {
-    return [...this.tileKeys].map((tileKey, i) => ({
-      tileKey,
-      edgeCount: (this.bitOffsets[i + 1] as number) - (this.bitOffsets[i] as number),
-    }));
+    return this.keys.map((tileKey, i) => ({ tileKey, edgeCount: this.edgeCounts[i] as number }));
   }
 
   /**
@@ -345,99 +302,185 @@ export class ShortcutIndex {
    *   at its live speed, or at its default speed from the tile if it has none.
    */
   shortcutSpeeds(live: ReadonlyMap<number, EdgeLive>): Map<number, EdgeLive> {
-    const bits = this.edgeBits;
-    bits.fill(0);
-    let any = false;
+    const t0 = performance.now();
+    const hit = new Set<number>();
+    let fresh: number[] | undefined;
     for (const edgeId of live.keys()) {
-      const bit = this.bitOf(edgeId);
-      if (bit === undefined) continue;
-      bits[bit >>> 3] = (bits[bit >>> 3] as number) | (1 << (bit & 7));
-      any = true;
+      const covering = this.covering.get(edgeId);
+      if (covering === undefined) {
+        if (decodeGraphId(edgeId).level <= 1) {
+          fresh ??= [];
+          fresh.push(edgeId);
+        }
+      } else if (typeof covering === "number") {
+        if (covering !== NONE) hit.add(covering);
+      } else for (const id of covering) hit.add(id);
     }
-    const result = new Map<number, EdgeLive>();
-    if (!any) return result;
-
-    for (let k = 0; k < this.scTile.length; k++) {
-      const from = this.start[k] as number;
-      const to = this.start[k + 1] as number;
-      const tileBit = this.bitOffsets[this.scTile[k] as number] as number;
-      let hit = false;
-      for (let p = from; p < to && !hit; p++) {
-        const b = this.bases[p] as number;
-        const bit =
-          b & CROSS_TILE ? this.bitOf(this.crossTile[b & ~CROSS_TILE] as number) : tileBit + b;
-        hit = bit !== undefined && ((bits[bit >>> 3] as number) & (1 << (bit & 7))) !== 0;
+    if (fresh) {
+      // tile by tile, in edge order: neighbouring lookups read the same pages
+      fresh.sort((a, b) => tileKeyOf(a) - tileKeyOf(b) || a - b);
+      for (const edgeId of fresh) {
+        const found = this.lookUp(edgeId);
+        if (found.length === 0) this.covering.set(edgeId, NONE);
+        else this.covering.set(edgeId, found.length === 1 ? (found[0] as number) : found);
+        for (const id of found) hit.add(id);
+        this.stats.edgesLookedUp++;
+        if (found.length) this.stats.edgesCovered++;
       }
-      if (!hit) continue;
+      this.stats.bytes = this.estimateBytes();
+    }
 
+    const result = new Map<number, EdgeLive>();
+    for (const id of hit) {
+      const at = this.recovered.get(id) as number;
+      const from = Math.floor(at / SPAN);
+      const to = from + (at % SPAN);
+      const { ids, lengths, speeds } = this.pool;
       let closed = false;
       let meters = 0;
       let hours = 0;
       for (let p = from; p < to; p++) {
-        const state = live.get(this.baseId(k, p));
+        const state = live.get(ids[p] as number);
         if (state && (state.closed || state.speedKph <= 0)) {
           closed = true;
           break;
         }
-        const short = this.lengths[p] as number;
-        const length = short === LONG_EDGE ? (this.longEdges.get(p) as number) : short;
-        const kph = state ? state.speedKph : (this.speeds[p] as number);
+        const length = lengths[p] as number;
+        const kph = state ? state.speedKph : (speeds[p] as number);
         meters += length;
         // an edge without a default speed (not expected on car roads) counts as free
         if (kph > 0) hours += length / 1000 / kph;
       }
-      const id =
-        (this.tileKeys[this.scTile[k] as number] as number) +
-        (this.scEdge[k] as number) * EDGE_ID_UNIT;
       if (closed) result.set(id, { speedKph: 0, closed: true });
       else if (hours > 0) result.set(id, { speedKph: meters / 1000 / hours });
     }
+    this.stats.lookupMs += Math.round(performance.now() - t0);
     return result;
+  }
+
+  /**
+   * The shortcuts whose regular edges include this edge (usually one or none). Not kept:
+   * `shortcutSpeeds` remembers its lookups; `scripts/verify-shortcuts.ts` calls this for
+   * every edge of a graph.
+   */
+  lookUp(edgeId: number): number[] {
+    const tile = this.tileOf(tileKeyOf(edgeId));
+    const { id } = decodeGraphId(edgeId);
+    if (!tile || id >= tile.edgeCount) return [];
+    const edge = tile.edge(id);
+    if (edge.isShortcut) return [];
+    const found: number[] = [];
+    const consider = (shortcutId: number) => {
+      if (found.includes(shortcutId)) return;
+      if (this.covers(shortcutId, edgeId)) found.push(shortcutId);
+    };
+    // Walk back from the edge (`current`) towards the node where a shortcut over it begins.
+    let current = edgeId;
+    let inner = edge.canFormShortcut; // else it can only be a shortcut's first edge
+    for (let steps = 0; ; steps++) {
+      if (steps >= MAX_WALK) {
+        this.stats.walksCut++;
+        break;
+      }
+      const begin = startNode(this.tileOf, current);
+      if (begin === undefined) break;
+      const node = this.nodeAt(begin);
+      if (!node) break;
+      // shortcuts leaving the node; a shortcut begins only at a node none passes through
+      let shortcuts = false;
+      let candidates = 0;
+      let other = -1;
+      let self = false;
+      for (let i = node.first; i < node.first + node.count; i++) {
+        const e = node.tile.edge(i);
+        if (e.isShortcut) {
+          shortcuts = true;
+          consider(node.tile.tileKey + i * EDGE_ID_UNIT);
+        } else if (e.canFormShortcut) {
+          candidates++;
+          if (node.tile.tileKey + i * EDGE_ID_UNIT === current) self = true;
+          else other = i;
+        }
+      }
+      // Valhalla contracts only nodes with exactly two such edges (`CanContract`)
+      if (!inner || shortcuts || candidates !== 2 || !self || other < 0) break;
+      // the edge before: the opposing edge of the node's other edge
+      const out = node.tile.edge(other);
+      const prevBegin = this.nodeAt(out.endNode);
+      if (!prevBegin) break;
+      const prevIndex = prevBegin.first + out.oppIndex;
+      if (prevIndex >= prevBegin.tile.edgeCount) break;
+      const prev = prevBegin.tile.edge(prevIndex);
+      const prevId = prevBegin.tile.tileKey + prevIndex * EDGE_ID_UNIT;
+      if (prevId === edgeId) break; // around a closed ring
+      // not the same road: at most the first edge of a shortcut (chosen by its mask), whose
+      // begin node is looked at next
+      inner = !prev.isShortcut && sameRoad(prev, edge);
+      current = prevId;
+    }
+    return found;
+  }
+
+  /** A node's tile and edge range, or undefined if it isn't in the graph. */
+  private nodeAt(nodeId: number): { tile: GraphTile; first: number; count: number } | undefined {
+    const tile = this.tileOf(tileKeyOf(nodeId));
+    const index = decodeGraphId(nodeId).id;
+    if (!tile || index >= tile.nodeCount) return undefined;
+    return { tile, ...tile.nodeEdges(index) };
+  }
+
+  /** Whether a shortcut's regular edges include the edge (recovering it the first time). */
+  private covers(shortcutId: number, edgeId: number): boolean {
+    let at = this.recovered.get(shortcutId);
+    if (at === undefined) {
+      at = NONE;
+      const edges = recoverShortcut(this.tileOf, shortcutId);
+      if (edges && edges.length < SPAN) {
+        at = this.pool.size * SPAN + edges.length;
+        for (const e of edges) {
+          const edge = (this.tileOf(tileKeyOf(e)) as GraphTile).edge(decodeGraphId(e).id);
+          this.pool.add(e, edge.length, edge.speed);
+        }
+        this.stats.shortcuts++;
+        this.stats.baseEdges += edges.length;
+      } else this.stats.unrecovered++;
+      this.recovered.set(shortcutId, at);
+    }
+    if (at === NONE) return false;
+    const from = Math.floor(at / SPAN);
+    const to = from + (at % SPAN);
+    for (let p = from; p < to; p++) if (this.pool.ids[p] === edgeId) return true;
+    return false;
+  }
+
+  /** The regular edges of a recovered shortcut (for tests and checks). */
+  edgesOf(shortcutId: number): number[] | undefined {
+    const at = this.recovered.get(shortcutId);
+    if (at === undefined || at === NONE) return undefined;
+    const from = Math.floor(at / SPAN);
+    return Array.from(this.pool.ids.subarray(from, from + (at % SPAN)));
+  }
+
+  private estimateBytes(): number {
+    // a Map entry of two numbers ~50 bytes (the two maps), plus the pool
+    return (this.covering.size + this.recovered.size) * 50 + this.pool.bytes;
   }
 }
 
-type TypedArray = Uint8Array | Uint16Array | Uint32Array;
-
-const CHUNK = 1 << 16;
-
-/**
- * A typed array filled in chunks (growing by doubling would leave each smaller copy behind
- * as garbage, and the large ones are freed only on a later GC).
- */
-class Grow<T extends TypedArray> {
-  private readonly chunks: T[] = [];
-  private last: T;
-  private used = 0;
-  private readonly make: new (
-    n: number,
-  ) => T;
-
-  constructor(make: new (n: number) => T) {
-    this.make = make;
-    this.last = new make(CHUNK);
-    this.chunks.push(this.last);
-  }
-
-  get length(): number {
-    return (this.chunks.length - 1) * CHUNK + this.used;
-  }
-
-  push(value: number): void {
-    if (this.used === CHUNK) {
-      this.last = new this.make(CHUNK);
-      this.chunks.push(this.last);
-      this.used = 0;
-    }
-    this.last[this.used++] = value;
-  }
-
-  /** One array of exactly the filled length; the chunks are let go. */
-  done(): T {
-    const all = new this.make(this.length);
-    this.chunks.forEach((chunk, i) => {
-      all.set(i === this.chunks.length - 1 ? chunk.subarray(0, this.used) : chunk, i * CHUNK);
-    });
-    this.chunks.length = 0;
-    return all;
-  }
+/** The fields `recoverShortcut` compares between a shortcut and its edges. */
+function sameRoad(a: DirectedEdge, b: DirectedEdge): boolean {
+  return (
+    a.forwardAccess === b.forwardAccess &&
+    a.reverseAccess === b.reverseAccess &&
+    a.sign === b.sign &&
+    a.use === b.use &&
+    a.classification === b.classification &&
+    a.roundabout === b.roundabout &&
+    a.link === b.link &&
+    a.toll === b.toll &&
+    a.destOnly === b.destOnly &&
+    a.destOnlyHgv === b.destOnlyHgv &&
+    a.surface === b.surface &&
+    a.use !== USE_CONSTRUCTION
+  );
 }
