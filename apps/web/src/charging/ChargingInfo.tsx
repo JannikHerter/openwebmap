@@ -72,7 +72,10 @@ export function ChargingInfo({ place }: { place: Place }) {
           // two rows can share plug and power, with another tariff
           <li key={`${c.plug}-${c.powerKw}-${c.dc}-${JSON.stringify(c.price ?? null)}`}>
             <span className="plug">
-              {t(PLUGS[c.plug])} · {c.powerKw} kW{c.dc ? " DC" : ""}
+              {t(PLUGS[c.plug])} ·{" "}
+              <bdi>
+                {c.powerKw} kW{c.dc ? " DC" : ""}
+              </bdi>
               {perPlug && c.price ? ` · ${formatChargePrice(c.price)}` : ""}
             </span>
             {c.available === undefined ? (

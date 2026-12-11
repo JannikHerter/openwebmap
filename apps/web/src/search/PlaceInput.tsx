@@ -13,6 +13,7 @@ import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
+import { AddressText } from "../ui/AddressText.tsx";
 import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { searchDelay, stillMatching } from "./asYouType.ts";
@@ -446,6 +447,8 @@ export function PlaceInput({
           ref={inputRef}
           type="search"
           role="combobox"
+          // a Latin name or a coordinate in its own direction (in Arabic: its start shows)
+          dir="auto"
           aria-label={ariaLabel ?? placeholder}
           aria-expanded={open}
           aria-controls={listId}
@@ -542,10 +545,12 @@ export function PlaceInput({
                     {[
                       listOf(place),
                       place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
-                      place.address,
+                      place.address ? (
+                        <AddressText key="address" text={place.address} />
+                      ) : undefined,
                     ]
                       .filter(Boolean)
-                      .join(" · ")}
+                      .flatMap((part, i) => (i ? [" · ", part] : [part]))}
                   </div>
                 ) : null}
               </div>

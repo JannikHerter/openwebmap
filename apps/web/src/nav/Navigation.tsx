@@ -1003,12 +1003,15 @@ export function Navigation() {
         {ahead && !arrived ? (
           <div className="nav-traffic" role="status">
             <Icon name="traffic" size={18} />
-            <span>
+            {/* the title in its own direction: a German title in Arabic is cut at its end */}
+            <span className="nav-traffic-title" dir="auto">
               {eventTitle(ahead.event)}
-              {ahead.event.delayMinutes
-                ? ` · ${t("delay", { min: ahead.event.delayMinutes })}`
-                : ""}
             </span>
+            {ahead.event.delayMinutes ? (
+              <span className="nav-traffic-delay">
+                · {t("delay", { min: ahead.event.delayMinutes })}
+              </span>
+            ) : null}
             <strong>{formatDistance(ahead.aheadM)}</strong>
           </div>
         ) : null}

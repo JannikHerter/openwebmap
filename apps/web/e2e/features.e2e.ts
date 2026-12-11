@@ -1982,3 +1982,62 @@ test("mobile: the place card's handle swipes the sheet down and up again", async
   await expect(handle).toHaveAttribute("aria-expanded", "true");
   await expect(card).toBeVisible();
 });
+
+test("Arabic: Latin names, numbers and coordinates keep their own direction", async ({
+  page,
+  isMobile,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"ar"'));
+  const ltr = (el: Element) => el.matches(":dir(ltr)");
+  // a stop given as a coordinate: "52.50000, 13.10000", not "13.10000 ,52.50000"
+  await page.goto(
+    "/?dir=13.369545,52.525083;13.1,52.5;13.066642,52.391670&names=Berlin%20Hbf||Potsdam%20Hbf&mode=auto",
+  );
+  const stop = page.locator(".waypoint input").nth(1);
+  await expect(stop).toHaveValue("52.50000, 13.10000");
+  expect(await stop.evaluate(ltr)).toBe(true);
+  // a dropped pin's coordinate likewise
+  await page.goto("/?place=13.1,52.5");
+  await expect(page.locator(".place-header bdi")).toHaveText("52.50000, 13.10000");
+  expect(await page.locator(".place-header bdi").evaluate(ltr)).toBe(true);
+  // the forecast's rain in the language's unit: "3 مم", not "mm 3"
+  const day = new Date().toISOString().slice(0, 10);
+  await page.route("**/api/places/v1/forecast?*", (route) =>
+    route.fulfill({
+      json: {
+        station: { name: "TEST", distanceKm: 5 },
+        issued: new Date().toISOString(),
+        hours: [{ time: new Date(Date.now() + 3600_000).toISOString(), tempC: 7, sky: "rain" }],
+        days: [{ date: day, sky: "rain", maxC: 8, minC: 2, precipMm: 3.2 }],
+      },
+    }),
+  );
+  await page.route("**/api/places/v1/street?*", (route) =>
+    route.fulfill({
+      json: {
+        picture: {
+          collection: "c0000000-0000-4000-8000-000000000000",
+          id: "a0000000-0000-4000-8000-000000000001",
+          lngLat: [6.9583, 50.9413],
+          url: "/icon.svg",
+          panorama: false,
+          source: "Panoramax",
+          sourceUrl: "https://example.org/pic",
+        },
+      },
+    }),
+  );
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  const forecast = page.locator(".place-card .forecast");
+  await forecast.locator("summary").click({ timeout: 20_000 });
+  await expect(forecast.locator(".forecast-days")).toContainText("3 مم");
+  if (isMobile) return;
+  // the street photo viewer beside the side panel, which is on the right in Arabic
+  await page.getByRole("button", { name: "صور الشوارع" }).click();
+  const dialog = page.locator(".street-dialog");
+  await expect(dialog).toBeVisible();
+  const panel = await page.locator(".panel").first().boundingBox();
+  const box = await dialog.boundingBox();
+  if (!panel || !box) throw new Error("no panel or dialog");
+  expect(box.x + box.width).toBeLessThanOrEqual(panel.x);
+});
