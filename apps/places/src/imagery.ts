@@ -577,7 +577,8 @@ export function tileLayers(
   y: number,
 ): TileLayer[] {
   const centre = selectSource(sources, z, x, y);
-  if (z < ORTHO_MIN_ZOOM) return centre ? [{ source: centre, transparent: false }] : [];
+  if (z < ORTHO_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y))
+    return centre ? [{ source: centre, transparent: false }] : [];
   const [w, s, e, n] = tileBounds(z, x, y);
   const mLat = BORDER_MARGIN_DEG;
   const mLon = BORDER_MARGIN_DEG / Math.cos((((s + n) / 2) * Math.PI) / 180);
@@ -756,15 +757,18 @@ function photosInView(
     const first = sources.find((src) => covers(src, p));
     if (first) found.add(first);
   }
-  // small areas between the samples: a source whose border runs through the view
+  // small areas between the samples: a source whose border runs through the view, or as
+  // close to it as tiles stack a neighbour's photos in (tileLayers)
+  const mLon = BORDER_MARGIN_DEG / Math.cos((((s + n) / 2) * Math.PI) / 180);
+  const near: Box = [w - mLon, s - BORDER_MARGIN_DEG, e + mLon, n + BORDER_MARGIN_DEG];
   for (const src of sources) {
     const border = src.rings.some(
       ({ ring, bbox: b }) =>
-        b[0] <= e &&
-        b[2] >= w &&
-        b[1] <= n &&
-        b[3] >= s &&
-        ring.some(([x, y]) => x >= w && x <= e && y >= s && y <= n),
+        b[0] <= near[2] &&
+        b[2] >= near[0] &&
+        b[1] <= near[3] &&
+        b[3] >= near[1] &&
+        crossesBox(ring, near),
     );
     if (border) found.add(src);
   }

@@ -25,7 +25,8 @@ export interface ImageryTile {
 }
 
 export type FetchResult =
-  | { status: "ok"; tile: ImageryTile; cached: boolean }
+  /** `stale`: an outdated copy, as the publisher failed. */
+  | { status: "ok"; tile: ImageryTile; cached: boolean; stale?: boolean }
   | { status: "busy" }
   | { status: "error" };
 
@@ -117,14 +118,16 @@ export class TileCache {
     }
     const result = await pending;
     // the publisher is busy or down: an outdated tile is better than none
-    if (result.status !== "ok" && cached) return { status: "ok", tile: cached.tile, cached: true };
+    if (result.status !== "ok" && cached)
+      return { status: "ok", tile: cached.tile, cached: true, stale: true };
     return result;
   }
 
   /**
    * The layers of a tile (imagery.ts `tileLayers`, bottom first) stacked into one PNG. A
-   * publisher that is busy: "busy", as with one publisher. One that fails: the others'
-   * photos, not kept, so the next request tries again; an outdated stacked tile is better.
+   * publisher that is busy: "busy", as with one publisher. One that fails (or answers with
+   * an outdated copy): the others' photos (or the copy), not kept, so a later request tries
+   * again; an outdated stacked tile is better.
    */
   async getStacked(layers: TileLayer[], z: number, x: number, y: number): Promise<StackedResult> {
     const ids = layers.map((l) => l.source.id).reverse();
@@ -170,7 +173,9 @@ export class TileCache {
     });
     if (drawn.length === 0) return { status: "error" };
     const body = encodePng(stack(drawn.map((d) => d.image)));
-    const complete = drawn.length === layers.length;
+    // an outdated part isn't kept either: it would stay for another TTL
+    const complete =
+      drawn.length === layers.length && results.every((r) => r.status === "ok" && !r.stale);
     if (complete) await this.store(key, "png", body);
     return {
       status: "ok",
@@ -254,7 +259,12 @@ export class TileCache {
     key: string,
     url: string,
   ): Promise<FetchResult> {
-    if (!(await this.acquire(source.id))) return { status: "busy" };
+    if (!(await this.acquire(source.id))) {
+      // paused after failures: the publisher is down, not busy (a border tile shows the
+      // neighbours' photos then)
+      const down = this.opts.now() < this.budget(source.id).pausedUntil;
+      return { status: down ? "error" : "busy" };
+    }
     let ok = false;
     try {
       const res = await this.opts.fetch(url, {

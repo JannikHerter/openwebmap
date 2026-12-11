@@ -130,6 +130,11 @@ describe("tile → layers", () => {
     // Vaals: the Netherlands (JPEG tiles, white where they have no photos), NRW and Wallonia
     expect(layers(6.02, 50.77, 14)).toEqual(["nl"]);
   });
+
+  it("nothing past the photos' zoom or for invalid tiles", () => {
+    expect(layers(9.99, 48.395, 20)).toEqual([]);
+    expect(tileLayers(sources, 16, 2 ** 16, 0)).toEqual([]);
+  });
 });
 
 describe("upstream URLs", () => {
@@ -204,6 +209,12 @@ describe("attribution in view", () => {
     expect(ids).toContain("nl");
     expect(ids).toContain("be-wal");
     expect(ids).not.toContain("de-by");
+    // a view in Wallonia this close to Flanders: its tiles stack Flanders' photos in
+    const [lon, lat] = tileCenter(19, 268522, 176165);
+    const d = 0.001;
+    expect(
+      sourcesInView(sources, [lon - d, lat - d, lon + d, lat + d], 18).map((s) => s.id),
+    ).toEqual(["be-vlg", "be-wal"]);
     // Berlin centre: Berlin's own imagery, not Brandenburg's
     expect(sourcesInView(sources, [13.38, 52.51, 13.42, 52.53], 15).map((s) => s.id)).toEqual([
       "de-be",
@@ -311,6 +322,35 @@ describe("tile cache", () => {
     expect(urls).toHaveLength(2);
   });
 
+  it("doesn't keep a stacked tile made with an outdated part", async () => {
+    const by = IMAGERY_SOURCES.find((s) => s.id === "de-by") as ImagerySource;
+    const bw = IMAGERY_SOURCES.find((s) => s.id === "de-bw") as ImagerySource;
+    const png = encodePng({ width: 1, height: 1, data: Uint8Array.from([9, 9, 9, 255]) });
+    let now = Date.now();
+    let bwDown = false;
+    const c = cache(
+      (async (url: string) =>
+        bwDown && url.includes("lgl-bw")
+          ? new Response("down", { status: 500 })
+          : new Response(png, {
+              headers: { "content-type": "image/png" },
+            })) as unknown as typeof fetch,
+      { now: () => now },
+    );
+    const layers = [
+      { source: by, transparent: true },
+      { source: bw, transparent: true },
+    ];
+    expect((await c.get(bw, 17, 7, 7, true)).status).toBe("ok"); // a part, from before
+    now += 120_000; // past the TTL
+    bwDown = true;
+    const old = await c.getStacked(layers, 17, 7, 7);
+    expect(old.status === "ok" && old.complete).toBe(false); // the outdated part, not kept
+    bwDown = false;
+    const fresh = await c.getStacked(layers, 17, 7, 7);
+    expect(fresh.status === "ok" && fresh.complete).toBe(true);
+  });
+
   it("rejects non-image answers (e.g. WMS exception XML)", async () => {
     const xml = (async () =>
       new Response("<ServiceException/>", {
@@ -396,6 +436,7 @@ describe("imagery HTTP API", () => {
       "owsproxy.lgl-bw.de": half(false, 200),
     };
     let down = ""; // a publisher's host that fails
+    let clock = Date.now();
     const urls: string[] = [];
     const options = (extra: Partial<ConstructorParameters<typeof TileCache>[0]> = {}) => ({
       dir: mkdtempSync(join(dir, "stacked-")),
@@ -404,6 +445,7 @@ describe("imagery HTTP API", () => {
       userAgent: "test",
       concurrency: 4,
       ratePerSecond: 100,
+      now: () => clock,
       ...extra,
       fetch: (async (url: string) => {
         urls.push(url);
@@ -443,7 +485,14 @@ describe("imagery HTTP API", () => {
     expect(partial.status).toBe(200);
     expect(partial.headers.get("x-imagery-source")).toBe("de-by");
     expect(partial.headers.get("cache-control")).toBe("public, max-age=300");
+    // down for a while (paused after 5 failures): still the other's photos, not 503
+    for (let i = 0; i < 6; i++) {
+      const again = await get(z, x, y + 1);
+      expect(again.status).toBe(200);
+      expect(again.headers.get("x-imagery-source")).toBe("de-by");
+    }
     down = "";
+    clock += 61_000; // past the pause
     const whole = await get(z, x, y + 1);
     expect(whole.headers.get("x-imagery-source")).toBe("de-bw,de-by");
     // none there: try again

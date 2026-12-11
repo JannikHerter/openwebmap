@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { decodePng, encodePng, PngError, type Rgba, stack } from "../src/png.ts";
 
@@ -66,6 +67,20 @@ describe("PNG decoding", () => {
     expect(() => decodePng(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toThrow(PngError);
     const truncated = read("rgb").subarray(0, 60);
     expect(() => decodePng(truncated)).toThrow();
+  });
+
+  it("inflates no more than the image needs", () => {
+    // a 1×1 RGB image whose data inflates to 64 MB
+    const png = Buffer.from(
+      encodePng({ width: 1, height: 1, data: Uint8Array.from([1, 2, 3, 255]) }),
+    );
+    const bomb = deflateSync(Buffer.alloc(64 * 1024 * 1024));
+    const head = png.subarray(0, 33); // signature + IHDR
+    const idat = Buffer.alloc(12 + bomb.length);
+    idat.writeUInt32BE(bomb.length, 0);
+    idat.write("IDAT", 4, "latin1");
+    bomb.copy(idat, 8);
+    expect(() => decodePng(Buffer.concat([head, idat]))).toThrow(/larger than|too large|exceed/i);
   });
 });
 

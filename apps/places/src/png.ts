@@ -1,4 +1,4 @@
-import { deflateSync, inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 /**
  * Just enough PNG to stack aerial tiles of neighbouring publishers (imagery.ts `tileLayers`):
@@ -61,7 +61,8 @@ export function decodePng(body: Uint8Array): Rgba {
 
   const bpp = Math.max(1, (channels * depth) / 8); // bytes per pixel, for the filters
   const stride = Math.ceil((width * channels * depth) / 8);
-  const raw = inflateSync(Buffer.concat(idat));
+  // no more than the image needs: a broken answer can't inflate to gigabytes
+  const raw = inflateSync(Buffer.concat(idat), { maxOutputLength: (stride + 1) * height });
   if (raw.length < (stride + 1) * height) throw new PngError("image data too short");
   const rows = unfilter(raw, stride, height, bpp);
 
@@ -197,18 +198,6 @@ function chunk(kind: string, data: Buffer): Buffer {
   const crc = Buffer.alloc(4);
   crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
   return Buffer.concat([head, data, crc]);
-}
-
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff;
-  for (const b of buf) c = (CRC_TABLE[(c ^ b) & 255] ?? 0) ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
 }
 
 /**
