@@ -243,7 +243,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `map/transitLayer.ts`; its badge image is drawn by `MapController.transitBadge`, and the POI
   filter it needs travels in the POI layer's `metadata["owm:transit-filter"]`), hiking and cycle
   routes, indoor maps with a floor picker
-  from zoom 17 (`levelsOf`, web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
+  from zoom 17 (the floors drawn where no panel covers the map, the map dimmed off the ground
+  floor, the basemap's shops on other floors hidden: `otherFloorPois`; web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
   archive), and "3D", which tilts the map so the buildings stand up (a building with
   `building:part`s is drawn by its parts, its outline flat: `core/geo/BuildingParts.kt`, web:
   `map/buildings3d.ts`, which marks those outlines with feature-state; MapLibre Native has no

@@ -9,6 +9,7 @@ import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 type DevMap = {
   loaded: () => boolean;
   getLayer: (id: string) => unknown;
+  getLayoutProperty: (id: string, name: string) => unknown;
   getProjection: () => { type?: string } | undefined;
   getSource: (id: string) => { tiles?: string[] } | undefined;
   isSourceLoaded: (id: string) => boolean;
@@ -150,10 +151,29 @@ test("indoor maps show a floor picker where buildings have levels", async ({ pag
   await openLayers(page);
   await page.getByRole("button", { name: "Indoor maps" }).click();
   await expect.poll(() => hasLayer(page, "owm-indoor-fill")).toBe(true);
+  // on a phone the sheet would cover the picker
+  await page
+    .getByRole("dialog", { name: "Map layers" })
+    .getByRole("button", { name: "Close" })
+    .click();
   const picker = page.getByRole("group", { name: /Floor|Level/i });
   await expect(picker).toBeVisible({ timeout: 20_000 });
+  await expect(picker).toContainText("Floor");
   const levels = picker.getByRole("button");
   expect(await levels.count()).toBeGreaterThan(1);
+
+  // off the ground floor the street map underneath is dimmed, on it not
+  const dim = () =>
+    page.evaluate(() =>
+      (window as unknown as { __owmMap: DevMap }).__owmMap.getLayoutProperty(
+        "owm-indoor-dim",
+        "visibility",
+      ),
+    );
+  await picker.getByRole("button", { name: "0", exact: true }).click();
+  await expect.poll(dim).toBe("none");
+  await levels.filter({ hasNotText: /^0$/ }).first().click();
+  await expect.poll(dim).toBe("visible");
 });
 
 test("globe view switches the projection", async ({ page }) => {
