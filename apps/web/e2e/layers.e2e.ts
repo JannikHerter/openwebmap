@@ -255,7 +255,7 @@ test("rain radar shows one DWD image per frame with a time slider", async ({ pag
   await expect.poll(() => hasLayer(page, "owm-radar")).toBe(true);
   // Switzerland's and Austria's products are drawn into the frames: credited with DWD
   await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText(
-    "Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss, GeoSphere Austria (CC BY 4.0)",
+    "Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)",
   );
   await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Deutscher Wetterdienst");
   const slider = page.getByRole("slider", { name: "Radar time" });

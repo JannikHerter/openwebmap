@@ -12,6 +12,8 @@ import {
   ELSEWHERE,
   type Lookup,
   paintRain,
+  rainClass,
+  rainClasses,
   SWISS,
 } from "../src/radar/composite.ts";
 import { ForeignRadar } from "../src/radar/foreign.ts";
@@ -149,7 +151,10 @@ describe("composite", () => {
         [0, 1, 0, 0, 0, -1, 0, 0],
         [0, 0, 1, 1, 1, -1, 1, 1],
       ),
-      { ch: Float32Array.from([0, Number.NaN]), at: Float32Array.from([6, 0]) },
+      {
+        ch: rainClasses(Float32Array.from([0, Number.NaN])),
+        at: rainClasses(Float32Array.from([6, 0])),
+      },
     );
     expect([...img.data]).toEqual([
       // Switzerland: MeteoSwiss's 0 mm/h (dry, transparent) over DWD's rain
@@ -174,11 +179,28 @@ describe("composite", () => {
   it("draws GeoSphere's forecast into a measured frame only where DWD has no data", () => {
     const img = frame([RAIN, GREY, RAIN]);
     composite(img, lookup([AUSTRIA, AUSTRIA, SWISS], [-1, -1, 0], [0, 0, 0]), {
-      ch: Float32Array.from([Number.NaN]),
-      at: Float32Array.from([6]),
+      ch: rainClasses(Float32Array.from([Number.NaN])),
+      at: rainClasses(Float32Array.from([6])),
       atGapsOnly: true,
     });
     expect([...img.data]).toEqual([...RAIN, ...[0xff, 0xff, 0x01, 255], ...RAIN]);
+  });
+
+  it("counts a pixel to a country when its centre is inside the outline", () => {
+    // 10 × 10 pixels of 1° at the equator (Mercator rows ≈ degrees): centres at x + 0.5
+    const l = buildLookup(10, 10, [0, -5, 10, 5], {
+      AT: [
+        [
+          [2, -4],
+          [5, -4],
+          [5, 4],
+          [2, 4],
+          [2, -4],
+        ],
+      ],
+    });
+    const row = [...l.country.subarray(50, 60)];
+    expect(row).toEqual([0, 0, AUSTRIA, AUSTRIA, AUSTRIA, 0, 0, 0, 0, 0]);
   });
 
   it("finds a Bern pixel's cells and country", () => {
@@ -229,8 +251,8 @@ describe("ForeignRadar", () => {
     // 17:00: a past frame, the analysis of the run of 17:00 (offset 1, one step)
     const a = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
     expect(a.complete).toBe(true);
-    expect(a.ch?.[rzcCell(2_600_500, 1_189_500)]).toBe(5);
-    expect(a.at?.[nowcastCell(330_000, 300_000)]).toBeCloseTo(2);
+    expect(a.ch?.[rzcCell(2_600_500, 1_189_500)]).toBe(rainClass(5));
+    expect(a.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(2));
     expect(
       urls.filter((u) =>
         u.includes("forecast_offset=1&start=2026-12-11T17%3A00&end=2026-12-11T17%3A00"),
@@ -262,7 +284,7 @@ describe("ForeignRadar", () => {
       false,
     );
     expect(a.complete).toBe(true);
-    expect(a.ch?.[rzcCell(2_600_500, 1_189_500)]).toBe(5);
+    expect(a.ch?.[rzcCell(2_600_500, 1_189_500)]).toBe(rainClass(5));
     expect(
       urls.filter((u) => u.includes("meteoschweiz")).map((u) => /rzc(\d{9})/.exec(u)?.[1]),
     ).toEqual(["263451700", "263451655", "263451705"]);
@@ -278,7 +300,7 @@ describe("ForeignRadar", () => {
     const m = await radar.layers(Date.UTC(2026, 11, 11, 17, 20), false);
     expect(m.complete).toBe(false);
     expect(m.atGapsOnly).toBe(true);
-    expect(m.at?.[nowcastCell(330_000, 300_000)]).toBeCloseTo(4);
+    expect(m.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(4));
     expect(m.ch).toBeDefined();
     // once it's a forecast frame, the same step counts in full
     const f = await radar.layers(Date.UTC(2026, 11, 11, 17, 30), true);
@@ -301,9 +323,69 @@ describe("ForeignRadar", () => {
     newest = "2026-12-11T17:15+00:00";
     // the metadata read a minute ago still says 17:00: "offset 0 from 17:00" has no 17:00
     const a = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
-    expect(a.at?.[nowcastCell(330_000, 300_000)]).toBeCloseTo(2);
+    expect(a.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(2));
     expect(urls.filter((u) => u.endsWith("/metadata"))).toHaveLength(2);
     expect(urls.filter((u) => u.includes("forecast_offset=1"))).toHaveLength(1);
+  });
+
+  it("makes a frame again while MeteoSwiss's own file may still come, not once it's overdue", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 3));
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      if (url.endsWith("/metadata"))
+        return Response.json({ last_forecast_reftime: "2026-12-11T17:00+00:00" });
+      // 17:00 not published yet, 16:55 there
+      if (url.includes("meteoschweiz"))
+        return url.includes("rzc263451700")
+          ? new Response("", { status: 403 })
+          : new Response(files.rzc);
+      return new Response(files.step);
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    const early = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(early.ch).toBeDefined();
+    expect(early.complete).toBe(false);
+    // 20 minutes on, 17:00 is still missing: a gap, the neighbour is final
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 23));
+    const late = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(late.complete).toBe(true);
+    expect(urls.filter((u) => u.includes("rzc263451700"))).toHaveLength(2);
+    vi.useRealTimers();
+  });
+
+  it("asks GeoSphere again 2 minutes after a failure, and drops all grids on clear()", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 18, 0));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let down = true;
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      if (url.endsWith("/metadata"))
+        return Response.json({ last_forecast_reftime: "2026-12-11T17:15+00:00" });
+      if (url.includes("meteoschweiz")) return new Response(files.rzc);
+      return down ? new Response("", { status: 503 }) : new Response(files.step);
+    }) as unknown as typeof fetch;
+    const radar = new ForeignRadar("test", fetchImpl);
+    const at = () => urls.filter((u) => u.includes("forecast_offset")).length;
+    expect((await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false)).at).toBeUndefined();
+    down = false;
+    await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(at()).toBe(1);
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 18, 2, 1));
+    const again = await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(again.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(2));
+    expect(at()).toBe(2);
+    // from memory now; after clear() asked again
+    await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(at()).toBe(2);
+    radar.clear();
+    await radar.layers(Date.UTC(2026, 11, 11, 17, 0), false);
+    expect(at()).toBe(3);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("gives a forecast frame the newest run's step, and no MeteoSwiss", async () => {
@@ -311,7 +393,7 @@ describe("ForeignRadar", () => {
     const f = await radar.layers(Date.UTC(2026, 11, 11, 17, 30), true);
     expect(f).toMatchObject({ complete: true });
     expect(f.ch).toBeUndefined();
-    expect(f.at?.[nowcastCell(330_000, 300_000)]).toBeCloseTo(4);
+    expect(f.at?.[nowcastCell(330_000, 300_000)]).toBe(rainClass(4));
     expect(urls.some((u) => u.includes("meteoschweiz"))).toBe(false);
     expect(
       urls.filter((u) =>

@@ -181,6 +181,15 @@ export class RadarService {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.foreign = foreign;
+    // the national grids and the pixel lookup (~25 MB) only while someone looks at the radar
+    if (foreign) setInterval(() => this.trim(), 60_000).unref();
+  }
+
+  /** Drops what only making frames needs when nobody has looked at the radar for a while. */
+  trim(): void {
+    if (Date.now() - this.usedAt < WARM_WHILE_USED_MS) return;
+    this.lookup = undefined;
+    this.foreign?.radar.clear();
   }
 
   private refreshing: Promise<RadarFramesResponse> | undefined;

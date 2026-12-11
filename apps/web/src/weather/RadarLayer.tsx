@@ -18,12 +18,12 @@ const PLAY_STEP_MS = 1000;
 const MAX_FRAME_WAIT_MS = 8000;
 /**
  * DWD's and GeoSphere Austria's open data are CC BY 4.0, which asks for a link to the licence
- * (`licenses.ts`); MeteoSwiss's open data asks for the source. The two drawn into DWD's frames
+ * (`licenses.ts`), and so is MeteoSwiss's (opendatadocs.meteoswiss.ch terms of use). The two drawn into DWD's frames
  * in Switzerland and Austria (apps/places/src/radar/).
  */
 const attribution = (): string => {
   const cc = `<a href="${licenseUrl("CC BY 4.0")}" target="_blank" rel="license noopener">CC BY 4.0</a>`;
-  return `${t("attrRadar")} Deutscher Wetterdienst (${cc}), MeteoSwiss, GeoSphere Austria (${cc})`;
+  return `${t("attrRadar")} Deutscher Wetterdienst (${cc}), MeteoSwiss (${cc}), GeoSphere Austria (${cc})`;
 };
 
 /**

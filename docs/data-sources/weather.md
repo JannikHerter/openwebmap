@@ -105,7 +105,7 @@ DWD's colours, so the map stays one image per frame:
 | Grid | 710 × 640 cells of 1 km, LV95 (EPSG:2056) | 701 × 431 cells of 1 km, Austria Lambert (EPSG:31287), 8.1–17.7° E, 45.5–49.5° N |
 | Times | every 5 minutes, ~2 minutes late, measurements only | a run every 15 minutes: its analysis (the 15 minutes before its time), then 3 hours ahead; the last six runs can be asked for |
 | File | ODIM HDF5, ~90 kB, named by its time (no catalogue request) | NetCDF (HDF5), a whole run ~1.3 MB, one step ~0.7 MB |
-| Licence | Open Government Data: free use, "Source: MeteoSwiss" | CC BY 4.0, "GeoSphere Austria" |
+| Licence | CC BY 4.0, "Source: MeteoSwiss" ([terms of use](https://opendatadocs.meteoswiss.ch/general/terms-of-use)) | CC BY 4.0, "GeoSphere Austria" |
 | Limits | none published | 5 requests a second, 240 an hour |
 
 - **Where which:** in Switzerland and Liechtenstein MeteoSwiss's measurement, else (forecast
@@ -142,7 +142,9 @@ DWD's colours, so the map stays one image per frame:
 - **Requests:** only while someone has the radar open (the frames are made then): one
   MeteoSwiss file per measured frame (the one 5 minutes before or after where it is missing:
   the composite has gaps, 3 of 8 files between 17:00 and 17:35 on 2026-12-11; the storage
-  answers 403 for a missing file), GeoSphere's newest run once per run (its metadata every
+  answers 403 for a missing file; a frame with a neighbour's file is made again until its
+  own is 15 minutes overdue, it may just be late), GeoSphere two requests at a time (its
+  limit is 5 a second), GeoSphere's newest run once per run (its metadata every
   5 minutes), one step for a past frame; each file once, a failed one again after 2 minutes
   (60 s timeout: GeoSphere answered in up to 47 s on 2026-12-11, and no frame waits for it). When the metadata is behind a new run (the offsets then name other runs),
   it is read again once.
@@ -151,11 +153,18 @@ DWD's colours, so the map stays one image per frame:
   source was missing in is made again after 5 minutes, not kept for good; until then (and a
   forecast frame until its new version is made) the one made before is served at once. DWD's
   images are kept apart from the composites, so making a frame again doesn't download DWD's.
-  Measured on 2026-12-11: a frame composited in ~1.7 s once its files are there.
-- **Memory:** at most 4 MeteoSwiss grids (1.8 MB each) and 18 GeoSphere steps (1.2 MB each:
-  a run and the past hour's analyses), the pixel lookup (~13 MB) and 40 composites (~0.1 MB
-  each): ~45 MB.
-- **Off switch:** `PLACES_RADAR_FOREIGN=0` serves DWD's frames as they are.
+  Measured on 2026-12-11: a frame composited in ~1.7 s once its files are there, nearly all
+  of it waiting for the network: ~70 ms of CPU per frame, ~0.2 s once for the pixel lookup
+  and per GeoSphere run parsed.
+- **Memory:** the grids are kept as one byte per cell (the colour it gets): at most 12
+  MeteoSwiss grids (0.45 MB each) and 24 GeoSphere steps (0.3 MB each: a run and the past
+  hour's analyses), the pixel lookup (~13 MB) and 40 composites (~0.1 MB each): ~30 MB,
+  dropped (but the composites) when nobody has looked at the radar for 10 minutes. Measured
+  2026-12-11 against the real publishers (`--max-old-space-size=384`, 25 minutes of all 13
+  frames every minute, then 11 idle): RSS 87 → at most 200 MB, 143 MB at the end; the V8
+  heap stayed at 11–12 MB (the grids and images are outside it). Off in `compose.8gb.yml`.
+- **Off switch:** `PLACES_RADAR_FOREIGN=0` (in the shell or `infra/.env`, compose passes it to
+  the places container) serves DWD's frames as they are.
 
 ## Air quality
 

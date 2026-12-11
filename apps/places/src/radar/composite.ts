@@ -26,13 +26,35 @@ const SCALE: Array<[number, number, number, number]> = [
   [150, 0x00, 0x00, 0xfe],
 ];
 
-/** Writes the colour of a rain rate (mm/h) at `o`: DWD's, or transparent below 0.1 mm/h. */
-export function paintRain(out: Uint8Array, o: number, mmh: number): void {
-  let c: (typeof SCALE)[number] | undefined;
+/** A cell without a value (in `RainClasses`). */
+export const NO_VALUE = 255;
+
+/**
+ * A grid as the colour each cell gets: 0 dry (below 0.1 mm/h), 1… the colours of `SCALE`,
+ * NO_VALUE none. A byte a cell: only the colour is drawn, and a quarter of a rate's memory.
+ */
+export type RainClasses = Uint8Array;
+
+/** The colour class of a rain rate (mm/h; NaN: NO_VALUE). */
+export function rainClass(mmh: number): number {
+  if (!Number.isFinite(mmh)) return NO_VALUE;
+  let c = 0;
   for (const s of SCALE) {
-    if (mmh >= s[0]) c = s;
+    if (mmh >= s[0]) c++;
     else break;
   }
+  return c;
+}
+
+export function rainClasses(grid: Float32Array): RainClasses {
+  const out = new Uint8Array(grid.length);
+  for (let i = 0; i < grid.length; i++) out[i] = rainClass(grid[i] as number);
+  return out;
+}
+
+/** Writes the colour of a class at `o`: DWD's, or transparent for dry. */
+function paintClass(out: Uint8Array, o: number, cls: number): void {
+  const c = cls > 0 ? SCALE[cls - 1] : undefined;
   if (!c) {
     out.fill(0, o, o + 4);
     return;
@@ -41,6 +63,11 @@ export function paintRain(out: Uint8Array, o: number, mmh: number): void {
   out[o + 1] = c[2];
   out[o + 2] = c[3];
   out[o + 3] = 255;
+}
+
+/** Writes the colour of a rain rate (mm/h) at `o`: DWD's, or transparent below 0.1 mm/h. */
+export function paintRain(out: Uint8Array, o: number, mmh: number): void {
+  paintClass(out, o, rainClass(mmh));
 }
 
 /**
@@ -157,12 +184,12 @@ export function buildLookup(
   return { width, height, ch, at, country };
 }
 
-/** The national data of one frame: rain rate in mm/h per grid cell (NaN: none). */
+/** The national data of one frame: the rain's colour class per grid cell. */
 export interface ForeignLayers {
   /** MeteoSwiss's measured rate (only for measured frames). */
-  ch?: Float32Array;
+  ch?: RainClasses;
   /** GeoSphere's nowcast step. */
-  at?: Float32Array;
+  at?: RainClasses;
   /**
    * `at` is a forecast for a measured frame (GeoSphere's analysis of its time isn't out yet):
    * only drawn where DWD has no data, never over DWD's measurement.
@@ -193,12 +220,12 @@ export function composite(dwd: Rgba, lookup: Lookup, layers: ForeignLayers): num
     const where = lookup.country[i];
     const gap = noData(d, o);
     if (where === ELSEWHERE && !gap) continue;
-    const chv = layers.ch && ci >= 0 ? (layers.ch[ci] as number) : Number.NaN;
-    const atv = layers.at && ai >= 0 ? (layers.at[ai] as number) : Number.NaN;
-    const fromAt = where === AUSTRIA || !Number.isFinite(chv);
+    const chv = layers.ch && ci >= 0 ? (layers.ch[ci] as number) : NO_VALUE;
+    const atv = layers.at && ai >= 0 ? (layers.at[ai] as number) : NO_VALUE;
+    const fromAt = where === AUSTRIA || chv === NO_VALUE;
     const v = fromAt ? atv : chv;
-    if (!Number.isFinite(v) || (fromAt && layers.atGapsOnly && !gap)) continue;
-    paintRain(d, o, v);
+    if (v === NO_VALUE || (fromAt && layers.atGapsOnly && !gap)) continue;
+    paintClass(d, o, v);
     changed++;
   }
   return changed;

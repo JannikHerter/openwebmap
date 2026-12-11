@@ -56,10 +56,10 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   and ~0.7 GB for a few seconds while the charging register downloads: after every start, and
   on the days it publishes a new file; measured 2026-12-09: live heap 104 MB without it, 213
   MB with it, ~300 MB at the snapshot's peak, peak RSS 699 MiB after a start; the radar's
-  Swiss and Austrian layers, once someone opened the radar: ~45 MB at most, 4 MeteoSwiss and
-  18 GeoSphere grids, the pixel lookup and the composites; RSS 112 → 260 MB in a test process
-  that made a measured and a forecast frame, each with and without them, before the grids
-  kept were cut from 12 and 24). The two can
+  Swiss and Austrian layers while someone watches the radar: ~30 MB kept, dropped after 10
+  idle minutes; RSS 87 → at most 200 MB in a 36-minute run against the real publishers with
+  the 384 MB heap cap, 143 MB after; the 8 GB file turns them off, `PLACES_RADAR_FOREIGN=0`).
+  The two can
   add up when a new register file arrives late in a snapshot (~0.8 GB, over the 768 MB
   limit: a restart; rare, the register changes every few weeks). Places also reads the big
   archives now: the terrain for a place's ground height (ADR 0017) and, while a phone

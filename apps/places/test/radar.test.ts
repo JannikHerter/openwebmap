@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { decodePng, encodePng } from "../src/png.ts";
+import { rainClass } from "../src/radar/composite.ts";
 import type { ForeignRadar } from "../src/radar/foreign.ts";
 import { RZC_COLS, RZC_ROWS } from "../src/radar/meteoswiss.ts";
 import {
@@ -102,7 +103,7 @@ describe("RadarService", () => {
         : new Response(new Uint8Array(dwd), {
             headers: { "content-type": "image/png" },
           })) as unknown as typeof fetch;
-    const rain = new Float32Array(RZC_ROWS * RZC_COLS).fill(6);
+    const rain = new Uint8Array(RZC_ROWS * RZC_COLS).fill(rainClass(6));
     const foreign = {
       radar: { layers: async () => ({ complete: true, ch: rain }) } as unknown as ForeignRadar,
       outlines: {},
@@ -141,7 +142,7 @@ describe("RadarService", () => {
         ? new Response(CAPS.replace("2026-11-24T17:15", end))
         : new Response(new Uint8Array(dwd), { headers: { "content-type": "image/png" } });
     }) as unknown as typeof fetch;
-    const rain = new Float32Array(RZC_ROWS * RZC_COLS).fill(6);
+    const rain = new Uint8Array(RZC_ROWS * RZC_COLS).fill(rainClass(6));
     let arrive: (() => void) | undefined;
     const slow = new Promise<void>((resolve) => {
       arrive = resolve;
@@ -197,6 +198,51 @@ describe("RadarService", () => {
     for (const q of ["", "?sources=meteoswiss", "?sources=meteoswiss,geosphere"])
       expect((await app.request(`/v1/radar/202612111500/image${q}`)).status).toBe(200);
     expect(asked).toEqual([false, false, true]);
+  });
+
+  it("makes an incomplete frame again after 5 minutes, keeps a complete one, and trims when unused", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
+    for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
+    const dwd = encodePng(grey);
+    const fetchImpl = (async (url: string) =>
+      url.includes("GetCapabilities")
+        ? new Response(CAPS.replace("2026-11-24T17:15", end))
+        : new Response(new Uint8Array(dwd), {
+            headers: { "content-type": "image/png" },
+          })) as unknown as typeof fetch;
+    const asked: number[] = [];
+    let cleared = 0;
+    const foreign = {
+      radar: {
+        layers: async (t: number) => {
+          asked.push(t);
+          return { complete: asked.filter((a) => a === t).length > 1 };
+        },
+        clear: () => cleared++,
+      } as unknown as ForeignRadar,
+      outlines: {},
+    };
+    const service = new RadarService("test", fetchImpl, foreign);
+    const { frames } = await service.frames();
+    const id = frames.filter((f) => !f.forecast)[0]?.id ?? "";
+    await service.image(id, true, true);
+    await service.image(id, true, true);
+    expect(asked).toHaveLength(1);
+    // 5 minutes on: incomplete, made again (the old one served meanwhile), now complete
+    vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
+    await service.image(id, true, true);
+    await expect.poll(() => asked.length).toBe(2);
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await service.image(id, true, true);
+    expect(asked).toHaveLength(2);
+    // used a minute ago: kept; unused for over 10 minutes: dropped
+    service.trim();
+    expect(cleared).toBe(0);
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    service.trim();
+    expect(cleared).toBe(1);
+    vi.useRealTimers();
   });
 
   it("fetches all frames ahead while the radar is in use", async () => {
