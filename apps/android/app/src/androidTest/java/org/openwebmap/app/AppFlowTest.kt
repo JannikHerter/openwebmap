@@ -9,6 +9,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
@@ -843,6 +846,27 @@ class AppFlowTest {
         waitForTag("outingTotal")
         compose.onNodeWithTag("outingEnd").performScrollTo().performClick()
         compose.waitUntil(10_000) { shown("outingCard") == 0 }
+    }
+
+    @Test
+    fun aSummitsCardDesignsATourThatBecomesAHikeWithAnOuting() {
+        org.junit.Assume.assumeFalse("reads the fake server's answers", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val peak = org.openwebmap.app.core.model.Place(id = "peak", name = "Peak", lngLat = org.openwebmap.app.core.geo.LngLat(6.95, 50.93), category = "natural=peak")
+        compose.runOnIdle { vm.showPlace(peak) }
+        waitForTag("tourChip")
+        compose.onNodeWithTag("tourChip").performScrollTo().performClick()
+        waitForTag("designOption0")
+        compose.onNodeWithTag("designOption0").performScrollTo().performClick()
+        // start → summit → end as a hike, with an Outing by public transport
+        compose.waitUntil(10_000) { vm.ui.value.outing != null }
+        assertEquals(ApproachMode.TRANSIT, vm.ui.value.outing?.approach)
+        assertEquals(listOf("peak"), vm.ui.value.via.map { it.id })
+        assertEquals(TravelMode.WALK, app.container.settings.prefs.value.mode)
+        assertEquals(WalkType.HIKE, vm.ui.value.linkOptions?.walkType)
+        waitForTag("outingCard")
     }
 
     @Test

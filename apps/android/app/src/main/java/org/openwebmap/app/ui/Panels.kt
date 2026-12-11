@@ -96,6 +96,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
+import org.openwebmap.app.core.outing.isTourGoal
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.freeLabel
@@ -546,6 +547,14 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 leadingIcon = { OwmIcon(R.drawable.ic_camera, null, size = 18.dp) },
                 modifier = Modifier.testTag("streetChip"),
             )
+            if (isTourGoal(place.category)) {
+                AssistChip(
+                    onClick = { vm.designTourTo(if (ui.tourDesign?.goal?.id == place.id) null else place) },
+                    label = { Text(stringResource(R.string.designTourAction)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_mountain, null, size = 18.dp) },
+                    modifier = Modifier.testTag("tourChip"),
+                )
+            }
             AssistChip(
                 onClick = { vm.showReach(place) },
                 label = { Text(stringResource(R.string.reachable)) },
@@ -567,6 +576,8 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 )
             }
         }
+        // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
+        ui.tourDesign?.takeIf { it.goal.id == place.id }?.let { DesignTourCard(vm, it) }
         // the list and a private note, once it is saved (web: SavedDetails)
         if (entry != null) SavedDetails(vm, place, entry, saved.saved)
         if (nearbyChips) {

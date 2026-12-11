@@ -842,6 +842,15 @@
     <string name="outingByCar">Mit dem Auto</string>
     <string name="outingByParkRide">Park and Ride</string>
     <string name="outingParkRideNone">Park and Ride passt nicht zu dieser Fahrt: hin und zurück mit Öffis.</string>
+    <string name="designTourAction">Hierher wandern</string>
+    <string name="designTour">Eine Wanderung hierher</string>
+    <string name="designTourBusy">Suche, wo die Wanderung beginnen und enden kann…</string>
+    <string name="designTourFailed">Es ließ sich keine Wanderung planen.</string>
+    <string name="designTourNoStop">Keine Haltestelle in drei Stunden Wanderung gefunden.</string>
+    <string name="designTourNoCarPark">Kein Wanderparkplatz in drei Stunden Wanderung bekannt.</string>
+    <string name="designTourFromTo">Ab %1$s, hinunter nach %2$s</string>
+    <string name="designTourThereAndBack">Ab %1$s und zurück</string>
+    <string name="designTourTimes">Etwa %1$s Wanderung · %2$s von Tür zu Tür · los %3$s</string>
     <string name="outingHikersParking">Wanderparkplatz</string>
     <string name="outingEnd">Ausflug beenden</string>
     <string name="outingYourLocation">deinem Standort</string>

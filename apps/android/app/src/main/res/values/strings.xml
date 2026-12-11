@@ -844,6 +844,15 @@
     <string name="outingByCar">By car</string>
     <string name="outingByParkRide">Park and ride</string>
     <string name="outingParkRideNone">No park and ride fits this trip: there and back by public transport.</string>
+    <string name="designTourAction">Hike up here</string>
+    <string name="designTour">A hike to here</string>
+    <string name="designTourBusy">Looking for where to start and end…</string>
+    <string name="designTourFailed">No hike could be planned.</string>
+    <string name="designTourNoStop">No stop within three hours’ hike was found.</string>
+    <string name="designTourNoCarPark">No hikers’ car park within three hours’ hike is known.</string>
+    <string name="designTourFromTo">From %1$s, down to %2$s</string>
+    <string name="designTourThereAndBack">From %1$s and back</string>
+    <string name="designTourTimes">Hike about %1$s · %2$s door to door · leave %3$s</string>
     <string name="outingHikersParking">Hikers’ car park</string>
     <string name="outingEnd">End the outing</string>
     <string name="outingYourLocation">your location</string>

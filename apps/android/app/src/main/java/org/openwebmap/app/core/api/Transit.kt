@@ -673,6 +673,16 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             Place(id = "carpark:${it.id}", name = it.name.ifBlank { unnamed }, lngLat = LngLat(it.lon, it.lat), category = "amenity=parking", tags = mapOf("hiking" to "yes"))
         }
 
+    /**
+     * The stops and hikers' car parks within a few hours' hike of a Tour's goal, with the
+     * hiking time at SAC level `sac` (web: outing/design.ts `realDeps.starts`).
+     */
+    suspend fun tourStarts(goal: LngLat, sac: Int): org.openwebmap.app.core.outing.TourStartsDto =
+        get(
+            "/api/transit/v1/tour-starts",
+            listOf("lat" to "%.6f".format(Locale.ROOT, goal.lat), "lon" to "%.6f".format(Locale.ROOT, goal.lon), "sac" to sac.toString()),
+        )
+
     /** Next departures at the stop(s) around a point: a station's platforms are grouped. */
     suspend fun departures(at: LngLat, n: Int = 12): DepartureBoard {
         val res = get<MotisStopTimesResponse>(

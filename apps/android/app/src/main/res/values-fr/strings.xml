@@ -844,6 +844,15 @@
     <string name="outingByCar">En voiture</string>
     <string name="outingByParkRide">Parking relais</string>
     <string name="outingParkRideNone">Aucun parc relais ne convient à ce trajet : aller et retour en transports en commun.</string>
+    <string name="designTourAction">Randonner jusqu’ici</string>
+    <string name="designTour">Une randonnée jusqu’ici</string>
+    <string name="designTourBusy">Recherche des points de départ et d’arrivée…</string>
+    <string name="designTourFailed">Aucune randonnée n’a pu être planifiée.</string>
+    <string name="designTourNoStop">Aucun arrêt à moins de trois heures de marche.</string>
+    <string name="designTourNoCarPark">Aucun parking de randonnée connu à moins de trois heures de marche.</string>
+    <string name="designTourFromTo">Depuis %1$s, descente vers %2$s</string>
+    <string name="designTourThereAndBack">Depuis %1$s, aller-retour</string>
+    <string name="designTourTimes">Environ %1$s de marche · %2$s de porte à porte · départ %3$s</string>
     <string name="outingHikersParking">Parking de randonnée</string>
     <string name="outingEnd">Terminer la sortie</string>
     <string name="outingYourLocation">votre position</string>

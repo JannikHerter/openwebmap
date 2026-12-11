@@ -83,6 +83,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.api.ChargersUnavailableException
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ComplaintResult
@@ -174,6 +175,10 @@ import org.openwebmap.app.core.outing.OutingPlan
 import org.openwebmap.app.core.outing.OutingSettings
 import org.openwebmap.app.core.outing.PARKING_RADIUS_KM
 import org.openwebmap.app.core.outing.planOuting
+import org.openwebmap.app.core.outing.DesignDeps
+import org.openwebmap.app.core.outing.DesignInput
+import org.openwebmap.app.core.outing.TourSuggestion
+import org.openwebmap.app.core.outing.designTour
 import org.openwebmap.app.core.text.routeOptionsFrom
 import org.openwebmap.app.core.text.toGPXRoute
 import org.openwebmap.app.map.Sketch
@@ -243,6 +248,15 @@ enum class Load { IDLE, LOADING, DONE, ERROR }
 
 /** An Outing's plan: being asked, there, or why not (no start known, no way there, failed). */
 enum class OutingStatus { IDLE, BUSY, DONE, NO_START, NO_APPROACH, NO_RETURN, FAILED }
+
+/** A Tour being designed to a goal on its card (web: outing/DesignTour.tsx). */
+data class TourDesign(
+    val goal: Place,
+    val approach: ApproachMode,
+    /** BUSY, DONE, NO_START or FAILED. */
+    val status: OutingStatus = OutingStatus.BUSY,
+    val suggestions: List<TourSuggestion> = emptyList(),
+)
 
 enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
 
@@ -362,6 +376,8 @@ data class UiState(
     val outingStatus: OutingStatus = OutingStatus.IDLE,
     /** Where the Outing being planned starts: the chosen place, Home, or the device's position. */
     val outingStart: Place? = null,
+    /** "Hike up here" on a goal's card: the Tours proposed to it. */
+    val tourDesign: TourDesign? = null,
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
     /** Official weather warnings along the selected route. */
@@ -2613,6 +2629,65 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val named = c.geocoder.nearby(near, listOf("amenity:parking"), PARKING_RADIUS_KM, 20)
             hikers.await() + named
         }
+    }
+
+    // ---- a designed Tour (web: outing/DesignTour.tsx, outing/design.ts) -------------------------
+
+    private val designDeps = object : DesignDeps {
+        override suspend fun starts(goal: LngLat, sac: Int) = c.transit.tourStarts(goal, sac)
+        override suspend fun plan(q: TransitQuery) = c.transit.plan(q)
+        override suspend fun drive(from: LngLat, to: LngLat) =
+            c.router.liveRoute(listOf(from, to), TravelMode.CAR, RouteOptions(), id = "design")
+    }
+
+    private var designJob: Job? = null
+
+    /** Proposes Tours to `goal` (by public transport or by car); null closes the proposals. */
+    fun designTourTo(goal: Place?, approach: ApproachMode = ApproachMode.TRANSIT) {
+        designJob?.cancel()
+        if (goal == null) {
+            _ui.update { it.copy(tourDesign = null) }
+            return
+        }
+        _ui.update { it.copy(tourDesign = TourDesign(goal, approach)) }
+        designJob = viewModelScope.launch {
+            fun done(status: OutingStatus, list: List<TourSuggestion> = emptyList()) =
+                _ui.update { u -> u.copy(tourDesign = u.tourDesign?.takeIf { it.goal.id == goal.id }?.copy(status = status, suggestions = list)) }
+            // from Home, else where the device is (as an Outing)
+            val home = c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
+                ?: c.location.awaitRecentFix(15_000)?.lngLat
+                ?: return@launch done(OutingStatus.NO_START)
+            val s = _ui.value
+            // a Tour is a hike: the hiking level chosen counts, a wheelchair doesn't hike up
+            val input = DesignInput(goal, home, approach, s.tripTime, s.arriveBy, routing.copy(wheelchair = false), prefs.value.regionalOnly)
+            try {
+                done(OutingStatus.DONE, designTour(input, designDeps, getApplication<Application>().getString(org.openwebmap.app.R.string.outingHikersParking)))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                done(OutingStatus.FAILED)
+            }
+        }
+    }
+
+    /** A proposed Tour becomes the trip: start → goal → end as a hike, with an Outing around it. */
+    fun chooseTour(s: TourSuggestion) {
+        val design = _ui.value.tourDesign ?: return
+        designJob?.cancel()
+        c.settings.update { it.copy(mode = TravelMode.WALK, transit = false) }
+        _ui.update {
+            it.copy(
+                from = s.start.place, via = listOf(design.goal), to = s.end.place,
+                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
+                // the Outing leaves when the Tour was designed to
+                tripTime = s.leave, arriveBy = false,
+                linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false),
+                outing = OutingSettings(design.approach), tourDesign = null,
+                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+            )
+        }
+        push(Panel.DIRECTIONS)
+        loadRoutes()
     }
 
     // (after the fields above) the Outing is planned again when its Tour, its time or how it goes changes
