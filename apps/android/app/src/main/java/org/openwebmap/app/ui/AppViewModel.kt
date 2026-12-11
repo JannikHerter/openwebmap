@@ -359,6 +359,11 @@ data class UiState(
      */
     val linkOptions: RouteOptions? = null,
     /**
+     * `linkOptions` are a designed Tour's (a hike, no wheelchair): changes to them stay with that
+     * trip and are never stored (web: `beforeTour`). A link's are taken over when changed.
+     */
+    val tripOnly: Boolean = false,
+    /**
      * An imported GPX track (or a junction trip) the route follows, from its first point to its
      * last; it counts while start and destination are its ends (web: state.tsx `activeTrack`).
      */
@@ -2202,7 +2207,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 from = null, to = place, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
-                transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null,
+                transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
@@ -2298,6 +2303,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A change of the options: from then on they are this device's, the link's ones included (as the web app's). */
     fun setOptions(options: RouteOptions) {
         val link = _ui.value.linkOptions
+        if (link != null && _ui.value.tripOnly) {
+            _ui.update { it.copy(linkOptions = options) }
+            loadRoutes(keepShown = true)
+            return
+        }
         c.settings.update { it.copy(routeOptions = options, wheelchair = link?.wheelchair ?: it.wheelchair) }
         _ui.update { it.copy(linkOptions = null) }
         loadRoutes(keepShown = true)
@@ -2305,6 +2315,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setWheelchair(on: Boolean) {
         val link = _ui.value.linkOptions
+        if (link != null && _ui.value.tripOnly) {
+            _ui.update { it.copy(linkOptions = link.copy(wheelchair = on)) }
+            loadRoutes()
+            return
+        }
         c.settings.update { if (link != null) it.copy(routeOptions = link, wheelchair = on) else it.copy(wheelchair = on) }
         _ui.update { it.copy(linkOptions = null) }
         loadRoutes()
@@ -2326,7 +2341,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
-                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
+                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own }, tripOnly = false,
                 outing = outingFrom(trip.params, trip.mode),
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -2462,7 +2477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 from = place, to = null, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
-                transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null,
+                transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
@@ -2690,7 +2705,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
                 // the Outing leaves when the Tour was designed to
                 tripTime = s.leave, arriveBy = false,
-                linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false),
+                linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
                 outing = OutingSettings(design.approach), tourDesign = null,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )

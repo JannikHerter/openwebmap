@@ -65,6 +65,8 @@ private const val CANDIDATES = 4
 private const val SAME_PLACE_M = 1000.0
 /** Suggestions offered. */
 private const val SUGGESTIONS = 3
+/** Pairs checked with heights and their way back at most, to find those (by public transport). */
+private const val CHECKED = 5
 /** Without a time chosen, a Tour starts at 08:00 (the next day once it's this late). */
 private const val LATE_START_HOUR = 10
 private const val EARLY_START_HOUR = 6
@@ -155,16 +157,15 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
         val parks = spread(found.carParks, true, unnamed)
         val drives = parks.map { p -> async { orNull { deps.drive(input.home, p.place.lngLat) } } }.awaitAll()
         if (parks.isNotEmpty() && drives.all { it == null }) throw DesignFailed()
-        val best = parks.zip(drives).mapNotNull { (p, d) -> d?.let { p to it } }
-            .sortedBy { (p, d) -> d.timeS + p.hikeS }.take(SUGGESTIONS)
-        val suggestions = best.map { (p, d) ->
+        // every car park (four at most) with the hike's DIN time: the order is exact
+        val suggestions = parks.zip(drives).mapNotNull { (p, d) -> d?.let { p to it } }.map { (p, d) ->
             async {
                 val hikeS = din(p, p)
                 // arriving by a time: at the car park then, and up the hill from there
                 val leave = if (arriveBy) time - (d.timeS * 1000).toLong() else time
                 TourSuggestion(p, p, hikeS, 2 * d.timeS + hikeS, leave)
             }
-        }.awaitAll().sortedBy { it.totalS }
+        }.awaitAll().sortedBy { it.totalS }.take(SUGGESTIONS)
         return@coroutineScope DesignResult(suggestions, parks.size)
     }
 
@@ -198,25 +199,34 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
         pairs += Candidate(i, j, (home - up.start) / 1000.0)
     }
     val failed = java.util.concurrent.atomic.AtomicInteger()
-    val suggestions = pairs.sortedBy { it.totalS }.take(SUGGESTIONS).map { (i, j) ->
-        async {
-            val start = stops[i]
-            val end = stops[j]
-            val up = there[i].getOrNull()!!
-            val hikeS = din(start, end)
-            // the hike (with heights) misses that way back: the next one then
-            var down = back[j]!!
-            val atEnd = up.end + ms(hikeS)
-            if (atEnd > down.start) {
-                val later = ask(query(end.place.lngLat, input.home, atEnd, false))
-                if (later.isFailure) failed.incrementAndGet()
-                down = later.getOrNull() ?: return@async null
-            }
-            // home that day: the Outing plans the Return up to midnight
-            if (down.start > endOfDay(up.start)) return@async null
-            TourSuggestion(start, end, hikeS, (down.end - up.start) / 1000.0, up.start)
+    // the best pair, with the hike's DIN time and the way back it then catches, or null
+    suspend fun check(c: Candidate): TourSuggestion? {
+        val start = stops[c.i]
+        val end = stops[c.j]
+        val up = there[c.i].getOrNull()!!
+        val hikeS = din(start, end)
+        // the hike (with heights) misses that way back: the next one then
+        var down = back[c.j]!!
+        val atEnd = up.end + ms(hikeS)
+        if (atEnd > down.start) {
+            val later = ask(query(end.place.lngLat, input.home, atEnd, false))
+            if (later.isFailure) failed.incrementAndGet()
+            down = later.getOrNull() ?: return null
         }
-    }.awaitAll().filterNotNull().sortedBy { it.totalS }
+        // home that day: the Outing plans the Return up to midnight
+        if (down.start > endOfDay(up.start)) return null
+        return TourSuggestion(start, end, hikeS, (down.end - up.start) / 1000.0, up.start)
+    }
+    // the best few; one that falls out makes room for the next
+    val sorted = pairs.sortedBy { it.totalS }
+    val suggestions = ArrayList<TourSuggestion>()
+    var next = 0
+    while (suggestions.size < SUGGESTIONS && next < minOf(sorted.size, CHECKED)) {
+        val batch = sorted.subList(next, minOf(CHECKED, sorted.size, next + SUGGESTIONS - suggestions.size))
+        next += batch.size
+        suggestions += batch.map { async { check(it) } }.awaitAll().filterNotNull()
+    }
+    suggestions.sortBy { it.totalS }
     if (suggestions.isEmpty() && failed.get() > 0) throw DesignFailed()
     DesignResult(suggestions, stops.size)
 }

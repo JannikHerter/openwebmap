@@ -116,6 +116,16 @@ class DesignTest {
     }
 
     @Test
+    fun `by public transport, a Tour that falls out makes room for the next best`() = runTest {
+        // with heights every hike to B is 2 h longer: B's last bus at 4.5 h is missed, the next is
+        // the next morning. A → B and B and back fall out; B → A, fourth, takes their place
+        val deps = Deps(listOf(a, b), emptyList(), { f, t -> flat(f, t) + if (t == "B") 7200.0 else 0.0 }) { q, id ->
+            if (q.from != home && id == "B" && q.time!! > t0 + 9 * h / 2) listOf(itinerary(t0 + 24 * h, t0 + 25 * h)) else ride(q, id)
+        }
+        assertEquals(listOf(Triple("A", "A", 7.0), Triple("B", "A", 7.5)), names(designTour(input(ApproachMode.TRANSIT), deps, "P", t0)))
+    }
+
+    @Test
     fun `by public transport, nothing is offered when no start is reached or home is only the next day`() = runTest {
         val none = Deps(listOf(a), emptyList(), flat) { _, _ -> emptyList() }
         assertEquals(DesignResult(emptyList(), 1), designTour(input(ApproachMode.TRANSIT), none, "P", t0))
