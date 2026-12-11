@@ -113,14 +113,21 @@ test("a bike trip lists the way along main roads", async ({ page }) => {
 });
 
 test("traffic sources panel lists the feeds", async ({ page }) => {
-  // one entry per feed the traffic service has enabled (depends on TRAFFIC_SOURCES)
-  const res = await page.request.get("/api/traffic/v1/sources");
-  const { sources } = (await res.json()) as { sources: unknown[] };
-  expect(sources.length).toBeGreaterThan(0);
+  // one entry per feed the traffic service has enabled (depends on TRAFFIC_SOURCES), as the
+  // panel's own request was told: a request of the test's own (`page.request`) would miss the
+  // fixture's retry when the traffic service's rate limit, which all tests share, refuses it
   await page.goto("/");
+  const answer = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/traffic/v1/sources" && r.ok(),
+  );
   await page.getByRole("button", { name: "Traffic", exact: true }).click();
+  const { sources } = (await (await answer).json()) as { sources: unknown[] };
+  expect(sources.length).toBeGreaterThan(0);
   await expect(page.getByText("Traffic data sources")).toBeVisible();
-  await expect(page.locator(".sources li")).toHaveCount(sources.length);
+  // The fixture asks a refused request again for up to 12 s, and the dev build's StrictMode
+  // mounts the panel twice: the answer above may be the dropped first mount's, while the
+  // request whose answer the panel shows is still being asked again
+  await expect(page.locator(".sources li")).toHaveCount(sources.length, { timeout: 15_000 });
 });
 
 test("nearby category lists places from the map tiles", async ({ page }) => {
