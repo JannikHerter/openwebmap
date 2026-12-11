@@ -99,11 +99,10 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     }
     if (mode == "bicycle") o = o.copy(bikeType = BikeType.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["bike"] } ?: BikeType.CITY)
     if (mode == "pedestrian" || mode == "transit") o = o.copy(wheelchair = params["wc"] == "1")
-    if (mode == "pedestrian") {
-        o = o.copy(
-            walkType = if (params["walk"] == "hike") WalkType.HIKE else WalkType.WALK,
-            hikeDifficulty = params["sac"]?.toIntOrNull()?.takeIf { it in SAC_LEVELS } ?: DEFAULT_HIKE_DIFFICULTY,
-        )
+    if (mode == "pedestrian") o = o.copy(walkType = if (params["walk"] == "hike") WalkType.HIKE else WalkType.WALK)
+    // a plain walk says nothing about a hike's limit: the device's own stays
+    if (mode == "pedestrian" && o.walkType == WalkType.HIKE) {
+        o = o.copy(hikeDifficulty = params["sac"]?.toIntOrNull()?.takeIf { it in SAC_LEVELS } ?: DEFAULT_HIKE_DIFFICULTY)
     }
     if (mode == "transit") o = o.copy(sharing = params["rent"] == "1")
     return o

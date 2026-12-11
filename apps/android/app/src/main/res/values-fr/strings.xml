@@ -368,6 +368,8 @@
     <string name="sacPartT3">T3 ou plus difficile</string>
     <string name="hardestPath">Sentier le plus difficile : %1$s</string>
     <string name="noGradedPaths">Aucun sentier de montagne coté</string>
+    <string name="routeEndsShort">L’itinéraire s’arrête à %1$s de la destination : aucun chemin autorisé ne va plus près.</string>
+    <string name="routeEndsShortHike">L’itinéraire s’arrête à %1$s de la destination : la suite est plus difficile que permis.</string>
     <string name="hikeDifficultyParts">Difficulté (échelle CAS)</string>
     <string name="wheelchairSteps">Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.</string>
     <string name="wheelchairStepsShort">Cet itinéraire comporte des marches ou un escalator</string>

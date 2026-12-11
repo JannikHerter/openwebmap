@@ -116,7 +116,9 @@ import org.openwebmap.app.core.api.LezZone
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.routeLimitM
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.SAC_LEVELS
@@ -511,6 +513,27 @@ internal val Vehicle.label: Int
         Vehicle.SCOOTER -> R.string.vehicleScooter
         Vehicle.TRUCK -> R.string.vehicleTruck
     }
+
+/** A walk or bike route this far short of its destination says so (web: DirectionsPanel.tsx `EndsShort`). */
+private const val ENDS_SHORT_M = 200.0
+
+/**
+ * The router took the nearest way the trip may use, which can be far from the destination: a hike
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt. Say so, and why.
+ */
+@Composable
+private fun EndsShort(route: Route, destination: LngLat?, hike: Boolean, locale: Locale) {
+    val end = route.shape.lastOrNull() ?: return
+    if (route.mode == TravelMode.CAR || destination == null) return
+    val short = distanceM(end, destination)
+    if (short < ENDS_SHORT_M) return
+    Text(
+        stringResource(if (hike) R.string.routeEndsShortHike else R.string.routeEndsShort, formatDistance(short, locale)),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeEndsShort"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+    )
+}
 
 internal val WalkType.label: Int
     get() = when (this) {
@@ -909,6 +932,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             val o = prefs.routing
             if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) EnergyLine(route, o.electric, locale)
             ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
+            EndsShort(route, ui.to?.lngLat, hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE, locale)
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),

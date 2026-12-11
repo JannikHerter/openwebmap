@@ -91,10 +91,11 @@ private fun seriesColor(key: String, i: Int): Color {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Locale, footway: Boolean, tag: String) {
+private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Locale, footway: Boolean, tag: String, minShare: Double = 0.005) {
     val total = parts.sumOf { it.meters }
     if (total <= 0) return
-    val shown = parts.withIndex().filter { it.value.meters / total >= 0.005 }
+    // parts smaller than `minShare` are left out (a few metres of a kind say nothing)
+    val shown = parts.withIndex().filter { it.value.meters > 0 && it.value.meters / total >= minShare }
     fun label(key: String) = if (footway && key == "cycleway") R.string.roadFootway else LABELS[key] ?: R.string.surfaceUnknown
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag(tag)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
@@ -163,7 +164,8 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, hikeDiffi
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (d.hardestSac > 0) SegmentedBar(stringResource(R.string.hikeDifficultyParts), d.difficulty, locale, footway = false, tag = "routeDifficultyParts")
+        // every grade, however short: 40 m of T3 on a 10 km hike matter
+        if (d.hardestSac > 0) SegmentedBar(stringResource(R.string.hikeDifficultyParts), d.difficulty, locale, footway = false, tag = "routeDifficultyParts", minShare = 0.0)
     }
 }
 

@@ -60,9 +60,11 @@ class TripLinkTest {
         assertEquals(4, back.hikeDifficulty)
         // a walk, a bike link, nonsense: the defaults
         assertEquals(emptyList<Pair<String, String>>(), routeOptionParams(hike, "bicycle"))
-        val nonsense = routeOptionsFrom(mapOf("sac" to "9"), "pedestrian", hike)
-        assertEquals(WalkType.WALK, nonsense.walkType)
+        val nonsense = routeOptionsFrom(mapOf("walk" to "hike", "sac" to "9"), "pedestrian", RouteOptions())
+        assertEquals(WalkType.HIKE, nonsense.walkType)
         assertEquals(3, nonsense.hikeDifficulty)
+        // a plain walk leaves the device's own limit alone
+        assertEquals(5, routeOptionsFrom(emptyMap(), "pedestrian", hike.copy(hikeDifficulty = 5)).hikeDifficulty)
         // a wheelchair route is never a hike
         assertEquals(listOf("wc" to "1"), routeOptionParams(hike.copy(wheelchair = true), "pedestrian"))
     }

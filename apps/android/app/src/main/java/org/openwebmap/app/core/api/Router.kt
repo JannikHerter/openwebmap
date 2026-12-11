@@ -1238,7 +1238,9 @@ class Router(
      * `fetchRoadBreakdown`); null when a piece can't be matched.
      */
     suspend fun roadBreakdown(route: Route, hikeDifficulty: Int? = null): RoadBreakdown? = coroutineScope {
-        val chunks = chunkShape(route.shape)
+        // leg by leg: a hike up and back down matched as one line went astray at the turnaround
+        val stops = route.maneuvers.mapNotNull { m -> m.stop?.let { m.beginShapeIndex } }
+        val chunks = chunkShape(route.shape, breaks = stops)
         val offsets = chunks.runningFold(0.0) { at, points -> at + lineLength(points) }
         val pieces = chunks.map { points ->
             async {
