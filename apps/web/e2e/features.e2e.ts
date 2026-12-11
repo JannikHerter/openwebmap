@@ -1738,7 +1738,7 @@ type RotatableMap = {
   setBearing: (b: number) => void;
   getBearing: () => number;
 };
-const devMapLoaded = (page: import("@playwright/test").Page) =>
+const devMapLoaded = (page: Page) =>
   page
     .waitForFunction(
       () => (window as unknown as { __owmMap?: RotatableMap }).__owmMap?.loaded(),

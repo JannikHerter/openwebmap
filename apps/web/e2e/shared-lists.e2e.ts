@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures.ts";
 
 /**
  * A list "Köln" of two places with a note, and home (also in that list: never shared). Ids as

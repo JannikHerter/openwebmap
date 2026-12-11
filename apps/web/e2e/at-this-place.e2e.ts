@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
 
 /**
  * "At this place": the shops and services inside a venue on its card. The geocoder's answer
