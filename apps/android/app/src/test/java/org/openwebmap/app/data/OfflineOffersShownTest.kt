@@ -19,13 +19,14 @@ class OfflineOffersShownTest {
     }
 
     @Test
-    fun `a region offered once is remembered by the next run of the app`() {
+    fun `the regions offered are kept in the phone's settings, each once`() {
         val run1 = Settings(context)
         assertEquals(emptySet<String>(), run1.offlineOffersShown())
         run1.offlineOfferShown("de-bw")
         run1.offlineOfferShown("de-bw")
         run1.offlineOfferShown("nl")
-        // a new Settings reads what the app has stored, as after a restart
+        // a new Settings reads them from the preferences (in this process: their cache; the
+        // file on the phone after a restart was checked by hand on an emulator)
         assertEquals(setOf("de-bw", "nl"), Settings(context).offlineOffersShown())
     }
 }
