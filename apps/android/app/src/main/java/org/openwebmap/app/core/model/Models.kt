@@ -111,6 +111,11 @@ data class RouteOptions(
     /** Public transport: shared bikes, scooters and cars (GBFS) before, after or instead of the connections. */
     val sharing: Boolean = false,
     /**
+     * Public transport: one's own bike along, only on trips that carry bikes (where a feed
+     * doesn't say: regional trains, S-Bahn and trams; docs/data-sources/transit.md#bikes).
+     */
+    val bikeOnBoard: Boolean = false,
+    /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
      */

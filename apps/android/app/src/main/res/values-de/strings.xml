@@ -860,4 +860,6 @@
     <string name="outingLastToCar">Letzte Verbindung zurück zum Auto fährt um %1$s</string>
     <string name="outingLate">Die Route endet nach der letzten Verbindung zurück. Starte früher oder kürze sie.</string>
     <string name="outingTotal">%1$s von Tür zu Tür</string>
+    <string name="transitBike">Fahrrad mitnehmen</string>
+    <string name="transitBikeNote">Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn und Straßenbahnen ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst.</string>
 </resources>

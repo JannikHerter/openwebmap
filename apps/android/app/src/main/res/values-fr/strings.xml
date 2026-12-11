@@ -862,4 +862,6 @@
     <string name="outingLastToCar">Dernière correspondance pour revenir à la voiture à %1$s</string>
     <string name="outingLate">L’itinéraire se termine après la dernière correspondance. Partez plus tôt ou raccourcissez-le.</string>
     <string name="outingTotal">%1$s de porte à porte</string>
+    <string name="transitBike">Emporter mon vélo</string>
+    <string name="transitBikeNote">Uniquement les trajets qui acceptent les vélos. Là où l’exploitant ne dit rien, nous supposons que les trains régionaux, S-Bahn et tramways les acceptent, mais pas les grandes lignes ni les bus : vérifiez auprès de l’exploitant, et s’il faut un billet vélo.</string>
 </resources>

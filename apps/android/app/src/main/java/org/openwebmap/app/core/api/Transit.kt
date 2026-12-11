@@ -551,6 +551,8 @@ data class TransitQuery(
     val sharing: Boolean = false,
     /** One connection in the next half hour: the time on the transit tab (web: motis.ts `quick`). */
     val quick: Boolean = false,
+    /** Own bike along: only trips that carry bikes (MOTIS' `requireBikeTransport`). */
+    val bike: Boolean = false,
 )
 
 /**
@@ -579,7 +581,8 @@ private fun latLon(p: LngLat) = String.format(Locale.ROOT, "%.6f,%.6f", p.lat, p
 
 internal fun planQuery(query: TransitQuery, language: String): List<Pair<String, String>> {
     // shared bikes and scooters are no option in a wheelchair
-    val q = if (query.wheelchair) query.copy(sharing = false) else query
+    // (nor with a bike of one's own)
+    val q = if (query.wheelchair || query.bike) query.copy(sharing = false) else query
     val long = q.longWalk || q.cursor?.startsWith(LONG_WALK) == true
     val walk = if (long) "2700" else "900"
     return buildList {
@@ -607,6 +610,7 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         }
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
+        if (q.bike) add("requireBikeTransport" to "true")
     }
 }
 

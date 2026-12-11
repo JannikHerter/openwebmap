@@ -139,6 +139,15 @@ class TripLinkTest {
     }
 
     @Test
+    fun `a transit link keeps a bike along`() {
+        val link = directionsLink("https://x.example", listOf(null, Place("b", "Bonn", LngLat(7.0982, 50.7323))), TravelMode.CAR, true, RouteOptions(bikeOnBoard = true))
+        assertTrue("bikes=1" in link)
+        val back = directionsLinkIn(link)!!
+        assertTrue(routeOptionsFrom(back.params, back.mode, RouteOptions()).bikeOnBoard)
+        assertFalse(routeOptionsFrom(mapOf("bikes" to "1"), "bicycle", RouteOptions()).bikeOnBoard)
+    }
+
+    @Test
     fun `charging stops keep being charging stations`() {
         val trip = directionsLinkIn("https://x.example/?dir=6.96,50.94;9.0,51.5;13.4,52.5&names=K|Ionity|B&chg=1&mode=auto&ev=250")!!
         assertEquals("amenity=charging_station", trip.stops[1]!!.category)

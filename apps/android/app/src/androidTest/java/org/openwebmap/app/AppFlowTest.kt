@@ -984,6 +984,13 @@ class AppFlowTest {
         waitForTag("itinerary-0")
         compose.onNodeWithTag("regionalOnly").performScrollTo().performClick()
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionalOnly }
+        // a bike along: only trips that carry bikes, and how that is known said below
+        val beforeBike = fakeHttp().planQueries.size
+        compose.onNodeWithTag("bikeOnBoard").performScrollTo().performClick()
+        compose.waitUntil(10_000) { fakeHttp().planQueries.drop(beforeBike).any { it["requireBikeTransport"] == "true" } }
+        waitForText(app.getString(R.string.transitBikeNote).take(20))
+        compose.onNodeWithTag("bikeOnBoard").performScrollTo().performClick()
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.routeOptions.bikeOnBoard }
         // back to the car: its routes again
         compose.onNodeWithTag("mode-CAR").performScrollTo().performClick()
         waitForTag("route-0")

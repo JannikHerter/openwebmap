@@ -25,6 +25,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingLeg
 import org.openwebmap.app.core.outing.OutingPlan
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.text.formatDuration
 
 /*
@@ -63,6 +64,7 @@ internal fun OutingCard(vm: AppViewModel, ui: UiState) {
                 OutingStatus.NO_RETURN -> Status(stringResource(R.string.outingNoReturn), error = true)
                 OutingStatus.FAILED -> Status(stringResource(R.string.outingFailed), error = true)
                 OutingStatus.DONE -> if (plan != null) {
+                    if (ui.route?.mode == TravelMode.BIKE && outing.approach == ApproachMode.TRANSIT) Status(stringResource(R.string.transitBikeNote))
                     val start = ui.outingStart
                     Timeline(vm, plan, outing.approach, if (start?.isMyLocation == true) stringResource(R.string.outingYourLocation) else start?.name)
                 }
@@ -114,7 +116,8 @@ private fun Step(time: String, title: String, tag: String, content: @Composable 
 @Composable
 private fun LegLine(vm: AppViewModel, leg: OutingLeg, back: Boolean) {
     val drive: @Composable () -> Unit = { leg.drive?.let { Part(R.drawable.ic_car, formatDuration(it.timeS, vm.strings)) } }
-    val walk: @Composable () -> Unit = { leg.walk?.let { Part(R.drawable.ic_walk, formatDuration(it.timeS, vm.strings)) } }
+    // (ridden on a bike Tour)
+    val walk: @Composable () -> Unit = { leg.walk?.let { Part(if (it.mode == TravelMode.BIKE) R.drawable.ic_bike else R.drawable.ic_walk, formatDuration(it.timeS, vm.strings)) } }
     val transit: @Composable () -> Unit = { leg.itinerary?.let { LegChips(it) } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         for (part in if (back) listOf(transit, walk, drive) else listOf(drive, walk, transit)) part()

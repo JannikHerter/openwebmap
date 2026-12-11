@@ -3047,7 +3047,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly))
+                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard))
                 _ui.update {
                     val now = it.transit ?: return@update it.copy(transitPaging = false)
                     val known = now.itineraries.map { i -> i.id }.toSet()
@@ -3073,7 +3073,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState) {
         try {
-            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly))
+            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard))
             transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
@@ -3115,7 +3115,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    quickestS(c.transit.plan(TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true)))
+                    quickestS(c.transit.plan(TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true, bike = options.bikeOnBoard)))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

@@ -862,4 +862,6 @@
     <string name="outingLastToCar">Last connection back to the car leaves at %1$s</string>
     <string name="outingLate">The route ends after the last connection back. Start earlier or shorten it.</string>
     <string name="outingTotal">%1$s door to door</string>
+    <string name="transitBike">Take my bike along</string>
+    <string name="transitBikeNote">Only connections that carry bikes. Where the operator says nothing, we assume regional trains, S-Bahn and trams take them and long-distance trains and buses don’t: check with the operator, and whether you need a bike ticket.</string>
 </resources>

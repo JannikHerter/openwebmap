@@ -146,7 +146,8 @@ private fun hasRide(leg: OutingLeg?) = leg?.itinerary?.legs?.any { it.kind == Le
 /** `latestStart`: leaving later is no way back that day. */
 private suspend fun transitLeg(deps: OutingDeps, input: OutingInput, from: LngLat, to: LngLat, time: Long, arriveBy: Boolean, latestStart: Long = Long.MAX_VALUE): OutingLeg? {
     val plan = deps.plan(
-        TransitQuery(from, to, time, arriveBy, wheelchair = input.options.wheelchair, regionalOnly = input.regionalOnly),
+        // a bike Tour: the bike goes along there and back
+        TransitQuery(from, to, time, arriveBy, wheelchair = input.options.wheelchair, regionalOnly = input.regionalOnly, bike = input.tour.mode == TravelMode.BIKE),
     )
     return (bestItinerary(plan.itineraries.filter { it.start <= latestStart }, arriveBy) ?: plan.walk)?.let(::leg)
 }
@@ -168,6 +169,10 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     val time = input.timeMs ?: now
     val arriveBy = input.arriveBy && input.timeMs != null
     val walking = RouteOptions(wheelchair = input.options.wheelchair)
+    // between the car and a bike Tour it is ridden
+    val bike = input.tour.mode == TravelMode.BIKE
+    val backMode = if (bike) TravelMode.BIKE else TravelMode.WALK
+    val backOptions = if (bike) input.options else walking
 
     if (input.approach == ApproachMode.TRANSIT) {
         val approach = transitLeg(deps, input, input.home, tourFrom, time, arriveBy) ?: throw OutingException("approach")
@@ -197,7 +202,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     val driveTo = parking?.lngLat ?: tourFrom
     var drive = firstRoute(deps, listOf(input.home, driveTo), TravelMode.CAR, input.options, PlannedTime(time))
     val car = drive.shape.lastOrNull() ?: driveTo
-    val walkIn = if (distanceM(car, tourFrom) > NO_WALK_M) firstRoute(deps, listOf(car, tourFrom), TravelMode.WALK, walking) else null
+    val walkIn = if (distanceM(car, tourFrom) > NO_WALK_M) firstRoute(deps, listOf(car, tourFrom), backMode, backOptions) else null
     var start = time
     if (arriveBy) {
         // arriving by a time: leave as much earlier as the drive and the walk take
@@ -216,7 +221,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     var lastBack: OutingLeg? = null
     val back: OutingLeg? = when {
         toCar > BACK_TO_CAR_WALK_M -> {
-            val walkBack = async { orNull { firstRoute(deps, listOf(tourTo, car), TravelMode.WALK, walking) } }
+            val walkBack = async { orNull { firstRoute(deps, listOf(tourTo, car), backMode, backOptions) } }
             val transit = async { orNull { transitLeg(deps, input, tourTo, car, tourEnd, false, dayEnd) } }
             val last = async { orNull { transitLeg(deps, input, tourTo, car, dayEnd, true) } }
             val walked = walkBack.await()?.let { OutingLeg(tourEnd, tourEnd + (it.timeS * 1000).roundToLong(), walk = it) }
@@ -227,7 +232,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
             chosen
         }
         toCar > NO_WALK_M -> {
-            val walkBack = firstRoute(deps, listOf(tourTo, car), TravelMode.WALK, walking)
+            val walkBack = firstRoute(deps, listOf(tourTo, car), backMode, backOptions)
             OutingLeg(tourEnd, tourEnd + (walkBack.timeS * 1000).roundToLong(), walk = walkBack)
         }
         else -> OutingLeg(tourEnd, tourEnd)

@@ -210,4 +210,28 @@ class OutingTest {
         assertNotNull(plan.lastReturn)
         assertFalse(plan.late)
     }
+
+    @Test
+    fun `a bike Tour takes the bike on public transport, and rides back to the car`() = runTest {
+        val modes = mutableListOf<TravelMode>()
+        val fakes = object : OutingDeps {
+            val asked = mutableListOf<TransitQuery>()
+            override suspend fun plan(q: TransitQuery): TransitPlan {
+                synchronized(asked) { asked += q }
+                return TransitPlan(listOf(itinerary(q.time!! + h / 10, q.time!! + h)))
+            }
+            override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?): List<Route> {
+                synchronized(modes) { modes += mode }
+                return listOf(route(listOf(waypoints.first(), waypoints.last()), 600.0, mode))
+            }
+            override suspend fun parkings(near: LngLat) = emptyList<Place>()
+        }
+        val bikeTour = tour.copy(mode = TravelMode.BIKE)
+        planOuting(input(ApproachMode.TRANSIT, t0, tour = bikeTour), fakes)
+        assertEquals(3, fakes.asked.size)
+        assertTrue(fakes.asked.all { it.bike })
+        val byCar = planOuting(input(ApproachMode.CAR, t0, tour = bikeTour), fakes)
+        assertEquals(TravelMode.BIKE, byCar.ret?.walk?.mode)
+        assertFalse(TravelMode.WALK in modes)
+    }
 }

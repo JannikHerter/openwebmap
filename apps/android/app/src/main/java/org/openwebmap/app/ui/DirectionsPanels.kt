@@ -425,8 +425,16 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
                 modifier = Modifier.testTag("regionalOnly"),
             )
         }
-        // shared bikes and scooters in the connections; none in a wheelchair
-        if (!prefs.wheelchair) {
+        // one's own bike along (web: TransitOptions)
+        FilterChip(
+            selected = prefs.routeOptions.bikeOnBoard,
+            onClick = { vm.setOptions(prefs.routeOptions.copy(bikeOnBoard = !prefs.routeOptions.bikeOnBoard)) },
+            label = { Text(stringResource(R.string.transitBike)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
+            modifier = Modifier.testTag("bikeOnBoard"),
+        )
+        // shared bikes and scooters in the connections; none in a wheelchair or with a bike of one's own
+        if (!prefs.wheelchair && !prefs.routeOptions.bikeOnBoard) {
             FilterChip(
                 selected = prefs.routeOptions.sharing,
                 onClick = { vm.setOptions(prefs.routeOptions.copy(sharing = !prefs.routeOptions.sharing)) },
@@ -438,6 +446,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         val notes = listOfNotNull(
             stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
             stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
+            stringResource(R.string.transitBikeNote).takeIf { prefs.routeOptions.bikeOnBoard },
         )
         for (note in notes) {
             Text(note, Modifier.padding(horizontal = 4.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -71,6 +71,7 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
         if (o.hikeDifficulty != DEFAULT_HIKE_DIFFICULTY) p += "sac" to o.hikeDifficulty.toString()
     }
     if (mode == "transit" && o.sharing) p += "rent" to "1"
+    if (mode == "transit" && o.bikeOnBoard) p += "bikes" to "1"
     if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) p += "ev" to o.evRangeKm.toString()
     if (car && o.eco) p += "eco" to "1"
     if (avoid.isNotEmpty()) p += "avoid" to avoid.joinToString(",")
@@ -107,7 +108,7 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     if (mode == "pedestrian" && o.walkType == WalkType.HIKE) {
         o = o.copy(hikeDifficulty = params["sac"]?.toIntOrNull()?.takeIf { it in SAC_LEVELS } ?: DEFAULT_HIKE_DIFFICULTY)
     }
-    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1")
+    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1", bikeOnBoard = params["bikes"] == "1")
     return o
 }
 

@@ -860,4 +860,6 @@
     <string name="outingLastToCar">Laatste verbinding terug naar de auto vertrekt om %1$s</string>
     <string name="outingLate">De route eindigt na de laatste verbinding terug. Vertrek eerder of kort haar in.</string>
     <string name="outingTotal">%1$s van deur tot deur</string>
+    <string name="transitBike">Fiets meenemen</string>
+    <string name="transitBikeNote">Alleen verbindingen die fietsen meenemen. Waar de vervoerder niets aangeeft, nemen we aan: stoptreinen, S-Bahn en trams wel, langeafstandstreinen en bussen niet. Controleer dit bij de vervoerder, ook of je een fietskaartje nodig hebt.</string>
 </resources>
