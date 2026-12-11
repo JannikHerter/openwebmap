@@ -924,9 +924,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             RouteCard(
                 route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, fastest = i == fastest, strings = strings,
                 locale = locale, enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries),
+                arrives = !withOuting(ui, prefs),
             ) { vm.selectRoute(i) }
         }
-        if (ui.outing != null && !prefs.transit && prefs.mode != TravelMode.CAR) OutingCard(vm, ui)
+        if (withOuting(ui, prefs)) OutingCard(vm, ui)
         ui.route?.let { RouteZones(vm, it) }
         ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
         ui.route?.let { route ->
@@ -1058,6 +1059,7 @@ private fun RouteCard(
     locale: Locale,
     enabled: Boolean,
     traffic: TrafficSummary?,
+    arrives: Boolean,
     onClick: () -> Unit,
 ) {
     // several: one to choose, the chosen one green and outlined; a single one only to read
@@ -1087,7 +1089,7 @@ private fun RouteCard(
                 // planned ahead: when it leaves and arrives; leaving now: when it arrives (web: `arriveAround`)
                 val context = LocalContext.current
                 val at = route.departAt
-                Text(
+                if (at != null || arrives) Text(
                     if (at != null) clockSpan(context, at, at + (route.timeS * 1000).toLong())
                     else stringResource(R.string.arriveAround, clockTime(context, System.currentTimeMillis() + (route.timeS * 1000).toLong())),
                     Modifier.testTag("routeClock"),
@@ -1255,6 +1257,12 @@ internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
     ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
 
 /** Whether the panel has the route summary pinned at its bottom (directions by car, bike, on foot). */
+/**
+ * A walk or ride with an Outing: it starts when the Outing's Approach arrives, not now, and
+ * the Outing card says when, so the route's own "arrive" is left out (web: `outingRoute`).
+ */
+internal fun withOuting(ui: UiState, prefs: Prefs): Boolean = ui.outing != null && !prefs.transit && prefs.mode != TravelMode.CAR
+
 internal fun hasDirectionsFooter(ui: UiState, prefs: Prefs): Boolean = ui.panel == Panel.DIRECTIONS && !prefs.transit
 
 /**
@@ -1295,7 +1303,8 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             maxLines = 1,
                         )
                         Text(
-                            "${formatDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
+                            if (withOuting(ui, prefs)) formatDistance(route.lengthM, locale)
+                            else "${formatDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
                             Modifier.padding(start = 10.dp, bottom = 2.dp).weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
