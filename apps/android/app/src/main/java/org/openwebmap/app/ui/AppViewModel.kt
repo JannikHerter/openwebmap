@@ -2511,8 +2511,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- offline ----------------------------------------------------------------------------
 
-    /** Regions whose offer was closed (this run of the app): not offered again. (Before the
-     * init below: it reads it at once.) */
+    /** Regions offered in an earlier run of the app: not offered again (#136), each shows in one
+     * run only; the offline settings list them all. (Before the init below: it reads them at once.) */
+    private val offeredBefore = c.settings.offlineOffersShown()
+
+    /** Regions whose offer was closed (this run of the app): gone at once. */
     private val offersClosed = mutableSetOf<String>()
 
     init {
@@ -2545,7 +2548,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else (_ui.value.offlineAvailable.orEmpty() + c.offline.installed.value)
             .filter { it.contains(at) }
             .minByOrNull { r -> r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE }
-        val offer = here?.takeIf { it.id !in installed && it.id != loading && it.id !in offersClosed }
+        val offer = here?.takeIf { it.id !in installed && it.id != loading && it.id !in offersClosed && it.id !in offeredBefore }
         _ui.update { if (it.offlineOffer == offer) it else it.copy(offlineOffer = offer) }
     }
 
@@ -2555,6 +2558,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         downloadRegion(region)
         push(Panel.OFFLINE)
     }
+
+    /** The offer is on the screen: in the next run of the app it is not offered again. */
+    fun offerShown(region: OfflineRegion) = c.settings.offlineOfferShown(region.id)
 
     fun closeOffer() {
         _ui.value.offlineOffer?.let { offersClosed += it.id }
