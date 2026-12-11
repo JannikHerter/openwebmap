@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChargeConnectors, PlugType } from "@openwebmap/shared";
-import { type FeedLocation, forEachJsonArrayItem } from "./parse.ts";
+import { evseKey, type FeedLocation, forEachJsonArrayItem } from "./parse.ts";
 import type { ChargingStore } from "./store.ts";
 
 /**
@@ -50,6 +50,19 @@ interface BfeRecord {
   Plugs?: string[] | null;
 }
 
+/** A record without the fields parseBfe doesn't read (payment, opening times, hotline …). */
+function slim(r: BfeRecord): BfeRecord {
+  return {
+    EvseID: r.EvseID,
+    Accessibility: r.Accessibility,
+    Address: r.Address,
+    ChargingFacilities: r.ChargingFacilities,
+    ChargingStationNames: r.ChargingStationNames,
+    GeoCoordinates: r.GeoCoordinates,
+    Plugs: r.Plugs,
+  };
+}
+
 interface BfeOperator {
   OperatorID?: string;
   OperatorName?: string;
@@ -91,10 +104,12 @@ function powerOf(r: BfeRecord, plug: PlugType): { kw: number; dc: boolean } {
     let p = Number(f.power);
     if (!Number.isFinite(p) || p <= 0) {
       // three phases: √3 × U × I with the voltage between phases (400 V), 3 × U × I with the
-      // voltage of one (230 V); 32 A at 400 V is 22 kW, not 38
+      // voltage of one (230 V); 32 A at 400 V is 22 kW, not 38. From 10 kW on whole kW, as
+      // the operators that give a power write it (22.2 would be a row of its own next to 22)
       const u = Number(f.Voltage ?? 0);
       const factor = f.powertype === "AC_3_PHASE" ? (u >= 380 ? Math.sqrt(3) : 3) : 1;
-      p = Math.round((Number(f.Amperage ?? 0) * u * factor) / 100) / 10;
+      const w = Number(f.Amperage ?? 0) * u * factor;
+      p = w >= 10_000 ? Math.round(w / 1000) : Math.round(w / 100) / 10;
     }
     if (!Number.isFinite(p) || p <= 0) continue;
     if (f.powertype === "DC") dcKw = Math.max(dcKw, p);
@@ -147,10 +162,17 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
     r.Accessibility === "Restricted access" || r.Accessibility === "Test Station";
   let skipped = 0;
   forEachJsonArrayItem(json, "EVSEData", (text) => {
-    const { EVSEDataRecord, ...op } = JSON.parse(text) as BfeOperator;
-    for (const r of Array.isArray(EVSEDataRecord) ? EVSEDataRecord : []) {
+    const item = JSON.parse(text) as BfeOperator | null;
+    if (!item || typeof item !== "object") {
+      skipped++;
+      return;
+    }
+    const { EVSEDataRecord, ...op } = item;
+    for (const full of Array.isArray(EVSEDataRecord) ? EVSEDataRecord : []) {
       try {
-        const id = clean(r.EvseID, 100);
+        // only what is read below: the records are kept until the whole file is read
+        const r = slim(full);
+        const id = evseKey(clean(r.EvseID, 100) ?? "");
         if (!id) continue;
         const seen = records.get(id);
         const pos = hidden(r) ? undefined : bfePosition(String(r.GeoCoordinates?.Google ?? ""));
@@ -312,19 +334,33 @@ export function ownedBy(evseId: string, operatorId: string | undefined): boolean
  */
 export function parseBfeStatus(json: Uint8Array): Map<string, string> {
   const states = new Map<string, { state: string; owner: boolean }>();
+  let skipped = 0;
   forEachJsonArrayItem(json, "EVSEStatuses", (text) => {
     const op = JSON.parse(text) as {
       OperatorID?: string;
-      EVSEStatusRecord?: Array<{ EvseID?: string; EVSEStatus?: string }>;
-    };
-    for (const r of op.EVSEStatusRecord ?? []) {
-      if (!r.EvseID || !r.EVSEStatus) continue;
-      const prev = states.get(r.EvseID);
-      const owner = ownedBy(r.EvseID, op.OperatorID);
-      if (!prev || UNKNOWN.has(prev.state) || (owner && !prev.owner && !UNKNOWN.has(r.EVSEStatus)))
-        states.set(r.EvseID, { state: r.EVSEStatus, owner });
+      EVSEStatusRecord?: Array<{ EvseID?: unknown; EVSEStatus?: unknown } | null>;
+    } | null;
+    if (!op || typeof op !== "object") {
+      skipped++;
+      return;
+    }
+    const operator = typeof op.OperatorID === "string" ? op.OperatorID : undefined;
+    for (const r of Array.isArray(op.EVSEStatusRecord) ? op.EVSEStatusRecord : []) {
+      // the ids as the data file's (parseBfe), a record of another shape skipped
+      const id = typeof r?.EvseID === "string" ? evseKey(r.EvseID) : "";
+      const state = typeof r?.EVSEStatus === "string" ? r.EVSEStatus : "";
+      if (!id || !state) {
+        if (r?.EvseID || r?.EVSEStatus || !r) skipped++;
+        continue;
+      }
+      const prev = states.get(id);
+      const owner = ownedBy(id, operator);
+      if (!prev || UNKNOWN.has(prev.state) || (owner && !prev.owner && !UNKNOWN.has(state)))
+        states.set(id, { state, owner });
     }
   });
+  if (skipped)
+    console.warn(`charging bfe: ${skipped} status records of an unexpected shape skipped`);
   return new Map([...states].map(([id, s]) => [id, s.state]));
 }
 
@@ -478,7 +514,8 @@ export class BfeFeed {
     const log = (msg: string) => console.log(`${new Date().toISOString()} charging bfe: ${msg}`);
     const warn = (err: unknown) =>
       console.warn(`${new Date().toISOString()} charging bfe failed: ${String(err)}`);
-    if (this.loadCached()) log(`${this.sites.length} sites from cache`);
+    const cached = this.loadCached();
+    if (cached) log(`${this.sites.length} sites from cache`);
     const data = () =>
       this.refreshData()
         .then(() => log(`${this.sites.length} sites`))
@@ -499,8 +536,20 @@ export class BfeFeed {
         this.publish();
       });
     };
-    void data().then(status);
-    setInterval(data, DATA_EVERY_S * 1000).unref();
+    // a cached file younger than the interval: the next download when it is due, not at each
+    // restart (nor with the other feeds' work at the start: the parse peaks at ~40 MB of heap)
+    const due = cached ? Math.max(0, this.dataAt + DATA_EVERY_S * 1000 - Date.now()) : 0;
+    const every = () => setInterval(data, DATA_EVERY_S * 1000).unref();
+    if (due) {
+      status();
+      setTimeout(() => {
+        void data();
+        every();
+      }, due).unref();
+    } else {
+      void data().then(status);
+      every();
+    }
     setInterval(status, STATUS_EVERY_S * 1000).unref();
   }
 }

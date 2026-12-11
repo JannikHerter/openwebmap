@@ -119,12 +119,14 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                             w.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
-                    Text(
-                        licensed(stringResource(warningSourceRes(w.source))),
-                        Modifier.padding(top = 2.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    warningSourceRes(w.source)?.let { res ->
+                        Text(
+                            licensed(stringResource(res)),
+                            Modifier.padding(top = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -352,11 +354,15 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
     }
 }
 
-/** The publisher and its licence of a warning (web: `warningSource`). */
+/**
+ * The publisher and its licence of a warning (web: `warningSource`); null for one this app
+ * doesn't know (the service sends only those of [WARNING_SOURCES]).
+ */
 @StringRes
-fun warningSourceRes(source: String): Int = when (source) {
+fun warningSourceRes(source: String): Int? = when (source) {
+    "dwd" -> R.string.wxSource
     "knmi" -> R.string.wxSourceKnmi
     "geosphere" -> R.string.wxSourceGeosphere
     "meteolux" -> R.string.wxSourceMeteolux
-    else -> R.string.wxSource
+    else -> null
 }

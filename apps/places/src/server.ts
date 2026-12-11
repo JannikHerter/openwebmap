@@ -298,7 +298,7 @@ export function createApp(
   });
 
   /**
-   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy) in a bbox
+   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH/LI: BFE) in a bbox
    * `?bbox=w,s,e,n` — at most 0.25 square degrees (a city), so it's no bulk download.
    */
   app.get("/v1/charging", (c) => {
@@ -409,8 +409,11 @@ export function createApp(
   });
 
   /**
-   * Official weather warnings (DE: DWD) at points: `?points=lon,lat;lon,lat…` (≤ 200 points,
-   * e.g. a place or samples along a route).
+   * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux) at points:
+   * `?points=lon,lat;lon,lat…` (≤ 200 points, e.g. a place or samples along a route). A client
+   * names the publishers it can credit (`&sources=dwd,knmi,…`); one that names none is an app
+   * from before GeoSphere and MeteoLux, which would show their warnings under DWD's credit:
+   * it gets DWD's and KNMI's.
    */
   app.get("/v1/warnings", (c) => {
     const points = (c.req.query("points") ?? "")
@@ -424,8 +427,10 @@ export function createApp(
     if (!points.length || points.length > 200)
       return c.json({ error: "1–200 points required" }, 400);
     if (!deps.warnings) return c.json({ warnings: [] });
+    const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
+    const res = deps.warnings.at(points);
     c.header("cache-control", "public, max-age=120");
-    return c.json(deps.warnings.at(points));
+    return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
   });
 
   /** Weather forecast of the nearest DWD MOSMIX station: `?lon=&lat=`. */

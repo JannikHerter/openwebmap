@@ -142,7 +142,7 @@ Most of these are already in `licence-requests.md`. Nothing here needs a contrac
 - MeteoSwiss: https://opendatadocs.meteoswiss.ch/ ,
   https://opendatadocs.meteoswiss.ch/d-radar-data/d1-precipitation-radar-products ,
   https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-radar-precip
-- BFE charging: https://opendata.swiss/en/dataset/ladestationen ,
+- BFE charging: https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos ,
   https://www.bfe.admin.ch/bfe/en/home/supply/digitalization-and-geoinformation/programming-interfaces/recharge-my-car-api.html
 - BEV addresses: https://www.bev.gv.at/Services/Downloads/Produktbezogene-Downloads/Unentgeltliche-Produkte/Adressregister.html
 - swisstopo addresses: https://www.swisstopo.admin.ch/en/official-directory-of-building-addresses ,

@@ -171,7 +171,7 @@ services:
       PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"
       # V8 heap cap (MB). Live heap ~210 MB, mostly the charging feeds, ~300 MB while the
       # German live charging snapshot downloads (every 6 h; docs/hosting.md); the Swiss charge
-      # points add ~5 MB, and up to ~95 MB for the second their file (every 6 h) is parsed
+      # points add ~5 MB, and ~40 MB for the second their file (every 6 h) is parsed
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"
     volumes:
       - ../data/places-cache:/data/places-cache

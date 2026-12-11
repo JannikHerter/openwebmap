@@ -33,7 +33,11 @@ export async function fetchWarnings(
   signal: AbortSignal,
 ): Promise<WeatherWarning[]> {
   const q = points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(";");
-  const res = await fetch(`/api/places/v1/warnings?points=${q}`, { signal: withTimeout(signal) });
+  // (the publishers this app can credit: the service leaves out the others)
+  const sources = Object.keys(SOURCES).join(",");
+  const res = await fetch(`/api/places/v1/warnings?points=${q}&sources=${sources}`, {
+    signal: withTimeout(signal),
+  });
   if (!res.ok) return [];
   return ((await res.json()) as WarningsResponse).warnings;
 }
@@ -45,8 +49,11 @@ const SOURCES: Record<WeatherWarning["source"], MessageKey> = {
   meteolux: "wxSourceMeteolux",
 };
 
-/** "Source: KNMI (CC BY 4.0)": the publisher and its licence. */
-export const warningSource = (w: WeatherWarning) => t(SOURCES[w.source] ?? "wxSource");
+/** "Source: KNMI (CC BY 4.0)": the publisher and its licence ("" for one this app doesn't know). */
+export const warningSource = (w: WeatherWarning) => {
+  const key = SOURCES[w.source] as MessageKey | undefined;
+  return key ? t(key) : "";
+};
 
 /** "Severe weather warning: icy roads", in the UI language. */
 export const warningLabel = (w: WeatherWarning) =>
@@ -101,9 +108,11 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
             </span>
           </summary>
           <WarningText warning={w} />
-          <p className="muted small">
-            <LicensedText text={warningSource(w)} />
-          </p>
+          {warningSource(w) ? (
+            <p className="muted small">
+              <LicensedText text={warningSource(w)} />
+            </p>
+          ) : null}
         </details>
       ))}
     </section>

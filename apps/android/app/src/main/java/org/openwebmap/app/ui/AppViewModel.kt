@@ -1908,8 +1908,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val live = HashMap<String, LiveCount>()
         if (chargers.isNotEmpty()) {
             val locations = try {
-                c.charging.inBox(boxOf(chargers)).locations
+                c.charging.inBox(boxOf(chargers)).locations.also { categoryChargingOkAt = System.currentTimeMillis() }
             } catch (_: ApiException) {
+                // the last counts stay until they are CHARGING_LIST_MAX_AGE_MS old
+                if (System.currentTimeMillis() - categoryChargingOkAt < CHARGING_LIST_MAX_AGE_MS) {
+                    val ids = chargers.mapTo(HashSet()) { it.id }
+                    for ((id, count) in _ui.value.categoryLive) if (!count.parking && id in ids) live[id] = count
+                }
                 emptyList()
             }
             for (p in chargers) {
@@ -1962,6 +1967,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** When the list's live counts were last asked for. */
     private var categoryLiveAt = 0L
+
+    /** When the charging feed last answered for the list. */
+    private var categoryChargingOkAt = 0L
 
     fun categoryLiveAgeMs(): Long = System.currentTimeMillis() - categoryLiveAt
 

@@ -207,6 +207,8 @@ export class WarningStore {
   /** Austria (GeoSphere) and Luxembourg (MeteoLux). */
   private geosphere: Area[] = [];
   private meteolux: Area[] = [];
+  /** Warnings of the last MeteoLux poll left out for a value the tables don't know. */
+  private meteoluxUnknown = 0;
   /** The KNMI file the warnings came from: a newer one is fetched, the same one isn't. */
   private knmiFile: string | undefined;
   /** Polls to skip after a 429 (the anonymous key's quota is shared by everyone). */
@@ -286,7 +288,10 @@ export class WarningStore {
   async refreshMeteolux(): Promise<void> {
     const errors: string[] = [];
     const now: Array<Partial<Record<MeteoluxLang, Vigilance[]>>> = [];
-    const all = (v: Vigilance) => String(v.region) === "all";
+    const all = (v: Vigilance) =>
+      String(v.region ?? "")
+        .trim()
+        .toLowerCase() === "all";
     const publish = () => {
       const byLang: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
       for (const lang of METEOLUX_LANGS)
@@ -296,7 +301,9 @@ export class WarningStore {
           ),
           ...now.flatMap((a) => (a[lang] ?? []).filter(all)),
         ];
-      this.meteolux = parseMeteolux(byLang, this.luxembourg);
+      const stats = { unknown: 0 };
+      this.meteolux = parseMeteolux(byLang, this.luxembourg, stats);
+      this.meteoluxUnknown = stats.unknown;
     };
     const ask = async (lat: number, long: number, lang: MeteoluxLang) => {
       const res = await this.fetchImpl(
@@ -391,7 +398,12 @@ export class WarningStore {
     };
     void knmi();
     setInterval(knmi, 600_000).unref();
-    const poll = (name: string, refresh: () => Promise<void>, count: () => number, ms: number) => {
+    const poll = (
+      name: string,
+      refresh: () => Promise<void>,
+      count: () => number | string,
+      ms: number,
+    ) => {
       const go = () =>
         refresh()
           .then(() => console.log(`${new Date().toISOString()} ${name} warnings: ${count()} areas`))
@@ -413,7 +425,8 @@ export class WarningStore {
       poll(
         "MeteoLux",
         () => this.refreshMeteolux(),
-        () => this.meteolux.length,
+        () =>
+          `${this.meteolux.length}${this.meteoluxUnknown ? ` (${this.meteoluxUnknown} warnings of an unknown kind left out)` : ""}`,
         600_000,
       );
     const run = () =>

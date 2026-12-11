@@ -104,8 +104,14 @@ function unknown(what: string, value: unknown): void {
 export function parseMeteolux(
   byLang: Partial<Record<MeteoluxLang, Vigilance[]>>,
   country: Ring[],
+  /** Counts the warnings left out for a value the tables don't know (for the poll's log). */
+  stats: { unknown: number } = { unknown: 0 },
 ): Area[] {
-  const key = (v: Vigilance) => `${v.region}:${v.type}:${v.level}:${v.datetimeStart}`;
+  const region = (v: Vigilance) =>
+    String(v.region ?? "")
+      .trim()
+      .toLowerCase();
+  const key = (v: Vigilance) => `${region(v)}:${v.type}:${v.level}:${v.datetimeStart}`;
   const texts = new Map<string, Partial<Record<MeteoluxLang, string>>>();
   for (const lang of METEOLUX_LANGS)
     for (const v of byLang[lang] ?? []) {
@@ -121,17 +127,27 @@ export function parseMeteolux(
     for (const v of byLang[lang] ?? []) {
       const k = key(v);
       const severity = LEVEL[Number(v.level)];
-      // group 0: weather; 1 floods, 2 air quality (left out)
-      const group = Number(v.group);
-      if (![0, 1, 2].includes(group)) unknown("group", v.group);
-      if (seen.has(k) || group !== 0) continue;
+      // group 0: weather; 1 floods, 2 air quality (left out). Without one: the weather's, as
+      // the spec gives each a group
+      const group = v.group == null ? 0 : Number(v.group);
+      if (v.group == null || ![0, 1, 2].includes(group)) unknown("group", v.group);
+      if (seen.has(k) || group !== 0) {
+        if (!seen.has(k) && ![1, 2].includes(group)) stats.unknown++;
+        continue;
+      }
       if (!severity) {
-        if (Number(v.level) !== 1) unknown("level", v.level);
+        if (Number(v.level) !== 1) {
+          unknown("level", v.level);
+          stats.unknown++;
+        }
         continue;
       }
       seen.add(k);
       if (!GROUP[Number(v.type)]) unknown("type", v.type);
-      if (!["north", "south", "all"].includes(String(v.region))) unknown("region", v.region);
+      if (!["north", "south", "all"].includes(region(v))) {
+        unknown("region", v.region);
+        stats.unknown++;
+      }
       const t = texts.get(k) ?? {};
       const own = t.fr ?? t.de ?? t.en;
       const ownLang: MeteoluxLang = t.fr ? "fr" : t.de ? "de" : "en";
@@ -155,7 +171,7 @@ export function parseMeteolux(
       if (expires) warning.expires = expires;
       const area = areaOf(
         warning,
-        regionRings(country, String(v.region)).map((r) => [r]),
+        regionRings(country, region(v)).map((r) => [r]),
       );
       if (area) out.push(area);
     }

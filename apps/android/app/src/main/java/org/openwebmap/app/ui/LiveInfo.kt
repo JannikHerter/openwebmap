@@ -71,6 +71,12 @@ import org.openwebmap.app.core.text.agoOf
 const val CHARGING_REFRESH_MS = 60_000L
 const val PARKING_REFRESH_MS = 120_000L
 
+/**
+ * The list's charging counts outlast failed polls this long after the last answer (web:
+ * `CHARGING_LIST_MAX_AGE_MS`): one network error doesn't blank them for two minutes.
+ */
+const val CHARGING_LIST_MAX_AGE_MS = 15 * 60_000L
+
 internal val CHARGING_SOURCES = mapOf(
     "ndw" to "NDW (DOT-NL)",
     "chargy" to "Chargy",

@@ -65,7 +65,9 @@ export function berlinToIso(local: string): string | undefined {
     }).format(t);
     if (Number(back) === h % 24) return new Date(t).toISOString();
   }
-  return undefined;
+  // a time the clocks skip (02:00–02:59 on the last Sunday of March): read as winter time,
+  // which is the same moment as an hour later in summer time
+  return new Date(Date.UTC(y, mo - 1, d, h - 1, mi)).toISOString();
 }
 
 /**

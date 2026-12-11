@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BFE_STATES_MAX_AGE_MS,
   BfeFeed,
@@ -78,11 +79,11 @@ describe("Swiss charging points (BFE, OICP)", () => {
     });
     const merged = parseBfeData(new TextEncoder().encode(json));
     expect(merged.map((s) => [s.location.id, s.evses])).toEqual([
-      ["bfe:CH*EXA@8.53512,47.37524", [["CH*EXA*E1", "CH*EXA*E2", "CH*EXA*E3"]]],
-      ["bfe:CH*EXA@8.53512,47.37560", [["CH*EXA*E4"]]],
-      ["bfe:CH*EXB@8.53513,47.37525", [["CH*EXB*E1"]]],
-      ["bfe:CH*EXC@6.14320,46.20440", [["CH*EXC*E1"]]],
-      ["bfe:CH*EXD@7.44000,46.94800", [["CH*EXD*E1"]]],
+      ["bfe:CH*EXA@8.53512,47.37524", [["CHEXAE1", "CHEXAE2", "CHEXAE3"]]],
+      ["bfe:CH*EXA@8.53512,47.37560", [["CHEXAE4"]]],
+      ["bfe:CH*EXB@8.53513,47.37525", [["CHEXBE1"]]],
+      ["bfe:CH*EXC@6.14320,46.20440", [["CHEXCE1"]]],
+      ["bfe:CH*EXD@7.44000,46.94800", [["CHEXDE1"]]],
     ]);
     expect(merged[0]?.location.connectors[0]?.total).toBe(3);
   });
@@ -118,7 +119,9 @@ describe("Swiss charging points (BFE, OICP)", () => {
     // records of an unexpected shape: what can be read of them is kept, a broken one is
     // skipped, never the whole file
     const odd = parse([
+      null,
       op("CH*EXA", [
+        null,
         rec("CH*EXA*E1", "Free publicly accessible", { Plugs: "Type 2 Outlet" }),
         rec("CH*EXA*E2", "Free publicly accessible", { ChargingFacilities: { power: 1 } }),
         null,
@@ -127,15 +130,11 @@ describe("Swiss charging points (BFE, OICP)", () => {
         }),
       ]),
     ]);
-    expect(odd.flatMap((s) => s.evses.flat()).sort()).toEqual([
-      "CH*EXA*E1",
-      "CH*EXA*E2",
-      "CH*EXA*E3",
-    ]);
-    // 32 A at 400 V between phases: 22 kW, not 38
+    expect(odd.flatMap((s) => s.evses.flat()).sort()).toEqual(["CHEXAE1", "CHEXAE2", "CHEXAE3"]);
+    // 32 A at 400 V between phases: 22 kW (whole kW from 10 on), not 38
     expect(odd[0]?.location.connectors).toContainEqual({
       plug: "type2",
-      powerKw: 22.2,
+      powerKw: 22,
       dc: false,
       total: 1,
     });
@@ -153,12 +152,12 @@ describe("Swiss charging points (BFE, OICP)", () => {
 
   it("counts free charge points; a group with an unknown state shows no count", () => {
     const states = parseBfeStatus(read("bfe-status.json"));
-    expect(states.get("CH*EXA*E1002")).toBe("Occupied");
+    expect(states.get("CHEXAE1002")).toBe("Occupied");
     const [zurich, geneva] = withStates(sites, states);
     expect(zurich?.connectors.map((c) => c.available)).toEqual([undefined, undefined, 1]);
     expect(geneva?.connectors.map((c) => c.available)).toEqual([0]);
     // one of the two Type 2 points without a state: not "0 of 2 free"
-    const partly = new Map([["CH*EXA*E1002", "Occupied"]]);
+    const partly = new Map([["CHEXAE1002", "Occupied"]]);
     expect(withStates(sites, partly)[0]?.connectors[2]?.available).toBeUndefined();
     // a roaming partner's "Unknown" copy of a point doesn't hide the operator's known state,
     // in either order
@@ -178,13 +177,33 @@ describe("Swiss charging points (BFE, OICP)", () => {
             ],
           }),
         ),
-      ).get("CH*EXA*E1");
+      ).get("CHEXAE1");
     expect(copies("Available", "Unknown")).toBe("Available");
     expect(copies("EvseNotFound", "Occupied")).toBe("Occupied");
     // of two known states the owning operator's, in either order
     expect(copies("Available", "Occupied", ["CH*360", "CH*EXA"])).toBe("Occupied");
     expect(copies("Occupied", "Available", ["CH*EXA", "CH*360"])).toBe("Occupied");
     expect(copies("Occupied", "Unknown", ["CH*360", "CH*EXA"])).toBe("Occupied");
+    // records of another shape are skipped, not the file; ids as in the data file
+    const odd = parseBfeStatus(
+      new TextEncoder().encode(
+        JSON.stringify({
+          EVSEStatuses: [
+            null,
+            { OperatorID: "CH*EXA", EVSEStatusRecord: "none" },
+            {
+              OperatorID: "CH*EXA",
+              EVSEStatusRecord: [
+                null,
+                { EvseID: 42, EVSEStatus: "Available" },
+                { EvseID: " ch*exa*e7 ", EVSEStatus: "Available" },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    expect([...odd]).toEqual([["CHEXAE7", "Available"]]);
     // the parsed sites stay without states (the next status poll starts from them)
     expect(sites[0]?.location.connectors[1]?.available).toBeUndefined();
   });
@@ -238,5 +257,33 @@ describe("Swiss charging points (BFE, OICP)", () => {
     feed.publish(Date.now() + BFE_STATES_MAX_AGE_MS + 1000);
     expect(free()).toEqual([undefined, undefined, undefined]);
     expect(store.inBbox(8.5, 47.3, 8.6, 47.4).locations).toHaveLength(1);
+  });
+
+  it("downloads the charge points when the cached file is due, not at each start", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
+    try {
+      const dir = mkdtempSync(join(tmpdir(), "bfe-cache-"));
+      const urls: string[] = [];
+      const fake = (async (url: string) => {
+        urls.push(url.includes("/status/") ? "status" : "data");
+        return new Response(
+          new Uint8Array(read(url.includes("/status/") ? "bfe-status.json" : "bfe-data.json")),
+        );
+      }) as unknown as typeof fetch;
+      // a file downloaded two hours ago
+      writeFileSync(join(dir, "charging-bfe-data.json"), read("bfe-data.json"));
+      const twoHours = new Date(Date.now() - 2 * 3600_000);
+      utimesSync(join(dir, "charging-bfe-data.json"), twoHours, twoHours);
+      new BfeFeed(new ChargingStore("test"), "test", fake, dir).start();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(urls).toEqual(["status"]);
+      await vi.advanceTimersByTimeAsync(4 * 3600_000 - 1000);
+      expect(urls.filter((u) => u === "data")).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(6 * 3600_000);
+      expect(urls.filter((u) => u === "data")).toHaveLength(2);
+      rmSync(dir, { recursive: true, force: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

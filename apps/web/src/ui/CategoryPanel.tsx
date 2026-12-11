@@ -887,11 +887,11 @@ export function CategoryPanel() {
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
   const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
   // the publishers of the prices the rows show: MTS-K (§ 7 MTSKraftV), Statbel, STATEC
-  // the feeds' own stations in the list name their publisher too, also without a live count
-  const chargingSources = [
-    ...[...charging.values()].map((c) => c.source),
-    ...visible.flatMap((p) => feedSourceOf(p.id) ?? []),
-  ];
+  // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
+  // counts, and the feeds' own stations also without a live count
+  const chargingSources = visible.flatMap((p) =>
+    [charging.get(p.id)?.source, feedSourceOf(p.id)].filter((s) => s !== undefined),
+  );
   const fuelSources = kind
     ? [
         ...new Set(

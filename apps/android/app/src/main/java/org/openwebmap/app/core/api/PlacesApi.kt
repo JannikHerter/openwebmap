@@ -186,6 +186,12 @@ fun isTransitStop(place: Place): Boolean {
 data class WarningText(val headline: String = "", val description: String? = null)
 
 /**
+ * The warning publishers this app credits (ui/Weather.kt `warningSourceRes`): the service
+ * sends only theirs, so a publisher added later never shows under another one's credit.
+ */
+val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux")
+
+/**
  * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux):
  * packages/shared `WeatherWarning`.
  * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …); `severity`: moderate, severe, extreme.
@@ -382,13 +388,17 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     }
 
     /**
-     * Official weather warnings at these points (a place, or samples along a route): Germany's
-     * and the Netherlands'. None when the service has no answer.
+     * Official weather warnings at these points (a place, or samples along a route): Germany's,
+     * the Netherlands', Austria's and Luxembourg's. Only of the publishers this app can credit
+     * ([WARNING_SOURCES]). None when the service has no answer.
      */
     suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
         if (points.isEmpty()) return emptyList()
         val q = points.joinToString(";") { "${coord(it.lon, 4)},${coord(it.lat, 4)}" }
-        return get<WarningsResponse>("/api/places/v1/warnings", listOf("points" to q))?.warnings.orEmpty()
+        return get<WarningsResponse>(
+            "/api/places/v1/warnings",
+            listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
+        )?.warnings.orEmpty()
     }
 
     /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */

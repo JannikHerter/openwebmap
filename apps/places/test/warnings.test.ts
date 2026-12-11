@@ -197,6 +197,25 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
     ]);
   });
 
+  it("reads a region in capitals and a warning without a group; counts the ones left out", () => {
+    const w = {
+      level: 3,
+      type: 2,
+      region: "North",
+      datetimeStart: "2026-12-12T06:00:00",
+      description: "Rafales",
+    };
+    const stats = { unknown: 0 };
+    const areas = parseMeteolux(
+      { fr: [w, { ...w, type: 5, group: 7 }, { ...w, type: 6, region: "east", group: 0 }] },
+      lu,
+      stats,
+    );
+    expect(areas.map((a) => a.warning.id)).toEqual(["meteolux:north:2:3:2026-12-12T06:00:00"]);
+    // the unknown group, and the region "east" (no area to show it in)
+    expect(stats.unknown).toBe(2);
+  });
+
   it("finds a region's warning only in that region", () => {
     const store = new WarningStore("test", fetch, lu);
     (store as unknown as { meteolux: unknown }).meteolux = parseMeteolux(json, lu);
@@ -367,5 +386,42 @@ describe("chains of warnings", () => {
       [b, "01"],
     ]);
     expect(mergeChains([a, b], (w) => where.get(w) ?? "").map((w) => w.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("GET /v1/warnings", () => {
+  it("sends a client only the publishers it can credit; an app that names none gets DWD's and KNMI's", async () => {
+    const { createApp } = await import("../src/server.ts");
+    const warning = (id: string, source: string) => ({
+      id,
+      group: "WIND",
+      severity: "moderate",
+      headline: "",
+      source,
+    });
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+      warnings: {
+        at: () => ({
+          warnings: [
+            warning("a", "dwd"),
+            warning("b", "knmi"),
+            warning("c", "geosphere"),
+            warning("d", "meteolux"),
+          ],
+        }),
+      },
+    } as never);
+    const ids = async (query: string) =>
+      (
+        (await (await app.request(`/v1/warnings?points=14,47${query}`)).json()) as {
+          warnings: { id: string }[];
+        }
+      ).warnings.map((w) => w.id);
+    expect(await ids("")).toEqual(["a", "b"]);
+    expect(await ids("&sources=dwd,knmi,geosphere,meteolux")).toEqual(["a", "b", "c", "d"]);
+    expect(await ids("&sources=geosphere")).toEqual(["c"]);
   });
 });
