@@ -90,7 +90,7 @@ const DEG = Math.PI / 180;
  * Austria's MGI / Gauss-Krüger zones (EPSG:31254 West, 31255 Central, 31256 East: central
  * meridians 10°20', 13°20', 16°20' E, false northing −5,000 km, Bessel ellipsoid) → WGS84:
  * the inverse projection, then MGI's 7-parameter shift (EPSG:1618, position vector, as
- * PROJ's towgs84). Checked against GDAL within 0.1 m.
+ * PROJ's towgs84). Checked against GDAL: within 0.8 m (the most west of 16°20′ in GK East).
  */
 export function mgiGkToWgs84(
   east: number,
@@ -193,7 +193,7 @@ function helmertToWgs84(
 /**
  * Switzerland's and Liechtenstein's LV95 (EPSG:2056) → WGS84 by swisstopo's approximate
  * formulas ("Approximate formulas for the transformation between Swiss projection
- * coordinates and WGS84"): accurate to about a metre, plenty for a geocoder.
+ * coordinates and WGS84"): within 2.5 m of GDAL (0.6 m on average), plenty for a geocoder.
  */
 export function lv95ToWgs84(east: number, north: number): [number, number] {
   const y = (east - 2_600_000) / 1e6;
@@ -427,12 +427,9 @@ export function bestParser(src: string): Parser {
  * CSV (OGD, source "swisstopo"): ADR_EGAID;STR_ESID;BDG_EGID;ADR_EDID;STN_LABEL;ADR_NUMBER;
  * BDG_CATEGORY;BDG_NAME;ZIP_LABEL;COM_FOSNR;COM_NAME;COM_CANTON;ADR_STATUS;ADR_OFFICIAL;
  * ADR_MODIFIED;ADR_EASTING;ADR_NORTHING (LV95). Only `real` addresses (not planned or
- * outdated), and sub-numbers ("14.1") only of residential buildings. The town is the postal locality ("8001 Zürich"): what people write, and what
- * OSM's addr:city holds; street names are in the local language.
+ * outdated), without sub-numbers ("14.1"). The town is the postal locality ("8001 Zürich"):
+ * what people write, and what OSM's addr:city holds; street names are in the local language.
  */
-/** swisstopo's building categories where people live. */
-const LIVED_IN = new Set(["residential", "partly_residential", "other_residential"]);
-
 export function swissParser(src: string, country: "ch" | "li" = "ch"): Parser {
   let col: Record<string, number> | undefined;
   return {
@@ -447,8 +444,9 @@ export function swissParser(src: string, country: "ch" | "li" = "ch"): Parser {
       const street = get("STN_LABEL");
       const number = get("ADR_NUMBER");
       // "14.1": a further building on the plot, nine in ten a shed or garage (650,000 of
-      // 720,000), which nobody looks for; kept where people live
-      if (/\.\d+$/.test(number) && !LIVED_IN.has(get("BDG_CATEGORY"))) return undefined;
+      // 720,000). The houses among them (3,600) are left out too: the search splits "14.1"
+      // into two words (online and offline), so they couldn't be found by their number
+      if (/\.\d+$/.test(number)) return undefined;
       const e = Number(get("ADR_EASTING"));
       const n = Number(get("ADR_NORTHING"));
       if (!street || !number || !(e > 2e6) || !(n > 1e6)) return undefined;
@@ -459,7 +457,7 @@ export function swissParser(src: string, country: "ch" | "li" = "ch"): Parser {
       if (!town) return undefined;
       const a: Address = {
         c: country,
-        s: { default: street },
+        s: swissStreet(street),
         n: houseNumber(number),
         city: { default: town },
         lon,
@@ -480,6 +478,11 @@ export interface BevTables {
   municipalities: Map<string, string>;
   /** GKZ + OKZ → locality (Ortschaft) */
   localities: Map<string, string>;
+  /**
+   * SKZ → the street's qualifier where it is part of the address (SZUSADRBEST 1): one
+   * municipality's two "Mühlgasse" are "Berndorf-Berndorf I" and "Berndorf-Berndorf IV".
+   */
+  qualifiers?: Map<string, string>;
 }
 
 /** Reads one of the register's small tables ("…";"…" lines with a header) into a map. */
@@ -499,7 +502,8 @@ export function bevTable(
     }
     const row = Object.fromEntries(head.map((h, i) => [h, f[i] ?? ""]));
     const v = row[value];
-    if (v) out.set(key(row), v);
+    const k = key(row);
+    if (v && k) out.set(k, v);
   }
   return out;
 }
@@ -510,8 +514,8 @@ export function bevTable(
  * HOFNAME;RW;HW;EPSG;QUELLADRESSE;BESTIMMUNGSART, with the street (SKZ), municipality (GKZ)
  * and locality (GKZ + OKZ) from the other tables. Coordinates in the three MGI Gauss-Krüger
  * zones. Addresses by parcel number (GNRADRESSE 1) are no house numbers and are skipped.
- * Villages without street names number their houses per locality: the locality is the
- * "street" then, as the register's own address lines write it.
+ * Villages without street names number their houses per locality: the register gives them a
+ * street of the locality's name (21 % of the addresses), as their address lines write it.
  */
 export function bevParser(src: string, tables: BevTables): Parser {
   let col: Record<string, number> | undefined;
@@ -530,14 +534,15 @@ export function bevParser(src: string, tables: BevTables): Parser {
       const municipality = tables.municipalities.get(gkz);
       const locality = tables.localities.get(`${gkz}:${get("OKZ")}`);
       const skz = get("SKZ");
-      const street = (skz && tables.streets.get(skz)) || locality;
+      const named = bevStreet((skz && tables.streets.get(skz)) || locality || "");
+      const street = named.street;
       if (!street || !municipality) return undefined;
       const pos = mgiGkToWgs84(Number(get("RW")), Number(get("HW")), Number(get("EPSG")));
       if (!pos || !inRegion(pos[0], pos[1])) return undefined;
       const a: Address = {
         c: "at",
         s: { default: street },
-        n: number.replace(/\s+/g, ""),
+        n: number.replace(/\s+/g, "").toLowerCase(),
         city: { default: municipality },
         lon: pos[0],
         lat: pos[1],
@@ -545,10 +550,62 @@ export function bevParser(src: string, tables: BevTables): Parser {
       };
       const pc = get("PLZ");
       if (/^\d{4}$/.test(pc)) a.pc = pc;
-      if (locality && locality !== municipality && locality !== street) a.loc = locality;
+      const place = named.place ?? (locality && bevLocality(locality, municipality));
+      if (place && place !== municipality && place !== street) a.loc = place;
+      // the qualifier tells same-named streets of one municipality apart ("Berndorf I"; the
+      // municipality's name before it is left out)
+      const q = skz ? tables.qualifiers?.get(skz) : undefined;
+      if (q) a.loc = q.startsWith(`${municipality}-`) ? q.slice(municipality.length + 1) : q;
       return a;
     },
   };
+}
+
+/** The start of a French street name ("Route de …", "Chemin du …"). */
+const FRENCH_STREET =
+  /^(rue|route|chemin|avenue|av\.|place|impasse|ruelle|sentier|passage|quai|boulevard|allée|promenade|clos|faubourg|esplanade|rampe|pont|carrefour|giratoire|montée|cour|square|ch\.|rte)\b/iu;
+
+/**
+ * A bilingual street of the language border ("Orpundstrasse / Route d'Orpond", 11,000
+ * addresses in Biel/Bienne, Fribourg …) with its German and French halves too: OSM often
+ * names the street by one of them, and conflation compares all of a street's names.
+ */
+export function swissStreet(label: string): LocalNames {
+  const parts = label.split(" / ").map((p) => p.trim());
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return { default: label };
+  const fr = parts.map((p) => FRENCH_STREET.test(p));
+  if (fr[0] === fr[1]) return { default: label };
+  const [de, fra] = fr[0] ? [parts[1], parts[0]] : [parts[0], parts[1]];
+  return { default: label, de, fr: fra };
+}
+
+/**
+ * A BEV street name without the place written into it, which OSM's street name doesn't
+ * have: "Welten, Hauptstraße" (394 streets) and "Dorfstraße (Drasendorf)". The place is the
+ * address's locality then.
+ */
+export function bevStreet(name: string): { street: string; place?: string } {
+  const front = /^([^,]+),\s*(\S.*)$/u.exec(name);
+  if (front?.[1] && front[2]) return { street: front[2], place: front[1].trim() };
+  const back = /^(.*\S)\s*\(([^)]+)\)$/u.exec(name);
+  if (back?.[1] && back[2]) return { street: back[1], place: back[2].trim() };
+  return { street: name };
+}
+
+/**
+ * A city district's locality as people name it: "Wien,Donaustadt" → "Donaustadt",
+ * "Graz,12.Bez.:Andritz" → "Andritz", "Klagenfurt,05.Bez.:St.Veiter Vorstadt" (in
+ * Klagenfurt am Wörthersee) → "St.Veiter Vorstadt".
+ */
+export function bevLocality(name: string, municipality: string): string {
+  const comma = name.indexOf(",");
+  if (comma < 1 || !municipality.startsWith(name.slice(0, comma))) return name;
+  return (
+    name
+      .slice(comma + 1)
+      .replace(/^\d+\.\s*Bez\.\s*:\s*/u, "")
+      .trim() || name
+  );
 }
 
 /** The local default of a Belgian name: Dutch in Flanders, French in Wallonia (German where only that exists), French in Brussels. */

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { fold, normHn, queryText } from "./coverage.ts";
 import {
   bestParser,
+  bevLocality,
   bevParser,
+  bevStreet,
   bevTable,
   expandStreet,
   hkDeParser,
@@ -14,6 +16,7 @@ import {
   splitCsv,
   stripQualifier,
   swissParser,
+  swissStreet,
   utmToWgs84,
 } from "./registers.ts";
 
@@ -144,10 +147,44 @@ describe("parsers", () => {
     });
     expect(p.line(SWISS[2] ?? "")).toBeUndefined(); // planned
     expect(p.line(SWISS[3] ?? "")).toBeUndefined(); // a shed's sub-number
-    expect(p.line(SWISS[4] ?? "")?.n).toBe("31.2"); // a house's
+    expect(p.line(SWISS[4] ?? "")).toBeUndefined(); // a house's: "31.2" can't be searched
     const li = swissParser("li", "li");
     li.line(SWISS[0] ?? "");
     expect(li.line(SWISS[1] ?? "")?.c).toBe("li");
+  });
+
+  it("gives a bilingual Swiss street its German and French names", () => {
+    expect(swissStreet("Orpundstrasse / Route d'Orpond")).toEqual({
+      default: "Orpundstrasse / Route d'Orpond",
+      de: "Orpundstrasse",
+      fr: "Route d'Orpond",
+    });
+    expect(swissStreet("Rue du Marché / Marktgasse")).toMatchObject({
+      de: "Marktgasse",
+      fr: "Rue du Marché",
+    });
+    expect(swissStreet("Im langen Loh")).toEqual({ default: "Im langen Loh" });
+    // two halves in neither or both languages: left as they are
+    expect(swissStreet("Via Cantonale / Kantonsstrasse")).toEqual({
+      default: "Via Cantonale / Kantonsstrasse",
+    });
+  });
+
+  it("takes the place out of BEV's street and district names", () => {
+    expect(bevStreet("Welten, Hauptstraße")).toEqual({ street: "Hauptstraße", place: "Welten" });
+    expect(bevStreet("Dorfstraße (Drasendorf)")).toEqual({
+      street: "Dorfstraße",
+      place: "Drasendorf",
+    });
+    expect(bevStreet("Untere Kirchberggasse")).toEqual({ street: "Untere Kirchberggasse" });
+    expect(bevLocality("Wien,Donaustadt", "Wien")).toBe("Donaustadt");
+    expect(bevLocality("Graz,12.Bez.:Andritz", "Graz")).toBe("Andritz");
+    expect(bevLocality("Klagenfurt,05.Bez.:St.Veiter Vorstadt", "Klagenfurt am Wörthersee")).toBe(
+      "St.Veiter Vorstadt",
+    );
+    expect(bevLocality("Kleinhöflein im Burgenland", "Eisenstadt")).toBe(
+      "Kleinhöflein im Burgenland",
+    );
   });
 
   it("reads BEV's register with its street, municipality and locality tables", () => {
@@ -165,6 +202,18 @@ describe("parsers", () => {
     expect(a?.lon).toBeCloseTo(16.50263, 4);
     expect(a?.lat).toBeCloseTo(47.83936, 4);
     expect(p.line(BEV[1] ?? "")).toBeUndefined(); // a parcel number, no house number
+
+    // one municipality's two streets of the same name: the register's qualifier tells them apart
+    const qualified = bevParser("at", {
+      ...BEV_TABLES,
+      qualifiers: bevTable(
+        'SKZ;STRASSENNAME;STRASSENNAMENZUSATZ;SZUSADRBEST;GKZ\n"000002";"Untere Kirchberggasse";"Eisenstadt-Oberberg";1;"10101"\n"000003";"Hauptstraße";"Grünland";0;"10101"\n',
+        (r) => (r.SZUSADRBEST === "1" ? (r.SKZ ?? "") : ""),
+        "STRASSENNAMENZUSATZ",
+      ),
+    });
+    qualified.line(BEV_HEAD);
+    expect(qualified.line(BEV[0] ?? "")?.loc).toBe("Oberberg");
   });
 
   it("reads HK-DE lines", () => {

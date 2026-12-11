@@ -64,6 +64,11 @@ switch (format) {
       streets: bevTable(read("STRASSE.csv"), (r) => r.SKZ ?? "", "STRASSENNAME"),
       municipalities: bevTable(read("GEMEINDE.csv"), (r) => r.GKZ ?? "", "GEMEINDENAME"),
       localities: bevTable(read("ORTSCHAFT.csv"), (r) => `${r.GKZ}:${r.OKZ}`, "ORTSNAME"),
+      qualifiers: bevTable(
+        read("STRASSE.csv"),
+        (r) => (r.SZUSADRBEST === "1" ? (r.SKZ ?? "") : ""),
+        "STRASSENNAMENZUSATZ",
+      ),
     });
     break;
   }

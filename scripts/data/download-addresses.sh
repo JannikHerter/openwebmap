@@ -83,17 +83,33 @@ source_one() { # id url member args
   bad() { echo "$id: $1" >&2; rm -f "$out.part" "$file"; return 1; }
   [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] &&
     { log "$id: conversion up to date"; return 0; }
+  # Austria's source note names the data's record date (a new one twice a year): new data
+  # only with a source note that names its date. The download is kept, the previous
+  # conversion (of the date the note names) stays in use until the note is updated.
+  if [[ $id == at ]]; then
+    local stichtag
+    stichtag=$(unzip -p "$file" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
+      grep -o '[0-9][0-9]\.[0-9][0-9]\.[0-9]\{4\}' | head -n 1 || true)
+    [[ -n $stichtag ]] || { echo "$id: no record date in Aktualitaetsstand.txt" >&2; return 1; }
+    if ! grep -q "Stichtagsdaten vom $stichtag" "$ROOT/apps/web/public/legal-notice.html"; then
+      echo "$id: the new data are of $stichtag: update the date in their source note first" \
+        "(the legal notice pages, impressum.html, aboutAddresses in the Android strings)" >&2
+      return 1
+    fi
+  fi
   log "$id: converting"
+  # the arguments as words (a data folder with spaces stays one word)
+  local -a argv
+  read -ra argv <<<"$args"
   if [[ $args == *@tables@* ]]; then
     unzip -o -q "$file" STRASSE.csv GEMEINDE.csv ORTSCHAFT.csv -d "$raw/tables" ||
       { bad "the zip's tables (STRASSE, GEMEINDE, ORTSCHAFT) are missing"; return 1; }
-    args=${args//@tables@/$raw/tables}
+    argv=("${argv[@]/#@tables@/$raw/tables}")
   fi
-  # shellcheck disable=SC2086 # args are several words
   if [[ -n $member ]]; then
-    unzip -p "$file" "$member" | node "$CONVERT" $args --src "$id" >"$out.part"
+    unzip -p "$file" "$member" | node "$CONVERT" "${argv[@]}" --src "$id" >"$out.part"
   else
-    node "$CONVERT" $args --src "$id" <"$file" >"$out.part"
+    node "$CONVERT" "${argv[@]}" --src "$id" <"$file" >"$out.part"
   fi || {
     # what the zip holds instead, before it is deleted: a publisher renamed or moved the file
     [[ -z $member ]] || echo "$id: looked for $member; the zip holds: $(unzip -Z1 "$file" 2>/dev/null | head -n 10 | tr '\n' ' ')" >&2
@@ -128,16 +144,6 @@ rp="$DIR/raw/de-rp/HAUSKOORDINATEN_RP.zip"
 if [[ -s $rp ]] && ! grep -q "LVermGeoRP$(date -r "$rp" +%Y)" "$ROOT/apps/web/public/legal-notice.html"; then
   echo "WARNING: the RP data is from $(date -r "$rp" +%Y): update the year in its source note" \
     "(legal-notice.html, impressum.html, aboutAddresses in the Android strings)" >&2
-fi
-# Austria's source note names the record date of the data (twice a year)
-at="$DIR/raw/at/Adresse_Relationale_Tabellen_Stichtagsdaten.zip"
-if [[ -s $at ]]; then
-  stichtag=$(unzip -p "$at" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
-    grep -o '[0-9][0-9]\.[0-9][0-9]\.[0-9]\{4\}' | head -n 1 || true)
-  if [[ -n $stichtag ]] && ! grep -q "Stichtagsdaten vom $stichtag" "$ROOT/apps/web/public/legal-notice.html"; then
-    echo "WARNING: the Austrian addresses are of $stichtag: update the date in their source note" \
-      "(the legal notice pages, impressum.html, aboutAddresses in the Android strings)" >&2
-  fi
 fi
 if ((${#missing[@]} > 0)); then
   if [[ ${ADDRESSES_ALLOW_MISSING:-0} != 1 ]]; then

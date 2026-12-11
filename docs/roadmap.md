@@ -58,7 +58,7 @@
   (MeteoLux); what each country still lacks and where to get it:
   [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
 - House numbers from the official registers of Austria (BEV), Switzerland and Liechtenstein
-  (swisstopo), where OSM lacks them (~11 % in CH, 6.5 % in AT; live after the next data
+  (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT; live after the next data
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
