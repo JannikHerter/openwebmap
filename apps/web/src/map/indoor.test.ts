@@ -22,6 +22,9 @@ describe("nearestGround", () => {
     expect(nearestGround(["-3", "-2", "-1"])).toBe("-1");
     expect(nearestGround(["-2", "1", "2"])).toBe("1");
     expect(nearestGround([])).toBeUndefined();
+    // OSM has ranges and names too: a number first
+    expect(nearestGround(["-3-2", "0", "1"])).toBe("0");
+    expect(nearestGround(["UG"])).toBe("UG");
   });
 });
 

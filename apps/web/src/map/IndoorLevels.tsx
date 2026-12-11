@@ -42,8 +42,9 @@ function indoorFeatures(map: MapLibreMap): IndoorFeature[] {
 
 /** The UI over the map, in page pixels like the map's canvas. */
 function covers(): DOMRect[] {
-  // the search bar and chips are fixed at the top of a phone outside the panel's box
-  const all = document.querySelectorAll(".panel, .search-bar, .search-chips");
+  // the search bar and chips are fixed at the top of a phone outside the panel's box (the
+  // chips themselves: on a desktop their row spans the map, mostly empty)
+  const all = document.querySelectorAll(".panel, .search-bar, .search-chips .chips");
   return [...all].map((el) => el.getBoundingClientRect());
 }
 

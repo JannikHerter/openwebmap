@@ -7,12 +7,17 @@ export function levelsOf(values: string[]): string[] {
   return [...all].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
 }
 
-/** The ground floor, or the one nearest it (-1 under a street, 1 over an arcade). */
+/**
+ * The ground floor, or the one nearest it (-1 under a street, 1 over an arcade). Levels that
+ * aren't a number ("-3-2", "UG") only when there is no other.
+ */
 export function nearestGround(levels: string[]): string | undefined {
   let best: string | undefined;
-  for (const l of levels)
-    if (best === undefined || Math.abs(Number(l)) < Math.abs(Number(best))) best = l;
-  return best;
+  for (const l of levels) {
+    const n = Math.abs(Number(l));
+    if (Number.isFinite(n) && (best === undefined || n < Math.abs(Number(best)))) best = l;
+  }
+  return best ?? levels[0];
 }
 
 /** Whether an OSM `level` value ("0", "-1;0") includes `level`. */
