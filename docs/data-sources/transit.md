@@ -37,7 +37,7 @@ straight from MOTIS.
 | `de` | [DELFI e.V.](https://www.opendata-oepnv.de) — "Deutschlandweite Sollfahrplandaten (GTFS)" | All of Germany: DB long-distance + regional, all transport associations, buses, trams, ferries | CC BY 4.0 | weekly | **service alerts only** (community mirror, see below), CC BY-SA 4.0 — no delays |
 | `nl` | [OpenOV](https://gtfs.openov.nl) (formerly OVapi) | All Dutch public transport incl. NS, Arriva, Keolis, GVB, RET, HTM, ferries; international trains | CC0 1.0 | daily | GTFS-RT `tripUpdates`, `trainUpdates`, `alerts` (CC0), every 60 s |
 | `lu` | [Administration des transports publics](https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/) (ATP, via data.public.lu) | All of Luxembourg: RGTR, AVL, TICE buses, CFL trains, Luxtram | CC BY 4.0 | weekly | none published openly |
-| `ch` | [opentransportdata.swiss](https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
+| `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 
 Attribution: the app shows "Timetables: DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP
 Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" under every transit result and every departures list
@@ -95,22 +95,25 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
 
 ### opentransportdata.swiss (CH)
 
-- One dataset per timetable year (`timetable-2026-gtfs2020`, `timetable-2027-gtfs2020`, …),
-  each file only that year: 2026 runs until Saturday 12 December 2026, 2027 from Sunday 13
-  December (the day after the second Saturday of December). The next year's file is
-  published weeks ahead. `download-transit.sh` takes the year that runs today
+- One dataset per timetable year (`timetable-2026-gtfs2020`, `timetable-2027-gtfs2020`, …).
+  The year changes on the day after the second Saturday of December (Sunday 13 December
+  2026); a year's file runs a few days into the next (2026's until 17 December 2026, with
+  the new year's trips for those days; 2027's from 13 December 2026 to 11 December 2027).
+  The next year's file is published weeks ahead. `download-transit.sh` takes the year that runs today
   (`opentransportdata.swiss:` URLs with `{year}`, through the dataset's `permalink`, which
   redirects to the newest upload) and downloads a new address even when its file is older
   than the last one.
-- **Known gap at the change:** in the last 60 days of a timetable year (the import window),
-  trips after the change aren't planned in Switzerland, and the first import after the change
-  switches files. The daily refresh runs at 05:00 UTC (`owm-transit-refresh.timer`; the CI
-  import at 05:05), so on the morning of the change Swiss trips are missing until then. Importing both files would need
-  them merged into one feed (both use the same stop ids, as two feeds MOTIS would show each
-  stop twice); not done yet.
-- ~290 MB zipped: 2.6 M trips, 9.4 M `calendar_dates` rows, 1.05 M trip-to-trip transfers,
-  3.7 GB of `stop_times.txt`. The import unpacks it and keeps the trips of its 60 days
-  ([Import memory](#import-memory)).
+- **Known gap before the change:** while the old year's file is imported, days after its
+  end (17 December 2026) have no Swiss trips: in the 60-day import window, that is from
+  mid-October until the change. The first import on the day of the change (the refresh at
+  05:00 UTC, `owm-transit-refresh.timer`; the CI import at 05:05) switches files; until
+  then the old file still covers that day, so the morning of the change has no gap. Importing
+  both files would need them merged into one feed (both use the same stop ids: as two
+  feeds MOTIS would show each stop twice); not done yet (roadmap).
+- Size: the old year's last file (2026-12-10) 346 MB zipped, 3.05 M trips, 4.4 GB of
+  `stop_times.txt`; the new year's first file (2026-12-10) 130 MB, 1.14 M trips, 18.3 M
+  `stop_times` rows. The import unpacks it and keeps the trips of its 60 days
+  ([Import memory](#import-memory)): 1.46 M and 0.92 M trips.
 - **Stay-seated transfers** (type 4: one vehicle running on as another trip): 339,743 rows.
   MOTIS 2.11.4's nigiri joins linked trips into every possible chain. Where a trip is listed
   twice (overlapping calendars) and linked to both copies of the next one, the chains grow
@@ -118,13 +121,17 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   "Stay Seated" for over 10 min ([motis#1637](https://github.com/motis-project/motis/issues/1637)).
   nigiri stops after 10,000 steps since
   [nigiri#433](https://github.com/motis-project/nigiri/pull/433) (October 2026, not in 2.11.4).
-  `transit-prepare-feed.py` does the same before the import: 12 of 230,474 groups chain in
-  more than 10,000 ways (1,401 rows, 1,001 trips; 2026-12-11). Their type 4 rows are left
-  out. All 1,001 trips also carry a `block_id`, which MOTIS joins as well: a sampled ride
-  across such a link (bus 301 Tengen → Singen) stays one leg without a change even in an
-  import with no type 4 row at all. CH alone with the window: 16 s, 2.16 GB heap, 384 MB
-  `tt.bin` (without any type 4 row: 22 s, 2.06 GB, 374 MB); Zürich HB → Bern and
-  Genève → St. Gallen plan as before. Once MOTIS ships a nigiri with the fix, the step can go.
+  `transit-prepare-feed.py` does the same before the import: of the 2026 file's 230,474
+  groups, 12 chain in more than 10,000 ways (1,401 rows, 1,001 trips); of the 2027 file's
+  113,084 rows, 436 are left out (335 trips). Every one of those trips also carries a
+  `block_id`, which MOTIS joins as well: 1,338 of the 2026 rows and all 436 of 2027 link
+  trips of the same block, so only 63 links (2026) are lost. A sampled ride across such a
+  link (bus 301 Tengen → Singen) stays one leg without a change even in an import with no
+  type 4 row at all. CH alone with the window: 2026's file 16 s, 2.16 GB heap, 384 MB
+  `tt.bin` (without any type 4 row: 22 s, 2.06 GB, 374 MB); 2027's (first day 13 December)
+  prepared in 100 s at 168 MB, imported in 22 s, 1.5 GB heap, 301 MB `tt.bin`. Zürich HB →
+  Bern, Genève → St. Gallen, Lausanne → Chur and Chur → Zermatt plan with both files. Once
+  MOTIS ships a nigiri with the fix, the step can go.
 - **Cost with DE + NL + LU** (2026-12-11): the CI import took 1 min at a peak of 5.9 GB (heap
   5.2 GB; without CH 4.7 GB) and wrote 2.4 GB (without CH 2.0 GB; `tt.bin` 1.7 instead of
   1.3 GB). Served by the patched image without realtime (`bench-transit.py direct`, 220 plans,

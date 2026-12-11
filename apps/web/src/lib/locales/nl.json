@@ -53,7 +53,7 @@
   "transitNotInBelgium": "Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.",
   "transitPartlyBelgium": "Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.",
   "transitNotInAustria": "Openbaar vervoer in Oostenrijk is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.",
-  "transitPartlyAustria": "Oostenrijkse bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.",
+  "transitPartlyAustria": "Oostenrijkse bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende lijnen.",
   "routeError": "Routeplanning is nu niet beschikbaar.",
   "transitError": "OV-reisplanning is nu niet beschikbaar.",
   "fastest": "Snelste",

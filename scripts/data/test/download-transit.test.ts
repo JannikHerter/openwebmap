@@ -10,7 +10,7 @@ const fn = script.match(/^swiss_timetable_year\(\) \{\n[\s\S]*?\n\}\n/m)?.[0] ??
 
 const yearOn = (today: string) =>
   execFileSync("bash", ["-c", `${fn}swiss_timetable_year`], {
-    env: { ...process.env, TODAY: today },
+    env: { ...process.env, OWM_TODAY: today },
     encoding: "utf8",
   }).trim();
 
@@ -25,5 +25,9 @@ describe("swiss_timetable_year", () => {
     // December starts on a Saturday: the second Saturday is the 8th
     expect(yearOn("2029-12-08")).toBe("2029");
     expect(yearOn("2029-12-09")).toBe("2030");
+    // December starts on a Sunday: the second Saturday is the 14th (not the 8th, the
+    // Saturday after the second Sunday)
+    expect(yearOn("2030-12-14")).toBe("2030");
+    expect(yearOn("2030-12-15")).toBe("2031");
   });
 });

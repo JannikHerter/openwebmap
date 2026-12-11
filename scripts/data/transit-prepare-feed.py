@@ -4,7 +4,7 @@
     transit-prepare-feed.py FEED.gtfs.zip OUT_DIR [--first-day YYYY-MM-DD --days N]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Four reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -24,10 +24,11 @@ what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
    transfers (type 4) link into every possible chain. Where trips are listed twice and linked
    to both copies of the next one (overlapping calendars in the Swiss feed), the chains are
    exponentially many: the import of the Swiss feed took an hour and 10 GB instead of 22 s and
-   2 GB. nigiri stops after 10,000 steps since motis-project/nigiri#433 (after MOTIS 2.11.4):
-   the same is done here by counting a group's chains (without their days, so this may catch
-   a few more groups than nigiri): the type 4 transfers of a group with more than
-   SEATED_MAX_CHAINS chains are left out (Swiss feed of 2026-12-11: 12 of 230,474 groups,
+   2 GB. nigiri stops after 10,000 steps since motis-project/nigiri#433 (after MOTIS 2.11.4),
+   each step a chain from a first trip, whole or begun, whose days overlap. Here the same
+   chains are counted, without their days (so this may catch a few more groups than nigiri),
+   and instead of cutting the walk short, the type 4 transfers of a group with more than
+   SEATED_MAX_CHAINS chains, or a cycle, are all left out (Swiss feed of 2026-12-11: 12 of 230,474 groups,
    1,401 of 339,743 rows; their trips all have a block_id, which MOTIS joins too).
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
@@ -102,7 +103,7 @@ def read_rows(z, name):
 
 def unrollable_seated(z):
     """The trips of the stay-seated groups (trips linked by type 4 transfers) with more than
-    SEATED_MAX_CHAINS chains from a first trip to a last one, or with a cycle."""
+    SEATED_MAX_CHAINS chains from a first trip (to any trip of the group), or with a cycle."""
     nxt, prev = {}, {}
     for r in read_rows(z, "transfers.txt"):
         a, b = r.get("from_trip_id"), r.get("to_trip_id")
@@ -133,11 +134,14 @@ def unrollable_seated(z):
         if len(order) < len(group):  # a cycle
             out.update(group)
             continue
-        chains = {}
-        for t in reversed(order):
-            following = nxt.get(t)
-            chains[t] = min(SEATED_MAX_CHAINS + 1, sum(chains[u] for u in following)) if following else 1
-        if sum(chains[t] for t in group if not prev.get(t)) > SEATED_MAX_CHAINS:
+        # the chains from a first trip and their beginnings, as nigiri's walk counts its steps:
+        # in topological order, a trip ends as many as reach it
+        ways, total = {}, 0
+        for t in order:
+            before = prev.get(t)
+            ways[t] = min(SEATED_MAX_CHAINS + 1, sum(ways[u] for u in before)) if before else 1
+            total += ways[t]
+        if total > SEATED_MAX_CHAINS:
             out.update(group)
     return out
 
@@ -295,7 +299,7 @@ def prepare(feed, out, first_day=None, days=None):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     left = filter_seated(io.BufferedReader(raw, 1 << 20), dst, unrollable)
                 print(f"    {left} stay-seated transfers left out: their {len(unrollable)} trips"
-                      f" chain in more than {SEATED_MAX_CHAINS:,} ways (see 4.)")
+                      f" chain in more than {SEATED_MAX_CHAINS:,} ways or in a circle (see 4.)")
             else:
                 with z.open(name) as src, open(path, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)

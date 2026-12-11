@@ -234,22 +234,42 @@ describe("transit-prepare-feed.py", () => {
       for (const a of ["a", "b"])
         for (const b of ["a", "b"]) big += `s1,s2,4,x${i}${a},x${i + 1}${b}\n`;
     const head = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
-    const kept = "s1,s2,4,t1,t3\ns1,s2,1,x0a,x1a\n"; // a small chain, and a timed transfer
+    // a small chain (one row quoted, with CRLF, as in the Swiss feed), and a timed transfer
+    const kept = 's1,s2,4,t1,t3\n"s1","s2","4","t4","t1"\r\ns1,s2,1,x0a,x1a\n';
     const cycle = "s1,s2,4,c1,c2\ns1,s2,4,c2,c1\n"; // can't be unrolled at all
+    // a trip of the big group outside the imported days: no longer kept for its transfers
+    const trips = `${FILES["trips.txt"]}r2,later,x5a,x\n`;
     const log = run(
-      feed({ ...FILES, "transfers.txt": head + kept + big + cycle }),
+      feed({ ...FILES, "trips.txt": trips, "transfers.txt": head + kept + big + cycle }),
       "--first-day",
       "2026-12-10",
       "--days",
       "10",
     );
     expect(log).toContain(
-      "58 stay-seated transfers left out: their 32 trips chain in more than 10,000 ways",
+      "58 stay-seated transfers left out: their 32 trips chain in more than 10,000 ways or in a circle",
     );
     expect(out("transfers.txt")).toBe(head + kept);
-    // the small chain's trip is still kept outside the imported days
+    // the small chain's trip is still kept outside the imported days, the big group's not
     expect(out("trips.txt")).toContain("r2,later,t3,x\n");
+    expect(out("trips.txt")).not.toContain("x5a");
+    expect(log).toContain("1 trips outside the imported days kept");
   });
+
+  // one trip running on as any of n others: n + 1 chains (the first trip alone, then each)
+  it.each([
+    [9_999, false],
+    [10_000, true],
+  ])(
+    "counts chains and their beginnings as nigiri does: one trip and %i next ones, left out: %s",
+    (n, left) => {
+      const head = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
+      const star = head + Array.from({ length: n }, (_, i) => `s1,s2,4,t1,y${i}\n`).join("");
+      const log = run(feed({ ...FILES, "transfers.txt": star }));
+      expect(log.includes("stay-seated transfers left out")).toBe(left);
+      expect(out("transfers.txt")).toBe(left ? head : star);
+    },
+  );
 
   it("prepares a feed whose routes have long names only (no route_short_name column)", () => {
     const routes =

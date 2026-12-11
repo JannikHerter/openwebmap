@@ -53,7 +53,7 @@
   "transitNotInBelgium": "Les transports en commun en Belgique ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.",
   "transitPartlyBelgium": "Les bus, trams et trains belges ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.",
   "transitNotInAustria": "Les transports en commun en Autriche ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.",
-  "transitPartlyAustria": "Les bus, trams et trains autrichiens ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.",
+  "transitPartlyAustria": "Les bus, trams et trains autrichiens ne sont pas encore inclus : seules les lignes transfrontalières sont affichées ici.",
   "routeError": "Le calcul d'itinéraire n'est pas disponible pour le moment.",
   "transitError": "La planification en transports en commun n'est pas disponible pour le moment.",
   "fastest": "Le plus rapide",

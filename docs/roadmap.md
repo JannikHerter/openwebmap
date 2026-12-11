@@ -80,6 +80,9 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
 - **Public transport for Austria**: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
+- **Swiss timetable across the year change**: merge the old and the new year's file into one
+  feed in the weeks before the change (mid-October to mid-December, days after the old
+  file's end have no Swiss trips; data-sources/transit.md#opentransportdataswiss-ch)
 - Offline routing and search for saved areas
 - E2E tests (Playwright) in CI against a tiny test region
 
