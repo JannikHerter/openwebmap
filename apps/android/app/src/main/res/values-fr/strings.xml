@@ -835,4 +835,30 @@
     <string name="fuelReportSent">Merci ! Votre signalement est enregistré.</string>
     <string name="fuelReportFailed">Le signalement n’a pas pu être envoyé. Veuillez réessayer plus tard.</string>
     <string name="fuelReportTooMany">Trop de signalements en peu de temps. Veuillez réessayer plus tard.</string>
+    <!-- an Outing (web: outing/OutingCard.tsx) -->
+    <string name="outing">Sortie</string>
+    <string name="outingPlan">Planifier une sortie</string>
+    <string name="outingPlanHint">Aller au départ de cet itinéraire et rentrer chez soi.</string>
+    <string name="outingByTransit">En transports en commun</string>
+    <string name="outingByCar">En voiture</string>
+    <string name="outingEnd">Terminer la sortie</string>
+    <string name="outingFromPlace">depuis %1$s</string>
+    <string name="outingNoStart">Votre position est inconnue. Enregistrez un lieu comme Domicile pour planifier le trajet.</string>
+    <string name="outingPlanning">Planification de l’aller et du retour…</string>
+    <string name="outingNoApproach">Aucun trajet vers le départ de l’itinéraire n’a été trouvé pour cette heure.</string>
+    <string name="outingFailed">La sortie n’a pas pu être planifiée.</string>
+    <string name="outingApproach">Aller</string>
+    <string name="outingParkAt">Se garer : %1$s</string>
+    <string name="outingParkNearStart">Aucun parking connu à proximité : le trajet s’arrête au plus près du départ.</string>
+    <string name="outingTour">L’itinéraire</string>
+    <string name="outingTourDin">Environ %1$s de marche, montées comprises</string>
+    <string name="outingTourTime">Environ %1$s</string>
+    <string name="outingTourEnds">Terminé vers %1$s</string>
+    <string name="outingReturn">Retour</string>
+    <string name="outingHomeAt">Retour à %1$s</string>
+    <string name="outingNoReturn">Aucun retour n’a été trouvé ce jour-là.</string>
+    <string name="outingLastReturn">Dernière correspondance pour rentrer à %1$s</string>
+    <string name="outingLastToCar">Dernière correspondance pour revenir à la voiture à %1$s</string>
+    <string name="outingLate">L’itinéraire se termine après la dernière correspondance. Partez plus tôt ou raccourcissez-le.</string>
+    <string name="outingTotal">%1$s de porte à porte</string>
 </resources>

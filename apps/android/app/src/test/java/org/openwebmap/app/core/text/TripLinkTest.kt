@@ -12,6 +12,8 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.core.outing.OutingSettings
 import java.time.Instant
 
 /** Port of the trip parts of the web app's lib/url.test.ts, both ways (the phone makes and reads the links). */
@@ -113,6 +115,27 @@ class TripLinkTest {
         assertEquals(LngLat(6.7735, 51.2277), trip.stops.last()!!.lngLat)
         assertNull(directionsLinkIn("https://x.example/?dir=6.7735,51.2277;&mode=auto"))
         assertNull(directionsLinkIn("https://x.example/?place=6.95,50.94"))
+    }
+
+    @Test
+    fun `an Outing keeps how it goes and its time, and a start of its own, never Home`() {
+        val schierke = Place("a", "Schierke", LngLat(10.663, 51.7656))
+        val brocken = Place("b", "Brocken", LngLat(10.6157, 51.7991))
+        val at = Instant.parse("2026-12-12T07:00:00Z").toEpochMilli()
+        val car = directionsLink("https://x.example", listOf(schierke, brocken), TravelMode.WALK, false, RouteOptions(), at, outing = OutingSettings(ApproachMode.CAR))
+        assertTrue("outing=car" in car && "at=" in car && "ofrom" !in car)
+        val back = directionsLinkIn(car)!!
+        assertEquals(OutingSettings(ApproachMode.CAR), outingFrom(back.params, back.mode))
+        assertEquals(at, back.timeMs)
+        val hannover = Place("h", "Hannover", LngLat(9.7409, 52.3766))
+        val from = directionsLinkIn(directionsLink("https://x.example", listOf(schierke, brocken), TravelMode.WALK, false, RouteOptions(), outing = OutingSettings(ApproachMode.TRANSIT, hannover)))!!
+        val outing = outingFrom(from.params, from.mode)!!
+        assertEquals(ApproachMode.TRANSIT, outing.approach)
+        assertEquals("Hannover", outing.from?.name)
+        assertEquals(9.7409, outing.from!!.lngLat.lon, 1e-6)
+        // only for a walk or a ride
+        assertNull(outingFrom(mapOf("outing" to "car"), "auto"))
+        assertNull(outingFrom(mapOf("outing" to "boat"), "bicycle"))
     }
 
     @Test

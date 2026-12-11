@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.DEFAULT_HIKE_DIFFICULTY
 import org.openwebmap.app.core.model.Place
@@ -8,6 +9,8 @@ import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.core.outing.OutingSettings
 import java.net.URLEncoder
 import java.time.Instant
 import java.util.Locale
@@ -109,6 +112,24 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
 }
 
 /**
+ * An Outing around a walk or bike trip in a link (web: url.ts `outingFrom`): `outing=transit|car`,
+ * and where it starts when that isn't Home or the current location (`ofrom=lon,lat&oname=…`).
+ */
+fun outingFrom(params: Map<String, String>, mode: String): OutingSettings? {
+    if (mode != "pedestrian" && mode != "bicycle") return null
+    val approach = when (params["outing"]) {
+        "transit" -> ApproachMode.TRANSIT
+        "car" -> ApproachMode.CAR
+        else -> return null
+    }
+    val xy = params["ofrom"]?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }
+    val from = xy?.takeIf { it.size == 2 && it[0] in -180.0..180.0 && it[1] in -90.0..90.0 }?.let {
+        Place(id = "pin:${params["ofrom"]}", name = params["oname"]?.take(120)?.ifBlank { null } ?: "%.5f, %.5f".format(Locale.ROOT, it[1], it[0]), lngLat = LngLat(it[0], it[1]), isPin = true)
+    }
+    return OutingSettings(approach, from)
+}
+
+/**
  * A link to a trip that the web app opens (its `?dir=lon,lat;lon,lat&names=A|B&mode=auto…`, see
  * apps/web/src/lib/url.ts `urlFromState`). `stops`: start, stops on the way, destination; null
  * (or "my location") for the device's position, which the link leaves empty for whoever opens it.
@@ -121,6 +142,8 @@ fun directionsLink(
     options: RouteOptions,
     timeMs: Long? = null,
     arriveBy: Boolean = false,
+    /** An Outing around a walk or ride (web: url.ts `outing`); its start only when one was chosen, never Home. */
+    outing: OutingSettings? = null,
 ): String {
     val m = webMode(mode, transit)
     val q = ArrayList<Pair<String, String>>()
@@ -132,7 +155,15 @@ fun directionsLink(
     if (charging.isNotEmpty()) q += "chg" to charging.joinToString(",")
     q += "mode" to m
     q += routeOptionParams(options, m)
-    if (m == "transit" || m == "auto") {
+    val withOuting = outing?.takeIf { m == "pedestrian" || m == "bicycle" }
+    if (withOuting != null) {
+        q += "outing" to withOuting.approach.name.lowercase()
+        withOuting.from?.takeIf { !it.isMyLocation }?.let {
+            q += "ofrom" to "%.6f,%.6f".format(Locale.ROOT, it.lngLat.lon, it.lngLat.lat)
+            q += "oname" to it.name
+        }
+    }
+    if (m == "transit" || m == "auto" || withOuting != null) {
         timeMs?.let { q += "at" to Instant.ofEpochMilli(it).toString() }
         if (arriveBy && timeMs != null) q += "arrive" to "1"
     }

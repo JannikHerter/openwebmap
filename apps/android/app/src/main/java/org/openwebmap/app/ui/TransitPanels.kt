@@ -202,26 +202,7 @@ private fun ItineraryCard(
             }
             // all legs, wrapping onto a next line (sideways scrolling inside a card that is
             // tapped hid the last ones); an arrow stays with the leg it leads to
-            FlowRow(
-                Modifier.padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                itinerary.legs.forEachIndexed { i, leg ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (i > 0) OwmIcon(R.drawable.ic_chevron_right, null, size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (leg.kind == LegKind.TRANSIT) {
-                            LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OwmIcon(streetLegIcon(leg), null, size = 16.dp)
-                                Text("${Math.round(leg.durationS / 60)}", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                }
-            }
+            LegChips(itinerary, Modifier.padding(top = 6.dp))
             val notes = buildList {
                 if (itinerary.cancelled) add(stringResource(R.string.cancelled))
                 add(transfersText(itinerary.transfers))
@@ -246,6 +227,31 @@ private fun ItineraryCard(
                 }
                 if (itinerary.realTime && first?.departureDelayMin == 0) {
                     Text(stringResource(R.string.liveTimes), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+/** A connection's legs in a row: the lines' badges, the walks' minutes (also an Outing's ways there and back). */
+@Composable
+internal fun LegChips(itinerary: TransitItinerary, modifier: Modifier = Modifier) {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        itinerary.legs.forEachIndexed { i, leg ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (i > 0) OwmIcon(R.drawable.ic_chevron_right, null, size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (leg.kind == LegKind.TRANSIT) {
+                    LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OwmIcon(streetLegIcon(leg), null, size = 16.dp)
+                        Text("${Math.round(leg.durationS / 60)}", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }

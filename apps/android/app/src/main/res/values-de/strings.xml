@@ -833,4 +833,30 @@
     <string name="fuelReportSent">Danke! Ihre Meldung ist gespeichert.</string>
     <string name="fuelReportFailed">Die Meldung konnte nicht gesendet werden. Bitte später erneut versuchen.</string>
     <string name="fuelReportTooMany">Zu viele Meldungen in kurzer Zeit. Bitte später erneut versuchen.</string>
+    <!-- an Outing (web: outing/OutingCard.tsx) -->
+    <string name="outing">Ausflug</string>
+    <string name="outingPlan">Ausflug planen</string>
+    <string name="outingPlanHint">Zum Start dieser Route und wieder nach Hause kommen.</string>
+    <string name="outingByTransit">Mit Öffis</string>
+    <string name="outingByCar">Mit dem Auto</string>
+    <string name="outingEnd">Ausflug beenden</string>
+    <string name="outingFromPlace">ab %1$s</string>
+    <string name="outingNoStart">Dein Standort ist unbekannt. Speichere einen Ort als Zuhause, um den Weg hin zu planen.</string>
+    <string name="outingPlanning">Hin- und Rückweg werden geplant…</string>
+    <string name="outingNoApproach">Für diese Zeit wurde kein Weg zum Start der Route gefunden.</string>
+    <string name="outingFailed">Der Ausflug konnte nicht geplant werden.</string>
+    <string name="outingApproach">Hinweg</string>
+    <string name="outingParkAt">Parken: %1$s</string>
+    <string name="outingParkNearStart">Kein Parkplatz in der Nähe bekannt: Die Fahrt endet so nah am Start, wie Straßen führen.</string>
+    <string name="outingTour">Die Route</string>
+    <string name="outingTourDin">Etwa %1$s Gehzeit, Steigungen eingerechnet</string>
+    <string name="outingTourTime">Etwa %1$s</string>
+    <string name="outingTourEnds">Fertig gegen %1$s</string>
+    <string name="outingReturn">Rückweg</string>
+    <string name="outingHomeAt">Zurück um %1$s</string>
+    <string name="outingNoReturn">An diesem Tag wurde kein Rückweg gefunden.</string>
+    <string name="outingLastReturn">Letzte Verbindung nach Hause fährt um %1$s</string>
+    <string name="outingLastToCar">Letzte Verbindung zurück zum Auto fährt um %1$s</string>
+    <string name="outingLate">Die Route endet nach der letzten Verbindung zurück. Starte früher oder kürze sie.</string>
+    <string name="outingTotal">%1$s von Tür zu Tür</string>
 </resources>

@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
@@ -162,6 +165,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.openwebmap.app.core.text.directionsLink
+import org.openwebmap.app.core.text.outingFrom
+import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.core.outing.OutingDeps
+import org.openwebmap.app.core.outing.OutingException
+import org.openwebmap.app.core.outing.OutingInput
+import org.openwebmap.app.core.outing.OutingPlan
+import org.openwebmap.app.core.outing.OutingSettings
+import org.openwebmap.app.core.outing.PARKING_RADIUS_KM
+import org.openwebmap.app.core.outing.planOuting
 import org.openwebmap.app.core.text.routeOptionsFrom
 import org.openwebmap.app.core.text.toGPXRoute
 import org.openwebmap.app.map.Sketch
@@ -228,6 +240,9 @@ data class ReachUi(
 enum class SearchTarget { EXPLORE, FROM, TO, VIA }
 
 enum class Load { IDLE, LOADING, DONE, ERROR }
+
+/** An Outing's plan: being asked, there, or why not (no start known, no way there, failed). */
+enum class OutingStatus { IDLE, BUSY, DONE, NO_START, NO_APPROACH, FAILED }
 
 enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
 
@@ -337,9 +352,14 @@ data class UiState(
     val meetingLoad: Load = Load.IDLE,
     /** The trip and mode the places to meet were asked for (`meetingKey`): shown only while they are the same. */
     val meetingFor: String? = null,
-    /** When to leave, or to arrive (`arriveBy`), epoch ms; null: now. */
+    /** When to leave, or to arrive (`arriveBy`), epoch ms; null: now. An Outing's is its Approach's. */
     val tripTime: Long? = null,
     val arriveBy: Boolean = false,
+    /** An Outing around the walk or ride, which is its Tour (web: state.tsx `outing`). */
+    val outing: OutingSettings? = null,
+    /** The way there and back for the selected route, and how asking for it went. */
+    val outingPlan: OutingPlan? = null,
+    val outingStatus: OutingStatus = OutingStatus.IDLE,
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
     /** Official weather warnings along the selected route. */
@@ -852,7 +872,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras())
                 Panel.DIRECTIONS -> next.copy(
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
-                    via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
+                    via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
                 Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
@@ -2159,7 +2179,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 from = null, to = place, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
-                transit = null, itinerary = null, tripTime = null, arriveBy = false, linkOptions = null,
+                transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
@@ -2236,7 +2256,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMode(mode: TravelMode) {
         c.settings.update { it.copy(mode = mode, transit = false) }
-        _ui.update { it.copy(transit = null, itinerary = null) }
+        // an Outing's Tour is a walk or a ride
+        _ui.update { it.copy(transit = null, itinerary = null, outing = it.outing.takeIf { mode != TravelMode.CAR }) }
         // the routes on the screen stay until the new ones are there: no empty panel in between
         loadRoutes(keepShown = true)
     }
@@ -2244,7 +2265,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Directions by public transport. */
     fun setTransit() {
         c.settings.update { it.copy(transit = true) }
-        _ui.update { it.copy(routes = emptyList(), incidents = emptyList()) }
+        _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), outing = null) }
         loadRoutes()
     }
 
@@ -2283,6 +2304,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
                 tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
+                outing = outingFrom(trip.params, trip.mode),
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
@@ -2417,7 +2439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 from = place, to = null, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
-                transit = null, itinerary = null, tripTime = null, arriveBy = false, linkOptions = null,
+                transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
@@ -2547,7 +2569,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (to.isMyLocation) return null
         val p = prefs.value
         if (p.serverUrl.isEmpty()) return null
-        return directionsLink(p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing, s.tripTime, s.arriveBy)
+        return directionsLink(p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing, s.tripTime, s.arriveBy, s.outing)
     }
 
     /** The route on the screen as a GPX file's text (web: RouteActions' "Export GPX"). */
@@ -2563,7 +2585,63 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** When to leave (or to arrive); null: now. */
     fun setTripTime(time: Long?, arriveBy: Boolean) {
         _ui.update { it.copy(tripTime = time, arriveBy = arriveBy && time != null) }
-        loadRoutes()
+        // a walk or ride doesn't depend on the clock (an Outing's time is only its Approach's)
+        if (prefs.value.transit || prefs.value.mode == TravelMode.CAR) loadRoutes()
+    }
+
+    // ---- an Outing (web: outing/OutingCard.tsx) -------------------------------------------------
+
+    /** Starts an Outing around the walk or ride (it is the Tour), changes how it goes, or ends it (null). */
+    fun setOuting(approach: ApproachMode?) {
+        _ui.update { it.copy(outing = approach?.let { a -> it.outing?.copy(approach = a) ?: OutingSettings(a) }) }
+    }
+
+    private val outingDeps = object : OutingDeps {
+        override suspend fun plan(q: TransitQuery) = c.transit.plan(q)
+        override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?) =
+            c.router.routes(waypoints, mode, options, planned)
+        override suspend fun parkings(near: LngLat) = c.geocoder.nearby(near, listOf("amenity:parking"), PARKING_RADIUS_KM, 20)
+    }
+
+    // (after the fields above) the Outing is planned again when its Tour, its time or how it goes changes
+    init {
+        viewModelScope.launch {
+            combine(_ui, prefs) { u, p ->
+                val tour = u.routes.getOrNull(u.selectedRoute)
+                if (u.outing == null || tour == null || p.transit || p.mode == TravelMode.CAR || u.routeLoad != RouteLoad.READY) null
+                else listOf(u.outing, tour, u.tripTime, u.arriveBy)
+            }.distinctUntilChanged().collectLatest { key ->
+                if (key == null) {
+                    _ui.update { it.copy(outingPlan = null, outingStatus = OutingStatus.IDLE) }
+                    return@collectLatest
+                }
+                val s = _ui.value
+                val outing = s.outing ?: return@collectLatest
+                val tour = s.routes.getOrNull(s.selectedRoute) ?: return@collectLatest
+                _ui.update { it.copy(outingPlan = null, outingStatus = OutingStatus.BUSY) }
+                // from the chosen place, else Home, else where the device is
+                val home = outing.from?.lngLat
+                    ?: c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
+                    ?: c.location.awaitRecentFix(15_000)?.lngLat
+                if (home == null) {
+                    _ui.update { it.copy(outingPlan = null, outingStatus = OutingStatus.NO_START) }
+                    return@collectLatest
+                }
+                val input = OutingInput(home, tour, outing.approach, s.tripTime, s.arriveBy, routing, prefs.value.regionalOnly)
+                val status = try {
+                    val plan = planOuting(input, outingDeps)
+                    _ui.update { it.copy(outingPlan = plan) }
+                    OutingStatus.DONE
+                } catch (e: OutingException) {
+                    OutingStatus.NO_APPROACH
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    OutingStatus.FAILED
+                }
+                _ui.update { it.copy(outingStatus = status) }
+            }
+        }
     }
 
     // ---- offline ----------------------------------------------------------------------------

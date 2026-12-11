@@ -822,6 +822,30 @@ class AppFlowTest {
     }
 
     @Test
+    fun anOutingPlansTheWayThereAndBackByPublicTransportOrByCar() {
+        org.junit.Assume.assumeFalse("reads the fake server's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("mode-WALK").performClick()
+        compose.onNodeWithTag("tripToolsToggle").performScrollTo().performClick()
+        waitForTag("outingPlanTransit")
+        compose.onNodeWithTag("outingPlanTransit").performScrollTo().performClick()
+        waitForTag("outingTotal")
+        // the way there, then back from the Tour's end, and the last one home that day
+        compose.waitUntil(10_000) { fakeHttp().planQueries.size >= 3 }
+        assertTrue(fakeHttp().planQueries.any { it["arriveBy"] == "true" })
+        // by car: a car park near the start is looked for
+        compose.onNodeWithTag("outing-car").performScrollTo().performClick()
+        compose.waitUntil(10_000) { fakeHttp().nearbyAsked.any { it["osm_tag"] == "amenity:parking" } }
+        waitForTag("outingTotal")
+        compose.onNodeWithTag("outingEnd").performScrollTo().performClick()
+        compose.waitUntil(10_000) { shown("outingCard") == 0 }
+    }
+
+    @Test
     fun aStopOnTheWayIsAskedOfTheRouterAndCanBeTakenOutAgain() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()

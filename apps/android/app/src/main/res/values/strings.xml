@@ -835,4 +835,30 @@
     <string name="fuelReportSent">Thank you! Your report has been saved.</string>
     <string name="fuelReportFailed">The report could not be sent. Please try again later.</string>
     <string name="fuelReportTooMany">Too many reports from here in a short time. Please try again later.</string>
+    <!-- an Outing (web: outing/OutingCard.tsx) -->
+    <string name="outing">Outing</string>
+    <string name="outingPlan">Plan an outing</string>
+    <string name="outingPlanHint">Get to the start of this route and back home again.</string>
+    <string name="outingByTransit">By public transport</string>
+    <string name="outingByCar">By car</string>
+    <string name="outingEnd">End the outing</string>
+    <string name="outingFromPlace">from %1$s</string>
+    <string name="outingNoStart">Your location is unknown. Save a place as Home to plan the way there.</string>
+    <string name="outingPlanning">Planning the way there and back…</string>
+    <string name="outingNoApproach">No way to the start of the route was found for this time.</string>
+    <string name="outingFailed">The outing couldn’t be planned.</string>
+    <string name="outingApproach">Getting there</string>
+    <string name="outingParkAt">Park at %1$s</string>
+    <string name="outingParkNearStart">No car park nearby is known: the drive ends as close to the start as roads go.</string>
+    <string name="outingTour">The route</string>
+    <string name="outingTourDin">About %1$s hiking time, climbs included</string>
+    <string name="outingTourTime">About %1$s</string>
+    <string name="outingTourEnds">Done around %1$s</string>
+    <string name="outingReturn">Getting home</string>
+    <string name="outingHomeAt">Back at %1$s</string>
+    <string name="outingNoReturn">No way back was found that day.</string>
+    <string name="outingLastReturn">Last connection home leaves at %1$s</string>
+    <string name="outingLastToCar">Last connection back to the car leaves at %1$s</string>
+    <string name="outingLate">The route ends after the last connection back. Start earlier or shorten it.</string>
+    <string name="outingTotal">%1$s door to door</string>
 </resources>

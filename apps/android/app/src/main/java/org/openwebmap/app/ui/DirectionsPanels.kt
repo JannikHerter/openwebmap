@@ -223,7 +223,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // a car trip can be planned ahead too (the roadworks then, the usual traffic)
-            if (prefs.transit || prefs.mode == TravelMode.CAR) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
+            // an Outing's time is its Approach's
+            if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
             if (!prefs.transit) {
                 DisclosureChip(
@@ -925,6 +926,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 locale = locale, enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries),
             ) { vm.selectRoute(i) }
         }
+        if (ui.outing != null && !prefs.transit && prefs.mode != TravelMode.CAR) OutingCard(vm, ui)
         ui.route?.let { RouteZones(vm, it) }
         ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
         ui.route?.let { route ->
