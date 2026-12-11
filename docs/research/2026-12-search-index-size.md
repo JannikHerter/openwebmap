@@ -256,7 +256,9 @@ old formula: then the box may still serve an image that builds format 2.
   distinct strings: the build keeps all of them in memory to look them up (~100 bytes each,
   no cap as for names and terms, where a repeat only costs disk; with the cap, 1.28 million
   at the default memory, every further one would have taken a new id per house number and
-  Europe would have hit the limit). Reverse points are stored as 16-bit offsets within
+  Europe would have hit the limit; the build's log says for names and address terms how many
+  it stored past their cap, which is what to read on the first build of a much bigger
+  region). Reverse points are stored as 16-bit offsets within
   their zoom 16 tile, so they must lie in Web Mercator's range (±85.05° latitude, ±180°
   longitude): points beyond it all land in the edge tile, and two of them far apart fail
   the build ("reverse points of cell … too far apart"). Nothing in Europe is there (Svalbard

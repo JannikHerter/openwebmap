@@ -683,6 +683,17 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     parts.finish()?;
     terms.finish()?;
     strings.finish()?;
+    // how far the capped lookups reached: past them a name or term that comes again is stored
+    // again, which only costs disk (a bigger --mem-mb raises the cap)
+    for (name, t) in [("names", &parts), ("address terms", &terms)] {
+        log(
+            &start,
+            &format!(
+                "{name}: {} stored, {} of them after the lookups were full ({lookups} strings), possibly repeats",
+                t.count, t.unchecked
+            ),
+        );
+    }
     log(&start, &format!("indexed {id} documents; committing"));
     writer.commit().map_err(io::Error::other)?;
     let segments = index.searchable_segment_ids().map_err(io::Error::other)?;
@@ -1300,6 +1311,8 @@ pub struct Interner {
     /// strings kept in `map` for looking up
     cap: usize,
     pub count: u64,
+    /// strings stored after the lookups were full: each may repeat an earlier one
+    pub unchecked: u64,
 }
 
 impl Interner {
@@ -1313,6 +1326,7 @@ impl Interner {
             map: HashMap::new(),
             cap,
             count: 0,
+            unchecked: 0,
         })
     }
 
@@ -1327,6 +1341,8 @@ impl Interner {
         self.count += 1;
         if self.map.len() < self.cap {
             self.map.insert(s.to_string(), i);
+        } else {
+            self.unchecked += 1;
         }
         Ok(i)
     }
@@ -1360,6 +1376,8 @@ mod tests {
         }
         assert_eq!(all.count, 5);
         assert_eq!(capped.count, 9);
+        // the six stored past the three lookups: two new ones and their four repeats
+        assert_eq!((all.unchecked, capped.unchecked), (0, 6));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
