@@ -595,7 +595,7 @@
   "sacPartT3": "T3 ou plus difficile",
   "hardestPath": "Sentier le plus difficile : {level}",
   "noGradedPaths": "Aucun sentier de montagne coté",
-  "routeEndsShort": "L’itinéraire s’arrête à {distance} de la destination : aucun chemin autorisé ne va plus près.",
+  "routeEndsShort": "L’itinéraire s’arrête à {distance} de la destination.",
   "routeStartsFar": "L’itinéraire commence à {distance} de votre départ.",
   "routeMissesStop": "L’itinéraire passe à {distance} de l’étape {n}.",
   "routeShortHike": "Le chemin est peut-être plus difficile que votre limite ne le permet.",

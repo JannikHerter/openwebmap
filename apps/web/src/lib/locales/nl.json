@@ -595,7 +595,7 @@
   "sacPartT3": "T3 of zwaarder",
   "hardestPath": "Moeilijkste pad: {level}",
   "noGradedPaths": "Geen beoordeelde bergpaden",
-  "routeEndsShort": "De route eindigt {distance} van de bestemming: geen toegestane weg komt dichterbij.",
+  "routeEndsShort": "De route eindigt {distance} van de bestemming.",
   "routeStartsFar": "De route begint {distance} van je vertrekpunt.",
   "routeMissesStop": "De route komt niet dichter dan {distance} bij tussenstop {n}.",
   "routeShortHike": "De weg erheen is misschien moeilijker dan je wandelgrens toestaat.",

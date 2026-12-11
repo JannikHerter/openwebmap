@@ -595,7 +595,7 @@
   "sacPartT3": "T3 veya daha zor",
   "hardestPath": "En zor patika: {level}",
   "noGradedPaths": "Dereceli dağ patikası yok",
-  "routeEndsShort": "Rota hedefe {distance} kala bitiyor: izin verilen hiçbir yol daha yakına gitmiyor.",
+  "routeEndsShort": "Rota hedefe {distance} kala bitiyor.",
   "routeStartsFar": "Rota başlangıç noktanızdan {distance} uzakta başlıyor.",
   "routeMissesStop": "Rota {n}. durağa {distance} mesafeden geçiyor.",
   "routeShortHike": "Oraya giden yol yürüyüş sınırınızın izin verdiğinden zor olabilir.",

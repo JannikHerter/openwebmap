@@ -595,7 +595,7 @@
   "sacPartT3": "T3 oder schwerer",
   "hardestPath": "Schwierigster Weg: {level}",
   "noGradedPaths": "Keine bewerteten Bergwege",
-  "routeEndsShort": "Die Route endet {distance} vor dem Ziel: Kein erlaubter Weg führt näher heran.",
+  "routeEndsShort": "Die Route endet {distance} vor dem Ziel.",
   "routeStartsFar": "Die Route beginnt {distance} von deinem Start entfernt.",
   "routeMissesStop": "Die Route kommt nur bis {distance} an Zwischenziel {n} heran.",
   "routeShortHike": "Der Weg dorthin ist vielleicht schwieriger als deine Wandergrenze erlaubt.",
