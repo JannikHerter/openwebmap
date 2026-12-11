@@ -27,6 +27,9 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   old it is.
 - **Navigation**: turn-by-turn in the browser with voice prompts, automatic rerouting,
   speed limit and speedometer, lane guidance and exit signs.
+- **Android app**: a native app with Android Auto and no Google Play Services; downloaded
+  regions keep map, search and routing working without a connection
+  ([docs/android.md](docs/android.md)).
 - **3D**: tilt the map for 3D buildings (OSM heights and building parts) and 3D relief.
 - **Map layers**: aerial photos from the official mapping agencies (8–40 cm, open data,
   served through our own cache), terrain shading and contour lines.
@@ -49,6 +52,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **Private by design**: no account; saved places and history stay in your browser (move
   them to another device with a QR code). All map data, photos and feeds come through our
   own servers, so your browser talks to no one else.
+- **Languages**: English, German, Dutch, French, Turkish and Arabic (right-to-left); the
+  Android app in the first four.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
 🇨🇭 Switzerland and 🇱🇮 Liechtenstein (map, search, and routing by car, bike and on foot
@@ -70,6 +75,7 @@ the routing engine's live traffic memory.
 | NDW loop detectors | NL | Measured speeds every minute (~1.5k of ~20k sites matched so far, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
+| NDW bridge openings | NL | Movable bridges open for shipping right now, every minute |
 | CITA | LU | Works, obstructions and closures on the motorways; measured speeds of ~250 motorway detectors every 5 minutes (CC0) |
 | Verkeerscentrum Vlaanderen | BE (Flanders) | Queues, accidents, roadworks on motorways and regional roads |
 | Meten-in-Vlaanderen | BE (Flanders) | Measured speeds of ~1,250 loop detector cross-sections on the motorways, every minute (Modellicentie Gratis Hergebruik) |
@@ -78,15 +84,18 @@ the routing engine's live traffic memory.
 | Polizei Hamburg | DE (Hamburg) | The police's traffic reports: closures, roadworks, jams, accidents in Hamburg and on the motorways around it (dl-de/by-2-0) |
 | Freie und Hansestadt Hamburg (BVM) | DE (Hamburg and the north) | Verkehrslage: the traffic state (four levels) of ~20,000 road segments every 5 minutes, Hamburg's streets and the motorways to Bremen, Hannover, Lübeck and Flensburg (dl-de/by-2-0) |
 
-**What this means in practice (measured 2026-11-20):**
+**What this means in practice:**
 
 | | 🇳🇱 Netherlands | 🇩🇪 Germany |
 |---|---|---|
-| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH) |
-| Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities | ❌ none yet (the few motorway jam warnings come from INRIX and are off by default, ADR 0010) |
-| City streets | ✅ travel times + municipal closures | ❌ none yet |
+| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg and Hamburg |
+| Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities (2026-11-20) | ⚠️ only in and around Hamburg (~20,000 segments, 2026-12-06); elsewhere none yet (the few motorway jam warnings come from INRIX and are off by default, ADR 0010) |
+| City streets | ✅ travel times + municipal closures | ⚠️ Hamburg's traffic state; closures and police reports in Baden-Württemberg and Hamburg |
 
-Germany's measured traffic flow is published as DATEX II on
+Belgium (Flanders) and Luxembourg have measured speeds on their motorways (Meten-in-Vlaanderen,
+CITA) and closures from their road authorities.
+
+Germany's measured traffic flow outside Hamburg is published as DATEX II on
 [Mobilithek](https://mobilithek.info), which needs a registration. That is the main
 missing piece for German coverage (see [docs/roadmap.md](docs/roadmap.md)).
 
@@ -97,7 +106,7 @@ of sources we want to add next.
 
 ```
  Browser (apps/web)  ──►  Gateway (Caddy)  ──►  /tiles   PMTiles basemap (Protomaps)
-                                           ├──►  /api/search   Photon (geocoding)
+                                           ├──►  /api/search   geocoder (apps/geocoder)
                                            ├──►  /api/route    Valhalla (routing)
                                            ├──►  /api/transit  MOTIS (public transport)
                                            ├──►  /api/places   places service (apps/places):
@@ -112,14 +121,14 @@ More in [docs/architecture.md](docs/architecture.md).
 
 ## Getting started
 
-Requirements: Node ≥ 24, pnpm, Docker with Compose, ~80 GB free disk, 16 GB RAM (32 GB with
-public transport).
+Requirements: Node ≥ 24, pnpm, Docker with Compose, ~75 GB free disk (~100 GB with public
+transport), 16 GB RAM (32 GB with public transport).
 
 ```bash
 pnpm install
-scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, fonts (~18 GB)
-scripts/data/import-photon.sh   # build the search index (~55 min)
-scripts/data/build-routing.sh   # build the routing graph (~20 min) and start Valhalla
+scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, terrain, fonts (~20 GB)
+scripts/data/import-geocoder.sh # build the search index (~20 min)
+scripts/data/build-routing.sh   # build the routing graph (~25 min) and start Valhalla
 pnpm infra:up                   # Valhalla, geocoder, MOTIS + transit service, gateway
 pnpm dev:traffic                # traffic service
 pnpm dev:places                 # places service (photos, imagery, radar, EV, live sharing)
