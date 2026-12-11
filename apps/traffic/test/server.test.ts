@@ -375,9 +375,11 @@ describe("rate limits", () => {
     // with a limit of its own
     expect((await app.request("/v1/sources", { headers })).status).toBe(429);
     // which leaves the map's requests alone
-    expect(
-      (await app.request("/v1/events", { headers: { "x-client-ip": "203.0.113.6" } })).status,
-    ).toBe(200);
+    const other = { "x-client-ip": "203.0.113.6" };
+    await app.request("/v1/sources", { headers: other });
+    await app.request("/v1/sources", { headers: other });
+    expect((await app.request("/v1/events", { headers: other })).status).toBe(200);
+    expect((await app.request("/v1/events", { headers: other })).status).toBe(200);
   });
 });
 
