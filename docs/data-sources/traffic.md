@@ -459,11 +459,15 @@ one of their edges is, otherwise with the speed that keeps their travel time): V
 bidirectional A*, used for car routes over `max_timedep_distance` (500 km), with
 `prioritize_bidirectional` and in matrices, routes over shortcuts and reads only their own
 slot. Without them it drove through closures (Brussel → Amsterdam over the closed A27 at
-Gorinchem, 2026-12-04; valhalla/valhalla#3774). The shortcut index is built from
-`valhalla_tiles.tar` next to `traffic.tar` (`VALHALLA_TILES_TAR`; `off` writes regular edges
-only); `/v1/sources` shows it as `shortcutIndex` (or why there is none, `shortcutIndexError`,
-e.g. when the extract and the archive come from different graph builds) and the counts as
-`liveTraffic.shortcutsWithTraffic` / `closedShortcuts`.
+Gorinchem, 2026-12-04; valhalla/valhalla#3774). The shortcuts over an edge are
+looked up in `valhalla_tiles.tar` next to `traffic.tar` (`VALHALLA_TILES_TAR`; `off` writes
+regular edges only) when the edge first has live data; `/v1/sources` shows the lookups as
+`shortcutIndex` (edges looked up, shortcuts recovered, memory; or why there are none,
+`shortcutIndexError`, e.g. when the extract and the archive come from different graph
+builds) and the counts as `liveTraffic.shortcutsWithTraffic` / `closedShortcuts`. The
+lookup was checked against a full index of the DE+NL+BE+LU graph: the same shortcuts, with
+the same edges, for all 8.7 M edges of levels 0 and 1
+(`docs/research/2026-12-traffic-scaling.md`).
 
 Map-matching results are cached in `data/traffic/match-cache.sqlite` keyed by the input
 geometry. Edge ids change with every graph build, so the service watches for rebuilds

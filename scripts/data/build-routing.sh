@@ -8,8 +8,19 @@
 #   scripts/data/build-routing.sh rollback   go back to data/valhalla-old
 #
 # Env: VALHALLA_BUILD_THREADS (default: all cores), BUILD_ELEVATION=0 to build without
-# elevation. 24 min for DE + NL + BE + LU with 6 threads (incl. the first elevation
-# download); peak RAM ~10–12 GB.
+# elevation, VALHALLA_BUILD_CACHE_MB (tile cache per thread, default 200),
+# VALHALLA_BUILD_MEMORY (a memory limit for the build container, e.g. 8g; default none),
+# VALHALLA_BUILD_CONTAINER (its name). 24 min for DE + NL + BE + LU with 6 threads (incl.
+# the first elevation download); peak RAM ~10–12 GB with Valhalla's 1 GB tile cache.
+#
+# Memory (docs/research/2026-12-routing-build-scale.md): most of the build's peak is each
+# thread's tile cache (mjolnir.max_cache_size, Valhalla's default 1 GB per thread) in the
+# enhance and validate stages, not the input. With 200 MB per thread the graph is the same
+# (same routes, checked) and Belgium built no slower; the setting only applies to the
+# build, valhalla.json gets Valhalla's default back for serving. The rest of the peak is
+# file-backed (the build's memory-mapped temporary files): a memory limit makes the kernel
+# write those back instead of pushing the machine into swap. The container prints its peak
+# at the end.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
@@ -48,6 +59,8 @@ ELEVATION="$DATA/valhalla-elevation"
 ADMINS_VERSION=2
 REGION_STAMP="$(printf '%s\n' "admins v$ADMINS_VERSION" "${GEOFABRIK_EXTRACTS[@]}" "${COUNTRY_RELATIONS[@]}")"
 HGT_SIZE=25934402 # 3601 × 3601 × 2 bytes
+BUILD_CACHE_MB=200
+BUILD_CONTAINER="${VALHALLA_BUILD_CONTAINER:-owm-valhalla-build}"
 
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 
@@ -80,22 +93,43 @@ build() {
   fi
 
   local threads="${VALHALLA_BUILD_THREADS:-$(nproc)}"
-  log "building the routing graph with $threads threads"
+  local cache_mb="${VALHALLA_BUILD_CACHE_MB:-$BUILD_CACHE_MB}"
+  log "building the routing graph with $threads threads (tile cache ${cache_mb} MB each${VALHALLA_BUILD_MEMORY:+, memory limit $VALHALLA_BUILD_MEMORY})"
+  # The build's tile cache per thread (see the header): the image merges its defaults into
+  # this file and keeps the value; it is set back to Valhalla's default for serving below
+  printf '{"mjolnir": {"max_cache_size": %d}}\n' $((cache_mb * 1000 * 1000)) >"$NEXT/valhalla.json"
+  local limit=()
+  [[ -n ${VALHALLA_BUILD_MEMORY:-} ]] && limit=(--memory "$VALHALLA_BUILD_MEMORY" --memory-swap "$VALHALLA_BUILD_MEMORY")
   local started=$SECONDS
-  docker rm -f owm-valhalla-build >/dev/null 2>&1 || true
+  docker rm -f "$BUILD_CONTAINER" >/dev/null 2>&1 || true
   # serve_tiles=False: the container exits after the build instead of starting the service.
   # build_admins=True with admins.sqlite present = use it (falls back to the pbf without).
-  docker run --name owm-valhalla-build --user "$(id -u):$(id -g)" \
+  # Afterwards it prints its cgroup's memory peak (page cache included) and OOM kills.
+  docker run --name "$BUILD_CONTAINER" --user "$(id -u):$(id -g)" "${limit[@]}" \
     -e use_tiles_ignore_pbf=False -e build_admins=True -e build_time_zones=True \
     -e build_elevation="$elev_env" -e traffic_name=traffic -e server_threads="$threads" \
-    -e serve_tiles=False -v "$NEXT:/custom_files" "${elevation[@]}" "$IMAGE"
+    -e serve_tiles=False -v "$NEXT:/custom_files" "${elevation[@]}" --entrypoint bash "$IMAGE" -c '
+      /valhalla/scripts/docker-entrypoint.sh build_tiles; code=$?
+      cg=/sys/fs/cgroup
+      echo "==> build container: memory peak $(($(cat $cg/memory.peak 2>/dev/null || echo 0) >> 20)) MB (page cache included)," \
+        "$(awk "/^oom_kill /{print \$2}" $cg/memory.events 2>/dev/null || echo "?") OOM kills"
+      exit $code' || true # (a failed build, e.g. killed at the memory limit: reported below)
   local code
-  code="$(docker inspect -f '{{.State.ExitCode}}' owm-valhalla-build)"
-  docker rm owm-valhalla-build >/dev/null
+  code="$(docker inspect -f '{{.State.ExitCode}}' "$BUILD_CONTAINER")"
+  docker rm "$BUILD_CONTAINER" >/dev/null
   if [[ "$code" != 0 || ! -s "$NEXT/valhalla_tiles.tar" || ! -s "$NEXT/traffic.tar" ]]; then
     echo "routing graph build failed (exit $code); the current graph is untouched" >&2
     exit 1
   fi
+  python3 -I - "$NEXT/valhalla.json" <<'PY'
+import json, os, sys
+c = json.load(open(sys.argv[1]))
+c["mjolnir"]["max_cache_size"] = 1000000000  # Valhalla's default: serving as before
+# (a new file renamed into place: a cut here leaves the whole old one, never half of one)
+with open(sys.argv[1] + ".part", "w") as f:
+    json.dump(c, f, indent=2)
+os.replace(sys.argv[1] + ".part", sys.argv[1])
+PY
   echo "$admins_stamp" >"$NEXT/admins.regions"
   check_admins "$NEXT/admins.sqlite"
   if [[ $elev_env == True ]]; then

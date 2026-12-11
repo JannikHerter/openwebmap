@@ -46,8 +46,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
 - **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.55 GB (peak ~0.7 GB during the
-  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results and the 56 MB shortcut
-  index outside it, `/v1/sources` → `shortcutIndex.bytes`; measured before the flow sources of
+  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results outside it, and ~15 MB
+  of shortcut lookups, `/v1/sources` → `shortcutIndex.bytes`, which grow with the edges the
+  feeds cover, not with the graph; measured before the flow sources of
   2026-12-09: Verkehrslage Hamburg adds an estimated ~70 MB of live heap, ~20k segments and
   their flow, and ~80 MB more while it parses its full download every 30 min; MIV and CITA
   ~5 MB), places
@@ -73,6 +74,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~770 MB.
     Before the flow sources openwebmap.org's traffic container already reached its old 832 MB
     limit (3,491 reclaims at the limit in four days, no OOM; research/2026-12-server-limits.md).
+    That was page cache from reading all of `traffic.tar` and the level 0/1 tiles at each
+    start, not process memory; since 2026-12-10 a clean restart reads neither
+    (research/2026-12-traffic-scaling.md).
 
 ## Recommended setup (start)
 
@@ -462,7 +466,7 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
   answered), and the gateway a route Caddy answers itself (`/.well-known/assetlinks.json`).
   Every 30 s; `unhealthy` after 3 failures in a row. Failures right after a start don't count
   while the container starts up (`start_period`: a few times the start times measured on
-  openwebmap.org, e.g. traffic ~20 s to build its shortcut index, so 2 min).
+  openwebmap.org, e.g. traffic ~20 s to build its shortcut index before 2026-12-10, so 2 min).
 - The daily timetable refresh reports its start and exit status
   (`scripts/monitor/ping-transit.sh`, hooked into `owm-transit-refresh`), so a failed run, a
   run that hangs, and a day without one alert as well.
@@ -546,9 +550,13 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    tiles terrain search routing overlays"`: the box starts downloading the basemap, the
    world overview and the terrain (the `tiles` phase, [below](#the-tiles-phase)) and
    building the search index (the `search` phase, [below](#the-search-phase)) while this
-   machine builds the rest (~12 GB RAM at the peak, the routing graph: the script refuses
-   with less free, `MIN_FREE_GB`; stop the local stack if needed) and pushes ~8 GB (~30 min
-   at 40 Mbit/s; routing graph ~7.5, overlays ~0.7). Then each part is swapped in, the
+   machine builds the rest (~12 GB RAM at the peak with Valhalla's default tile cache, the
+   routing graph; build-routing.sh now gives each build thread 200 MB of it, which takes
+   most of that away, see `docs/research/2026-12-routing-build-scale.md`, but the
+   four-country peak is not measured yet, so the script still refuses with less than 12 GB
+   free, `MIN_FREE_GB`; stop the local stack if needed) and pushes ~3.5 GB compressed (rsync
+   `-z`, ~12 min at 40 Mbit/s _(estimate)_; routing graph ~7.5 GB, ~2.8 compressed;
+   overlays ~0.7, already compressed). Then each part is swapped in, the
    tiles first, with a real query as the check, and only the containers concerned are
    restarted (`restart`/`start`: the box's compose override files, memory limits and images
    stay). Timetables are not part of it: the box refreshes them daily. `TILES_ON=build` and

@@ -65,16 +65,14 @@ try {
 }
 if (live.status.shortcutIndex) {
   const s = live.status.shortcutIndex;
-  log(
-    `live traffic: ${s.shortcuts} shortcuts indexed in ${s.buildMs} ms (${s.unrecovered} not recoverable, ${Math.round(s.bytes / 1e6)} MB)`,
-  );
+  log(`live traffic: shortcut lookup on ${s.tiles} level 0/1 tiles, opened in ${s.openMs} ms`);
 } else if (live.status.shortcutIndexError) {
   log(`live traffic: no shortcuts, ${live.status.shortcutIndexError}`);
 }
 if (live.status.lastReset) {
   const r = live.status.lastReset;
   log(
-    `live traffic: reset archive (${r.slotsCleared} stale slots, ${r.bytesWritten} bytes written)`,
+    `live traffic: reset archive in ${r.ms} ms (${r.tilesScanned} tiles read, ${r.tilesSkipped} clean; ${r.slotsCleared} stale slots, ${r.bytesWritten} bytes written)`,
   );
 }
 
