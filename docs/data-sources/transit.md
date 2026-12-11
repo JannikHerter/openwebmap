@@ -99,7 +99,8 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   The year changes on the day after the second Saturday of December (Sunday 13 December
   2026); a year's file runs a few days into the next (2026's until 17 December 2026, with
   the new year's trips for those days; 2027's from 13 December 2026 to 11 December 2027).
-  The next year's file is published weeks ahead. `download-transit.sh` takes the year that runs today
+  The 2027 file was there on 10 December 2026, three days before the change (how early it
+  comes in other years isn't known). `download-transit.sh` takes the year that runs today
   (`opentransportdata.swiss:` URLs with `{year}`, through the dataset's `permalink`, which
   redirects to the newest upload) and downloads a new address even when its file is older
   than the last one.
@@ -107,7 +108,8 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   end (17 December 2026) have no Swiss trips: in the 60-day import window, that is from
   mid-October until the change. The first import on the day of the change (the refresh at
   05:00 UTC, `owm-transit-refresh.timer`; the CI import at 05:05) switches files; until
-  then the old file still covers that day, so the morning of the change has no gap. Importing
+  then the old file still covers that day, so in 2026 the morning of the change has no gap
+  (the old file runs four days past it). Importing
   both files would need them merged into one feed (both use the same stop ids: as two
   feeds MOTIS would show each stop twice); not done yet (roadmap).
 - Size: the old year's last file (2026-12-10) 346 MB zipped, 3.05 M trips, 4.4 GB of
@@ -125,13 +127,21 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   groups, 12 chain in more than 10,000 ways (1,401 rows, 1,001 trips); of the 2027 file's
   113,084 rows, 436 are left out (335 trips). Every one of those trips also carries a
   `block_id`, which MOTIS joins as well: 1,338 of the 2026 rows and all 436 of 2027 link
-  trips of the same block, so only 63 links (2026) are lost. A sampled ride across such a
+  trips of the same block, none of which keeps another stay-seated transfer (nigiri then
+  leaves the block to those), so only 63 links (2026) are lost. A sampled ride across such a
   link (bus 301 Tengen → Singen) stays one leg without a change even in an import with no
   type 4 row at all. CH alone with the window: 2026's file 16 s, 2.16 GB heap, 384 MB
   `tt.bin` (without any type 4 row: 22 s, 2.06 GB, 374 MB); 2027's (first day 13 December)
   prepared in 100 s at 168 MB, imported in 22 s, 1.5 GB heap, 301 MB `tt.bin`. Zürich HB →
   Bern, Genève → St. Gallen, Lausanne → Chur and Chur → Zermatt plan with both files. Once
-  MOTIS ships a nigiri with the fix, the step can go.
+  MOTIS ships a nigiri with the fix, the step can go; nigiri's own limit isn't free either
+  (where it stops, it adds the group's trips singly and doesn't join their block), so compare
+  the plans before dropping it.
+- **When the Swiss file can't be prepared** (`transit-prepare-feed.py` fails on it), the import
+  stops with an error instead of importing the zip (an hour and 10 GB, see above) and the
+  live timetable stays the last day's, for every country. To import the others meanwhile,
+  take the `ch` line out of `scripts/data/transit-feeds.sh` until the script reads the file
+  again.
 - **Cost with DE + NL + LU** (2026-12-11): the CI import took 1 min at a peak of 5.9 GB (heap
   5.2 GB; without CH 4.7 GB) and wrote 2.4 GB (without CH 2.0 GB; `tt.bin` 1.7 instead of
   1.3 GB; the 2027 file is smaller, 301 instead of 384 MB of CH). Served by the patched image
@@ -152,7 +162,8 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   run filled its limit with page cache. Plan times vary ±40 % from run to run on this shared
   host (see the baseline's non-monotonic column), so CH costs no measurable plan time; what
   the smaller limits show is departures and trips getting slower (p95 12 and 34 ms at 1.5 GB
-  against 1 and 2 ms at 2.5 GB) as the timetable no longer stays cached. 2 GB (the 16 GB
+  against 8.5 and 14 ms at 2 GB, both runs with realtime) as the timetable no longer stays
+  cached. 2 GB (the 16 GB
   box) is fine; 1.5 GB (8 and 12 GB boxes) works, a little slower. More on the 16 GB box
   needs the memory from elsewhere (its limits add up to 15.2 of 16 GB): lower
   `VALHALLA_MEMORY` by as much as `MOTIS_MEMORY` goes up.
@@ -396,10 +407,11 @@ vehicle type, the pick-up station and the operator's web link.
 
 ## Memory
 
-**Now** (no street graph, [Streets](#streets)): MOTIS holds the timetable `tt.bin` (1.4 GB)
-and shapes (0.7 GB, hardly touched). With realtime it runs at **full speed with a 1.5 GB
-limit** (patched image, page cache evicted before each run, 3 passes of
-`scripts/data/bench-transit.py` through the transit service; plan p50 / p95):
+**Now** (no street graph, [Streets](#streets)): MOTIS holds the timetable `tt.bin` (1.7 GB
+with CH, 1.3 GB without) and shapes (0.7 GB, hardly touched). Without CH (2026-12-04) it ran at
+**full speed with a 1.5 GB limit** (patched image, page cache evicted before each run, 3
+passes of `scripts/data/bench-transit.py` through the transit service; plan p50 / p95); with
+CH 2 GB is fine and 1.5 GB a little slower ([opentransportdata.swiss](#opentransportdataswiss-ch)):
 
 | Limit | plan | quick plan | departures |
 |---|---|---|---|
@@ -413,7 +425,8 @@ the patched image (`MOTIS_IMAGE`, below): the upstream image reads `tt.bin` into
 1.8 GB right after start with realtime and 1.9 GB after a few parallel plans, with peaks of
 2.1 GB (2026-12-04, all realtime feeds applied through the transit service). At the 2 GB
 limit of `compose.16gb.yml` the kernel killed it under the e2e tests; give the upstream image
-`MOTIS_MEMORY=3g`. The rest of this section is the history
+`MOTIS_MEMORY=3g` (measured without CH: with it its heap grows by about the 0.4 GB `tt.bin`
+grew, not measured). The rest of this section is the history
 with MOTIS' own street graph (until 2026-11-27, `TRANSIT_STREET_GRAPH=1`).
 
 What the server held (DE + NL + LU, 60 days): the timetable `tt.bin` (1.4 GB), the street

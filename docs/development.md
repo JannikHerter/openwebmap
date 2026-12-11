@@ -45,7 +45,7 @@ pnpm dev:traffic
 # 4b. Places service (photos/descriptions for place cards, aerial imagery tiles)
 pnpm dev:places
 
-# 4c. Public transport (optional): GTFS feeds (~880 MB) + MOTIS import (~1 min, see
+# 4c. Public transport (optional): GTFS feeds (~1.1–1.3 GB) + MOTIS import (~1 min, see
 #     docs/data-sources/transit.md), then start MOTIS and the transit service (walks and
 #     shared vehicles for the plans, via Valhalla)
 scripts/data/download-transit.sh

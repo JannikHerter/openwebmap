@@ -250,12 +250,31 @@ describe("transit-prepare-feed.py", () => {
       "58 stay-seated transfers left out: their 32 trips chain in more than 10,000 ways or in a circle",
     );
     // (no block_id in this feed: every link left out is lost)
-    expect(log).toContain("58 of them link trips of different blocks");
+    expect(log).toContain("58 of them are lost");
     expect(out("transfers.txt")).toBe(head + kept);
     // the small chain's trip is still kept outside the imported days, the big group's not
     expect(out("trips.txt")).toContain("r2,later,t3,x\n");
     expect(out("trips.txt")).not.toContain("x5a");
     expect(log).toContain("1 trips outside the imported days kept");
+  });
+
+  it("counts a left-out link as lost unless MOTIS joins its trips by block", () => {
+    const head = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
+    // circles, left out: c in one block (joined by MOTIS), d in a block that keeps a stay-seated
+    // transfer ("04" is 4 too: nigiri leaves that block to its transfers), f across blocks
+    const transfers =
+      head +
+      "s1,s2,4,c1,c2\ns1,s2,4,c2,c1\ns1,s2,4,d1,d2\ns1,s2,4,d2,d1\ns1,s2,4,f1,f2\ns1,s2,4,f2,f1\n" +
+      "s1,s2,04,e1,e2\n";
+    const trips =
+      "route_id,service_id,trip_id,trip_headsign,block_id\n" +
+      ["c1,B1", "c2,B1", "d1,B2", "d2,B2", "e1,B2", "e2,B4", "f1,B3", "f2,"]
+        .map((t) => `r1,now,${t.split(",")[0]},x,${t.split(",")[1]}\n`)
+        .join("");
+    const log = run(feed({ ...FILES, "trips.txt": trips, "transfers.txt": transfers }));
+    expect(log).toContain("6 stay-seated transfers left out: their 6 trips");
+    expect(log).toContain("4 of them are lost");
+    expect(out("transfers.txt")).toBe(`${head}s1,s2,04,e1,e2\n`);
   });
 
   // one trip running on as any of n others: n + 1 chains (the first trip alone, then each)

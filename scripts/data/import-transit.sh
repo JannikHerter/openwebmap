@@ -147,7 +147,8 @@ import csv, io, sys, zipfile
 try:
     with zipfile.ZipFile(sys.argv[1]) as z, z.open("transfers.txt") as f:
         rows = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig"))
-        sys.exit(0 if any((r.get("transfer_type") or "").strip() == "4" for r in rows) else 1)
+        seated = lambda v: v.isascii() and v.isdigit() and int(v) == 4  # "04" too, as MOTIS
+        sys.exit(0 if any(seated((r.get("transfer_type") or "").strip()) for r in rows) else 1)
 except (KeyError, OSError, zipfile.BadZipFile, UnicodeDecodeError, csv.Error):
     # no transfers.txt (none to fear), or one this can't read: imported from the zip, as before
     sys.exit(1)
@@ -404,7 +405,7 @@ build() {
     rm -rf "$T/build/data/osr" "$T/build/data/way_matches.bin" "$T/build/data/way_matches_idx.bin" \
       "$T/build/data/meta/osr.json" "$T/build/data/meta/matches.json"
   fi
-  # the unpacked feeds (7 GB for DE + NL + LU) aren't needed after the import: the server
+  # the unpacked feeds (~6 GB for DE + NL + LU, 1.6–2.6 GB more for CH) aren't needed after the import: the server
   # doesn't read them, and tomorrow's window differs
   rm -rf "$T/build/feeds"
   date -Is >"$T/build/data/.import-done"

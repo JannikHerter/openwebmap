@@ -32,7 +32,8 @@ what it changed. Four reasons (docs/data-sources/transit.md#import-memory):
    1,401 of 339,743 rows; their trips all have a block_id, which MOTIS joins too).
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
-caller then imports the zip as it is. A feed none of whose trips would be kept (not started
+caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
+MOTIS would get the groups that can't be unrolled too: the import stops instead). A feed none of whose trips would be kept (not started
 yet, ended, or read differently here than by MOTIS) is unpacked whole.
 
 The files are read as MOTIS reads them (nigiri's GTFS loader at the commit MOTIS 2.11.4
@@ -101,13 +102,19 @@ def read_rows(z, name):
             yield dict(zip(head, fields(line)))
 
 
+def is_seated(transfer_type):
+    """Whether a transfer_type is 4 (stay seated), read as the number MOTIS reads ("04" too)."""
+    v = trim(transfer_type or "")
+    return v.isascii() and v.isdigit() and int(v) == 4
+
+
 def unrollable_seated(z):
     """The trips of the stay-seated groups (trips linked by type 4 transfers) with more than
     SEATED_MAX_CHAINS chains from a first trip (to any trip of the group), or with a cycle."""
     nxt, prev = {}, {}
     for r in read_rows(z, "transfers.txt"):
         a, b = r.get("from_trip_id"), r.get("to_trip_id")
-        if trim(r.get("transfer_type", "")) == "4" and a and b:
+        if is_seated(r.get("transfer_type", "")) and a and b:
             nxt.setdefault(a, set()).add(b)
             prev.setdefault(b, set()).add(a)
     seen, out = set(), set()
@@ -123,7 +130,8 @@ def unrollable_seated(z):
                 if u not in seen:
                     seen.add(u)
                     stack.append(u)
-        # chains: in reverse topological order, a trip's count is the sum of the next ones'
+        # chains: in topological order (first trips first), a trip's count is the sum of the
+        # previous ones'
         ins = {t: len(prev.get(t, ())) for t in group}
         order = [t for t in group if not ins[t]]
         for t in order:
@@ -147,16 +155,23 @@ def unrollable_seated(z):
 
 
 def links_across_blocks(z, drop):
-    """How many stay-seated transfers from a trip of `drop` link trips that don't share a
-    block_id: MOTIS joins trips of one block itself, so only these links are really lost."""
-    block = {r.get("trip_id"): r.get("block_id", "") for r in read_rows(z, "trips.txt")
-             if r.get("trip_id") in drop}
-    n = 0
+    """How many stay-seated transfers from a trip of `drop` MOTIS doesn't join another way:
+    it joins the trips of one block_id itself, but not a block one of whose trips is in a
+    stay-seated transfer that stays (nigiri then leaves the block to those transfers)."""
+    block = {r.get("trip_id"): r.get("block_id", "") for r in read_rows(z, "trips.txt")}
+    left, kept = [], set()  # (from, to) left out; blocks with a stay-seated transfer kept
     for r in read_rows(z, "transfers.txt"):
-        a = r.get("from_trip_id")
-        if trim(r.get("transfer_type", "")) == "4" and a in drop:
-            b = block.get(a)
-            n += not b or b != block.get(r.get("to_trip_id"))
+        a, b = r.get("from_trip_id"), r.get("to_trip_id")
+        if not (is_seated(r.get("transfer_type", "")) and a and b):
+            continue
+        if a in drop:
+            left.append((a, b))
+        else:
+            kept.update(x for x in (block.get(a), block.get(b)) if x)
+    n = 0
+    for a, b in left:
+        x = block.get(a)
+        n += not x or x != block.get(b) or x in kept
     return n
 
 
@@ -173,7 +188,7 @@ def filter_seated(src, dst, drop):
     left = 0
     for line in src:
         r = fields(line)
-        if len(r) > max(ty, a) and trim(r[ty]) == "4" and r[a] in drop:
+        if len(r) > max(ty, a) and is_seated(r[ty]) and r[a] in drop:
             left += 1
             continue
         dst.write(line)
@@ -284,7 +299,7 @@ def prepare(feed, out, first_day=None, days=None):
                 seated = set()
                 for r in read_rows(z, "transfers.txt"):
                     a, b = r.get("from_trip_id"), r.get("to_trip_id")
-                    if trim(r.get("transfer_type", "")) == "4" and a and b and a not in unrollable:
+                    if is_seated(r.get("transfer_type", "")) and a and b and a not in unrollable:
                         seated |= {a, b}
                 if seated - keep:
                     print(f"    {len(seated - keep)} trips outside the imported days kept:"
@@ -314,8 +329,8 @@ def prepare(feed, out, first_day=None, days=None):
                     left = filter_seated(io.BufferedReader(raw, 1 << 20), dst, unrollable)
                 print(f"    {left} stay-seated transfers left out: their {len(unrollable)} trips"
                       f" chain in more than {SEATED_MAX_CHAINS:,} ways or in a circle (see 4.);"
-                      f" {links_across_blocks(z, unrollable)} of them link trips of different blocks"
-                      " (MOTIS joins a block's trips itself)")
+                      f" {links_across_blocks(z, unrollable)} of them are lost (the others link"
+                      " trips of one block, which MOTIS joins itself)")
             else:
                 with z.open(name) as src, open(path, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
