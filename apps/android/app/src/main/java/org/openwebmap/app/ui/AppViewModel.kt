@@ -456,7 +456,8 @@ data class LiveViewUi(
 enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 
 /** "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no total). */
-data class LiveCount(val free: Int, val total: Int?, val parking: Boolean)
+/** `source`: the charging feed's id ("bfe"), for the list's credit line. */
+data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
 
 /** A gas station's price in the list: its own (MTS-K), or the country's maximum price (`max`). */
 data class FuelBadge(val kind: String, val price: Double, val max: Boolean, val source: String)
@@ -1912,7 +1913,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val loc = locationFor(locations, p) ?: continue
                 // a status not reported for a day isn't shown as live (the card says how old it is)
                 val a = if (freshStatus(loc)) availability(loc) else null
-                if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false)
+                if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false, source = loc.source)
             }
         }
         if (parks.isNotEmpty()) {
@@ -1939,6 +1940,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryLive = live, categoryFuel = fuel) else it }
+    }
+
+    /**
+     * The list's live counts and prices asked again while it is shown: the places service drops
+     * charging counts that got old (web: CategoryPanel.tsx `useChargingAvailability`).
+     */
+    suspend fun refreshCategoryLive() {
+        val s = _ui.value
+        if (s.categoryPlaces.isEmpty() || s.categoryFromPhone) return
+        try {
+            loadCategoryLive(s.categories, s.categoryPlaces)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // the last counts stay until the next try
+        }
     }
 
     /**

@@ -267,6 +267,64 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
     expect(store.at([[6.13, 49.611]], at).warnings.map((w) => w.id)).toEqual([]);
     expect(store.at([[6.03, 50.055]], at).warnings.map((w) => w.id)).toEqual([]);
   });
+
+  // a wind warning for the south only (the fixture's south warning is a flood: left out)
+  const southWind = {
+    datetimeStart: "2026-12-12T06:00:00",
+    datetimeEnd: "2026-12-12T18:00:00",
+    level: 2,
+    type: 2,
+    group: 0,
+    region: "south",
+    description: "Rafales de vent.",
+  };
+  const isSouth = (url: string) => url.includes("lat=49.611");
+
+  it("keeps the south's own warning while its point is down", async () => {
+    let phase = 0;
+    const fake = (async (url: string) => {
+      if (phase === 1 && isSouth(url)) return new Response("", { status: 503 });
+      return new Response(JSON.stringify(isSouth(url) && phase === 0 ? [southWind] : []), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+    const store = new WarningStore("test", fake, lu);
+    await store.refreshMeteolux();
+    phase = 1;
+    await expect(store.refreshMeteolux()).rejects.toThrow(/HTTP 503/);
+    const at = Date.parse("2026-12-12T10:00:00Z");
+    expect(store.at([[6.13, 49.611]], at).warnings.map((w) => w.id)).toEqual([
+      "meteolux:south:2:2:2026-12-12T06:00:00",
+    ]);
+    expect(store.at([[6.03, 50.055]], at).warnings).toEqual([]);
+  });
+
+  it("publishes a region as soon as its point answered, not after the other one's timeout", async () => {
+    let release = () => {};
+    const hanging = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = (async (url: string) => {
+      if (isSouth(url)) {
+        await hanging;
+        return new Response("[]", { status: 200 });
+      }
+      const lang = new URL(url).searchParams.get("lang") as "fr" | "de" | "en";
+      return new Response(JSON.stringify(json[lang] ?? []), { status: 200 });
+    }) as unknown as typeof fetch;
+    const store = new WarningStore("test", fake, lu);
+    let done = false;
+    const poll = store.refreshMeteolux().then(() => {
+      done = true;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const at = Date.parse("2026-12-12T10:00:00Z");
+    expect(done).toBe(false);
+    expect(store.at([[6.03, 50.055]], at).warnings).toHaveLength(2);
+    release();
+    await poll;
+    expect(done).toBe(true);
+  });
 });
 
 describe("chains of warnings", () => {

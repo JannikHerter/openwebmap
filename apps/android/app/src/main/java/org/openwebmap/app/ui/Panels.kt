@@ -767,6 +767,17 @@ private fun copyText(context: Context, text: String, @StringRes copied: Int = R.
 @Composable
 private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: String) {
     val locale = Locale.forLanguageTag(vm.strings.locale)
+    // the live counts and prices asked again every two minutes while the list is looked at
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(ui.categoryPlaces, owner) {
+        if (ui.categoryPlaces.isEmpty()) return@LaunchedEffect
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(PARKING_REFRESH_MS)
+                vm.refreshCategoryLive()
+            }
+        }
+    }
     Column {
         // the chosen categories (one or more: their chips below; web: CategoryPanel.tsx)
         val title = ui.categories.map { stringResource(it.label) }.joinToString(", ").ifEmpty { stringResource(R.string.nearby) }
@@ -841,6 +852,9 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             // every price in the list names its source (§ 7 MTSKraftV); the card adds the station's
             val fuelSources = shown.mapNotNull { ui.categoryFuel[it.id]?.source }.distinct()
             if (fuelSources.isNotEmpty()) item(key = "fuelSource") { FuelListSource(fuelSources) }
+            // the charging counts name their publishers once (the BFE's terms ask for it)
+            val chargingSources = shown.mapNotNull { ui.categoryLive[it.id]?.takeIf { c -> !c.parking }?.source }
+            if (chargingSources.isNotEmpty()) item(key = "chargingSource") { ChargingListSource(chargingSources) }
         }
     }
 }

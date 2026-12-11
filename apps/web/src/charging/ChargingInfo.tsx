@@ -23,6 +23,11 @@ const SOURCES: Record<ChargeLocation["source"], string> = {
   bfe: 'Bundesamt für Energie BFE, "Ladestationen für Elektroautos" (Opendata BY ASK)',
 };
 
+/** "Source: …" for the lists and the EV planner, each publisher once (the terms ask for it). */
+export function chargingSourcesLine(sources: Iterable<ChargeLocation["source"]>): string {
+  return `${t("chargingSource")}: ${[...new Set(sources)].map((s) => SOURCES[s]).join("; ")}`;
+}
+
 export function isChargingStation(place: Place): boolean {
   return place.category === "amenity=charging_station";
 }

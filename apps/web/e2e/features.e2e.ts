@@ -558,6 +558,8 @@ test("charging stations show live availability (NL feed) in the list and on the 
   await page.getByRole("button", { name: "Charging" }).first().click();
   const badge = page.locator(".category .charging-badge").first();
   await expect(badge).toHaveText(/(\d+ of \d+ free|none of \d+ free)/, { timeout: 20_000 });
+  // the counts name their publisher under the list
+  await expect(page.locator(".category .charging-source")).toContainText("Source: NDW (DOT-NL)");
   await page
     .locator(".category .list-item")
     .filter({ has: page.locator(".charging-badge") })

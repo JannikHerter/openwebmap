@@ -1,5 +1,6 @@
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useState } from "react";
+import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import { formatDecimal, formatDistance, formatDuration } from "../lib/format.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -7,6 +8,7 @@ import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import {
   ChargersUnavailableError,
   type ChargingStop,
@@ -195,6 +197,9 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
           </li>
         ))}
       </ol>
+      <p className="muted small">
+        <LicensedText text={chargingSourcesLine(stops.map((s) => s.location.source))} />
+      </p>
       <p className="ev-total">
         {t("evTotal", {
           charge: formatDuration(totalMin * 60),

@@ -71,7 +71,7 @@ import org.openwebmap.app.core.text.agoOf
 const val CHARGING_REFRESH_MS = 60_000L
 const val PARKING_REFRESH_MS = 120_000L
 
-private val CHARGING_SOURCES = mapOf(
+internal val CHARGING_SOURCES = mapOf(
     "ndw" to "NDW (DOT-NL)",
     "chargy" to "Chargy",
     "ocpdb" to "MobiData BW (OCPDB)",
@@ -131,6 +131,16 @@ private fun LiveHeader(text: String) {
         Text(text, style = MaterialTheme.typography.titleSmall)
     }
 }
+
+/** "Source: …" for the lists and the EV planner, each publisher once (web: ChargingInfo.tsx `chargingSourcesLine`). */
+@Composable
+fun chargingSourcesLine(sources: List<String>): String =
+    "${stringResource(R.string.chargingSource)}: ${sources.distinct().joinToString("; ") { CHARGING_SOURCES[it] ?: it }}"
+
+/** Under the list: the live counts' publishers, as the prices name theirs (web: CategoryPanel.tsx). */
+@Composable
+fun ChargingListSource(sources: List<String>) =
+    SmallNote("${stringResource(R.string.chargingLive)} · ${chargingSourcesLine(sources)}")
 
 @Composable
 private fun SmallNote(text: String) {

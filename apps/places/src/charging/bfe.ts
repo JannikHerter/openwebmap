@@ -132,22 +132,26 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
   >();
   // Roaming partners list some charge points too (548 ids under two operators in December
   // 2026, a median 19 m apart, sometimes one copy "Restricted access"): one record per id,
-  // the first public one
-  const records = new Map<string, { op: BfeOperator; r: BfeRecord }>();
+  // the first public one with a position
+  const records = new Map<
+    string,
+    { op: BfeOperator; r: BfeRecord; pos: [number, number] | undefined }
+  >();
   const hidden = (r: BfeRecord) =>
     r.Accessibility === "Restricted access" || r.Accessibility === "Test Station";
   forEachJsonArrayItem(json, "EVSEData", (text) => {
     const { EVSEDataRecord, ...op } = JSON.parse(text) as BfeOperator;
     for (const r of EVSEDataRecord ?? []) {
       const id = clean(r.EvseID, 100);
-      const seen = id ? records.get(id) : undefined;
-      if (id && (!seen || (hidden(seen.r) && !hidden(r)))) records.set(id, { op, r });
+      if (!id) continue;
+      const seen = records.get(id);
+      if (seen && !hidden(seen.r) && seen.pos) continue;
+      const pos = hidden(r) ? undefined : bfePosition(r.GeoCoordinates?.Google ?? "");
+      if (!seen || pos || (hidden(seen.r) && !hidden(r))) records.set(id, { op, r, pos });
     }
   });
-  for (const [id, { op, r }] of records) {
-    if (hidden(r)) continue;
-    const pos = bfePosition(r.GeoCoordinates?.Google ?? "");
-    if (!pos) continue;
+  for (const [id, { op, r, pos }] of records) {
+    if (hidden(r) || !pos) continue;
     const [lon, lat] = pos;
     const key = `${op.OperatorID ?? ""}@${lon.toFixed(5)},${lat.toFixed(5)}`;
     let site = sites.get(key);
@@ -255,21 +259,28 @@ function metres(a: [number, number], b: [number, number]): number {
   return Math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 110_574);
 }
 
-/** EVSE id → state, from the status file. */
+/** States that say nothing about the charge point now. */
+const UNKNOWN = new Set(["Unknown", "EvseNotFound"]);
+
+/**
+ * EVSE id → state, from the status file. Roaming partners report some charge points too
+ * (459 ids under two operators in December 2026, the copy of Energie 360° often "Unknown"
+ * where Move's knows): a known state wins over an unknown one.
+ */
 export function parseBfeStatus(json: Uint8Array): Map<string, string> {
   const states = new Map<string, string>();
   forEachJsonArrayItem(json, "EVSEStatuses", (text) => {
     const op = JSON.parse(text) as {
       EVSEStatusRecord?: Array<{ EvseID?: string; EVSEStatus?: string }>;
     };
-    for (const r of op.EVSEStatusRecord ?? [])
-      if (r.EvseID && r.EVSEStatus) states.set(r.EvseID, r.EVSEStatus);
+    for (const r of op.EVSEStatusRecord ?? []) {
+      if (!r.EvseID || !r.EVSEStatus) continue;
+      const prev = states.get(r.EvseID);
+      if (!prev || UNKNOWN.has(prev)) states.set(r.EvseID, r.EVSEStatus);
+    }
   });
   return states;
 }
-
-/** States that say nothing about the charge point now. */
-const UNKNOWN = new Set(["Unknown", "EvseNotFound"]);
 
 /**
  * The sites with their live counts: "Available" is free. A group with a charge point of

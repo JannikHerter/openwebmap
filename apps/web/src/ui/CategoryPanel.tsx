@@ -1,6 +1,13 @@
-import type { FuelKind, FuelMaxPrices, FuelStation, PlaceMediaResponse } from "@openwebmap/shared";
+import type {
+  ChargeLocation,
+  FuelKind,
+  FuelMaxPrices,
+  FuelStation,
+  PlaceMediaResponse,
+} from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import {
   availability,
   fetchCharging,
@@ -193,9 +200,14 @@ function useParkingAvailability(places: Array<Place & { def: CategoryDef | undef
   return byId;
 }
 
-/** Live "2 of 4 free" for the charging stations in the list (NL/LU feeds). */
+/**
+ * Live "2 of 4 free" for the charging stations in the list (NL, LU, DE, CH feeds), asked again
+ * every two minutes while the list is shown: the service drops counts that got old.
+ */
 function useChargingAvailability(places: Array<Place & { def: CategoryDef | undefined }>) {
-  const [byId, setById] = useState<Map<string, { free: number; total: number }>>(new Map());
+  const [byId, setById] = useState<
+    Map<string, { free: number; total: number; source: ChargeLocation["source"] }>
+  >(new Map());
   const chargers = places.filter((p) => p.def?.id === "charging");
   const key = chargers.map((p) => p.id).join("|");
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the stations
@@ -206,25 +218,42 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef | unde
     const ys = chargers.map((p) => p.lngLat[1]);
     const pad = 0.002;
     const controller = new AbortController();
-    fetchCharging(
-      [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
-      controller.signal,
-    )
-      .then((res) => {
-        const map = new Map<string, { free: number; total: number }>();
-        for (const p of chargers) {
-          const loc = locationFor(res.locations, p);
-          // a status not reported for a day isn't shown as live (the card says how old it is)
-          const a = loc && freshStatus(loc) ? availability(loc) : undefined;
-          if (a) map.set(p.id, a);
-        }
-        setById(map);
-      })
-      .catch(() => {});
-    return () => controller.abort();
+    const load = () =>
+      fetchCharging(
+        [
+          Math.min(...xs) - pad,
+          Math.min(...ys) - pad,
+          Math.max(...xs) + pad,
+          Math.max(...ys) + pad,
+        ],
+        controller.signal,
+      )
+        .then((res) => {
+          const map = new Map<
+            string,
+            { free: number; total: number; source: ChargeLocation["source"] }
+          >();
+          for (const p of chargers) {
+            const loc = locationFor(res.locations, p);
+            // a status not reported for a day isn't shown as live (the card says how old it is)
+            const a = loc && freshStatus(loc) ? availability(loc) : undefined;
+            if (loc && a) map.set(p.id, { ...a, source: loc.source });
+          }
+          setById(map);
+        })
+        .catch(() => {});
+    void load();
+    const timer = setInterval(() => !document.hidden && load(), CHARGING_LIST_REFRESH_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
   }, [key]);
   return byId;
 }
+
+/** How often the list's charging counts are asked again (the card: every minute). */
+const CHARGING_LIST_REFRESH_MS = 120_000;
 
 /** A row's picture and line from the places service (Wikidata, Commons). */
 interface RowMedia {
@@ -1188,6 +1217,14 @@ export function CategoryPanel() {
           );
         })}
       </ul>
+      {charging.size ? (
+        // the live counts name their publishers once, as the prices do
+        <p className="muted small charging-source">
+          <LicensedText
+            text={`${t("chargingLive")} · ${chargingSourcesLine([...charging.values()].map((c) => c.source))}`}
+          />
+        </p>
+      ) : null}
       {fuelSources.length ? (
         // every price in the list names its source; the card adds the station's master data
         <p className="muted small fuel-source">

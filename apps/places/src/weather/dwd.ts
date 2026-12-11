@@ -276,49 +276,54 @@ export class WarningStore {
   private meteoluxAnswers = new Map<string, Partial<Record<MeteoluxLang, Vigilance[]>>>();
 
   /**
-   * Each region from its point, in three languages. A point needs one answer: the other
+   * Each region from its point, in three languages, all six requests at once (a point that
+   * times out holds back the other one by 30 s at most). A point needs one answer: the other
    * languages are translations, so a timeout on one of them doesn't hold back a new warning.
-   * A point without any answer keeps its region's last warnings, and the other region is
-   * updated anyway; warnings for all of Luxembourg come from the points that answered now
-   * (either one has them), so one that ended doesn't stay with a point that is down.
+   * Each point's answers are published when they are in. A point without any answer keeps its
+   * region's last warnings; warnings for all of Luxembourg come from the points that answered
+   * in this poll (either one has them), so one that ended doesn't stay with a point that is down.
    */
   async refreshMeteolux(): Promise<void> {
     const errors: string[] = [];
     const now: Array<Partial<Record<MeteoluxLang, Vigilance[]>>> = [];
-    for (const { lat, long } of METEOLUX_POINTS) {
-      const answers: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
-      let answered = false;
-      for (const lang of METEOLUX_LANGS) {
-        try {
-          const res = await this.fetchImpl(
-            `${METEOLUX_WARNINGS_URL}?lang=${lang}&lat=${lat}&long=${long}`,
-            { headers: { "user-agent": this.userAgent }, signal: AbortSignal.timeout(30_000) },
-          );
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const list = (await res.json()) as unknown;
-          if (!Array.isArray(list)) throw new Error("not a list");
-          answers[lang] = list as Vigilance[];
-          answered = true;
-        } catch (err) {
-          errors.push(`${lang} ${lat},${long}: ${String(err)}`);
-        }
-      }
-      if (answered) {
+    const all = (v: Vigilance) => String(v.region) === "all";
+    const publish = () => {
+      const byLang: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
+      for (const lang of METEOLUX_LANGS)
+        byLang[lang] = [
+          ...[...this.meteoluxAnswers.values()].flatMap((a) =>
+            (a[lang] ?? []).filter((v) => !all(v)),
+          ),
+          ...now.flatMap((a) => (a[lang] ?? []).filter(all)),
+        ];
+      this.meteolux = parseMeteolux(byLang, this.luxembourg);
+    };
+    const ask = async (lat: number, long: number, lang: MeteoluxLang) => {
+      const res = await this.fetchImpl(
+        `${METEOLUX_WARNINGS_URL}?lang=${lang}&lat=${lat}&long=${long}`,
+        { headers: { "user-agent": this.userAgent }, signal: AbortSignal.timeout(30_000) },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const list = (await res.json()) as unknown;
+      if (!Array.isArray(list)) throw new Error("not a list");
+      return list as Vigilance[];
+    };
+    await Promise.all(
+      METEOLUX_POINTS.map(async ({ lat, long }) => {
+        const results = await Promise.allSettled(METEOLUX_LANGS.map((l) => ask(lat, long, l)));
+        const answers: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
+        results.forEach((r, i) => {
+          const lang = METEOLUX_LANGS[i] as MeteoluxLang;
+          if (r.status === "fulfilled") answers[lang] = r.value;
+          else errors.push(`${lang} ${lat},${long}: ${String(r.reason)}`);
+        });
+        if (!Object.keys(answers).length) return;
         this.meteoluxAnswers.set(`${lat},${long}`, answers);
         now.push(answers);
-      }
-    }
+        publish();
+      }),
+    );
     if (!now.length) throw new Error(`MeteoLux warnings: ${errors.join("; ")}`);
-    const all = (v: Vigilance) => String(v.region) === "all";
-    const byLang: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
-    for (const lang of METEOLUX_LANGS)
-      byLang[lang] = [
-        ...[...this.meteoluxAnswers.values()].flatMap((a) =>
-          (a[lang] ?? []).filter((v) => !all(v)),
-        ),
-        ...now.flatMap((a) => (a[lang] ?? []).filter(all)),
-      ];
-    this.meteolux = parseMeteolux(byLang, this.luxembourg);
     if (errors.length) throw new Error(`MeteoLux warnings, not all answered: ${errors.join("; ")}`);
   }
 

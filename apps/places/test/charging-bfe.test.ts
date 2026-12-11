@@ -68,6 +68,9 @@ describe("Swiss charging points (BFE, OICP)", () => {
         file([record("CH*EXB*E1", "47.37525 8.53513")], "CH*EXB"), // another operator
         // a roaming partner's copy of a point: not a second station
         file([record("CH*EXA*E4", "47.37575 8.53512")], "CH*360"),
+        // a first copy without a usable position doesn't hide a later one with a position
+        file([record("CH*EXC*E1", "0 0")], "CH*360"),
+        file([record("CH*EXC*E1", "46.20440 6.14320")], "CH*EXC"),
       ],
     });
     const merged = parseBfeData(new TextEncoder().encode(json));
@@ -75,6 +78,7 @@ describe("Swiss charging points (BFE, OICP)", () => {
       ["bfe:CH*EXA@8.53512,47.37524", [["CH*EXA*E1", "CH*EXA*E2", "CH*EXA*E3"]]],
       ["bfe:CH*EXA@8.53512,47.37560", [["CH*EXA*E4"]]],
       ["bfe:CH*EXB@8.53513,47.37525", [["CH*EXB*E1"]]],
+      ["bfe:CH*EXC@6.14320,46.20440", [["CH*EXC*E1"]]],
     ]);
     expect(merged[0]?.location.connectors[0]?.total).toBe(3);
   });
@@ -98,6 +102,21 @@ describe("Swiss charging points (BFE, OICP)", () => {
     // one of the two Type 2 points without a state: not "0 of 2 free"
     const partly = new Map([["CH*EXA*E1002", "Occupied"]]);
     expect(withStates(sites, partly)[0]?.connectors[2]?.available).toBeUndefined();
+    // a roaming partner's "Unknown" copy of a point doesn't hide the operator's known state,
+    // in either order
+    const copies = (first: string, second: string) =>
+      parseBfeStatus(
+        new TextEncoder().encode(
+          JSON.stringify({
+            EVSEStatuses: [
+              { EVSEStatusRecord: [{ EvseID: "CH*EXA*E1", EVSEStatus: first }] },
+              { EVSEStatusRecord: [{ EvseID: "CH*EXA*E1", EVSEStatus: second }] },
+            ],
+          }),
+        ),
+      ).get("CH*EXA*E1");
+    expect(copies("Available", "Unknown")).toBe("Available");
+    expect(copies("EvseNotFound", "Occupied")).toBe("Occupied");
     // the parsed sites stay without states (the next status poll starts from them)
     expect(sites[0]?.location.connectors[1]?.available).toBeUndefined();
   });

@@ -14,7 +14,7 @@ location within 60 m. Browsers never contact the operators.
 | LU | Chargy KML (data.public.lu "Bornes de chargement publiques pour voitures électriques") | CC0 | ✅ per connector: `AVAILABLE` / `CHARGING` / `FAULT` … | ~520 stations, 0.7 MB. The URL contains an API key, published on the open data portal. Chargy calls its fast chargers "Type 2" too; ≥ 50 kW is treated as DC (CCS). |
 | DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0 (the card names each source's contributor with its licence, e.g. "EnBW AG (CC BY 4.0)") | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, Latin-1, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
-| CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `OutOfService` / `Unknown` | See [Switzerland](#switzerland). ~20,000 charge points, ~5,300 public sites. |
+| CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `Reserved` / `OutOfService` / `Unknown` / `EvseNotFound` | See [Switzerland](#switzerland). ~20,000 charge points, ~5,300 public sites. |
 | BE | — | — | ❌ | No openly licensed live feed yet: see [Belgium](#belgium). |
 
 Only "free" connectors count as available (Chargy: `AVAILABLE`; DOT-NL: `available`;
@@ -154,15 +154,18 @@ map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/char
   with `Accessibility: "Restricted access"` (private and company chargers, ~4,600) and test
   stations are left out. A charge point with several plugs is in the group of each standard
   (CCS and CHAdeMO: found by either plug filter; a household socket next to a standard plug
-  doesn't count), as in the OCPDB feed. A station's total adds up its groups, so such a point
+  doesn't count), as in the OCPDB feed. Tesla's own plug (`Tesla Connector`, 444 records) is
+  "other plug"; where the point also has CCS, only CCS is shown. A station's total adds up its groups, so such a point
   counts twice there (~100 of 15,500 points have two standards). OICP doesn't say which facility powers which plug: a
   DC plug gets the fastest DC facility, an AC plug the fastest AC one. Power comes from
   `power`, else amperage × voltage; ~1,150 records have neither (the cards then show no kW).
   Positions: some operators send "lon lat" instead of "lat lon" (26 records, swapped back),
   and a few lie far outside Switzerland (dropped).
-- **States**, ~180 kB gzipped, fetched every **2 minutes**. `Available` is free; a plug group
-  with one charge point `Unknown`, `EvseNotFound` or without a state shows no live count (not
-  "0 of 2 free"). When the polls fail for **15 minutes** the counts go (the sites stay): old
+- **States**, ~180 kB gzipped, fetched every **2 minutes**. `Available` is free (`Occupied`,
+  `Reserved` and `OutOfService` are not); a plug group with one charge point `Unknown`,
+  `EvseNotFound` or without a state shows no live count (not "0 of 2 free"). Roaming partners
+  report some points too (459 ids twice, mostly Energie 360° copying Move, its copy often
+  `Unknown`): a known state wins, which gives ~170 more sites a count (4,800 of 5,200). When the polls fail for **15 minutes** the counts go (the sites stay): old
   counts would look live, also after the next download of the charge points.
 - Without charge points (a first start whose download failed, no cache) the states aren't
   fetched; the charge points are tried again every 10 minutes instead of in 6 hours.
