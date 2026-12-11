@@ -20,9 +20,12 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    30 plans, then one every 2 s, and all tests are one client: the car and bike tests used
  *    that up, and a public transport test got a 429 depending on what ran before it. Now only
  *    the tests about public transport use it.
- * 4. The places service's lookups that its rate limit refused are asked again until it answers
- *    them (`withoutRateLimit`): the tests about its live feeds (car parks, weather, charging
- *    stops) got a 429 depending on how many place cards had been opened before them.
+ * 4. The places service's lookups and the traffic service's requests that their rate limits
+ *    refused are asked again until they are answered (`withoutRateLimit`): the tests about the
+ *    places service's live feeds (car parks, weather, charging stops) got a 429 depending on
+ *    how many place cards had been opened before them, and the traffic tests (flow lines, the
+ *    sources panel) one after a full run in the machine's other e2e slot had used up the
+ *    traffic service's limit: mostly on phones, whose tests run after the desktop ones.
  * 5. A failed test says when the environment had a hand in it: Chrome aborted requests with
  *    ERR_NETWORK_CHANGED (it drops every open connection when it sees the machine's network
  *    change; seen in bursts while other worktrees ran Docker containers), or one of our
@@ -72,7 +75,7 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
         (route) => route.fulfill({ json: { itineraries: [], direct: [] } }),
       );
       await page.route(
-        (url) => PLACES_LIMITED.test(url.pathname),
+        (url) => PLACES_LIMITED.test(url.pathname) || url.pathname.startsWith(TRAFFIC_API),
         (route) => withoutRateLimit(route),
       );
       const networkChanged: string[] = [];
@@ -118,12 +121,25 @@ const PLACES_LIMITED =
   /^\/api\/places\/v1\/(media|reviews(\/summary)?|street(\/(?!tiles\/)[^/]+\/[^/]+)?|parking|forecast|charging\/along)$/;
 
 /**
- * A lookup the places service refused for the client's rate limit is asked again until it is
- * answered (the limit gives one a second), within the app's own deadline for the request
- * (REQUEST_TIMEOUT_MS, 15 s). All tests are one client to it, both e2e slots of the machine
- * too: a full run used up `lookups` with place cards, and the car parks, weather forecast and
- * charging stops tests, which use the live feeds, got a 429 and nothing to show. Now that
- * costs them time, not the answer. Writes (`POST /v1/reviews`) go through untouched.
+ * The traffic service: every request counts against a client's limit (apps/traffic/src/server.ts:
+ * 180, then three a second; the sources list 60, then one a second).
+ */
+const TRAFFIC_API = "/api/traffic/v1/";
+
+/**
+ * A request the places or traffic service refused for the client's rate limit is asked again
+ * until it is answered (the limits give one or more a second), within the app's own deadline
+ * for the request (REQUEST_TIMEOUT_MS, 15 s). All tests are one client to them, both e2e slots
+ * of the machine too: a full run used up `lookups` with place cards, and the car parks, weather
+ * forecast and charging stops tests, which use the live feeds, got a 429 and nothing to show;
+ * a full run in the other slot used up the traffic service's limit, and the flow lines and the
+ * sources panel stayed empty ("Live traffic can't be loaded right now"). Now that costs them
+ * time, not the answer. Writes (`POST /v1/reviews`) go through untouched.
+ *
+ * Asked every 250 ms: a refused request costs the service nothing (the limiter only counts
+ * the ones it lets through), and whoever asks first after the bucket has refilled gets the
+ * answer. Asked once a second, a test lost that race again and again to a run in the other
+ * slot that asked as often, and the sources panel's still had no answer after 12 s.
  */
 async function withoutRateLimit(route: Route): Promise<void> {
   if (route.request().method() !== "GET") return route.fallback();
@@ -131,7 +147,7 @@ async function withoutRateLimit(route: Route): Promise<void> {
   for (;;) {
     const response = await route.fetch();
     if (response.status() !== 429 || Date.now() > deadline) return route.fulfill({ response });
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
 
