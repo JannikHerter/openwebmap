@@ -166,6 +166,8 @@ export type Action =
   | { type: "showTraffic" }
   | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
+  /** A designed Tour (outing/design.ts): start → goal → end as a hike, with an Outing. */
+  | { type: "planTour"; waypoints: Place[]; outing: OutingSettings; leave: number }
   | { type: "setWaypoint"; index: number; place: Place | null }
   /** The start, unless the user has chosen one meanwhile (a position that came in late). */
   | { type: "fillStart"; place: Place }
@@ -447,6 +449,17 @@ export function reducer(state: AppState, action: Action): AppState {
       const { outing: _outing, ...rest } = clearRoutes(state);
       return { ...rest, view: "directions", waypoints };
     }
+    case "planTour":
+      return {
+        ...clearRoutes(state),
+        view: "directions",
+        waypoints: action.waypoints,
+        mode: "pedestrian",
+        options: { ...state.options, walkType: "hike", wheelchair: false },
+        outing: action.outing,
+        // the Outing leaves when the Tour was designed to
+        transitTime: { arriveBy: false, time: action.leave },
+      };
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
       waypoints[action.index] = action.place;

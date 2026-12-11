@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { MotisError } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
 import type { RtAnswer } from "./realtime.ts";
+import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
 export interface AppDeps extends PlanDeps {
@@ -57,6 +58,9 @@ export class Gate {
   }
 }
 
+/** A Tour to a goal starts at most this far (hiking time) from it: 4 h up, 4 h down. */
+const MAX_TOUR_HALF_S = 4 * 3600;
+
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
@@ -106,6 +110,31 @@ export function createApp(deps: AppDeps): Hono {
         "cache-control": "public, max-age=3600",
       },
     );
+  });
+
+  // Where a Tour to a goal can start and end, with hiking times (tourstarts.ts)
+  app.get("/api/v1/tour-starts", async (c) => {
+    const lat = Number(c.req.query("lat"));
+    const lon = Number(c.req.query("lon"));
+    const sac = Number(c.req.query("sac") ?? "3");
+    const max = Number(c.req.query("max") ?? "10800");
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || !(sac >= 1 && sac <= 6))
+      return c.json({ error: "lat, lon and sac (1–6) needed" }, 400);
+    if (!(max >= 600 && max <= MAX_TOUR_HALF_S))
+      return c.json({ error: `max: 600–${MAX_TOUR_HALF_S} s` }, 400);
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    if (!limits.plans.take(client))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    try {
+      return c.json(await tourStarts(deps, { lat, lon }, max, sac, c.req.raw.signal));
+    } catch (e) {
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      console.error(
+        `${new Date().toISOString()} tour starts failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return c.json({ error: "tour starts failed" }, 502);
+    }
   });
 
   // MOTIS' realtime feeds (realtime.ts). Not routed by the gateway: only MOTIS asks.

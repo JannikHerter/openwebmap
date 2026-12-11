@@ -5,6 +5,7 @@ import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
+import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
 import { lookupPlace, type Place } from "../search/photon.ts";
 import { plusCodeOf } from "../search/plusCode.ts";
@@ -206,6 +207,9 @@ export function PlaceCard({ place }: { place: Place }) {
   const [qr, setQr] = useState(false);
   const [embed, setEmbed] = useState(false);
   const [streetPhotos, setStreetPhotos] = useState(false);
+  // the card a Tour is being designed to (another card has none open)
+  const [tourTo, setTourTo] = useState<string | undefined>();
+  const tour = tourTo === place.id;
 
   async function share() {
     const url = shareUrl(place);
@@ -326,11 +330,24 @@ export function PlaceCard({ place }: { place: Place }) {
           <Icon name="reach" />
           <span>{t("reachable")}</span>
         </button>
+        {isTourGoal(place.category) ? (
+          <button
+            type="button"
+            className={`action${tour ? " active" : ""}`}
+            aria-pressed={tour}
+            onClick={() => setTourTo(tour ? undefined : place.id)}
+          >
+            <Icon name="mountain" />
+            <span>{t("designTourAction")}</span>
+          </button>
+        ) : null}
         <button type="button" className="action" onClick={() => setStreetPhotos(true)}>
           <Icon name="camera" />
           <span>{t("streetPhotos")}</span>
         </button>
       </ScrollRow>
+
+      {tour ? <DesignTour goal={place} onClose={() => setTourTo(undefined)} /> : null}
 
       {place.isMyLocation ? null : <SavedDetails key={place.id} place={place} />}
 

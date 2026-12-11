@@ -362,6 +362,8 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   from the transit service (MOTIS + walks); `http://localhost:8096/health` shows the sharing
   feeds. MOTIS directly: `http://localhost:8095/api/v1/health`, departures
   `/api/v6/stoptimes?center=…`.
+- `http://localhost:8096/api/v1/tour-starts?lat=51.7991&lon=10.6156&sac=3` — where a Tour to
+  the Brocken can start and end, with hiking times.
 - `?simulate=1` in the web app URL — navigation mode drives along the route by itself;
   `?simulate=offroute` leaves the route once to test rerouting.
 - Right-click (long-press on touch) on the map — directions from/to here, what's here.

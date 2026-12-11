@@ -1678,6 +1678,33 @@ details[open] > summary:not(.plain)::after {
   min-inline-size: 0;
 }
 
+/* a designed Tour's suggestions on a goal's card */
+.design-tour-list {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.design-tour-option {
+  display: grid;
+  gap: 2px;
+  inline-size: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.design-tour-option:hover {
+  background: var(--bg-hover);
+}
+
 .outing-timeline {
   list-style: none;
   display: grid;

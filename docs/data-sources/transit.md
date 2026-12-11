@@ -621,6 +621,35 @@ or Monday morning:
 | Rheinbach-Todenfeld → Bonn Hbf | 64 min (13 min walk, bus, S 23) | 44 min (22 min to a P+R, S 23) |
 | Köln Neumarkt → Düsseldorf Hbf | 39–50 min | the same: no drive saves time |
 
+## Designed Tours
+
+"Hike up here" on a summit's, hut's or viewpoint's card designs a Tour to it (GLOSSARY.md;
+#178): the app proposes where the hike starts and ends, ranked by the whole Outing.
+
+- `GET /api/transit/v1/tour-starts?lat&lon&sac[&max]` (`apps/transit/src/tourstarts.ts`):
+  the stops (one per name) and hikers' car parks within `max` seconds' hike of the goal
+  (default 3 h, at most 4 h), with the hiking time. One Valhalla matrix from the goal with a
+  hike's costing at the chosen SAC level (the web app's `hiking` options), not a tree: a
+  3 h walking tree is hundreds of MB. The 100 nearest of each are timed, the 20 quickest
+  answered. Rate-limited like plans.
+- The client (`apps/web/src/outing/design.ts`, Android `core/outing/Design.kt`) takes the
+  five quickest starts that are a hike (at least 20 min: a stop at the summit is none). By
+  public transport it plans the way there to each and the way back from each, from when the
+  quickest Tour would reach the goal, and ranks every pair of start and end: up one way and
+  down another is allowed. By car it drives to each hikers' car park and comes back to it.
+  Three suggestions; choosing one makes start → goal → end a hike with an Outing around it,
+  which then plans it exactly (DIN 33466 time with heights).
+- Without a time chosen a Tour leaves now in the morning, else at 08:00 the next day.
+
+Checked against the local stack (2026-12-11):
+
+| Goal (SAC) | Stops | Hikers' car parks | Answer |
+| --- | --- | --- | --- |
+| Brocken (3) | 20: Schierke Eckerloch 45 min, … | 4: Oderteich 143 min, … | 0.12 s |
+| Drachenfels (2) | 20: Königswinter 33–39 min, … | 15: Wanderparkplatz Dicker Stein 58 min, … | 0.17 s |
+| Feldberg, Black Forest (2) | 20: Feldberg Hebelhof 46 min, … | 5: Wanderparkplatz Rinken 56 min, … | 0.08 s |
+| Zugspitze (4) | 1: Zugspitzplatt 34 min (a cable car) | none | 0.13 s |
+
 ## Fares and "every N min"
 
 **None of the timetables has fare data** (checked 2026-12-06): DELFI, OpenOV and ATP ship no

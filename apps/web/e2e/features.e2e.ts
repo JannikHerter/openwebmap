@@ -621,6 +621,39 @@ test("an outing by park and ride asks for a drive on the way there only", async 
   await expect.poll(() => plans.slice(before).filter((u) => !drives(u)).length).toBe(2);
 });
 
+test("a summit's card designs a Tour to it and makes it a hike with an Outing", async ({
+  page,
+}) => {
+  // where Tours to the Brocken start (the transit service's answer, fixed); plans are real
+  await page.route("**/api/transit/v1/tour-starts?*", (route) =>
+    route.fulfill({
+      json: {
+        stops: [
+          { id: "s", name: "Schierke", lat: 51.7656, lon: 10.663, timeS: 7200 },
+          { id: "t", name: "Torfhaus", lat: 51.804, lon: 10.5385, timeS: 9000 },
+        ],
+        carParks: [],
+      },
+    }),
+  );
+  await page.goto("/?place=10.615637,51.799125&name=Brocken&osm=n26862634&cat=natural=peak");
+  await page.getByRole("button", { name: "Hike up here" }).click();
+  const tour = page.getByRole("region", { name: "A hike to here" });
+  const options = tour.locator(".design-tour-option");
+  await expect(options.first()).toBeVisible({ timeout: 60_000 });
+  await expect(options.first()).toContainText("door to door");
+  const name = (await options.first().locator("strong").textContent()) ?? "";
+  await options.first().click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("transit");
+  const url = new URL(page.url());
+  expect(url.searchParams.get("mode")).toBe("pedestrian");
+  expect(url.searchParams.get("walk")).toBe("hike");
+  // start → summit → end
+  expect(url.searchParams.get("dir")?.split(";")).toHaveLength(3);
+  expect(url.searchParams.get("names")?.split("|")[1]).toBe("Brocken");
+  expect(name).toMatch(/Schierke|Torfhaus/);
+});
+
 test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {
   await page.goto("/?dir=6.9583,50.9413;6.9389,50.9366&mode=pedestrian&walk=hike&wc=1");
   await page

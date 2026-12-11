@@ -120,6 +120,8 @@ export class Valhalla {
     costing: Costing,
     signal?: AbortSignal,
     pairsPerRequest = 100,
+    /** Costing options instead of `costing`'s own (a hike's, tourstarts.ts). */
+    options?: Record<string, unknown>,
   ): Promise<Array<Array<{ timeS: number; distM: number } | null>>> {
     const out = sources.map(() => targets.map((): { timeS: number; distM: number } | null => null));
     if (!sources.length || !targets.length) return out;
@@ -138,7 +140,7 @@ export class Valhalla {
                   sources: src.map((p) => ({ lat: p.lat, lon: p.lon })),
                   targets: tgt.map((p) => ({ lat: p.lat, lon: p.lon })),
                   costing: valhallaCosting(costing),
-                  costing_options: this.costingOptions(costing),
+                  costing_options: options ?? this.costingOptions(costing),
                 },
                 signal,
               )) as {

@@ -21,6 +21,23 @@ describe("reducer", () => {
     expect(reducer(outing, { type: "setOuting" }).outing).toBeUndefined();
   });
 
+  it("a designed Tour becomes a hike from its start over the goal to its end, with an Outing", () => {
+    const driving = { ...initialState, mode: "auto" as const, routes: [{} as never] };
+    const tour = reducer(driving, {
+      type: "planTour",
+      waypoints: [place(1), place(2), place(3)],
+      outing: { approach: "car" },
+      leave: 5,
+    });
+    expect(tour.view).toBe("directions");
+    expect(tour.mode).toBe("pedestrian");
+    expect(tour.options.walkType).toBe("hike");
+    expect(tour.waypoints.map((w) => w?.name)).toEqual(["p1", "p2", "p3"]);
+    expect(tour.outing).toEqual({ approach: "car" });
+    expect(tour.routes).toEqual([]);
+    expect(tour.transitTime).toEqual({ arriveBy: false, time: 5 });
+  });
+
   it("a card's lookup of tags belongs to that card only (its photos wait for it)", () => {
     const tapped = reducer(initialState, { type: "showPlace", place: place(7), lookingUp: true });
     expect(tapped.lookingUp).toBe("p7");
