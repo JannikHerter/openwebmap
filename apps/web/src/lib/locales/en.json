@@ -879,6 +879,7 @@
   "designTourFailed": "No hike could be planned.",
   "designTourNoStop": "No stop within three hours’ hike was found.",
   "designTourNoCarPark": "No hikers’ car park within three hours’ hike is known.",
+  "designTourNoConnection": "No connection there and back on that day was found.",
   "designTourFromTo": "From {from}, down to {to}",
   "designTourThereAndBack": "From {place} and back",
   "designTourTimes": "Hike about {hike} · {total} door to door · leave {leave}",

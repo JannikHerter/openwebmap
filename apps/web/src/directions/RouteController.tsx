@@ -31,15 +31,17 @@ export function RouteController() {
   navigating.current = view === "navigating";
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
-  // opened with (on mount), only what the user changes afterwards
+  // opened with (on mount), only what the user changes afterwards, and not a designed
+  // Tour's (its trip only: `beforeTour`)
+  const deviceOptions = state.beforeTour?.options ?? options;
   const firstOptions = useRef(true);
   useEffect(() => {
     if (firstOptions.current) {
       firstOptions.current = false;
       return;
     }
-    storeRouteOptions(options);
-  }, [options]);
+    storeRouteOptions(deviceOptions);
+  }, [deviceOptions]);
 
   useEffect(() => {
     if (!active || !complete || taken) return;

@@ -132,6 +132,12 @@ export interface AppState {
    * Approach and the Return go and where they start. Its time is `transitTime`.
    */
   outing?: OutingSettings;
+  /**
+   * What a designed Tour changed for its trip only (a hike, no wheelchair, its departure):
+   * the options and time from before, back on the next trip and kept on this device
+   * (Android: `linkOptions`).
+   */
+  beforeTour?: { options: RouteOptions; transitTime: TransitTime };
 }
 
 export interface TransitTime {
@@ -349,21 +355,48 @@ export function routeRequestKey(state: AppState): string {
   ]);
 }
 
+/** Back to the start: no card, no trip. */
+function home(state: AppState): AppState {
+  const {
+    place: _place,
+    anchor: _anchor,
+    areaCenter: _area,
+    areaFrom: _from,
+    picking: _picking,
+    brand: _brand,
+    nearbyIntent: _intent,
+    ...rest
+  } = state;
+  return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
+}
+
+/** The options and time from before a designed Tour (`beforeTour`) again. */
+function afterTour(state: AppState): AppState {
+  const { beforeTour, ...rest } = state;
+  return beforeTour ? { ...rest, ...beforeTour } : state;
+}
+
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
-    case "home": {
-      const {
-        place: _place,
-        anchor: _anchor,
-        areaCenter: _area,
-        areaFrom: _from,
-        picking: _picking,
-        brand: _brand,
-        nearbyIntent: _intent,
-        ...rest
-      } = state;
-      return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
+    case "home":
+      return home(afterTour(state));
+    case "openDirections": {
+      const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
+      const { outing: _outing, ...rest } = clearRoutes(afterTour(state));
+      return { ...rest, view: "directions", waypoints };
     }
+    case "planTour":
+      return {
+        ...clearRoutes(state),
+        view: "directions",
+        waypoints: action.waypoints,
+        mode: "pedestrian",
+        options: { ...state.options, walkType: "hike", wheelchair: false },
+        outing: action.outing,
+        // the Outing leaves when the Tour was designed to
+        transitTime: { arriveBy: false, time: action.leave },
+        beforeTour: state.beforeTour ?? { options: state.options, transitTime: state.transitTime },
+      };
     case "showPlace": {
       const { lookedUp: _lookedUp, lookingUp: _lookingUp, ...rest } = state;
       return {
@@ -444,22 +477,6 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "traffic" };
     case "showSettings":
       return { ...state, view: "settings" };
-    case "openDirections": {
-      const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
-      const { outing: _outing, ...rest } = clearRoutes(state);
-      return { ...rest, view: "directions", waypoints };
-    }
-    case "planTour":
-      return {
-        ...clearRoutes(state),
-        view: "directions",
-        waypoints: action.waypoints,
-        mode: "pedestrian",
-        options: { ...state.options, walkType: "hike", wheelchair: false },
-        outing: action.outing,
-        // the Outing leaves when the Tour was designed to
-        transitTime: { arriveBy: false, time: action.leave },
-      };
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
       waypoints[action.index] = action.place;

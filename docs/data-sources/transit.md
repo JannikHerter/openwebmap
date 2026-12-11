@@ -637,15 +637,21 @@ or Monday morning:
   four quickest starts that are a hike (at least 20 min), one per place (stops within 1 km
   are one village). By public transport it plans the way there to each and the way back from
   each, from when the quickest Tour reaches the goal, one request each (no second try with
-  long walks: a design asks for ~9 plans of the rate limit's 30). A pair of start and end
-  counts only when its end is reached before the way back priced for it leaves; it is ranked
-  by the time door to door, waits included. Up one way and down another is allowed. By car
-  it drives to each hikers' car park and comes back to it (the same way: different paths up
-  and down, which #178 asked for where they add little time, are left for later).
-- The three shown get the hike's DIN 33466 time with heights (one route start → goal → end
-  each); a hike that then misses its way back takes the next one. The Outing plans the same
-  way when one is chosen. If every request for a way there fails, the card says it failed
-  rather than "none found".
+  long walks). Every start is paired with every end, up one way and down another included,
+  and ranked by the time door to door, waits included: exact when the end is reached before
+  the way back priced for it leaves, else estimated with that way back's ride after the hike.
+  By car it drives to each hikers' car park and comes back to it (the same way: different
+  paths up and down, which #178 asked for where they add little time, are left for later).
+- The three best get the hike's DIN 33466 time with heights (one route start → goal → end
+  each); one that then misses its way back, or was estimated, asks for the next one. A Tour
+  home only the next day is dropped (the Outing plans the Return up to midnight). A design
+  takes up to 12 plans and a tour-starts request of the rate limit's 30.
+- When the requests that decide fail (every way there, or every way back), the card says it
+  failed; with starts but no connection there and back that day it says that, not "no stop".
+- A chosen Tour's hike, its wheelchair setting off and its departure are for its trip only:
+  the next trip has the options and time from before, and the device keeps those. The Outing
+  then plans as any Outing does (with the user's own sharing setting and long walks if
+  needed), so its Approach may differ from the one the suggestion was priced with.
 - Without a time chosen a Tour leaves now between 06:00 and 10:00, else at 08:00 (the next
   day after 10:00).
 

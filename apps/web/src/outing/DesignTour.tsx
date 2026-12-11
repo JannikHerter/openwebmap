@@ -30,6 +30,7 @@ export function DesignTour({ goal, onClose }: { goal: Place; onClose: () => void
   const home = useOutingHome({ approach: "transit" });
   const [status, setStatus] = useState<"busy" | "done" | "failed">("busy");
   const [suggestions, setSuggestions] = useState<TourSuggestion[]>([]);
+  const [starts, setStarts] = useState(0);
   const homeAt = home.place?.lngLat;
   const { transitTime, options } = state;
 
@@ -51,7 +52,8 @@ export function DesignTour({ goal, onClose }: { goal: Place; onClose: () => void
       .then((found) => {
         // (a run cancelled for a new one: that one answers)
         if (controller.signal.aborted) return;
-        setSuggestions(found);
+        setSuggestions(found.suggestions);
+        setStarts(found.starts);
         setStatus("done");
       })
       .catch(() => {
@@ -97,7 +99,13 @@ export function DesignTour({ goal, onClose }: { goal: Place; onClose: () => void
       {status === "failed" ? <p className="status error">{t("designTourFailed")}</p> : null}
       {status === "done" && !suggestions.length ? (
         <p className="status error">
-          {t(approach === "car" ? "designTourNoCarPark" : "designTourNoStop")}
+          {t(
+            starts
+              ? "designTourNoConnection"
+              : approach === "car"
+                ? "designTourNoCarPark"
+                : "designTourNoStop",
+          )}
         </p>
       ) : null}
       {status === "done" && suggestions.length ? (

@@ -23,7 +23,7 @@ import {
   type TransitItinerary,
   type TransitQuery,
 } from "../transit/motis.ts";
-import { bestItinerary, tourDuration } from "./outing.ts";
+import { bestItinerary, endOfDay, tourDuration } from "./outing.ts";
 
 /** Where a Tour can start or end, and how long the hike from there to the goal takes. */
 export interface TourEnd {
@@ -45,6 +45,12 @@ export interface TourSuggestion {
 }
 
 export type DesignApproach = "transit" | "car";
+
+export interface DesignResult {
+  suggestions: TourSuggestion[];
+  /** Starts found near the goal: none, or none with a connection there and back that day. */
+  starts: number;
+}
 
 /** A side of the hike shorter than this is no hike (a stop at the summit). */
 export const MIN_HIKE_S = 20 * 60;
@@ -134,14 +140,14 @@ async function settle<T>(p: Promise<T>, signal?: AbortSignal): Promise<{ ok?: T;
 /**
  * Up to three Tours to the goal, the quickest door to door first. By public transport a Tour
  * may end at another stop than it starts; by car it comes back to the car park. Throws when
- * every request for a way there failed (the caller says so, not "none found").
+ * the requests that decide failed (the caller says so, not "none found").
  */
 export async function designTour(
   input: DesignInput,
   signal?: AbortSignal,
   deps: DesignDeps = realDeps,
   now = Date.now(),
-): Promise<TourSuggestion[]> {
+): Promise<DesignResult> {
   const found = await deps.starts(input.goal.lngLat, input.options.hikeDifficulty, signal);
   const time = input.time.time ?? hikingDay(now);
   const arriveBy = input.time.arriveBy && input.time.time !== undefined;
@@ -174,7 +180,7 @@ export async function designTour(
         return { start: p, end: p, hikeS, totalS: 2 * d.timeS + hikeS, leave };
       }),
     );
-    return out.sort((a, b) => a.totalS - b.totalS);
+    return { suggestions: out.sort((a, b) => a.totalS - b.totalS), starts: parks.length };
   }
 
   const query = (from: LngLat, to: LngLat, at: number, by: boolean): TransitQuery => ({
@@ -198,40 +204,49 @@ export async function designTour(
   const atGoal = Math.min(
     ...there.flatMap((r, i) => (r.ok ? [r.ok.end + (stops[i]?.hikeS ?? 0) * 1000] : [])),
   );
-  if (!Number.isFinite(atGoal)) return [];
+  if (!Number.isFinite(atGoal)) return { suggestions: [], starts: stops.length };
   const back = await Promise.all(
     stops.map((s) => ask(query(s.place.lngLat, input.home, atGoal + s.hikeS * 1000, false))),
   );
-  // a pair counts only when its end is reached before the way back priced for it leaves
+  if (back.every((r) => r.failed)) throw new Error("no plan back");
+  // every start with every end: a pair whose end is reached before the way back priced for it
+  // leaves is exact; otherwise estimated (that way back's ride after the hike), and asked
+  // again below if it is among the best
   const pairs: Array<{ i: number; j: number; totalS: number }> = [];
   for (const [i, start] of stops.entries())
     for (const [j, end] of stops.entries()) {
       const up = there[i]?.ok;
       const down = back[j]?.ok;
-      if (!up || !down || up.end + (start.hikeS + end.hikeS) * 1000 > down.start) continue;
-      pairs.push({ i, j, totalS: (down.end - up.start) / 1000 });
+      if (!up || !down) continue;
+      const atEnd = up.end + (start.hikeS + end.hikeS) * 1000;
+      const home = atEnd > down.start ? atEnd + (down.end - down.start) : down.end;
+      pairs.push({ i, j, totalS: (home - up.start) / 1000 });
     }
   const best = pairs.sort((a, b) => a.totalS - b.totalS).slice(0, SUGGESTIONS);
+  let failed = 0;
   const out = await Promise.all(
     best.map(async ({ i, j }): Promise<TourSuggestion | undefined> => {
       const start = stops[i] as TourEnd;
       const end = stops[j] as TourEnd;
       const up = there[i]?.ok as TransitItinerary;
       const hikeS = await din(start, end);
-      // with heights the hike may miss that way back: the next one then
+      // the hike (with heights) misses that way back: the next one then
       let down = back[j]?.ok as TransitItinerary;
       const atEnd = up.end + hikeS * 1000;
       if (atEnd > down.start) {
         const later = await ask(query(end.place.lngLat, input.home, atEnd, false));
+        if (later.failed) failed++;
         if (!later.ok) return undefined;
         down = later.ok;
       }
+      // home that day: the Outing plans the Return up to midnight
+      if (down.start > endOfDay(up.start)) return undefined;
       return { start, end, hikeS, totalS: (down.end - up.start) / 1000, leave: up.start };
     }),
   );
-  return out
-    .filter((s): s is TourSuggestion => s !== undefined)
-    .sort((a, b) => a.totalS - b.totalS);
+  const suggestions = out.filter((s): s is TourSuggestion => s !== undefined);
+  if (!suggestions.length && failed) throw new Error("no plan back");
+  return { suggestions: suggestions.sort((a, b) => a.totalS - b.totalS), starts: stops.length };
 }
 
 const realDeps: DesignDeps = {

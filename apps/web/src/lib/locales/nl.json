@@ -879,6 +879,7 @@
   "designTourFailed": "Er kon geen wandeling worden gepland.",
   "designTourNoStop": "Geen halte binnen drie uur wandelen gevonden.",
   "designTourNoCarPark": "Geen wandelparkeerplaats binnen drie uur wandelen bekend.",
+  "designTourNoConnection": "Geen verbinding heen en terug op die dag gevonden.",
   "designTourFromTo": "Vanaf {from}, naar beneden naar {to}",
   "designTourThereAndBack": "Vanaf {place} en terug",
   "designTourTimes": "Ongeveer {hike} wandelen · {total} van deur tot deur · vertrek {leave}",

@@ -967,6 +967,7 @@
   "designTourFailed": "تعذّر تخطيط نزهة.",
   "designTourNoStop": "لم يُعثر على محطة ضمن ثلاث ساعات سيرًا.",
   "designTourNoCarPark": "لا يُعرف موقف للمتنزهين ضمن ثلاث ساعات سيرًا.",
+  "designTourNoConnection": "لم يُعثر على اتصال ذهابًا وإيابًا في ذلك اليوم.",
   "designTourFromTo": "من {from}، نزولًا إلى {to}",
   "designTourThereAndBack": "من {place} ذهابًا وإيابًا",
   "designTourTimes": "نحو {hike} سيرًا · {total} من الباب إلى الباب · الانطلاق {leave}",

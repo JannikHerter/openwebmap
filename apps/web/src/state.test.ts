@@ -36,6 +36,25 @@ describe("reducer", () => {
     expect(tour.outing).toEqual({ approach: "car" });
     expect(tour.routes).toEqual([]);
     expect(tour.transitTime).toEqual({ arriveBy: false, time: 5 });
+    // for that trip only: the next one has the options and time from before
+    for (const next of [
+      reducer(tour, { type: "openDirections", to: place(4) }),
+      reducer(
+        reducer(tour, {
+          type: "planTour",
+          waypoints: [place(1)],
+          outing: { approach: "transit" },
+          leave: 6,
+        }),
+        {
+          type: "home",
+        },
+      ),
+    ]) {
+      expect(next.options).toBe(driving.options);
+      expect(next.transitTime).toBe(driving.transitTime);
+      expect(next.beforeTour).toBeUndefined();
+    }
   });
 
   it("a card's lookup of tags belongs to that card only (its photos wait for it)", () => {

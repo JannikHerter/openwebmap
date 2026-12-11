@@ -879,6 +879,7 @@
   "designTourFailed": "Yürüyüş planlanamadı.",
   "designTourNoStop": "Üç saatlik yürüyüş içinde durak bulunamadı.",
   "designTourNoCarPark": "Üç saatlik yürüyüş içinde bilinen yürüyüş otoparkı yok.",
+  "designTourNoConnection": "O gün için gidiş-dönüş bağlantısı bulunamadı.",
   "designTourFromTo": "{from} çıkışlı, {to} inişli",
   "designTourThereAndBack": "{place} çıkışlı, gidiş-dönüş",
   "designTourTimes": "Yaklaşık {hike} yürüyüş · kapıdan kapıya {total} · çıkış {leave}",

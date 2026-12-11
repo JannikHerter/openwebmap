@@ -879,6 +879,7 @@
   "designTourFailed": "Es ließ sich keine Wanderung planen.",
   "designTourNoStop": "Keine Haltestelle in drei Stunden Wanderung gefunden.",
   "designTourNoCarPark": "Kein Wanderparkplatz in drei Stunden Wanderung bekannt.",
+  "designTourNoConnection": "Keine Verbindung hin und zurück an diesem Tag gefunden.",
   "designTourFromTo": "Ab {from}, hinunter nach {to}",
   "designTourThereAndBack": "Ab {place} und zurück",
   "designTourTimes": "Etwa {hike} Wanderung · {total} von Tür zu Tür · los {leave}",

@@ -879,6 +879,7 @@
   "designTourFailed": "Aucune randonnée n’a pu être planifiée.",
   "designTourNoStop": "Aucun arrêt à moins de trois heures de marche.",
   "designTourNoCarPark": "Aucun parking de randonnée connu à moins de trois heures de marche.",
+  "designTourNoConnection": "Aucune liaison aller-retour n’a été trouvée ce jour-là.",
   "designTourFromTo": "Depuis {from}, descente vers {to}",
   "designTourThereAndBack": "Depuis {place}, aller-retour",
   "designTourTimes": "Environ {hike} de marche · {total} de porte à porte · départ {leave}",
