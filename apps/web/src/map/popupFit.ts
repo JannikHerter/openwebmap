@@ -23,7 +23,6 @@ export const popupMaxWidth = (px: number) => `min(${px}px, calc(100% - ${2 * MAR
 export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
   let observer: MutationObserver | undefined;
   let resize: ResizeObserver | undefined;
-  let shift = 0;
   let padding: Required<PaddingOptions> = { top: 0, bottom: 0, left: 0, right: 0 };
   const fit = () => {
     const content = popup.getElement()?.querySelector<HTMLElement>(".maplibregl-popup-content");
@@ -38,7 +37,10 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
       content.style.setProperty("--popup-room", `${room}px`);
     const bounds = map.getContainer().getBoundingClientRect();
     const box = content.getBoundingClientRect();
-    // where MapLibre put it, without the last shift
+    // where MapLibre put it, without the last shift. Read from the element, not remembered:
+    // MapLibre keeps the content element when the popup closes, and the next popup it opens
+    // in it still has the shift of the last one until a fit replaces it.
+    const shift = Number.parseFloat(content.style.translate) || 0;
     const left = box.left - shift;
     const right = box.right - shift;
     let dx = 0;
@@ -46,12 +48,10 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
     if (left + dx < bounds.left + MARGIN) dx = bounds.left + MARGIN - left;
     dx = Math.round(dx);
     if (dx === shift) return;
-    shift = dx;
     content.style.translate = dx ? `${dx}px 0` : "";
   };
   popup.on("open", () => {
     const container = popup.getElement();
-    shift = 0;
     const around = mapPadding(MARGIN);
     padding = {
       top: around.top ?? MARGIN,

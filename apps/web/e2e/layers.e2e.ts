@@ -650,6 +650,15 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
       updatedAt: "2026-12-01T21:00:00Z",
     },
   });
+  // each report waits until the test has looked at the popup that says "Loading"
+  const held: (() => void)[] = [];
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/events/autobahn%3Ae2e-long",
+    async (route) => {
+      await new Promise<void>((release) => held.push(release));
+      await route.fallback();
+    },
+  );
   await page.goto("/#map=11/50.94/6.96");
   await eventDrawn(page);
   // the icon at these points of the map: the popup ran off the right edge, off the left edge,
@@ -675,8 +684,22 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
     await mapIdle(page);
     const box = await page.locator(".maplibregl-canvas").boundingBox();
     await page.mouse.click((box?.x ?? 0) + (icon?.x ?? 0), (box?.y ?? 0) + (icon?.y ?? 0));
+    // a narrow "Loading" fits on the screen as MapLibre puts it: over its tip, not moved by
+    // as much as the last popup was (MapLibre reuses the content element)
+    await expect(page.locator(".traffic-popup.muted")).toHaveText("Loading…");
+    const loading = await page.evaluate(async () => {
+      // the popup is fitted in a ResizeObserver, by the frame after this one
+      await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
+      const c = document.querySelector(".maplibregl-popup-content")?.getBoundingClientRect();
+      const tip = document.querySelector(".maplibregl-popup-tip")?.getBoundingClientRect();
+      return c && tip && Math.abs(c.left + c.width / 2 - (tip.left + tip.width / 2));
+    });
+    expect(loading, `"Loading" over its tip at ${fx}`).toBeLessThan(1);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    for (const release of held.splice(0)) release();
     await expect(page.locator(".traffic-popup .description")).toContainText("Fahrbahnerneuerung");
-    const popup = await page.evaluate(() => {
+    const popup = await page.evaluate(async () => {
+      await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
       const content = document.querySelector(".maplibregl-popup-content") as HTMLElement;
       const c = content.getBoundingClientRect();
       const close = document.querySelector(".maplibregl-popup-close-button") as HTMLElement;
