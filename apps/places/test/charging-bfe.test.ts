@@ -66,6 +66,8 @@ describe("Swiss charging points (BFE, OICP)", () => {
           record("CH*EXA*E4", "47.37560 8.53512"), // 40 m: another site
         ]),
         file([record("CH*EXB*E1", "47.37525 8.53513")], "CH*EXB"), // another operator
+        // a roaming partner's copy of a point: not a second station
+        file([record("CH*EXA*E4", "47.37575 8.53512")], "CH*360"),
       ],
     });
     const merged = parseBfeData(new TextEncoder().encode(json));
@@ -98,6 +100,25 @@ describe("Swiss charging points (BFE, OICP)", () => {
     expect(withStates(sites, partly)[0]?.connectors[2]?.available).toBeUndefined();
     // the parsed sites stay without states (the next status poll starts from them)
     expect(sites[0]?.location.connectors[1]?.available).toBeUndefined();
+  });
+
+  it("takes the states' age from the publisher's Last-Modified", async () => {
+    const old = new Date(Date.now() - BFE_STATES_MAX_AGE_MS - 60_000).toUTCString();
+    const fake = (async (url: string) =>
+      url.includes("/status/")
+        ? new Response(new Uint8Array(read("bfe-status.json")), {
+            headers: { "last-modified": old },
+          })
+        : new Response(new Uint8Array(read("bfe-data.json")))) as unknown as typeof fetch;
+    const store = new ChargingStore("test");
+    const feed = new BfeFeed(store, "test", fake);
+    await feed.refreshData();
+    // a file that stopped being written: its counts are as stale as a failed poll's
+    await feed.refreshStatus();
+    const counts = store
+      .inBbox(8.5, 47.3, 8.6, 47.4)
+      .locations.flatMap((l) => l.connectors.map((c) => c.available));
+    expect(counts).toEqual([undefined, undefined, undefined]);
   });
 
   it("drops the counts once the states are too old, keeping the sites", async () => {

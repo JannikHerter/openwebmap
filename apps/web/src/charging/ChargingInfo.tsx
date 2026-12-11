@@ -20,7 +20,7 @@ const SOURCES: Record<ChargeLocation["source"], string> = {
   chargy: "Chargy",
   ocpdb: "MobiData BW (OCPDB)",
   bnetza: "Bundesnetzagentur (CC BY 4.0)",
-  bfe: 'Bundesamt für Energie BFE, "Ladestationen" (Opendata BY ASK)',
+  bfe: 'Bundesamt für Energie BFE, "Ladestationen für Elektroautos" (Opendata BY ASK)',
 };
 
 export function isChargingStation(place: Place): boolean {

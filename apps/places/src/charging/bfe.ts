@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChargeConnectors, PlugType } from "@openwebmap/shared";
 import { type FeedLocation, forEachJsonArrayItem } from "./parse.ts";
@@ -130,51 +130,59 @@ export function parseBfeData(json: Uint8Array): BfeSite[] {
     string,
     { location: FeedLocation; groups: Map<string, { conn: ChargeConnectors; evses: string[] }> }
   >();
+  // Roaming partners list some charge points too (548 ids under two operators in December
+  // 2026, a median 19 m apart, sometimes one copy "Restricted access"): one record per id,
+  // the first public one
+  const records = new Map<string, { op: BfeOperator; r: BfeRecord }>();
+  const hidden = (r: BfeRecord) =>
+    r.Accessibility === "Restricted access" || r.Accessibility === "Test Station";
   forEachJsonArrayItem(json, "EVSEData", (text) => {
-    const op = JSON.parse(text) as BfeOperator;
-    for (const r of op.EVSEDataRecord ?? []) {
-      if (r.Accessibility === "Restricted access" || r.Accessibility === "Test Station") continue;
+    const { EVSEDataRecord, ...op } = JSON.parse(text) as BfeOperator;
+    for (const r of EVSEDataRecord ?? []) {
       const id = clean(r.EvseID, 100);
-      const pos = bfePosition(r.GeoCoordinates?.Google ?? "");
-      if (!id || !pos) continue;
-      const [lon, lat] = pos;
-      const key = `${op.OperatorID ?? ""}@${lon.toFixed(5)},${lat.toFixed(5)}`;
-      let site = sites.get(key);
-      if (!site) {
-        const location: FeedLocation = {
-          id: `bfe:${key}`,
-          lngLat: [lon, lat],
-          connectors: [],
-          source: "bfe",
-        };
-        const operator = clean(op.OperatorName);
-        if (operator) location.operator = operator;
-        const raw = r.ChargingStationNames;
-        const names = Array.isArray(raw) ? raw : raw ? [raw] : [];
-        const name = clean(
-          (names.find((n) => n.lang === "de") ?? names.find((n) => n.value))?.value,
-        );
-        if (name) location.name = name;
-        const a = r.Address ?? {};
-        const town = [clean(a.PostalCode, 10), clean(a.City, 100)].filter(Boolean).join(" ");
-        const address = [clean(a.Street), town].filter(Boolean).join(", ");
-        if (address) location.address = address;
-        site = { location, groups: new Map() };
-        sites.set(key, site);
-      }
-      for (const plug of plugsOf(r.Plugs ?? [])) {
-        const { kw, dc } = powerOf(r, plug);
-        const gkey = `${plug}:${kw}:${dc}`;
-        const group = site.groups.get(gkey) ?? {
-          conn: { plug, powerKw: kw, dc, total: 0 },
-          evses: [],
-        };
-        group.conn.total += 1;
-        group.evses.push(id);
-        site.groups.set(gkey, group);
-      }
+      const seen = id ? records.get(id) : undefined;
+      if (id && (!seen || (hidden(seen.r) && !hidden(r)))) records.set(id, { op, r });
     }
   });
+  for (const [id, { op, r }] of records) {
+    if (hidden(r)) continue;
+    const pos = bfePosition(r.GeoCoordinates?.Google ?? "");
+    if (!pos) continue;
+    const [lon, lat] = pos;
+    const key = `${op.OperatorID ?? ""}@${lon.toFixed(5)},${lat.toFixed(5)}`;
+    let site = sites.get(key);
+    if (!site) {
+      const location: FeedLocation = {
+        id: `bfe:${key}`,
+        lngLat: [lon, lat],
+        connectors: [],
+        source: "bfe",
+      };
+      const operator = clean(op.OperatorName);
+      if (operator) location.operator = operator;
+      const raw = r.ChargingStationNames;
+      const names = Array.isArray(raw) ? raw : raw ? [raw] : [];
+      const name = clean((names.find((n) => n.lang === "de") ?? names.find((n) => n.value))?.value);
+      if (name) location.name = name;
+      const a = r.Address ?? {};
+      const town = [clean(a.PostalCode, 10), clean(a.City, 100)].filter(Boolean).join(" ");
+      const address = [clean(a.Street), town].filter(Boolean).join(", ");
+      if (address) location.address = address;
+      site = { location, groups: new Map() };
+      sites.set(key, site);
+    }
+    for (const plug of plugsOf(r.Plugs ?? [])) {
+      const { kw, dc } = powerOf(r, plug);
+      const gkey = `${plug}:${kw}:${dc}`;
+      const group = site.groups.get(gkey) ?? {
+        conn: { plug, powerKw: kw, dc, total: 0 },
+        evses: [],
+      };
+      group.conn.total += 1;
+      group.evses.push(id);
+      site.groups.set(gkey, group);
+    }
+  }
   const out: BfeSite[] = [];
   for (const { location, groups } of mergeNearby([...sites.values()])) {
     const list = [...groups.values()].sort((a, b) => b.conn.powerKw - a.conn.powerKw);
@@ -332,7 +340,7 @@ export class BfeFeed {
     );
   }
 
-  /** The last saved files: charge points up to a week old, states up to an hour. */
+  /** The last saved files: charge points up to a week old, states up to 15 minutes. */
   loadCached(): boolean {
     const read = (name: string, maxAgeMs: number) => {
       const f = this.file(name);
@@ -359,21 +367,26 @@ export class BfeFeed {
     }
   }
 
-  private async download(url: string, name: string): Promise<Buffer> {
+  /** The body and when the publisher wrote it (Last-Modified, never later than now). */
+  private async download(url: string, name: string): Promise<{ body: Buffer; at: number }> {
     const res = await this.fetchImpl(url, {
       headers: { "user-agent": this.userAgent },
       signal: AbortSignal.timeout(120_000),
     });
     if (!res.ok) throw new Error(`BFE ${name}: HTTP ${res.status}`);
-    return Buffer.from(await res.arrayBuffer());
+    const written = Date.parse(res.headers.get("last-modified") ?? "");
+    const at = Number.isFinite(written) ? Math.min(written, Date.now()) : Date.now();
+    return { body: Buffer.from(await res.arrayBuffer()), at };
   }
 
-  private save(name: string, body: Buffer): void {
+  /** Kept with the publisher's time as the file's, which `loadCached` reads back. */
+  private save(name: string, body: Buffer, at: number): void {
     const f = this.file(name);
     if (!f) return;
     // the cache is a convenience: a read-only or full disk mustn't cost the fresh data
     try {
       writeFileSync(`${f}.part`, body);
+      utimesSync(`${f}.part`, new Date(at), new Date(at));
       renameSync(`${f}.part`, f);
     } catch {
       // keep going without it
@@ -381,22 +394,24 @@ export class BfeFeed {
   }
 
   async refreshData(): Promise<void> {
-    const body = await this.download(BFE_DATA_URL, "charge points");
+    const { body, at } = await this.download(BFE_DATA_URL, "charge points");
     const sites = parseBfeData(body);
     if (!sites.length) throw new Error("BFE charge points: none parsed");
     this.sites = sites;
-    this.dataAt = Date.now();
-    this.save("data", body);
+    this.dataAt = at;
+    this.save("data", body, at);
     this.publish();
   }
 
   async refreshStatus(): Promise<void> {
-    const body = await this.download(BFE_STATUS_URL, "states");
+    // the states' age is the publisher's (it writes the file every minute): a file that
+    // stopped being written ages out like a failed poll, also across restarts
+    const { body, at } = await this.download(BFE_STATUS_URL, "states");
     const states = parseBfeStatus(body);
     if (!states.size) throw new Error("BFE states: none parsed");
     this.states = states;
-    this.statesAt = Date.now();
-    this.save("status", body);
+    this.statesAt = at;
+    this.save("status", body, at);
     this.publish();
   }
 

@@ -14,7 +14,7 @@ location within 60 m. Browsers never contact the operators.
 | LU | Chargy KML (data.public.lu "Bornes de chargement publiques pour voitures électriques") | CC0 | ✅ per connector: `AVAILABLE` / `CHARGING` / `FAULT` … | ~520 stations, 0.7 MB. The URL contains an API key, published on the open data portal. Chargy calls its fast chargers "Type 2" too; ≥ 50 kW is treated as DC (CCS). |
 | DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0 (the card names each source's contributor with its licence, e.g. "EnBW AG (CC BY 4.0)") | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, Latin-1, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
-| CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source ("Bundesamt für Energie BFE"), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `OutOfService` / `Unknown` | See [Switzerland](#switzerland). ~20,000 charge points, ~7,600 public sites. |
+| CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `OutOfService` / `Unknown` | See [Switzerland](#switzerland). ~20,000 charge points, ~5,300 public sites. |
 | BE | — | — | ❌ | No openly licensed live feed yet: see [Belgium](#belgium). |
 
 Only "free" connectors count as available (Chargy: `AVAILABLE`; DOT-NL: `available`;
@@ -170,10 +170,12 @@ map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/char
   (up to a week old) and states (up to 15 minutes) are served until the next poll.
   `PLACES_CHARGING_BFE=0` leaves the source out.
 - **Terms.** geocat.ch's metadata says "Opendata BY ASK: free use, the source must be named,
-  commercial use only with the data provider's permission"; opendata.swiss asks the source
-  as author, dataset title and a link. OpenWebMap is non-commercial (no ads, fees or
-  sponsors), and the card says 'Bundesamt für Energie BFE, "Ladestationen" (Opendata BY
-  ASK)', the terms linked (`@openwebmap/shared/licenses`). If that ever
+  commercial use only with the data provider's permission"; BFE's own guide
+  (github.com/SFOE/ichtankestrom_Documentation) asks the source as "author, title and link
+  to the dataset". OpenWebMap is non-commercial (no ads, fees or sponsors), and the card
+  says 'Bundesamt für Energie BFE, "Ladestationen für Elektroautos" (Opendata BY ASK)', the
+  title linked to the dataset on opendata.swiss and the terms to theirs
+  (`@openwebmap/shared/licenses`). If that ever
   changes, ask the SFOE first. For the same reason the test fixtures are hand-written.
 
 ## Belgium

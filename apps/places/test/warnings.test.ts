@@ -239,7 +239,7 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
     expect(warnings[0]?.translations?.en).toBeUndefined();
   });
 
-  it("keeps a region's last warnings when its point has no answer, and updates the other", async () => {
+  it("keeps a region's own last warnings when its point has no answer, and updates the other", async () => {
     // as the API answers: a point's own region and the warnings for all of Luxembourg
     const answer = (url: string, list: unknown) => {
       const q = new URL(url).searchParams;
@@ -262,13 +262,10 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
     phase = 1;
     await expect(store.refreshMeteolux()).rejects.toThrow(/HTTP 503/);
     const at = Date.parse("2026-12-12T10:00:00Z");
-    // the south keeps its warning for all of Luxembourg; the north's own one is gone
-    expect(store.at([[6.13, 49.611]], at).warnings.map((w) => w.id)).toEqual([
-      "meteolux:all:5:2:2026-12-12T00:00:00+01:00",
-    ]);
-    expect(store.at([[6.03, 50.055]], at).warnings.map((w) => w.id)).toEqual([
-      "meteolux:all:5:2:2026-12-12T00:00:00+01:00",
-    ]);
+    // the north answered without warnings: its own one and the one for all of Luxembourg
+    // ended; the south (down) keeps only its own
+    expect(store.at([[6.13, 49.611]], at).warnings.map((w) => w.id)).toEqual([]);
+    expect(store.at([[6.03, 50.055]], at).warnings.map((w) => w.id)).toEqual([]);
   });
 });
 
@@ -296,6 +293,12 @@ describe("chains of warnings", () => {
       ["e", "2026-12-12T06:00:00Z", "2026-12-12T07:00:00Z"],
       ["d", "2026-12-12T10:00:00Z", "2026-12-12T11:00:00Z"],
     ]);
+  });
+
+  it("doesn't join links whose texts differ", () => {
+    const a = { ...storm("a", "2026-12-12T05:00:00Z", "2026-12-12T06:00:00Z"), instruction: "x" };
+    const b = { ...storm("b", "2026-12-12T06:00:00Z", "2026-12-12T07:00:00Z"), instruction: "y" };
+    expect(mergeChains([a, b]).map((w) => w.id)).toEqual(["a", "b"]);
   });
 
   it("doesn't join warnings for different points of a route", () => {

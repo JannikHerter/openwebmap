@@ -65,6 +65,15 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     re: /\bOpendata BY ASK\b/gi,
     url: (m) => ({ text: m[0], url: "https://opendata.swiss/en/terms-of-use#terms_by_ask" }),
   },
+  {
+    // not a licence: a dataset whose terms ask for its title linked (BFE's "author, title
+    // and link to the dataset")
+    re: /\bLadestationen für Elektroautos\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos",
+    }),
+  },
 ];
 
 /**

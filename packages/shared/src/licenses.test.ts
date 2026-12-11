@@ -53,7 +53,13 @@ describe("licenseParts", () => {
         "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
       ],
     ]);
-    expect(urls("Bundesamt für Energie BFE (Opendata BY ASK)")).toEqual([
+    expect(
+      urls('Bundesamt für Energie BFE, "Ladestationen für Elektroautos" (Opendata BY ASK)'),
+    ).toEqual([
+      [
+        "Ladestationen für Elektroautos",
+        "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos",
+      ],
       ["Opendata BY ASK", "https://opendata.swiss/en/terms-of-use#terms_by_ask"],
     ]);
   });

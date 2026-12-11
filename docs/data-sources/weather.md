@@ -55,8 +55,9 @@ light snow) are left out as noise. The colours don't line up across borders: DWD
 "minor" (left out), its orange "moderate", while KNMI's, GeoSphere's and MeteoLux's yellow
 is "moderate" (shown). So at the German–Austrian border a yellow warning shows on the
 Austrian side and not on the German one. The publisher's texts are shown when they are in the UI
-language — DWD's in German, KNMI's in Dutch and English; otherwise the card shows the
-translated warning type and time only.
+language — DWD's in German, KNMI's in Dutch and English, MeteoLux's in French, German and
+English (GeoSphere sends none); otherwise the card shows the translated warning type and
+time only.
 
 ### KNMI (NL)
 

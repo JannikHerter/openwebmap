@@ -116,8 +116,8 @@ interface KnmiWarning {
 /**
  * One warning for a chain of them: GeoSphere issues its automatic thunderstorm warnings an
  * hour at a time, back to back over the same place, and three "Thunderstorm" rows would push
- * other warnings out of the three a card shows. Warnings of one source, type, level and text
- * whose times touch or overlap become one, from the first onset to the last end; `where`
+ * other warnings out of the three a card shows. Warnings of one source, type, level and texts
+ * (all of them, translations too) whose times touch or overlap become one, from the first onset to the last end; `where`
  * (the asked points a warning covers) must be the same too, so warnings for two stretches of
  * a route aren't read as one for the whole route.
  */
@@ -125,8 +125,18 @@ export function mergeChains(
   warnings: WeatherWarning[],
   where: (w: WeatherWarning) => string = () => "",
 ): WeatherWarning[] {
+  // every text a card shows must match too: a later link may carry new advice
   const key = (w: WeatherWarning) =>
-    `${w.source}|${w.group}|${w.severity}|${w.headline}|${where(w)}`;
+    JSON.stringify([
+      w.source,
+      w.group,
+      w.severity,
+      w.headline,
+      w.description ?? "",
+      w.instruction ?? "",
+      w.translations ?? {},
+      where(w),
+    ]);
   const start = (w: WeatherWarning) => (w.onset ? Date.parse(w.onset) : Number.NEGATIVE_INFINITY);
   const end = (w: WeatherWarning) => (w.expires ? Date.parse(w.expires) : Number.POSITIVE_INFINITY);
   const out: WeatherWarning[] = [];
@@ -268,10 +278,13 @@ export class WarningStore {
   /**
    * Each region from its point, in three languages. A point needs one answer: the other
    * languages are translations, so a timeout on one of them doesn't hold back a new warning.
-   * A point without any answer keeps its last ones, and the other region is updated anyway.
+   * A point without any answer keeps its region's last warnings, and the other region is
+   * updated anyway; warnings for all of Luxembourg come from the points that answered now
+   * (either one has them), so one that ended doesn't stay with a point that is down.
    */
   async refreshMeteolux(): Promise<void> {
     const errors: string[] = [];
+    const now: Array<Partial<Record<MeteoluxLang, Vigilance[]>>> = [];
     for (const { lat, long } of METEOLUX_POINTS) {
       const answers: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
       let answered = false;
@@ -290,12 +303,21 @@ export class WarningStore {
           errors.push(`${lang} ${lat},${long}: ${String(err)}`);
         }
       }
-      if (answered) this.meteoluxAnswers.set(`${lat},${long}`, answers);
+      if (answered) {
+        this.meteoluxAnswers.set(`${lat},${long}`, answers);
+        now.push(answers);
+      }
     }
+    if (!now.length) throw new Error(`MeteoLux warnings: ${errors.join("; ")}`);
+    const all = (v: Vigilance) => String(v.region) === "all";
     const byLang: Partial<Record<MeteoluxLang, Vigilance[]>> = {};
-    for (const answers of this.meteoluxAnswers.values())
-      for (const lang of METEOLUX_LANGS)
-        byLang[lang] = [...(byLang[lang] ?? []), ...(answers[lang] ?? [])];
+    for (const lang of METEOLUX_LANGS)
+      byLang[lang] = [
+        ...[...this.meteoluxAnswers.values()].flatMap((a) =>
+          (a[lang] ?? []).filter((v) => !all(v)),
+        ),
+        ...now.flatMap((a) => (a[lang] ?? []).filter(all)),
+      ];
     this.meteolux = parseMeteolux(byLang, this.luxembourg);
     if (errors.length) throw new Error(`MeteoLux warnings, not all answered: ${errors.join("; ")}`);
   }
