@@ -7,6 +7,8 @@
 #
 # Feeds are only downloaded again when the server has a newer file (If-Modified-Since),
 # so running this daily is cheap. ~880 MB for DE + NL + LU (DELFI alone is ~590 MB).
+# Exit 1 if a feed failed (its older file, if any, is kept). TRANSIT_FAILED_FILE=<file>: also
+# writes the ids of the feeds that failed there, one per line (empty if none did).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -21,7 +23,7 @@ UA="OpenWebMap-data-scripts"
 resolve_url() {
   local url=$1
   if [[ $url == data.public.lu:* ]]; then
-    curl -fsS --retry 3 -A "$UA" "https://data.public.lu/api/1/datasets/${url#data.public.lu:}/" |
+    curl -fsS --retry 3 --connect-timeout 30 --max-time 60 -A "$UA" "https://data.public.lu/api/1/datasets/${url#data.public.lu:}/" |
       python3 -I -c '
 import json, sys
 res = [r for r in json.load(sys.stdin)["resources"] if r.get("format", "").lower() in ("zip", "gtfs") or r["url"].endswith(".zip")]
@@ -42,6 +44,7 @@ sys.exit(f"missing {sorted(missing)}" if missing else 0)' "$1"
 }
 
 failed=0
+failed_ids=()
 for line in "${TRANSIT_FEEDS[@]}"; do
   IFS='|' read -r id url licence publisher <<<"$line"
   if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
@@ -49,15 +52,17 @@ for line in "${TRANSIT_FEEDS[@]}"; do
   echo "==> $id: $publisher ($licence)"
   if ! real="$(resolve_url "$url")"; then
     echo "    could not resolve $url" >&2
-    failed=1
+    failed=1 failed_ids+=("$id")
     continue
   fi
-  args=(-fsSL --retry 3 --retry-delay 10 -A "$UA" -o "$file.part" --remote-time)
+  # (a server that stops sending fails the feed after 2 min, so its older file is used)
+  args=(-fsSL --retry 3 --retry-delay 10 --connect-timeout 30 --speed-limit 1000 --speed-time 120
+    -A "$UA" -o "$file.part" --remote-time)
   [[ -s "$file" && "${FORCE:-0}" != 1 ]] && args+=(-z "$file")
   if ! curl "${args[@]}" -w '    HTTP %{http_code}, %{size_download} bytes\n' "$real"; then
     echo "    download failed (an older file is kept)" >&2
     rm -f "$file.part"
-    failed=1
+    failed=1 failed_ids+=("$id")
     continue
   fi
   if [[ ! -s "$file.part" ]]; then
@@ -68,11 +73,12 @@ for line in "${TRANSIT_FEEDS[@]}"; do
   if ! err="$(valid_gtfs "$file.part" 2>&1)"; then
     echo "    not a valid GTFS feed ($err) — keeping the old file" >&2
     rm -f "$file.part"
-    failed=1
+    failed=1 failed_ids+=("$id")
     continue
   fi
   mv "$file.part" "$file"
   echo "$real" >"$OUT/$id.source"
 done
 ls -la "$OUT"
+[[ -z ${TRANSIT_FAILED_FILE:-} ]] || printf '%s\n' "${failed_ids[@]}" | sed '/^$/d' >"$TRANSIT_FAILED_FILE"
 exit $failed

@@ -676,9 +676,14 @@ as it is.
 
 `.github/workflows/transit-import.yml` runs daily at 05:05 UTC, after OpenOV's nightly
 timetable and after the monitor's 05:00 slot (a run before it would count for the day
-before, and the check would alert at 07:00). GitHub starts schedules late under load
-(sometimes not at all) and turns them off in a public repository after 60 days without
-activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runner (2026-12-09, nothing cached): downloads 51 s, import
+before, and the check would alert at 07:00). GitHub starts schedules late under load, and
+sometimes not at all (on 2026-12-11, the first scheduled day, it started none). So two backup
+schedules follow at 05:35 and 06:05: their first job (`due`) asks GitHub's API whether a run
+uploaded since 05:00 UTC (`scripts/data/transit-uploaded-since.sh`, by the step "Upload to the
+box") and imports only if none did; one at a time (the workflow's concurrency group), so a
+backup asks once the run before it has finished. GitHub also turns schedules off in a public
+repository after 60 days without activity; the monitor's grace (until 07:00 UTC) is what
+catches a day without an upload. On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
 1. It restores the feed files of the last run from the Actions cache, with the publishers'
@@ -686,8 +691,10 @@ activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runne
    636 MB come again only when DELFI publishes a new file (304 on most days), OpenOV's
    ~270 MB daily. A changed set of feeds is cached under a new key and the older entries are
    deleted once the new one is listed (one ~0.93 GB entry of the repository's 10 GB). Pull
-   requests only restore it. A week without a run lets the cache expire, and the next run
-   downloads everything once.
+   requests only restore it. A week without a run lets the cache expire, and so does the
+   repository going over 10 GB of caches (on 2026-12-11 the Android jobs' Gradle caches
+   pushed it out): the next run downloads everything once, and a feed whose server is down
+   then has no older file, which fails the run before the import.
 2. `import-transit.sh build` with the upstream MOTIS image (the patched one is in no
    registry). The box serves the result with its patched build: an upstream import of the
    same feeds gave the same answers there as a patched one ([data-sources/transit.md#import](data-sources/transit.md#import)).
@@ -696,7 +703,9 @@ activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runne
 3. `upload-transit.sh` rsyncs `data/transit/build/data` into the box's
    `data/transit/upload/data` (yesterday's copy is rsync's basis; how much that saves isn't
    measured: OpenOV renumbers its trips every night), then `manifest.sha256` (every file's
-   SHA-256). A failed download stops the run before this step.
+   SHA-256). A feed whose download failed is in the import with its older file (from the
+   cache), so one publisher's outage doesn't hold the other countries back: the import lists
+   it in `.stale-feeds`, and the run fails after the upload.
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
 (also after a reboot). The refresh takes the manifest out of the upload directory, copies the
@@ -707,8 +716,11 @@ transit service's realtime relay), and only if it is newer than the live data; t
 swaps it in like its own import. The copy (2.1 GB; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
 harmless. In this mode there is no timer: a day without an upload is a day without a run, and
 the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do a failed
-download or import (the workflow fails and uploads nothing), a rejected upload and a failed
-swap (the run exits with an error); yesterday's data stays live in each case. A pull request that changes
+import (the workflow fails and uploads nothing), a rejected upload and a failed swap (the
+run exits with an error); yesterday's data stays live in each case. An upload whose
+`.stale-feeds` names feeds is swapped in, and then the run exits with an error that names
+them, like an import on the box with a failed download: the other countries are fresh, and
+the monitor alerts all the same. A pull request that changes
 the import scripts runs the import too, without the upload. A run from the Actions tab
 (`workflow_dispatch` on main) uploads as well.
 

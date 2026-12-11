@@ -1,0 +1,116 @@
+// scripts/data/refresh-transit.sh in upload mode (TRANSIT_REFRESH=upload): an upload from the
+// GitHub Actions import, swapped in by a stub swap-staged.sh in a temporary checkout.
+import { execFile } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const SCRIPTS = resolve(import.meta.dirname, "../../../scripts/data");
+
+let root = "";
+const T = () => join(root, "data/transit");
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "owm-refresh-"));
+  mkdirSync(join(root, "scripts/data"), { recursive: true });
+  for (const f of ["refresh-transit.sh", "transit-lock.sh", "transit-feeds.sh"]) {
+    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
+  }
+  // the swap: what swap-staged.sh does when the check passes, without docker
+  const stub = join(root, "scripts/data/swap-staged.sh");
+  writeFileSync(
+    stub,
+    `#!/bin/sh
+echo "$2 $STAGED" >>"${root}/swap.log"
+[ "$2" = transit ] || exit 0
+rm -rf "${root}/data/transit/live" && mv "${root}/data/transit/live$STAGED" "${root}/data/transit/live"
+`,
+  );
+  chmodSync(stub, 0o755);
+  mkdirSync(join(T(), "live"), { recursive: true });
+  writeFileSync(join(T(), "live/.import-done"), "2026-12-10T07:56:21+00:00");
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+/** Leaves an upload as upload-transit.sh does: data/, then its manifest. */
+function upload(extra: Record<string, string> = {}) {
+  const d = join(T(), "upload/data");
+  mkdirSync(d, { recursive: true });
+  const files: Record<string, string> = {
+    "config.yml": "server:\n  port: 8080\n",
+    "gbfs-feeds.json": "[]",
+    "gtfsrt-feeds.json": "[]",
+    ".import-done": new Date().toISOString(),
+    ".built-by": "https://github.com/owner/repo/actions/runs/1",
+    ...extra,
+  };
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(d, name), text);
+  return new Promise<void>((done, fail) =>
+    execFile(
+      "bash",
+      [
+        "-c",
+        "cd data && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum >../manifest.sha256",
+      ],
+      { cwd: join(T(), "upload") },
+      (err) => (err ? fail(err) : done()),
+    ),
+  );
+}
+
+function refresh(): Promise<{ code: number; out: string }> {
+  return new Promise((done) =>
+    execFile(
+      "bash",
+      [join(root, "scripts/data/refresh-transit.sh")],
+      { env: { PATH: process.env.PATH ?? "", TRANSIT_REFRESH: "upload" } },
+      (err, stdout, stderr) =>
+        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
+    ),
+  );
+}
+
+const swapped = () =>
+  existsSync(join(root, "swap.log")) &&
+  readFileSync(join(root, "swap.log"), "utf8").includes("transit .upload");
+
+describe("refresh-transit.sh upload", () => {
+  it("swaps a complete upload in and succeeds", async () => {
+    await upload();
+    const r = await refresh();
+    expect(r.code, r.out).toBe(0);
+    expect(swapped()).toBe(true);
+    expect(r.out).not.toContain("older files");
+  });
+
+  it("swaps an upload with feeds that weren't downloaded in, then fails naming them", async () => {
+    await upload({ ".stale-feeds": "lu\nch-sbb\n" });
+    const r = await refresh();
+    expect(r.code, r.out).toBe(1);
+    expect(swapped()).toBe(true);
+    expect(readFileSync(join(T(), "live/.stale-feeds"), "utf8")).toBe("lu\nch-sbb\n");
+    expect(r.out).toContain("imported with their older files: lu ch-sbb");
+  });
+
+  it.each([
+    ["anything but feed ids", "lu; curl evil\n"],
+    ["an empty list", ""],
+  ])("rejects an upload whose .stale-feeds holds %s", async (_, text) => {
+    await upload({ ".stale-feeds": text });
+    const r = await refresh();
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("has an unreadable .stale-feeds: rejected");
+    expect(swapped()).toBe(false);
+    expect(readFileSync(join(T(), "live/.import-done"), "utf8")).toBe("2026-12-10T07:56:21+00:00");
+  });
+});
