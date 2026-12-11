@@ -89,6 +89,31 @@ fun tagsPass(filters: List<TagFilter>, k: String, v: String): Boolean {
     return !hasInclude || included
 }
 
+/**
+ * Our addition to Photon's API (search.rs `ExtraFilter`), for "pizza near me":
+ * `osm_extra=cuisine:pizza,italian` passes places whose extra tag (an OSM `;` list) has one of
+ * the values; `|` separates alternatives (`diet:vegan:yes,only|cuisine:vegan`). The key is
+ * everything before the last `:` (`diet:vegan`). Several `osm_extra` parameters all apply.
+ */
+class ExtraFilter(val alternatives: List<Pair<String, List<String>>>) {
+    fun passes(extra: Map<String, String>): Boolean = alternatives.any { (key, values) ->
+        extra[key]?.split(';')?.any { it.trim().lowercase() in values } == true
+    }
+
+    companion object {
+        fun parse(s: String): ExtraFilter? = ExtraFilter(
+            s.split('|').map { alt ->
+                val i = alt.lastIndexOf(':')
+                if (i < 0) return null
+                val key = alt.substring(0, i).trim()
+                val values = alt.substring(i + 1).split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+                if (key.isEmpty() || values.isEmpty()) return null
+                key to values
+            },
+        )
+    }
+}
+
 class SearchParams(
     val q: String,
     val bias: Pair<Double, Double>? = null,
@@ -103,6 +128,18 @@ class SearchParams(
     val dedupe: Boolean = true,
 )
 
+/**
+ * Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for a
+ * query in capitals or a tag-filtered one (the app's airport lookup, `aeroway:aerodrome`). In small letters "ber" and
+ * "ams" are the start of "Berlin" and "Amsterdam", which an exact code match would beat.
+ * search.rs `airport_codes_count`.
+ */
+fun airportCodesCount(p: SearchParams): Boolean {
+    val q = p.q.trim()
+    return p.tags.any { it.kind != TagKind.EXCLUDE } ||
+        (q.length in 3..4 && q.all { it in 'A'..'Z' || it in '0'..'9' } && q.any { it in 'A'..'Z' })
+}
+
 class ReverseParams(
     val lon: Double,
     val lat: Double,
@@ -110,6 +147,7 @@ class ReverseParams(
     val limit: Int,
     val tags: List<TagFilter> = emptyList(),
     val layers: List<String> = emptyList(),
+    val extra: List<ExtraFilter> = emptyList(),
 )
 
 fun distKm(lon1: Double, lat1: Double, lon2: Double, lat2: Double): Double {
@@ -1033,6 +1071,7 @@ class OfflineSearch(val index: RegionIndex) {
             hnWanted += hnOf.getOrElse(i) { i } to hn
         }
         val qq = " ${q.norm} "
+        val codes = airportCodesCount(p)
         val wimp = if (bias != null) p.scale else 1.0
         val idf = idf(ctx)
         val allWords = idf.nameWord.sum()
@@ -1064,7 +1103,7 @@ class OfflineSearch(val index: RegionIndex) {
             var lat = index.lat(id)
             val b = p.bbox
             if (b != null && (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3])) continue
-            val info = index.info(id) ?: continue
+            val info = index.info(id)?.let { if (codes) it else it.withoutCodes() } ?: continue
             val (k, v) = kvOf(id)
             if (!tagsPass(p.tags, k, v)) continue
             // (a house's street is this document)
@@ -1346,6 +1385,7 @@ class OfflineSearch(val index: RegionIndex) {
                                 if (!tagsPass(p.tags, k, v)) continue
                                 if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
                             }
+                            if (!extrasPass(id, p.extra)) continue
                             // its point, and the points of the other ways of a merged street
                             var lon = index.lon(id)
                             var lat = index.lat(id)
@@ -1364,7 +1404,8 @@ class OfflineSearch(val index: RegionIndex) {
                             if (d > radius || d >= best.bound()) continue
                             best.push(d, Triple(Target(id), lon, lat))
                         }
-                        if (houses && (p.tags.isEmpty() || tagsPass(p.tags, "place", "house"))) {
+                        // (house numbers have no extra tags)
+                        if (houses && p.extra.isEmpty() && (p.tags.isEmpty() || tagsPass(p.tags, "place", "house"))) {
                             for (s in streets) {
                                 if (!seenStreets.add(s)) continue
                                 for ((i, h) in index.housenumbers(s).withIndex()) {
@@ -1440,9 +1481,17 @@ class OfflineSearch(val index: RegionIndex) {
             if (d > radius || d >= best.bound()) continue
             val (k, v) = kvOf(id)
             if (!tagsPass(p.tags, k, v)) continue
+            if (!extrasPass(id, p.extra)) continue
             best.push(d, Hit(Target(id), -d, lon, lat))
         }
         return best.sorted().map { it.second }
+    }
+
+    /** Whether the document passes every extra-tag filter (reads its details only if asked). */
+    private fun extrasPass(id: Int, filters: List<ExtraFilter>): Boolean {
+        if (filters.isEmpty()) return true
+        val extra = index.info(id)?.extra ?: return false
+        return filters.all { it.passes(extra) }
     }
 
     companion object {

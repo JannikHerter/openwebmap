@@ -27,11 +27,12 @@ sealed interface ImageryNote {
     data class Credit(val attributions: List<String>) : ImageryNote
 }
 
-/** The note for this view; null when the server has no answer. */
-suspend fun imageryNote(http: Http, box: BBox, zoom: Double): ImageryNote? {
+/** The note for this view; null when the server has no answer. `tilted`: pitched, the map mixes tile zooms. */
+suspend fun imageryNote(http: Http, box: BBox, zoom: Double, tilted: Boolean = false): ImageryNote? {
     val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.2f", it) }
+    val query = listOf("bbox" to bbox, "zoom" to floor(zoom).toInt().toString()) + if (tilted) listOf("tilted" to "1") else emptyList()
     val res = try {
-        http.get("/api/places/v1/imagery/sources", listOf("bbox" to bbox, "zoom" to floor(zoom).toInt().toString()))
+        http.get("/api/places/v1/imagery/sources", query)
     } catch (_: ApiException) {
         return null
     }

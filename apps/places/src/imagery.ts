@@ -7,9 +7,25 @@ import type { ImagerySourceInfo } from "@openwebmap/shared";
  * not an open proxy). Licences and sources: docs/data-sources/imagery.md.
  */
 
-/** Below this zoom the web app shows the vector basemap (state-sized WMS tiles would be
- * expensive for the publishers and show white gaps at their borders). */
-export const IMAGERY_MIN_ZOOM = 11;
+/*
+ * Zooms here are the tiles' (256 px). The map's zoom counts 512 px tiles, so it draws these
+ * one zoom further in: tile zoom 12 from map zoom 10.5 (MapLibre rounds). Tilted, it draws
+ * tiles of lower zooms towards the horizon.
+ */
+
+/**
+ * The orthophotos start here (map zoom 10.5–11, as before). Further out the tiles come from
+ * one Sentinel-2 mosaic of Europe (OVERVIEW_SOURCE): state-sized tiles of 16 state services
+ * would show white gaps at every border, and some services draw nothing that far out.
+ */
+export const ORTHO_MIN_ZOOM = 12;
+/** The overview starts here: the web app's layer begins at map zoom 5 (the whole region). */
+export const IMAGERY_MIN_ZOOM = 6;
+/**
+ * The overview covers the box around all orthophoto areas plus this margin: the camera's
+ * range on a desktop (apps/web/src/config.ts CAMERA_BOUNDS), so the view has no dark corners.
+ */
+const OVERVIEW_MARGIN_DEG = 1;
 /** DOP20 (20 cm) ≈ z19; the web app overzooms beyond. */
 export const IMAGERY_MAX_ZOOM = 19;
 export const TILE_SIZE = 256;
@@ -17,8 +33,14 @@ export const TILE_SIZE = 256;
 type Upstream =
   /** Tile template with {z}/{x}/{y} in Web Mercator (EPSG:3857, GoogleMapsCompatible). */
   | { kind: "wmts"; template: string; contentType: "image/jpeg" | "image/png" }
-  /** WMS 1.3.0 GetMap in EPSG:3857. */
-  | { kind: "wms"; url: string; layers: string; format?: "image/jpeg" | "image/png" };
+  /** WMS 1.3.0 GetMap in EPSG:3857; `bgcolor` (0xRRGGBB) fills where the layer has no data. */
+  | {
+      kind: "wms";
+      url: string;
+      layers: string;
+      format?: "image/jpeg" | "image/png";
+      bgcolor?: string;
+    };
 
 export interface ImagerySource extends ImagerySourceInfo {
   /** Coverage: region codes in imagery-coverage.json (ISO 3166-2 / 3166-1). */
@@ -330,6 +352,28 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
   },
 ];
 
+/**
+ * Below ORTHO_MIN_ZOOM: BKG's cloud-free Sentinel-2 mosaic of Europe (10 m), one seamless
+ * image across the borders. Copernicus data, free with the source note (BKG terms of use).
+ */
+export const OVERVIEW_SOURCE: ImagerySource = {
+  id: "eu-s2",
+  regions: [],
+  name: "BKG Sen2Europe (Copernicus Sentinel-2)",
+  attribution: "European Union, contains modified Copernicus Sentinel data ({year})",
+  license: "Copernicus Sentinel data legal notice (free use with source note)",
+  licenseUrl:
+    "https://sgx.geodatenzentrum.de/web_public/gdz/lizenz/deu/sentinel_data_legal_notice_deu.pdf",
+  url: "https://gdz.bkg.bund.de/index.php/default/wms-europamosaik-aus-sentinel-2-daten-wms-sen2europe.html",
+  upstream: {
+    kind: "wms",
+    url: "https://sgx.geodatenzentrum.de/wms_sen2europe",
+    layers: "rgb",
+    // the open sea beyond the mosaic: the colour of its own sea at the edge, not white
+    bgcolor: "0x1C404E",
+  },
+};
+
 // --- geometry ------------------------------------------------------------------------------
 
 export type Ring = Array<[number, number]>;
@@ -425,7 +469,33 @@ export function tileBbox3857(z: number, x: number, y: number): [number, number, 
   return [-EARTH + x * size, EARTH - (y + 1) * size, -EARTH + (x + 1) * size, EARTH - y * size];
 }
 
-/** The source for a tile: the first one whose area contains the tile's centre. */
+/** Whether a box [w, s, e, n] in degrees overlaps the overview's area (see OVERVIEW_MARGIN_DEG). */
+function inOverview(
+  sources: ResolvedSource[],
+  [w, s, e, n]: [number, number, number, number],
+): boolean {
+  const boxes = sources.flatMap((src) => src.rings.map((r) => r.bbox));
+  const m = OVERVIEW_MARGIN_DEG;
+  return (
+    Math.min(...boxes.map((b) => b[0])) - m <= e &&
+    Math.max(...boxes.map((b) => b[2])) + m >= w &&
+    Math.min(...boxes.map((b) => b[1])) - m <= n &&
+    Math.max(...boxes.map((b) => b[3])) + m >= s
+  );
+}
+
+/** Tile bounds in degrees: [west, south, east, north]. */
+function tileBounds(z: number, x: number, y: number): [number, number, number, number] {
+  const n = 2 ** z;
+  const lat = (row: number) =>
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * row) / n))) * 180) / Math.PI;
+  return [(x / n) * 360 - 180, lat(y + 1), ((x + 1) / n) * 360 - 180, lat(y)];
+}
+
+/**
+ * The source for a tile: the first one whose area contains the tile's centre; further out
+ * than the orthophotos the overview, for tiles near their areas.
+ */
 export function selectSource(
   sources: ResolvedSource[],
   z: number,
@@ -433,6 +503,8 @@ export function selectSource(
   y: number,
 ): ImagerySource | undefined {
   if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return undefined;
+  if (z < ORTHO_MIN_ZOOM)
+    return inOverview(sources, tileBounds(z, x, y)) ? OVERVIEW_SOURCE : undefined;
   const center = tileCenter(z, x, y);
   return sources.find((s) => covers(s, center))?.source;
 }
@@ -460,6 +532,7 @@ export function upstreamUrl(source: ImagerySource, z: number, x: number, y: numb
     WIDTH: String(TILE_SIZE),
     HEIGHT: String(TILE_SIZE),
     FORMAT: up.format ?? "image/jpeg",
+    ...(up.bgcolor ? { BGCOLOR: up.bgcolor } : {}),
   });
   return `${up.url}?${params}`;
 }
@@ -479,13 +552,35 @@ export function publicInfo(source: ImagerySource, year: number): ImagerySourceIn
 /**
  * Sources with imagery in a view (for the attribution line). Approximates "a tile of this
  * source is visible" by sampling a grid over the view plus the coverage vertices inside it.
+ * `zoom` is the map's, rounded down: flat, it draws tiles of zoom + 1, from half a zoom on
+ * + 2. `tilted` (pitched, or on the globe), MapLibre lowers the tile zoom towards the horizon
+ * and raises it towards the camera: any overview tile, photos from further out.
  */
 export function sourcesInView(
   sources: ResolvedSource[],
   bbox: [number, number, number, number],
   zoom: number,
+  tilted = false,
 ): ImagerySource[] {
-  if (zoom < IMAGERY_MIN_ZOOM - 0.5) return [];
+  const tile = Math.floor(zoom) + 1;
+  if (tile < IMAGERY_MIN_ZOOM) return [];
+  const lo = tilted ? IMAGERY_MIN_ZOOM : tile;
+  const hi = tilted ? tile + 3 : tile + 1;
+  // a tile reaches up to its width beyond the view
+  const [w, s, e, n] = bbox;
+  const pad = 360 / 2 ** lo;
+  const overview =
+    lo < ORTHO_MIN_ZOOM && inOverview(sources, [w - pad, s - pad, e + pad, n + pad])
+      ? [OVERVIEW_SOURCE]
+      : [];
+  const photos = hi >= ORTHO_MIN_ZOOM ? photosInView(sources, bbox) : [];
+  return [...photos, ...overview];
+}
+
+function photosInView(
+  sources: ResolvedSource[],
+  bbox: [number, number, number, number],
+): ImagerySource[] {
   const [w, s, e, n] = bbox;
   const steps = 8;
   const samples: Array<[number, number]> = [];

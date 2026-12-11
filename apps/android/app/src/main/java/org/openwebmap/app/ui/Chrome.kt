@@ -176,8 +176,12 @@ private fun OfflineOffer(offer: OfflineRegion?, onDownload: () -> Unit, onClose:
 
 /** "Near Nordsee" (a pin: "near the dropped pin"), as the web app's nearbyTitle. */
 @Composable
-fun nearbyTitle(place: Place): String =
-    if (place.isPin) stringResource(R.string.nearbyPin) else stringResource(R.string.nearbyPlace, place.name)
+fun nearbyTitle(place: Place): String = when {
+    // "pizza near me": around the user
+    place.isMyLocation -> stringResource(R.string.nearby)
+    place.isPin -> stringResource(R.string.nearbyPin)
+    else -> stringResource(R.string.nearbyPlace, place.name)
+}
 
 /**
  * Home, work and the nearby categories, in one row that scrolls sideways. `near`: the
@@ -502,11 +506,12 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, onClose: () -> 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.aboutData))
                 if (satellite) {
-                    Text(stringResource(R.string.attrImagery))
+                    // the Copernicus source note ends attrImagery and wants the year
+                    Text("${stringResource(R.string.attrImagery)} (${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)})")
                     Text(stringResource(R.string.attrImagerySources))
                 }
                 Text(stringResource(R.string.aboutTraffic))
-                if (radar) Text("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst")
+                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0)"))
             }
         },
     )

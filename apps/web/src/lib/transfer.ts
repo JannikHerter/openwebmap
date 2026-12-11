@@ -34,20 +34,17 @@ async function pipe(
   return new Uint8Array(await out.arrayBuffer());
 }
 
-export async function transferLink(
-  places: Place[],
-  origin = window.location.origin,
-): Promise<string> {
-  const packed = await pipe(
-    new TextEncoder().encode(toGeoJSON(places)),
-    new CompressionStream("deflate-raw"),
-  );
-  return `${origin}/#${TRANSFER_PARAM}=${b64(packed)}`;
+/** Text compressed into a value for a link's fragment (raw deflate, base64url). */
+export async function packText(text: string): Promise<string> {
+  return b64(await pipe(new TextEncoder().encode(text), new CompressionStream("deflate-raw")));
 }
 
-/** The places in a transfer value; empty for anything broken (it's user input). */
-export async function readTransfer(value: string): Promise<Place[]> {
-  if (!/^[A-Za-z0-9_-]{8,2000000}$/.test(value)) return [];
+/**
+ * The text of a packed value; undefined for anything broken (it's user input: a link cut short
+ * by a messenger, or crafted).
+ */
+export async function unpackText(value: string): Promise<string | undefined> {
+  if (!/^[A-Za-z0-9_-]{8,2000000}$/.test(value)) return undefined;
   try {
     const reader = new Blob([unb64(value)])
       .stream()
@@ -61,18 +58,31 @@ export async function readTransfer(value: string): Promise<Place[]> {
       size += chunk.byteLength;
       if (size > MAX_UNPACKED) {
         await reader.cancel();
-        return [];
+        return undefined;
       }
       parts.push(chunk);
     }
-    const json = new Uint8Array(size);
+    const bytes = new Uint8Array(size);
     let offset = 0;
     for (const part of parts) {
-      json.set(part, offset);
+      bytes.set(part, offset);
       offset += part.byteLength;
     }
-    return parsePlaces(new TextDecoder().decode(json));
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    return [];
+    return undefined;
   }
+}
+
+export async function transferLink(
+  places: Place[],
+  origin = window.location.origin,
+): Promise<string> {
+  return `${origin}/#${TRANSFER_PARAM}=${await packText(toGeoJSON(places))}`;
+}
+
+/** The places in a transfer value; empty for anything broken (it's user input). */
+export async function readTransfer(value: string): Promise<Place[]> {
+  const text = await unpackText(value);
+  return text === undefined ? [] : parsePlaces(text);
 }

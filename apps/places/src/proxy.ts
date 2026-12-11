@@ -105,6 +105,14 @@ export class ImageCache {
     mkdirSync(this.dir, { recursive: true });
   }
 
+  /**
+   * Starts fetching an image the browser will ask for in a moment (a place card's first
+   * photo): its request then waits for this download instead of starting its own.
+   */
+  warm(src: string): void {
+    this.get(src).catch(() => {});
+  }
+
   async get(src: string): Promise<CachedImage | undefined> {
     const key = createHash("sha256").update(src).digest("hex");
     const file = join(this.dir, key);

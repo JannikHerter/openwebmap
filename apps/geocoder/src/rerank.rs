@@ -139,12 +139,13 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
         }
     }
     // the query is the name in another language or an alternative name (not in Photon's
-    // reranker, which gets this from OpenSearch's text score)
+    // reranker, which gets this from OpenSearch's text score); exactly before the start of
+    // another one ("BER", the airport's code, before its English name "Berlin Brandenburg …")
     if !q.multi_term {
+        if r.secondary.iter().chain(&r.others).any(|n| query == n) {
+            return 0.95;
+        }
         for n in r.secondary.iter().chain(&r.others) {
-            if query == n {
-                return 0.95;
-            }
             if let Some(rest) = n.strip_prefix(query) {
                 if rest.starts_with(' ') {
                     return 0.85;
@@ -239,6 +240,9 @@ mod tests {
             View { name: Some("dam square".into()), others: vec!["damplatz".into()], ..Default::default() };
         assert_eq!(rerank(&Query::new("Damplatz"), &v), 0.95);
         assert_eq!(rerank(&Query::new("Dampl"), &v), 0.75);
+        // exactly one of them, though another starts with the query
+        let v = View { others: vec!["berlin brandenburg airport".into(), "ber".into()], ..Default::default() };
+        assert_eq!(rerank(&Query::new("BER"), &v), 0.95);
         // the local name (on the map) as exact as the name in the request language (but for ties)
         let v = View {
             name: Some("museum island".into()),

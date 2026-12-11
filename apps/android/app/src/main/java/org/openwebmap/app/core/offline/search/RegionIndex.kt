@@ -87,7 +87,12 @@ class DocInfo(
     val housenumbers: Int,
     /** centroids of the other ways merged into this street: lon, lat pairs */
     val points: DoubleArray,
-)
+) {
+    /** Without an airport's codes, for a query they don't count for (`airportCodesCount`). */
+    fun withoutCodes(): DocInfo =
+        if ("iata" !in names && "icao" !in names) this
+        else DocInfo(osm, names - "iata" - "icao", housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points)
+}
 
 @Serializable
 internal class WikiJson(val t: String = "", val p: String = "")

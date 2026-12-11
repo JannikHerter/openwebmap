@@ -124,6 +124,16 @@ fn builds_and_answers_queries() {
     // too) before its district, "Dornick" in German, which would otherwise stand for both
     assert_eq!(ids("q=Tournai&lang=de&lat=48.137&lon=11.576&zoom=12")[0], 5001);
 
+    // an airport by its codes in capitals, under its own name; in small letters "ber" is the
+    // start of "Berlin" (the apps' airport lookup, filtered to aerodromes, still finds it)
+    let p = first(&e, "q=EDDB", false);
+    assert_eq!((p["osm_id"].as_u64(), p["name"].as_str()), (Some(859790021), Some("Flughafen Berlin Brandenburg")));
+    let ber = ids("q=BER");
+    assert_eq!(ber[..2], [859790021, 62422], "{ber:?}");
+    assert_eq!(ids("q=ber")[0], 62422);
+    assert!(ids("q=eddb").is_empty());
+    assert_eq!(ids("q=eddb&osm_tag=aeroway:aerodrome"), vec![859790021]);
+
     // reverse
     assert_eq!(first(&e, "lat=50.94011&lon=6.94902", true)["osm_id"], 1001);
     let p = first(&e, "lat=50.9401&lon=6.9561&layer=street", true);

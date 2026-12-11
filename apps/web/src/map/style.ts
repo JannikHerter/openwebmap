@@ -6,7 +6,7 @@ import type {
   SourceSpecification,
   StyleSpecification,
 } from "maplibre-gl";
-import { REGION_BOUNDS } from "../config.ts";
+import { CAMERA_BOUNDS, REGION_BOUNDS } from "../config.ts";
 import { language, t } from "../lib/i18n.ts";
 import { basemapLayers } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
@@ -269,8 +269,9 @@ export const terrainAttribution = (): string =>
   '<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/terrain.md" target="_blank" rel="noopener">GeoBasis-DE / Länder</a>, ' +
   "Copernicus GLO-30 © DLR, Airbus)";
 
+// the Copernicus source note ends attrImagery and wants the year
 const imageryAttribution = (): string =>
-  `${t("attrImagery")} (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
 function buildings3d(dark: boolean, satellite: boolean): LayerSpecification {
   return {
@@ -353,8 +354,11 @@ function contourLayers(dark: boolean, satellite: boolean): LayerSpecification[] 
   ];
 }
 
-/** Below this zoom there is no imagery (apps/places/src/imagery.ts): the normal map shows. */
-const IMAGERY_FROM = 11;
+/**
+ * Below this map zoom there is no imagery (apps/places/src/imagery.ts): the normal map shows.
+ * Up to about 10.5 the tiles are a Sentinel-2 mosaic, from there aerial photos.
+ */
+const IMAGERY_FROM = 5;
 
 function imageryLayer(): LayerSpecification {
   return { id: IMAGERY_LAYER, type: "raster", source: IMAGERY_SOURCE, minzoom: IMAGERY_FROM };
@@ -366,7 +370,8 @@ const readsZoom = (v: unknown) => JSON.stringify(v ?? null).includes('["zoom"]')
 /**
  * `below` under IMAGERY_FROM, `over` from it: a `step` on the zoom, or, where one of them is a
  * curve over the zoom already (MapLibre allows the zoom only at the top), that curve with the
- * other value added as its last or first stop. Other pairs aren't needed yet.
+ * other value added as its last or first stop, or cut off where it is still constant. Other
+ * pairs aren't needed yet.
  */
 function switchAtImagery(below: unknown, over: unknown, what: string): unknown {
   const z = IMAGERY_FROM;
@@ -381,6 +386,10 @@ function switchAtImagery(below: unknown, over: unknown, what: string): unknown {
     if (below[0] === "step") return [...below, z, over];
     // an interpolation can't jump: its last value up to just below, then `over`
     return [...below, z - 0.01, below.at(-1), z, over];
+  }
+  if (curve(below) && !readsZoom(over) && Math.min(...inputs(below)) >= z) {
+    // a curve that starts above the switch is constant below it: its first value
+    return ["step", ["zoom"], below[0] === "step" ? below[2] : below[4], z, over];
   }
   if (curve(over) && !readsZoom(below) && Math.min(...inputs(over)) >= z) {
     const first = inputs(over)[0] === z;
@@ -517,15 +526,19 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   if (satellite) {
     sources[IMAGERY_SOURCE] = {
       type: "raster",
+      // ?v: browsers keep tiles for days; bump it when what a tile URL returns changes
+      // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before)
       tiles: [
         options.imageryYear
-          ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}`
-          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}`,
+          ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=2`
+          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=2`,
       ],
       tileSize: 256,
-      minzoom: 11,
+      // the tiles' zoom: 256 px tiles are drawn one zoom further in than the map's
+      minzoom: IMAGERY_FROM + 1,
       maxzoom: 19,
-      bounds: [...REGION_BOUNDS[0], ...REGION_BOUNDS[1]],
+      // zoomed out, the Sentinel-2 overview fills the camera's whole range (desktop)
+      bounds: [...CAMERA_BOUNDS[0], ...CAMERA_BOUNDS[1]],
       attribution: imageryAttribution(),
     };
     ground.push(imageryLayer());
@@ -713,7 +726,11 @@ function withBackdrop(list: LayerSpecification[], fromZoom = 0): LayerSpecificat
   // fills right above the background, lines and labels right below their regional originals
   const fills = list
     .filter((l) => regional(l) && BACKDROP_FILLS.has(l.id))
-    .map((l) => copy(l, false));
+    .map((l) => {
+      // where the globe's own copy ends (satellite: where the imagery begins), not later
+      const world = list.find((w) => w.id === `world-${l.id}`);
+      return { ...copy(l, false), ...(world ? { minzoom: world.maxzoom ?? fromZoom } : {}) };
+    });
   const at = list.findIndex((l) => l.type === "background") + 1;
   const out: LayerSpecification[] = [];
   for (const [i, l] of list.entries()) {

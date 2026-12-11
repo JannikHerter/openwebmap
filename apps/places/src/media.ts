@@ -1,5 +1,6 @@
 import type {
   PhotoVia,
+  PlaceContact,
   PlaceDescription,
   PlaceMediaResponse,
   PlacePhoto,
@@ -17,6 +18,7 @@ import {
   parseCommonsSearch,
   parsePanoramaxTagged,
   parseWikidata,
+  parseWikidataContact,
   parseWikipediaSummary,
   parseWikipediaTag,
   type RawPhoto,
@@ -334,6 +336,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   let wikipedia = parseWikipediaTag(q.wikipedia);
   let wikidataDescription: { text: string; lang: string } | undefined;
   let wikivoyage: { lang: string; title: string } | undefined;
+  let contact: PlaceContact | undefined;
 
   const wikidataTag = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
   const { lat, lon } = q;
@@ -469,6 +472,13 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
     }
     if (better && !otherItem) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
+    const found = parseWikidataContact(
+      item.json as Parameters<typeof parseWikidataContact>[0],
+      q.lang,
+    );
+    // only the place's own item: a wikidata tag naming the brand gives the head office's
+    if (located && (found.address || found.phone))
+      contact = { ...found, source: "Wikidata", url: `https://www.wikidata.org/wiki/${item.id}` };
   }
 
   const article = wikipedia;
@@ -619,6 +629,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   if (wikidataDescription?.lang === q.lang)
     result.summary =
       wikidataDescription.text.charAt(0).toUpperCase() + wikidataDescription.text.slice(1);
+  if (contact) result.contact = contact;
   let parsed = summary ? parseWikipediaSummary(summary) : undefined;
   if (!parsed && tagFallback && tagArticle) {
     parsed = parseWikipediaSummary((await tagFallback) ?? {});

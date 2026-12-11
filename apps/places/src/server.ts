@@ -13,6 +13,8 @@ import type { FuelStore } from "./fuel/store.ts";
 import {
   IMAGERY_MAX_ZOOM,
   IMAGERY_MIN_ZOOM,
+  ORTHO_MIN_ZOOM,
+  OVERVIEW_SOURCE,
   publicInfo,
   type ResolvedSource,
   selectSource,
@@ -169,7 +171,10 @@ export function createApp(
   ])
     app.use(path, limited(limits.lookups));
   for (const path of [
-    "/v1/imagery/:z/*",
+    // (not `/v1/imagery/:z/*`: it matches /v1/imagery/sources too, and a client out of tiles
+    // then loses the credit line the publishers' licences ask for)
+    "/v1/imagery/:z{[0-9]+}/*",
+    "/v1/imagery/history/*",
     "/v1/radar/:frame/*",
     "/v1/image/*",
     "/v1/street/tiles/*",
@@ -206,7 +211,8 @@ export function createApp(
 
   /**
    * Photos + description for a place. Inputs are the place's OSM tags and position. `brief=1`:
-   * for a list row (a thumbnail and one line; no street photos, no travel guide).
+   * for a list row (a thumbnail and one line; no street photos, no travel guide). `hero=small`
+   * or `full`: the size of the first photo the card shows (fetched ahead).
    */
   app.get("/v1/media", async (c) => {
     const q = c.req.query();
@@ -233,6 +239,17 @@ export function createApp(
       logUpstream("media", err);
       return c.json({ photos: [] }, 503);
     }
+    // the card's first photo, in the size it shows (`hero`): fetched from Wikimedia/Panoramax
+    // now, while the answer travels to the browser, not after the browser asks for it
+    const first = media.photos[0];
+    const hero =
+      q.hero === "small"
+        ? (first?.smallUrl ?? first?.url)
+        : q.hero === "full"
+          ? first?.url
+          : undefined;
+    const heroSrc = hero && new URL(hero, "http://x").searchParams.get("src");
+    if (heroSrc && allowedSource(heroSrc)) deps.images.warm(heroSrc);
     // (one that lacks a source that didn't answer: not kept anywhere, asked again)
     // (one whose search was skipped: the browser keeps it a few minutes, not the hour the
     // service keeps it on top)
@@ -635,7 +652,8 @@ export function createApp(
   if (imagery) {
     /**
      * Imagery publishers + attribution. With `bbox=w,s,e,n&zoom=z` only those in that view
-     * (the web app shows their attribution while the satellite layer is on).
+     * (the web app shows their attribution while the satellite layer is on); `tilted=1` for a
+     * pitched view or the globe, which mix tile zooms.
      */
     app.get("/v1/imagery/sources", (c) => {
       const year = new Date().getFullYear();
@@ -643,18 +661,27 @@ export function createApp(
       const zoom = num(c.req.query("zoom"));
       const inView =
         bbox.length === 4 && bbox.every(Number.isFinite) && zoom !== undefined
-          ? sourcesInView(imagery.sources, bbox as [number, number, number, number], zoom)
-          : imagery.sources.map((s) => s.source);
+          ? sourcesInView(
+              imagery.sources,
+              bbox as [number, number, number, number],
+              zoom,
+              c.req.query("tilted") === "1",
+            )
+          : [OVERVIEW_SOURCE, ...imagery.sources.map((s) => s.source)];
       const body: ImagerySourcesResponse = {
         sources: inView.map((s) => publicInfo(s, year)),
-        minZoom: IMAGERY_MIN_ZOOM,
+        // the map's zoom, where the web app's layer begins (tiles are one zoom further in)
+        minZoom: IMAGERY_MIN_ZOOM - 1,
         maxZoom: IMAGERY_MAX_ZOOM,
       };
       c.header("cache-control", "public, max-age=3600");
       return c.json(body);
     });
 
-    /** An earlier year's aerial photo (NL only), for the layer's year picker. */
+    /**
+     * An earlier year's aerial photo (NL only), for the layer's year picker; further out the
+     * current overview, as on the normal tiles.
+     */
     app.get("/v1/imagery/history/:year{[0-9]{4}}/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
       const [year, z, x, y] = ["year", "z", "x", "y"].map((k) => Number(c.req.param(k))) as [
         number,
@@ -663,7 +690,11 @@ export function createApp(
         number,
       ];
       const entry = imagery.history?.get(year);
-      const source = entry ? selectSource([entry], z, x, y) : undefined;
+      // further out than the photos the overview, as on the current tiles
+      const source =
+        z < ORTHO_MIN_ZOOM
+          ? selectSource(imagery.sources, z, x, y)
+          : entry && selectSource([entry], z, x, y);
       if (!source)
         return c.body(EMPTY_PNG, 200, {
           "content-type": "image/png",

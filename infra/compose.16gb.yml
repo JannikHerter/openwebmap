@@ -22,7 +22,8 @@ services:
   motis:
     mem_limit: "${MOTIS_MEMORY:-2g}"
     memswap_limit: "${MOTIS_MEMORY:-2g}"
-  # 0.5-1 GB process + page cache: tiles (6.9 GB) and elevation (2.3 GB) stay cached
+  # 1-1.5 GB process (jemalloc, docs/hosting.md#valhalla-memory) + page cache: tiles
+  # (6.9 GB) and elevation (2.3 GB) stay cached
   valhalla:
     mem_limit: "${VALHALLA_MEMORY:-9.5g}"
     memswap_limit: "${VALHALLA_MEMORY:-9.5g}"
@@ -39,6 +40,8 @@ services:
   transit:
     mem_limit: "${TRANSIT_MEMORY:-512m}"
     memswap_limit: "${TRANSIT_MEMORY:-512m}"
+  # Caddy ~22 MB, its page cache and its sockets: 0.5-4 MB per offline region download in
+  # progress (docs/hosting.md#a-16-gb-box)
   gateway:
     mem_limit: "${GATEWAY_MEMORY:-128m}"
     memswap_limit: "${GATEWAY_MEMORY:-128m}"
