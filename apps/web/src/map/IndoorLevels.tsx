@@ -2,8 +2,10 @@ import type { ExpressionSpecification, FilterSpecification, Map as MapLibreMap }
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { useSheetHeight } from "../ui/layout.ts";
 import {
+  farFrom,
+  freeBoxes,
   type IndoorFeature,
   levelsOf,
   nearestGround,
@@ -38,32 +40,9 @@ function indoorFeatures(map: MapLibreMap): IndoorFeature[] {
   }));
 }
 
-/** A room more than about 2 km from the point, by a corner of it (degrees at our latitudes). */
-function farFrom(geometry: GeoJSON.Geometry, lng: number, lat: number): boolean {
-  const corner =
-    geometry.type === "Polygon"
-      ? geometry.coordinates[0]?.[0]
-      : geometry.type === "MultiPolygon"
-        ? geometry.coordinates[0]?.[0]?.[0]
-        : undefined;
-  if (!corner) return false;
-  const [x = lng, y = lat] = corner;
-  return Math.abs(x - lng) > 0.03 || Math.abs(y - lat) > 0.02;
-}
-
-/** The part of the map not under the sidebar or bottom sheet, in canvas pixels. */
-function exposed(map: MapLibreMap): [[number, number], [number, number]] {
-  const { clientWidth: width, clientHeight: height } = map.getCanvas();
-  const { top = 0, right = 0, bottom = 0, left = 0 } = mapPadding(0);
-  if (width - right <= left || height - bottom <= top)
-    return [
-      [0, 0],
-      [width, height],
-    ];
-  return [
-    [left, top],
-    [width - right, height - bottom],
-  ];
+/** The panel over the map (sidebar, bottom sheet), in page pixels like the map's canvas. */
+function panel(): DOMRect | undefined {
+  return document.querySelector(".panel")?.getBoundingClientRect();
 }
 
 interface InView {
@@ -111,7 +90,9 @@ export function IndoorLevels() {
       // not under the panel (the hit layer has all of them), the rooms those loaded while
       // a building is in view
       const drawn = map.getLayer(INDOOR_HIT_LAYER)
-        ? map.queryRenderedFeatures(exposed(map), { layers: [INDOOR_HIT_LAYER] })
+        ? freeBoxes(map.getCanvas().clientWidth, map.getCanvas().clientHeight, panel()).flatMap(
+            (box) => map.queryRenderedFeatures(box, { layers: [INDOOR_HIT_LAYER] }),
+          )
         : [];
       const levels = levelsOf(drawn.map((f) => String(f.properties.level ?? "")));
       // rooms far away go: the filter would carry every building passed at this zoom
@@ -124,7 +105,7 @@ export function IndoorLevels() {
         }
       }
       for (const f of indoorFeatures(map)) {
-        if (f.indoor !== "room" || !f.name) continue;
+        if (f.indoor !== "room" || !f.name || farFrom(f.geometry, lng, lat)) continue;
         const key = `${f.name}|${f.level}|${JSON.stringify(f.geometry)}`;
         if (seen.current.has(key)) continue;
         seen.current.set(key, f);

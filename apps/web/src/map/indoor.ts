@@ -20,6 +20,57 @@ export function isOnLevel(value: string, level: string): boolean {
   return value.split(";").some((part) => part.trim() === level);
 }
 
+type Box = [[number, number], [number, number]];
+
+/**
+ * The map without the panel over it, as boxes in pixels (for queryRenderedFeatures): the
+ * strips above, below and beside the panel's rectangle; the whole map without one.
+ */
+export function freeBoxes(width: number, height: number, panel?: DOMRectReadOnly): Box[] {
+  const whole: Box = [
+    [0, 0],
+    [width, height],
+  ];
+  if (!panel) return [whole];
+  const left = Math.max(0, panel.left);
+  const top = Math.max(0, panel.top);
+  const right = Math.min(width, panel.right);
+  const bottom = Math.min(height, panel.bottom);
+  if (right <= left || bottom <= top) return [whole];
+  const boxes: Box[] = [
+    [
+      [0, 0],
+      [width, top],
+    ],
+    [
+      [0, bottom],
+      [width, height],
+    ],
+    [
+      [0, top],
+      [left, bottom],
+    ],
+    [
+      [right, top],
+      [width, bottom],
+    ],
+  ];
+  return boxes.filter(([[x0, y0], [x1, y1]]) => x1 > x0 && y1 > y0);
+}
+
+/** A room more than about 2 km from the point, by a corner of it (degrees at our latitudes). */
+export function farFrom(geometry: GeoJSON.Geometry, lng: number, lat: number): boolean {
+  const corner =
+    geometry.type === "Polygon"
+      ? geometry.coordinates[0]?.[0]
+      : geometry.type === "MultiPolygon"
+        ? geometry.coordinates[0]?.[0]?.[0]
+        : undefined;
+  if (!corner) return false;
+  const [x = lng, y = lat] = corner;
+  return Math.abs(x - lng) > 0.03 || Math.abs(y - lat) > 0.02;
+}
+
 /** A feature of the indoor tiles, as `querySourceFeatures` gives it. */
 export interface IndoorFeature {
   level: string;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  farFrom,
+  freeBoxes,
   type IndoorFeature,
   isOnLevel,
   levelsOf,
@@ -102,5 +104,53 @@ describe("withFloorPois", () => {
     expect(withFloorPois(category, floorB as never)).toEqual(
       withFloorPois(["all", style, hide], floorB as never),
     );
+  });
+});
+
+describe("freeBoxes", () => {
+  const rect = (left: number, top: number, right: number, bottom: number) =>
+    ({ left, top, right, bottom }) as DOMRectReadOnly;
+
+  it("the sidebar's corner: beside it and below it", () => {
+    expect(freeBoxes(1400, 900, rect(12, 12, 412, 130))).toEqual([
+      [
+        [0, 0],
+        [1400, 12],
+      ],
+      [
+        [0, 130],
+        [1400, 900],
+      ],
+      [
+        [0, 12],
+        [12, 130],
+      ],
+      [
+        [412, 12],
+        [1400, 130],
+      ],
+    ]);
+  });
+
+  it("a bottom sheet: above it; no panel: the whole map", () => {
+    expect(freeBoxes(390, 844, rect(0, 500, 390, 844))).toEqual([
+      [
+        [0, 0],
+        [390, 500],
+      ],
+    ]);
+    expect(freeBoxes(390, 844)).toEqual([
+      [
+        [0, 0],
+        [390, 844],
+      ],
+    ]);
+  });
+});
+
+describe("farFrom", () => {
+  it("is a room some kilometres away, not one nearby", () => {
+    expect(farFrom(square(11.565, 48.139, 0.0001), 11.566, 48.139)).toBe(false);
+    expect(farFrom(square(11.6, 48.139, 0.0001), 11.566, 48.139)).toBe(true);
   });
 });
