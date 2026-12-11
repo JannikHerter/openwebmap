@@ -749,17 +749,21 @@ export async function hikersCarParks(
     }));
 }
 
+/** One plan request, without planTransit's second try with long walks. */
+export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+  // shared bikes and scooters make MOTIS search many more ways: give it longer
+  return parsePlan(
+    await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
+  );
+}
+
 /**
  * Plans a trip. When no connection starts within a 15 min walk (the middle of Tempelhofer
  * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
  * walk to the train beats "no route".
  */
 export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
-  // shared bikes and scooters make MOTIS search many more ways: give it longer
-  const ask = async (query: TransitQuery) =>
-    parsePlan(
-      await getJson<MotisPlanResponse>(planUrl(query), signal, q.sharing ? 30_000 : undefined),
-    );
+  const ask = (query: TransitQuery) => planOnce(query, signal);
   const plan = await ask(q);
   const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
   if (q.cursor?.startsWith(LONG_WALK)) {

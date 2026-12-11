@@ -626,20 +626,28 @@ or Monday morning:
 "Hike up here" on a summit's, hut's or viewpoint's card designs a Tour to it (GLOSSARY.md;
 #178): the app proposes where the hike starts and ends, ranked by the whole Outing.
 
-- `GET /api/transit/v1/tour-starts?lat&lon&sac[&max]` (`apps/transit/src/tourstarts.ts`):
+- `GET /api/transit/v1/tour-starts?lat&lon&sac[&max][&min]` (`apps/transit/src/tourstarts.ts`):
   the stops (one per name) and hikers' car parks within `max` seconds' hike of the goal
-  (default 3 h, at most 4 h), with the hiking time. One Valhalla matrix from the goal with a
-  hike's costing at the chosen SAC level (the web app's `hiking` options), not a tree: a
-  3 h walking tree is hundreds of MB. The 100 nearest of each are timed, the 20 quickest
-  answered. Rate-limited like plans.
+  (default 3 h, at most 4 h) and at least `min` (a stop at the summit is no start: left out
+  before the quickest are chosen, so a viewpoint in a city still has some), with the hiking
+  time. One Valhalla matrix from the goal with a hike's costing at the chosen SAC level (the
+  web app's `hiking` options), not a tree: a 3 h walking tree is hundreds of MB. The 100
+  nearest of each are timed, the 20 quickest answered. Rate-limited like plans.
 - The client (`apps/web/src/outing/design.ts`, Android `core/outing/Design.kt`) takes the
-  five quickest starts that are a hike (at least 20 min: a stop at the summit is none). By
-  public transport it plans the way there to each and the way back from each, from when the
-  quickest Tour would reach the goal, and ranks every pair of start and end: up one way and
-  down another is allowed. By car it drives to each hikers' car park and comes back to it.
-  Three suggestions; choosing one makes start → goal → end a hike with an Outing around it,
-  which then plans it exactly (DIN 33466 time with heights).
-- Without a time chosen a Tour leaves now in the morning, else at 08:00 the next day.
+  four quickest starts that are a hike (at least 20 min), one per place (stops within 1 km
+  are one village). By public transport it plans the way there to each and the way back from
+  each, from when the quickest Tour reaches the goal, one request each (no second try with
+  long walks: a design asks for ~9 plans of the rate limit's 30). A pair of start and end
+  counts only when its end is reached before the way back priced for it leaves; it is ranked
+  by the time door to door, waits included. Up one way and down another is allowed. By car
+  it drives to each hikers' car park and comes back to it (the same way: different paths up
+  and down, which #178 asked for where they add little time, are left for later).
+- The three shown get the hike's DIN 33466 time with heights (one route start → goal → end
+  each); a hike that then misses its way back takes the next one. The Outing plans the same
+  way when one is chosen. If every request for a way there fails, the card says it failed
+  rather than "none found".
+- Without a time chosen a Tour leaves now between 06:00 and 10:00, else at 08:00 (the next
+  day after 10:00).
 
 Checked against the local stack (2026-12-11):
 

@@ -64,6 +64,12 @@ describe("tourStarts", () => {
     const res = await app.request(`/api/v1/tour-starts?lat=${GOAL.lat}&lon=${GOAL.lon}&sac=2`);
     expect(res.status).toBe(200);
     expect(((await res.json()) as { stops: unknown[] }).stops).toHaveLength(3);
+    // a stop at the goal is no start: left out before the quickest are chosen
+    const min = await app.request(`/api/v1/tour-starts?lat=${GOAL.lat}&lon=${GOAL.lon}&min=1200`);
+    expect(((await min.json()) as { stops: Array<{ id: string }> }).stops.map((s) => s.id)).toEqual(
+      ["a1", "c"],
+    );
+    expect((await app.request(`/api/v1/tour-starts?lat=1&lon=1&min=99999`)).status).toBe(400);
     expect((await app.request(`/api/v1/tour-starts?lat=1&lon=1&sac=7`)).status).toBe(400);
     expect((await app.request(`/api/v1/tour-starts?lat=1&lon=1&max=99999`)).status).toBe(400);
   });

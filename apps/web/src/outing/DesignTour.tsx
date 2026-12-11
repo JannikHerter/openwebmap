@@ -49,6 +49,8 @@ export function DesignTour({ goal, onClose }: { goal: Place; onClose: () => void
       controller.signal,
     )
       .then((found) => {
+        // (a run cancelled for a new one: that one answers)
+        if (controller.signal.aborted) return;
         setSuggestions(found);
         setStatus("done");
       })
@@ -110,7 +112,7 @@ export function DesignTour({ goal, onClose }: { goal: Place; onClose: () => void
                 </strong>
                 <span className="muted">
                   {t("designTourTimes", {
-                    hike: formatDuration(s.start.hikeS + s.end.hikeS),
+                    hike: formatDuration(s.hikeS),
                     total: formatDuration(s.totalS),
                     leave: formatDateTime(new Date(s.leave).toISOString()),
                   })}

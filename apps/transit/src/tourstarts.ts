@@ -52,6 +52,8 @@ export async function tourStarts(
   maxS: number,
   sac: number,
   signal?: AbortSignal,
+  /** Shorter hikes are left out before the quickest are chosen (a stop at the goal is no start). */
+  minS = 0,
 ): Promise<TourStarts> {
   const radius = maxS * HIKE_SPEED;
   const options = hikingOptions(sac, deps.valhalla.walkSpeed);
@@ -71,7 +73,7 @@ export async function tourStarts(
     const [row] = await deps.valhalla.matrix([goal], near, "pedestrian", signal, 100, options);
     return near
       .map((p, i) => ({ ...p, t: row?.[i] }))
-      .filter((p) => !!p.t && p.t.timeS <= maxS)
+      .filter((p) => !!p.t && p.t.timeS <= maxS && p.t.timeS >= minS)
       .map(({ t, ...p }) => ({
         ...p,
         timeS: Math.round(t?.timeS ?? 0),
