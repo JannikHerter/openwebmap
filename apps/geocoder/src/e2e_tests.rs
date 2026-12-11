@@ -447,6 +447,41 @@ fn house_numbers_in_street_names() {
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3003), Some("50/1")), "{p}");
 }
 
+/// Houses whose street OSM has no way for become a hidden street, made from the address of
+/// the first of them in the dump, also when the parser threads deliver a later one first: they
+/// take 1024 lines each, the first batch here is slow to parse and the second has one line.
+#[test]
+fn hidden_street_takes_the_first_address_in_the_dump() {
+    let house = |id: u64, hn: &str, de: &str| {
+        format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"N","object_id":{id},"osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"Rue de la Gare","street:de":"{de}","city":"Wiltz"}},"centroid":[5.93,49.96],"country_code":"lu"}}]}}"#
+        )
+    };
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"lu","name":{"name":"Lëtzebuerg"}}]}"#.to_string(),
+        house(1, "1", "Bahnhofstraße"),
+    ];
+    // unnamed buildings without an address: parsed, then left out
+    let building = r#"{"object_type":"N","object_id":9,"osm_key":"building","osm_value":"yes","centroid":[5.9,49.9],"country_code":"lu"}"#;
+    dump.resize(1024, format!(r#"{{"type":"Place","content":[{}]}}"#, vec![building; 300].join(",")));
+    dump.push(house(2, "2", "Am Bahnhof"));
+    let dir = TempDir::new("template");
+    let opts = options(&dir);
+    build::build((dump.join("\n") + "\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let hidden: Vec<_> = (0..e.n_docs)
+        .filter_map(|id| e.doc(id))
+        .filter(|d| d.flags & crate::store::F_HIDDEN != 0)
+        .map(|d| e.info(&d).unwrap().n)
+        .collect();
+    assert_eq!(hidden.len(), 1);
+    assert_eq!(hidden[0].get("de").map(String::as_str), Some("Bahnhofstraße"), "{hidden:?}");
+    // both houses are found by it
+    let p = first(&e, "q=Bahnhofstra%C3%9Fe+2+Wiltz&lang=de", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2), Some("2")), "{p}");
+}
+
 #[test]
 fn lists_the_places_inside_a_venue() {
     let dir = TempDir::new("inside");

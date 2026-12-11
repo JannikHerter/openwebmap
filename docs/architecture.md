@@ -304,7 +304,11 @@ are Nominatim's:
   café, once, as Photon does.
 - The build streams the dumps through external sorts; the sort buffers, the indexing heap
   and the string tables are fractions of `GEOCODER_MEM_MB`, so memory is bounded (measured
-  below; parsing runs on several threads). It fails on a truncated or broken dump (more than
+  below; parsing runs on several threads). The documents don't depend on the order the
+  threads finish in: two builds of the same dumps with the same memory setting give the same
+  index files, with any number of threads (but for the build time in `meta.json` and the
+  names of tantivy's files). A hidden street takes its names and address from the first of
+  its houses in the dump. It fails on a truncated or broken dump (more than
   0.1 % unparseable or non-UTF-8 lines) and never writes into an existing index.
   `import-geocoder.sh` then checks the new index (document count at least 90 % of the live
   one, a test search and reverse lookup), swaps it in with one rename exchange, recreates the
