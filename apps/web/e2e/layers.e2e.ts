@@ -414,6 +414,41 @@ test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
     .toBeNull();
 });
 
+test("tilted, the POIs behind 3D buildings hide; on their own building they stay", async ({
+  page,
+}) => {
+  // Munich's Frauenkirche, seen from the south-west: its towers stand in front of the old town
+  // (in the middle, so a phone's narrow view has the church too)
+  await page.goto("/#map=17.6/48.1386/11.5736/60/70");
+  await mapReady(page);
+  const pois = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const seen = new Map<unknown, { name: string; hidden: boolean }>();
+      for (const f of map.queryRenderedFeatures({ layers: ["pois"] }))
+        seen.set(f.id, {
+          name: String(f.properties.name ?? ""),
+          hidden: f.state.occluded === true,
+        });
+      const all = [...seen.values()];
+      return {
+        count: all.length,
+        hidden: all.filter((p) => p.hidden).length,
+        church: all.find((p) => p.name === "Frauenkirche")?.hidden,
+      };
+    });
+  await expect.poll(async () => (await pois()).hidden, { timeout: 30_000 }).toBeGreaterThan(20);
+  const tilted = await pois();
+  // the streets in view stay labelled, and so does the church under its own towers
+  expect(tilted.hidden).toBeLessThan(tilted.count * 0.8);
+  expect(tilted.church).toBe(false);
+  // flat again: nothing hides
+  await page.evaluate(() =>
+    (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap.jumpTo({ pitch: 0 }),
+  );
+  await expect.poll(async () => (await pois()).hidden, { timeout: 15_000 }).toBe(0);
+});
+
 test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)", async ({
   page,
 }) => {

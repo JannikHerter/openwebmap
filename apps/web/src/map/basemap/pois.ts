@@ -464,6 +464,18 @@ export function poiSortKey(): ExpressionSpecification {
 }
 
 /**
+ * Feature-state of a POI that a 3D building hides (map/labelOcclusion.ts). It stays placed,
+ * only invisible: dropping it would move the labels around it on every camera stop.
+ */
+export const OCCLUDED_STATE = "occluded";
+const unlessOccluded: ExpressionSpecification = [
+  "case",
+  ["boolean", ["feature-state", OCCLUDED_STATE], false],
+  0,
+  1,
+];
+
+/**
  * The POI layer. One layer (`pois`), because the app looks POIs up by that id (map clicks,
  * category search, navigation).
  */
@@ -500,6 +512,8 @@ export function poiLayer(
       "text-color": poiColor(dark),
       "text-halo-color": palette.label.halo,
       "text-halo-width": 1.4,
+      "text-opacity": unlessOccluded,
+      "icon-opacity": unlessOccluded,
     },
   };
 }

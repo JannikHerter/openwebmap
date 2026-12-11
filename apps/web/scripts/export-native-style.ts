@@ -81,7 +81,7 @@ function forNative(style: StyleSpecification): StyleSpecification {
     }),
   ) as StyleSpecification["sources"];
   const layers = style.layers.map((layer): LayerSpecification => {
-    if (layer.type !== "fill-extrusion") return layer;
+    if (layer.type !== "fill-extrusion") return withoutFeatureState(layer);
     // the web app flattens outlines that have building parts through feature-state, which
     // MapLibre Native has no API for: the app sets this height with their ids left out
     // (MapController.scanBuildingParts)
@@ -91,6 +91,16 @@ function forNative(style: StyleSpecification): StyleSpecification {
     };
   });
   return { ...style, sources, layers };
+}
+
+/** Paint values that only feature-state changes (the POIs hidden behind 3D buildings): left out. */
+function withoutFeatureState(layer: LayerSpecification): LayerSpecification {
+  if (!("paint" in layer) || !layer.paint) return layer;
+  const paint = Object.entries(layer.paint).filter(
+    ([, value]) => !JSON.stringify(value).includes('"feature-state"'),
+  );
+  if (paint.length === Object.keys(layer.paint).length) return layer;
+  return { ...layer, paint: Object.fromEntries(paint) } as LayerSpecification;
 }
 
 const base: StyleOptions = {
