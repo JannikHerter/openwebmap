@@ -333,7 +333,7 @@ describe("an Outing by bike", () => {
         });
         return [r];
       },
-      parkings: async () => [],
+      parkings: async () => [{ id: "p", name: "P", lngLat: [6.42, 50.54] as LngLat }],
     };
     const input = {
       home: HOME,
@@ -347,7 +347,23 @@ describe("an Outing by bike", () => {
     expect(asked.length).toBe(3);
     expect(asked.every((q) => q.bike)).toBe(true);
     const byCar = await planOuting({ ...input, approach: "car" }, undefined, deps);
+    // from the car park to the Tour and back to the car: ridden
+    expect(byCar.approach.walk?.costing).toBe("bicycle");
     expect(byCar.ret?.walk?.costing).toBe("bicycle");
     expect(modes).not.toContain("pedestrian");
+    // a hike leaves the bike at home, even when the bike option was last left on
+    asked.length = 0;
+    await planOuting(
+      {
+        ...input,
+        tour,
+        tourMode: "pedestrian",
+        options: { ...DEFAULT_ROUTE_OPTIONS, bikeOnBoard: true },
+      },
+      undefined,
+      deps,
+    );
+    expect(asked.length).toBe(3);
+    expect(asked.some((q) => q.bike)).toBe(false);
   });
 });

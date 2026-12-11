@@ -544,7 +544,7 @@ The app says this next to the option and asks to check the ticket's conditions.
 
 ## Bikes
 
-"Take my bike along" (web `bikes=1`, Android "Bike along") asks MOTIS for trips that carry
+"Take my bike along" (web `bikes=1`, the same label on Android) asks MOTIS for trips that carry
 bikes (`requireBikeTransport`). An Outing whose Tour is a bike ride asks for it by itself,
 there and back (GLOSSARY.md). Leaving the bike at the station is not planned: there is no
 data on bike parking at stops.
@@ -559,8 +559,10 @@ sets defaults by class of transport (`clasz_bikes_allowed`, `BIKES_ON_BOARD`):
 | --- | --- |
 | `REGIONAL` (RE, RB, the ICs coded as regional) | yes |
 | `SUBURBAN` (S-Bahn) | yes |
+| `SUBWAY` (U-Bahn, metro) | yes |
 | `TRAM` | yes |
-| everything else (ICE, IC/EC, night trains, coaches, buses, U-Bahn, ferries …) | no |
+| `SHIP` (ferries, lake boats) | yes |
+| everything else (ICE, IC/EC, night trains, coaches, buses, cable cars …) | no |
 
 A feed's own yes (1) or no (2) wins over these. The rules are a guess about the usual case
 (regional trains in Germany carry bikes, with a ticket and outside rush hours in places), so
@@ -569,6 +571,12 @@ the app says that it assumes them and asks to check with the operator.
 Checked with the LU feed alone (no bike data) in a test MOTIS, Luxembourg → Ettelbruck on a
 Saturday morning: without the defaults no trip with a bike, with them the same 5 trains as
 without a bike.
+
+The legs to and from the stops stay walks (at most 15 min, then 45): the transit service
+has no bike access mode, so a bike Outing shows walking time between the station and the
+Tour, and a plan never offers riding the whole way. MOTIS doesn't say whether a trip's bike
+flag came from the feed or from these defaults, so the app shows one note on the option
+instead of marking single trips.
 
 ## Fares and "every N min"
 

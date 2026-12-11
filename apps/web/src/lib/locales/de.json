@@ -892,5 +892,5 @@
   "outingLate": "Die Route endet nach der letzten Verbindung zurück. Starte früher oder kürze sie.",
   "outingTotal": "{duration} von Tür zu Tür",
   "transitBike": "Fahrrad mitnehmen",
-  "transitBikeNote": "Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn und Straßenbahnen ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst."
+  "transitBikeNote": "Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn, U-Bahn, Straßenbahnen und Fähren ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst."
 }

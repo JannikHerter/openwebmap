@@ -892,5 +892,5 @@
   "outingLate": "The route ends after the last connection back. Start earlier or shorten it.",
   "outingTotal": "{duration} door to door",
   "transitBike": "Take my bike along",
-  "transitBikeNote": "Only connections that carry bikes. Where the operator says nothing, we assume regional trains, S-Bahn and trams take them and long-distance trains and buses don’t: check with the operator, and whether you need a bike ticket."
+  "transitBikeNote": "Only connections that carry bikes. Where the operator says nothing, we assume regional trains, S-Bahn, U-Bahn, trams and ferries take them and long-distance trains and buses don’t: check with the operator, and whether you need a bike ticket."
 }

@@ -215,7 +215,8 @@ export async function planOuting(
   const walking: RouteOptions = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: input.options.wheelchair };
   // a bike Tour: the bike goes along on public transport, and back to the car it is ridden
   const bike = input.tourMode === "bicycle";
-  const riding: RouteOptions = bike ? { ...input.options, bikeOnBoard: true } : input.options;
+  // the Tour decides, not the bike option the planner last left on (it is stored)
+  const riding: RouteOptions = { ...input.options, bikeOnBoard: bike };
   const backMode: StreetMode = bike ? "bicycle" : "pedestrian";
   const backOptions = bike ? input.options : walking;
 
