@@ -320,7 +320,10 @@ private fun DirectionsCardBox(visible: Boolean, content: @Composable () -> Unit)
 /** How many of the options of this tab are not as they come (the count on the Options chip). */
 private fun activeOptions(prefs: Prefs): Int {
     val o = prefs.routeOptions
-    if (prefs.transit) return listOf(prefs.wheelchair, prefs.regionalOnly, o.sharing && !prefs.wheelchair).count { it }
+    if (prefs.transit) {
+        // sharing only counts while its chip shows (not with a wheelchair or a bike along)
+        return listOf(prefs.wheelchair, prefs.regionalOnly, o.bikeOnBoard, o.sharing && !prefs.wheelchair && !o.bikeOnBoard).count { it }
+    }
     return when (prefs.mode) {
         TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle != Vehicle.TRUCK && o.eco)
         TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
