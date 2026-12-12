@@ -71,11 +71,18 @@ import org.openwebmap.app.core.text.agoOf
 const val CHARGING_REFRESH_MS = 60_000L
 const val PARKING_REFRESH_MS = 120_000L
 
-private val CHARGING_SOURCES = mapOf(
+/**
+ * The list's charging counts outlast failed polls this long after the last answer (web:
+ * `CHARGING_LIST_MAX_AGE_MS`): one network error doesn't blank them for two minutes.
+ */
+const val CHARGING_LIST_MAX_AGE_MS = 15 * 60_000L
+
+internal val CHARGING_SOURCES = mapOf(
     "ndw" to "NDW (DOT-NL)",
     "chargy" to "Chargy",
     "ocpdb" to "MobiData BW (OCPDB)",
     "bnetza" to "Bundesnetzagentur (CC BY 4.0)",
+    "bfe" to "Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)",
 )
 
 @Composable
@@ -131,6 +138,16 @@ private fun LiveHeader(text: String) {
     }
 }
 
+/** "Source: …" for the lists and the EV planner, each publisher once (web: ChargingInfo.tsx `chargingSourcesLine`). */
+@Composable
+fun chargingSourcesLine(sources: List<String>): String =
+    "${stringResource(R.string.chargingSource)}: ${sources.distinct().joinToString("; ") { CHARGING_SOURCES[it] ?: it }}"
+
+/** Under the list: the live counts' publishers, as the prices name theirs (web: CategoryPanel.tsx). */
+@Composable
+fun ChargingListSource(sources: List<String>) =
+    SmallNote("${stringResource(R.string.chargingLive)} · ${chargingSourcesLine(sources)}")
+
 @Composable
 private fun SmallNote(text: String) {
     Text(
@@ -159,7 +176,9 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 val power = c.powerKw.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
                 val plugPrice = if (perPlug) c.price?.let { " · ${price(it)}" } ?: "" else ""
-                Text("${plugName(c.plug)} · $power kW${if (c.dc) " DC" else ""}$plugPrice", Modifier.weight(1f))
+                // 0 kW: the feed has no power for it (many Swiss charge points)
+                val kw = if (c.powerKw > 0) " · $power kW" else ""
+                Text("${plugName(c.plug)}$kw${if (c.dc) " DC" else ""}$plugPrice", Modifier.weight(1f))
                 val available = c.available
                 if (available == null) {
                     Text("${c.total} ×", color = MaterialTheme.colorScheme.onSurfaceVariant)

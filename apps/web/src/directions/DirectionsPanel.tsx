@@ -844,7 +844,7 @@ export function DirectionsPanel() {
           {waypoints.some((w) => w && !inCountries(w.lngLat))
             ? t("outsideRegion")
             : mode === "transit" && uncovered
-              ? t(uncovered === "be" ? "transitNotInBelgium" : "transitNotInAustriaSwitzerland")
+              ? t(uncovered === "be" ? "transitNotInBelgium" : "transitNotInAustria")
               : t("noRoute")}
         </p>
       ) : null}
@@ -866,9 +866,7 @@ export function DirectionsPanel() {
         // missing
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>
-            {t(uncovered === "be" ? "transitPartlyBelgium" : "transitPartlyAustriaSwitzerland")}
-          </span>
+          <span>{t(uncovered === "be" ? "transitPartlyBelgium" : "transitPartlyAustria")}</span>
         </p>
       ) : null}
       {mode === "transit" ? <TransitResults actions={<LiveShareSection />} /> : null}

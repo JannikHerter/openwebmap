@@ -6,6 +6,7 @@ import { MAX_QR_LENGTH } from "../lib/transfer.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
+import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { mapPadding } from "../ui/layout.ts";
@@ -166,7 +167,11 @@ export function SharedListSection() {
               <Icon name={isSaved(p) ? "star" : categoryIcon(p.category)} />
               <span>
                 <span className="result-name">{p.name}</span>
-                {p.address ? <span className="result-address">{p.address}</span> : null}
+                {p.address ? (
+                  <span className="result-address">
+                    <AddressText text={p.address} />
+                  </span>
+                ) : null}
                 {p.note ? <span className="shared-note">{p.note}</span> : null}
               </span>
             </button>

@@ -203,6 +203,11 @@ class PlacesApiTest {
         assertNull(api.radarFrames())
         http.on("/api/places/v1/radar/frames") { HttpResponse(502, "") }
         assertNull(api.radarFrames())
+        // the image names the national products the credit line shows
+        assertEquals(
+            "https://example.org/api/places/v1/radar/202612111500/image?sources=meteoswiss,geosphere",
+            radarImageUrl("https://example.org", "202612111500"),
+        )
     }
 
     @Test

@@ -1,6 +1,7 @@
 package org.openwebmap.app.ui
 
 import android.text.format.DateUtils
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -76,8 +77,8 @@ private fun severityWord(severity: String): Int = when (severity) {
 private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
 /**
- * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst)
- * and the Netherlands (KNMI); each opens to the publisher's texts when they are in the UI
+ * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
+ * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux); each opens to the publisher's texts when they are in the UI
  * language, else only the translated type shows (web: WeatherWarnings.tsx). At most three.
  */
 @Composable
@@ -94,12 +95,13 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OwmIcon(R.drawable.ic_warning, null, size = 18.dp, tint = color)
-                    val until = epochMs(w.expires)?.let {
-                        " · " + stringResource(
-                            R.string.wxUntil,
-                            DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY),
-                        )
-                    }.orEmpty()
+                    // (web: warningTime) "from Wed 14:00 until Wed 20:00" for one ahead
+                    val format = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+                    val from = epochMs(w.onset)?.takeIf { it > System.currentTimeMillis() }?.let {
+                        stringResource(R.string.wxFrom, DateUtils.formatDateTime(context, it, format))
+                    }
+                    val to = epochMs(w.expires)?.let { stringResource(R.string.wxUntil, DateUtils.formatDateTime(context, it, format)) }
+                    val until = listOfNotNull(from, to).joinToString(" ").let { if (it.isEmpty()) "" else " · $it" }
                     Text(
                         "${stringResource(severityWord(w.severity))}: ${stringResource(groupWord(w.group))}$until",
                         Modifier.padding(start = 8.dp),
@@ -117,12 +119,14 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                             w.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
-                    Text(
-                        licensed(stringResource(if (w.source == "knmi") R.string.wxSourceKnmi else R.string.wxSource)),
-                        Modifier.padding(top = 2.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    warningSourceRes(w.source)?.let { res ->
+                        Text(
+                            licensed(stringResource(res)),
+                            Modifier.padding(top = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -348,4 +352,17 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
             }
         }
     }
+}
+
+/**
+ * The publisher and its licence of a warning (web: `warningSource`); null for one this app
+ * doesn't know (the service sends only those of [WARNING_SOURCES]).
+ */
+@StringRes
+fun warningSourceRes(source: String): Int? = when (source) {
+    "dwd" -> R.string.wxSource
+    "knmi" -> R.string.wxSourceKnmi
+    "geosphere" -> R.string.wxSourceGeosphere
+    "meteolux" -> R.string.wxSourceMeteolux
+    else -> null
 }

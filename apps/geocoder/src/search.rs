@@ -340,6 +340,52 @@ fn split_street_words(
     (!phrases.is_empty()).then_some((out, phrases))
 }
 
+/// The house number word `next` can end a range of numbers that starts with `w` ("8a" "8c",
+/// "12" "14a", "5a" "c"), one with letters: two numbers without are read like "15-17" above.
+fn hn_range_end(w: &str, next: &str) -> bool {
+    let letters = |s: &str| s.chars().any(char::is_alphabetic);
+    let digits = next.chars().take_while(char::is_ascii_digit).count();
+    let number = is_hn_word(next) && (1..=3).contains(&digits) && (letters(w) || letters(next));
+    let letter = letters(w) && next.chars().count() == 1 && letters(next);
+    number || letter
+}
+
+/// A normalized house number as its number and letters ("8a": (8, "a")), if it is one.
+fn hn_number(s: &str) -> Option<(u32, &str)> {
+    let digits = s.chars().take_while(char::is_ascii_digit).count();
+    let (n, letters) = s.split_at(digits);
+    if !(1..=5).contains(&digits) || !letters.chars().all(char::is_alphabetic) {
+        return None;
+    }
+    Some((n.parse().ok()?, letters))
+}
+
+/// Whether the house number `range` (normalized: "8a-8c", "12-16", "5a-c") is a range of numbers
+/// that covers the house number `want` (normalized, one number). It covers its ends and what lies
+/// between: the letters ("8a-8c": 8b, and the house at 8) and the numbers, of the ends' side
+/// of the street when both are numbers of one side ("12-16": 14, not 13, which is across the
+/// street). More than 20 numbers are a block, not one house's address.
+fn hn_range_covers(range: &str, want: &str) -> bool {
+    let Some((a, b)) = range.split_once('-') else { return false };
+    let (Some(lo), Some(want)) = (hn_number(a), hn_number(want)) else { return false };
+    // "5a-c": the end is another letter of the same number
+    let hi = if !lo.1.is_empty() && b.chars().count() == 1 && b.chars().all(char::is_alphabetic) {
+        Some((lo.0, b))
+    } else {
+        hn_number(b)
+    };
+    let Some(hi) = hi else { return false };
+    if hi <= lo || hi.0 - lo.0 > 20 {
+        return false;
+    }
+    let one_side = lo.1.is_empty() && hi.1.is_empty() && lo.0 % 2 == hi.0 % 2;
+    if one_side && want.0 % 2 != lo.0 % 2 {
+        return false;
+    }
+    // a number without letters is the house at that number ("8" in "8a-8c")
+    if want.1.is_empty() { lo.0 <= want.0 && want.0 <= hi.0 } else { lo <= want && want <= hi }
+}
+
 /// Ways to read a query with house numbers: (index of the house number word, its
 /// normalized form, the other words).
 fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
@@ -372,6 +418,9 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
                 && w.chars().all(|c| c.is_ascii_digit())
             {
                 variants.push((format!("{w}/{next}"), vec![i, i + 1]));
+                variants.push((format!("{w}-{next}"), vec![i, i + 1]));
+            } else if hn_range_end(w, next) {
+                // ranges with letters: "8A-8C", "12-14a", "5a-c"
                 variants.push((format!("{w}-{next}"), vec![i, i + 1]));
             }
         }
@@ -649,7 +698,7 @@ fn gather(
     }
     // streets for "street number" readings
     let readings = hn_readings(words);
-    for (_, _, rest) in &readings {
+    for (i, _, rest) in &readings {
         // hidden streets too (hn = true)
         let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_or_ctx(w)).collect();
         let x = all(vec![term(f.t, "hn"), any(rest.iter().map(|w| ctx.name_prefix(w)).collect())]);
@@ -667,6 +716,20 @@ fn gather(
         // nearer to the map, the pre-selection: they come first, as the name prefixes they are)
         if !complete && rest.len() > 1 {
             let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_prefix(w)).collect();
+            run(&mut found, must, Some(term(f.t, "hn")), 2, true, K_GLOBAL / 2, K_LOCAL * 2);
+        }
+        // "street number, city": the words before the number in the street's name, those after
+        // it in its name or address. A house whose address city isn't its street's ("Rue de
+        // Luxembourg 187, Rollingen" on Mersch's street) is on a hidden street of its own with
+        // no importance: the first pool keeps the most important streets of the town, the one
+        // with all the words in the street's name needs the city in it.
+        let (street, city) = rest.split_at((*i).min(rest.len()));
+        if !complete && !street.is_empty() && !city.is_empty() {
+            let must: Vec<Box<dyn Query>> = street
+                .iter()
+                .map(|w| ctx.name_prefix(w))
+                .chain(city.iter().map(|w| ctx.name_or_ctx(w)))
+                .collect();
             run(&mut found, must, Some(term(f.t, "hn")), 2, true, K_GLOBAL / 2, K_LOCAL * 2);
         }
     }
@@ -1437,6 +1500,17 @@ fn score(
                         }
                     }
                 }
+                // a number typed that the street has no house of its own for: the range that
+                // covers it ("8B": the house "8A-8C"), after every reading as written ("12 a":
+                // the street's 12, not the "10-14" that covers 12a)
+                for (n, want) in &hn_wanted {
+                    if !done.contains(n) {
+                        if let Some(i) = find_hn_range(e, first, count, want) {
+                            his.push(i);
+                            done.push(*n);
+                        }
+                    }
+                }
                 his.sort_unstable();
                 his.dedup();
                 for i in his {
@@ -1710,6 +1784,14 @@ pub fn find_hn(e: &Engine, first: u64, count: u32, want: &str) -> Option<u64> {
         }
     }
     None
+}
+
+/// Index of a house number range in a street's block that covers the house number `want`
+/// (normalized; `hn_range_covers`): for a number the street has no house of its own for
+/// (`find_hn`), the house of a range ("8B" in "8A-8C"). Reads the block from the start.
+fn find_hn_range(e: &Engine, first: u64, count: u32, want: &str) -> Option<u64> {
+    hn_number(want)?;
+    (first..first + count as u64).find(|i| e.hn_norm(*i).is_some_and(|t| hn_range_covers(&t, want)))
 }
 
 /// Some of these names (normalized) appear in the query as whole words, and not just because
@@ -2310,6 +2392,37 @@ mod tests {
         assert!(
             hn_readings(&w("Straße 7 12 13059 Berlin")).iter().any(|x| x.1 == "12" && x.2.contains(&"7".to_string()))
         );
+        // ranges with letters, as OSM writes them in one number
+        let r = hn_readings(&w("Lëtzebuergerstrooss 8A-8C, Frisange"));
+        assert_eq!((r[0].1.as_str(), &r[0].2), ("8a-8c", &vec!["letzeburgerstrooss".to_string(), "frisange".to_string()]));
+        assert_eq!(hn_readings(&w("Hauptstraße 12-14a Köln"))[0].1, "12-14a");
+        assert_eq!(hn_readings(&w("Hauptstraße 5a-c Köln"))[0].1, "5a-c");
+        // … but not a letter after a number without one ("12 a" above), nor a postcode
+        assert!(!hn_readings(&w("Hauptstraße 12a 50667 Köln")).iter().any(|x| x.1.contains('-')));
+    }
+
+    #[test]
+    fn house_number_ranges_cover_their_numbers() {
+        assert!(hn_range_covers("8a-8c", "8a"));
+        assert!(hn_range_covers("8a-8c", "8b"));
+        assert!(hn_range_covers("8a-8c", "8c"));
+        assert!(hn_range_covers("8a-8c", "8"));
+        assert!(!hn_range_covers("8a-8c", "8d"));
+        assert!(!hn_range_covers("8a-8c", "9"));
+        assert!(hn_range_covers("5a-c", "5b"));
+        assert!(!hn_range_covers("5a-c", "6"));
+        // one side of the street
+        assert!(hn_range_covers("12-16", "12") && hn_range_covers("12-16", "14") && hn_range_covers("12-16", "16"));
+        assert!(!hn_range_covers("12-16", "13") && !hn_range_covers("12-16", "13a") && !hn_range_covers("12-16", "18"));
+        assert!(hn_range_covers("12-16", "14a"));
+        // both sides
+        assert!(hn_range_covers("12-15", "13"));
+        // no range: a sub-number, the wrong way round, a block, not a number
+        assert!(!hn_range_covers("14/1", "14"));
+        assert!(!hn_range_covers("12-1", "5"));
+        assert!(!hn_range_covers("1-99", "51"));
+        assert!(!hn_range_covers("12-h", "12"));
+        assert!(!hn_range_covers("8a-8c", "8a-8c"));
     }
 
     #[test]

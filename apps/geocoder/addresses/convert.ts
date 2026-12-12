@@ -4,14 +4,28 @@
  *   unzip -p hk_bw.zip adressen-bw.txt | node addresses/convert.ts hk-de --src de-bw > de-bw.jsonl
  *   node addresses/convert.ts lu --src lu < addresses.csv > lu.jsonl
  *   unzip -p openaddress-bevlg.zip | node addresses/convert.ts best --src be-vlg > be-vlg.jsonl
+ *   unzip -p ch.csv.zip | node addresses/convert.ts swiss --src ch [--country li] > ch.jsonl
+ *   unzip -p bev.zip ADRESSE.csv | node addresses/convert.ts bev --src at --tables DIR > at.jsonl
+ *     (DIR: the zip's STRASSE.csv, GEMEINDE.csv and ORTSCHAFT.csv, unpacked)
  *
  * Options: --latin1 (files in ISO-8859-1), --zone N (UTM zone if the file has none),
  * --city NAME (city-states: the city instead of the borough, "Berlin").
  * The same street + number + city is written once (BeST has a line per letter box).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
-import { type Address, bestParser, hkDeParser, luParser, type Parser } from "./registers.ts";
+import {
+  type Address,
+  bestParser,
+  bevParser,
+  bevTable,
+  hkDeParser,
+  luParser,
+  type Parser,
+  swissParser,
+} from "./registers.ts";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -36,9 +50,31 @@ switch (format) {
   case "best":
     parser = bestParser(src);
     break;
+  case "swiss":
+    parser = swissParser(src, arg("--country") === "li" ? "li" : "ch");
+    break;
+  case "bev": {
+    const dir = arg("--tables");
+    if (!dir) {
+      console.error("bev needs --tables DIR (STRASSE.csv, GEMEINDE.csv, ORTSCHAFT.csv)");
+      process.exit(2);
+    }
+    const read = (name: string) => readFileSync(join(dir, name), "utf8");
+    parser = bevParser(src, {
+      streets: bevTable(read("STRASSE.csv"), (r) => r.SKZ ?? "", "STRASSENNAME"),
+      municipalities: bevTable(read("GEMEINDE.csv"), (r) => r.GKZ ?? "", "GEMEINDENAME"),
+      localities: bevTable(read("ORTSCHAFT.csv"), (r) => `${r.GKZ}:${r.OKZ}`, "ORTSNAME"),
+      qualifiers: bevTable(
+        read("STRASSE.csv"),
+        (r) => (r.SZUSADRBEST === "1" ? (r.SKZ ?? "") : ""),
+        "STRASSENNAMENZUSATZ",
+      ),
+    });
+    break;
+  }
   default:
     console.error(
-      "usage: convert.ts hk-de|lu|best --src ID [--latin1] [--zone N] [--city NAME] < in > out.jsonl",
+      "usage: convert.ts hk-de|lu|best|swiss|bev --src ID [--latin1] [--zone N] [--city NAME] [--country li] [--tables DIR] < in > out.jsonl",
     );
     process.exit(2);
 }
@@ -62,7 +98,7 @@ for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INF
   lines++;
   const a: Address | undefined = parser.line(line);
   if (!a) continue;
-  const key = `${a.city.default}\u001f${a.loc ?? ""}\u001f${a.s.default}\u001f${a.n.toLowerCase().replace(/\s+/g, "")}`;
+  const key = `${a.pc ?? ""}\u001f${a.city.default}\u001f${a.loc ?? ""}\u001f${a.s.default}\u001f${a.n.toLowerCase().replace(/\s+/g, "")}`;
   if (seen.has(key)) {
     dupes++;
     continue;

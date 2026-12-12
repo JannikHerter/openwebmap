@@ -215,6 +215,57 @@ internal fun isPostcodeWord(w: String): Boolean {
 
 private fun isAsciiDigits(w: String) = w.all { it in '0'..'9' }
 
+/**
+ * The house number word `next` can end a range of numbers that starts with `w` ("8a" "8c",
+ * "12" "14a", "5a" "c"), one with letters: two numbers without are read like "15-17".
+ * (search.rs `hn_range_end`)
+ */
+internal fun hnRangeEnd(w: String, next: String): Boolean {
+    fun letters(s: String) = s.codePoints().anyMatch { Character.isAlphabetic(it) }
+    val digits = next.takeWhile { it in '0'..'9' }.length
+    val number = isHnWord(next) && digits in 1..3 && (letters(w) || letters(next))
+    val letter = letters(w) && next.codePointCount(0, next.length) == 1 && letters(next)
+    return number || letter
+}
+
+/** A normalized house number as its number and letters ("8a": 8 to "a"), if it is one. (search.rs `hn_number`) */
+internal fun hnNumber(s: String): Pair<Int, String>? {
+    val digits = s.takeWhile { it in '0'..'9' }.length
+    val letters = s.substring(digits)
+    if (digits !in 1..5 || !letters.codePoints().allMatch { Character.isAlphabetic(it) }) return null
+    return s.substring(0, digits).toInt() to letters
+}
+
+private fun compareHn(a: Pair<Int, String>, b: Pair<Int, String>): Int =
+    if (a.first != b.first) a.first.compareTo(b.first) else compareBytes(a.second, b.second)
+
+/**
+ * Whether the house number `range` (normalized: "8a-8c", "12-16", "5a-c") is a range of numbers
+ * that covers the house number `want` (normalized, one number). It covers its ends and what lies
+ * between: the letters ("8a-8c": 8b, and the house at 8) and the numbers, of the ends' side
+ * of the street when both are numbers of one side ("12-16": 14, not 13, which is across the
+ * street). More than 20 numbers are a block, not one house's address. (search.rs `hn_range_covers`)
+ */
+internal fun hnRangeCovers(range: String, want: String): Boolean {
+    val dash = range.indexOf('-')
+    if (dash < 0) return false
+    val a = range.substring(0, dash)
+    val b = range.substring(dash + 1)
+    val lo = hnNumber(a) ?: return false
+    val w = hnNumber(want) ?: return false
+    // "5a-c": the end is another letter of the same number
+    val hi = if (lo.second.isNotEmpty() && b.codePointCount(0, b.length) == 1 && b.codePoints().allMatch { Character.isAlphabetic(it) }) {
+        lo.first to b
+    } else {
+        hnNumber(b) ?: return false
+    }
+    if (compareHn(hi, lo) <= 0 || hi.first - lo.first > 20) return false
+    val oneSide = lo.second.isEmpty() && hi.second.isEmpty() && lo.first % 2 == hi.first % 2
+    if (oneSide && w.first % 2 != lo.first % 2) return false
+    // a number without letters is the house at that number ("8" in "8a-8c")
+    return if (w.second.isEmpty()) w.first in lo.first..hi.first else compareHn(lo, w) <= 0 && compareHn(w, hi) <= 0
+}
+
 /** Ways to read a query with house numbers: (index of the number word, the number, the other words). */
 internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<String>>> {
     val out = ArrayList<Triple<Int, String, List<String>>>()
@@ -235,6 +286,9 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
         words.getOrNull(i + 1)?.let { next ->
             if (next.length in 1..3 && isAsciiDigits(next) && isAsciiDigits(w)) {
                 variants += "$w/$next" to setOf(i, i + 1)
+                variants += "$w-$next" to setOf(i, i + 1)
+            } else if (hnRangeEnd(w, next)) {
+                // ranges with letters: "8A-8C", "12-14a", "5a-c"
                 variants += "$w-$next" to setOf(i, i + 1)
             }
         }
@@ -635,7 +689,7 @@ class OfflineSearch(val index: RegionIndex) {
         }
         // streets for "street number" readings (hidden streets too)
         val readings = hnReadings(words)
-        for ((_, _, rest) in readings) {
+        for ((i, _, rest) in readings) {
             val each = intersectAll(rest.map(sets::nameOrCtx))
             val oneName = unionAll(rest.map(sets::namePrefix))
             val streets = intersect(each, oneName).filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
@@ -650,6 +704,18 @@ class OfflineSearch(val index: RegionIndex) {
             // nearer to the map, the pre-selection: they come first, as the name prefixes they are)
             if (!complete && rest.size > 1) {
                 val named = intersectAll(rest.map(sets::namePrefix)).filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
+                run(filtered(named, p, includes, true), 2, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
+            }
+            // "street number, city": the words before the number in the street's name, those after
+            // it in its name or address. A house whose address city isn't its street's ("Rue de
+            // Luxembourg 187, Rollingen" on Mersch's street) is on a hidden street of its own with
+            // no importance: the first pool keeps the most important streets of the town, the one
+            // with all the words in the street's name needs the city in it.
+            val street = rest.subList(0, minOf(i, rest.size))
+            val city = rest.subList(minOf(i, rest.size), rest.size)
+            if (!complete && street.isNotEmpty() && city.isNotEmpty()) {
+                val named = intersectAll(street.map(sets::namePrefix) + city.map(sets::nameOrCtx))
+                    .filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
                 run(filtered(named, p, includes, true), 2, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
             }
         }
@@ -1051,6 +1117,17 @@ class OfflineSearch(val index: RegionIndex) {
         return null
     }
 
+    /**
+     * Index of a house number range in a street's numbers that covers the house number `want`
+     * (normalized; `hnRangeCovers`): for a number the street has no house of its own for
+     * (`findHn`), the house of a range ("8B" in "8A-8C"). Reads the numbers from the start.
+     */
+    fun findHnRange(street: Int, want: String): Int? {
+        hnNumber(want) ?: return null
+        val list = index.housenumbers(street)
+        return list.indices.firstOrNull { hnRangeCovers(normHousenumber(list[it].text), want) }
+    }
+
     private fun score(
         p: SearchParams,
         ctx: Ctx,
@@ -1141,6 +1218,14 @@ class OfflineSearch(val index: RegionIndex) {
                 for ((n, want) in hnWanted) {
                     if (n in done) continue
                     his += findHn(id, want) ?: continue
+                    done += n
+                }
+                // a number typed that the street has no house of its own for: the range that
+                // covers it ("8B": the house "8A-8C"), after every reading as written ("12 a":
+                // the street's 12, not the "10-14" that covers 12a)
+                for ((n, want) in hnWanted) {
+                    if (n in done) continue
+                    his += findHnRange(id, want) ?: continue
                     done += n
                 }
                 for (i in his.distinct().sorted()) {

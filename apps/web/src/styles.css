@@ -496,6 +496,11 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* long placeholders on narrow phones end in "…" rather than mid-word */
+/* dir="auto" has no text to go by while empty: Firefox would put the placeholder on the left
+   in Arabic */
+.place-input input:placeholder-shown {
+  direction: inherit;
+}
 .place-input input::placeholder {
   text-overflow: ellipsis;
   /* the theme's muted text: readable in dark mode too (Chromium's default was 3.6:1) */
@@ -2502,11 +2507,21 @@ details[open] > summary:not(.plain)::after {
   font-size: 0.92em;
 }
 
-.nav-traffic span {
-  flex: 1;
+/* a long title gives way, the delay stays visible; the distance sits at the end */
+.nav-traffic-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-traffic-delay {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.nav-traffic strong {
+  margin-inline-start: auto;
   white-space: nowrap;
 }
 
@@ -4059,7 +4074,8 @@ details[open] > summary:not(.plain)::after {
 .street-dialog {
   position: fixed;
   z-index: 20;
-  inset: 12px 12px auto calc(var(--panel-width) + 24px);
+  inset-block: 12px auto;
+  inset-inline: calc(var(--panel-width) + 24px) 12px;
   margin: 0;
   border: none;
   border-radius: var(--radius);
@@ -5316,6 +5332,8 @@ body:has(.measure-bar) .offline-notice {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* dir="auto": a Latin name keeps the list's alignment */
+  text-align: match-parent;
 }
 .departure-list .track {
   margin-inline-start: 0;
@@ -5441,6 +5459,22 @@ body:has(.measure-bar) .offline-notice {
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 36px);
   }
 }
+.indoor-levels-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 4px;
+  border-block-end: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 10px;
+  line-height: 1.1;
+  text-align: center;
+}
+.indoor-levels-head svg {
+  width: 16px;
+  height: 16px;
+}
 .indoor-levels button {
   min-width: 40px;
   min-height: 36px;
@@ -5449,6 +5483,8 @@ body:has(.measure-bar) .offline-notice {
   color: var(--fg);
   font-weight: 600;
   cursor: pointer;
+  /* "-1", not "1-", in Arabic */
+  direction: ltr;
 }
 .indoor-levels button[aria-pressed="true"] {
   background: var(--accent);

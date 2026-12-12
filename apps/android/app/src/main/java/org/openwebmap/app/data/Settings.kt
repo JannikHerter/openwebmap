@@ -190,4 +190,15 @@ class Settings(context: Context) {
         }
         local.edit { putBoolean("timeline", p.timeline) }
     }
+
+    /**
+     * The regions the map has offered for download (#136), on this phone: each is offered once,
+     * not every time the app opens.
+     */
+    fun offlineOffersShown(): Set<String> = local.getStringSet("offlineOffersShown", null).orEmpty().toSet()
+
+    fun offlineOfferShown(id: String) {
+        val shown = offlineOffersShown()
+        if (id !in shown) local.edit { putStringSet("offlineOffersShown", shown + id) }
+    }
 }

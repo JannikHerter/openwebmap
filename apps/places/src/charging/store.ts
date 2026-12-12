@@ -211,9 +211,18 @@ export class ChargingStore {
 
   /**
    * Locations in the box, nearest to its centre first, at most `limit` (dense Dutch cities
-   * have thousands in a small box). `minKw`: only those with a connector at least this fast.
+   * have thousands in a small box). `minKw`: only those with a connector at least this fast;
+   * `sources`: only these publishers' (all when undefined).
    */
-  inBbox(w: number, s: number, e: number, n: number, limit = 500, minKw = 0): ChargingResponse {
+  inBbox(
+    w: number,
+    s: number,
+    e: number,
+    n: number,
+    limit = 500,
+    minKw = 0,
+    sources?: ReadonlySet<string>,
+  ): ChargingResponse {
     const found: Array<{ loc: FeedLocation; d: number }> = [];
     const cx = (w + e) / 2;
     const cy = (s + n) / 2;
@@ -223,6 +232,7 @@ export class ChargingStore {
         for (const loc of this.grid.get(`${x}:${y}`) ?? []) {
           const [lon, lat] = loc.lngLat;
           if (lon < w || lon > e || lat < s || lat > n) continue;
+          if (sources && !sources.has(loc.source)) continue;
           if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
           found.push({ loc, d: ((lon - cx) * kx) ** 2 + (lat - cy) ** 2 });
         }
@@ -237,7 +247,13 @@ export class ChargingStore {
    * Chargers within `withinM` of a line (a stretch of a route), nearest to the line first:
    * one lookup instead of one bbox per few km. Only the grid cells near the line are read.
    */
-  along(line: Array<[number, number]>, withinM: number, minKw = 0, limit = 300): ChargingResponse {
+  along(
+    line: Array<[number, number]>,
+    withinM: number,
+    minKw = 0,
+    limit = 300,
+    sources?: ReadonlySet<string>,
+  ): ChargingResponse {
     const lat0 = ((line[0]?.[1] ?? 50) * Math.PI) / 180;
     const kx = 111_320 * Math.cos(lat0);
     const ky = 110_540;
@@ -278,6 +294,7 @@ export class ChargingStore {
     const found: Array<{ loc: FeedLocation; d: number }> = [];
     for (const cell of cells)
       for (const loc of this.grid.get(cell) ?? []) {
+        if (sources && !sources.has(loc.source)) continue;
         if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
         const d = toLine(loc.lngLat);
         if (d <= withinM) found.push({ loc, d });

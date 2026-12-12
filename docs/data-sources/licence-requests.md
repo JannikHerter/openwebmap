@@ -8,7 +8,7 @@ are not kept here.
 
 ## Status
 
-| Request | To | Status (2026-12-05) | Unblocks |
+| Request | To | Status (2026-12-11) | Unblocks |
 |---|---|---|---|
 | Mobilithek account + organisation | Mobilithek (BMV) | Account created; organisation "OpenWebMap" **waiting for review** | See [Mobilithek](#mobilithek) |
 | Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05 | Imagery `de-sl` |
@@ -28,7 +28,12 @@ are not kept here.
 | SNCB, De Lijn/TEC, STIB, KNMI, mobiliteit.lu | Their portals | Not started (transit.md, weather.md) | Belgian transit, NL weather key, LU realtime |
 | Account for the Austrian GTFS (rail + 8 transport authorities); ask whether a script may download with it (token?) | Mobilitätsverbünde Österreich, `data.mobilitaetsverbuende.at`, `services@mobilitaetsverbuende.at` | Not started. Licence checked 2026-12-10: reuse, commercial use and changes allowed with attribution; downloads need the account | Austrian transit (research/2026-12-next-countries.md) |
 | API key for GTFS-RT and traffic messages | opentransportdata.swiss | Not started; also read the traffic messages' terms | Swiss transit delays, Swiss traffic |
-| Personal API key for the charging register | E-Control, `admin.ladestellen.at` | Not started; check the reuse terms | Live charging in Austria |
+| Personal API key for the charging register, and whether a public app may show its live states | E-Control, `admin.ladestellen.at`, `support@ladestellen.at` | Not started. The only reuse statements found (2026-12-11) are E-Control's CC BY 4.0 waiver and consent **for OpenStreetMap** (OSM wiki); ask for the same terms for an app | Live charging in Austria |
+| Reuse terms of the Spritpreisrechner API (`api.e-control.at/sprit/1.0`): public, no key, no licence stated | E-Control, `support@spritpreisrechner.at` | Not started | Fuel prices per station in Austria (research/2026-12-country-gaps.md) |
+| A live interface and licence for Austria's air quality measurements | Umweltbundesamt (AT), `umweltbundesamt.at` | Not started: current values are on its map, no documented API or licence found (2026-12-11) | Air quality in Austria |
+| A live interface and licence for NABEL's hourly values (and, through Cercl'Air, the cantons' networks) | BAFU, `bafu.admin.ch` | Not started: query page and "current situation" tables only; the station list is on opendata.swiss | Air quality in Switzerland |
+| Whether a warnings API exists yet (announced for Q2 2026 at the earliest) | MeteoSwiss, `opendatadocs.meteoswiss.ch` | Not started: check the docs first, ask if nothing is there | Weather warnings in Switzerland and Liechtenstein |
+| Redistribution terms of the MeteoAlarm feeds (Redistribution Hub: guide, SLAs) | MeteoAlarm / EUMETNET, `meteoalarm.org` | Not started: read the hub's documents first. Each national service may add terms | Weather warnings in Belgium (KMI/IRM's own data isn't open); a fallback for CH |
 | Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started; licence not found yet | Danish traffic |
 | GTFS on request + current terms | Rejseplanen Labs, `labs.rejseplanen.dk` | Not started; older terms were CC BY-ND (not usable) | Danish transit |
 

@@ -1,0 +1,47 @@
+package org.openwebmap.app.core.offline.search
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** House numbers that are a range of numbers ("8A-8C"), as search.rs reads them. */
+class HouseNumberRangeTest {
+    private fun w(s: String) = wordsFolded(fold(s), false)
+
+    @Test
+    fun `a range with letters is read as one number`() {
+        val r = hnReadings(w("Lëtzebuergerstrooss 8A-8C, Frisange"))
+        assertEquals("8a-8c", r[0].second)
+        assertEquals(listOf("letzeburgerstrooss", "frisange"), r[0].third)
+        assertEquals("12-14a", hnReadings(w("Hauptstraße 12-14a Köln"))[0].second)
+        assertEquals("5a-c", hnReadings(w("Hauptstraße 5a-c Köln"))[0].second)
+        // … but not a letter after a number without one ("12 a"), nor a postcode
+        assertEquals("12a", hnReadings(w("Hauptstraße 12 a"))[0].second)
+        assertFalse(hnReadings(w("Hauptstraße 12a 50667 Köln")).any { '-' in it.second })
+    }
+
+    @Test
+    fun `a range covers its ends and the numbers between them`() {
+        assertTrue(hnRangeCovers("8a-8c", "8a"))
+        assertTrue(hnRangeCovers("8a-8c", "8b"))
+        assertTrue(hnRangeCovers("8a-8c", "8c"))
+        assertTrue(hnRangeCovers("8a-8c", "8"))
+        assertFalse(hnRangeCovers("8a-8c", "8d"))
+        assertFalse(hnRangeCovers("8a-8c", "9"))
+        assertTrue(hnRangeCovers("5a-c", "5b"))
+        assertFalse(hnRangeCovers("5a-c", "6"))
+        // one side of the street
+        assertTrue(hnRangeCovers("12-16", "12") && hnRangeCovers("12-16", "14") && hnRangeCovers("12-16", "16"))
+        assertFalse(hnRangeCovers("12-16", "13") || hnRangeCovers("12-16", "13a") || hnRangeCovers("12-16", "18"))
+        assertTrue(hnRangeCovers("12-16", "14a"))
+        // both sides
+        assertTrue(hnRangeCovers("12-15", "13"))
+        // no range: a sub-number, the wrong way round, a block, not a number
+        assertFalse(hnRangeCovers("14/1", "14"))
+        assertFalse(hnRangeCovers("12-1", "5"))
+        assertFalse(hnRangeCovers("1-99", "51"))
+        assertFalse(hnRangeCovers("12-h", "12"))
+        assertFalse(hnRangeCovers("8a-8c", "8a-8c"))
+    }
+}

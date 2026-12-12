@@ -244,12 +244,19 @@ test("rain radar shows one DWD image per frame with a time slider", async ({ pag
   await mapReady(page);
   await openLayers(page);
   const image = page.waitForResponse(
-    (r) => /\/api\/places\/v1\/radar\/\d{12}\/image$/.test(r.url()) && r.status() === 200,
+    // (naming the national products it credits: they're drawn in only then)
+    (r) =>
+      /\/api\/places\/v1\/radar\/\d{12}\/image\?sources=meteoswiss,geosphere$/.test(r.url()) &&
+      r.status() === 200,
     { timeout: 40_000 },
   );
   await page.getByRole("button", { name: "Rain radar", exact: true }).click();
   expect((await image).headers()["content-type"]).toBe("image/png");
   await expect.poll(() => hasLayer(page, "owm-radar")).toBe(true);
+  // Switzerland's and Austria's products are drawn into the frames: credited with DWD
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText(
+    "Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)",
+  );
   await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Deutscher Wetterdienst");
   const slider = page.getByRole("slider", { name: "Radar time" });
   await expect(slider).toBeVisible();
@@ -261,6 +268,41 @@ test("rain radar shows one DWD image per frame with a time slider", async ({ pag
   await page.getByRole("button", { name: "Rain radar", exact: true }).click();
   await expect.poll(() => hasLayer(page, "owm-radar")).toBe(false);
   await expect(slider).toBeHidden();
+});
+
+test("rain radar asks again for a frame that loaded slowly", async ({ page }) => {
+  // the server gives the Swiss and Austrian data 6 s, then answers with DWD's image alone and
+  // draws them in afterwards: a slow first answer is asked for again after 15 and 60 s (any
+  // frame in the radar's first minute is too; radar-again.test.ts tells the two rules apart)
+  test.setTimeout(120_000);
+  const time = "2026-11-24T15:00:00.000Z";
+  const frames = [{ id: "202611241500", time, forecast: false }];
+  await page.route("**/api/places/v1/radar/frames", (route) =>
+    route.fulfill({
+      json: { frames, now: "202611241500", minZoom: 4, maxZoom: 10, bounds: [1.5, 45.5, 18.5, 56] },
+    }),
+  );
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const asked: Array<{ url: string; at: number }> = [];
+  await page.route(/\/api\/places\/v1\/radar\/\d{12}\//, async (route) => {
+    asked.push({ url: route.request().url(), at: Date.now() });
+    if (asked.length === 1) await new Promise((r) => setTimeout(r, 6000));
+    await route.fulfill({ status: 200, contentType: "image/png", body: png });
+  });
+  await page.goto("/#map=8/51.0/7.0");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Rain radar", exact: true }).click();
+  await expect.poll(() => asked.length, { timeout: 40_000 }).toBe(2);
+  expect(asked[1]?.url).toMatch(/\/image\?sources=meteoswiss,geosphere&again=1$/);
+  // after the slow answer, not at once
+  expect((asked[1]?.at ?? 0) - (asked[0]?.at ?? 0)).toBeGreaterThan(15_000);
+  await expect.poll(() => asked.length, { timeout: 70_000 }).toBe(3);
+  expect(asked[2]?.url).toMatch(/&again=2$/);
+  expect((asked[2]?.at ?? 0) - (asked[0]?.at ?? 0)).toBeGreaterThan(60_000);
 });
 
 test("air quality layer: a dot per station, a legend, and what was measured on click", async ({

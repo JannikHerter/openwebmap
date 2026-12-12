@@ -94,6 +94,7 @@ class EvTest {
             assertTrue(line.first().lon > 6 + 0.0142 * 115 && line.last().lon < 6 + 0.0142 * 205)
             assertEquals("50", r.param("minKw"))
             assertEquals("2000", r.param("within"))
+            assertEquals("ndw,chargy,ocpdb,bnetza,bfe", r.param("sources"))
             ok("""{"locations":[{"id":"x","lngLat":[${6 + 0.0142 * 180},50.941],"connectors":[{"plug":"ccs","powerKw":150,"dc":true,"total":4}],"source":"ndw"}],"fetched":{}}""")
         }
         val stops = planChargingStops(charging, long, 250)!!

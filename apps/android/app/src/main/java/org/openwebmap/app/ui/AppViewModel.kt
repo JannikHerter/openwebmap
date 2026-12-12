@@ -455,8 +455,11 @@ data class LiveViewUi(
 /** Starting a share: what went wrong, if anything. */
 enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 
-/** "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no total). */
-data class LiveCount(val free: Int, val total: Int?, val parking: Boolean)
+/**
+ * "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no
+ * total). `source`: the charging feed's id ("bfe"), for the list's credit line.
+ */
+data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
 
 /** A gas station's price in the list: its own (MTS-K), or the country's maximum price (`max`). */
 data class FuelBadge(val kind: String, val price: Double, val max: Boolean, val source: String)
@@ -1890,6 +1893,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * stations (web: `useChargingAvailability`, `useParkingAvailability`, `useFuelPrices`).
      */
     private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>) {
+        categoryLiveAt = System.currentTimeMillis()
         val chargers = places.filter { chargingRow(it, categories) }
         val parks = places.filter { parkingRow(it, categories) }
         val stations = places.filter { fuelRow(it, categories) }
@@ -1904,24 +1908,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val live = HashMap<String, LiveCount>()
         if (chargers.isNotEmpty()) {
             val locations = try {
-                c.charging.inBox(boxOf(chargers)).locations
+                c.charging.inBox(boxOf(chargers)).locations.also { categoryChargingOkAt = System.currentTimeMillis() }
             } catch (_: ApiException) {
+                // the last counts stay until they are CHARGING_LIST_MAX_AGE_MS old
+                if (System.currentTimeMillis() - categoryChargingOkAt < CHARGING_LIST_MAX_AGE_MS) {
+                    val ids = chargers.mapTo(HashSet()) { it.id }
+                    for ((id, count) in _ui.value.categoryLive) if (!count.parking && id in ids) live[id] = count
+                }
                 emptyList()
             }
             for (p in chargers) {
                 val loc = locationFor(locations, p) ?: continue
                 // a status not reported for a day isn't shown as live (the card says how old it is)
                 val a = if (freshStatus(loc)) availability(loc) else null
-                if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false)
+                if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false, source = loc.source)
             }
         }
         if (parks.isNotEmpty()) {
-            for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, c.parking.inBox(boxOf(parks)))) {
+            // each feed on its own: a failed one doesn't blank the other's counts. The car parks'
+            // go with a failed lookup (the charging counts above stay a while)
+            val sites = try {
+                c.parking.inBox(boxOf(parks))
+            } catch (_: ApiException) {
+                emptyList()
+            }
+            for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)) {
                 freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true) }
             }
         }
         val fuel = HashMap<String, FuelBadge>()
-        val res = if (stations.isNotEmpty()) c.fuel.inBox(boxOf(stations)) else null
+        val res = if (stations.isNotEmpty()) {
+            try {
+                c.fuel.inBox(boxOf(stations))
+            } catch (_: ApiException) {
+                null
+            }
+        } else {
+            null
+        }
         if (res != null) {
             // feed stations added to the list carry their own id: theirs, and not an OSM one's
             val listed = stations.map { it.id }.toSet()
@@ -1939,6 +1963,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryLive = live, categoryFuel = fuel) else it }
+    }
+
+    /** When the list's live counts were last asked for. */
+    private var categoryLiveAt = 0L
+
+    /** When the charging feed last answered for the list. */
+    private var categoryChargingOkAt = 0L
+
+    fun categoryLiveAgeMs(): Long = System.currentTimeMillis() - categoryLiveAt
+
+    /**
+     * The list's live counts and prices asked again while it is shown: the places service drops
+     * charging counts that got old (web: CategoryPanel.tsx `useChargingAvailability`).
+     */
+    suspend fun refreshCategoryLive() {
+        val s = _ui.value
+        categoryLiveAt = System.currentTimeMillis()
+        if (s.categoryPlaces.isEmpty() || s.categoryFromPhone) return
+        try {
+            loadCategoryLive(s.categories, s.categoryPlaces)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // the last counts stay until the next try
+        }
     }
 
     /**
@@ -2568,8 +2617,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- offline ----------------------------------------------------------------------------
 
-    /** Regions whose offer was closed (this run of the app): not offered again. (Before the
-     * init below: it reads it at once.) */
+    /** Regions offered in an earlier run of the app: not offered again (#136), each shows in one
+     * run only; the offline settings list them all. (Before the init below: it reads them at once.) */
+    private val offeredBefore = c.settings.offlineOffersShown()
+
+    /** Regions whose offer was closed (this run of the app): gone at once. */
     private val offersClosed = mutableSetOf<String>()
 
     init {
@@ -2602,7 +2654,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else (_ui.value.offlineAvailable.orEmpty() + c.offline.installed.value)
             .filter { it.contains(at) }
             .minByOrNull { r -> r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE }
-        val offer = here?.takeIf { it.id !in installed && it.id != loading && it.id !in offersClosed }
+        val offer = here?.takeIf { it.id !in installed && it.id != loading && it.id !in offersClosed && it.id !in offeredBefore }
         _ui.update { if (it.offlineOffer == offer) it else it.copy(offlineOffer = offer) }
     }
 
@@ -2612,6 +2664,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         downloadRegion(region)
         push(Panel.OFFLINE)
     }
+
+    /** The offer is on the screen: in the next run of the app it is not offered again. */
+    fun offerShown(region: OfflineRegion) = c.settings.offlineOfferShown(region.id)
 
     fun closeOffer() {
         _ui.value.offlineOffer?.let { offersClosed += it.id }

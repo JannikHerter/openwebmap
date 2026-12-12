@@ -186,7 +186,14 @@ fun isTransitStop(place: Place): Boolean {
 data class WarningText(val headline: String = "", val description: String? = null)
 
 /**
- * An official weather warning (Deutscher Wetterdienst, KNMI): packages/shared `WeatherWarning`.
+ * The warning publishers this app credits (ui/Weather.kt `warningSourceRes`): the service
+ * sends only theirs, so a publisher added later never shows under another one's credit.
+ */
+val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux")
+
+/**
+ * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux):
+ * packages/shared `WeatherWarning`.
  * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …); `severity`: moderate, severe, extreme.
  */
 @Serializable
@@ -194,15 +201,15 @@ data class WeatherWarning(
     val id: String,
     val group: String = "",
     val severity: String = "moderate",
-    /** Official headline (German for DWD). */
+    /** Official headline (German for DWD); empty when the publisher sends no text (GeoSphere). */
     val headline: String = "",
     val description: String? = null,
     val instruction: String? = null,
     val onset: String? = null,
     val expires: String? = null,
-    /** dwd or knmi. */
+    /** dwd, knmi, geosphere or meteolux. */
     val source: String = "dwd",
-    /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI). */
+    /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux). */
     val lang: String? = null,
     val translations: Map<String, WarningText> = emptyMap(),
 ) {
@@ -255,6 +262,13 @@ private data class AirStationsResponse(val stations: List<AirStation> = emptyLis
 /** A frame of the rain radar: `id` ("202611241500") names its image; `forecast`: a nowcast, not measured. */
 @Serializable
 data class RadarFrame(val id: String, val time: String = "", val forecast: Boolean = false)
+
+/**
+ * A radar frame's image (web: RadarLayer.tsx `imageOf`). `sources`: the national products the
+ * radar's credit names (Chrome.kt), drawn into DWD's frame only for a client that credits them.
+ */
+fun radarImageUrl(serverUrl: String, id: String): String =
+    "$serverUrl/api/places/v1/radar/$id/image?sources=meteoswiss,geosphere"
 
 /** The rain radar's frames: the last hour and two hours of forecast (apps/places radar.ts). */
 @Serializable
@@ -374,13 +388,17 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     }
 
     /**
-     * Official weather warnings at these points (a place, or samples along a route): Germany's
-     * and the Netherlands'. None when the service has no answer.
+     * Official weather warnings at these points (a place, or samples along a route): Germany's,
+     * the Netherlands', Austria's and Luxembourg's. Only of the publishers this app can credit
+     * ([WARNING_SOURCES]). None when the service has no answer.
      */
     suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
         if (points.isEmpty()) return emptyList()
         val q = points.joinToString(";") { "${coord(it.lon, 4)},${coord(it.lat, 4)}" }
-        return get<WarningsResponse>("/api/places/v1/warnings", listOf("points" to q))?.warnings.orEmpty()
+        return get<WarningsResponse>(
+            "/api/places/v1/warnings",
+            listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
+        )?.warnings.orEmpty()
     }
 
     /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */

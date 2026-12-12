@@ -16,9 +16,10 @@
 # Every limit can be changed in the environment (e.g. VALHALLA_MEMORY=6g). The data scripts
 # restart services with `start`/`restart`, which keeps these limits.
 services:
-  # timetable + realtime: full speed from 1.5 GB (measured) with the patched image
-  # (MOTIS_IMAGE, build-transit-motis.sh). The upstream image holds the timetable in its heap:
-  # ~1.9 GB with realtime, peaks above 2 GB (killed at this limit; give it MOTIS_MEMORY=3g)
+  # timetable + realtime with the patched image (MOTIS_IMAGE, build-transit-motis.sh): fine at
+  # 2 GB with the Swiss timetable, 1.5 GB a little slower (measured 2026-12-11). The upstream
+  # image holds the timetable in its heap: ~1.9 GB with realtime before CH, peaks above 2 GB
+  # (killed at this limit; give it MOTIS_MEMORY=3g, more with CH: not measured)
   motis:
     mem_limit: "${MOTIS_MEMORY:-2g}"
     memswap_limit: "${MOTIS_MEMORY:-2g}"

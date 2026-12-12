@@ -13,6 +13,7 @@ import { useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
 import { Departures } from "../transit/Departures.tsx";
 import { isTransitStop } from "../transit/stops.ts";
+import { AddressText } from "../ui/AddressText.tsx";
 import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { EmbedDialog } from "../ui/EmbedDialog.tsx";
@@ -275,7 +276,9 @@ export function PlaceCard({ place }: { place: Place }) {
                 <p className="muted">{t("nearbyPlace", { place: place.name })}</p>
               ) : null}
               <p className="muted">
-                {place.lngLat[1].toFixed(5)}, {place.lngLat[0].toFixed(5)}
+                <bdi dir="ltr">
+                  {place.lngLat[1].toFixed(5)}, {place.lngLat[0].toFixed(5)}
+                </bdi>
               </p>
             </>
           ) : null}
@@ -414,7 +417,7 @@ export function PlaceCard({ place }: { place: Place }) {
           <li>
             <Icon name="pin" />
             <span className="detail-text">
-              {address.text}
+              <AddressText text={address.text} />
               <ContactSource source={address.source} />
             </span>
             <CopyButton text={address.text} label={t("copyAddress")} />
@@ -508,7 +511,10 @@ export function PlaceCard({ place }: { place: Place }) {
           <li key={phone}>
             <Icon name="phone" />
             <span className="detail-text">
-              <a href={telUrl(phone)}>{phone}</a>
+              {/* "+49 30 22610" in any language ("22610 30 49+" in Arabic otherwise) */}
+              <a href={telUrl(phone)} dir="ltr">
+                {phone}
+              </a>
               <ContactSource source={phones.source} />
             </span>
             <CopyButton text={phone} label={t("copyPhone")} />

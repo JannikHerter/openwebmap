@@ -27,6 +27,13 @@ const hourFmt = new Intl.DateTimeFormat(locale, {
   timeZone: "Europe/Berlin",
 });
 const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+// "3 mm", in Arabic "3 مم" (a Latin "mm" would read "mm 3" there)
+const precipFmt = new Intl.NumberFormat(locale, {
+  style: "unit",
+  unit: "millimeter",
+  unitDisplay: "short",
+  maximumFractionDigits: 0,
+});
 
 export const temp = (c: number) => `${Math.round(c)}°`;
 
@@ -83,7 +90,7 @@ export function Forecast({ lngLat }: { lngLat: LngLat }) {
               <strong>{temp(d.maxC)}</strong> <span className="muted">{temp(d.minC)}</span>
             </span>
             {d.precipMm >= 0.5 ? (
-              <span className="muted">{Math.round(d.precipMm)} mm</span>
+              <span className="muted">{precipFmt.format(d.precipMm)}</span>
             ) : (
               <span />
             )}

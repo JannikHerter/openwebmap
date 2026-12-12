@@ -10,6 +10,11 @@ export const TRANSIT_SOURCES: Array<{ name: string; licence: string; url: string
     licence: "CC BY 4.0",
     url: "https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/",
   },
+  {
+    name: "opentransportdata.swiss",
+    licence: "open data",
+    url: "https://opentransportdata.swiss/en/terms-of-use/",
+  },
   { name: "MOTIS", licence: "MIT", url: "https://github.com/motis-project/motis" },
 ];
 

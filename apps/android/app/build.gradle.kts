@@ -186,6 +186,32 @@ aboutLibraries {
     }
 }
 
+/**
+ * What the UI tests download beyond the build itself: the test APK's libraries and UTP, the
+ * runner Gradle starts for the managed devices. CI's android job resolves them (ci.yml), so
+ * they are in the Gradle cache entry it saves, which android-ui.yml only reads: fetched from
+ * Maven Central on every run of both devices, they failed the UI tests with 429 (Too Many
+ * Requests) when several PRs pushed at once. Only the files: no transforms, which would grow
+ * the cache entry by far more.
+ */
+tasks.register("resolveUiTestDependencies") {
+    // the downloaded libraries only: the classpaths also hold the app itself
+    val downloaded = { configuration: String ->
+        configurations.named(configuration).map { classpath ->
+            classpath.incoming.artifactView {
+                componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            }.files
+        }
+    }
+    val uiTestDependencies = files(
+        downloaded("debugAndroidTestCompileClasspath"),
+        downloaded("debugAndroidTestRuntimeClasspath"),
+        downloaded("unified-test-platform-gradle-work-action"),
+    )
+    inputs.files(uiTestDependencies)
+    doLast { logger.lifecycle("${uiTestDependencies.files.size} files of the UI tests resolved") }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)

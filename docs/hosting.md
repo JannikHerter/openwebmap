@@ -13,7 +13,7 @@ re-architecting.
 | Valhalla | C++ service | ~3 GB RAM: 1–1.5 GB process ([with jemalloc](#valhalla-memory)) + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.3–0.6 GB RAM (heap cap 512 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
-| Public transport | MOTIS 2 (timetables, no street graph) | 1.5 GB limit for full speed with realtime; 2.1 GB disk | more replicas |
+| Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
@@ -41,7 +41,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
-  cache: full speed from a 1.5 GB limit, slower at 1 GB. The transit service ~0.2 GB, up to
+  cache: 2 GB is fine with the Swiss timetable, 1.5 GB works a little slower (departures;
+  measured 2026-12-11, data-sources/transit.md), 1 GB is slow. The transit service ~0.2 GB, up to
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
@@ -55,7 +56,14 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   ~0.3–0.4 GB (peak ~0.6 GB while the German live charging snapshot downloads, every 6 hours,
   and ~0.7 GB for a few seconds while the charging register downloads: after every start, and
   on the days it publishes a new file; measured 2026-12-09: live heap 104 MB without it, 213
-  MB with it, ~300 MB at the snapshot's peak, peak RSS 699 MiB after a start). The two can
+  MB with it, ~300 MB at the snapshot's peak, peak RSS 699 MiB after a start; the Swiss
+  charge points, 2026-12-11: ~5 MB kept; for the second their 27 MB file is parsed ~40 MB
+  of heap, ~110 MB of RSS with the file, when it is downloaded every 6 hours, and from the
+  cache at each start, before the register's download gets far; the radar's Swiss and
+  Austrian layers while someone watches the radar: ~30 MB kept, dropped after 10 idle
+  minutes; RSS 87 → at most 200 MB in a 36-minute run against the real publishers with the
+  384 MB heap cap, 143 MB after; the 8 GB file turns them off, `PLACES_RADAR_FOREIGN=0`).
+  The two can
   add up when a new register file arrives late in a snapshot (~0.8 GB, over the 768 MB
   limit: a restart; rare, the register changes every few weeks). Places also reads the big
   archives now: the terrain for a place's ground height (ADR 0017) and, while a phone
@@ -649,8 +657,9 @@ owm-transit-refresh`. The import itself peaked at 7.8–8.5 GB (four runs on 202
 on the 16 GB box (openwebmap.org, no swap; measured 2026-12-05 with every service running)
 it peaked at 8.4 GB in 3 min, with 2.1 GB still available at the lowest point, and was
 killed at a 6 GB limit. Those numbers are from zipped feeds: imported from unpacked
-folders with only the trips of the imported days (since 2026-12-10), the same import needs
-4.6 GB of heap and finishes at a 5 GB limit ([data-sources/transit.md#import-memory](data-sources/transit.md#import-memory)).
+folders with only the trips of the imported days (since 2026-12-10), the same import needed
+4.6 GB of heap and finished at a 5 GB limit; with the Swiss timetable (2026-12-11) 5.2 GB of
+heap, at a peak of 5.9 GB ([data-sources/transit.md#import-memory](data-sources/transit.md#import-memory)).
 The timer there runs with `TRANSIT_IMPORT_MEM=9g` (drop-in
 `~/.config/systemd/user/owm-transit-refresh.service.d/memory.conf`): an import that needs
 more is killed in its own container, and the live data stays as it was. Each import restarts `motis` and `transit`
@@ -679,9 +688,14 @@ as it is.
 
 `.github/workflows/transit-import.yml` runs daily at 05:05 UTC, after OpenOV's nightly
 timetable and after the monitor's 05:00 slot (a run before it would count for the day
-before, and the check would alert at 07:00). GitHub starts schedules late under load
-(sometimes not at all) and turns them off in a public repository after 60 days without
-activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runner (2026-12-09, nothing cached): downloads 51 s, import
+before, and the check would alert at 07:00). GitHub starts schedules late under load, and
+sometimes not at all (on 2026-12-11, the first scheduled day, it started none). So two backup
+schedules follow at 05:35 and 06:05: their first job (`due`) asks GitHub's API whether a run
+uploaded since 05:00 UTC (`scripts/data/transit-uploaded-since.sh`, by the step "Upload to the
+box") and imports only if none did; one at a time (the workflow's concurrency group), so a
+backup asks once the run before it has finished. GitHub also turns schedules off in a public
+repository after 60 days without activity; the monitor's grace (until 07:00 UTC) is what
+catches a day without an upload. On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
 1. It restores the feed files of the last run from the Actions cache, with the publishers'
@@ -689,8 +703,10 @@ activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runne
    636 MB come again only when DELFI publishes a new file (304 on most days), OpenOV's
    ~270 MB daily. A changed set of feeds is cached under a new key and the older entries are
    deleted once the new one is listed (one ~0.93 GB entry of the repository's 10 GB). Pull
-   requests only restore it. A week without a run lets the cache expire, and the next run
-   downloads everything once.
+   requests only restore it. A week without a run lets the cache expire, and so does the
+   repository going over 10 GB of caches (on 2026-12-11 the Android jobs' Gradle caches
+   pushed it out): the next run downloads everything once, and a feed whose server is down
+   then has no older file, which fails the run before the import.
 2. `import-transit.sh build` with the upstream MOTIS image (the patched one is in no
    registry). The box serves the result with its patched build: an upstream import of the
    same feeds gave the same answers there as a patched one ([data-sources/transit.md#import](data-sources/transit.md#import)).
@@ -699,7 +715,9 @@ activity; the monitor's grace (until 07:00 UTC) is what catches that. On a runne
 3. `upload-transit.sh` rsyncs `data/transit/build/data` into the box's
    `data/transit/upload/data` (yesterday's copy is rsync's basis; how much that saves isn't
    measured: OpenOV renumbers its trips every night), then `manifest.sha256` (every file's
-   SHA-256). A failed download stops the run before this step.
+   SHA-256). A feed whose download failed is in the import with its older file (from the
+   cache), so one publisher's outage doesn't hold the other countries back: the import lists
+   it in `.stale-feeds`, and the run fails after the upload.
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
 (also after a reboot). The refresh takes the manifest out of the upload directory, copies the
@@ -707,11 +725,14 @@ data to `data/transit/live.upload`, accepts it only if the copy holds exactly th
 manifest lists with those contents (regular files only), and only if its MOTIS config and
 feed lists name no address that the box's own `transit-feeds.sh` doesn't list (or the
 transit service's realtime relay), and only if it is newer than the live data; then it
-swaps it in like its own import. The copy (2.1 GB; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
+swaps it in like its own import. The copy (2.4 GB with the Swiss timetable; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
 harmless. In this mode there is no timer: a day without an upload is a day without a run, and
 the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do a failed
-download or import (the workflow fails and uploads nothing), a rejected upload and a failed
-swap (the run exits with an error); yesterday's data stays live in each case. A pull request that changes
+import (the workflow fails and uploads nothing), a rejected upload and a failed swap (the
+run exits with an error); yesterday's data stays live in each case. An upload whose
+`.stale-feeds` names feeds is swapped in, and then the run exits with an error that names
+them, like an import on the box with a failed download: the other countries are fresh, and
+the monitor alerts all the same. A pull request that changes
 the import scripts runs the import too, without the upload. A run from the Actions tab
 (`workflow_dispatch` on main) uploads as well.
 
@@ -788,8 +809,9 @@ GitHub, more code on the box (the API and the artifact's zip), and a token that 
 
 **When the import outgrows the runner.** A public repository's standard Linux runner has
 4 vCPU, 16 GB RAM and 14 GB of SSD (checked 2026-12-09; 84 GB were free); the import needs
-4.6 GB of heap for DE + NL + LU (7.8 GB before the feeds were unpacked into folders), so
-`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria, Switzerland or France each add
+5.2 GB of heap for DE + NL + LU + CH (4.7 GB without CH on 2026-12-11; 7.8 GB before the feeds were
+unpacked into folders), so
+`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria or France each add
 their timetable to the same import. How far that goes:
 [research/2026-12-transit-import-scaling.md](research/2026-12-transit-import-scaling.md). Beyond ~13 GB: run the same three steps
 (`download-transit.sh`, `import-transit.sh build`, `upload-transit.sh`) on an hourly cloud
@@ -931,7 +953,7 @@ are made from the region's OSM extract (~7 GB), which only the build host has.
 #### The search phase
 
 The search index (2.8 GB for DE, NL, BE and LU; 5.7 GB in format 2) is built from
-GraphHopper's Photon dumps (~3.3 GB) and the official address registers (~0.5 GB of
+GraphHopper's Photon dumps (~3.3 GB) and the official address registers (~0.76 GB of
 downloads), not from the OSM extract. With `SEARCH_ON=serve` (the default) the serve host
 downloads them and builds the index itself instead of an upload. Measured on the box on
 2026-12-09 (DE + NL + BE + LU, with the registers, format 2): 88 min in all, 14 min of

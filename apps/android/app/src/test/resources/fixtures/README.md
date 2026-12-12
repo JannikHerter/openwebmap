@@ -39,3 +39,9 @@ by `geocoder offline --bbox 9.045,48.515,9.065,48.525 --region tuebingen-mitte` 
 index of the Photon dumps of 2026-11-15 (Tübingen's old town, 1,521 places), with Wikipedia's
 texts added by `scripts/data/offline-wiki-texts.py`, then stored with 4 KB pages instead of
 64 KB (`PRAGMA page_size=4096; VACUUM`: 430 KB instead of 1.1 MB; the app reads either).
+
+`offline/hn-city.search.sqlite` is a region search index made by hand: `offline/hn-city.jsonl`
+(the dump of the geocoder's test `house_whose_city_is_not_its_streets`: 41 streets of Mersch's
+district Rollingen and a shop and a house on one of them whose address city is Rollingen),
+built with `geocoder build --out <dir> < hn-city.jsonl`, cut with `geocoder offline --index
+<dir> --bbox 6.09,49.72,6.19,49.75 --region hn-city` and stored with 4 KB pages (57 KB).

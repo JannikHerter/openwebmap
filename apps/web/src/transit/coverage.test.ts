@@ -17,13 +17,15 @@ describe("outsideTransitCoverage", () => {
       [6.1296, 49.6116], // Luxembourg
       [3.0573, 50.6292], // Lille
       [4.7762, 51.5719], // Breda
+      [8.5417, 47.3769], // Zürich
+      [9.5215, 47.141], // Vaduz
       [9.6842, 47.5459], // Lindau
       [12.9, 47.72], // Freilassing (next to Salzburg)
     ] as const)
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();
   });
 
-  it("knows the cities of Austria, Switzerland and Liechtenstein", () => {
+  it("knows Austrian cities", () => {
     for (const p of [
       [16.3725, 48.2083], // Wien
       [13.055, 47.8095], // Salzburg
@@ -32,8 +34,6 @@ describe("outsideTransitCoverage", () => {
       [15.4395, 47.0707], // Graz
     ] as const)
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBe("at");
-    expect(outsideTransitCoverage([[8.5417, 47.3769]])).toBe("ch"); // Zürich
-    expect(outsideTransitCoverage([[9.5215, 47.141]])).toBe("li"); // Vaduz
     // a trip from München to Salzburg: the Austrian end counts
     expect(
       outsideTransitCoverage([

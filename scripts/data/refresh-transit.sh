@@ -10,6 +10,9 @@
 #           this checkout lists) and swaps the copy in like an import (swap-staged.sh: a
 #           plan as the health check, else the previous data back). Run by
 #           owm-transit-upload.path whenever a manifest arrives (without one: an error).
+#           An upload whose .stale-feeds names feeds the uploader couldn't download (in it
+#           with their older files) is swapped in, and then the run fails, as an import
+#           with a failed download does: the monitor alerts.
 #
 # Why daily: OpenOV rebuilds the Dutch timetable every night with new trip ids. With a copy a
 # few days old, MOTIS matches only ~40 % of the Dutch realtime updates instead of ~95 %
@@ -147,10 +150,20 @@ if [[ $MODE == upload ]]; then
   if [[ -f $T/live/.import-done ]] && old="$(date -d "$(cat "$T/live/.import-done")" +%s)"; then
     ((new > old)) || reject "is not newer than the live data ($(cat "$T/live/.import-done"))"
   fi
+  # feed ids (a-z, 0-9, -) on lines of their own, or no file
+  stale=""
+  if [[ -e $staged.partial/.stale-feeds ]]; then
+    stale="$(head -c 200 "$staged.partial/.stale-feeds" | paste -sd ' ')"
+    [[ $stale =~ ^[a-z0-9-]+( [a-z0-9-]+)*$ ]] || reject "has an unreadable .stale-feeds"
+  fi
   mv -T "$staged.partial" "$staged"
   echo "==> upload checked: import of $done_at, from $(head -c 200 "$staged/.built-by" 2>/dev/null || echo "?")"
   STAGED=.upload "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
   echo "==> $(date -Is) done"
+  if [[ -n $stale ]]; then
+    echo "    but not downloaded today, so imported with their older files: $stale" >&2
+    exit 1
+  fi
   exit 0
 fi
 

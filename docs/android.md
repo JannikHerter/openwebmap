@@ -220,7 +220,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
-  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI;
+  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language) and the air quality of the nearest
   measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
   (Wikivoyage) and open reviews (Mangrove, `core/api/Reviews.kt`). A review is written without
@@ -243,7 +243,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `map/transitLayer.ts`; its badge image is drawn by `MapController.transitBadge`, and the POI
   filter it needs travels in the POI layer's `metadata["owm:transit-filter"]`), hiking and cycle
   routes, indoor maps with a floor picker
-  from zoom 17 (`levelsOf`, web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
+  from zoom 17 (the floors drawn where no panel covers the map, the map dimmed off the ground
+  floor, the basemap's shops on other floors hidden: `otherFloorPois`; web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
   archive), and "3D", which tilts the map so the buildings stand up (a building with
   `building:part`s is drawn by its parts, its outline flat: `core/geo/BuildingParts.kt`, web:
   `map/buildings3d.ts`, which marks those outlines with feature-state; MapLibre Native has no
@@ -767,7 +768,8 @@ or `adb -s <serial> emu geo fix <lon> <lat>` every few seconds, then open the da
 
 A region is three files from the server, downloaded under Settings → Offline maps (or from the
 card the map shows, zoomed in on a place a region of the server covers that is not on the
-phone: "Herunterladen", or closed for this run of the app) and kept in
+phone: "Herunterladen"; each region is offered in one run of the app only, the next start
+doesn't show it again, and closing it hides it at once) and kept in
 the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the

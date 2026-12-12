@@ -1,9 +1,9 @@
-import { test as base, type Page } from "@playwright/test";
+import { test as base, type Page, type Route } from "@playwright/test";
 
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
- * The test runner the e2e suites use: Playwright's, with four additions.
+ * The test runner the e2e suites use: Playwright's, with five additions.
  *
  * 1. Every `page.goto()` and `page.reload()` returns only once the app's lazily loaded code is
  *    in (dev build). The dev build serves the app as hundreds of single modules; the views
@@ -20,7 +20,13 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    30 plans, then one every 2 s, and all tests are one client: the car and bike tests used
  *    that up, and a public transport test got a 429 depending on what ran before it. Now only
  *    the tests about public transport use it.
- * 4. A failed test says when the environment had a hand in it: Chrome aborted requests with
+ * 4. The places service's lookups and the traffic service's requests that their rate limits
+ *    refused are asked again until they are answered (`withoutRateLimit`): the tests about the
+ *    places service's live feeds (car parks, weather, charging stops) got a 429 depending on
+ *    how many place cards had been opened before them, and the traffic tests (flow lines, the
+ *    sources panel) one after a full run in the machine's other e2e slot had used up the
+ *    traffic service's limit: mostly on phones, whose tests run after the desktop ones.
+ * 5. A failed test says when the environment had a hand in it: Chrome aborted requests with
  *    ERR_NETWORK_CHANGED (it drops every open connection when it sees the machine's network
  *    change; seen in bursts while other worktrees ran Docker containers), or one of our
  *    services refused a request with 429 (its per-client rate limit: all tests are one client).
@@ -68,6 +74,10 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
           url.pathname === "/api/transit/v6/plan" && url.searchParams.get("numItineraries") === "1",
         (route) => route.fulfill({ json: { itineraries: [], direct: [] } }),
       );
+      await page.route(
+        (url) => PLACES_LIMITED.test(url.pathname) || url.pathname.startsWith(TRAFFIC_API),
+        (route) => withoutRateLimit(route),
+      );
       const networkChanged: string[] = [];
       const limited: string[] = [];
       const at = () => new Date().toISOString();
@@ -103,14 +113,68 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
 const PATCHED = Symbol("owm:settles-navigations");
 
 /**
+ * The places service's lookups that count against a client's `lookups` and `charging` limits
+ * (apps/places/src/server.ts: 60, then one a second). Not its tiles (`/v1/street/tiles/*`), which
+ * have a limit of their own.
+ */
+const PLACES_LIMITED =
+  /^\/api\/places\/v1\/(media|reviews(\/summary)?|street(\/(?!tiles\/)[^/]+\/[^/]+)?|parking|forecast|charging\/along)$/;
+
+/**
+ * The traffic service: every request counts against a client's limit (apps/traffic/src/server.ts:
+ * 180, then three a second; the sources list 60, then one a second).
+ */
+const TRAFFIC_API = "/api/traffic/v1/";
+
+/**
+ * A request the places or traffic service refused for the client's rate limit is asked again
+ * until it is answered (the limits give one or more a second), within the app's own deadline
+ * for the request (REQUEST_TIMEOUT_MS, 15 s). All tests are one client to them, both e2e slots
+ * of the machine too: a full run used up `lookups` with place cards, and the car parks, weather
+ * forecast and charging stops tests, which use the live feeds, got a 429 and nothing to show;
+ * a full run in the other slot used up the traffic service's limit, and the flow lines and the
+ * sources panel stayed empty ("Live traffic can't be loaded right now"). Now that costs them
+ * time, not the answer. Writes (`POST /v1/reviews`) go through untouched.
+ *
+ * Asked every 250 ms: a refused request costs the service nothing (the limiter only counts
+ * the ones it lets through), and whoever asks first after the bucket has refilled gets the
+ * answer. Asked once a second, a test lost that race again and again to a run in the other
+ * slot that asked as often, and the sources panel's still had no answer after 12 s.
+ */
+async function withoutRateLimit(route: Route): Promise<void> {
+  if (route.request().method() !== "GET") return route.fallback();
+  const deadline = Date.now() + 12_000;
+  for (;;) {
+    const response = await route.fetch();
+    if (response.status() !== 429 || Date.now() > deadline) return route.fulfill({ response });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+/**
  * Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). When the
  * network drops a module request (ERR_NETWORK_CHANGED), the page is loaded again, as the app
  * does itself for its users (src/lib/lazy.ts; that reload ends this page too). The same when
  * a module the entry imports statically was dropped: then src/main.tsx never ran, the page
  * keeps its boot screen for good and has no `__owmLoadAll` to wait for (a test failed on the
  * boot screen that way). The test has done nothing on the page yet.
+ *
+ * The app may be loading the page again at the same moment (a dropped view it renders), and
+ * then one page load cancels the other: Chrome aborts the older one (ERR_ABORTED), and
+ * Playwright's reload fails for either, its own or the app's. The newer one still loads.
  */
 async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<void> {
+  const reloadPage = async () => {
+    // armed first: the page load that replaces a cancelled one may be quick
+    const loaded = page.waitForEvent("load");
+    loaded.catch(() => {}); // (unused when the reload fails otherwise: the page closes)
+    try {
+      await reload();
+    } catch (err) {
+      if (!(err instanceof Error && err.message.includes("net::ERR_ABORTED"))) throw err;
+      await loaded;
+    }
+  };
   let again: (() => Promise<unknown>) | undefined;
   for (let attempt = 1; ; attempt++) {
     try {
@@ -130,7 +194,7 @@ async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<v
         throw new Error(
           "src/main.tsx did not run in 3 page loads: a module it imports failed to load, or it threw",
         );
-      again = reload;
+      again = reloadPage;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const dropped = /Failed to fetch dynamically imported module|ERR_NETWORK_CHANGED/.test(
@@ -138,7 +202,7 @@ async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<v
       );
       const reloaded = message.includes("Execution context was destroyed");
       if (attempt === 3 || !(dropped || reloaded)) throw err;
-      again = dropped ? reload : () => page.waitForLoadState();
+      again = dropped ? reloadPage : () => page.waitForLoadState();
     }
   }
 }
