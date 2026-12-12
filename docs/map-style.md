@@ -155,6 +155,17 @@ and gets no shield.
   region and a second file in the app's offline map; whether that pays off there isn't
   measured.
 
+## Place names
+
+The tiles can carry a place (`places`, kind `locality`) one zoom before its `min_zoom`: most
+towns from 7, many villages from 10, hamlets from 12. Collisions alone left zoom 7 with more names than
+8 (172 against 144 between Strasbourg and Munich, desktop), so below 8 a place shows early
+only with roughly 10,000 people or more (`population_rank` 6): 140 names there. Rank 7
+(~20,000) halved them, but left little more than Salzburg and Hallein in the Alps on a phone.
+At 10, where the villages arrive, the names keep more room around them (`text-padding` 14
+instead of 8): 116 names instead of 152 in Upper Swabia. MapLibre takes the padding at the
+tile's zoom, a whole number, so the curve changes 10 only; 9 and 11 keep 7 and 9.
+
 ## Close zoom
 
 House numbers from 17 (buildings' `addr_housenumber`), one-way arrows from 16,
