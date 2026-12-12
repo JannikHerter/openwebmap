@@ -523,6 +523,212 @@ test("bike route shows way types and surface with shares", async ({ page }) => {
   );
 });
 
+test("a hike takes mountain paths up to its SAC limit and shows its hardest path", async ({
+  page,
+}) => {
+  // Hammersbach → Zugspitzplatt: mountain paths up to T3 (Reintal)
+  await page.goto("/?dir=11.0447,47.4577;10.9853,47.4211&mode=pedestrian&walk=hike&sac=4");
+  const hardest = page.locator(".route-difficulty");
+  await expect(hardest).toContainText(/Hardest path: T[2-4]/, { timeout: 30_000 });
+  await expect(
+    page.locator("figure.breakdown").filter({ hasText: "Difficulty (SAC scale)" }),
+  ).toContainText("T2 mountain hiking");
+  // T4 gets there
+  await expect(page.locator(".route-ends-short")).toHaveCount(0);
+  await page
+    .locator(".route-toolbar")
+    .getByRole("button", { name: /^Options/ })
+    .click();
+  await expect(page.getByLabel("Hardest paths")).toHaveValue("4");
+});
+
+test("a hike whose limit stops it short of the destination says so", async ({ page }) => {
+  // at T1 the paths end ~2 km below the Zugspitzplatt: Valhalla "arrives" there
+  await page.goto("/?dir=11.0447,47.4577;10.9853,47.4211&mode=pedestrian&walk=hike&sac=1");
+  await expect(page.locator(".route-ends-short")).toContainText(
+    "may be harder than your hiking limit allows",
+    { timeout: 30_000 },
+  );
+});
+
+test("a hike that turns round below its summit stop says so", async ({ page }) => {
+  // there and back: the destination is reached, but the summit (stop 1) is 2 km away
+  await page.goto(
+    "/?dir=11.0447,47.4577;10.9853,47.4211;11.0447,47.4577&mode=pedestrian&walk=hike&sac=1",
+  );
+  await expect(page.locator(".route-ends-short")).toContainText("from stop 1", {
+    timeout: 30_000,
+  });
+});
+
+/** Next Saturday at 08:00 (local), inside the imported timetable's days. */
+function nextSaturdayMorning(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T08:00:00`;
+}
+
+// Schierke → Brocken on foot, as an Outing from Hannover on a Saturday morning
+const OUTING =
+  "/?dir=10.6630,51.7656;10.6157,51.7991&names=Schierke|Brocken&mode=pedestrian" +
+  `&ofrom=9.7409,52.3766&oname=Hannover&at=${nextSaturdayMorning()}`;
+
+test("an outing by public transport plans the way there and back", async ({ page }) => {
+  await page.goto(`${OUTING}&outing=transit`);
+  const card = page.locator(".outing-card");
+  await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
+  await expect(card).toContainText("from Hannover");
+  await expect(card).toContainText("hiking time, climbs included");
+  await expect(card.locator(".leg-chips").first()).toBeVisible();
+  await expect(card).toContainText("Last connection home leaves at");
+  // the walk starts when the Approach arrives on Saturday: no "arrive" counted from now
+  await expect(page.locator(".route-summary")).not.toContainText("arrive");
+  expect(new URL(page.url()).searchParams.get("outing")).toBe("transit");
+});
+
+test("an outing starts from the trip tools and goes by car", async ({ page }) => {
+  await page.goto(OUTING);
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 25_000 });
+  await page.locator(".route-toolbar").getByText("Trip tools").click();
+  await page.getByRole("button", { name: "By car" }).click();
+  const card = page.locator(".outing-card");
+  await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
+  await expect(card.locator(".outing-part").first()).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("car");
+  // the time of an Outing is its Approach's: the clock appears for a walk
+  await expect(page.locator(".route-toolbar select").first()).toHaveValue("depart");
+  await card.getByRole("button", { name: "End the outing" }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBeNull();
+});
+
+test("an outing by park and ride asks for a drive on the way there only", async ({ page }) => {
+  const plans: URL[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/transit/v6/plan")) plans.push(new URL(r.url()));
+  });
+  await page.goto(`${OUTING}&outing=transit`);
+  const card = page.locator(".outing-card");
+  await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
+  const before = plans.length;
+  await card.getByRole("button", { name: "Park and ride" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("parkride");
+  await expect(card.locator(".outing-total, .status.error")).toBeVisible({ timeout: 45_000 });
+  const drives = (u: URL) => u.searchParams.get("preTransitModes")?.includes("CAR") ?? false;
+  // the way there asks for a drive, the way back (and the last connection) doesn't
+  await expect.poll(() => plans.slice(before).filter(drives).length).toBe(1);
+  await expect.poll(() => plans.slice(before).filter((u) => !drives(u)).length).toBe(2);
+});
+
+test("a summit's card designs a Tour to it and makes it a hike with an Outing", async ({
+  page,
+}) => {
+  // where Tours to the Brocken start (the transit service's answer, fixed); plans are real
+  await page.route("**/api/transit/v1/tour-starts?*", (route) =>
+    route.fulfill({
+      json: {
+        stops: [
+          { id: "s", name: "Schierke", lat: 51.7656, lon: 10.663, timeS: 7200 },
+          { id: "t", name: "Torfhaus", lat: 51.804, lon: 10.5385, timeS: 9000 },
+        ],
+        carParks: [],
+      },
+    }),
+  );
+  await page.goto("/?place=10.615637,51.799125&name=Brocken&osm=n26862634&cat=natural=peak");
+  await page.getByRole("button", { name: "Hike up here" }).click();
+  const tour = page.getByRole("region", { name: "A hike to here" });
+  const options = tour.locator(".design-tour-option");
+  await expect(options.first()).toBeVisible({ timeout: 60_000 });
+  await expect(options.first()).toContainText("door to door");
+  const name = (await options.first().locator("strong").textContent()) ?? "";
+  await options.first().click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("transit");
+  const url = new URL(page.url());
+  expect(url.searchParams.get("mode")).toBe("pedestrian");
+  expect(url.searchParams.get("walk")).toBe("hike");
+  // start → summit → end
+  expect(url.searchParams.get("dir")?.split(";")).toHaveLength(3);
+  expect(url.searchParams.get("names")?.split("|")[1]).toBe("Brocken");
+  expect(name).toMatch(/Schierke|Torfhaus/);
+});
+
+test("hikes by train and bus: a Stage of a waymarked route becomes a hike with an Outing", async ({
+  page,
+}) => {
+  // the Stages the transit service found (fixed: a real answer for Bonn); plans are real
+  const stage = {
+    route: {
+      id: "r11173945",
+      name: "Rheinsteig Etappe 01 [Bonn - Königswinter]",
+      ref: "R",
+      network: "rwn",
+    },
+    from: {
+      stopId: "de_de:05314:61101",
+      name: "Bonn Hbf",
+      lat: 50.73200800000001,
+      lon: 7.097135999999999,
+      travelS: 46,
+    },
+    to: {
+      stopId: "de_de:05382:56510:2:81",
+      name: "Königswinter Oberdollendorf Nord",
+      lat: 50.700821,
+      lon: 7.1838630000000006,
+      travelS: 2467,
+    },
+    lengthM: 11886,
+    ascentM: 261,
+    descentM: 194,
+    hikeS: 12962,
+    shape:
+      "mgttHoajj@|F}MXcHmB{GHaHeM`D{BlAm@`C_E}k@ZtCnIaA~YkJjJqFbK_MrR}a@hKid@rBwBjOu}@g@gCaDHXeB{@gDg@hBoEaCmY}]mF}JeDbDyDOcBmIdA_GxFaMgLyPvFqQtDpCpCMOuH}BgM\\eDiAiF`@oDbA]~BzDzDoObFyFfJoArDtBrNcF~G{OvCoB`BsKzFs@vEaFd@cFlEmInAaJ_AcDmBAHuBnA{CpEzAtE_ErKc^@iFoAyFtIu@rI{EfGhF~QfG",
+  };
+  const asked: URL[] = [];
+  await page.route("**/api/transit/v1/hikes?*", (route) => {
+    asked.push(new URL(route.request().url()));
+    return route.fulfill({ json: { stages: [stage] } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Hikes" }).click();
+  const panel = page.getByRole("region", { name: "Hikes by train and bus" });
+  const option = panel.locator(".design-tour-option");
+  await expect(option).toContainText("Bonn Hbf → Königswinter", { timeout: 30_000 });
+  // the trip there of 1–2 h by default, a Stage of 3–6 h
+  expect(asked[0]?.searchParams.get("mintravel")).toBe("3600");
+  expect(asked[0]?.searchParams.get("max")).toBe("21600");
+  await panel.getByRole("button", { name: "up to 1 h" }).click();
+  await expect.poll(() => asked.at(-1)?.searchParams.get("mintravel") ?? null).toBe(null);
+  const traced = page.waitForRequest((r) => r.url().includes("/api/route/trace_route"));
+  await option.click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBe("transit");
+  const url = new URL(page.url());
+  expect(url.searchParams.get("mode")).toBe("pedestrian");
+  expect(url.searchParams.get("walk")).toBe("hike");
+  expect(url.searchParams.get("names")).toBe("Bonn Hbf|Königswinter Oberdollendorf Nord");
+  // along the route (the Stage's line as a track), with heights for its DIN time
+  const body = (await traced).postDataJSON() as { shape: unknown[]; elevation_interval?: number };
+  expect(body.shape.length).toBeGreaterThan(2);
+  expect(body.elevation_interval).toBeGreaterThan(0);
+  await expect(page.locator(".route-summary").first()).toBeVisible({ timeout: 45_000 });
+});
+
+test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {
+  await page.goto("/?dir=6.9583,50.9413;6.9389,50.9366&mode=pedestrian&walk=hike&wc=1");
+  await page
+    .locator(".route-toolbar")
+    .getByRole("button", { name: /^Options/ })
+    .click();
+  const wheelchair = page.getByLabel("Wheelchair-accessible route");
+  await expect(wheelchair).toBeChecked();
+  // (the switch goes away with it: a hike has none)
+  await wheelchair.click();
+  // back to the hike the link asked for
+  await expect(page.getByLabel("Hardest paths")).toHaveValue("3");
+});
+
 test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", async ({
   page,
 }) => {

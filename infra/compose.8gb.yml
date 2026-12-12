@@ -21,15 +21,18 @@ services:
     mem_limit: "${MOTIS_MEMORY:-1536m}"
     memswap_limit: "${MOTIS_MEMORY:-1536m}"
   # routing for the app and the walks/rides of public transport; the rest is tile cache
+  # (256 MB of it went to transit's hiking routes)
   valhalla:
-    mem_limit: "${VALHALLA_MEMORY:-3264m}"
-    memswap_limit: "${VALHALLA_MEMORY:-3264m}"
+    mem_limit: "${VALHALLA_MEMORY:-3008m}"
+    memswap_limit: "${VALHALLA_MEMORY:-3008m}"
   geocoder:
     mem_limit: "${GEOCODER_MEMORY:-1024m}"
     memswap_limit: "${GEOCODER_MEMORY:-1024m}"
+  # the hiking routes for hikes by public transport take ~100 MB, and a discovery's heap
+  # (NODE_OPTIONS caps it at 256 MB) reaches ~500 MB in all (measured)
   transit:
-    mem_limit: "${TRANSIT_MEMORY:-512m}"
-    memswap_limit: "${TRANSIT_MEMORY:-512m}"
+    mem_limit: "${TRANSIT_MEMORY:-768m}"
+    memswap_limit: "${TRANSIT_MEMORY:-768m}"
   traffic:
     mem_limit: "${TRAFFIC_MEMORY:-768m}"
     memswap_limit: "${TRAFFIC_MEMORY:-768m}"

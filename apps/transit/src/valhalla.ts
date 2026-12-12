@@ -91,6 +91,16 @@ export class Valhalla {
     return {};
   }
 
+  /** Heights along a line every `resampleM` metres (Valhalla's /height; none where it has no data). */
+  async heights(shape: LatLon[], resampleM: number, signal?: AbortSignal): Promise<number[]> {
+    const res = (await this.post(
+      "/height",
+      { shape: shape.map((p) => ({ lat: p.lat, lon: p.lon })), resample_distance: resampleM },
+      signal,
+    )) as { height?: Array<number | null> };
+    return (res.height ?? []).filter((h): h is number => typeof h === "number");
+  }
+
   private async post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
     return JSON.parse((await this.postBytes(path, body, signal)).toString("utf8"));
   }
@@ -120,6 +130,8 @@ export class Valhalla {
     costing: Costing,
     signal?: AbortSignal,
     pairsPerRequest = 100,
+    /** Costing options instead of `costing`'s own (a hike's, tourstarts.ts). */
+    options?: Record<string, unknown>,
   ): Promise<Array<Array<{ timeS: number; distM: number } | null>>> {
     const out = sources.map(() => targets.map((): { timeS: number; distM: number } | null => null));
     if (!sources.length || !targets.length) return out;
@@ -138,7 +150,7 @@ export class Valhalla {
                   sources: src.map((p) => ({ lat: p.lat, lon: p.lon })),
                   targets: tgt.map((p) => ({ lat: p.lat, lon: p.lon })),
                   costing: valhallaCosting(costing),
-                  costing_options: this.costingOptions(costing),
+                  costing_options: options ?? this.costingOptions(costing),
                 },
                 signal,
               )) as {

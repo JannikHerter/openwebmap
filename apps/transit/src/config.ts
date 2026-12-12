@@ -33,6 +33,13 @@ export const config = {
   maxDirectS: Number(env("TRANSIT_MAX_DIRECT_S", "7200")),
   /** GBFS feed list written by scripts/data/import-transit.sh; empty = no sharing. */
   gbfsFeeds: env("TRANSIT_GBFS_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gbfs-feeds.json")),
+  /** Park-and-ride and hiking car parks written by scripts/data/build-overlays.sh. */
+  carParks: env("TRANSIT_CARPARKS_FILE", resolve(repoRoot, "data/tiles/carparks.json")),
+  /** The waymarked hiking routes written by scripts/data/build-overlays.sh (hikes.ts). */
+  hikingRoutes: env(
+    "TRANSIT_HIKING_ROUTES_FILE",
+    resolve(repoRoot, "data/tiles/hiking-routes.json"),
+  ),
   /**
    * Realtime (GTFS-RT) feeds MOTIS fetches from here (realtime.ts): the list
    * scripts/data/import-transit.sh writes (data/transit/live/gtfsrt-feeds.json), set by

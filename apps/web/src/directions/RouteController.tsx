@@ -9,7 +9,7 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
-import { planTransit, TransitError } from "../transit/motis.ts";
+import { optionsQuery, planTransit, TransitError } from "../transit/motis.ts";
 import { fetchRoutes, fetchTrackRoute, type RouteOptions, RoutingError } from "./valhalla.ts";
 
 /** Fetches routes whenever waypoints, mode or options change. Renders nothing. */
@@ -31,15 +31,17 @@ export function RouteController() {
   navigating.current = view === "navigating";
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
-  // opened with (on mount), only what the user changes afterwards
+  // opened with (on mount), only what the user changes afterwards, and not a designed
+  // Tour's (its trip only: `beforeTour`)
+  const deviceOptions = state.beforeTour?.options ?? options;
   const firstOptions = useRef(true);
   useEffect(() => {
     if (firstOptions.current) {
       firstOptions.current = false;
       return;
     }
-    storeRouteOptions(options);
-  }, [options]);
+    storeRouteOptions(deviceOptions);
+  }, [deviceOptions]);
 
   useEffect(() => {
     if (!active || !complete || taken) return;
@@ -56,7 +58,7 @@ export function RouteController() {
     const [pts, m, opts, when] = JSON.parse(key) as [
       LngLat[],
       typeof mode,
-      // for transit only `{ sharing, wheelchair, regionalOnly }` (see `key`)
+      // for transit only `{ sharing, wheelchair, regionalOnly, bikeOnBoard, parkRide }` (`key`)
       RouteOptions,
       TransitTime | null,
     ];
@@ -69,9 +71,7 @@ export function RouteController() {
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
           ...(time !== undefined ? { time } : {}),
-          ...(opts.sharing ? { sharing: true } : {}),
-          ...(opts.wheelchair ? { wheelchair: true } : {}),
-          ...(opts.regionalOnly ? { regionalOnly: true } : {}),
+          ...optionsQuery(opts),
         },
         controller.signal,
       )

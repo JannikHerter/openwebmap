@@ -6,6 +6,96 @@ import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
 describe("reducer", () => {
+  it("an Outing is for a walk or a ride, and its time leaves the walk's route alone", () => {
+    const walk = { ...initialState, mode: "pedestrian" as const };
+    const outing = reducer(walk, { type: "setOuting", outing: { approach: "transit" } });
+    expect(outing.outing).toEqual({ approach: "transit" });
+    const later = reducer(
+      { ...outing, routes: [{} as never], routeStatus: "ready" },
+      { type: "setTransitTime", time: { arriveBy: false, time: 1 } },
+    );
+    expect(later.routes).toHaveLength(1);
+    expect(later.transitTime.time).toBe(1);
+    expect(reducer(outing, { type: "setMode", mode: "bicycle" }).outing).toBeDefined();
+    expect(reducer(outing, { type: "setMode", mode: "auto" }).outing).toBeUndefined();
+    expect(reducer(outing, { type: "setOuting" }).outing).toBeUndefined();
+  });
+
+  it("a designed Tour becomes a hike from its start over the goal to its end, with an Outing", () => {
+    const driving = { ...initialState, mode: "auto" as const, routes: [{} as never] };
+    const tour = reducer(driving, {
+      type: "planTour",
+      waypoints: [place(1), place(2), place(3)],
+      outing: { approach: "car" },
+      leave: 5,
+    });
+    expect(tour.view).toBe("directions");
+    expect(tour.mode).toBe("pedestrian");
+    expect(tour.options.walkType).toBe("hike");
+    expect(tour.waypoints.map((w) => w?.name)).toEqual(["p1", "p2", "p3"]);
+    expect(tour.outing).toEqual({ approach: "car" });
+    expect(tour.routes).toEqual([]);
+    expect(tour.transitTime).toEqual({ arriveBy: false, time: 5 });
+    // for that trip only: the next one has the options and time from before
+    for (const next of [
+      reducer(tour, { type: "openDirections", to: place(4) }),
+      reducer(
+        reducer(tour, {
+          type: "planTour",
+          waypoints: [place(1)],
+          outing: { approach: "transit" },
+          leave: 6,
+        }),
+        {
+          type: "home",
+        },
+      ),
+    ]) {
+      expect(next.options).toBe(driving.options);
+      expect(next.transitTime).toBe(driving.transitTime);
+      expect(next.beforeTour).toBeUndefined();
+    }
+    // back (browser history) to the Tour's trip: still the Tour's, the device's options with it
+    const left = reducer(tour, { type: "home" });
+    const back = reducer(left, { type: "restore", snapshot: snapshotOf(tour) });
+    expect(back.options.walkType).toBe("hike");
+    expect(back.beforeTour?.options).toEqual(driving.options);
+    // and back from it to before: no Tour any more
+    expect(
+      reducer(back, { type: "restore", snapshot: snapshotOf(driving) }).beforeTour,
+    ).toBeUndefined();
+  });
+
+  it("a Stage becomes a hike along its route, a designed Tour drops a track left over", () => {
+    const track: [number, number][] = [
+      [6.7, 50.3],
+      [6.6, 50.2],
+    ];
+    const stage = reducer(initialState, {
+      type: "planTour",
+      waypoints: [place(1), place(2)],
+      outing: { approach: "transit" },
+      leave: 5,
+      track,
+    });
+    expect(stage.track).toBe(track);
+    expect(stage.mode).toBe("pedestrian");
+    const tour = reducer(stage, {
+      type: "planTour",
+      waypoints: [place(1), place(2), place(3)],
+      outing: { approach: "transit" },
+      leave: 5,
+    });
+    expect(tour.track).toBeUndefined();
+    const hikes = reducer(initialState, {
+      type: "showHikes",
+      route: { id: "r1", name: "R" },
+      at: [1, 2],
+    });
+    expect(hikes.view).toBe("hikes");
+    expect(hikes.hikes).toEqual({ route: { id: "r1", name: "R" }, at: [1, 2] });
+  });
+
   it("a card's lookup of tags belongs to that card only (its photos wait for it)", () => {
     const tapped = reducer(initialState, { type: "showPlace", place: place(7), lookingUp: true });
     expect(tapped.lookingUp).toBe("p7");

@@ -53,6 +53,7 @@ const DirectionsPanel = lazyNamed(
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
+const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
 const SettingsPanel = lazyNamed(() => import("./ui/SettingsPanel.tsx"), "SettingsPanel");
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
@@ -303,13 +304,22 @@ function SearchChips() {
       <CategoryChips
         onSelect={(category) => dispatch({ type: "showCategory", category })}
         extra={
-          <button
-            type="button"
-            className="chip-button"
-            onClick={() => dispatch({ type: "showTraffic" })}
-          >
-            <Icon name="traffic" size={16} /> {t("traffic")}
-          </button>
+          <>
+            <button
+              type="button"
+              className="chip-button"
+              onClick={() => dispatch({ type: "showTraffic" })}
+            >
+              <Icon name="traffic" size={16} /> {t("traffic")}
+            </button>
+            <button
+              type="button"
+              className="chip-button"
+              onClick={() => dispatch({ type: "showHikes" })}
+            >
+              <Icon name="mountain" size={16} /> {t("hikesAction")}
+            </button>
+          </>
         }
       />
     </div>
@@ -379,6 +389,8 @@ function Panel({
       <PlaceCard place={place} />
     ) : view === "reach" ? (
       <ReachPanel />
+    ) : view === "hikes" ? (
+      <HikesPanel />
     ) : view === "category" ? (
       <CategoryPanel />
     ) : view === "traffic" ? (

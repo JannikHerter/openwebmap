@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_ROUTE_OPTIONS } from "../directions/valhalla.ts";
 // Real MOTIS 2.11 responses (2026-11-20), trimmed: 3 itineraries / 8 stop times each.
 import amsterdam from "./fixtures/plan-amsterdam-utrecht.json";
 import koeln from "./fixtures/plan-koeln-duesseldorf.json";
@@ -11,6 +12,7 @@ import {
   lineLabel,
   type MotisPlanResponse,
   type MotisStopTimesResponse,
+  optionsQuery,
   parseDepartures,
   parseLeg,
   parsePlan,
@@ -285,6 +287,46 @@ describe("helpers", () => {
       expect(modes).not.toContain(m);
     // a page of the plan keeps it
     expect(regional.searchParams.get("pageCursor")).toBe("abc");
+  });
+
+  it("asks only for trips that carry bikes with a bike along, and then no shared ones", () => {
+    const trip = {
+      from: [6.9583, 50.943] as [number, number],
+      to: [7.0982, 50.7323] as [number, number],
+    };
+    const plain = new URL(planUrl({ ...trip, arriveBy: false, sharing: true }), "http://x");
+    expect(plain.searchParams.get("requireBikeTransport")).toBeNull();
+    const bike = new URL(
+      planUrl({ ...trip, arriveBy: false, sharing: true, bike: true }),
+      "http://x",
+    );
+    expect(bike.searchParams.get("requireBikeTransport")).toBe("true");
+    expect(bike.searchParams.get("preTransitModes")).toBeNull();
+    expect(bike.searchParams.get("directModes")).toBe("WALK");
+  });
+
+  it("drives to a park-and-ride car park first, but not in a wheelchair", () => {
+    const trip = {
+      from: [6.9583, 50.943] as [number, number],
+      to: [7.0982, 50.7323] as [number, number],
+    };
+    const pr = new URL(planUrl({ ...trip, arriveBy: false, parkRide: true }), "http://x");
+    expect(pr.searchParams.get("preTransitModes")).toBe("WALK,CAR");
+    // shared vehicles stay possible, the transit service leaves them out at the start
+    const shared = new URL(
+      planUrl({ ...trip, arriveBy: false, parkRide: true, sharing: true }),
+      "http://x",
+    );
+    expect(shared.searchParams.get("preTransitModes")).toBe("WALK,RENTAL,CAR");
+    expect(shared.searchParams.get("postTransitModes")).toBe("WALK,RENTAL");
+    const wc = new URL(
+      planUrl({ ...trip, arriveBy: false, parkRide: true, wheelchair: true }),
+      "http://x",
+    );
+    expect(wc.searchParams.get("preTransitModes")).toBeNull();
+    expect(optionsQuery({ ...DEFAULT_ROUTE_OPTIONS, parkRide: true, wheelchair: true })).toEqual({
+      wheelchair: true,
+    });
   });
 
   it("keeps the long walks of a retried plan when paging", () => {

@@ -1,7 +1,7 @@
 import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { type MessageKey, t } from "../lib/i18n.ts";
-import { useAppState } from "../state.tsx";
+import { useAppState, useDispatch } from "../state.tsx";
 import { gl } from "./gl.ts";
 import { trafficReportAt, transitLineYields } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
@@ -38,8 +38,9 @@ const NETWORK: Record<string, MessageKey> = {
 export function RoutePopups() {
   const map = useMap();
   const { view, measure, picking } = useAppState();
-  const stateRef = useRef({ view, measure, picking });
-  stateRef.current = { view, measure, picking };
+  const dispatch = useDispatch();
+  const stateRef = useRef({ view, measure, picking, dispatch });
+  stateRef.current = { view, measure, picking, dispatch };
   useEffect(() => {
     if (!map) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(300) });
@@ -87,6 +88,20 @@ export function RoutePopups() {
           .filter(Boolean)
           .join(" · ");
         li.append(meta);
+        // a waymarked hiking route: its Stages between two stops (outing/HikesPanel.tsx)
+        if (!transit && (p.route === "hiking" || p.route === "foot") && p.id) {
+          const stages = document.createElement("button");
+          stages.type = "button";
+          stages.className = "link-button";
+          stages.textContent = t("hikesRouteAction");
+          const route = { id: `r${p.id}`, name };
+          const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+          stages.addEventListener("click", () => {
+            popup.remove();
+            stateRef.current.dispatch({ type: "showHikes", route, at });
+          });
+          li.append(stages);
+        }
         list.append(li);
         if (seen.size >= 5) break;
       }

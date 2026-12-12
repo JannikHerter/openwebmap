@@ -1,3 +1,5 @@
+import { get as httpGet } from "node:http";
+import { get as httpsGet } from "node:https";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
@@ -59,6 +61,64 @@ export interface MotisStop {
   parentId?: string;
 }
 
+/** A stop one-to-all reaches, `minutes` after leaving. */
+export interface ReachedStop {
+  stop: { stopId: string; name: string; lat: number; lon: number };
+  minutes: number;
+}
+
+/**
+ * The elements of the arrays directly in a JSON answer's top object (one-to-all's `all`), each
+ * parsed on its own as its text arrives in pieces: a 20 MB answer never becomes one string or
+ * one object tree. Everything else (`one`) is skipped.
+ */
+export class JsonArrayItems {
+  /** The open objects and arrays, `{` or `[`. */
+  private readonly open: string[] = [];
+  private inString = false;
+  private escaped = false;
+  /** The current element's text so far, while one is being read. */
+  private item: string | undefined;
+  private readonly onItem: (value: unknown) => void;
+
+  constructor(onItem: (value: unknown) => void) {
+    this.onItem = onItem;
+  }
+
+  push(chunk: string): void {
+    // where the current element starts in this chunk (0: it began in an earlier one)
+    let from = 0;
+    for (let i = 0; i < chunk.length; i++) {
+      const c = chunk.charCodeAt(i);
+      if (this.inString) {
+        if (this.escaped) this.escaped = false;
+        else if (c === 0x5c) this.escaped = true;
+        else if (c === 0x22) this.inString = false;
+        continue;
+      }
+      if (c === 0x22) this.inString = true;
+      else if (c === 0x7b || c === 0x5b) {
+        // an element: an object right inside an array of the top object
+        if (this.open.length === 2 && this.open[1] === "[") {
+          this.item = "";
+          from = i;
+        }
+        this.open.push(c === 0x7b ? "{" : "[");
+      } else if (c === 0x7d || c === 0x5d) {
+        this.open.pop();
+        if (this.open.length === 2 && this.item !== undefined) {
+          const text = this.item + chunk.slice(from, i + 1);
+          this.item = undefined;
+          this.onItem(JSON.parse(text));
+        }
+      }
+    }
+    if (this.item !== undefined) {
+      this.item += chunk.slice(from);
+    }
+  }
+}
+
 /** `{stopId, duration (seconds), mode}`: a precomputed way to or from a stop. */
 export interface PlanOffset {
   stopId: string;
@@ -94,6 +154,82 @@ export class Motis {
     const text = await res.text();
     if (!res.ok) throw new MotisError(res.status, text);
     return JSON.parse(text);
+  }
+
+  /**
+   * A GET whose answer is tens of megabytes, with node:http: undici's fetch (Node 24) fails an
+   * assertion that ends the process when a large answer is ended by closing the connection, as
+   * MOTIS' are (no Content-Length). The elements of the answer's array are handed to `item` as
+   * they arrive (JsonArrayItems): the whole answer is never held at once.
+   */
+  private getItems(
+    path: string,
+    item: (value: unknown) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const url = `${this.base}${path}`;
+    const get = url.startsWith("https:") ? httpsGet : httpGet;
+    return new Promise((resolve, reject) => {
+      const req = get(url, { signal: withTimeout(signal, 10_000) }, (res) => {
+        const status = res.statusCode ?? 0;
+        res.setEncoding("utf8");
+        res.on("error", reject);
+        if (status < 200 || status > 299) {
+          let text = "";
+          res.on("data", (c: string) => {
+            if (text.length < 10_000) text += c;
+          });
+          res.on("end", () => reject(new MotisError(status, text)));
+          return;
+        }
+        const items = new JsonArrayItems(item);
+        res.on("data", (c: string) => {
+          try {
+            items.push(c);
+          } catch (e) {
+            req.destroy();
+            reject(e);
+          }
+        });
+        res.on("end", () => resolve());
+      });
+      req.on("error", reject);
+    });
+  }
+
+  /**
+   * Every stop reachable from stop `stopId` leaving at `time` within `maxMinutes` (MOTIS'
+   * one-to-all, limited by `onetoall_max_travel_minutes` and `onetoall_max_results`): the
+   * hikes a trip can reach (hikes.ts). Only what that needs of each stop is kept: an answer
+   * is ~20 MB for 90,000 stops.
+   */
+  async oneToAll(
+    stopId: string,
+    time: Date,
+    maxMinutes: number,
+    signal?: AbortSignal,
+  ): Promise<ReachedStop[]> {
+    const q = new URLSearchParams({
+      one: stopId,
+      time: time.toISOString(),
+      maxTravelTime: String(Math.floor(maxMinutes)),
+    });
+    const out: ReachedStop[] = [];
+    await this.getItems(
+      `/api/v1/one-to-all?${q}`,
+      (v) => {
+        const r = v as { place?: Partial<MotisStop>; duration?: unknown };
+        const p = r.place;
+        if (!p?.stopId || typeof r.duration !== "number") return;
+        if (typeof p.lat !== "number" || typeof p.lon !== "number") return;
+        out.push({
+          stop: { stopId: p.stopId, name: p.name ?? "", lat: p.lat, lon: p.lon },
+          minutes: r.duration,
+        });
+      },
+      signal,
+    );
+    return out;
   }
 
   /**

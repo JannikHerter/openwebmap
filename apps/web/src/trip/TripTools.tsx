@@ -362,7 +362,33 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
   );
 }
 
-/** Round trips, a fair place to meet and following a GPX file, for street modes. */
+/** Starts an Outing around this walk or bike trip (it is the Tour): ways there and back. */
+function PlanOuting({ mode }: { mode: StreetMode }) {
+  const { outing } = useAppState();
+  const dispatch = useDispatch();
+  if (mode === "auto" || outing) return null;
+  return (
+    <div className="trip-tool">
+      <h3>{t("outingPlan")}</h3>
+      <p className="hint">{t("outingPlanHint")}</p>
+      <div className="trip-row">
+        {(["transit", "car"] as const).map((approach) => (
+          <button
+            key={approach}
+            type="button"
+            className="action"
+            onClick={() => dispatch({ type: "setOuting", outing: { approach } })}
+          >
+            <Icon name={approach === "transit" ? "transit" : "car"} size={16} />
+            <span>{t(approach === "transit" ? "outingByTransit" : "outingByCar")}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Outings, round trips, a fair place to meet and following a GPX file, for street modes. */
 /** `shown`: false while the card is closed (it stays mounted so its state survives). */
 export function TripTools({
   mode,
@@ -375,6 +401,7 @@ export function TripTools({
 }) {
   return (
     <div className="trip-tools">
+      <PlanOuting mode={mode} />
       <RoundTrip mode={mode} />
       {/* a junction trip is routed without the check for steps a wheelchair route gets */}
       {mode === "bicycle" || (mode === "pedestrian" && !options.wheelchair) ? (

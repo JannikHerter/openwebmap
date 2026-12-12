@@ -241,6 +241,10 @@ services:
       TRANSIT_MOTIS_URL: "http://motis:8080"
       TRANSIT_VALHALLA_URL: "http://valhalla:8002"
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
+      # park-and-ride and hiking car parks (import-transit.sh)
+      # from the region build with the overlays (build-overlays.sh), reloaded when it changes
+      TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"
+      TRANSIT_HIKING_ROUTES_FILE: "/tiles/hiking-routes.json"
       # realtime feeds MOTIS fetches from here (one request at a time per publisher)
       TRANSIT_RT_FEEDS_FILE: "/transit/live/gtfsrt-feeds.json"
       # seconds between two requests to one realtime publisher (more after errors)
@@ -255,6 +259,7 @@ services:
       NODE_OPTIONS: "--max-old-space-size=${TRANSIT_HEAP_MB:-256}"
     volumes:
       - ../data/transit:/transit:ro
+      - ../data/tiles:/tiles:ro
     ports:
       - "127.0.0.1:8096:8096"
     restart: unless-stopped

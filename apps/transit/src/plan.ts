@@ -10,6 +10,7 @@ import type {
   MotisPlan,
   PlanOffset,
 } from "./motis.ts";
+import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
 import type { Costing, Valhalla } from "./valhalla.ts";
 
@@ -38,6 +39,8 @@ export interface PlanDeps {
   valhalla: Valhalla;
   /** Shared vehicles (GBFS); none: plans with sharing are plans on foot. */
   rental?: RentalPlanner;
+  /** Park-and-ride car parks (parkride.ts); none: `preTransitModes=CAR` plans on foot. */
+  carParks?: CarParks;
   /** MOTIS' street_routing_max_prepost_transit_seconds / _max_direct_seconds. */
   maxPrePostS: number;
   maxDirectS: number;
@@ -380,6 +383,11 @@ export async function plan(
   const walking: WalkCosting = wheelchair ? "wheelchair" : "pedestrian";
   if (signal?.aborted) throw new PlanError(499, "aborted");
 
+  // park and ride (CAR at the start): no shared vehicles at the start, both would hand MOTIS
+  // CAR offsets and its CAR leg couldn't say which it is. Not in a wheelchair: the walk from
+  // the car park isn't checked for steps (withoutSteps looks at the first and last leg)
+  const parkRide = preModes.has("CAR") && !wheelchair && !!deps.carParks?.size;
+  if (parkRide) preModes.delete("RENTAL");
   const rentalAny =
     !wheelchair &&
     !!deps.rental &&
@@ -392,7 +400,7 @@ export async function plan(
     postModes.has("WALK") || postModes.has("RENTAL") || rentalAny
       ? cachedWalk(deps, to, postMax, true, signal, walking)
       : Promise.resolve(undefined);
-  const [walkFrom, walkTo, walkDirect, rent] = await Promise.all([
+  const [walkFrom, walkTo, walkDirect, rent, parked] = await Promise.all([
     walkFromP,
     walkToP,
     firstPage && directModes.has("WALK")
@@ -428,12 +436,29 @@ export async function plan(
           return undefined;
         })
       : undefined,
+    parkRide && deps.carParks
+      ? parkRideSide(
+          { motis: deps.motis, valhalla: deps.valhalla, carParks: deps.carParks },
+          from,
+          deps.maxPrePostS,
+          signal,
+        ).catch((e) => {
+          // without park and ride rather than no plan at all
+          if (signal?.aborted) throw e;
+          console.error(
+            `${new Date().toISOString()} park and ride failed, planning on foot:`,
+            e instanceof Error ? e.message : e,
+          );
+          return undefined;
+        })
+      : undefined,
   ]);
   const startSides: AccessSide[] = [];
   const destSides: AccessSide[] = [];
   if (preModes.has("WALK") || preModes.has("RENTAL")) startSides.push(walkSide(walkFrom));
   if (postModes.has("WALK") || postModes.has("RENTAL")) destSides.push(walkSide(walkTo));
   if (rent?.start) startSides.push(rent.start);
+  if (parked) startSides.push(parked);
   if (rent?.dest) destSides.push(rent.dest);
   let direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
     (a, b) => a.duration - b.duration,
@@ -469,10 +494,29 @@ export async function plan(
       itineraries: [],
     };
   }
-  const kept = res.itineraries.filter((it) => !slowerThanDirect(it, fast));
+  const kept = withoutPointlessDrives(res.itineraries.filter((it) => !slowerThanDirect(it, fast)));
   const filled = await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides)));
   if (!wheelchair) return { ...res, direct, itineraries: filled };
   return { ...res, direct, itineraries: await withoutSteps(deps.valhalla, filled, signal, window) };
+}
+
+/**
+ * A drive to park and ride must save time: MOTIS keeps one for its fewer changes even when a
+ * trip without it leaves no earlier and arrives no later (from the middle of Köln: 81 min by
+ * car and S-Bahn next to 43 min by tram and train). Such drives are dropped.
+ */
+export function withoutPointlessDrives(itineraries: MotisItinerary[]): MotisItinerary[] {
+  const drives = (it: MotisItinerary) => it.legs[0]?.mode === "CAR";
+  const others = itineraries.filter((it) => !drives(it));
+  return itineraries.filter(
+    (it) =>
+      !drives(it) ||
+      !others.some(
+        (o) =>
+          Date.parse(o.startTime) >= Date.parse(it.startTime) &&
+          Date.parse(o.endTime) <= Date.parse(it.endTime),
+      ),
+  );
 }
 
 /** At most this many spots are routed around in a walk (Valhalla's limit is 50). */

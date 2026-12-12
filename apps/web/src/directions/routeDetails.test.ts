@@ -3,6 +3,8 @@ import { cumulative, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import {
   chunkShape,
   laneIcon,
+  MISSED_STOP_M,
+  missedStop,
   signalPositions,
   speedLimitAt,
   speedLimitSpans,
@@ -30,6 +32,15 @@ describe("chunkShape", () => {
       if (next) expect(next.start).toBe(c.start + c.points.length - 1);
     }
     expect(chunks.at(-1)?.points.at(-1)).toEqual(line.at(-1));
+  });
+
+  it("ends a piece at every stop it is given", () => {
+    const chunks = chunkShape(line, 50_000, [40, 70]);
+    expect(chunks.map((c) => [c.start, c.start + c.points.length - 1])).toEqual([
+      [0, 40],
+      [40, 70],
+      [70, 100],
+    ]);
   });
 
   it("adds points where the shape's are more than 1 km apart, as map matching needs", () => {
@@ -151,6 +162,27 @@ describe("road breakdown", () => {
   });
 });
 
+describe("hiking difficulty", () => {
+  it("sums metres per SAC grade, T3 and harder together", async () => {
+    const { breakdownOf, hardestSac, sacPart, SAC_KEYS } = await import("./routeDetails.ts");
+    const edges = [
+      { sac_scale: 0, length: 2 },
+      { length: 1 },
+      { sac_scale: 2, length: 0.5 },
+      { sac_scale: 3, length: 0.25 },
+      { sac_scale: 5, length: 0.25 },
+    ];
+    expect(breakdownOf(edges, sacPart, SAC_KEYS)).toEqual([
+      { key: "sac0", meters: 3000 },
+      { key: "sac1", meters: 0 },
+      { key: "sac2", meters: 500 },
+      { key: "sac3", meters: 500 },
+    ]);
+    expect(hardestSac(edges)).toBe(5);
+    expect(hardestSac([{}])).toBe(0);
+  });
+});
+
 describe("signalPositions", () => {
   it("finds traffic lights on edges (and nodes), one per junction", () => {
     const edges = [
@@ -162,5 +194,32 @@ describe("signalPositions", () => {
       { length: 0.3, end_node: { traffic_signal: true } },
     ];
     expect(signalPositions(edges, 1000).map(Math.round)).toEqual([1100, 1350, 1670]);
+  });
+});
+
+describe("missedStop", () => {
+  const a: LngLat = [11, 47.4];
+  const b: LngLat = [11.01, 47.4];
+  const c: LngLat = [11.02, 47.4];
+  // a stop maneuver where the route reaches stop 1 (shape index 1)
+  const route = (shape: LngLat[]) => ({
+    shape,
+    maneuvers: [{ beginShapeIndex: 1, stop: 1 }] as never,
+  });
+  const off = (p: LngLat, m: number): LngLat => [p[0], p[1] + m / 111_320];
+
+  it("finds the stop the router moved, also one on the way", () => {
+    expect(missedStop(route([a, b, c]), [a, b, c])).toBeUndefined();
+    const moved = missedStop(route([a, off(b, -2000), c]), [a, b, c]);
+    expect(moved?.index).toBe(1);
+    expect(moved?.meters).toBeGreaterThan(1900);
+    expect(missedStop(route([off(a, 500), b, c]), [a, b, c])?.index).toBe(0);
+    expect(missedStop(route([a, b, off(c, 900)]), [a, b, c])?.index).toBe(2);
+  });
+
+  it("names the worst one, skips unchecked stops and keeps small moves quiet", () => {
+    expect(missedStop(route([off(a, 500), off(b, 900), c]), [a, b, c])?.index).toBe(1);
+    expect(missedStop(route([a, off(b, 900), c]), [a, null, c])).toBeUndefined();
+    expect(missedStop(route([a, off(b, MISSED_STOP_M - 20), c]), [a, b, c])).toBeUndefined();
   });
 });

@@ -7,6 +7,7 @@ import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
 import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "./alternatives.ts";
+import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -29,6 +30,9 @@ export interface RouteOptions {
   truckWeightT: number;
   bikeType: BikeType;
   wheelchair: boolean;
+  walkType: WalkType;
+  /** Hike only: the hardest SAC level allowed (`SAC_LEVELS`). */
+  hikeDifficulty: number;
   /** On a trip planned ahead: route around closures scheduled for that time. */
   avoidPlanned: boolean;
   /** Public transport: shared bikes and scooters for the first/last stretch, or all the way. */
@@ -38,6 +42,16 @@ export interface RouteOptions {
    * long-distance coaches (tickets such as the Deutschlandticket).
    */
   regionalOnly: boolean;
+  /**
+   * Public transport: take your own bike along, only on trips that carry bikes (where a feed
+   * doesn't say: by class of transport, docs/data-sources/transit.md#bikes).
+   */
+  bikeOnBoard: boolean;
+  /**
+   * Public transport: drive to a park-and-ride car park first (OSM park_ride), park and go on
+   * by public transport; docs/data-sources/transit.md#park-and-ride.
+   */
+  parkRide: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
   evRangeKm: number;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
@@ -53,9 +67,13 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   truckWeightT: 18,
   bikeType: "city",
   wheelchair: false,
+  walkType: "walk",
+  hikeDifficulty: DEFAULT_HIKE_DIFFICULTY,
   avoidPlanned: false,
   sharing: false,
   regionalOnly: false,
+  bikeOnBoard: false,
+  parkRide: false,
   evRangeKm: 0,
   eco: false,
 };
@@ -387,7 +405,21 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
     return { [costing]: vehicle };
   }
   if (mode === "bicycle") return { bicycle: { use_ferry: ferry, ...(BIKE[o.bikeType] ?? {}) } };
-  return { pedestrian: { use_ferry: ferry, ...(o.wheelchair ? { type: "wheelchair" } : {}) } };
+  if (o.wheelchair) return { pedestrian: { use_ferry: ferry, type: "wheelchair" } };
+  return { pedestrian: { use_ferry: ferry, ...(o.walkType === "hike" ? hiking(o) : {}) } };
+}
+
+/**
+ * A hike: mountain paths up to the chosen SAC level (Valhalla's default is T1), forest and
+ * field tracks rather than roads, and climbs taken as they come. `use_hills` only changes
+ * which way is chosen, not the walking time (Valhalla slows down on steep slopes either way).
+ */
+function hiking(o: RouteOptions): Record<string, unknown> {
+  return {
+    max_hiking_difficulty: clamp(Math.round(o.hikeDifficulty), 1, 6),
+    use_tracks: 0.8,
+    use_hills: 0.8,
+  };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -552,6 +584,8 @@ export async function fetchTrackRoute(
       costing_options: costingOptions(mode, options, false),
       shape_match: "map_snap",
       directions_options: { units: "kilometers", language: speechLocale },
+      // on foot and by bike with heights: a Stage's time is DIN 33466 (outing.ts tourDuration)
+      ...(mode !== "auto" ? { elevation_interval: ELEVATION_INTERVAL_M } : {}),
     }),
     signal: withTimeout(signal),
   });
@@ -703,8 +737,15 @@ export async function fetchLiveRoute(
   mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
+  /** A drive planned for a time (an Outing's): no live traffic, the usual one then. */
+  when?: TransitTime,
+  /** With the heights along a bike or walking route (a designed Tour's DIN 33466 time). */
+  elevation = false,
 ): Promise<Route> {
-  const data = await request(waypoints, mode, options, true, 0, signal);
+  const planned = when?.time !== undefined;
+  const data = await request(waypoints, mode, options, !planned, 0, signal, when, [], true, true, {
+    elevation,
+  });
   if (!data.trip) throw new RoutingError("no route", true);
   const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options));
   // only found by ignoring the time of day: navigation never switches to such a route unasked

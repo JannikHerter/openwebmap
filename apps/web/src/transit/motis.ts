@@ -1,7 +1,9 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import type { RouteOptions } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { language } from "../lib/i18n.ts";
+import { language, t } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
 
 /**
  * Client for public transport routing (MOTIS 2, self-hosted behind /api/transit, see
@@ -618,6 +620,24 @@ export interface TransitQuery {
   wheelchair?: boolean;
   /** Local and regional transport only (REGIONAL_MODES). */
   regionalOnly?: boolean;
+  /** Own bike along: only trips that carry bikes (MOTIS' `requireBikeTransport`). */
+  bike?: boolean;
+  /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
+  parkRide?: boolean;
+}
+
+/** The parts of a plan the route options set (all the panels ask with the same ones). */
+export function optionsQuery(
+  o: Pick<RouteOptions, "sharing" | "wheelchair" | "regionalOnly" | "bikeOnBoard" | "parkRide">,
+): Pick<TransitQuery, "sharing" | "wheelchair" | "regionalOnly" | "bike" | "parkRide"> {
+  return {
+    ...(o.sharing ? { sharing: true } : {}),
+    ...(o.wheelchair ? { wheelchair: true } : {}),
+    ...(o.regionalOnly ? { regionalOnly: true } : {}),
+    ...(o.bikeOnBoard ? { bike: true } : {}),
+    // the walk from the car park isn't checked for steps: not in a wheelchair
+    ...(o.parkRide && !o.wheelchair ? { parkRide: true } : {}),
+  };
 }
 
 /**
@@ -651,7 +671,8 @@ const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
 
 export function planUrl(query: TransitQuery): string {
   // shared bikes and scooters are no option in a wheelchair
-  const q = query.wheelchair ? { ...query, sharing: false } : query;
+  // (nor with a bike of one's own)
+  const q = query.wheelchair || query.bike ? { ...query, sharing: false } : query;
   const long = q.longWalk || q.cursor?.startsWith(LONG_WALK);
   const walk = long ? "2700" : "900";
   const params = new URLSearchParams({
@@ -680,6 +701,10 @@ export function planUrl(query: TransitQuery): string {
   }
   if (q.wheelchair) params.set("pedestrianProfile", "WHEELCHAIR");
   if (q.regionalOnly) params.set("transitModes", REGIONAL_MODES.join(","));
+  if (q.bike) params.set("requireBikeTransport", "true");
+  // the car stays at the car park: only at the start (shared vehicles stay at the end)
+  if (q.parkRide && !q.wheelchair)
+    params.set("preTransitModes", q.sharing ? "WALK,RENTAL,CAR" : "WALK,CAR");
   return `${BASE}/v6/plan?${params}`;
 }
 
@@ -697,16 +722,48 @@ async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number)
 }
 
 /**
+ * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's
+ * car parks (scripts/data/build-overlays.sh); search doesn't know the tag.
+ */
+export async function hikersCarParks(
+  near: LngLat,
+  radiusM: number,
+  signal?: AbortSignal,
+): Promise<Place[]> {
+  const [lon, lat] = near;
+  const list = await getJson<
+    Array<{ id: string; name: string; lat: number; lon: number; hiking: boolean }>
+  >(
+    `${BASE}/v1/carparks?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&radius=${Math.round(radiusM)}`,
+    signal,
+    10_000,
+  );
+  return list
+    .filter((c) => c.hiking)
+    .map((c) => ({
+      id: `carpark:${c.id}`,
+      name: c.name || t("outingHikersParking"),
+      lngLat: [c.lon, c.lat] as LngLat,
+      category: "amenity=parking",
+      hiking: true,
+    }));
+}
+
+/** One plan request, without planTransit's second try with long walks. */
+export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+  // shared bikes and scooters make MOTIS search many more ways: give it longer
+  return parsePlan(
+    await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
+  );
+}
+
+/**
  * Plans a trip. When no connection starts within a 15 min walk (the middle of Tempelhofer
  * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
  * walk to the train beats "no route".
  */
 export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
-  // shared bikes and scooters make MOTIS search many more ways: give it longer
-  const ask = async (query: TransitQuery) =>
-    parsePlan(
-      await getJson<MotisPlanResponse>(planUrl(query), signal, q.sharing ? 30_000 : undefined),
-    );
+  const ask = (query: TransitQuery) => planOnce(query, signal);
   const plan = await ask(q);
   const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
   if (q.cursor?.startsWith(LONG_WALK)) {

@@ -14,13 +14,14 @@ import { type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
+import { OutingCard } from "../outing/OutingCard.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
-import { planTransit } from "../transit/motis.ts";
+import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
   TransitDateTime,
   TransitOptions,
@@ -34,10 +35,12 @@ import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
+import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { maneuverIcon } from "./maneuvers.ts";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
-import { RoadBreakdownChart } from "./RoadBreakdown.tsx";
+import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
+import { missedStop } from "./routeDetails.ts";
 import {
   type BikeType,
   fetchModeDurations,
@@ -180,7 +183,35 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           </select>
         </label>
       ) : null}
-      {mode === "pedestrian" ? (
+      {mode === "pedestrian" && !options.wheelchair ? (
+        <label className="select-row">
+          {t("walkType")}
+          <select
+            value={options.walkType}
+            onChange={(e) => set({ walkType: e.target.value as WalkType })}
+          >
+            <option value="walk">{t("walkTypeWalk")}</option>
+            <option value="hike">{t("walkTypeHike")}</option>
+          </select>
+        </label>
+      ) : null}
+      {mode === "pedestrian" && !options.wheelchair && options.walkType === "hike" ? (
+        <label className="select-row">
+          {t("hikeDifficulty")}
+          <select
+            value={options.hikeDifficulty}
+            onChange={(e) => set({ hikeDifficulty: Number(e.target.value) })}
+          >
+            {SAC_LEVELS.map((level) => (
+              <option key={level} value={level}>
+                {sacLabel(level)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {/* a wheelchair route (from public transport's options or a link) is never a hike */}
+      {mode === "pedestrian" && (options.wheelchair || options.walkType !== "hike") ? (
         <label className="check-row">
           <input
             type="checkbox"
@@ -209,18 +240,60 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
   if (mode === "transit")
     return [
       options.wheelchair,
-      options.sharing && !options.wheelchair,
+      options.sharing && !options.wheelchair && !options.bikeOnBoard,
       options.regionalOnly,
+      options.bikeOnBoard,
+      options.parkRide && !options.wheelchair,
     ].filter(Boolean).length;
   return [
     ...avoidKeys(mode, options).map((key) => options[key]),
     mode === "auto" && options.vehicle !== "truck" && options.eco,
     mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
     mode === "pedestrian" && options.wheelchair,
+    mode === "pedestrian" && !options.wheelchair && options.walkType === "hike",
     // another vehicle or bike than the default counts as one setting
     mode === "auto" && options.vehicle !== "car",
     mode === "bicycle" && options.bikeType !== "city",
   ].filter(Boolean).length;
+}
+
+/**
+ * The router took the nearest way the trip may use, which can be far from a stop: a hike
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt. Say so; on a hike below the
+ * highest grade, its limit may be why.
+ */
+function MissedStop({
+  route,
+  waypoints,
+  hike,
+}: {
+  route: Route;
+  waypoints: Place[];
+  hike: boolean;
+}) {
+  // a round trip's stops are points on a circle: any path near them will do
+  const roundTripPoint = t("roundTripPoint");
+  const missed = missedStop(
+    route,
+    waypoints.map((w) => (w.isPin && w.name === roundTripPoint ? null : w.lngLat)),
+  );
+  if (!missed) return null;
+  const distance = formatDistance(missed.meters);
+  const text =
+    missed.index === 0
+      ? t("routeStartsFar", { distance })
+      : missed.index === waypoints.length - 1
+        ? t("routeEndsShort", { distance })
+        : t("routeMissesStop", { distance, n: missed.index });
+  return (
+    <p className="fact bad route-ends-short">
+      <Icon name="pin" size={16} />
+      <span>
+        {text}
+        {hike ? ` ${t("routeShortHike")}` : null}
+      </span>
+    </p>
+  );
 }
 
 type Extra = "options" | "tools";
@@ -233,8 +306,9 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const [open, setOpen] = useState<Extra>();
   const panelId = useId();
   const tools = mode !== "transit";
-  // the clock matters for public transport and for traffic on the road
-  const timed = mode === "transit" || mode === "auto";
+  const { outing } = useAppState();
+  // the clock matters for public transport, for traffic on the road and for an Outing
+  const timed = mode === "transit" || mode === "auto" || outing !== undefined;
   const shown = open === "tools" && !tools ? undefined : open;
   // Trip tools stay mounted once opened: a typed junction list or a running request survives
   // a look at the options
@@ -541,9 +615,7 @@ function useModeDurations(
           arriveBy: when.arriveBy,
           quick: true,
           ...(when.time !== undefined ? { time: when.time } : {}),
-          ...(options.sharing ? { sharing: true } : {}),
-          ...(options.wheelchair ? { wheelchair: true } : {}),
-          ...(options.regionalOnly ? { regionalOnly: true } : {}),
+          ...optionsQuery(options),
         },
         controller.signal,
       )
@@ -690,7 +762,13 @@ export function DirectionsPanel() {
       ? { [mode]: routes[0].timeS }
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
-  const arrival = route ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000) : undefined;
+  // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
+  // says when, so the summary leaves "Arrival" out
+  const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
+  const arrival =
+    route && !outingRoute
+      ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000)
+      : undefined;
 
   // the car tab says what drives: "Truck" with truck routing on
   const modeLabel = (mode: TravelMode, label: (typeof MODES)[number]["label"]) => {
@@ -881,6 +959,15 @@ export function DirectionsPanel() {
               <span>{t("start")}</span>
             </button>
           </StickySummary>
+          {state.outing && (mode === "pedestrian" || mode === "bicycle") ? (
+            <OutingCard
+              outing={state.outing}
+              route={route}
+              mode={mode}
+              options={options}
+              when={transitTime}
+            />
+          ) : null}
           <div className="route-details">
             <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
             <div className="route-facts">
@@ -893,6 +980,18 @@ export function DirectionsPanel() {
               ) : null}
               {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
                 <EvStops route={route} rangeKm={options.evRangeKm} />
+              ) : null}
+              {mode === "pedestrian" || mode === "bicycle" ? (
+                <MissedStop
+                  route={route}
+                  waypoints={waypoints.filter((w): w is Place => !!w)}
+                  hike={
+                    mode === "pedestrian" &&
+                    !options.wheelchair &&
+                    options.walkType === "hike" &&
+                    options.hikeDifficulty < 6
+                  }
+                />
               ) : null}
               {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
                 <p className="fact bad">
@@ -961,7 +1060,14 @@ export function DirectionsPanel() {
               ) : null}
             </div>
             <ElevationChart route={route} />
-            <RoadBreakdownChart route={route} />
+            <RoadBreakdownChart
+              route={route}
+              hikeDifficulty={
+                mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"
+                  ? options.hikeDifficulty
+                  : undefined
+              }
+            />
             <AlongRoute route={route} />
             <ol className="maneuvers">
               {route.maneuvers.map((m) => (

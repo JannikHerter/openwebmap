@@ -121,6 +121,48 @@ test("other place cards don't ask for departures", async ({ page }) => {
   expect(requests).toEqual([]);
 });
 
+test("a bike along asks only for trips that carry bikes and says how that is known", async ({
+  page,
+}) => {
+  const plans = planRequests(page);
+  await page.goto(KOELN_DUESSELDORF);
+  await expect(page.locator(".itinerary-option, .route-error, .status").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  const asked = plans.length;
+  await page.locator(".options-toggle").click();
+  await page.getByLabel("Take my bike along").check();
+  await expect(page.getByText("Where the operator says nothing")).toBeVisible();
+  await expect(page).toHaveURL(/bikes=1/);
+  const bike = (u: URL) => u.searchParams.get("requireBikeTransport") === "true";
+  await expect.poll(() => plans.slice(asked).filter(bike).length).toBeGreaterThan(0);
+  expect(plans.slice(asked).filter((u) => !bike(u))).toEqual([]);
+});
+
+test("park and ride asks for a drive at the start only, not in a wheelchair", async ({ page }) => {
+  const plans = planRequests(page);
+  await page.goto(KOELN_DUESSELDORF);
+  await expect(page.locator(".itinerary-option, .route-error, .status").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  const asked = plans.length;
+  await page.locator(".options-toggle").click();
+  await page.getByLabel("Drive to a P+R car park").check();
+  await expect(page.getByText("The car stays there")).toBeVisible();
+  await expect(page).toHaveURL(/pr=1/);
+  const drives = (u: URL) => u.searchParams.get("preTransitModes")?.split(",").includes("CAR");
+  await expect.poll(() => plans.slice(asked).filter(drives).length).toBeGreaterThan(0);
+  expect(
+    plans.slice(asked).some((u) => u.searchParams.get("postTransitModes")?.includes("CAR")),
+  ).toBe(false);
+  // in a wheelchair the option goes away and the plans don't drive
+  const wc = plans.length;
+  await page.getByLabel("Wheelchair: step-free walks").check();
+  await expect(page.getByLabel("Drive to a P+R car park")).toHaveCount(0);
+  await expect.poll(() => plans.length).toBeGreaterThan(wc);
+  expect(plans.slice(wc).filter(drives)).toEqual([]);
+});
+
 test("local and regional transport only leaves out ICE, IC and Flix", async ({ page, browser }) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);

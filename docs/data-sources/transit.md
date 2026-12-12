@@ -655,6 +655,196 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
 
 The app says this next to the option and asks to check the ticket's conditions.
 
+## Bikes
+
+"Take my bike along" (web `bikes=1`, the same label on Android) asks MOTIS for trips that carry
+bikes (`requireBikeTransport`). An Outing whose Tour is a bike ride asks for it by itself,
+there and back (GLOSSARY.md). Leaving the bike at the station is not planned: there is no
+data on bike parking at stops.
+
+Few feeds say whether a trip takes bikes. In DELFI 3,339,041 of ~3.4 M trips have
+`bikes_allowed` 0 ("no information") and 67k say yes; LU has no data; NL has real data for
+~95k trips. MOTIS reads "no information" as no (`default_bikes_allowed: false`), so Köln →
+Bonn with a bike on a Monday morning found only night trains. `import-transit.sh` therefore
+sets defaults by class of transport (`clasz_bikes_allowed`, `BIKES_ON_BOARD`):
+
+| Class (MOTIS `clasz`) | Bikes where the feed says nothing |
+| --- | --- |
+| `REGIONAL` (RE, RB, the ICs coded as regional) | yes |
+| `SUBURBAN` (S-Bahn) | yes |
+| `SUBWAY` (U-Bahn, metro) | yes |
+| `TRAM` | yes |
+| `SHIP` (ferries, lake boats) | yes |
+| everything else (ICE, IC/EC, night trains, coaches, buses, cable cars …) | no |
+
+A feed's own yes (1) or no (2) wins over these. The rules are a guess about the usual case
+(regional trains in Germany carry bikes, with a ticket and outside rush hours in places), so
+the app says that it assumes them and asks to check with the operator.
+
+Checked with the LU feed alone (no bike data) in a test MOTIS, Luxembourg → Ettelbruck on a
+Saturday morning: without the defaults no trip with a bike, with them the same 5 trains as
+without a bike.
+
+The legs to and from the stops stay walks (at most 15 min, then 45): the transit service
+has no bike access mode, so a bike Outing shows walking time between the station and the
+Tour, and a plan never offers riding the whole way. MOTIS doesn't say whether a trip's bike
+flag came from the feed or from these defaults, so the app shows one note on the option
+instead of marking single trips.
+
+## Park and ride
+
+"Drive to a P+R car park" (web `pr=1`, the same label on Android) plans the start of a trip
+as a drive to a park-and-ride car park, parking, and a walk to the stop; an Outing by "Park
+and ride" uses it there and comes back to that car park (GLOSSARY.md). Only at the start: the
+car stays at the car park, so the destination side and a plan's way back don't drive.
+
+**Data.** OSM car parks (`amenity=parking`) tagged `park_ride=*` (anything but `no`) or
+`hiking=yes`. They come from OSM, not from the timetables: `build-overlays.sh` extracts them
+from `region.osm.pbf` with osmium (`transit-carparks.py`, ~75 s for the 8.5 GB region) into
+`data/tiles/carparks.json`, with the overlays, so they arrive wherever those are built
+(`update-region.sh`; on openwebmap.org the monthly `remote-build.sh`, whose daily timetables
+come from a GitHub runner without the region file). The transit service reads the file at
+start and again when it changes (checked every 10 min). On 2026-12-11: 12,033 car parks, 9,612 for park and ride
+(6,355 without a name: the app shows "P+R") and 2,432 for hikers. A "Kiss+Ride" (14 of them,
+for dropping off) isn't one. Names with "P+R" and ParkAPI's P+R type were not used: the tags
+are the most complete source.
+
+**How** (`apps/transit/src/parkride.ts`, ADR 0012's pattern): the 30 P+R car parks nearest
+in a straight line within reach, the drive to each (one Valhalla matrix), the stops up to a
+10-minute walk from each (one walking matrix per car park), and per stop the best of drive +
+5 min to park + walk, handed to MOTIS as `CAR` offsets with the walks. MOTIS' `CAR` leg comes
+back as the drive and the walk (routed then). The whole way to the stop stays within
+`street_routing_max_prepost_transit_seconds` (30 min), so drives of up to ~25 min.
+
+- A drive must save time: MOTIS keeps one for its fewer changes even when a trip without it
+  leaves no earlier and arrives no later (from Köln Neumarkt to Düsseldorf: 81 min by car and
+  S-Bahn next to 43 min by tram and train); such a trip is dropped.
+- No shared vehicles at the start with it (both would be `CAR` offsets), none in a wheelchair
+  (the walk from the car park isn't checked for steps).
+- `GET /api/transit/v1/carparks?lat&lon&radius` (≤ 5 km) lists the car parks near a point:
+  an Outing by car prefers one for hikers (`hiking=yes`, or "Wanderparkplatz" and the like by
+  name) near the Tour's start over the nearest car park.
+
+Checked against the local stack (MOTIS and Valhalla of 2026-12-11), first trips on a Saturday
+or Monday morning:
+
+| Trip | On foot to the stops | With park and ride |
+| --- | --- | --- |
+| Mechernich-Kommern → Köln Hbf | 80–93 min (bus, then train) | 64 min (6 min to a P+R, RE 22) |
+| Rheinbach-Todenfeld → Bonn Hbf | 64 min (13 min walk, bus, S 23) | 44 min (22 min to a P+R, S 23) |
+| Köln Neumarkt → Düsseldorf Hbf | 39–50 min | the same: no drive saves time |
+
+## Designed Tours
+
+"Hike up here" on a summit's, hut's or viewpoint's card designs a Tour to it (GLOSSARY.md;
+#178): the app proposes where the hike starts and ends, ranked by the whole Outing.
+
+- `GET /api/transit/v1/tour-starts?lat&lon&sac[&max][&min]` (`apps/transit/src/tourstarts.ts`):
+  the stops (one per name) and hikers' car parks within `max` seconds' hike of the goal
+  (default 3 h, at most 4 h) and at least `min` (a stop at the summit is no start: left out
+  before the quickest are chosen, so a viewpoint in a city still has some), with the hiking
+  time. One Valhalla matrix from the goal with a hike's costing at the chosen SAC level (the
+  web app's `hiking` options), not a tree: a 3 h walking tree is hundreds of MB. The 100
+  nearest of each are timed, the 20 quickest answered. Rate-limited like plans.
+- The client (`apps/web/src/outing/design.ts`, Android `core/outing/Design.kt`) takes the
+  four quickest starts that are a hike (at least 20 min), one per place (stops within 1 km
+  are one village). By public transport it plans the way there to each and the way back from
+  each, from when the quickest Tour reaches the goal, one request each (no second try with
+  long walks). Every start is paired with every end, up one way and down another included,
+  and ranked by the time door to door, waits included: exact when the end is reached before
+  the way back priced for it leaves, else estimated with that way back's ride after the hike.
+  By car it drives to each hikers' car park and comes back to it (the same way: different
+  paths up and down, which #178 asked for where they add little time, are left for later).
+- The best get the hike's DIN 33466 time with heights (one route start → goal → end each);
+  one that then misses its way back, or was estimated, asks for the next one. A Tour home
+  only the next day is dropped (the Outing plans the Return up to midnight), and the next
+  best pair takes its place, up to five pairs checked. A design takes up to 13 plans (4
+  there, 4 back, 5 checked) and a tour-starts request of the rate limit's 30. By car every
+  car park (four at most) gets its DIN time before they are ranked.
+- When the requests that decide fail (every way there, or every way back), the card says it
+  failed; with starts but no connection there and back that day it says that, not "no stop".
+- A chosen Tour's hike, its wheelchair setting off and its departure are for its trip only:
+  the next trip has the options and time from before, and the device keeps those. The Outing
+  then plans as any Outing does (with the user's own sharing setting and long walks if
+  needed), so its Approach may differ from the one the suggestion was priced with.
+- Without a time chosen a Tour leaves now between 06:00 and 10:00, else at 08:00 (the next
+  day after 10:00).
+
+Checked against the local stack (2026-12-11):
+
+| Goal (SAC) | Stops | Hikers' car parks | Answer |
+| --- | --- | --- | --- |
+| Brocken (3) | 20: Schierke Eckerloch 45 min, … | 4: Oderteich 143 min, … | 0.12 s |
+| Drachenfels (2) | 20: Königswinter 33–39 min, … | 15: Wanderparkplatz Dicker Stein 58 min, … | 0.17 s |
+| Feldberg, Black Forest (2) | 20: Feldberg Hebelhof 46 min, … | 5: Wanderparkplatz Rinken 56 min, … | 0.08 s |
+| Zugspitze (4) | 1: Zugspitzplatt 34 min (a cable car) | none | 0.13 s |
+
+## Hikes
+
+Hikes by public transport (GLOSSARY.md: Stage; #179): the waymarked hiking routes a trip from
+home reaches, cut into Stages between two stops, or the Stages of one route picked on the map.
+
+- **Data.** `scripts/data/hiking-routes.ts` makes the route relations of the overlays build
+  (`build-overlays.sh`'s `routes.raw.geojsonl`, `route=hiking|foot`, named, at least 5 km) one
+  line each: a relation's ways chained end to end, each time the nearest. When that leaves ways
+  out (a spur or a variant cut the chain), chains from up to six starts that go on straightest
+  at a junction are tried too, and the longest kept. Simplified to 20 m.
+  `data/tiles/hiking-routes.json`, delivered with the tiles (`remote-build.sh`); the transit
+  service reloads it when it changes. The region: 34,538 routes, 14.1 MB; built from the
+  extract in ~5 min (nearest only: 33,712 routes in ~3 min, every one of them kept, none
+  shorter).
+- **In memory.** The lines as typed arrays and a grid of 0.01° cells over their box, built in
+  passes straight into typed arrays (`apps/transit/src/hikes.ts` `HikingRoutes`): ~100 MB
+  live, loaded in ~1.2 s, a lookup under 1 ms. As objects they took 550 MB; built with lists of
+  numbers, the start alone peaked at 570 MB, over the container's limit.
+- `GET /api/transit/v1/hikes?lat&lon&time[&min][&max][&travel][&mintravel]`: from the 2
+  nearest stops (one per name, within a 20 min walk) MOTIS' one-to-all gives every stop a trip
+  reaches within `travel` (≤ 3 h; `onetoall_max_travel_minutes: 180` and
+  `onetoall_max_results: 250000` in `import-transit.sh`: from Düsseldorf 3 h are 97,000
+  stops, and over the limit MOTIS answers nothing; not routed by the gateway). The routes passing within 600 m of those
+  stops give the candidate Stages: two stops on a route, starting at the one reached first and
+  no sooner than `mintravel` (out of town), at most `max` hours on the flat (DIN 33466 at
+  4 km/h; default 3–6 h) and at least a third of `min` (climb can make DIN three times the
+  flat time: 10 km with 1,500 m up are 2.5 h flat, 6.25 h by DIN). Ranked by the trips there and back (the way back assumed
+  as long as the way there to the end), bigger networks a little ahead. Each route's best
+  candidate first, then the second best: the first 24 get heights from Valhalla (`/height`
+  every 50 m, ups and downs under 5 m ignored; a failed request drops the candidate, no data
+  times it flat) and their DIN time. Those within `[min, max]` are kept: one per route, one
+  per pair of places (routes sharing a trail give the same Stage), ten at most.
+- `GET /api/transit/v1/hikes/route?id&lat&lon[&min][&max]`: the stops along the route within
+  reach of a Stage around the point (circles every 2.5 km), pairs over the point, the one
+  centred on it first; three, one per pair of places (stops within 1 km along the route are one).
+- Both are limited like plans with shared vehicles (per client), and one runs at a time: a
+  one-to-all answer is ~20 MB of JSON for 90,000 stops (Frankfurt, 3 h). It is read with
+  `node:http`, not `fetch` (Node 24's undici fails an assertion that ends the process when a
+  large answer ends with the connection, as MOTIS' do: no Content-Length), and its stops are
+  parsed one by one as they arrive, keeping only id, name and position.
+- **Memory.** With the routes the service needs `TRANSIT_MEMORY=768m` (the compose files' box
+  sizes): its heap is capped at 256 MB, the routes' arrays are ~70 MB outside it. It starts at
+  344 MB; three 2–3 h discoveries at once took it to 430 MB.
+- **Web** (`outing/HikesPanel.tsx`, the "Hikes" chip; a hiking route's popup has "Stages by
+  train and bus"): the Stage's length (2–4, 3–6, 5–8 h) and the trip there (up to 1 h, 1–2 h,
+  2–3 h), the Stages on the map. Choosing one makes it the Tour of an Outing by public
+  transport: from its first stop along the route to its last (the route as a track to follow,
+  with heights for its DIN time), leaving at the time chosen for trips or the hiking day's.
+
+Checked against the local stack with MOTIS' limits raised (2026-12-11, Saturday 08:00, trip
+there up to 2 h, Stages of 3–6 h):
+
+| From | Stages | Answer | First |
+| --- | --- | --- | --- |
+| Köln Hbf | 10 | 1.1 s | Jakobs-Pilgerweg Köln - Aachen, Köln Hbf → Frechen Königsdorf Bf, 20 km, 5.3 h |
+| Bonn | 10 | 0.6 s | Linksrheinischer Jakobsweg, Bonn Stadthaus → Bad Godesberg Bf, 12 km, 3.6 h |
+| München | 10 | 0.3 s | Traumpfad München-Venedig, Marienplatz → Pullach, 12 km, 3.4 h |
+| Zürich | 10 | 0.1 s | Flughafen-Rundweg, Rümlang → Zürich Flughafen, 12 km, 3.0 h |
+| Innsbruck | 5 | 0.1 s | Innsbruck Hbf → Leithen b. Seefeld, 19 km, 5.7 h, ↑ 596 m |
+| Berlin (1–2 h there) | 10 | 0.4 s | E11, Wilhelmstrand → Josef-Nawrocki-Str., 15 km, 3.8 h |
+
+With 2–3 h there, Köln, Düsseldorf and Frankfurt asked at once: 10 Stages each, answered one
+after another in 7.8 s, the service at 430 MB at most.
+The Eifelsteig picked near Gerolstein: Kerpen → Roth, 16 km, 5.0 h, in 0.3 s. Without a
+band for the trip there the nearest Stages come first, which in a city are walks through it.
+
 ## Fares and "every N min"
 
 **None of the timetables has fare data** (checked 2026-12-06): DELFI, OpenOV and ATP ship no

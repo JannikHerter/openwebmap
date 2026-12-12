@@ -43,6 +43,12 @@ describe("route options in links", () => {
     expect(regional.toString()).toBe("reg=1");
     expect(routeOptionsFrom(regional, "transit").regionalOnly).toBe(true);
     expect(routeOptionsFrom(new URLSearchParams(), "transit").regionalOnly).toBe(false);
+    const bike = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, bikeOnBoard: true }, "transit");
+    expect(bike.toString()).toBe("bikes=1");
+    expect(routeOptionsFrom(bike, "transit").bikeOnBoard).toBe(true);
+    const pr = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, parkRide: true }, "transit");
+    expect(pr.toString()).toBe("pr=1");
+    expect(routeOptionsFrom(pr, "transit").parkRide).toBe(true);
     // only a transit option
     expect(
       routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, regionalOnly: true }, "auto").toString(),
@@ -63,6 +69,28 @@ describe("route options in links", () => {
       avoidTolls: true,
       avoidHighways: false,
     });
+  });
+  it("a hike keeps its SAC limit, the default one stays out of the link", async () => {
+    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
+    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+    const hike = { ...DEFAULT_ROUTE_OPTIONS, walkType: "hike" as const };
+    expect(routeOptionParams(hike, "pedestrian").toString()).toBe("walk=hike");
+    const t4 = routeOptionParams({ ...hike, hikeDifficulty: 4 }, "pedestrian");
+    expect(t4.toString()).toBe("walk=hike&sac=4");
+    expect(routeOptionsFrom(t4, "pedestrian")).toMatchObject({
+      walkType: "hike",
+      hikeDifficulty: 4,
+    });
+    // a walk, a bike link, nonsense: the defaults
+    expect(routeOptionParams(hike, "bicycle").toString()).toBe("");
+    expect(routeOptionsFrom(new URLSearchParams("walk=hike&sac=9"), "pedestrian")).toMatchObject({
+      walkType: "hike",
+      hikeDifficulty: 3,
+    });
+    // a plain walk leaves the device's own limit alone
+    expect(routeOptionsFrom(new URLSearchParams(""), "pedestrian").hikeDifficulty).toBeUndefined();
+    // a wheelchair route is never a hike
+    expect(routeOptionParams({ ...hike, wheelchair: true }, "pedestrian").toString()).toBe("wc=1");
   });
   it("adds nothing for the defaults and ignores nonsense", async () => {
     const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
@@ -127,5 +155,29 @@ describe("charging stops in shared links", () => {
     );
     expect(state.waypoints[1]?.category).toBe("amenity=charging_station");
     expect(state.waypoints[0]?.category).toBeUndefined();
+  });
+});
+
+describe("an Outing in links", () => {
+  // writing the link is in the e2e tests (urlFromState reads the page's URL)
+  it("keeps how it goes and its time, and a home of its own when one was given", async () => {
+    const { stateFromUrl } = await import("./url.ts");
+    const s = stateFromUrl(
+      "?dir=10.663,51.7656;10.6157,51.7991&mode=pedestrian&outing=car&at=2026-12-12T08:00:00",
+    );
+    expect(s.outing).toEqual({ approach: "car" });
+    expect(s.transitTime.time).toBe(Date.parse("2026-12-12T08:00:00"));
+    const from = stateFromUrl(
+      "?dir=10.663,51.7656;10.6157,51.7991&mode=pedestrian&outing=transit&ofrom=9.7409,52.3766&oname=Hannover",
+    );
+    expect(from.outing?.from).toMatchObject({ name: "Hannover", lngLat: [9.7409, 52.3766] });
+    expect(stateFromUrl("?dir=1,2;3,4&mode=pedestrian&outing=parkride").outing).toEqual({
+      approach: "parkride",
+    });
+  });
+  it("is only for a walk or a ride", async () => {
+    const { stateFromUrl } = await import("./url.ts");
+    expect(stateFromUrl("?dir=1,2;3,4&mode=auto&outing=car").outing).toBeUndefined();
+    expect(stateFromUrl("?dir=1,2;3,4&mode=bicycle&outing=boat").outing).toBeUndefined();
   });
 });

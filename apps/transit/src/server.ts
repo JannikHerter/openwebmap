@@ -1,8 +1,10 @@
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { discoverHikes, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { MotisError } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
 import type { RtAnswer } from "./realtime.ts";
+import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
 export interface AppDeps extends PlanDeps {
@@ -15,6 +17,8 @@ export interface AppDeps extends PlanDeps {
   maxQueued?: number;
   /** Per client (X-Client-IP from the gateway): all plans, and plans with shared vehicles. */
   limits?: { plans: RateLimiter; sharing: RateLimiter };
+  /** The waymarked hiking routes (hikes.ts); none: no hikes by public transport. */
+  hikingRoutes?: HikingRoutes;
 }
 
 /**
@@ -57,6 +61,14 @@ export class Gate {
   }
 }
 
+/** A Tour to a goal starts at most this far (hiking time) from it: 4 h up, 4 h down. */
+const MAX_TOUR_HALF_S = 4 * 3600;
+/** A Stage's length (DIN time) asked for: from 1 h to a long day. */
+const STAGE_MIN_S = 3600;
+const STAGE_MAX_S = 10 * 3600;
+/** The trip there, at most: MOTIS' onetoall_max_travel_minutes (import-transit.sh). */
+const MAX_HIKE_TRAVEL_S = 3 * 3600;
+
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
@@ -89,6 +101,133 @@ export function createApp(deps: AppDeps): Hono {
     } finally {
       leave();
     }
+  });
+
+  // Park-and-ride and hiking car parks near a point (an Outing by car looks for one for hikers)
+  app.get("/api/v1/carparks", (c) => {
+    const lat = Number(c.req.query("lat"));
+    const lon = Number(c.req.query("lon"));
+    const radius = Number(c.req.query("radius") ?? "1000");
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || !(radius > 0 && radius <= 5000))
+      return c.json({ error: "lat, lon and radius (≤ 5000 m) needed" }, 400);
+    const list = deps.carParks?.near({ lat, lon }, radius).slice(0, 50) ?? [];
+    return c.json(
+      list.map(({ distanceM: _, ...p }) => p),
+      200,
+      {
+        "cache-control": "public, max-age=3600",
+      },
+    );
+  });
+
+  // Where a Tour to a goal can start and end, with hiking times (tourstarts.ts)
+  app.get("/api/v1/tour-starts", async (c) => {
+    const lat = Number(c.req.query("lat"));
+    const lon = Number(c.req.query("lon"));
+    const sac = Number(c.req.query("sac") ?? "3");
+    const max = Number(c.req.query("max") ?? "10800");
+    const min = Number(c.req.query("min") ?? "0");
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || !(sac >= 1 && sac <= 6))
+      return c.json({ error: "lat, lon and sac (1–6) needed" }, 400);
+    if (!(max >= 600 && max <= MAX_TOUR_HALF_S))
+      return c.json({ error: `max: 600–${MAX_TOUR_HALF_S} s` }, 400);
+    if (!(min >= 0 && min < max)) return c.json({ error: "min: 0 up to max" }, 400);
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    if (!limits.plans.take(client))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    try {
+      return c.json(await tourStarts(deps, { lat, lon }, max, sac, c.req.raw.signal, min));
+    } catch (e) {
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      console.error(
+        `${new Date().toISOString()} tour starts failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return c.json({ error: "tour starts failed" }, 502);
+    }
+  });
+
+  // Hikes by public transport: Stages of waymarked routes a trip reaches, and the Stages of
+  // one route (hikes.ts). Each answer asks MOTIS and Valhalla a lot: limited like plans with
+  // shared vehicles.
+  // one at a time: a discovery reads MOTIS' answers of ~90,000 stops (~20 MB each) and looks
+  // each stop up among the routes; the heap that takes is what the container has to spare
+  const hikesGate = new Gate(1, 8);
+  const stageLimits = (q: (k: string) => string | undefined) => {
+    const min = Number(q("min") ?? "10800");
+    const max = Number(q("max") ?? "21600");
+    return min >= STAGE_MIN_S && min < max && max <= STAGE_MAX_S ? { min, max } : undefined;
+  };
+  const hikesCall = async (c: Context, run: (routes: HikingRoutes) => Promise<Response>) => {
+    const routes = deps.hikingRoutes;
+    if (!routes?.size) return c.json({ error: "no hiking routes" }, 503);
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    if (!limits.plans.take(client) || !limits.sharing.take(client))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    const leave = await hikesGate.enter();
+    if (!leave) return c.json({ error: "busy" }, 503);
+    try {
+      return await run(routes);
+    } catch (e) {
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      console.error(
+        `${new Date().toISOString()} hikes failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return c.json({ error: "hikes failed" }, 502);
+    } finally {
+      leave();
+    }
+  };
+  app.get("/api/v1/hikes", async (c) => {
+    const q = (k: string) => c.req.query(k);
+    const lat = Number(q("lat"));
+    const lon = Number(q("lon"));
+    const time = Number(q("time") ?? Date.now());
+    const travel = Number(q("travel") ?? "7200");
+    const minTravel = Number(q("mintravel") ?? "0");
+    const stage = stageLimits(q);
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || !Number.isFinite(time))
+      return c.json({ error: "lat, lon and time (epoch ms) needed" }, 400);
+    if (!stage) return c.json({ error: `min < max, ${STAGE_MIN_S}–${STAGE_MAX_S} s` }, 400);
+    if (!(travel >= 900 && travel <= MAX_HIKE_TRAVEL_S && minTravel >= 0 && minTravel < travel))
+      return c.json({ error: `travel: 900–${MAX_HIKE_TRAVEL_S} s, mintravel below it` }, 400);
+    return hikesCall(c, async (hikingRoutes) => {
+      const d = { motis: deps.motis, valhalla: deps.valhalla, hikingRoutes };
+      const stages = await discoverHikes(
+        d,
+        { lat, lon },
+        new Date(time),
+        stage.min,
+        stage.max,
+        travel,
+        c.req.raw.signal,
+        minTravel,
+      );
+      return c.json({ stages });
+    });
+  });
+  app.get("/api/v1/hikes/route", async (c) => {
+    const q = (k: string) => c.req.query(k);
+    const id = q("id") ?? "";
+    const lat = Number(q("lat"));
+    const lon = Number(q("lon"));
+    const stage = stageLimits(q);
+    if (!/^r\d+$/.test(id) || !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180))
+      return c.json({ error: "id (r…), lat and lon needed" }, 400);
+    if (!stage) return c.json({ error: `min < max, ${STAGE_MIN_S}–${STAGE_MAX_S} s` }, 400);
+    return hikesCall(c, async (hikingRoutes) => {
+      const d = { motis: deps.motis, valhalla: deps.valhalla, hikingRoutes };
+      const stages = await stagesOfRoute(
+        d,
+        id,
+        { lat, lon },
+        stage.min,
+        stage.max,
+        c.req.raw.signal,
+      );
+      return stages ? c.json({ stages }) : c.json({ error: "no such hiking route" }, 404);
+    });
   });
 
   // MOTIS' realtime feeds (realtime.ts). Not routed by the gateway: only MOTIS asks.

@@ -6,7 +6,11 @@
 #            wandelknooppunten, Knotenpunkte; OSM rcn_ref / rwn_ref), zoom 11–15
 # and data/tiles/junctions-{cycling,hiking}.json, the same junctions for planning a trip by
 # their numbers, and data/tiles/boundaries.pmtiles, the outlines of the admin boundaries
-# (countries to districts) that the web app draws around a selected place.
+# (countries to districts) that the web app draws around a selected place, and
+# data/tiles/carparks.json, the park-and-ride and hikers' car parks the transit service drives
+# to (docs/data-sources/transit.md#park-and-ride; it reloads the file when it changes), and
+# data/tiles/hiking-routes.json, the hiking routes as one line each for hikes by public
+# transport (docs/data-sources/transit.md#hikes; reloaded the same way).
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap). Traffic lights on a route
 # come from the routing graph (Valhalla), not from these tiles.
 #
@@ -42,6 +46,8 @@ echo "==> routes"
 run ogr2ogr -f GeoJSONSeq routes.raw.geojsonl filtered.osm.pbf multilinestrings \
   -where "route IN ('hiking','foot','bicycle','mtb')" -overwrite
 node "$ROOT/scripts/data/overlay-zooms.ts" <"$OUT/routes.raw.geojsonl" >"$OUT/routes.geojsonl"
+# the hiking routes as one line each, for hikes by public transport (transit service)
+node "$ROOT/scripts/data/hiking-routes.ts" "$OUT/routes.raw.geojsonl" "$DATA/tiles/hiking-routes.json"
 
 echo "==> indoor"
 run ogr2ogr -f GeoJSONSeq indoor.geojsonl filtered.osm.pbf multipolygons \
@@ -55,6 +61,12 @@ run ogr2ogr -f GeoJSONSeq junctions.raw.geojsonl filtered.osm.pbf points \
   -where "rcn_ref IS NOT NULL OR rwn_ref IS NOT NULL" -select osm_id,rcn_ref,rwn_ref -overwrite
 node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
   "$OUT/junctions.geojsonl" "$DATA/tiles"
+
+echo "==> car parks"
+run osmium tags-filter /data/valhalla/region.osm.pbf nwr/park_ride nwr/hiking=yes \
+  -o carparks.osm.pbf --overwrite
+run osmium export carparks.osm.pbf -a type,id -f geojsonseq -o carparks.geojsonseq --overwrite
+python3 "$ROOT/scripts/data/transit-carparks.py" "$OUT/carparks.geojsonseq" "$DATA/tiles/carparks.json"
 
 echo "==> boundaries"
 # admin-boundaries.osm.pbf: the boundary relations, with complete country relations
@@ -83,4 +95,4 @@ run tippecanoe -o boundaries.mbtiles -l boundaries -Z0 -z13 --no-feature-limit \
 mv "$DATA/tiles/boundaries.pmtiles.tmp" "$DATA/tiles/boundaries.pmtiles"
 ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles/boundaries.pmtiles" "$DATA/tiles"/junctions-*.json
 # intermediates are several GB
-rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.mbtiles
+rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.geojsonseq "$OUT"/*.mbtiles
