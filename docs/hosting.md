@@ -267,6 +267,10 @@ only work on HTTPS pages at all. Checked with Caddy's own CA for `localhost`
 (`scripts/ci/smoke-gateway.sh`), not yet with a real name and Let's Encrypt. Behind
 Cloudflare leave `OWM_SITE` unset: Cloudflare terminates TLS and reaches the gateway on
 `:8080` (compose binds that port to 127.0.0.1, so e.g. through a Cloudflare Tunnel).
+Shared place links' previews in messengers name the site with absolute URLs, taken from the
+address the gateway was asked for (`X-Forwarded-Host`, `-Proto`). If the gateway can't tell
+that the site is on HTTPS (plain HTTP from a proxy it doesn't trust), set
+`PLACES_PUBLIC_ORIGIN=https://maps.example.org` for the places service.
 
 ### The Android app's links
 

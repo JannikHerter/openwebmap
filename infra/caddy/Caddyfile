@@ -274,6 +274,24 @@ http://:8080 {$OWM_SITE} {
 			precompressed br
 		}
 	}
+	# Link previews of shared places (apps/places/src/preview): messengers and social sites
+	# show a link's title, text and image from its page's Open Graph tags, but don't run the
+	# app. Their fetchers get a small page with the place's name, address and a map image from
+	# the places service; people get the app. By User-Agent: WhatsApp, and Signal, which sends
+	# WhatsApp's; Facebook and Messenger; iMessage (facebookexternalhit … Twitterbot); X;
+	# Telegram; Slack; Discord; LinkedIn; Teams and Skype; Mastodon; Matrix (Synapse); Bluesky.
+	# Not search engines: they get the app, like people.
+	@linkPreview {
+		path /
+		query place=*
+		header_regexp User-Agent (?i)(whatsapp|facebookexternalhit|facebot|twitterbot|telegrambot|slackbot|discordbot|linkedinbot|skypeuripreview|mastodon|synapse|cardyb)
+	}
+	handle @linkPreview {
+		rewrite * /v1/preview/page?{query}
+		reverse_proxy {$PLACES_UPSTREAM} {
+			header_up X-Client-IP {client_ip}
+		}
+	}
 	handle {
 		root * /srv/web
 		# /impressum → impressum.html, /nl/privacy → nl/privacy.html (the imprint and privacy
