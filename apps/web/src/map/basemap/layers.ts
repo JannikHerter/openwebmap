@@ -893,7 +893,19 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       type: "symbol",
       source,
       "source-layer": "places",
-      filter: ["==", KIND, "locality"],
+      filter: [
+        "all",
+        ["==", KIND, "locality"],
+        // The tiles carry each place a zoom before its min_zoom. At 7 that is every town
+        // (~1,100 between Strasbourg and Munich, more names than at 8): below 8 only those
+        // of 20,000 people and more (population_rank 7) show early, the rest from their zoom.
+        [
+          "any",
+          [">=", ["zoom"], 8],
+          ["<=", ["coalesce", ["get", "min_zoom"], 0], ["zoom"]],
+          [">=", ["coalesce", ["get", "population_rank"], 0], 7],
+        ],
+      ],
       layout: {
         "symbol-sort-key": ["coalesce", ["get", "sort_key"], ["get", "min_zoom"]],
         "icon-image": [
@@ -928,7 +940,8 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
           16,
           ["match", DETAIL, "city", byRank(9, 24, 11, 26), "town", 20, "village", 18, 14],
         ],
-        "text-padding": linear(5, 3, 8, 6, 12, 10),
+        // more room around 10, where the tiles bring every village (min_zoom 11)
+        "text-padding": linear(5, 3, 8, 6, 10, 14, 12, 10),
         "text-max-width": 8,
         "text-justify": "auto",
         "text-variable-anchor": [
