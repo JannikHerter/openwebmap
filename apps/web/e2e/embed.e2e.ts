@@ -1,5 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures.ts";
 
 /** The embeddable map (/embed, src/embed/) and the app's "Embed" dialog. */
 

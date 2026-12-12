@@ -6,7 +6,7 @@
   Node 25.0.0 crashes the Vite dev server under load ("Lazy deopt after a fast API call…" in
   `Buffer.byteLength`), which e2e runs then see as `ERR_CONNECTION_REFUSED`.
 - Docker with the Compose plugin (`docker compose version`)
-- ~45 GB free disk, 16 GB RAM (32 GB recommended while building the routing graph)
+- ~75 GB free disk (~100 GB with public transport), 16 GB RAM (32 GB recommended while building the routing graph)
 
 ## First-time setup
 
@@ -20,9 +20,11 @@ pnpm install
 scripts/data/download.sh
 
 # 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps, plus the
-#    house numbers of the official address registers if downloaded first (optional, ~500 MB,
+#    house numbers of the official address registers if downloaded first (optional, ~760 MB,
 #    docs/data-sources/addresses.md: scripts/data/download-addresses.sh; without a live
-#    index the import then builds an OSM-only index first to compare them with, +18 min):
+#    index the import then builds an OSM-only index first to compare them with, +18 min;
+#    Austria's register only once its record date is in the source notes, so after BEV's next
+#    date a first run fails until they are updated, or skips it with ADDRESSES_ALLOW_MISSING=1):
 #    18–24 min, own memory ~4 GB (GEOCODER_MEM_MB=2500), ~16 GB temporary disk, index 5.8 GB;
 #    checks the new index, swaps it in and keeps the previous one as data/geocoder/index.old.
 #    (The Photon fallback: PHOTON_HEAP=8g scripts/data/import-photon.sh, ~55 min.)
@@ -45,7 +47,7 @@ pnpm dev:traffic
 # 4b. Places service (photos/descriptions for place cards, aerial imagery tiles)
 pnpm dev:places
 
-# 4c. Public transport (optional): GTFS feeds (~880 MB) + MOTIS import (~1 min, see
+# 4c. Public transport (optional): GTFS feeds (~1.1–1.3 GB) + MOTIS import (~1 min, see
 #     docs/data-sources/transit.md), then start MOTIS and the transit service (walks and
 #     shared vehicles for the plans, via Valhalla)
 scripts/data/download-transit.sh

@@ -445,6 +445,131 @@ fn house_numbers_in_street_names() {
     // a sub-number read whole ("50/1") comes before the 50 and the 9 the street has too
     let p = first(&e, "q=Rue+du+9+mai+1944+50%2F1&lang=fr", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3003), Some("50/1")), "{p}");
+    // the house number is the street's number once more: the house, not the street, whose
+    // name has the 9 only once
+    for q in ["q=Rue+du+9+mai+1944+9&lang=fr", "q=Rue+du+9+mai+1944+9%2C+Hesperange&lang=fr"] {
+        let p = first(&e, q, false);
+        assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3000), Some("9")), "{q}: {p}");
+    }
+}
+
+/// A house whose address city isn't its street's (Rollingen, on the street of Mersch's district
+/// Rollingen) is on a hidden street of its own: found by "street number, city" although the
+/// town has more streets with house numbers and every word of the query in their address than
+/// the house-number pool keeps.
+#[test]
+fn house_whose_city_is_not_its_streets() {
+    let place = |id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"lu"}}]}}"#)
+    };
+    let street = |id: u64, name: &str, lon: f64, lat: f64| {
+        place(
+            id,
+            format!(
+                r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.06,"name":{{"name":"{name}"}},"address":{{"city":"Mersch","suburb":"Rollingen"}},"centroid":[{lon},{lat}],"bbox":[{},{},{},{}]"#,
+                lon - 0.0005,
+                lat + 0.0005,
+                lon + 0.0005,
+                lat - 0.0005
+            ),
+        )
+    };
+    let house = |id: u64, name: Option<&str>, street: &str, hn: &str, city: &str, lon: f64, lat: f64| {
+        let (kv, name) = match name {
+            Some(n) => (r#""osm_key":"shop","osm_value":"trade""#, format!(r#""name":{{"name":"{n}"}},"#)),
+            None => (r#""osm_key":"building","osm_value":"yes""#, String::new()),
+        };
+        place(
+            id,
+            format!(
+                r#"{kv},"address_type":"house","importance":0.00001,{name}"housenumber":"{hn}","address":{{"street":"{street}","city":"{city}","suburb":"Rollingen"}},"centroid":[{lon},{lat}]"#
+            ),
+        )
+    };
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        // "luxembourg" in every address: the country
+        r#"{"type":"CountryInfo","content":[{"country_code":"lu","name":{"name":"Lëtzebuerg","name:fr":"Luxembourg"}}]}"#.to_string(),
+    ];
+    for i in 0..40u64 {
+        let (lon, lat) = (6.10 + i as f64 * 0.002, 49.74);
+        let name = format!("Rue de la Paix B{}{}", char::from(b'a' + (i / 26) as u8), char::from(b'a' + (i % 26) as u8));
+        dump.push(street(100 + i, &name, lon, lat));
+        dump.push(house(1000 + i, None, &name, "1", "Mersch", lon, lat + 0.0002));
+    }
+    dump.push(street(200, "Rue de Luxembourg", 6.11, 49.73));
+    dump.push(house(2000, None, "Rue de Luxembourg", "1", "Mersch", 6.11, 49.7302));
+    // the shop and the house next to it: Rollingen, the street's district, as their city
+    dump.push(house(2001, Some("Materiaux Adam"), "Rue de Luxembourg", "187", "Rollingen", 6.1105, 49.7302));
+    dump.push(house(2002, None, "Rue de Luxembourg", "189", "Rollingen", 6.1107, 49.7302));
+    let dump = dump.join("\n") + "\n";
+
+    let dir = TempDir::new("hn-city");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("q=Rue+de+Luxembourg+187%2C+Rollingen", 2001),
+        ("q=Rue+de+Luxembourg+187+Rollingen", 2001),
+        ("q=Rue+de+Luxembourg+189%2C+Rollingen", 2002),
+        ("q=Rue+de+Luxembourg+187", 2001),
+    ] {
+        let p = first(&e, &format!("{q}&lang=fr"), false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+}
+
+/// House numbers that are a range of numbers ("8A-8C", "12-16"): found as typed, and by a
+/// number they cover that the street doesn't have on its own.
+#[test]
+fn house_number_ranges() {
+    let place = |id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"lu"}}]}}"#)
+    };
+    let house = |id: u64, hn: &str, lon: f64| {
+        place(
+            id,
+            format!(
+                r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"Lëtzebuergerstrooss","city":"Frisange"}},"centroid":[{lon},49.51]"#
+            ),
+        )
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"lu","name":{"name":"Lëtzebuerg"}}]}"#.to_string(),
+        place(1, r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{"name":"Lëtzebuergerstrooss"},"address":{"city":"Frisange"},"centroid":[6.2,49.51],"bbox":[6.19,49.511,6.21,49.509]"#.to_string()),
+        house(10, "8A-8C", 6.201),
+        house(11, "12-16", 6.202),
+        house(12, "14", 6.203),
+        house(13, "3", 6.204),
+        house(14, "5a-c", 6.205),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("hn-ranges");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let hn = |q: &str| {
+        let p = first(&e, &format!("q={}", q.replace(' ', "+")), false);
+        (p["osm_id"].as_u64(), p["housenumber"].as_str().map(str::to_string))
+    };
+    let house = |id: u64, hn: &str| (Some(id), Some(hn.to_string()));
+    // as OSM writes it
+    assert_eq!(hn("L%C3%ABtzebuergerstrooss 8A-8C, Frisange"), house(10, "8A-8C"));
+    assert_eq!(hn("Letzebuergerstrooss 8a - 8c Frisange"), house(10, "8A-8C"));
+    assert_eq!(hn("Letzebuergerstrooss 12-16 Frisange"), house(11, "12-16"));
+    // a number the range covers: the house is at that address
+    for n in ["8A", "8b", "8C"] {
+        assert_eq!(hn(&format!("Letzebuergerstrooss {n} Frisange")), house(10, "8A-8C"), "{n}");
+    }
+    assert_eq!(hn("Letzebuergerstrooss 5b Frisange"), house(14, "5a-c"));
+    // (the street has no 8 of its own: the house at 8 is 8A-8C)
+    assert_eq!(hn("Letzebuergerstrooss 8 Frisange"), house(10, "8A-8C"));
+    assert_eq!(hn("Letzebuergerstrooss 16 Frisange"), house(11, "12-16"));
+    // … but the street's own number comes first, and 13 is on the other side of the street
+    assert_eq!(hn("Letzebuergerstrooss 14 Frisange"), house(12, "14"));
+    assert_eq!(hn("Letzebuergerstrooss 13 Frisange").1, None);
 }
 
 /// Houses whose street OSM has no way for become a hidden street, made from the address of

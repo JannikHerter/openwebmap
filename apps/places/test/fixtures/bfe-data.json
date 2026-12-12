@@ -1,0 +1,105 @@
+{
+  "EVSEData": [
+    {
+      "OperatorID": "CH*EXA",
+      "OperatorName": "Example Energie AG",
+      "EVSEDataRecord": [
+        {
+          "Accessibility": "Free publicly accessible",
+          "Address": {
+            "City": "Zürich",
+            "Country": "CHE",
+            "PostalCode": "8001",
+            "Street": "Beispielgasse 1"
+          },
+          "ChargingFacilities": [
+            { "Amperage": 32, "Voltage": 230, "power": "22.0", "powertype": "AC_3_PHASE" }
+          ],
+          "ChargingStationNames": [
+            { "lang": "en", "value": "Car park Example" },
+            { "lang": "de", "value": "Parkhaus Beispiel" }
+          ],
+          "EvseID": "CH*EXA*E1001",
+          "GeoCoordinates": { "Google": "47.375245 8.535116" },
+          "Plugs": ["Type 2 Outlet"]
+        },
+        {
+          "Accessibility": "Free publicly accessible",
+          "Address": {
+            "City": "Zürich",
+            "Country": "CHE",
+            "PostalCode": "8001",
+            "Street": "Beispielgasse 1"
+          },
+          "ChargingFacilities": [
+            { "Amperage": 32, "Voltage": 230, "power": "22.0", "powertype": "AC_3_PHASE" }
+          ],
+          "ChargingStationNames": [{ "lang": "de", "value": "Parkhaus Beispiel" }],
+          "EvseID": "CH*EXA*E1002",
+          "GeoCoordinates": { "Google": "47.375245 8.535116" },
+          "Plugs": ["Type 2 Outlet"]
+        },
+        {
+          "Accessibility": "Paying publicly accessible",
+          "Address": {
+            "City": "Zürich",
+            "Country": "CHE",
+            "PostalCode": "8001",
+            "Street": "Beispielgasse 1"
+          },
+          "ChargingFacilities": [{ "power": "150.0", "powertype": "DC" }],
+          "ChargingStationNames": { "lang": "en", "value": "Fast 1" },
+          "EvseID": "CH*EXA*E1003",
+          "GeoCoordinates": { "Google": "47.375245 8.535116" },
+          "Plugs": ["CCS Combo 2 Plug (Cable Attached)", "CHAdeMO"]
+        },
+        {
+          "Accessibility": "Restricted access",
+          "Address": {
+            "City": "Bern",
+            "Country": "CHE",
+            "PostalCode": "3011",
+            "Street": "Privatweg 2"
+          },
+          "ChargingFacilities": [{ "power": "11.0", "powertype": "AC_3_PHASE" }],
+          "ChargingStationNames": null,
+          "EvseID": "CH*EXA*E2001",
+          "GeoCoordinates": { "Google": "46.948 7.4474" },
+          "Plugs": ["Type 2 Outlet"]
+        }
+      ]
+    },
+    {
+      "OperatorID": "CH*EXB",
+      "OperatorName": "Beispiel Laden GmbH",
+      "EVSEDataRecord": [
+        {
+          "Accessibility": "Free publicly accessible",
+          "Address": {
+            "City": "Genève",
+            "Country": "CHE",
+            "HouseNum": "3",
+            "PostalCode": "1201",
+            "Street": "Rue de l'Exemple"
+          },
+          "ChargingFacilities": [
+            { "Amperage": 16, "Voltage": 230, "power": null, "powertype": "AC_1_PHASE" }
+          ],
+          "ChargingStationNames": [{ "lang": "fr", "value": "Exemple" }],
+          "EvseID": "CH*EXB*E1",
+          "GeoCoordinates": { "Google": "46.2044 6.1432" },
+          "Plugs": ["Type 2 Outlet", "Type J Swiss Standard"]
+        },
+        {
+          "Accessibility": "Free publicly accessible",
+          "Address": { "City": "Nowhere", "Country": "CHE", "PostalCode": null, "Street": null },
+          "ChargingFacilities": [],
+          "ChargingStationNames": null,
+          "EvseID": "CH*EXB*E2",
+          "GeoCoordinates": { "Google": "None None" },
+          "Plugs": ["Type 2 Outlet"]
+        }
+      ]
+    }
+  ]
+}

@@ -113,14 +113,21 @@ test("a bike trip lists the way along main roads", async ({ page }) => {
 });
 
 test("traffic sources panel lists the feeds", async ({ page }) => {
-  // one entry per feed the traffic service has enabled (depends on TRAFFIC_SOURCES)
-  const res = await page.request.get("/api/traffic/v1/sources");
-  const { sources } = (await res.json()) as { sources: unknown[] };
-  expect(sources.length).toBeGreaterThan(0);
+  // one entry per feed the traffic service has enabled (depends on TRAFFIC_SOURCES), as the
+  // panel's own request was told: a request of the test's own (`page.request`) would miss the
+  // fixture's retry when the traffic service's rate limit, which all tests share, refuses it
   await page.goto("/");
+  const answer = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/traffic/v1/sources" && r.ok(),
+  );
   await page.getByRole("button", { name: "Traffic", exact: true }).click();
+  const { sources } = (await (await answer).json()) as { sources: unknown[] };
+  expect(sources.length).toBeGreaterThan(0);
   await expect(page.getByText("Traffic data sources")).toBeVisible();
-  await expect(page.locator(".sources li")).toHaveCount(sources.length);
+  // The fixture asks a refused request again for up to 12 s, and the dev build's StrictMode
+  // mounts the panel twice: the answer above may be the dropped first mount's, while the
+  // request whose answer the panel shows is still being asked again
+  await expect(page.locator(".sources li")).toHaveCount(sources.length, { timeout: 15_000 });
 });
 
 test("nearby category lists places from the map tiles", async ({ page }) => {
@@ -290,6 +297,34 @@ test("back/forward move between views inside the app", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Cafés" })).toBeVisible();
   await page.goForward();
   await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
+});
+
+test("a #map= link opened right after a move goes there", async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  type DevMap = import("maplibre-gl").Map;
+  await page.goto("/#map=12/53.5503/9.9937");
+  await mapIdle(page);
+  // two moves within 300 ms: MapLibre writes the first view into the URL at once and the last
+  // one 300 ms later. The page is busy meanwhile (rendering on a busy machine), so the link's
+  // new URL and that write come together, before the link's hashchange is handled.
+  await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+    map.jumpTo({ center: [9.9938, 53.5503], zoom: 12 });
+    map.jumpTo({ center: [9.9937, 53.5503], zoom: 12 });
+    setTimeout(() => {
+      const end = performance.now() + 1500;
+      while (performance.now() < end) {}
+    }, 50);
+  });
+  await page.waitForTimeout(200);
+  await page.goto("/#map=12/50.7753/6.0839");
+  // the map went there, and the URL still says so (before: back in Hamburg, URL and all)
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getCenter().lng),
+    )
+    .toBeCloseTo(6.0839, 3);
+  expect(await page.evaluate(() => window.location.hash)).toContain("map=12/50.7753/6.0839");
 });
 
 test("the route stays in the URL while navigating", async ({ page }) => {
@@ -658,6 +693,94 @@ test("a module dropped while the page loads doesn't leave a test on the boot scr
   await page.goto("/");
   expect(dropped).toBeGreaterThanOrEqual(2);
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
+});
+
+test("a lazily loaded view dropped while the page loads: the app's reload and the test's don't clash", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "the dev build's modules; e2e/fixtures.ts loads the page again");
+  // What a network change did: the open directions view's code was dropped, so the app loaded
+  // the page again (src/lib/lazy.ts), and the fixture, whose wait for the views' code failed
+  // too, did the same while the app's page load was still on its way. Here in that order.
+  let documents = 0;
+  let appReloads: () => void = () => {};
+  const appReloading = new Promise<void>((resolve) => {
+    appReloads = resolve;
+  });
+  let testReloads: () => void = () => {};
+  const testReloading = new Promise<void>((resolve) => {
+    testReloads = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === "/",
+    async (route) => {
+      const n = ++documents;
+      if (n === 2) {
+        appReloads();
+        // the app's page load is still on its way when the fixture loads the page again
+        await Promise.race([testReloading, new Promise((resolve) => setTimeout(resolve, 10_000))]);
+      }
+      if (n === 3) testReloads();
+      // (Chrome has cancelled the app's by now)
+      await route.continue().catch(() => {});
+    },
+  );
+  // The view's code is dropped once both wait for it: the app, which asks for the route only
+  // after the render that imports the view (src/directions/RouteController.tsx), and the
+  // fixture, which loads every view (the navigation's is one the app doesn't need here). Both
+  // imports fail on that one request. (Dropped earlier, the app's reload could start before
+  // the fixture's wait for the code: Playwright holds that back until the next page is there.)
+  const appAsked = new Promise<void>((resolve) => {
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/route/route") resolve();
+    });
+  });
+  const fixtureAsked = new Promise<void>((resolve) => {
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/src/nav/Navigation.tsx") resolve();
+    });
+  });
+  let directions = 0;
+  await page.route(
+    (url) => url.pathname === "/src/directions/DirectionsPanel.tsx",
+    async (route) => {
+      if (directions++ > 0) return route.continue();
+      await Promise.all([appAsked, fixtureAsked]);
+      return route.abort("internetdisconnected");
+    },
+  );
+  // The fixture hears of it only once the app's page load has gone out: the app's reload takes
+  // a while to get there, and a reload of the fixture's that came first would cancel it. The
+  // page asks over the network: Playwright evaluates nothing in it while the reload is pending.
+  await page.route(
+    (url) => url.pathname === "/e2e/app-reloading",
+    async (route) => {
+      await appReloading;
+      await route.fulfill({ status: 204 }).catch(() => {});
+    },
+  );
+  await page.addInitScript(() => {
+    type LoadAll = () => Promise<unknown>;
+    let loadAll: LoadAll | undefined;
+    // src/main.tsx sets it, e2e/fixtures.ts calls it
+    Object.defineProperty(window, "__owmLoadAll", {
+      configurable: true,
+      set: (load: LoadAll) => {
+        loadAll = load;
+      },
+      get: () =>
+        loadAll &&
+        (() =>
+          loadAll?.().catch(async (err: unknown) => {
+            await fetch("/e2e/app-reloading").catch(() => {});
+            throw err;
+          })),
+    });
+  });
+  await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
+  expect(documents).toBeGreaterThanOrEqual(3);
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
 });
 
 // the basemap's requests carry their byte range in the URL (src/map/pmtiles.ts)

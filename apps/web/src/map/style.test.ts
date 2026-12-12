@@ -44,7 +44,7 @@ describe("buildStyle", () => {
     const imagery = style.sources[IMAGERY_SOURCE];
     expect(imagery?.type).toBe("raster");
     expect(imagery && "tiles" in imagery ? imagery.tiles : []).toEqual([
-      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=2",
+      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=3",
     ]);
     const at = index(style, IMAGERY_LAYER);
     expect(at).toBeGreaterThan(index(style, "water"));

@@ -3,7 +3,7 @@
     <string name="about">Over</string>
     <string name="aboutData">Kaartgegevens © OpenStreetMap-bijdragers (ODbL). Kaarttegels en stijl: Protomaps. Routering: Valhalla.</string>
     <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
-    <string name="aboutAddresses" tools:ignore="TypographyDashes">Huisnummers in het zoeken komen ook uit de officiële adresregisters, omgezet en aangevuld waar OpenStreetMap er geen heeft: ACT Luxemburg (CC0); Vlaams, Waals en Brussels Hoofdstedelijk Gewest via FOD BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (alle dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0). Datasets en licenties: colofon.</string>
+    <string name="aboutAddresses" tools:ignore="TypographyDashes">Huisnummers in het zoeken komen ook uit de officiële adresregisters, omgezet en aangevuld waar OpenStreetMap er geen heeft: ACT Luxemburg (CC0); Vlaams, Waals en Brussels Hoofdstedelijk Gewest via FOD BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (alle dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0); © Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0); ©swisstopo. Datasets en licenties: colofon.</string>
     <string name="aboutLicence">Vrije software onder de AGPL-3.0. Broncode: github.com/JannikHerter/openwebmap</string>
     <string name="aboutPrivacy">Geen account, geen tracking. Opgeslagen plaatsen en recente bestemmingen blijven op dit apparaat. De app praat alleen met de server die hierboven is ingesteld.</string>
     <string name="aboutTraffic">Het actuele verkeer komt uit open data van de wegbeheerders: Autobahn GmbH, MobiData BW, Polizei Hamburg en de stad Hamburg (Duitsland), NDW (Nederland), CITA (Luxemburg), Verkeerscentrum, Meten-in-Vlaanderen en GIPOD (Vlaanderen).</string>
@@ -426,8 +426,11 @@
     <string name="wxSevere">Waarschuwing voor zwaar weer</string>
     <string name="wxExtreme">Waarschuwing voor extreem weer</string>
     <string name="wxUntil">tot %1$s</string>
+    <string name="wxFrom">vanaf %1$s</string>
     <string name="wxSource">Bron: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Bron: KNMI (CC BY 4.0)</string>
+    <string name="wxSourceGeosphere">Bron: GeoSphere Austria (CC BY 4.0)</string>
+    <string name="wxSourceMeteolux">Bron: MeteoLux (CC0)</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>
@@ -464,7 +467,7 @@
     <string name="plugType1">Type 1</string>
     <string name="plugOther">Andere stekker</string>
     <string name="chargingFree">%1$s van %2$s vrij</string>
-    <string name="chargingBusy">alle %1$s bezet</string>
+    <string name="chargingBusy">geen van %1$s vrij</string>
     <string name="chargingReported">gemeld %1$s</string>
     <string name="chargingSource">Bron</string>
     <string name="chargingAdHoc">Zonder abonnement</string>
@@ -736,8 +739,8 @@
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
     <string name="transitNotInBelgium">Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
-    <string name="transitNotInAustriaSwitzerland">Openbaar vervoer in Oostenrijk, Zwitserland en Liechtenstein is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyAustriaSwitzerland">Bussen, trams en treinen in Oostenrijk, Zwitserland en Liechtenstein zijn nog niet opgenomen: hier staan alleen grensoverschrijdende verbindingen.</string>
+    <string name="transitNotInAustria">Openbaar vervoer in Oostenrijk is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
+    <string name="transitPartlyAustria">Oostenrijkse bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende lijnen.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>

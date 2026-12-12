@@ -170,7 +170,7 @@ the ~10.9 GB estimated above. The feed (2.6 M trips, 1.05 M trip-to-trip transfe
 That run imported the zip. Since then the import unpacks each feed and leaves out trips
 outside its 60 days (PR #127): measured that way, CH + DE + NL + LU finished at 5.80 GB in
 124 s (docs/research/2026-12-transit-import-scaling.md), so the feed is worth another try in
-a PR of its own.
+a PR of its own. That PR (2026-12-11) adds it back: data-sources/transit.md, "opentransportdata.swiss (CH)".
 
 ## Suggested order
 

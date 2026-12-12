@@ -45,10 +45,12 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/geocoder/target
-          # a cache is only saved under a new key: with the sources in it, the crate's own
-          # build is kept too, and the newest cache of the same dependencies is the start
-          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}-${{ hashFiles('apps/geocoder/Cargo.toml', 'apps/geocoder/src/**', 'apps/geocoder/testdata/**') }}
-          restore-keys: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}-
+          # The compiled dependencies, keyed on Cargo.lock only: a cache is saved under a new
+          # key only, so this writes one entry (~160 MB) per change of the dependencies. The
+          # crate itself is compiled on every run anyway (the checkout makes its sources newer
+          # than any cached build), so a key with the sources in it only filled the cache.
+          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}
+          restore-keys: geocoder-${{ runner.os }}-
       - run: cargo test --release --locked
         working-directory: apps/geocoder
 
@@ -62,9 +64,27 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # v5, not v6: v6 moved the caching into a closed-source component with its own terms of use
+      # v5, not v6: v6 moved the caching into a closed-source component with its own terms of use.
+      # Its cache key normally ends in the commit, so every push to main saved a new entry,
+      # with a new ~1.2 GB bundle of artifact transforms, and pushed other workflows' caches
+      # out of the repository's 10 GB. These variables (setup-gradle's own key overrides,
+      # sources/src/caching/cache-key.ts) end it in a hash of the files that decide the
+      # downloaded dependencies and Gradle itself instead: main saves once per change of
+      # those, and other pushes restore that entry exactly and save nothing. Dependencies are
+      # declared in the version catalog, so app/build.gradle.kts (version bumps) stays out.
+      # android-ui.yml uses the same key and only reads it. Keep the two in step. An entry is
+      # saved only under a new key: when this job starts downloading more without a change of
+      # those files (a new task below), raise the number in front (ui1: the UI tests' downloads).
       - uses: gradle/actions/setup-gradle@v5
-      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+        env:
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
+      # resolveUiTestDependencies: what android-ui.yml would otherwise fetch from Maven Central
+      # on every run (app/build.gradle.kts). The -D: a download Central refuses with 429 (Too
+      # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
+      # android-ui.yml (Gradle's ErrorHandlingModuleComponentRepository reads them).
+      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         working-directory: apps/android
 
   # The images of our services and of the gateway with the web app in it. Every run builds

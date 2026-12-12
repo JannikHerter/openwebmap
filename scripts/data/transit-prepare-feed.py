@@ -4,7 +4,7 @@
     transit-prepare-feed.py FEED.gtfs.zip OUT_DIR [--first-day YYYY-MM-DD --days N]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Four reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -14,16 +14,30 @@ what it changed. Three reasons (docs/data-sources/transit.md#import-memory):
    stop_times and frequencies rows), except the trips a stay-seated transfer names. MOTIS
    reads every trip into memory and keeps its id in tt.bin even when it never runs in the
    window (DELFI: a quarter of its trips).
-   Calendars, stops, routes and shapes stay complete, and transfers.txt is copied as is.
+   Calendars, stops, routes and shapes stay complete, and so does transfers.txt but for 4.
 3. **Long-distance trains coded as plain rail** (route_type 2): the Dutch feed has NS
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
    them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
    routes.txt rows get the class (CLASS) instead.
+4. **Stay-seated transfers that can't be unrolled.** nigiri joins the trips that stay-seated
+   transfers (type 4) link into every possible chain. Where trips are listed twice and linked
+   to both copies of the next one (overlapping calendars in the Swiss feed), the chains are
+   exponentially many: the CI import with the Swiss feed took an hour at a 10 GB heap (a minute
+   without it), and the Swiss feed alone stayed in "Stay Seated" for over 10 minutes (22 s and
+   2 GB without type 4 rows). nigiri stops after 10,000 steps since motis-project/nigiri#433 (after MOTIS 2.11.4),
+   each step a chain from a first trip, whole or begun, whose days overlap. Here the same
+   chains are counted, without their days (so this may catch a few more groups than nigiri),
+   and instead of cutting the walk short, the type 4 transfers of a group with more than
+   SEATED_MAX_CHAINS chains, or a cycle, are all left out (Swiss feed of 2026-12-11: 12 of
+   230,474 groups, 1,401 of 339,743 rows; their trips all have a block_id, which MOTIS joins
+   too).
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
-caller then imports the zip as it is. A feed none of whose trips would be kept (not started
-yet, ended, or read differently here than by MOTIS) is unpacked whole.
+caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
+MOTIS would get the groups that can't be unrolled too: the import stops instead). A feed none
+of whose trips would be kept (not started yet, ended, or read differently here than by MOTIS)
+is unpacked whole.
 
 The files are read as MOTIS reads them (nigiri's GTFS loader at the commit MOTIS 2.11.4
 pins): a row is a line (a quote never joins lines), header names are trimmed, ids are
@@ -53,6 +67,8 @@ CLASS = {
 # days kept on either side of the window: MOTIS loads from the day before the first day, and a
 # trip of an earlier service day can run into the window after midnight (times past 24:00)
 MARGIN_DAYS = 7
+# nigiri's limit (seated.cc kMaxSeatedCombinationSteps since nigiri#433)
+SEATED_MAX_CHAINS = 10_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -87,6 +103,104 @@ def read_rows(z, name):
         head = header(src.readline())
         for line in src:
             yield dict(zip(head, fields(line)))
+
+
+def is_seated(transfer_type):
+    """Whether a transfer_type is 4 (stay seated), read as the number MOTIS reads ("04" too)."""
+    v = trim(transfer_type or "")
+    return v.isascii() and v.isdigit() and int(v) == 4
+
+
+def unrollable_seated(z):
+    """The trips of the stay-seated groups (trips linked by type 4 transfers) with more than
+    SEATED_MAX_CHAINS chains from a first trip (to any trip of the group), or with a cycle."""
+    nxt, prev = {}, {}
+    for r in read_rows(z, "transfers.txt"):
+        a, b = r.get("from_trip_id"), r.get("to_trip_id")
+        if is_seated(r.get("transfer_type", "")) and a and b:
+            nxt.setdefault(a, set()).add(b)
+            prev.setdefault(b, set()).add(a)
+    seen, out = set(), set()
+    for start in list(nxt):
+        if start in seen:
+            continue
+        group, stack = [], [start]
+        seen.add(start)
+        while stack:
+            t = stack.pop()
+            group.append(t)
+            for u in nxt.get(t, set()) | prev.get(t, set()):
+                if u not in seen:
+                    seen.add(u)
+                    stack.append(u)
+        # chains: in topological order (first trips first), a trip's count is the sum of the
+        # previous ones'
+        ins = {t: len(prev.get(t, ())) for t in group}
+        order = [t for t in group if not ins[t]]
+        for t in order:
+            for u in nxt.get(t, ()):
+                ins[u] -= 1
+                if not ins[u]:
+                    order.append(u)
+        if len(order) < len(group):  # a cycle
+            out.update(group)
+            continue
+        # the chains from a first trip and their beginnings, as nigiri's walk counts its steps:
+        # in topological order, a trip ends as many as reach it
+        ways, total = {}, 0
+        for t in order:
+            before = prev.get(t)
+            ways[t] = min(SEATED_MAX_CHAINS + 1, sum(ways[u] for u in before)) if before else 1
+            total += ways[t]
+        if total > SEATED_MAX_CHAINS:
+            out.update(group)
+    return out
+
+
+def links_across_blocks(z, drop, keep=None):
+    """How many stay-seated transfers from a trip of `drop` MOTIS doesn't join another way:
+    it joins the trips of one block_id itself, but not a block one of whose trips is in a
+    stay-seated transfer that stays (nigiri then leaves the block to those transfers). Only
+    rows whose two trips are imported (`keep`, None for all) count: MOTIS ignores the others."""
+    left, stays = [], []  # (from, to) of the stay-seated transfers left out, and of those kept
+    for r in read_rows(z, "transfers.txt"):
+        a, b = r.get("from_trip_id"), r.get("to_trip_id")
+        if is_seated(r.get("transfer_type", "")) and a and b and (
+            keep is None or (a in keep and b in keep)
+        ):
+            (left if a in drop else stays).append((a, b))
+    # the blocks of these trips only (not of the feed's 3 M trips: 0.4 GB more for one log line)
+    named = {t for pair in left + stays for t in pair}
+    block = {r.get("trip_id"): r.get("block_id", "") for r in read_rows(z, "trips.txt")
+             if r.get("trip_id") in named}
+    # (a row naming a trip trips.txt doesn't have: MOTIS ignores it)
+    kept = {block[t] for pair in stays if pair[0] in block and pair[1] in block for t in pair
+            if block[t]}
+    n = 0
+    for a, b in left:
+        x = block.get(a)
+        n += not x or x != block.get(b) or x in kept
+    return n
+
+
+def filter_seated(src, dst, drop):
+    """Copies transfers.txt (binary files) without the stay-seated rows from a trip of
+    `drop`, byte for byte. Returns how many it left out."""
+    first = src.readline()
+    dst.write(first)
+    head = header(first)
+    if "transfer_type" not in head or "from_trip_id" not in head:
+        shutil.copyfileobj(src, dst, 1 << 20)
+        return 0
+    ty, a = head.index("transfer_type"), head.index("from_trip_id")
+    left = 0
+    for line in src:
+        r = fields(line)
+        if len(r) > max(ty, a) and is_seated(r[ty]) and r[a] in drop:
+            left += 1
+            continue
+        dst.write(line)
+    return left
 
 
 def active_services(z, names, lo, hi):
@@ -168,6 +282,7 @@ def prepare(feed, out, first_day=None, days=None):
     os.makedirs(part)
     with zipfile.ZipFile(feed) as z:
         names = {i.filename for i in z.infolist() if not i.is_dir()}
+        unrollable = unrollable_seated(z) if "transfers.txt" in names else set()
         keep = None
         if first_day is not None and "trips.txt" in names:
             lo = first_day - dt.timedelta(days=MARGIN_DAYS)
@@ -192,7 +307,7 @@ def prepare(feed, out, first_day=None, days=None):
                 seated = set()
                 for r in read_rows(z, "transfers.txt"):
                     a, b = r.get("from_trip_id"), r.get("to_trip_id")
-                    if trim(r.get("transfer_type", "")) == "4" and a and b:
+                    if is_seated(r.get("transfer_type", "")) and a and b and a not in unrollable:
                         seated |= {a, b}
                 if seated - keep:
                     print(f"    {len(seated - keep)} trips outside the imported days kept:"
@@ -217,6 +332,13 @@ def prepare(feed, out, first_day=None, days=None):
                     rows, kept = filter_rows(src, dst, lambda t: (trim(t) if trimmed else t) in keep)
                 if name != "frequencies.txt" or rows:
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
+            elif name == "transfers.txt" and unrollable:
+                with z.open(name) as raw, open(path, "wb") as dst:
+                    left = filter_seated(io.BufferedReader(raw, 1 << 20), dst, unrollable)
+                print(f"    {left} stay-seated transfers left out: their {len(unrollable)} trips"
+                      f" chain in more than {SEATED_MAX_CHAINS:,} ways or in a circle (see 4.);"
+                      f" {links_across_blocks(z, unrollable, keep)} of them are lost (the others link"
+                      " trips of one block, which MOTIS joins itself)")
             else:
                 with z.open(name) as src, open(path, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)

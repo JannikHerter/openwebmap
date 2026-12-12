@@ -91,7 +91,8 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
                       textColor: d.textColor,
                     }}
                   />
-                  <span className="departure-headsign">
+                  {/* "S Lichterfelde Süd…" in Arabic too: cut at the name's end, not its start */}
+                  <span className="departure-headsign" dir="auto">
                     {d.headsign}
                     {mixed && d.stopName ? <span className="muted"> · {d.stopName}</span> : null}
                     {d.cancelled ? <span className="delay"> · {t("cancelled")}</span> : null}

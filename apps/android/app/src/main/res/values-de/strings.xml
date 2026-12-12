@@ -3,7 +3,7 @@
     <string name="about">Über</string>
     <string name="aboutData">Kartendaten © OpenStreetMap-Mitwirkende (ODbL). Kartenkacheln und Stil: Protomaps. Routing: Valhalla.</string>
     <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
-    <string name="aboutAddresses" tools:ignore="TypographyDashes">Hausnummern in der Suche stammen auch aus den amtlichen Adressverzeichnissen, umgewandelt und ergänzt, wo OpenStreetMap keine hat: ACT Luxemburg (CC0); Flämische, Wallonische Region und Region Brüssel-Hauptstadt über FÖD BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (alle dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0). Datensätze und Lizenzen: Impressum.</string>
+    <string name="aboutAddresses" tools:ignore="TypographyDashes">Hausnummern in der Suche stammen auch aus den amtlichen Adressverzeichnissen, umgewandelt und ergänzt, wo OpenStreetMap keine hat: ACT Luxemburg (CC0); Flämische, Wallonische Region und Region Brüssel-Hauptstadt über FÖD BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (alle dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0); © Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0); ©swisstopo. Datensätze und Lizenzen: Impressum.</string>
     <string name="aboutLicence">Freie Software unter der AGPL-3.0. Quellcode: github.com/JannikHerter/openwebmap</string>
     <string name="aboutPrivacy">Kein Konto, kein Tracking. Gespeicherte Orte und letzte Ziele bleiben auf diesem Gerät. Die App spricht nur mit dem oben eingestellten Server.</string>
     <string name="aboutTraffic">Die Verkehrslage stammt aus öffentlichen Open-Data-Diensten der Straßenbehörden: Autobahn GmbH, MobiData BW, Polizei Hamburg und Freie und Hansestadt Hamburg (Deutschland), NDW (Niederlande), CITA (Luxemburg), Verkeerscentrum, Meten-in-Vlaanderen und GIPOD (Flandern).</string>
@@ -426,8 +426,11 @@
     <string name="wxSevere">Unwetterwarnung</string>
     <string name="wxExtreme">Extreme Unwetterwarnung</string>
     <string name="wxUntil">bis %1$s</string>
+    <string name="wxFrom">ab %1$s</string>
     <string name="wxSource">Quelle: Deutscher Wetterdienst (CC BY 4.0)</string>
     <string name="wxSourceKnmi">Quelle: KNMI (CC BY 4.0)</string>
+    <string name="wxSourceGeosphere">Quelle: GeoSphere Austria (CC BY 4.0)</string>
+    <string name="wxSourceMeteolux">Quelle: MeteoLux (CC0)</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>
     <string name="airGood">Gut</string>
@@ -464,7 +467,7 @@
     <string name="plugType1">Typ 1</string>
     <string name="plugOther">Anderer Stecker</string>
     <string name="chargingFree">%1$s von %2$s frei</string>
-    <string name="chargingBusy">alle %1$s belegt</string>
+    <string name="chargingBusy">keiner von %1$s frei</string>
     <string name="chargingReported">gemeldet %1$s</string>
     <string name="chargingSource">Quelle</string>
     <string name="chargingAdHoc">Ohne Vertrag</string>
@@ -736,8 +739,8 @@
     <string name="trafficPartlyUnknown">Für einen Teil dieser Route gibt es keine Live-Verkehrsdaten.</string>
     <string name="transitNotInBelgium">Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>
-    <string name="transitNotInAustriaSwitzerland">Öffentlicher Verkehr in Österreich, der Schweiz und Liechtenstein ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
-    <string name="transitPartlyAustriaSwitzerland">Busse, Straßenbahnen und Züge in Österreich, der Schweiz und Liechtenstein sind noch nicht enthalten: hier stehen nur grenzüberschreitende Verbindungen.</string>
+    <string name="transitNotInAustria">Öffentlicher Verkehr in Österreich ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
+    <string name="transitPartlyAustria">Österreichische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Linien.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
     <string name="networkRegional">Regionale Route</string>

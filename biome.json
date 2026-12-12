@@ -24,6 +24,23 @@
     {
       "includes": ["apps/web/src/styles.css"],
       "linter": { "rules": { "complexity": { "noImportantStyles": "off" } } }
+    },
+    {
+      "includes": ["apps/web/e2e/*.e2e.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@playwright/test": "Import test and expect from ./fixtures.ts: it waits for the dev build's code after each goto/reload and reloads a page whose modules the network dropped."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "javascript": { "formatter": { "quoteStyle": "double" } },

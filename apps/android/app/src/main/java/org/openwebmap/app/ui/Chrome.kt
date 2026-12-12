@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,6 +76,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
@@ -462,21 +464,37 @@ private fun LayerSwitch(@StringRes label: Int, @DrawableRes icon: Int, on: Boole
 private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (String) -> Unit) {
     val title = stringResource(R.string.indoorLevel)
     Surface(
-        Modifier.width(48.dp).testTag("indoorLevels").semantics { contentDescription = title },
+        // as wide as its header needs ("Verdieping"), 48 dp at least
+        Modifier.width(IntrinsicSize.Max).widthIn(min = 48.dp).testTag("indoorLevels").semantics { contentDescription = title },
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 2.dp,
     ) {
         Column {
-            for (level in levels.reversed()) {
-                val label = stringResource(R.string.indoorLevelN, level)
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                        .background(if (level == shown) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .clickable(role = Role.RadioButton) { onPick(level) }
-                        .semantics { contentDescription = label; selected = level == shown },
-                    contentAlignment = Alignment.Center,
-                ) { Text(level, style = MaterialTheme.typography.labelLarge) }
+            // what the buttons are (their group already says it to a screen reader)
+            Column(
+                Modifier.fillMaxWidth().clearAndSetSemantics {}.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                OwmIcon(R.drawable.ic_indoor, null, size = 16.dp, tint = muted)
+                Text(title, color = muted, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1)
+            }
+            HorizontalDivider()
+            // six floors high at most, the rest scrolled to: on a phone the map buttons go when
+            // their column reaches the status bar (a station's seven floors over a place card)
+            Column(Modifier.heightIn(max = 264.dp).verticalScroll(rememberScrollState())) {
+                for (level in levels.reversed()) {
+                    val label = stringResource(R.string.indoorLevelN, level)
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            .background(if (level == shown) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                            .clickable(role = Role.RadioButton) { onPick(level) }
+                            .semantics { contentDescription = label; selected = level == shown },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(level, style = MaterialTheme.typography.labelLarge) }
+                }
             }
         }
     }
@@ -522,7 +540,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, o
                     Text(stringResource(R.string.attrImagerySources))
                 }
                 Text(stringResource(R.string.aboutTraffic))
-                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0)"))
+                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
             }
         },

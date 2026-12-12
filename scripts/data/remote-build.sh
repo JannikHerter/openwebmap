@@ -502,7 +502,8 @@ wait_tiles() {
 # data/geocoder/index.next for swap-staged.sh
 SEARCH_FILES=(scripts/data/import-geocoder.sh scripts/data/download.sh scripts/data/download-addresses.sh
   scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts
-  apps/web/public/legal-notice.html)
+  apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html apps/web/public/impressum.html
+  apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml)
 search_script() {
   cat <<EOF
 set -euo pipefail

@@ -26,6 +26,7 @@ import {
   type ResolvedSource,
   selectSource,
   sourcesInView,
+  tileLayers,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
@@ -38,7 +39,7 @@ import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { ParkingStore } from "./parking.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
-import type { RadarService } from "./radar.ts";
+import { RADAR_FOREIGN_SOURCES, type RadarService } from "./radar.ts";
 import {
   type ReviewMirror,
   type ReviewQuery,
@@ -58,7 +59,7 @@ const num = (v: string | undefined) => {
 
 export interface ImageryDeps {
   sources: ResolvedSource[];
-  tiles: Pick<TileCache, "get">;
+  tiles: Pick<TileCache, "get" | "getStacked">;
   /** Earlier years (HISTORIC_SOURCES), by year. */
   history?: Map<number, ResolvedSource>;
 }
@@ -297,8 +298,17 @@ export function createApp(
   });
 
   /**
-   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy) in a bbox
-   * `?bbox=w,s,e,n` — at most 0.25 square degrees (a city), so it's no bulk download.
+   * The publishers a client can credit (`?sources=ndw,chargy,…`). Without the parameter only
+   * those clients built before BFE knew: an older Android build would credit a Swiss site
+   * as "Source: bfe" instead of the author, title and link BFE's terms ask for.
+   */
+  const chargingSources = (q: string | undefined) =>
+    new Set((q ?? "ndw,chargy,ocpdb,bnetza").split(","));
+
+  /**
+   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH: BFE, whose file
+   * has only a couple of sites in LI) in a bbox `?bbox=w,s,e,n` — at most 0.25 square degrees
+   * (a city), so it's no bulk download. `?sources=`: see `chargingSources`.
    */
   app.get("/v1/charging", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
@@ -311,12 +321,15 @@ export function createApp(
     c.header("cache-control", "public, max-age=60");
     // the EV planner wants fast chargers only (`minKw=50`)
     const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
-    return c.json(deps.charging.inBbox(W, S, E, N, 500, minKw));
+    return c.json(
+      deps.charging.inBbox(W, S, E, N, 500, minKw, chargingSources(c.req.query("sources"))),
+    );
   });
 
   /**
    * Fast chargers along a stretch of a route, for the EV planner: `line` is an encoded
    * polyline (precision 5) of up to ~300 km, `within` metres from it (at most 5 km).
+   * `?sources=` as for `/v1/charging`.
    */
   app.get("/v1/charging/along", (c) => {
     const encoded = c.req.query("line") ?? "";
@@ -340,7 +353,9 @@ export function createApp(
     const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
     if (!deps.charging) return c.json({ locations: [], fetched: {} });
     c.header("cache-control", "public, max-age=60");
-    return c.json(deps.charging.along(line, within, minKw));
+    return c.json(
+      deps.charging.along(line, within, minKw, 300, chargingSources(c.req.query("sources"))),
+    );
   });
 
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
@@ -408,8 +423,11 @@ export function createApp(
   });
 
   /**
-   * Official weather warnings (DE: DWD) at points: `?points=lon,lat;lon,lat…` (≤ 200 points,
-   * e.g. a place or samples along a route).
+   * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux) at points:
+   * `?points=lon,lat;lon,lat…` (≤ 200 points, e.g. a place or samples along a route). A client
+   * names the publishers it can credit (`&sources=dwd,knmi,…`); one that names none is an app
+   * from before GeoSphere and MeteoLux, which would show their warnings under DWD's credit:
+   * it gets DWD's and KNMI's.
    */
   app.get("/v1/warnings", (c) => {
     const points = (c.req.query("points") ?? "")
@@ -423,8 +441,10 @@ export function createApp(
     if (!points.length || points.length > 200)
       return c.json({ error: "1–200 points required" }, 400);
     if (!deps.warnings) return c.json({ warnings: [] });
+    const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
+    const res = deps.warnings.at(points);
     c.header("cache-control", "public, max-age=120");
-    return c.json(deps.warnings.at(points));
+    return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
   });
 
   /** Weather forecast of the nearest DWD MOSMIX station: `?lon=&lat=`. */
@@ -603,15 +623,19 @@ export function createApp(
 
   app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
+    // the national products only for clients that credit them (older ones show DWD alone)
+    const sources = new Set((c.req.query("sources") ?? "").split(","));
+    const foreign = RADAR_FOREIGN_SOURCES.every((s) => sources.has(s));
     const result = await deps.radar
-      .image(c.req.param("frame"))
+      .image(c.req.param("frame"), true, foreign)
       .catch((err: unknown) => logUpstream("radar image", err));
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
     return c.body(new Uint8Array(result.body), 200, {
       "content-type": "image/png",
-      // a forecast frame is recomputed every few minutes
-      "cache-control": "public, max-age=300",
+      // a forecast frame is recomputed every few minutes; one the national products aren't
+      // in yet (late, or a source down) is asked again soon
+      "cache-control": `public, max-age=${result.partial ? 15 : 300}`,
     });
   });
 
@@ -757,13 +781,17 @@ export function createApp(
       });
     });
 
-    /** Aerial imagery tile from the publisher covering it (cached on disk). */
+    /**
+     * Aerial imagery tile from the publisher covering it (cached on disk); at a border the
+     * neighbouring publishers' tiles stacked into one (imagery.ts `tileLayers`).
+     */
     app.get("/v1/imagery/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
       const z = Number(c.req.param("z"));
       const x = Number(c.req.param("x"));
       const y = Number(c.req.param("y"));
-      const source = selectSource(imagery.sources, z, x, y);
-      if (!source) {
+      const layers = tileLayers(imagery.sources, z, x, y);
+      const [first] = layers;
+      if (!first) {
         // No open imagery here (or zoomed out): an empty tile, and the map shows what's below.
         // Not a 404: MapLibre logs every failed tile as an error.
         return c.body(EMPTY_PNG, 200, {
@@ -772,15 +800,28 @@ export function createApp(
           "x-imagery-source": "none",
         });
       }
-      const result = await imagery.tiles.get(source, z, x, y);
-      if (result.status !== "ok") {
-        c.header("retry-after", "5");
-        return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
+      if (layers.length === 1) {
+        const result = await imagery.tiles.get(first.source, z, x, y, first.transparent);
+        if (result.status !== "ok") {
+          c.header("retry-after", "5");
+          return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
+        }
+        return c.body(new Uint8Array(result.tile.body), 200, {
+          "content-type": result.tile.contentType,
+          "cache-control": "public, max-age=604800",
+          "x-imagery-source": first.source.id,
+        });
       }
-      return c.body(new Uint8Array(result.tile.body), 200, {
-        "content-type": result.tile.contentType,
-        "cache-control": "public, max-age=604800",
-        "x-imagery-source": source.id,
+      const stacked = await imagery.tiles.getStacked(layers, z, x, y);
+      if (stacked.status !== "ok") {
+        c.header("retry-after", "5");
+        return c.text(stacked.status === "busy" ? "busy" : "upstream error", 503);
+      }
+      return c.body(new Uint8Array(stacked.tile.body), 200, {
+        "content-type": stacked.tile.contentType,
+        // a publisher's photos are missing: the whole tile again soon
+        "cache-control": `public, max-age=${stacked.complete ? 604800 : 300}`,
+        "x-imagery-source": stacked.drawn.join(","),
       });
     });
   }

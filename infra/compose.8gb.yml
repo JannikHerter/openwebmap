@@ -12,9 +12,11 @@
 # host, not on a real 8 GB box.
 # Every limit can be changed in the environment.
 services:
-  # timetable + realtime: full speed from 1.5 GB (measured) with the patched image
+  # timetable + realtime: 1.5 GB runs with the patched image (measured 2026-12-11 with the
+  # Swiss timetable: no OOM, departures a little slower than at 2 GB; transit.md)
   # (MOTIS_IMAGE, build-transit-motis.sh). The upstream image holds the timetable in its heap:
-  # ~1.9 GB with realtime, peaks above 2 GB (killed at this limit; give it MOTIS_MEMORY=3g)
+  # ~1.9 GB with realtime before CH, peaks above 2 GB (killed at 2 GB; give it MOTIS_MEMORY=3g,
+  # more with CH: not measured)
   motis:
     mem_limit: "${MOTIS_MEMORY:-1536m}"
     memswap_limit: "${MOTIS_MEMORY:-1536m}"
@@ -41,6 +43,9 @@ services:
     environment:
       # German live charging (OCPDB) needs ~300 MB of heap more than fits here: off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-0}"
+      # Swiss and Austrian rain in the radar frames: up to ~110 MB more RSS while someone
+      # watches the radar (docs/data-sources/weather.md), too close to this limit: off
+      PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-0}"
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-384}"
   # Caddy ~22 MB, its page cache and its sockets: 0.5-4 MB per offline region download in
   # progress (docs/hosting.md#a-16-gb-box)

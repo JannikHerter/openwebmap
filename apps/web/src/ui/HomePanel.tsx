@@ -9,6 +9,7 @@ import { groupByList, type SavedPlace, useSaved } from "../place/saved.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
+import { AddressText } from "./AddressText.tsx";
 import { AreaCard } from "./AreaCard.tsx";
 import { categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
@@ -55,7 +56,11 @@ function PlaceList({
               <Icon name={categoryIcon(p.category)} />
               <span>
                 <span className="result-name">{p.name}</span>
-                {p.address ? <span className="result-address">{p.address}</span> : null}
+                {p.address ? (
+                  <span className="result-address">
+                    <AddressText text={p.address} />
+                  </span>
+                ) : null}
               </span>
             </button>
             {onRemove ? (
@@ -153,7 +158,9 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
                 <span className="result-name">
                   {t(label === "home" ? "labelHome" : "labelWork")}
                 </span>
-                <span className="result-address">{place.address ?? place.name}</span>
+                <span className="result-address">
+                  {place.address ? <AddressText text={place.address} /> : place.name}
+                </span>
               </span>
             </button>
           </li>

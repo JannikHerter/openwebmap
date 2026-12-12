@@ -87,6 +87,34 @@ private fun matchHousenumber(todo: StringBuilder, hn: String?): Double {
     return 0.0
 }
 
+/**
+ * A house's number and street (0 and todo unchanged without its number): the number first,
+ * then the street, as in Photon. Unlike Photon, when the street's name has the number in it
+ * too ("Rue du 9 mai 1944 9", "9 Rue du 9 mai 1944") the whole name is taken first and the
+ * number from what is left, if that explains more: the number first would take the name's 9.
+ */
+private fun matchAddress(todo: StringBuilder, hn: String?, street: String?): Double {
+    val byHn = StringBuilder(todo)
+    var m = matchHousenumber(byHn, hn)
+    if (m > 0.0) m += matchMain(byHn, street)
+    if (street != null) {
+        val byStreet = StringBuilder(todo)
+        if (take(byStreet, street)) {
+            val n = matchHousenumber(byStreet, hn)
+            if (n > 0.0 && len(street) + n > m) {
+                todo.setLength(0)
+                todo.append(byStreet)
+                return len(street) + n
+            }
+        }
+    }
+    if (m > 0.0) {
+        todo.setLength(0)
+        todo.append(byHn)
+    }
+    return m
+}
+
 fun rerank(q: RerankQuery, r: View): Double {
     val query = q.norm
     if (query.isEmpty()) return 0.0
@@ -127,10 +155,9 @@ fun rerank(q: RerankQuery, r: View): Double {
     }
     matches += 0.85 * cc
     val resultTerms = ArrayList<String>()
-    val hn = matchHousenumber(todo, r.housenumber)
+    val hn = matchAddress(todo, r.housenumber, r.street)
     if (hn > 0.0) {
         matches += hn
-        matches += matchMain(todo, r.street)
         r.name?.let { resultTerms += it }
         resultTerms.addAll(r.secondary)
     } else {

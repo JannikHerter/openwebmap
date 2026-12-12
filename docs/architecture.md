@@ -62,7 +62,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   chain's own places carries the word ("praxis" in Cologne: the doctors, not Dutch DIY stores
   70 km away, at any zoom), and only those up to 100 km beyond the nearest (`chainLeads`, `nearStores` in `search/photon.ts`).
   "Nearby" categories ask its tag search around the place; for charging stations the
-  live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
+  live feeds (NL, LU, DE, CH) are added, since many stations have no name in OSM and are missing
   from the search index.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
   (`speed_types` incl. `current`) and without, to show "X min slower due to traffic". The
@@ -237,7 +237,8 @@ points at `traffic.tar`, a tar with one 8-byte `TrafficSpeed` slot per directed 
 ### Public transport: MOTIS 2
 
 Self-hosted [MOTIS](https://github.com/motis-project/motis) with the key-free GTFS feeds of
-DE (DELFI), NL (OpenOV) and LU (ATP) and their GTFS-RT feeds, which MOTIS reads every minute
+DE (DELFI), NL (OpenOV), LU (ATP) and CH + LI (opentransportdata.swiss) and their GTFS-RT
+feeds, which MOTIS reads every minute
 from the transit service: it fetches them from the publishers one at a time, keeps the last
 good copy and so avoids OpenOV's rate limit (`src/realtime.ts`). MOTIS has no street graph of its own: **the transit service (`apps/transit`)**
 serves plans in MOTIS' format, computes the walks to and from the stops (one Valhalla
@@ -336,7 +337,10 @@ word in name or address — each globally, in the 3×3 cells around the location
 around the point — plus streets with house numbers for "street number" readings (a number
 split by the query's word splitting is read whole too: "14/1", "15-17"; streets with all
 the other words in their name are a pool of their own, so that "Rue de Strassen 14" isn't
-lost among the town of Strassen's numbers 14). Each number typed that a street has is a
+lost among the town of Strassen's numbers 14, and so are streets with the words before the
+number in their name and those after it in name or address: "Rue de Luxembourg 187,
+Rollingen" finds a house whose address city isn't its street's, on a hidden street of its own
+that would be cut as the least important of the town's streets). Each number typed that a street has is a
 candidate of its own ("Rue du 9 mai 1944 50B"); of one number, only its first reading the
 street has ("12 a": 12a, not 12 too). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add
@@ -495,7 +499,9 @@ time, the country names — is small), but that is a design bound, not a measure
   ground heights from it too (the weather card's station), so the serve host keeps no
   elevation tiles: route elevation profiles come from the routing graph (ADR 0017).
 - **Rain radar**: the DWD composite with its two-hour nowcast, proxied and cached by the
-  places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider.
+  places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider. In
+  Switzerland, Liechtenstein and Austria the places service draws MeteoSwiss's radar and
+  GeoSphere Austria's nowcast into DWD's frames (for clients that credit them).
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 
