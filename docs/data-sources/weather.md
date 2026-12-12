@@ -10,13 +10,54 @@ samples along a route). Browsers never contact the weather services.
 | DE | DWD Open Data, GeoServer WFS `dwd:Warnungen_Gemeinden_vereinigt` (merged municipality areas, CAP fields) | GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst" (shown with every warning) | ✅ |
 | NL | KNMI Data Platform, dataset `KNMI-public-weather-warnings` v1.0 (JSON, warned area as polygons, texts in Dutch and English) | CC BY 4.0, attribution "KNMI" | ✅ |
 | DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **not authorised** | ❌ not included — BBK (2026-12-09): there is no official free interface; `api31` only exists for warnung.bund.de, is undocumented, unauthorised and will change, and part of its data isn't free of copyright. A direct MoWaS connection is only for "Warnmultiplikatoren" that push every warning to people within 60–120 s with a wake-up alert, which a map isn't. They suggest pointing to the NINA app ([licence-requests.md](licence-requests.md)) |
-| BE | KMI/IRM | not open | ❌ |
-| LU | MeteoLux warnings (data.public.lu, HVD, CSV per region) | CC0 (verify) | not integrated yet |
+| AT | GeoSphere Austria Warn API `warnungen.zamg.at/wsapp/api/getWarnstatus` (one feature per warning, merged municipality areas in EPSG:31287, no texts) | CC BY 4.0 (data.hub.geosphere.at, dataset `warnungen-v1`, EU high-value dataset), attribution "GeoSphere Austria" | ✅ |
+| LU | MeteoLux API `metapi.ana.lu/api/v1/metweb/warnings` (per point: the warnings of its region, texts in fr/de/en/lb) | CC0 (stated by the API; the same warnings are a data.public.lu high-value dataset) | ✅ |
+| BE | KMI/IRM | not open; MeteoAlarm's feeds carry its warnings, terms not read yet ([licence-requests.md](licence-requests.md)) | ❌ |
+| CH, LI | MeteoSwiss | OGD since 2025, no warnings API found (2026-12-11) | ❌ |
+
+### GeoSphere Austria (AT)
+
+- **One request every 5 minutes** (~30 kB): every warning with the merged area of its
+  municipalities, `wtype` (1 wind, 2 rain, 3 snow, 4 black ice, 5 thunderstorm, 6 heat,
+  7 cold; the warning page's own configuration) and `wlevel` (1 yellow, 2 orange, 3 red),
+  start and end as Unix times. The automated thunderstorm warnings (`gwa…`, an hour each)
+  come with the others, often several back to back over one place: a place gets them as one
+  warning from the first start to the last end (`mergeChains`, for every source: same type,
+  level and text, times that touch).
+- **Projection:** the API answers in EPSG:31287 (MGI / Austria Lambert); `geosphere.ts`
+  converts the areas to WGS84 once per poll (checked against GDAL within a metre). GeoSphere
+  simplified the outlines by ~375 m.
+- **No texts:** `getWarnstatus` has none. The per-point endpoint (`getWarningsForCoords`) has
+  the German and English texts (impacts, advice), one request per warning and point; not used
+  yet, so a card shows the translated type and the times.
+- GeoSphere warns for the settled areas only: high alpine regions get no warning.
+
+### MeteoLux (LU)
+
+- **Two regions.** MeteoLux warns for "north" and "south" (or "all"). Their border is the
+  parallel **49.8204° N**: MeteoAlarm's areas "Luxembourg-North" and "Luxembourg-South" (which
+  MeteoLux feeds) meet on that line. The service cuts Luxembourg's outline (from
+  `imagery-coverage.json`) there.
+- **Every 10 minutes six requests**: one point in each region (Clervaux, Luxembourg City) in
+  French, German and English. A warning's French text is its own (`lang: "fr"`), the others
+  are translations; only weather warnings (`group` 0), not floods or air quality. A point
+  needs one answer per poll (a failed translation only leaves that language out); with none
+  its region keeps the last warnings.
+- `level` 2 yellow, 3 orange, 4 red; `type` as MeteoLux's app names it (2 wind, 3 rain, 4 snow,
+  5 black ice, 6 thunderstorm, 9 heat, 10 cold). Times without a zone are read as
+  Luxembourg's local time.
+- No warning was in force while this was built (2026-12-11): the parser's fixture is
+  hand-written in the API's documented structure (OpenAPI `Vigilance`). Check the first real
+  warning against it.
 
 Only warnings of severity "moderate" or stronger are shown; "minor" ones (light frost,
-light snow) are left out as noise. The publisher's texts are shown when they are in the UI
-language — DWD's in German, KNMI's in Dutch and English; otherwise the card shows the
-translated warning type and time only.
+light snow) are left out as noise. The colours don't line up across borders: DWD's yellow is
+"minor" (left out), its orange "moderate", while KNMI's, GeoSphere's and MeteoLux's yellow
+is "moderate" (shown). So at the German–Austrian border a yellow warning shows on the
+Austrian side and not on the German one. The publisher's texts are shown when they are in the UI
+language — DWD's in German, KNMI's in Dutch and English, MeteoLux's in French, German and
+English (GeoSphere sends none); otherwise the card shows the translated warning type and
+time only.
 
 ### KNMI (NL)
 
@@ -78,9 +119,11 @@ translated warning type and time only.
   two-hour nowcast. The time dimension's end is the last forecast step, two hours after the
   last measurement.
 - **Licence:** DWD Open Data, GeoNutzV / CC BY 4.0. Attribution "Deutscher Wetterdienst"
-  (shown in the map attribution while the layer is on).
-- **Coverage:** Germany and the border areas of NL, BE and LU. Outside the composite the tiles
-  are grey with a magenta coverage line — that is DWD's rendering, not an error.
+  (shown in the map attribution while the layer is on, with MeteoSwiss and GeoSphere Austria,
+  see below).
+- **Coverage:** Germany and the border areas of NL, BE and LU; Switzerland, Liechtenstein and
+  Austria from their own products (below). Outside all of them the image is grey with a
+  magenta coverage line — that is DWD's rendering, not an error.
 - **How we use it:** `apps/places/src/radar.ts` reads the layer's own capabilities (37 KB,
   every 2 minutes) and offers 13 frames (last hour and the forecast, 15-minute steps). Each
   frame is **one image of the whole radar area** (1200 px wide, Web Mercator, ~80 KB),
@@ -90,6 +133,107 @@ translated warning type and time only.
   can be requested, so the proxy can't be used for arbitrary DWD requests.
 - **Speed:** DWD renders the whole-area image in about 8 s (tile by tile, at 0.4–4 s each, the
   overlay took ~20 s to appear); cached frames come back in milliseconds.
+
+### Switzerland, Liechtenstein and Austria
+
+DWD's composite has no data south of the Alps and east of about 14° E (grey). The places
+service draws the two countries' own products into DWD's frames (`apps/places/src/radar/`), in
+DWD's colours, so the map stays one image per frame:
+
+| | MeteoSwiss radar composite (CH, LI) | GeoSphere Austria nowcast (AT) |
+|---|---|---|
+| Product | RZC, precipitation rate of the five Swiss radars (STAC collection `ch.meteoschweiz.ogd-radar-precip`) | `nowcast-v1-15min-1km` (INCA: radar and stations), precipitation sum of 15 minutes |
+| Grid | 710 × 640 cells of 1 km, LV95 (EPSG:2056) | 701 × 431 cells of 1 km, Austria Lambert (EPSG:31287), 8.1–17.7° E, 45.5–49.5° N |
+| Times | every 5 minutes, ~2 minutes late, measurements only | a run every 15 minutes: its analysis (the 15 minutes before its time), then 3 hours ahead; the last six runs can be asked for |
+| File | ODIM HDF5, ~90 kB, named by its time (no catalogue request) | NetCDF (HDF5), a whole run ~1.3 MB, one step ~0.7 MB |
+| Licence | CC BY 4.0, "Source: MeteoSwiss" ([terms of use](https://opendatadocs.meteoswiss.ch/general/terms-of-use)) | CC BY 4.0, "GeoSphere Austria" |
+| Limits | none published | 5 requests a second, 240 an hour |
+
+- **Where which:** in Switzerland and Liechtenstein MeteoSwiss's measurement, else (forecast
+  frames, cells it has no value for) GeoSphere's nowcast where its grid reaches (eastern
+  Switzerland); in Austria GeoSphere's; elsewhere DWD, and where DWD has no data (its grey,
+  126/126/126 at 30 %, and its magenta coverage line) MeteoSwiss's or GeoSphere's. Country
+  areas come from the imagery coverage outlines (`apps/places/src/imagery-coverage.json`).
+  A measured frame gets the analysis of the GeoSphere run of its time, never a forecast in
+  place of DWD's measurement: a frame newer than GeoSphere's newest run (the "now" frame,
+  mostly: GeoSphere's analysis comes ~15 minutes after DWD's) keeps DWD's data in Austria and
+  gets the newest run's forecast only where DWD has none, until the analysis is out (it is
+  made again every 5 minutes until then). Frames more
+  than 75 minutes before the newest run have none (six runs are kept). Asked without a
+  `start`, the API leaves out a run's steps that are already past (the newest run's analysis
+  too), so every request names its times.
+  Forecast frames have no MeteoSwiss (it measures only): they show GeoSphere's nowcast in
+  Austria and its grid's part of Switzerland (east of 8.1° E), DWD's own forecast in the rest
+  of northern Switzerland, and DWD's grey south of the Alps west of 8.1° E.
+  South of DWD's own grid (below ~45.7–45.95° N: Como, Bergamo, Trieste) the frame is
+  transparent, not grey, which reads as "no rain": outside Switzerland and Austria the two
+  aren't drawn there, so their rain ends at that line.
+- **Credit:** the frames with the two drawn in are only for clients that name them in the
+  credit line: `GET /v1/radar/<frame>/image?sources=meteoswiss,geosphere` (the web app and
+  the Android app from this version). Without it (older Android builds, which credit DWD
+  alone) the image is DWD's as it is.
+- **Reading the files:** [jsfive](https://github.com/usnistgov/jsfive) (pure JavaScript HDF5
+  reader, no native code; 1.7 MB in node_modules and pako's 1.7 MB, the places service only), for both
+  formats. GeoSphere's `rr` is int16 in units of 0.01 kg m⁻² (0.01 mm) per 15 minutes, ×4
+  for mm/h; negative values (−999) are no data. The file says so in `scale_factor` and
+  `missing_value`, but jsfive doesn't show rr's attributes, so both are assumed (checked
+  against the API's point series). jsfive logs "Attribute REFERENCE_LIST type not
+  implemented" for NetCDF's dimension scales: harmless.
+- **Coordinates:** LV95 by swisstopo's approximate formulas (about a metre), Austria Lambert
+  through MGI (EPSG:1618's Helmert, inverted) and LCC on Bessel; checked against the cell
+  centres GeoSphere's file gives (within half a metre). The pixel → cell lookup is
+  built once per image size (~1.4 M pixels, well under a second).
+- **Requests:** only while someone has the radar open (the frames are made then): one
+  MeteoSwiss file per measured frame (the one 5 minutes before or after where it is missing:
+  the composite has gaps, 9 of the files from 16:40 to 19:20 on 2026-12-11, two of them in a
+  row; the storage answers 403 for a missing file; a frame with a neighbour's file is made
+  again until its own is 10 minutes overdue, it may just be late, and for as long as asking
+  for its own failed otherwise; a frame whose file and both neighbours are missing stays
+  incomplete, made again every 5 minutes while watched), GeoSphere two requests at a time
+  (its limit is 5 a second), GeoSphere's newest run once per run (its metadata every
+  5 minutes), one step for a past frame; each file once, a failed one again after 2 minutes
+  (60 s timeout; no frame waits for it, below). GeoSphere's first answer for a run took
+  20–47 s on 2026-12-11 (the same address again: under a second, it caches by address; one
+  step: under a second); the service asks for each run once, so it always waits that long.
+  When the metadata is behind a new run (the run's answer then starts after the frame), it is
+  read again once; a measured frame whose analysis is kept needs no metadata. A run's offset
+  is its place in the metadata's `available_forecast_reftimes` (a run GeoSphere skipped isn't
+  there: that frame gets no GeoSphere, and won't later), and a step counts as a run's analysis
+  only if its `leadtime` says 0 (else it is used only where DWD has no data, like the "now"
+  frame's).
+- **Never slower than DWD:** each of the two gets at most 6 s, or until DWD's image is there
+  if that takes longer (what came by then is drawn in); the one not there in time is left out
+  (MeteoSwiss's file comes in about a second, so a frame that needs GeoSphere's new run has
+  Switzerland at once), and the frame is made again as soon as it is there (if it brought a
+  grid; after a make of the frame that is running then, not joined to it, and once for all
+  products that come meanwhile). A frame made before with both isn't replaced by one
+  without them for 15 minutes: it is served (with the short `max-age`) while the new one is
+  tried again, at most once a minute. Such a frame (or one a source failed for) goes out with
+  `max-age=15` instead of 300, and the web app asks again 15 and 60 s after a frame that took
+  over 5 s, or after any frame in the first minute after the radar was turned on (one made
+  from memory may be a partial one), while it stays on screen (`&again=1`, `&again=2`: new
+  addresses for the browser's cache; no loading sign meanwhile). The Android app gets the full frame
+  the next time it shows it. A frame a source was missing in is made again after 5 minutes,
+  not kept for good; until then (and a forecast frame until its new version is made) the one
+  made before is served at once. DWD's images are kept apart from the composites, so a frame
+  made again once a late product came doesn't download DWD's (one made again after 5 minutes
+  does: a forecast frame's DWD image may have changed).
+  Measured on 2026-12-11: a frame composited in ~1.7 s once its files are there, nearly all
+  of it waiting for the network: ~70 ms of CPU per frame, ~0.2 s once for the pixel lookup,
+  0.2–0.45 s per GeoSphere run parsed.
+- **Memory:** the grids are kept as one byte per cell (the colour it gets): at most 12
+  MeteoSwiss grids (0.45 MB each) and 24 GeoSphere steps (0.3 MB each: a run and the past
+  hour's analyses), the pixel lookup (~13 MB) and 40 composites (~0.1 MB each): ~30 MB,
+  dropped (but the composites) when nobody has looked at the radar for 10 minutes. Measured
+  2026-12-11 against the real publishers (`--max-old-space-size=384`, 25 minutes of all 13
+  frames every minute, then 11 idle): RSS 87 → at most 200 MB, 143 MB at the end; the V8
+  heap stayed at 11–12 MB between parses (the grids and images are outside it); parsing a
+  GeoSphere run takes ~33 MB of heap and ~23 MB of buffers for a moment (measured on two real
+  runs of 1.2 MB). Off in `compose.8gb.yml`.
+- **Off switch:** `PLACES_RADAR_FOREIGN=0` (in the shell or `infra/.env`, compose passes it to
+  the places container) serves DWD's frames as they are. The apps still credit MeteoSwiss and
+  GeoSphere then (they don't ask the server what it draws in): more credit than needed,
+  harmless for the licences.
 
 ## Air quality
 

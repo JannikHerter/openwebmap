@@ -9,6 +9,8 @@ import { isDark, useDark } from "../lib/theme.ts";
 import { isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
+import { guardHashWrites } from "./hashGuard.ts";
+import { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
 import { pmtilesTile } from "./pmtiles.ts";
@@ -374,6 +376,8 @@ export function MapView({ children }: { children?: ReactNode }) {
       return;
     }
     currentInstance = instance;
+    // a link opened in this tab moves the map even right after a move of its own
+    guardHashWrites(instance);
     addWithoutValidation(instance);
     // the basemap not loading (server down, offline without a saved area) shouldn't look like
     // a blank map
@@ -424,7 +428,7 @@ export function MapView({ children }: { children?: ReactNode }) {
     instance.on("pitch", onPitch);
     // the style swap (light/dark) recreates the layer hidden
     instance.on("styledata", onPitch);
-    trackBuildingParts(instance);
+    trackBuildingParts(instance, trackLabelOcclusion(instance).invalidate);
     // debugging/e2e aid in development only
     if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
 

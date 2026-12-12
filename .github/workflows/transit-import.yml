@@ -2,8 +2,10 @@ name: Transit import
 
 # The daily public transport import (MOTIS), off the serving box: downloads the GTFS feeds
 # that changed, imports them and uploads the result to the box, which checks it and swaps it
-# in (TRANSIT_REFRESH=upload, docs/hosting.md#updating-data). A failed run uploads nothing:
-# yesterday's data stays live, and the box's refresh monitor reports the missing run.
+# in (TRANSIT_REFRESH=upload, docs/hosting.md#updating-data). A failed import uploads nothing:
+# yesterday's data stays live, and the box's refresh monitor reports the missing run. A feed
+# whose download fails is imported from its older file (the cache's): the other countries are
+# fresh, the box reports the run as failed after swapping it in, and so does this run.
 #
 # Setup (docs/hosting.md#updating-data): the repository variables TRANSIT_UPLOAD_TARGET
 # (user@host) and TRANSIT_UPLOAD_KNOWN_HOSTS (the box's host key line), and the secret
@@ -15,10 +17,13 @@ on:
   schedule:
     # after OpenOV's nightly timetable (published ~04:30 UTC), and after 05:00: the box's
     # monitor (cron 0 5 * * *) counts a run before 05:00 for the day before. GitHub starts
-    # schedules late under load (sometimes not at all), and turns them off in a public
-    # repository after 60 days without activity: the monitor (grace until 07:00 UTC) catches
-    # each of these
+    # schedules late under load, and sometimes not at all (2026-12-11: no run): the two later
+    # ones are the backups, and import only if no run uploaded since 05:00 (the job "due"). It
+    # also turns them off in a public repository after 60 days without activity: the monitor
+    # (grace until 07:00 UTC) catches a day without an upload
     - cron: "5 5 * * *"
+    - cron: "35 5 * * *"
+    - cron: "5 6 * * *"
   workflow_dispatch:
   pull_request:
     paths:
@@ -38,15 +43,54 @@ defaults:
   run:
     shell: bash
 
+# (for the whole run, so a backup's "due" asks only once the run before it has finished)
+concurrency:
+  group: transit-import-${{ github.ref }}
+  # (a new push to a pull request replaces its running import; the daily runs wait)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  import:
+  # whether this run imports: a backup schedule doesn't when a run uploaded since 05:00 UTC
+  # (the monitor's day); a run from the Actions tab or a pull request always does
+  due:
     if: github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - if: github.event_name == 'schedule'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: due
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $EVENT != schedule ]]; then
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          rc=0
+          # (bounded: a hung API call must leave time for the fallback below)
+          timeout 120 scripts/data/transit-uploaded-since.sh "$(date -u +%F)T05:00:00Z" || rc=$?
+          case $rc in
+            0) echo "::notice::today's upload is done: nothing to do"; echo "run=false" >>"$GITHUB_OUTPUT" ;;
+            1) echo "run=true" >>"$GITHUB_OUTPUT" ;;
+            # (a second upload costs a MOTIS restart, a missed day an alert)
+            *) echo "::warning::couldn't ask GitHub whether today's upload is done: importing"
+               echo "run=true" >>"$GITHUB_OUTPUT" ;;
+          esac
+
+  import:
+    needs: due
+    if: needs.due.outputs.run == 'true'
+    runs-on: ubuntu-latest
     timeout-minutes: 90
-    concurrency:
-      group: transit-import-${{ github.ref }}
-      # (a new push to a pull request replaces its running import; the daily run waits)
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
       # deletes the older feed caches (one copy of the feeds is enough)
@@ -58,9 +102,9 @@ jobs:
       # The box serves with its patched build; its import format is the same (an upstream
       # import gave identical answers there, docs/data-sources/transit.md#import)
       MOTIS_IMAGE: ghcr.io/motis-project/motis:2.11.4@sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9
-      # the runner has 16 GB; the import's heap peaks at 4.6 GB for DE + NL + LU (2026-12-10,
-      # feeds unpacked: docs/data-sources/transit.md#import-memory); the rest is headroom for
-      # more countries and page cache
+      # the runner has 16 GB; the import's heap peaks at 5.2 GB for DE + NL + LU + CH
+      # (2026-12-11, feeds unpacked: docs/data-sources/transit.md#import-memory); the rest is
+      # headroom for more countries and page cache
       TRANSIT_IMPORT_MEM: 13g
     steps:
       # (actions pinned by commit in this job: it holds the key to the box)
@@ -77,6 +121,8 @@ jobs:
           restore-keys: transit-feeds-
       - id: download
         continue-on-error: true
+        env:
+          TRANSIT_FAILED_FILE: ${{ runner.temp }}/download-failed
         run: scripts/data/download-transit.sh
       - id: key
         run: |
@@ -115,12 +161,19 @@ jobs:
       # the box's own checks on what an upload may name (refresh-transit.sh check)
       - name: Check as the box will
         run: scripts/data/refresh-transit.sh check data/transit/build/data
-      # an older file of a feed still makes an import, but the run fails before the upload:
-      # yesterday's data stays, and the box's monitor alerts on the missing run
-      - if: steps.download.outcome == 'failure'
+      # a feed that failed is in this import with its older file (the step "key" made sure
+      # there is one): uploaded all the same, so one publisher's outage doesn't hold the other
+      # countries back. The box reports a run with .stale-feeds as failed once it has swapped
+      # it in (its monitor alerts), and this run fails after the upload
+      - id: stale
+        if: steps.download.outcome == 'failure'
+        env:
+          FAILED: ${{ runner.temp }}/download-failed
         run: |
-          echo "::error::some feeds weren't downloaded: not uploaded"
-          exit 1
+          [[ -s $FAILED ]] || { echo "::error::the download failed, but names no feed: not uploaded"; exit 1; }
+          cp "$FAILED" data/transit/build/data/.stale-feeds
+          echo "feeds=$(paste -sd ' ' "$FAILED")" >>"$GITHUB_OUTPUT"
+      # (the job "due" looks for this step by its name: scripts/data/transit-uploaded-since.sh)
       - name: Upload to the box
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
@@ -135,3 +188,9 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" >"$d/known_hosts"
           UPLOAD_SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             scripts/data/upload-transit.sh "$TARGET" "$d/key" "$d/known_hosts"
+      - if: steps.download.outcome == 'failure'
+        env:
+          FEEDS: ${{ steps.stale.outputs.feeds }}
+        run: |
+          echo "::error::not downloaded today, imported with their older files: $FEEDS"
+          exit 1

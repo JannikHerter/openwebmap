@@ -1,8 +1,12 @@
 package org.openwebmap.app.core.model
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
 
 /** A port of the web app's map/indoor.test.ts, plus the stored layer choice. */
 class MapLayersTest {
@@ -12,11 +16,80 @@ class MapLayersTest {
     }
 
     @Test
-    fun `shows the chosen level if it is here, else the ground floor, else the lowest`() {
+    fun `shows the chosen level if it is here, else the one nearest the ground`() {
         assertEquals("2", shownLevel(listOf("0", "1", "2"), "2"))
         assertEquals("0", shownLevel(listOf("-1", "0", "1"), "5"))
         assertEquals("1", shownLevel(listOf("1", "2"), "5"))
         assertNull(shownLevel(emptyList(), "0"))
+    }
+
+    @Test
+    fun `takes the ground floor, else the one nearest it`() {
+        assertEquals("0", nearestGround(listOf("-1", "0", "1")))
+        assertEquals("-1", nearestGround(listOf("-3", "-2", "-1")))
+        assertEquals("1", nearestGround(listOf("-2", "1", "2")))
+        assertNull(nearestGround(emptyList()))
+        // OSM has ranges and names too: a number first
+        assertEquals("0", nearestGround(listOf("-3-2", "0", "1")))
+        assertEquals("UG", nearestGround(listOf("UG")))
+    }
+
+    @Test
+    fun `finds a level in a list, not in a longer one`() {
+        assertTrue(isOnLevel("-1;0", "0"))
+        assertFalse(isOnLevel("-1", "1"))
+        assertFalse(isOnLevel("10", "1"))
+    }
+
+    private fun square(x: Double, y: Double = 0.0, size: Double = 1.0): List<List<LngLat>> =
+        listOf(listOf(LngLat(x, y), LngLat(x + size, y), LngLat(x + size, y + size), LngLat(x, y + size), LngLat(x, y)))
+
+    private fun room(name: String, level: String, x: Double = 0.0, indoor: String = "room") =
+        IndoorFeature(level, indoor, name, listOf(square(x)))
+
+    private fun within(x: Double) =
+        """["within",{"type":"Polygon","coordinates":[[[$x,0.0],[${x + 1},0.0],[${x + 1},1.0],[$x,1.0],[$x,0.0]]]}]"""
+
+    private fun assertJson(expected: String, actual: Any?) =
+        assertEquals(Json.parseToJsonElement(expected), actual)
+
+    @Test
+    fun `hides a shop in its own room on another floor - name and room together`() {
+        assertJson(
+            """["all",["match",["get","name"],"Bakery",${within(0.0)},"Books",${within(4.0)},false],""" +
+                """["!",["match",["get","name"],"Shoes",${within(2.0)},false]]]""",
+            otherFloorPois(listOf(room("Bakery", "-1"), room("Books", "-1", 4.0), room("Shoes", "0", 2.0)), "0"),
+        )
+    }
+
+    @Test
+    fun `keeps a shop in a room of its name on the shown floor, or one spanning it`() {
+        assertJson(
+            """["all",["match",["get","name"],"Café",${within(0.0)},false],["!",["match",["get","name"],"Café",${within(2.0)},false]]]""",
+            otherFloorPois(listOf(room("Café", "-1"), room("Café", "0", 2.0)), "0"),
+        )
+        assertNull(otherFloorPois(listOf(room("Store", "-1;0")), "0"))
+        // two rooms of a name: in either
+        assertJson(
+            """["match",["get","name"],"Café",["any",${within(0.0)},${within(2.0)}],false]""",
+            otherFloorPois(listOf(room("Café", "-1"), room("Café", "1", 2.0)), "0"),
+        )
+    }
+
+    @Test
+    fun `ignores rooms without a floor, corridors and areas`() {
+        assertNull(otherFloorPois(listOf(room("Pandora", "")), "0"))
+        // a station's area has the name of the stops above it
+        assertNull(otherFloorPois(listOf(room("Hauptbahnhof", "-2", indoor = "area")), "0"))
+    }
+
+    @Test
+    fun `a room more than a couple of kilometres away is far`() {
+        val at = LngLat(11.565, 48.139)
+        assertFalse(farFrom(listOf(square(11.566, 48.1395, 0.001)), at))
+        assertTrue(farFrom(listOf(square(11.61, 48.139, 0.001)), at))
+        assertTrue(farFrom(listOf(square(11.565, 48.17, 0.001)), at))
+        assertFalse(farFrom(emptyList(), at))
     }
 
     @Test

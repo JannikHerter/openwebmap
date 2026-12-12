@@ -91,6 +91,30 @@ describe("stopCountry", () => {
     expect(stopCountry({ stopId: "nl_DE:S:8000001", lngLat: [6.091, 50.768] })).toBe("de");
     expect(stopCountry({ stopId: "de_pl:02:123", lngLat: [14.5, 52.3] })).toBeUndefined();
   });
+  it("takes the country of the Swiss feed's stations abroad from their UIC number", () => {
+    // Konstanz and Singen: the Swiss copy of the S62, which MOTIS shows at times
+    expect(stopCountry({ stopId: "ch_8014586", lngLat: [9.177, 47.659] })).toBe("de");
+    expect(
+      stopCountry({ stopId: "ch_8014558_gen:missingSLOID_pf:1", lngLat: [8.84, 47.758] }),
+    ).toBe("de");
+    // its German bus stops: SLOIDs of the DiDok country 11 (Schönau, the Südbadenbus 7300)
+    expect(stopCountry({ stopId: "ch_ch:1:sloid:1100018", lngLat: [7.894, 47.786] })).toBe("de");
+    expect(stopCountry({ stopId: "ch_ch:1:sloid:1100018:0:1", lngLat: [7.894, 47.786] })).toBe(
+      "de",
+    );
+    // (a platform without a SLOID of its own: half the stop times at these stops)
+    expect(
+      stopCountry({
+        stopId: "ch_ch:1:sloid:1102158_gen:missingSLOID_pf:10",
+        lngLat: [9.163, 47.769],
+      }),
+    ).toBe("de");
+    // Swiss stations (85) and Swiss stops (SLOIDs): no fare
+    expect(stopCountry({ stopId: "ch_8503000", lngLat: [8.54, 47.378] })).toBeUndefined();
+    expect(
+      stopCountry({ stopId: "ch_ch:1:sloid:7000:3:5", lngLat: [7.589, 47.547] }),
+    ).toBeUndefined();
+  });
   it("uses the outlines for other feeds, but no guess of Germany from them", () => {
     expect(stopCountry(amsterdam)).toBe("nl");
     expect(stopCountry(luxGare)).toBe("lu");

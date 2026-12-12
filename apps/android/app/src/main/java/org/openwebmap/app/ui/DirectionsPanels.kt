@@ -244,7 +244,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 val uncovered = outsideTransitCoverage(vm.tripPoints())
                 if (uncovered != null) {
                     Text(
-                        stringResource(if (uncovered == "be") R.string.transitPartlyBelgium else R.string.transitPartlyAustriaSwitzerland),
+                        stringResource(if (uncovered == "be") R.string.transitPartlyBelgium else R.string.transitPartlyAustria),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitPartlyUncovered"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -258,13 +258,13 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             ui.routeLoad == RouteLoad.LOADING ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
             ui.routeLoad == RouteLoad.NO_ROUTE -> {
-                // (web: transit/coverage.ts: no Belgian, Austrian or Swiss timetables yet)
+                // (web: transit/coverage.ts: no Belgian or Austrian timetables yet)
                 val uncovered = if (prefs.transit) outsideTransitCoverage(vm.tripPoints()) else null
                 StatusRow(
                     stringResource(
                         when {
                             uncovered == "be" -> R.string.transitNotInBelgium
-                            uncovered != null -> R.string.transitNotInAustriaSwitzerland
+                            uncovered != null -> R.string.transitNotInAustria
                             prefs.transit -> R.string.transitNone
                             else -> R.string.noRoute
                         },
@@ -715,6 +715,8 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, rangeKm: Int,
                 Text(stringResource(R.string.evAddStops), Modifier.padding(start = 6.dp))
             }
             Text(stringResource(R.string.evNote), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // the stations' publishers, linked (the BFE's terms ask for the source)
+            Text(licensed(chargingSourcesLine(stops.map { it.location.source })), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

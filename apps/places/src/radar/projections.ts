@@ -1,0 +1,101 @@
+/**
+ * WGS84 → the grids of the national rain products, to look up a map pixel's value: Swiss
+ * LV95 (MeteoSwiss's radar composite) and Austria Lambert, EPSG:31287 (GeoSphere's nowcast).
+ * Both grids have 1 km cells, so a few metres of approximation don't show.
+ */
+
+const DEG = Math.PI / 180;
+
+/**
+ * Swiss LV95 (EPSG:2056) by swisstopo's approximate formulas ("Approximate formulas for the
+ * transformation between Swiss projection coordinates and WGS84", about a metre).
+ */
+export function wgs84ToLv95(lon: number, lat: number): [number, number] {
+  const p = (lat * 3600 - 169028.66) / 10000;
+  const l = (lon * 3600 - 26782.5) / 10000;
+  const e = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3;
+  const n =
+    1200147.07 +
+    308807.95 * p +
+    3745.25 * l * l +
+    76.63 * p * p -
+    194.56 * l * l * p +
+    119.79 * p ** 3;
+  return [e, n];
+}
+
+// Bessel 1841 (MGI) and WGS84
+const BESSEL_A = 6377397.155;
+const BESSEL_E2 = 0.006674372230614;
+const WGS_A = 6378137;
+const WGS_E2 = 0.00669437999014;
+
+/** MGI ← WGS84: EPSG:1618's position-vector Helmert (MGI → WGS84), inverted for small angles. */
+const HELMERT = {
+  tx: 577.326,
+  ty: 90.129,
+  tz: 463.919,
+  rx: (5.137 / 3600) * DEG,
+  ry: (1.474 / 3600) * DEG,
+  rz: (5.297 / 3600) * DEG,
+  s: 2.4232e-6,
+};
+
+function toCartesian(lon: number, lat: number, a: number, e2: number): [number, number, number] {
+  const phi = lat * DEG;
+  const lam = lon * DEG;
+  const n = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2);
+  return [
+    n * Math.cos(phi) * Math.cos(lam),
+    n * Math.cos(phi) * Math.sin(lam),
+    n * (1 - e2) * Math.sin(phi),
+  ];
+}
+
+function toGeodetic(x: number, y: number, z: number, a: number, e2: number): [number, number] {
+  const p = Math.hypot(x, y);
+  let phi = Math.atan2(z, p * (1 - e2));
+  for (let i = 0; i < 5; i++) {
+    const n = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2);
+    const h = p / Math.cos(phi) - n;
+    phi = Math.atan2(z, p * (1 - (e2 * n) / (n + h)));
+  }
+  return [Math.atan2(y, x) / DEG, phi / DEG];
+}
+
+/** A WGS84 point on the MGI datum (Bessel), by the inverse of EPSG:1618. */
+export function wgs84ToMgi(lon: number, lat: number): [number, number] {
+  const [x, y, z] = toCartesian(lon, lat, WGS_A, WGS_E2);
+  const { tx, ty, tz, rx, ry, rz, s } = HELMERT;
+  // WGS84 = T + (1 + s) R · MGI with R = [[1, -rz, ry], [rz, 1, -rx], [-ry, rx, 1]]: solved
+  // with R's transpose, its inverse to first order
+  const [u, v, w] = [(x - tx) / (1 + s), (y - ty) / (1 + s), (z - tz) / (1 + s)];
+  return toGeodetic(
+    u + rz * v - ry * w,
+    -rz * u + v + rx * w,
+    ry * u - rx * v + w,
+    BESSEL_A,
+    BESSEL_E2,
+  );
+}
+
+// EPSG:31287 "MGI / Austria Lambert": LCC 2SP, standard parallels 49° and 46°, origin 47.5° N
+// 13°20' E, false easting and northing 400 km
+const E = Math.sqrt(BESSEL_E2);
+const m = (phi: number) => Math.cos(phi) / Math.sqrt(1 - BESSEL_E2 * Math.sin(phi) ** 2);
+const t = (phi: number) =>
+  Math.tan(Math.PI / 4 - phi / 2) / ((1 - E * Math.sin(phi)) / (1 + E * Math.sin(phi))) ** (E / 2);
+const PHI1 = 49 * DEG;
+const PHI2 = 46 * DEG;
+const N_LCC = (Math.log(m(PHI1)) - Math.log(m(PHI2))) / (Math.log(t(PHI1)) - Math.log(t(PHI2)));
+const F_LCC = m(PHI1) / (N_LCC * t(PHI1) ** N_LCC);
+const R0 = BESSEL_A * F_LCC * t(47.5 * DEG) ** N_LCC;
+const LON0 = (13 + 20 / 60) * DEG;
+
+/** Austria Lambert (EPSG:31287) of a WGS84 point: [x, y] in metres. */
+export function wgs84ToAustriaLambert(lon: number, lat: number): [number, number] {
+  const [mlon, mlat] = wgs84ToMgi(lon, lat);
+  const r = BESSEL_A * F_LCC * t(mlat * DEG) ** N_LCC;
+  const theta = N_LCC * (mlon * DEG - LON0);
+  return [400_000 + r * Math.sin(theta), 400_000 + R0 - r * Math.cos(theta)];
+}

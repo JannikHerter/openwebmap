@@ -166,7 +166,8 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
   await expect(page.locator(".navigation .nav-traffic")).toContainText("Test jam", {
     timeout: 20_000,
   });
-  await expect(page.locator(".navigation .nav-traffic")).toContainText("Delay 7 min");
+  // the delay in its own element, which doesn't shrink: a long title is cut before it is
+  await expect(page.locator(".navigation .nav-traffic-delay")).toHaveText("· Delay 7 min");
   // the simulation checks for a faster way after 20 s
   await expect(page.locator(".navigation .nav-faster")).toContainText("Faster route found", {
     timeout: 40_000,

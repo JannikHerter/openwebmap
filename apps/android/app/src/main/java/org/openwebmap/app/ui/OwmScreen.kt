@@ -3,6 +3,7 @@ package org.openwebmap.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -40,6 +41,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
@@ -85,7 +88,7 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.INDOOR_MIN_ZOOM
-import org.openwebmap.app.core.model.shownLevel
+import org.openwebmap.app.core.model.IndoorFeature
 import kotlinx.coroutines.flow.emptyFlow
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
@@ -131,6 +134,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
     var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
+    // (the same list until its rooms change: compared by reference, not polygon by polygon)
+    var indoorRooms by remember { mutableStateOf(emptyList<IndoorFeature>(), referentialEqualityPolicy()) }
     var chosenLevel by rememberSaveable { mutableStateOf("0") }
     val dark = isDark(prefs.theme)
     val density = LocalDensity.current
@@ -271,22 +276,31 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
         MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, vm::contourTiles)
-        // the levels come with the tiles, which go on loading after the map stopped moving
-        LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
+        // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
+        val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, nav != null, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
+        // the levels come with the tiles, which go on loading after the map stopped moving (and
+        // anew at once when a panel changes what is free)
+        LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM, freeMap) {
             val c = controller ?: return@LaunchedEffect
             if (!prefs.layers.indoor || zoom < INDOOR_MIN_ZOOM) {
                 indoorLevels = emptyList()
+                indoorRooms = emptyList()
+                c.forgetIndoorRooms()
                 return@LaunchedEffect
             }
             while (true) {
-                indoorLevels = c.indoorLevels()
+                indoorLevels = c.indoorLevels(freeMap)
+                indoorRooms = c.indoorRooms()
                 delay(1_500)
             }
         }
         // a floor asked for from a card ("At this place")
         LaunchedEffect(vm) { vm.indoorLevelRequests.collect { chosenLevel = it } }
         val shownLevel = shownLevel(indoorLevels, chosenLevel)
-        LaunchedEffect(controller, shownLevel) { controller?.setIndoorLevel(shownLevel) }
+        // the picker is up: several floors in view (one alone is drawn, nothing else changes),
+        // not while navigating (no map buttons, so no picker)
+        val pickingLevel = prefs.layers.indoor && indoorLevels.size >= 2 && shownLevel != null && nav == null
+        LaunchedEffect(controller, shownLevel, pickingLevel, indoorRooms) { controller?.setIndoorLevel(shownLevel, pickingLevel, indoorRooms) }
         CameraCommands(vm, controller)
 
         // the part of the map the panels leave free: the camera keeps its target in it
@@ -535,6 +549,37 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     }
 }
 
+/** The part of the map no panel, search bar or navigation banner covers, in the map's pixels. */
+private fun freeMap(
+    layout: PaneLayout,
+    width: Int,
+    height: Int,
+    density: Float,
+    rtl: Boolean,
+    navigating: Boolean,
+    panel: Panel,
+    sheetHeight: Int,
+    topBarHeight: Int,
+    navTop: Int,
+    navBottom: Int,
+): RectF = when (layout) {
+    PaneLayout.Sheet -> when {
+        navigating -> RectF(0f, navTop.toFloat(), width.toFloat(), (height - navBottom).toFloat())
+        panel in FULL_SCREEN -> RectF()
+        else -> {
+            // the search bar over the map alone and over a place card, a sheet under any panel
+            val top = if (panel == Panel.HOME || panel == Panel.PLACE) topBarHeight else 0
+            val bottom = if (panel == Panel.HOME) 0 else sheetHeight
+            RectF(0f, top.toFloat(), width.toFloat(), (height - bottom).toFloat())
+        }
+    }
+    is PaneLayout.Side -> {
+        val start = layout.mapStartDp * density
+        if (rtl) RectF(0f, 0f, width - start, height.toFloat()) else RectF(start, 0f, width.toFloat(), height.toFloat())
+    }
+    is PaneLayout.Tabletop -> RectF(0f, if (navigating) navTop.toFloat() else 0f, width.toFloat(), layout.mapBottomDp * density)
+}
+
 /** Puts the app's state on the map: style, traffic, routes, markers, position, camera. */
 @Composable
 private fun MapEffects(
@@ -605,7 +650,7 @@ private fun MapEffects(
         c.setRadar(
             if (!prefs.radar || radarFrame == null || frames == null) null
             else RadarImage(
-                "${prefs.serverUrl}/api/places/v1/radar/${radarFrame.id}/image",
+                radarImageUrl(prefs.serverUrl, radarFrame.id),
                 BBox(frames.bounds[0], frames.bounds[1], frames.bounds[2], frames.bounds[3]),
                 frames.minZoom.toFloat(),
             ),

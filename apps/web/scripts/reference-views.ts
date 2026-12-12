@@ -12,6 +12,7 @@ import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "@playwright/test";
 import { assertOwnDevServer, devUrl } from "../dev-server.ts";
 import type { MapLayers } from "../src/map/layers.ts";
+import { fullMapStorage } from "./full-map.ts";
 
 export interface ReferenceView {
   name: string;
@@ -159,6 +160,8 @@ if (import.meta.main) {
       deviceScaleFactor: mobile ? 2 : 1,
       colorScheme: variant.scheme,
       locale: "de-DE",
+      // the normal map at the device's resolution, not the lite one for a CPU renderer
+      storageState: fullMapStorage(base),
     });
     const page = await context.newPage();
     page.on("pageerror", (err) => console.log(`[pageerror] ${err.message}`));
