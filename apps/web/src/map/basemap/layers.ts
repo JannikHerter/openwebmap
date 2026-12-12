@@ -896,14 +896,14 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       filter: [
         "all",
         ["==", KIND, "locality"],
-        // The tiles carry each place a zoom before its min_zoom. At 7 that is every town
-        // (~1,100 between Strasbourg and Munich, more names than at 8): below 8 only those
-        // of 20,000 people and more (population_rank 7) show early, the rest from their zoom.
+        // The tiles carry each place a zoom before its min_zoom. At 7 that is every town,
+        // more names than at 8: below 8 only those of roughly 10,000 people and more
+        // (population_rank 6) show early, the rest from their zoom.
         [
           "any",
           [">=", ["zoom"], 8],
           ["<=", ["coalesce", ["get", "min_zoom"], 0], ["zoom"]],
-          [">=", ["coalesce", ["get", "population_rank"], 0], 7],
+          [">=", ["coalesce", ["get", "population_rank"], 0], 6],
         ],
       ],
       layout: {

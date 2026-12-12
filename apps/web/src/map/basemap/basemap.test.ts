@@ -158,14 +158,14 @@ describe("the map style", () => {
   });
 
   /** The layers of the light map whose filter a feature of `sourceLayer` passes. */
-  const drawnBy = (sourceLayer: string, properties: Props) =>
+  const drawnBy = (sourceLayer: string, properties: Props, zoom = 17) =>
     buildStyle(variants[0] as StyleOptions)
       .layers.filter(
         (l) =>
           "source-layer" in l &&
           l["source-layer"] === sourceLayer &&
           l.filter &&
-          evaluate(l.filter, properties, 17) === true,
+          evaluate(l.filter, properties, zoom) === true,
       )
       .map((l) => l.id);
 
@@ -204,6 +204,17 @@ describe("the map style", () => {
     const size = (properties: Props) =>
       evaluate(lakes.layout["text-size"], properties, 11) as number;
     expect(size(bodensee)).toBeGreaterThan(size(ueberlinger) + 2);
+  });
+
+  it("names towns the tiles bring a zoom early at 7 only from 10,000 people", () => {
+    const town = (population_rank: number) =>
+      ({ kind: "locality", kind_detail: "town", min_zoom: 8, population_rank }) as Props;
+    expect(drawnBy("places", town(5), 7)).not.toContain("places_locality");
+    expect(drawnBy("places", town(6), 7)).toContain("places_locality");
+    expect(drawnBy("places", town(5), 8)).toContain("places_locality");
+    // villages, a zoom early at 10, stay
+    const village = { kind: "locality", kind_detail: "village", min_zoom: 11, population_rank: 2 };
+    expect(drawnBy("places", village, 10)).toContain("places_locality");
   });
 
   it("doesn't draw a boundary without an admin level as a country border", () => {
