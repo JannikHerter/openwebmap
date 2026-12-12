@@ -11,5 +11,5 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=@ROOT@
 ExecStart=@ROOT@/scripts/data/dispatch-transit-import.sh
-# (5 tries, 20 s apart, of at most 30 s each)
+# (6 tries, 20 s apart, of at most 30 s each)
 TimeoutStartSec=5min
