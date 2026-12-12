@@ -896,7 +896,7 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       filter: [
         "all",
         ["==", KIND, "locality"],
-        // The tiles carry each place a zoom before its min_zoom. At 7 that is every town,
+        // The tiles can carry a place a zoom before its min_zoom. At 7 that is most towns,
         // more names than at 8: below 8 only those of roughly 10,000 people and more
         // (population_rank 6) show early, the rest from their zoom.
         [
@@ -940,8 +940,9 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
           16,
           ["match", DETAIL, "city", byRank(9, 24, 11, 26), "town", 20, "village", 18, 14],
         ],
-        // more room around 10, where the tiles bring every village (min_zoom 11)
-        "text-padding": linear(5, 3, 8, 6, 10, 14, 12, 10),
+        // more room at 10, where the tiles bring many villages (min_zoom 11); MapLibre takes
+        // it at the tile's zoom, so 9 and 11 keep theirs
+        "text-padding": linear(5, 3, 8, 6, 9, 7, 10, 14, 11, 9, 12, 10),
         "text-max-width": 8,
         "text-justify": "auto",
         "text-variable-anchor": [

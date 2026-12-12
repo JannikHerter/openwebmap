@@ -212,6 +212,10 @@ describe("the map style", () => {
     expect(drawnBy("places", town(5), 7)).not.toContain("places_locality");
     expect(drawnBy("places", town(6), 7)).toContain("places_locality");
     expect(drawnBy("places", town(5), 8)).toContain("places_locality");
+    // a small town the tiles mean for 7 (Diekirch) is there; one without a rank waits for 8
+    expect(drawnBy("places", { ...town(5), min_zoom: 7 }, 7)).toContain("places_locality");
+    const unranked = { kind: "locality", kind_detail: "town", min_zoom: 8 };
+    expect(drawnBy("places", unranked, 7)).not.toContain("places_locality");
     // villages, a zoom early at 10, stay
     const village = { kind: "locality", kind_detail: "village", min_zoom: 11, population_rank: 2 };
     expect(drawnBy("places", village, 10)).toContain("places_locality");
