@@ -791,8 +791,19 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   at a junction are tried too, and the longest kept. Simplified to 20 m.
   `data/tiles/hiking-routes.json`, delivered with the tiles (`remote-build.sh`); the transit
   service reloads it when it changes. The region: 34,538 routes, 14.1 MB; built from the
-  extract in ~5 min (nearest only: 33,712 routes in ~3 min, every one of them kept, none
-  shorter).
+  extract in ~3½ min (~5½ before each piece's directions were worked out once; nearest only:
+  33,712 routes in ~2 min, every one of them kept, none shorter).
+- **Longest, not best.** A spur longer than the arm it cuts off wins that way, and so does a
+  variant walked back to the junction it left (the two `it.fails` tests in
+  `hiking-routes.test.ts`). Rules against it were tried on the region (December 2026): a wrong
+  turn at the line's first or last junction, where two other ways there go on straighter,
+  costing the ways it leaves out up to the next junction. They fixed both tests but changed 52
+  routes by more than 5 % and dropped 18 under 5 km, and of ~40 of them looked at on the map
+  about 3 got better and 6 worse (a stage walked round its loop and lost its end, 25 km of the
+  Jakobsweg Kärnten gone), the rest a coin toss at a fork: in real relations ways fork and join
+  again at junctions and their ends often miss each other by more than 5 m, so the angles
+  mislead. The lines that walk more than 0.5 km over ground they covered before (1,495 routes,
+  ~2,000 km of it) are mostly right: lollipops, out along a stem, round the loop and back.
 - **In memory.** The lines as typed arrays and a grid of 0.01° cells over their box, built in
   passes straight into typed arrays (`apps/transit/src/hikes.ts` `HikingRoutes`): ~100 MB
   live, loaded in ~1.2 s, a lookup under 1 ms. As objects they took 550 MB; built with lists of
