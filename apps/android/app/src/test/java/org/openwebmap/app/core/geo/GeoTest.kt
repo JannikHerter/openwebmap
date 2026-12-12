@@ -137,6 +137,14 @@ class GeoTest {
     }
 
     @Test
+    fun `ends a piece at every stop it is given`() {
+        val chunks = chunkShape(north, 50_000.0, breaks = listOf(40, 70))
+        assertEquals(listOf(41, 31, 31), chunks.map { it.size })
+        assertEquals(north[40], chunks[0].last())
+        assertEquals(north[70], chunks[2].first())
+    }
+
+    @Test
     fun `splits a long shape into connected pieces below the limit`() {
         val chunks = chunkShape(north, 2_000.0)
         assertTrue(chunks.size > 4)

@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.model.Place
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Locale
@@ -552,6 +553,10 @@ data class TransitQuery(
     val sharing: Boolean = false,
     /** One connection in the next half hour: the time on the transit tab (web: motis.ts `quick`). */
     val quick: Boolean = false,
+    /** Own bike along: only trips that carry bikes (MOTIS' `requireBikeTransport`). */
+    val bike: Boolean = false,
+    /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
+    val parkRide: Boolean = false,
 )
 
 /**
@@ -578,9 +583,13 @@ private fun long(cursor: String?) = cursor?.let { LONG_WALK + it }
 
 private fun latLon(p: LngLat) = String.format(Locale.ROOT, "%.6f,%.6f", p.lat, p.lon)
 
+@Serializable
+internal data class CarParkResponse(val id: String, val name: String = "", val lat: Double, val lon: Double, val hiking: Boolean = false)
+
 internal fun planQuery(query: TransitQuery, language: String): List<Pair<String, String>> {
     // shared bikes and scooters are no option in a wheelchair
-    val q = if (query.wheelchair) query.copy(sharing = false) else query
+    // (nor with a bike of one's own)
+    val q = if (query.wheelchair || query.bike) query.copy(sharing = false) else query
     val long = q.longWalk || q.cursor?.startsWith(LONG_WALK) == true
     val walk = if (long) "2700" else "900"
     return buildList {
@@ -602,12 +611,14 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         add("joinInterlinedLegs" to "false")
         q.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
         q.cursor?.let { add("pageCursor" to it.removePrefix(LONG_WALK)) }
-        if (q.sharing) {
-            add("preTransitModes" to "WALK,RENTAL")
-            add("postTransitModes" to "WALK,RENTAL")
-        }
+        // park and ride: the car stays at the car park, so only at the start (not in a wheelchair:
+        // the walk from the car park isn't checked for steps)
+        val drive = q.parkRide && !q.wheelchair
+        if (q.sharing || drive) add("preTransitModes" to listOfNotNull("WALK", "RENTAL".takeIf { q.sharing }, "CAR".takeIf { drive }).joinToString(","))
+        if (q.sharing) add("postTransitModes" to "WALK,RENTAL")
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
+        if (q.bike) add("requireBikeTransport" to "true")
     }
 }
 
@@ -630,7 +641,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
      * walk to the train beats "no route".
      */
     suspend fun plan(q: TransitQuery): TransitPlan {
-        suspend fun ask(query: TransitQuery) = parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(query, language())))
+        suspend fun ask(query: TransitQuery) = planOnce(query)
         val plan = ask(q)
         // a page of a plan with long walks: the pages after it need the same limits
         if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
@@ -648,6 +659,51 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             earlierCursor = long(far.earlierCursor),
             laterCursor = long(far.laterCursor),
         )
+    }
+
+    /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
+    suspend fun planOnce(q: TransitQuery): TransitPlan =
+        parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())))
+
+    /**
+     * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's
+     * car parks (scripts/data/build-overlays.sh); search doesn't know the tag. `unnamed`: the
+     * name of one without (web: motis.ts `hikersCarParks`).
+     */
+    suspend fun hikersCarParks(near: LngLat, radiusM: Int, unnamed: String): List<Place> =
+        get<List<CarParkResponse>>(
+            "/api/transit/v1/carparks",
+            listOf("lat" to "%.6f".format(Locale.ROOT, near.lat), "lon" to "%.6f".format(Locale.ROOT, near.lon), "radius" to radiusM.toString()),
+        ).filter { it.hiking }.map {
+            Place(id = "carpark:${it.id}", name = it.name.ifBlank { unnamed }, lngLat = LngLat(it.lon, it.lat), category = "amenity=parking", tags = mapOf("hiking" to "yes"))
+        }
+
+    /**
+     * The stops and hikers' car parks within a few hours' hike of a Tour's goal, with the
+     * hiking time at SAC level `sac` (web: outing/design.ts `realDeps.starts`).
+     */
+    suspend fun tourStarts(goal: LngLat, sac: Int): org.openwebmap.app.core.outing.TourStartsDto =
+        get(
+            "/api/transit/v1/tour-starts",
+            listOf(
+                "lat" to "%.6f".format(Locale.ROOT, goal.lat), "lon" to "%.6f".format(Locale.ROOT, goal.lon),
+                "sac" to sac.toString(), "min" to org.openwebmap.app.core.outing.MIN_HIKE_S.toString(),
+            ),
+        )
+
+    /**
+     * Stages of waymarked hiking routes, for [org.openwebmap.app.core.outing.hikesRequest]'s
+     * request (web: outing/hikes.ts `fetchHikes`).
+     */
+    suspend fun hikes(request: Pair<String, List<Pair<String, String>>>): List<org.openwebmap.app.core.outing.Stage> {
+        val res = try {
+            http.get(request.first, request.second)
+        } catch (e: ApiException) {
+            throw org.openwebmap.app.core.outing.HikesException(0, e)
+        }
+        if (!res.ok) throw org.openwebmap.app.core.outing.HikesException(res.status)
+        return runCatching { lenientJson.decodeFromString<org.openwebmap.app.core.outing.StagesDto>(res.body).stages }
+            .getOrElse { throw org.openwebmap.app.core.outing.HikesException(0, it) }
     }
 
     /** Next departures at the stop(s) around a point: a station's platforms are grouped. */

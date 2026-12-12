@@ -116,9 +116,13 @@ import org.openwebmap.app.core.api.LezZone
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.routeLimitM
+import org.openwebmap.app.core.api.missedStop
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.SAC_LEVELS
+import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
@@ -219,7 +223,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // a car trip can be planned ahead too (the roadworks then, the usual traffic)
-            if (prefs.transit || prefs.mode == TravelMode.CAR) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
+            // an Outing's time is its Approach's
+            if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
             if (!prefs.transit) {
                 DisclosureChip(
@@ -315,11 +320,14 @@ private fun DirectionsCardBox(visible: Boolean, content: @Composable () -> Unit)
 /** How many of the options of this tab are not as they come (the count on the Options chip). */
 private fun activeOptions(prefs: Prefs): Int {
     val o = prefs.routeOptions
-    if (prefs.transit) return listOf(prefs.wheelchair, prefs.regionalOnly, o.sharing && !prefs.wheelchair).count { it }
+    if (prefs.transit) {
+        // sharing only counts while its chip shows (not with a wheelchair or a bike along)
+        return listOf(prefs.wheelchair, prefs.regionalOnly, o.bikeOnBoard, o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair).count { it }
+    }
     return when (prefs.mode) {
         TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle != Vehicle.TRUCK && o.eco)
         TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
-        TravelMode.WALK -> listOf(prefs.wheelchair)
+        TravelMode.WALK -> listOf(prefs.wheelchair, !prefs.wheelchair && o.walkType == WalkType.HIKE)
     }.count { it } + (if (o.avoidFerries) 1 else 0)
 }
 
@@ -420,8 +428,26 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
                 modifier = Modifier.testTag("regionalOnly"),
             )
         }
-        // shared bikes and scooters in the connections; none in a wheelchair
+        // one's own bike along (web: TransitOptions)
+        FilterChip(
+            selected = prefs.routeOptions.bikeOnBoard,
+            onClick = { vm.setOptions(prefs.routeOptions.copy(bikeOnBoard = !prefs.routeOptions.bikeOnBoard)) },
+            label = { Text(stringResource(R.string.transitBike)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
+            modifier = Modifier.testTag("bikeOnBoard"),
+        )
+        // park and ride: a drive to a P+R car park first; not in a wheelchair (web: TransitOptions)
         if (!prefs.wheelchair) {
+            FilterChip(
+                selected = prefs.routeOptions.parkRide,
+                onClick = { vm.setOptions(prefs.routeOptions.copy(parkRide = !prefs.routeOptions.parkRide)) },
+                label = { Text(stringResource(R.string.transitParkRide)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_car, null, size = 18.dp) },
+                modifier = Modifier.testTag("parkRide"),
+            )
+        }
+        // shared bikes and scooters in the connections; none in a wheelchair or with a bike of one's own
+        if (!prefs.wheelchair && !prefs.routeOptions.bikeOnBoard) {
             FilterChip(
                 selected = prefs.routeOptions.sharing,
                 onClick = { vm.setOptions(prefs.routeOptions.copy(sharing = !prefs.routeOptions.sharing)) },
@@ -433,6 +459,8 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         val notes = listOfNotNull(
             stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
             stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
+            stringResource(R.string.transitBikeNote).takeIf { prefs.routeOptions.bikeOnBoard },
+            stringResource(R.string.transitParkRideNote).takeIf { prefs.routeOptions.parkRide && !prefs.wheelchair },
         )
         for (note in notes) {
             Text(note, Modifier.padding(horizontal = 4.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -510,6 +538,37 @@ internal val Vehicle.label: Int
         Vehicle.TRUCK -> R.string.vehicleTruck
     }
 
+/**
+ * The router took the nearest way the trip may use, which can be far from a stop: a hike
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt (web: DirectionsPanel.tsx
+ * `MissedStop`). Say so; on a hike below the highest grade, its limit may be why.
+ */
+@Composable
+private fun MissedStopLine(route: Route, stops: List<Place>, hike: Boolean, locale: Locale) {
+    if (route.mode == TravelMode.CAR) return
+    // a round trip's stops are points on a circle: any path near them will do
+    val roundTripPoint = stringResource(R.string.roundTripPoint)
+    val missed = missedStop(route, stops.map { if (it.isPin && it.name == roundTripPoint) null else it.lngLat }) ?: return
+    val distance = formatDistance(missed.meters, locale)
+    val text = when (missed.index) {
+        0 -> stringResource(R.string.routeStartsFar, distance)
+        stops.lastIndex -> stringResource(R.string.routeEndsShort, distance)
+        else -> stringResource(R.string.routeMissesStop, distance, missed.index)
+    }
+    Text(
+        if (hike) "$text ${stringResource(R.string.routeShortHike)}" else text,
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeEndsShort"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+    )
+}
+
+internal val WalkType.label: Int
+    get() = when (this) {
+        WalkType.WALK -> R.string.walkTypeWalk
+        WalkType.HIKE -> R.string.walkTypeHike
+    }
+
 internal val BikeType.label: Int
     get() = when (this) {
         BikeType.CITY -> R.string.bikeCity
@@ -568,13 +627,30 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
             TravelMode.BIKE -> ChoiceChip(stringResource(o.bikeType.label), o.bikeType != BikeType.CITY, BikeType.entries.map { it to stringResource(it.label) }, "bikeType") {
                 vm.setOptions(o.copy(bikeType = it))
             }
-            TravelMode.WALK -> FilterChip(
-                prefs.wheelchair,
-                { vm.setWheelchair(!prefs.wheelchair) },
-                { Text(stringResource(R.string.wheelchairRoute)) },
-                Modifier.testTag("wheelchair"),
-                leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 16.dp) },
-            )
+            TravelMode.WALK -> {
+                val hike = !prefs.wheelchair && o.walkType == WalkType.HIKE
+                if (!prefs.wheelchair) {
+                    ChoiceChip(stringResource(o.walkType.label), hike, WalkType.entries.map { it to stringResource(it.label) }, "walkType") {
+                        vm.setOptions(o.copy(walkType = it))
+                    }
+                }
+                if (hike) {
+                    ChoiceChip(
+                        "${stringResource(R.string.hikeDifficulty)}: T${o.hikeDifficulty}",
+                        true,
+                        SAC_LEVELS.map { it to sacLabel(it) },
+                        "hikeDifficulty",
+                    ) { vm.setOptions(o.copy(hikeDifficulty = it)) }
+                } else {
+                    FilterChip(
+                        prefs.wheelchair,
+                        { vm.setWheelchair(!prefs.wheelchair) },
+                        { Text(stringResource(R.string.wheelchairRoute)) },
+                        Modifier.testTag("wheelchair"),
+                        leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 16.dp) },
+                    )
+                }
+            }
         }
         if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
     }
@@ -873,15 +949,27 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             RouteCard(
                 route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, fastest = i == fastest, strings = strings,
                 locale = locale, enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries),
+                arrives = !withOuting(ui, prefs),
             ) { vm.selectRoute(i) }
         }
+        if (withOuting(ui, prefs)) OutingCard(vm, ui)
         ui.route?.let { RouteZones(vm, it) }
         ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
-        ui.route?.let { RoadBreakdownChart(vm, it, locale) }
+        ui.route?.let { route ->
+            val o = prefs.routing
+            val hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE
+            RoadBreakdownChart(vm, route, locale, hikeDifficulty = if (hike) o.hikeDifficulty else null)
+        }
         ui.route?.let { route ->
             val o = prefs.routing
             if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) EnergyLine(route, o.electric, locale)
             ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
+            MissedStopLine(
+                route,
+                listOfNotNull(ui.from) + ui.via + listOfNotNull(ui.to),
+                hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
+                locale,
+            )
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),
@@ -996,6 +1084,7 @@ private fun RouteCard(
     locale: Locale,
     enabled: Boolean,
     traffic: TrafficSummary?,
+    arrives: Boolean,
     onClick: () -> Unit,
 ) {
     // several: one to choose, the chosen one green and outlined; a single one only to read
@@ -1025,7 +1114,7 @@ private fun RouteCard(
                 // planned ahead: when it leaves and arrives; leaving now: when it arrives (web: `arriveAround`)
                 val context = LocalContext.current
                 val at = route.departAt
-                Text(
+                if (at != null || arrives) Text(
                     if (at != null) clockSpan(context, at, at + (route.timeS * 1000).toLong())
                     else stringResource(R.string.arriveAround, clockTime(context, System.currentTimeMillis() + (route.timeS * 1000).toLong())),
                     Modifier.testTag("routeClock"),
@@ -1192,6 +1281,12 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
 internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
     ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
 
+/**
+ * A walk or ride with an Outing: it starts when the Outing's Approach arrives, not now, and
+ * the Outing card says when, so the route's own "arrive" is left out (web: `outingRoute`).
+ */
+internal fun withOuting(ui: UiState, prefs: Prefs): Boolean = ui.outing != null && !prefs.transit && prefs.mode != TravelMode.CAR
+
 /** Whether the panel has the route summary pinned at its bottom (directions by car, bike, on foot). */
 internal fun hasDirectionsFooter(ui: UiState, prefs: Prefs): Boolean = ui.panel == Panel.DIRECTIONS && !prefs.transit
 
@@ -1233,7 +1328,8 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             maxLines = 1,
                         )
                         Text(
-                            "${formatDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
+                            if (withOuting(ui, prefs)) formatDistance(route.lengthM, locale)
+                            else "${formatDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
                             Modifier.padding(start = 10.dp, bottom = 2.dp).weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

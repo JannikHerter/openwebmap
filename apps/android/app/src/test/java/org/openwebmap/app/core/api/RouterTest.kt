@@ -29,6 +29,7 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.Request
 import org.openwebmap.app.testing.at
@@ -503,6 +504,21 @@ class RouterTest {
         assertEquals("100", costingOptions(TravelMode.CAR, RouteOptions(eco = true), live = true).at("auto", "top_speed").text)
         assertEquals("100", costingOptions(TravelMode.CAR, RouteOptions(eco = true, vehicle = Vehicle.MOTORCYCLE), live = true).at("motorcycle", "top_speed").text)
         assertNull(costingOptions(TravelMode.CAR, RouteOptions(), live = true).at("auto", "top_speed"))
+    }
+
+    @Test
+    fun `a hike allows mountain paths up to its SAC limit, a walk keeps Valhalla's default`() {
+        val hike = RouteOptions(walkType = WalkType.HIKE, hikeDifficulty = 4)
+        assertEquals(
+            """{"pedestrian":{"use_ferry":0.5,"max_hiking_difficulty":4,"use_tracks":0.8,"use_hills":0.8}}""",
+            costingOptions(TravelMode.WALK, hike, live = false).toString(),
+        )
+        assertEquals("""{"pedestrian":{"use_ferry":0.5}}""", costingOptions(TravelMode.WALK, RouteOptions(), live = false).toString())
+        // the wheelchair wins: no mountain paths in a wheelchair
+        assertEquals(
+            """{"pedestrian":{"use_ferry":0.5,"type":"wheelchair"}}""",
+            costingOptions(TravelMode.WALK, hike.copy(wheelchair = true), live = false).toString(),
+        )
     }
 
     @Test

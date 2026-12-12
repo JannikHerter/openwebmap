@@ -11,6 +11,9 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.core.outing.OutingSettings
 import java.time.Instant
 
 /** Port of the trip parts of the web app's lib/url.test.ts, both ways (the phone makes and reads the links). */
@@ -46,6 +49,34 @@ class TripLinkTest {
         assertEquals(3.8, back.truckHeightM, 0.0)
         assertTrue(back.avoidTolls)
         assertFalse(back.avoidHighways)
+    }
+
+    @Test
+    fun `a hike keeps its SAC limit, the default one stays out of the link`() {
+        val hike = RouteOptions(walkType = WalkType.HIKE)
+        assertEquals(listOf("walk" to "hike"), routeOptionParams(hike, "pedestrian"))
+        val t4 = routeOptionParams(hike.copy(hikeDifficulty = 4), "pedestrian")
+        assertEquals(listOf("walk" to "hike", "sac" to "4"), t4)
+        val back = routeOptionsFrom(t4.toMap(), "pedestrian", RouteOptions())
+        assertEquals(WalkType.HIKE, back.walkType)
+        assertEquals(4, back.hikeDifficulty)
+        // a walk, a bike link, nonsense: the defaults
+        assertEquals(emptyList<Pair<String, String>>(), routeOptionParams(hike, "bicycle"))
+        val nonsense = routeOptionsFrom(mapOf("walk" to "hike", "sac" to "9"), "pedestrian", RouteOptions())
+        assertEquals(WalkType.HIKE, nonsense.walkType)
+        assertEquals(3, nonsense.hikeDifficulty)
+        // a plain walk leaves the device's own limit alone
+        assertEquals(5, routeOptionsFrom(emptyMap(), "pedestrian", hike.copy(hikeDifficulty = 5)).hikeDifficulty)
+        // a wheelchair route is never a hike
+        assertEquals(listOf("wc" to "1"), routeOptionParams(hike.copy(wheelchair = true), "pedestrian"))
+    }
+
+    @Test
+    fun `a transit link keeps park and ride`() {
+        val p = routeOptionParams(RouteOptions(parkRide = true), "transit")
+        assertEquals(listOf("pr" to "1"), p)
+        assertTrue(routeOptionsFrom(p.toMap(), "transit", RouteOptions()).parkRide)
+        assertEquals(OutingSettings(ApproachMode.PARK_RIDE), outingFrom(mapOf("outing" to "parkride"), "pedestrian"))
     }
 
     @Test
@@ -92,6 +123,41 @@ class TripLinkTest {
         assertEquals(LngLat(6.7735, 51.2277), trip.stops.last()!!.lngLat)
         assertNull(directionsLinkIn("https://x.example/?dir=6.7735,51.2277;&mode=auto"))
         assertNull(directionsLinkIn("https://x.example/?place=6.95,50.94"))
+    }
+
+    @Test
+    fun `an Outing keeps how it goes and its time, and a start of its own only when one was chosen`() {
+        val schierke = Place("a", "Schierke", LngLat(10.663, 51.7656))
+        val brocken = Place("b", "Brocken", LngLat(10.6157, 51.7991))
+        val at = Instant.parse("2026-12-12T07:00:00Z").toEpochMilli()
+        val car = directionsLink("https://x.example", listOf(schierke, brocken), TravelMode.WALK, false, RouteOptions(), at, outing = OutingSettings(ApproachMode.CAR))
+        assertTrue("outing=car" in car && "at=" in car && "ofrom" !in car)
+        val back = directionsLinkIn(car)!!
+        assertEquals(OutingSettings(ApproachMode.CAR), outingFrom(back.params, back.mode))
+        assertEquals(at, back.timeMs)
+        // the web reads "parkride" (url.ts `outingFrom`), not the enum's "park_ride"
+        val parkRide = directionsLink("https://x.example", listOf(schierke, brocken), TravelMode.WALK, false, RouteOptions(), at, outing = OutingSettings(ApproachMode.PARK_RIDE))
+        assertTrue("outing=parkride" in parkRide)
+        val parkRideBack = directionsLinkIn(parkRide)!!
+        assertEquals(OutingSettings(ApproachMode.PARK_RIDE), outingFrom(parkRideBack.params, parkRideBack.mode))
+        val hannover = Place("h", "Hannover", LngLat(9.7409, 52.3766))
+        val from = directionsLinkIn(directionsLink("https://x.example", listOf(schierke, brocken), TravelMode.WALK, false, RouteOptions(), outing = OutingSettings(ApproachMode.TRANSIT, hannover)))!!
+        val outing = outingFrom(from.params, from.mode)!!
+        assertEquals(ApproachMode.TRANSIT, outing.approach)
+        assertEquals("Hannover", outing.from?.name)
+        assertEquals(9.7409, outing.from!!.lngLat.lon, 1e-6)
+        // only for a walk or a ride
+        assertNull(outingFrom(mapOf("outing" to "car"), "auto"))
+        assertNull(outingFrom(mapOf("outing" to "boat"), "bicycle"))
+    }
+
+    @Test
+    fun `a transit link keeps a bike along`() {
+        val link = directionsLink("https://x.example", listOf(null, Place("b", "Bonn", LngLat(7.0982, 50.7323))), TravelMode.CAR, true, RouteOptions(bikeOnBoard = true))
+        assertTrue("bikes=1" in link)
+        val back = directionsLinkIn(link)!!
+        assertTrue(routeOptionsFrom(back.params, back.mode, RouteOptions()).bikeOnBoard)
+        assertFalse(routeOptionsFrom(mapOf("bikes" to "1"), "bicycle", RouteOptions()).bikeOnBoard)
     }
 
     @Test

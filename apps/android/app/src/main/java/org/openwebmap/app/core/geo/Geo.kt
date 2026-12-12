@@ -175,14 +175,20 @@ private const val MAX_GAP_M = 1_000.0
  * shape's are more than [MAX_GAP_M] apart (on the line, so a piece's length stays the same).
  * (Web: routeDetails.ts, chunkShape.)
  */
-fun chunkShape(shape: List<LngLat>, maxM: Double = 150_000.0): List<List<LngLat>> {
+fun chunkShape(
+    shape: List<LngLat>,
+    maxM: Double = 150_000.0,
+    /** Shape indices a chunk must end at (the stops: a turnaround matched as one confuses the match). */
+    breaks: List<Int> = emptyList(),
+): List<List<LngLat>> {
     val cum = cumulative(shape)
     val chunks = ArrayList<List<LngLat>>()
     var start = 0
     while (start < shape.size - 1) {
         var end = start + 1
         val limit = cum[start] + maxM
-        while (end < shape.size - 1 && cum[end + 1] <= limit) end++
+        val stop = breaks.filter { it > start }.minOrNull()?.coerceAtMost(shape.size - 1) ?: (shape.size - 1)
+        while (end < stop && cum[end + 1] <= limit) end++
         chunks.add(densify(shape.subList(start, end + 1), MAX_GAP_M))
         start = end
     }

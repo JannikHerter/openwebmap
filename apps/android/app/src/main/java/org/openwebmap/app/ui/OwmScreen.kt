@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import org.openwebmap.app.core.outing.outingLegs
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +86,7 @@ import org.openwebmap.app.core.model.RouteNetwork
 import org.openwebmap.app.core.model.WaymarkedRoute
 import org.openwebmap.app.core.model.shownLevel
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.outing.HikesRoute
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.INDOOR_MIN_ZOOM
@@ -127,8 +129,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     // how to use the street photos' layer, until a photo was opened from it (web: its hint)
     var streetHintDone by rememberSaveable { mutableStateOf(false) }
     // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
-    var tappedRoutes by remember { mutableStateOf<List<WaymarkedRoute>?>(null) }
-    tappedRoutes?.let { RoutesDialog(it) { tappedRoutes = null } }
+    var tappedRoutes by remember { mutableStateOf<MapTap.Routes?>(null) }
+    tappedRoutes?.let { tap ->
+        RoutesDialog(
+            tap.routes,
+            onStages = { r -> r.id?.let { id -> vm.showHikes(HikesRoute(id, r.name, tap.at)) } },
+        ) { tappedRoutes = null }
+    }
     val air by vm.air.collectAsStateWithLifecycle()
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
@@ -224,7 +231,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     // not while navigating (web: RoutePopups, AirQualityLayer)
-                    is MapTap.Routes -> if (nav == null) tappedRoutes = tap.routes
+                    is MapTap.Routes -> if (nav == null) tappedRoutes = tap
                     is MapTap.Air -> if (nav == null) tappedAir = vm.air.value.stations?.firstOrNull { it.id == tap.stationId }
                     MapTap.StreetPhoto -> {
                         streetHintDone = true
@@ -631,7 +638,12 @@ private fun MapEffects(
         if (nav != null) c.setRoutes(listOf(nav.route), 0) else c.setRoutes(ui.routes, ui.selectedRoute)
     }
     // public transport: the open connection, or the first of the list
-    val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
+    val transitLegs = when {
+        nav != null -> emptyList()
+        // an Outing's ways there and back, drawn as the legs of a connection (web: OutingCard's lines)
+        ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { ui.outingPlan?.let(::outingLegs).orEmpty() }
+        else -> (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
+    }
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
     // the way driven in another colour than the way ahead, up to where the position is drawn
@@ -790,7 +802,7 @@ private val RouteKind.label: Int
     }
 
 @Composable
-private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
+private fun RoutesDialog(routes: List<WaymarkedRoute>, onStages: (WaymarkedRoute) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.routesHere)) },
@@ -809,10 +821,20 @@ private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
                     }
                     Text(
                         listOfNotNull(kind.takeIf { r.name.isNotEmpty() }, network?.let { stringResource(it) }).joinToString(" · "),
-                        Modifier.padding(bottom = 8.dp),
+                        Modifier.padding(bottom = if (r.id != null) 0.dp else 8.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // a waymarked hiking route: its Stages between two stops (HikesUi.kt)
+                    if (r.id != null) {
+                        TextButton(
+                            {
+                                onDismiss()
+                                onStages(r)
+                            },
+                            Modifier.testTag("routeStages"),
+                        ) { Text(stringResource(R.string.hikesRouteAction)) }
+                    }
                 }
             }
         },

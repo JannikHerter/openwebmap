@@ -305,6 +305,29 @@ class TransitTest {
     }
 
     @Test
+    fun `drives to a park-and-ride car park first, but not in a wheelchair`() {
+        val from = LngLat(6.9583, 50.943)
+        val to = LngLat(7.0982, 50.7323)
+        assertEquals("WALK,CAR", planQuery(TransitQuery(from, to, parkRide = true), "en").toMap()["preTransitModes"])
+        // shared vehicles stay possible, the transit service leaves them out at the start
+        val shared = planQuery(TransitQuery(from, to, parkRide = true, sharing = true), "en").toMap()
+        assertEquals("WALK,RENTAL,CAR", shared["preTransitModes"])
+        assertEquals("WALK,RENTAL", shared["postTransitModes"])
+        assertNull(planQuery(TransitQuery(from, to, parkRide = true, wheelchair = true), "en").toMap()["preTransitModes"])
+    }
+
+    @Test
+    fun `asks only for trips that carry bikes with a bike along, and then no shared ones`() {
+        val from = LngLat(6.9583, 50.943)
+        val to = LngLat(7.0982, 50.7323)
+        assertNull(planQuery(TransitQuery(from, to, sharing = true), "en").toMap()["requireBikeTransport"])
+        val bike = planQuery(TransitQuery(from, to, sharing = true, bike = true), "en").toMap()
+        assertEquals("true", bike["requireBikeTransport"])
+        assertNull(bike["preTransitModes"])
+        assertEquals("WALK", bike["directModes"])
+    }
+
+    @Test
     fun `reads the system, station and the operator's page of a rental leg`() {
         val leg = parseLeg(
             lenientJson.decodeFromString<MotisLeg>(

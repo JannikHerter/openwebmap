@@ -15,7 +15,8 @@ enum class RouteKind { HIKING, CYCLING, RAIL, SUBURBAN, SUBWAY, LIGHT_RAIL, TRAM
  * A route's name (or ref; "" for a transit line without either), its kind, and how far it
  * reaches (waymarked routes only).
  */
-data class WaymarkedRoute(val name: String, val kind: RouteKind, val network: RouteNetwork?)
+/** `id`: a hiking route's relation (`r<id>`), for its Stages by public transport (core/outing/Hikes.kt). */
+data class WaymarkedRoute(val name: String, val kind: RouteKind, val network: RouteNetwork?, val id: String? = null)
 
 /**
  * Public transport lines (web: map/transitLayer.ts): `m` for urban lines, else the group `g`.
@@ -51,7 +52,7 @@ const val MAX_ROUTES_LISTED = 5
 
 /**
  * The routes of the features under the tap (their properties `name`, `ref`, `route`,
- * `network`; lines also `g`, `m`, `refs`), each name once, in the order found.
+ * `network`, `id`; lines also `g`, `m`, `refs`), each name once, in the order found.
  */
 fun waymarkedRoutes(features: List<Map<String, String?>>): List<WaymarkedRoute> {
     val seen = LinkedHashMap<String, WaymarkedRoute>()
@@ -65,7 +66,8 @@ fun waymarkedRoutes(features: List<Map<String, String?>>): List<WaymarkedRoute> 
         val key = if (transit != null) "$transit|$name" else name
         if (key in seen) continue
         val kind = transit ?: if (p["route"] == "bicycle" || p["route"] == "mtb") RouteKind.CYCLING else RouteKind.HIKING
-        seen[key] = WaymarkedRoute(name, kind, routeNetwork(p["network"]))
+        val hiking = transit == null && (p["route"] == "hiking" || p["route"] == "foot")
+        seen[key] = WaymarkedRoute(name, kind, routeNetwork(p["network"]), p["id"]?.takeIf { hiking }?.let { "r$it" })
         if (seen.size >= MAX_ROUTES_LISTED) break
     }
     return seen.values.toList()

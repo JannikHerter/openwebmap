@@ -225,6 +225,8 @@ fun ShortcutChips(
         for (category in Category.entries.filterNot { it.searchOnly }) {
             MapChip(category.icon, stringResource(category.label), onMap) { vm.openCategory(category, near) }
         }
+        // hikes by public transport from home (web: App.tsx's chip)
+        if (near == null) MapChip(R.drawable.ic_mountain, stringResource(R.string.hikesAction), onMap, Modifier.testTag("hikesChip")) { vm.showHikes() }
     }
     if (scroll) {
         Row(

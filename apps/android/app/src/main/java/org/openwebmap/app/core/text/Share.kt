@@ -1,10 +1,16 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.DEFAULT_HIKE_DIFFICULTY
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.core.outing.OutingSettings
 import java.net.URLEncoder
 import java.time.Instant
 import java.util.Locale
@@ -59,7 +65,14 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
     }
     if (mode == "bicycle" && o.bikeType != BikeType.CITY) p += "bike" to o.bikeType.name.lowercase(Locale.ROOT)
     if ((mode == "pedestrian" || mode == "transit") && o.wheelchair) p += "wc" to "1"
+    // a hike up to SAC T4: walk=hike&sac=4 (`sac` left out: the default)
+    if (mode == "pedestrian" && !o.wheelchair && o.walkType == WalkType.HIKE) {
+        p += "walk" to "hike"
+        if (o.hikeDifficulty != DEFAULT_HIKE_DIFFICULTY) p += "sac" to o.hikeDifficulty.toString()
+    }
     if (mode == "transit" && o.sharing) p += "rent" to "1"
+    if (mode == "transit" && o.bikeOnBoard) p += "bikes" to "1"
+    if (mode == "transit" && o.parkRide) p += "pr" to "1"
     if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) p += "ev" to o.evRangeKm.toString()
     if (car && o.eco) p += "eco" to "1"
     if (avoid.isNotEmpty()) p += "avoid" to avoid.joinToString(",")
@@ -91,8 +104,32 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     }
     if (mode == "bicycle") o = o.copy(bikeType = BikeType.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["bike"] } ?: BikeType.CITY)
     if (mode == "pedestrian" || mode == "transit") o = o.copy(wheelchair = params["wc"] == "1")
-    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1")
+    if (mode == "pedestrian") o = o.copy(walkType = if (params["walk"] == "hike") WalkType.HIKE else WalkType.WALK)
+    // a plain walk says nothing about a hike's limit: the device's own stays
+    if (mode == "pedestrian" && o.walkType == WalkType.HIKE) {
+        o = o.copy(hikeDifficulty = params["sac"]?.toIntOrNull()?.takeIf { it in SAC_LEVELS } ?: DEFAULT_HIKE_DIFFICULTY)
+    }
+    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1", bikeOnBoard = params["bikes"] == "1", parkRide = params["pr"] == "1")
     return o
+}
+
+/**
+ * An Outing around a walk or bike trip in a link (web: url.ts `outingFrom`): `outing=transit|car|parkride`,
+ * and where it starts when that isn't Home or the current location (`ofrom=lon,lat&oname=…`).
+ */
+fun outingFrom(params: Map<String, String>, mode: String): OutingSettings? {
+    if (mode != "pedestrian" && mode != "bicycle") return null
+    val approach = when (params["outing"]) {
+        "transit" -> ApproachMode.TRANSIT
+        "car" -> ApproachMode.CAR
+        "parkride" -> ApproachMode.PARK_RIDE
+        else -> return null
+    }
+    val xy = params["ofrom"]?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }
+    val from = xy?.takeIf { it.size == 2 && it[0] in -180.0..180.0 && it[1] in -90.0..90.0 }?.let {
+        Place(id = "pin:${params["ofrom"]}", name = params["oname"]?.take(120)?.ifBlank { null } ?: "%.5f, %.5f".format(Locale.ROOT, it[1], it[0]), lngLat = LngLat(it[0], it[1]), isPin = true)
+    }
+    return OutingSettings(approach, from)
 }
 
 /**
@@ -108,6 +145,8 @@ fun directionsLink(
     options: RouteOptions,
     timeMs: Long? = null,
     arriveBy: Boolean = false,
+    /** An Outing around a walk or ride (web: url.ts `outing`); its start only when one was chosen, never Home. */
+    outing: OutingSettings? = null,
 ): String {
     val m = webMode(mode, transit)
     val q = ArrayList<Pair<String, String>>()
@@ -119,7 +158,15 @@ fun directionsLink(
     if (charging.isNotEmpty()) q += "chg" to charging.joinToString(",")
     q += "mode" to m
     q += routeOptionParams(options, m)
-    if (m == "transit" || m == "auto") {
+    val withOuting = outing?.takeIf { m == "pedestrian" || m == "bicycle" }
+    if (withOuting != null) {
+        q += "outing" to withOuting.approach.name.lowercase().replace("_", "")
+        withOuting.from?.takeIf { !it.isMyLocation }?.let {
+            q += "ofrom" to "%.6f,%.6f".format(Locale.ROOT, it.lngLat.lon, it.lngLat.lat)
+            q += "oname" to it.name
+        }
+    }
+    if (m == "transit" || m == "auto" || withOuting != null) {
         timeMs?.let { q += "at" to Instant.ofEpochMilli(it).toString() }
         if (arriveBy && timeMs != null) q += "arrive" to "1"
     }

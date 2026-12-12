@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.trip.isLoop
 import org.openwebmap.app.core.trip.loopLengthsKm
@@ -58,6 +59,7 @@ private const val MAX_TRACK_FILE_BYTES = 10_000_000
 @Composable
 fun TripTools(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("tripTools"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (prefs.mode != TravelMode.CAR && ui.outing == null) PlanOuting(vm)
         RoundTrip(vm, ui, prefs.mode)
         // a junction trip is routed without the check for steps a wheelchair route gets
         if (prefs.mode == TravelMode.BIKE || (prefs.mode == TravelMode.WALK && !prefs.wheelchair)) JunctionRoute(vm, prefs.mode)
@@ -76,6 +78,25 @@ private fun Hint(text: String, error: Boolean = false, tag: String? = null) = Te
     style = MaterialTheme.typography.bodySmall,
     color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
 )
+
+/** Starts an Outing around this walk or bike trip (it is the Tour): ways there and back (web: TripTools' PlanOuting). */
+@Composable
+private fun PlanOuting(vm: AppViewModel) {
+    Column {
+        ToolTitle(stringResource(R.string.outingPlan))
+        Hint(stringResource(R.string.outingPlanHint))
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.setOuting(ApproachMode.TRANSIT) }, Modifier.testTag("outingPlanTransit")) {
+                OwmIcon(R.drawable.ic_train, null, size = 16.dp)
+                Text(stringResource(R.string.outingByTransit), Modifier.padding(start = 6.dp))
+            }
+            OutlinedButton(onClick = { vm.setOuting(ApproachMode.CAR) }, Modifier.testTag("outingPlanCar")) {
+                OwmIcon(R.drawable.ic_car, null, size = 16.dp)
+                Text(stringResource(R.string.outingByCar), Modifier.padding(start = 6.dp))
+            }
+        }
+    }
+}
 
 @Composable
 private fun RoundTrip(vm: AppViewModel, ui: UiState, mode: TravelMode) {

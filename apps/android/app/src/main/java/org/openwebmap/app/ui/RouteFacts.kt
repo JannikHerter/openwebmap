@@ -62,7 +62,17 @@ private val LABELS = mapOf(
     "path" to R.string.roadPath,
     "motorway" to R.string.roadMotorway,
     "local" to R.string.roadLocal,
+    "sac0" to R.string.sacPartNone,
+    "sac1" to R.string.sacPartT1,
+    "sac2" to R.string.sacPartT2,
+    "sac3" to R.string.sacPartT3,
 )
+
+private val SAC_NAMES = listOf(R.string.sac1, R.string.sac2, R.string.sac3, R.string.sac4, R.string.sac5, R.string.sac6)
+
+/** "T3 · Demanding mountain hiking" for SAC level 3 (web: RoadBreakdown.tsx `sacLabel`). */
+@Composable
+internal fun sacLabel(level: Int): String = "T$level · ${stringResource(SAC_NAMES[(level - 1).coerceIn(0, 5)])}"
 
 /** The web app's series colours (styles.css `--series-*`), light and dark. */
 internal val SERIES_LIGHT = listOf(Color(0xFF2A78D6), Color(0xFFEB6834), Color(0xFF1BAF7A), Color(0xFFEDA100))
@@ -81,10 +91,11 @@ private fun seriesColor(key: String, i: Int): Color {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Locale, footway: Boolean, tag: String) {
+private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Locale, footway: Boolean, tag: String, minShare: Double = 0.005) {
     val total = parts.sumOf { it.meters }
     if (total <= 0) return
-    val shown = parts.withIndex().filter { it.value.meters / total >= 0.005 }
+    // parts smaller than `minShare` are left out (a few metres of a kind say nothing)
+    val shown = parts.withIndex().filter { it.value.meters > 0 && it.value.meters / total >= minShare }
     fun label(key: String) = if (footway && key == "cycleway") R.string.roadFootway else LABELS[key] ?: R.string.surfaceUnknown
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag(tag)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
@@ -111,10 +122,13 @@ private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Loca
     }
 }
 
-/** Way types (and surfaces by bike and on foot) of the selected route, its traffic lights on the map. */
+/**
+ * Way types (and surfaces by bike and on foot) of the selected route, its traffic lights on the
+ * map; on a hike (`hikeDifficulty`: its SAC limit) also the hardest path and the distance per grade.
+ */
 @Composable
-fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale) {
-    val data by produceState<RoadBreakdown?>(null, route) { value = vm.roadBreakdown(route) }
+fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, hikeDifficulty: Int? = null) {
+    val data by produceState<RoadBreakdown?>(null, route, hikeDifficulty) { value = vm.roadBreakdown(route, hikeDifficulty) }
     val walking = route.costing == "pedestrian"
     // the lights as small dots on the map (from zoom 13), while the route is shown
     DisposableEffect(data, route) {
@@ -140,6 +154,19 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale) {
     // on foot the "cycleway" class is mostly footways
     SegmentedBar(stringResource(R.string.roadTypes), d.roads, locale, footway = walking, tag = "roadTypes")
     if (!isMotorised(route.costing)) SegmentedBar(stringResource(R.string.surface), d.surface, locale, footway = false, tag = "roadSurface")
+    if (hikeDifficulty != null) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeDifficulty"), verticalAlignment = Alignment.CenterVertically) {
+            OwmIcon(R.drawable.ic_mountain, null, size = 16.dp)
+            Text(
+                if (d.hardestSac > 0) stringResource(R.string.hardestPath, sacLabel(d.hardestSac)) else stringResource(R.string.noGradedPaths),
+                Modifier.padding(start = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // every grade, however short: 40 m of T3 on a 10 km hike matter
+        if (d.hardestSac > 0) SegmentedBar(stringResource(R.string.hikeDifficultyParts), d.difficulty, locale, footway = false, tag = "routeDifficultyParts", minShare = 0.0)
+    }
 }
 
 internal fun lezRuleOf(z: LezZone): Int = when {

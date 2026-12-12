@@ -245,7 +245,7 @@ sealed interface MapTap {
     /** A station of the air quality layer, by its `AirStation.id`. */
     data class Air(val stationId: String) : MapTap
     /** Hiking or cycling routes (web: RoutePopups.tsx). */
-    data class Routes(val routes: List<WaymarkedRoute>) : MapTap
+    data class Routes(val routes: List<WaymarkedRoute>, val at: LngLat) : MapTap
     data object Nothing : MapTap
 }
 
@@ -1167,11 +1167,17 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         for (leg in transitLegs) {
             if (leg.shape.size < 2) continue
             val ride = leg.kind == LegKind.TRANSIT
+            // a drive (P+R, an Outing's) solid grey, a bike or scooter solid teal, walks dashed
+            val color = when (leg.kind) {
+                LegKind.CAR -> "#475569"
+                LegKind.BIKE, LegKind.RENTAL -> "#0d9488"
+                else -> leg.color ?: "#475569"
+            }
             features += Feature.fromGeometry(
                 line(leg.shape),
                 JsonObject().apply {
-                    addProperty("kind", if (ride) "ride" else "walk")
-                    addProperty("color", leg.color ?: "#475569")
+                    addProperty("kind", if (leg.kind == LegKind.WALK) "walk" else "ride")
+                    addProperty("color", color)
                 },
             )
             if (ride) {
@@ -1546,7 +1552,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val features = map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling") +
             map.queryRenderedFeatures(lineBox, "owm-pt-urban", "owm-pt-rail", "owm-pt-bus")
         val routes = waymarkedRoutes(features.map { f -> ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) } })
-        if (routes.isNotEmpty()) return MapTap.Routes(routes)
+        if (routes.isNotEmpty()) return MapTap.Routes(routes, toLngLat(point))
         // a town's name: only where it is drawn (with room around it, a tap next to a big label
         // meant the spot)
         for (f in map.queryRenderedFeatures(point, *PLACE_LABELS)) {
@@ -1558,7 +1564,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     }
 }
 
-private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network", "g", "m", "refs")
+private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network", "id", "g", "m", "refs")
 
 private fun poiText(properties: JsonObject?, key: String): String? =
     properties?.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }

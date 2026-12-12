@@ -1,6 +1,7 @@
 package org.openwebmap.app
 
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -9,6 +10,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
@@ -28,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
@@ -800,6 +805,96 @@ class AppFlowTest {
     }
 
     @Test
+    fun aHikeAsksForMountainPathsUpToItsLimit() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("mode-WALK").performClick()
+        compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
+        waitForTag("optionsCard")
+        compose.onNodeWithTag("walkType").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.walkTypeHike)).performClick()
+        waitForTag("hikeDifficulty")
+        compose.onNodeWithTag("hikeDifficulty").performClick()
+        compose.onNodeWithText("T4 · ${app.getString(R.string.sac4)}").performClick()
+        compose.waitUntil(10_000) { lastTripAsked()?.contains("\"max_hiking_difficulty\":4") == true }
+        assertEquals(4, app.container.settings.prefs.value.routeOptions.hikeDifficulty)
+        // a hike has no wheelchair switch
+        assertEquals(0, shown("wheelchair"))
+    }
+
+    @Test
+    fun anOutingPlansTheWayThereAndBackByPublicTransportOrByCar() {
+        org.junit.Assume.assumeFalse("reads the fake server's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("mode-WALK").performClick()
+        compose.onNodeWithTag("tripToolsToggle").performScrollTo().performClick()
+        waitForTag("outingPlanTransit")
+        compose.onNodeWithTag("outingPlanTransit").performScrollTo().performClick()
+        waitForTag("outingTotal")
+        // the way there, then back from the Tour's end, and the last one home that day
+        compose.waitUntil(10_000) { fakeHttp().planQueries.size >= 3 }
+        assertTrue(fakeHttp().planQueries.any { it["arriveBy"] == "true" })
+        // by car: a car park near the start is looked for
+        compose.onNodeWithTag("outing-car").performScrollTo().performClick()
+        compose.waitUntil(10_000) { fakeHttp().nearbyAsked.any { it["osm_tag"] == "amenity:parking" } }
+        waitForTag("outingTotal")
+        compose.onNodeWithTag("outingEnd").performScrollTo().performClick()
+        compose.waitUntil(10_000) { shown("outingCard") == 0 }
+    }
+
+    @Test
+    fun aSummitsCardDesignsATourThatBecomesAHikeWithAnOuting() {
+        org.junit.Assume.assumeFalse("reads the fake server's answers", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val peak = org.openwebmap.app.core.model.Place(id = "peak", name = "Peak", lngLat = org.openwebmap.app.core.geo.LngLat(6.95, 50.93), category = "natural=peak")
+        compose.runOnIdle { vm.showPlace(peak) }
+        waitForTag("tourChip")
+        compose.onNodeWithTag("tourChip").performScrollTo().performClick()
+        waitForTag("designOption0")
+        // (on a phone the sheet's list reaches below the half-open sheet: a scroll in the test
+        // doesn't raise it as a finger does, so the option is clicked through its semantics)
+        compose.onNodeWithTag("designOption0").performSemanticsAction(SemanticsActions.OnClick)
+        // start → summit → end as a hike, with an Outing by public transport
+        compose.waitUntil(10_000) { vm.ui.value.outing != null }
+        assertEquals(ApproachMode.TRANSIT, vm.ui.value.outing?.approach)
+        assertEquals(listOf("peak"), vm.ui.value.via.map { it.id })
+        assertEquals(TravelMode.WALK, app.container.settings.prefs.value.mode)
+        assertEquals(WalkType.HIKE, vm.ui.value.linkOptions?.walkType)
+        waitForTag("outingCard")
+    }
+
+    @Test
+    fun theHikesChipListsStagesAndOneBecomesAHikeAlongTheRouteWithAnOuting() {
+        org.junit.Assume.assumeFalse("reads the fake server's answers", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        // (on a phone the chips are over the map and in the panel)
+        waitForTag("hikesChip")
+        compose.onAllNodesWithTag("hikesChip")[0].performScrollTo().performClick()
+        waitForTag("hikesStage0")
+        compose.onNodeWithTag("hikesStage0").performScrollTo().performClick()
+        // the Stage's stops as start and end, its line as the track, a hike with an Outing by
+        // public transport around it
+        compose.waitUntil(10_000) { vm.ui.value.outing != null }
+        assertEquals(ApproachMode.TRANSIT, vm.ui.value.outing?.approach)
+        assertEquals(listOf("stop:a", "stop:b"), listOfNotNull(vm.ui.value.from?.id, vm.ui.value.to?.id))
+        assertEquals(5, vm.ui.value.track?.size)
+        assertEquals(TravelMode.WALK, app.container.settings.prefs.value.mode)
+        assertEquals(WalkType.HIKE, vm.ui.value.linkOptions?.walkType)
+    }
+
+    @Test
     fun aStopOnTheWayIsAskedOfTheRouterAndCanBeTakenOutAgain() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
@@ -938,6 +1033,21 @@ class AppFlowTest {
         waitForTag("itinerary-0")
         compose.onNodeWithTag("regionalOnly").performScrollTo().performClick()
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionalOnly }
+        // a bike along: only trips that carry bikes, and how that is known said below
+        val beforeBike = fakeHttp().planQueries.size
+        compose.onNodeWithTag("bikeOnBoard").performScrollTo().performClick()
+        compose.waitUntil(10_000) { fakeHttp().planQueries.drop(beforeBike).any { it["requireBikeTransport"] == "true" } }
+        waitForText(app.getString(R.string.transitBikeNote).take(20))
+        compose.onNodeWithTag("bikeOnBoard").performScrollTo().performClick()
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.routeOptions.bikeOnBoard }
+        // park and ride: a drive at the start only, and what it does said below
+        val beforePr = fakeHttp().planQueries.size
+        compose.onNodeWithTag("parkRide").performScrollTo().performClick()
+        compose.waitUntil(10_000) { fakeHttp().planQueries.drop(beforePr).any { it["preTransitModes"]?.split(',')?.contains("CAR") == true } }
+        assertTrue(fakeHttp().planQueries.drop(beforePr).none { it["postTransitModes"]?.contains("CAR") == true })
+        waitForText(app.getString(R.string.transitParkRideNote).take(20))
+        compose.onNodeWithTag("parkRide").performScrollTo().performClick()
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.routeOptions.parkRide }
         // back to the car: its routes again
         compose.onNodeWithTag("mode-CAR").performScrollTo().performClick()
         waitForTag("route-0")

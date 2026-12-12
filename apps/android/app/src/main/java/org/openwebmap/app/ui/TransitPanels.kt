@@ -202,26 +202,7 @@ private fun ItineraryCard(
             }
             // all legs, wrapping onto a next line (sideways scrolling inside a card that is
             // tapped hid the last ones); an arrow stays with the leg it leads to
-            FlowRow(
-                Modifier.padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                itinerary.legs.forEachIndexed { i, leg ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (i > 0) OwmIcon(R.drawable.ic_chevron_right, null, size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (leg.kind == LegKind.TRANSIT) {
-                            LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OwmIcon(streetLegIcon(leg), null, size = 16.dp)
-                                Text("${Math.round(leg.durationS / 60)}", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                }
-            }
+            LegChips(itinerary, Modifier.padding(top = 6.dp))
             val notes = buildList {
                 if (itinerary.cancelled) add(stringResource(R.string.cancelled))
                 add(transfersText(itinerary.transfers))
@@ -246,6 +227,31 @@ private fun ItineraryCard(
                 }
                 if (itinerary.realTime && first?.departureDelayMin == 0) {
                     Text(stringResource(R.string.liveTimes), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+/** A connection's legs in a row: the lines' badges, the walks' minutes (also an Outing's ways there and back). */
+@Composable
+internal fun LegChips(itinerary: TransitItinerary, modifier: Modifier = Modifier) {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        itinerary.legs.forEachIndexed { i, leg ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (i > 0) OwmIcon(R.drawable.ic_chevron_right, null, size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (leg.kind == LegKind.TRANSIT) {
+                    LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OwmIcon(streetLegIcon(leg), null, size = 16.dp)
+                        Text("${Math.round(leg.durationS / 60)}", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
@@ -287,9 +293,10 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary) {
     }
 }
 
-/** A walk, a ride on one's own bike, or a shared bike, scooter or car. */
+/** A walk, a ride on one's own bike, a drive (park and ride), or a shared bike, scooter or car. */
 private fun streetLegIcon(leg: TransitLeg): Int = when {
     leg.kind == LegKind.WALK -> R.drawable.ic_walk
+    leg.kind == LegKind.CAR -> R.drawable.ic_car
     leg.kind == LegKind.RENTAL && rentalKind(leg.rentalFormFactor) == RentalKind.CAR -> R.drawable.ic_car
     else -> R.drawable.ic_bike
 }
@@ -312,8 +319,13 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
             }
             Text(
                 listOfNotNull(
-                    if (leg.kind == LegKind.RENTAL) duration(leg.durationS)
-                    else stringResource(if (leg.kind == LegKind.WALK) R.string.walkFor else R.string.rideLeg, duration(leg.durationS)),
+                    when (leg.kind) {
+                        LegKind.RENTAL -> duration(leg.durationS)
+                        // park and ride: "Drive 6 min to P+R Mechernich"
+                        LegKind.CAR -> stringResource(R.string.driveTo, duration(leg.durationS), leg.to.name)
+                        LegKind.WALK -> stringResource(R.string.walkFor, duration(leg.durationS))
+                        else -> stringResource(R.string.rideLeg, duration(leg.durationS))
+                    },
                     leg.distanceM?.let { formatDistance(it, locale) },
                 ).joinToString(" · "),
             )
