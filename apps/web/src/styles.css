@@ -2789,8 +2789,12 @@ details[open] > summary:not(.plain)::after {
     padding: 0 0 6px;
   }
 
+  /* z-index: fixed makes the bar a layer of its own, and its results list's z-index counts only
+     inside it. At auto, the sheet's positioned and translucent content later in the page (its
+     handle, the disabled export buttons in the settings) was painted over the list. */
   .panel:not(.home-panel) .search-bar {
     position: fixed;
+    z-index: 1;
     top: 10px;
     inset-inline-start: 10px;
     inset-inline-end: 10px;
