@@ -688,14 +688,21 @@ as it is.
 
 `.github/workflows/transit-import.yml` runs daily at 05:05 UTC, after OpenOV's nightly
 timetable and after the monitor's 05:00 slot (a run before it would count for the day
-before, and the check would alert at 07:00). GitHub starts schedules late under load, and
-sometimes not at all (on 2026-12-11, the first scheduled day, it started none). So two backup
-schedules follow at 05:35 and 06:05: their first job (`due`) asks GitHub's API whether a run
+before, and the check would alert at 07:00), with two backups at 05:35 and 06:05. GitHub
+starts schedules late under load, and sometimes not at all: on 2026-12-11 and 2026-12-12 it
+started none of the six, though the workflow was active on the default branch, and one at
+21:53 UTC that matches no cron (no incident on githubstatus.com; others report the same
+since 2026-01: community discussion 185355). So the box starts the workflow itself at the
+same times: `owm-transit-dispatch.timer` runs `scripts/data/dispatch-transit-import.sh`,
+which asks GitHub's API for a `workflow_dispatch` run on `main` with `if_due` (setup step 6).
+Every scheduled or dispatched run's first job (`due`) asks GitHub's API whether a run
 uploaded since 05:00 UTC (`scripts/data/transit-uploaded-since.sh`, by the step "Upload to the
 box") and imports only if none did; one at a time (the workflow's concurrency group), so a
-backup asks once the run before it has finished. GitHub also turns schedules off in a public
-repository after 60 days without activity; the monitor's grace (until 07:00 UTC) is what
-catches a day without an upload. On a runner (2026-12-09, nothing cached): downloads 51 s, import
+later run asks once the run before it has finished. Two runs started at the same time (the
+box's and a schedule) thus upload once. GitHub also turns schedules off in a public
+repository after 60 days without activity (the box's dispatch doesn't depend on them); the
+monitor's grace (until 07:00 UTC) is what catches a day without an upload, for instance
+once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`: HTTP 401). On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
 1. It restores the feed files of the last run from the Actions cache, with the publishers'
@@ -726,7 +733,7 @@ manifest lists with those contents (regular files only), and only if its MOTIS c
 feed lists name no address that the box's own `transit-feeds.sh` doesn't list (or the
 transit service's realtime relay), and only if it is newer than the live data; then it
 swaps it in like its own import. The copy (2.4 GB with the Swiss timetable; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
-harmless. In this mode there is no timer: a day without an upload is a day without a run, and
+harmless. In this mode the box doesn't import: a day without an upload is a day without a run, and
 the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do a failed
 import (the workflow fails and uploads nothing), a rejected upload and a failed swap (the
 run exits with an error); yesterday's data stays live in each case. An upload whose
@@ -772,9 +779,20 @@ fails without one, so that it can't count as the day's run for the monitor.
    workflow once from the Actions tab, check that it passed, and look at the box:
    `journalctl --user -u owm-transit-refresh` there shows the upload checked and swapped.
    `data/transit/build` (2.4 GB) and the feeds are only needed for the fallback.
+6. The box's start of the daily run (GitHub's schedule alone isn't reliable): a fine-grained
+   token (GitHub → Settings → Developer settings → Fine-grained tokens) with access to this
+   repository only and the one permission "Actions: Read and write", with an expiry date you
+   put in your calendar. On the box, as `owm`, in `~/.config/openwebmap/transit-dispatch.env`
+   (mode 600): `TRANSIT_DISPATCH_TOKEN=github_pat_…`, then `install-transit-timer.sh` again
+   (enables `owm-transit-dispatch.timer`). Test it outside the schedule times with
+   `systemctl --user start owm-transit-dispatch` and look at the run in the Actions tab: with
+   today's upload done, its job `due` says "nothing to do". The token can start, cancel and
+   delete this repository's workflow runs and caches and turn workflows off, nothing else
+   (no code, no secrets); the run it starts is main's workflow, with main's scripts.
+   Revoking it: delete it on GitHub (the dispatch then fails with HTTP 401).
 
 Back to importing on the box: `TRANSIT_REFRESH=import` (or remove the line) and
-`install-transit-timer.sh` again, and disable the workflow in the Actions tab (or delete
+`install-transit-timer.sh` again (disables the dispatch timer too), and disable the workflow in the Actions tab (or delete
 `TRANSIT_UPLOAD_TARGET`), or it keeps downloading OpenOV's feed a second time each day. Its
 first import starts from the box's own, older feed files (downloads what changed) and redoes
 every step once.
