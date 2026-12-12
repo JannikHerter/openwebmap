@@ -898,4 +898,17 @@
     <string name="transitBikeNote">Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn, U-Bahn, Straßenbahnen und Fähren ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst.</string>
     <string name="transitParkRide">Mit dem Auto zum P+R-Parkplatz</string>
     <string name="transitParkRideNote">Fährt zu einem Park-and-ride-Parkplatz aus OpenStreetMap, höchstens etwa 25 Minuten entfernt, und geht von dort zu Fuß zur Haltestelle. Das Auto bleibt dort stehen: Der Rückweg wird nicht geplant.</string>
+    <!-- the update check of the APK from GitHub (AppUpdater) -->
+    <string name="channelUpdates">Updates</string>
+    <string name="updateAvailable">OpenWebMap %1$s ist da</string>
+    <string name="updateAvailableText">Tippen zum Herunterladen und Installieren</string>
+    <string name="updateDownloading">OpenWebMap %1$s wird heruntergeladen</string>
+    <string name="updateReady">OpenWebMap %1$s kann installiert werden</string>
+    <string name="updateReadyText">Tippen zum Installieren</string>
+    <string name="updateFailed">OpenWebMap %1$s konnte nicht heruntergeladen werden</string>
+    <string name="updateTryAgain">Tippen, um es noch einmal zu versuchen</string>
+    <string name="updateCheck">Nach Updates suchen</string>
+    <string name="updateCheckHint">Fragt %1$s etwa einmal am Tag, ob es eine neuere Version gibt</string>
+    <string name="updateInstall">Auf %1$s aktualisieren</string>
+    <string name="updateInstallReady">%1$s installieren</string>
 </resources>

@@ -900,4 +900,17 @@
     <string name="transitBikeNote">Only connections that carry bikes. Where the operator says nothing, we assume regional trains, S-Bahn, U-Bahn, trams and ferries take them and long-distance trains and buses don’t: check with the operator, and whether you need a bike ticket.</string>
     <string name="transitParkRide">Drive to a P+R car park</string>
     <string name="transitParkRideNote">Drives to a park-and-ride car park from OpenStreetMap, up to about 25 minutes away, and walks from there to the stop. The car stays there: the way back isn’t planned.</string>
+    <!-- the update check of the APK from GitHub (AppUpdater) -->
+    <string name="channelUpdates">Updates</string>
+    <string name="updateAvailable">OpenWebMap %1$s is available</string>
+    <string name="updateAvailableText">Tap to download and install it</string>
+    <string name="updateDownloading">Downloading OpenWebMap %1$s</string>
+    <string name="updateReady">OpenWebMap %1$s is ready to install</string>
+    <string name="updateReadyText">Tap to install it</string>
+    <string name="updateFailed">OpenWebMap %1$s could not be downloaded</string>
+    <string name="updateTryAgain">Tap to try again</string>
+    <string name="updateCheck">Check for updates</string>
+    <string name="updateCheckHint">Asks %1$s about once a day whether a newer version is out</string>
+    <string name="updateInstall">Update to %1$s</string>
+    <string name="updateInstallReady">Install %1$s</string>
 </resources>

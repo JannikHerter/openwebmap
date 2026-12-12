@@ -240,6 +240,15 @@ class MainActivity : ComponentActivity() {
         (application as OwmApp).container.timeline.onAppVisible()
         checkLocalNetwork()
         vm.onStarted()
+        (application as OwmApp).container.updates.let {
+            it.visible = true
+            it.checkIfDue()
+        }
+    }
+
+    override fun onStop() {
+        (application as OwmApp).container.updates.visible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -252,6 +261,12 @@ class MainActivity : ComponentActivity() {
         // from the timeline's notifications
         if (intent?.action == org.openwebmap.app.timeline.ACTION_OPEN_TIMELINE) {
             vm.openTimeline()
+            return
+        }
+        // from the update notification: download it, then the installer
+        if (intent?.action == org.openwebmap.app.update.ACTION_UPDATE) {
+            val updates = (application as OwmApp).container.updates
+            if (updates.isOwnTap(intent)) updates.update()
             return
         }
         incomingFrom(intent, (application as OwmApp).container.settings.serverUrl)?.let(vm::onIncoming)

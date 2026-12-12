@@ -898,4 +898,17 @@
     <string name="transitBikeNote">Alleen verbindingen die fietsen meenemen. Waar de vervoerder niets aangeeft, nemen we aan: stoptreinen, S-Bahn, metro, trams en veerboten wel, langeafstandstreinen en bussen niet. Controleer dit bij de vervoerder, ook of je een fietskaartje nodig hebt.</string>
     <string name="transitParkRide">Met de auto naar een P+R</string>
     <string name="transitParkRideNote">Rijdt naar een P+R-parkeerplaats uit OpenStreetMap, tot ongeveer 25 minuten ver, en loopt van daar naar de halte. De auto blijft daar staan: de terugweg wordt niet gepland.</string>
+    <!-- the update check of the APK from GitHub (AppUpdater) -->
+    <string name="channelUpdates">Updates</string>
+    <string name="updateAvailable">OpenWebMap %1$s is beschikbaar</string>
+    <string name="updateAvailableText">Tik om te downloaden en te installeren</string>
+    <string name="updateDownloading">OpenWebMap %1$s wordt gedownload</string>
+    <string name="updateReady">OpenWebMap %1$s kan worden geïnstalleerd</string>
+    <string name="updateReadyText">Tik om te installeren</string>
+    <string name="updateFailed">OpenWebMap %1$s kon niet worden gedownload</string>
+    <string name="updateTryAgain">Tik om het opnieuw te proberen</string>
+    <string name="updateCheck">Controleren op updates</string>
+    <string name="updateCheckHint">Vraagt %1$s ongeveer eens per dag of er een nieuwere versie is</string>
+    <string name="updateInstall">Bijwerken naar %1$s</string>
+    <string name="updateInstallReady">%1$s installeren</string>
 </resources>

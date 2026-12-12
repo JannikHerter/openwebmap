@@ -457,6 +457,45 @@ A new release is offered within about an hour (plus the redirect's 5-minute brow
 with no change to the website. Another repository's releases:
 `PLACES_ANDROID_REPO=owner/name`.
 
+Build the APK for a GitHub release with `-Powm.updater=true` (next section):
+`./gradlew :app:assembleRelease -Powm.updater=true`.
+
+### Updates
+
+The APK from GitHub tells its users about a new release itself; builds for F-Droid or Google
+Play leave this out, since those stores update the app, and Google Play forbids an app to
+install its own updates (its Device and Network Abuse policy, and `REQUEST_INSTALL_PACKAGES`
+may not be used for it). F-Droid allows it only with the user's consent.
+
+- **Only with `-Powm.updater=true`.** The flag sets `BuildConfig.UPDATER` and merges
+  `app/src/updater` (the `REQUEST_INSTALL_PACKAGES` permission, a `FileProvider` for the
+  downloaded APK) into the build's manifest. Without it the APK can't install anything, and
+  the update check never runs: every entry point of `update/AppUpdater.kt` returns at once.
+  The code itself is in every build, so CI compiles and lints it.
+- **The check.** When the app comes to the screen and the last check is 20 hours ago or more,
+  it asks the server the build was made for (`-Powm.serverUrl`, not the one set in the app:
+  the release belongs to whoever built and signed the APK) at
+  `/api/places/v1/android/release`: the newest release's `version` (from its tag) and `url`
+  (its APK on GitHub), 404 while none is known. A version later than the app's
+  (`core/update/Releases.kt`, compared as numbers) gets a notification "OpenWebMap 0.5.0 is
+  available", once per version. No connection: it asks again the next time.
+- **The update.** A tap on the notification opens the app, which downloads the APK from
+  GitHub (`cacheDir/updates`, with a progress notification) and opens Android's installer.
+  The installer asks the user, the first time also whether OpenWebMap may install apps (a
+  switch in the system settings), and installs an update of the app only when it is signed
+  with the same key. The notification's tap carries a secret of the app's own (MainActivity is
+  exported: another app can't start a download), and the download follows no redirect between
+  https and plain http. If the app is no longer on the screen when the download ends, a notification "ready to
+  install" opens the installer. The APK is deleted when the app next starts after the update.
+- **Settings → Updates** has the switch (on by default) and, while a newer version is known, a
+  button to update. That's the way in when notifications aren't allowed: the app doesn't ask
+  for that permission just for updates.
+
+The download goes to GitHub, the only request of the app that isn't to its server; it is made
+only on the user's tap. To try it: build a debug APK with the flag, install it, and let the
+places service (or any server on the app's address) offer a later version of the same build
+(`versionName` raised, signed with the same debug key).
+
 ### Links
 
 The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&mode=…`, with

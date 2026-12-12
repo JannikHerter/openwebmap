@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Only in builds made with `-Powm.updater=true`, the APK published on GitHub
+  (docs/android.md#updates): F-Droid's and Google Play's builds have neither the permission nor
+  the provider (Google Play forbids an app to install its own updates).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- to hand a downloaded update to Android's installer, which still asks the user -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- the downloaded APK, readable by the installer for the one install (AppUpdater) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
+    </application>
+</manifest>

@@ -17,12 +17,15 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +41,8 @@ import org.openwebmap.app.R
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.update.AppUpdater
+import org.openwebmap.app.update.UpdateState
 
 @Composable
 fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = {}) {
@@ -108,6 +113,12 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
 
         Title(stringResource(R.string.server))
         ServerField(prefs.serverUrl, onSave = { vm.setServerUrl(it) })
+
+        // only in the APK from GitHub: F-Droid and Google Play update the app themselves
+        if (vm.updates.available) {
+            Title(stringResource(R.string.channelUpdates))
+            UpdateSettings(vm.updates, prefs.updateCheck)
+        }
 
         HorizontalDivider(Modifier.padding(top = 12.dp))
         Title(stringResource(R.string.about))
@@ -182,3 +193,32 @@ internal fun SwitchRow(
         Switch(checked = checked, onCheckedChange = null)
     }
 }
+
+@Composable
+private fun UpdateSettings(updates: AppUpdater, on: Boolean) {
+    val state by updates.state.collectAsStateWithLifecycle()
+    val server = BuildConfig.DEFAULT_SERVER_URL.toUri().host.orEmpty()
+    SwitchRow(
+        stringResource(R.string.updateCheck), on, Modifier.testTag("updateCheck"),
+        hint = stringResource(R.string.updateCheckHint, server),
+    ) { updates.setEnabled(it) }
+    when (val s = state) {
+        is UpdateState.Downloading -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(stringResource(R.string.updateDownloading, s.release.version), style = MaterialTheme.typography.bodyMedium)
+            if (s.percent != null) {
+                LinearProgressIndicator(progress = { s.percent / 100f }, Modifier.fillMaxWidth().padding(top = 8.dp))
+            } else {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        }
+        is UpdateState.Available, is UpdateState.Ready -> TextButton(
+            onClick = updates::update,
+            Modifier.padding(horizontal = 8.dp).testTag("updateNow"),
+        ) {
+            val label = if (s is UpdateState.Ready) R.string.updateInstallReady else R.string.updateInstall
+            Text(stringResource(label, s.release.version))
+        }
+        null -> Unit
+    }
+}
+

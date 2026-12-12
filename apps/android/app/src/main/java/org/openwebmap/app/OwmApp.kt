@@ -194,6 +194,9 @@ class AppContainer(
         fixTimeMs = { System.currentTimeMillis() - it.ageMs() },
     )
 
+    /** Updates of the APK from GitHub (builds with `-Powm.updater=true` only). */
+    val updates = org.openwebmap.app.update.AppUpdater(context, settings, scope)
+
     /** The timeline (off until switched on): recording, its store (docs/research/2026-12-timeline.md). */
     val timeline = org.openwebmap.app.timeline.TimelineController(context, settings)
 

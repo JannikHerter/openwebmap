@@ -48,6 +48,8 @@ data class Prefs(
     val parked: ParkedCar? = null,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
     val timeline: Boolean = false,
+    /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
+    val updateCheck: Boolean = true,
 ) {
     /** The options a route is asked for with (the step-free setting included). */
     val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
@@ -161,6 +163,7 @@ class Settings(context: Context) {
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
             timeline = local.getBoolean("timeline", false),
+            updateCheck = local.getBoolean("updateCheck", true),
         )
     }
 
@@ -188,7 +191,10 @@ class Settings(context: Context) {
             putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
             putString("parked", p.parked?.let { Json.encodeToString(it) })
         }
-        local.edit { putBoolean("timeline", p.timeline) }
+        local.edit {
+            putBoolean("timeline", p.timeline)
+            putBoolean("updateCheck", p.updateCheck)
+        }
     }
 
     /**
