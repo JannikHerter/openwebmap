@@ -158,7 +158,7 @@ services:
       PLACES_CACHE_DIR: "/data/places-cache"
       PLACES_OFFLINE_DIR: "/srv/tiles/offline"
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
-      # the ground height of a place, for its forecast station (apps/places/src/terrain/height.ts):
+      # the ground height of a place, for its forecast station (packages/shared/src/terrain):
       # the terrain archive the map's hillshade uses (a directory mount, so that a terrain
       # update's new file is seen); Valhalla's /height only where it has no height
       PLACES_TERRAIN_FILE: "/srv/tiles/terrain.pmtiles"
@@ -245,6 +245,9 @@ services:
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"
       TRANSIT_HIKING_ROUTES_FILE: "/tiles/hiking-routes.json"
+      # the hiking Stages' climb (apps/transit/src/heights.ts): the terrain archive the map's
+      # hillshade uses; Valhalla's /height only where it has no height
+      TRANSIT_TERRAIN_FILE: "/tiles/terrain.pmtiles"
       # realtime feeds MOTIS fetches from here (one request at a time per publisher)
       TRANSIT_RT_FEEDS_FILE: "/transit/live/gtfsrt-feeds.json"
       # seconds between two requests to one realtime publisher (more after errors)

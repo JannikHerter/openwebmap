@@ -883,6 +883,11 @@ class AppFlowTest {
         waitForTag("hikesChip")
         compose.onAllNodesWithTag("hikesChip")[0].performScrollTo().performClick()
         waitForTag("hikesStage0")
+        compose.onNodeWithTag("hikesStage0").assert(hasText("↑ 120 m ↓ 80 m", substring = true))
+        // the Stage without heights: no "↑ 0 m"
+        waitForTag("hikesStage1")
+        compose.onNodeWithTag("hikesStage1").assert(hasText("Eifelsteig", substring = true))
+        compose.onNodeWithTag("hikesStage1").assert(!hasText("↑", substring = true))
         compose.onNodeWithTag("hikesStage0").performScrollTo().performClick()
         // the Stage's stops as start and end, its line as the track, a hike with an Outing by
         // public transport around it

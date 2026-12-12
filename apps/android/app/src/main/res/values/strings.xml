@@ -868,6 +868,7 @@
     <string name="hikesRouteUnknown">This route has no stages between stops: it is too short, or not known yet.</string>
     <string name="hikesNone">No stage of that length between two stops was found.</string>
     <string name="hikesStage">About %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesStageFlat">At least %1$s · %2$s · climb unknown</string>
     <string name="hikesThere">%1$s there</string>
     <string name="hikesFromTo">%1$s → %2$s</string>
     <string name="hikesLength">How long the hike is</string>

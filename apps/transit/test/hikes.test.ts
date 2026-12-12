@@ -1,6 +1,6 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import type { LatLon } from "../src/geo.ts";
+import { distanceM, type LatLon } from "../src/geo.ts";
 import {
   candidates,
   climb,
@@ -9,6 +9,7 @@ import {
   discoverHikes,
   type HikingRouteRow,
   HikingRoutes,
+  resample,
   stagesOfRoute,
 } from "../src/hikes.ts";
 import type { MotisStop } from "../src/motis.ts";
@@ -48,8 +49,10 @@ class OneToAllMotis extends FakeMotis {
 
 class HeightValhalla extends FakeValhalla {
   climbM = 0;
-  override async heights(shape: LatLon[]) {
-    return [100, 100 + this.climbM, ...shape.map(() => 100 + this.climbM)];
+  asked: LatLon[][] = [];
+  override async heights(points: LatLon[]) {
+    this.asked.push(points);
+    return points.map((_, i) => (i ? 100 + this.climbM : 100));
   }
 }
 
@@ -71,6 +74,13 @@ describe("DIN 33466 and heights", () => {
   });
   it("leaves out ups and downs under the terrain model's noise", () => {
     expect(climb([100, 103, 101, 104, 120, 110, 140])).toEqual({ ascentM: 50, descentM: 10 });
+  });
+  it("samples a line every step, its ends included", () => {
+    const points = resample([along(0), along(0.12), along(0.2)], 50);
+    expect(points.length).toBe(5);
+    expect(distanceM(points[0] as LatLon, along(0))).toBeLessThan(0.01);
+    expect(distanceM(points[2] as LatLon, along(0.1))).toBeLessThan(0.5);
+    expect(distanceM(points[4] as LatLon, along(0.2))).toBeLessThan(0.01);
   });
 });
 
@@ -150,6 +160,52 @@ describe("discoverHikes", () => {
     );
     expect(stages.length).toBeGreaterThan(0);
     expect(stages.every((s) => (s.from.travelS ?? 0) >= 35 * 60)).toBe(true);
+  });
+
+  it("times a Stage with the climb along it, the heights every 50 m", async () => {
+    const { deps, valhalla } = setup();
+    valhalla.climbM = 200;
+    const [stage] = await discoverHikes(deps, HOME, new Date(), MIN_S, 6 * 3600, 3 * 3600);
+    expect(stage).toMatchObject({ ascentM: 200, descentM: 0 });
+    expect(stage?.hikeS).toBe(din33466S(stage?.lengthM ?? 0, 200, 0));
+    const asked = valhalla.asked[0] ?? [];
+    expect(asked.length).toBeCloseTo((stage?.lengthM ?? 0) / 50, -1);
+  });
+
+  it("takes the heights from `heights` when given (the terrain archive)", async () => {
+    const { deps, valhalla } = setup();
+    const heights = async (points: LatLon[]) => points.map((_, i) => 300 + i);
+    const [stage] = await discoverHikes(
+      { ...deps, heights },
+      HOME,
+      new Date(),
+      MIN_S,
+      6 * 3600,
+      3 * 3600,
+    );
+    expect(valhalla.asked).toEqual([]);
+    expect(stage?.ascentM).toBeGreaterThan(100);
+  });
+
+  it("gives no climb where heights are missing, not 0 m: Valhalla without elevation data", async () => {
+    const { deps } = setup();
+    const heights = async (points: LatLon[]) => points.map((_, i) => (i % 2 ? 100 : undefined));
+    const stages = await discoverHikes(
+      { ...deps, heights },
+      HOME,
+      new Date(),
+      MIN_S,
+      6 * 3600,
+      3 * 3600,
+    );
+    expect(stages.length).toBeGreaterThan(0);
+    for (const s of stages) {
+      expect(s).not.toHaveProperty("ascentM");
+      expect(s).not.toHaveProperty("descentM");
+      expect(s.hikeS).toBe(din33466S(s.lengthM, 0, 0));
+    }
+    // and in the JSON the clients read: no field, so they show none
+    expect(JSON.stringify(stages)).not.toContain("ascentM");
   });
 
   it("drops a Stage whose climb makes it longer than asked", async () => {

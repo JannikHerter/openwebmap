@@ -899,6 +899,7 @@
   "hikesRouteUnknown": "Cet itinéraire n’a pas d’étapes entre deux arrêts : il est trop court ou pas encore connu.",
   "hikesNone": "Aucune étape de cette durée entre deux arrêts n’a été trouvée.",
   "hikesStage": "Environ {hike} · {length} · ↑ {up} m ↓ {down} m",
+  "hikesStageFlat": "Au moins {hike} · {length} · dénivelé inconnu",
   "hikesThere": "{time} aller",
   "hikesFromTo": "{from} → {to}",
   "outingHow": "Comment s’y rendre",

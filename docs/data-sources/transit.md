@@ -818,9 +818,14 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   4 km/h; default 3–6 h) and at least a third of `min` (climb can make DIN three times the
   flat time: 10 km with 1,500 m up are 2.5 h flat, 6.25 h by DIN). Ranked by the trips there and back (the way back assumed
   as long as the way there to the end), bigger networks a little ahead. Each route's best
-  candidate first, then the second best: the first 24 get heights from Valhalla (`/height`
-  every 50 m, ups and downs under 5 m ignored; a failed request drops the candidate, no data
-  times it flat) and their DIN time. Those within `[min, max]` are kept: one per route, one
+  candidate first, then the second best: the first 24 get heights every 50 m (ups and downs
+  under 5 m ignored) and their DIN time. The heights come from the terrain archive
+  (`data/tiles/terrain.pmtiles`, `TRANSIT_TERRAIN_FILE`, `apps/transit/src/heights.ts`, as for
+  the weather card: ADR 0017), Valhalla's `/height` only for points outside it. A failed
+  request drops the candidate; a point with no height at all leaves the climb unknown: timed
+  on the flat, the answer without `ascentM`/`descentM`, and the clients show no climb (not
+  "↑ 0 m"). One line at a time, so a few decoded tiles serve it: ~40 ms more per answer than
+  without heights (300 route lookups, local, 2026-12-12). Those within `[min, max]` are kept: one per route, one
   per pair of places (routes sharing a trail give the same Stage), ten at most.
 - `GET /api/transit/v1/hikes/route?id&lat&lon[&min][&max]`: the stops along the route within
   reach of a Stage around the point (circles every 2.5 km), pairs over the point, the one
@@ -832,7 +837,9 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   parsed one by one as they arrive, keeping only id, name and position.
 - **Memory.** With the routes the service needs `TRANSIT_MEMORY=768m` (the compose files' box
   sizes): its heap is capped at 256 MB, the routes' arrays are ~70 MB outside it. It starts at
-  344 MB; three 2–3 h discoveries at once took it to 430 MB.
+  344 MB; three 2–3 h discoveries at once took it to 430 MB. The terrain lookups add ~85 MB
+  (RSS after 900 route lookups with Stages, stable after the first 300: 437 against 353 MB
+  without; the last 16 decoded tiles, ~1.3 MB each, and what malloc keeps of the decoding).
 - **Web** (`outing/HikesPanel.tsx`, the "Hikes" chip; a hiking route's popup has "Stages by
   train and bus"): the Stage's length (2–4, 3–6, 5–8 h) and the trip there (up to 1 h, 1–2 h,
   2–3 h), the Stages on the map. Choosing one makes it the Tour of an Outing by public

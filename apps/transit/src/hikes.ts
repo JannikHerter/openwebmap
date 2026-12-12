@@ -9,9 +9,18 @@ import type { Valhalla } from "./valhalla.ts";
  * from a place can reach, each as a Stage between two stops of a day's length, and the Stages
  * of one route picked on the map. The routes come from the region build
  * (scripts/data/hiking-routes.ts: one line per route relation); the stops a trip reaches from
- * MOTIS' one-to-all; the Stage's time is DIN 33466 with the heights from Valhalla. The client
- * makes a Stage the Tour of an Outing (ADR 0019).
+ * MOTIS' one-to-all; the Stage's time is DIN 33466 with the heights along it (`Heights`: the
+ * terrain archive, ADR 0017). The client makes a Stage the Tour of an Outing (ADR 0019).
  */
+
+/**
+ * Ground heights at the points, in their order; undefined where there is none (outside the
+ * terrain, or a setup without elevation data). A rejected promise: the request failed.
+ */
+export type Heights = (
+  points: LatLon[],
+  signal?: AbortSignal,
+) => Promise<Array<number | undefined>>;
 
 export interface HikingRouteRow {
   id: string;
@@ -61,8 +70,9 @@ export interface Stage {
   from: Access;
   to: Access;
   lengthM: number;
-  ascentM: number;
-  descentM: number;
+  /** Metres up and down; both left out when the heights aren't known (then `hikeS` is flat). */
+  ascentM?: number;
+  descentM?: number;
   /** DIN 33466 time on the route (s), the walks to and from the stops not included. */
   hikeS: number;
   /** The Stage's line, encoded polyline precision 5. */
@@ -78,7 +88,7 @@ const DIN_FLAT = 4000 / 3600;
 /** Heights every this many metres; ups and downs smaller than this are noise of the terrain model. */
 const HEIGHT_STEP_M = 50;
 const HEIGHT_NOISE_M = 5;
-/** Stages timed with heights (each one Valhalla request) per answer. */
+/** Stages timed with heights per answer. */
 const TIMED = 24;
 /** Candidates per route timed in discovery, and Stages answered (one per route). */
 const PER_ROUTE = 3;
@@ -127,6 +137,29 @@ export function din33466S(distanceM: number, ascentM: number, descentM: number):
   const flat = distanceM / 4000;
   const vertical = ascentM / 300 + descentM / 500;
   return Math.round((Math.max(flat, vertical) + Math.min(flat, vertical) / 2) * 3600);
+}
+
+/** Points along a line every `stepM` metres, its ends included. */
+export function resample(line: LatLon[], stepM: number): LatLon[] {
+  const first = line[0];
+  if (!first) return [];
+  const out = [first];
+  let next = stepM;
+  let walked = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1] as LatLon;
+    const b = line[i] as LatLon;
+    const d = distanceM(a, b);
+    while (d > 0 && next <= walked + d) {
+      const f = (next - walked) / d;
+      out.push({ lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f });
+      next += stepM;
+    }
+    walked += d;
+  }
+  const last = line[line.length - 1] as LatLon;
+  if (line.length > 1 && distanceM(out[out.length - 1] as LatLon, last) > 1) out.push(last);
+  return out;
 }
 
 /** Ascent and descent of a height profile, steps under the terrain model's noise ignored. */
@@ -400,7 +433,7 @@ export function candidates(
 /** The candidates timed with heights (DIN 33466); those within [minS, maxS], best first. */
 async function timed(
   routes: HikingRoutes,
-  valhalla: Valhalla,
+  heightsOf: Heights,
   list: Candidate[],
   minS: number,
   maxS: number,
@@ -410,20 +443,19 @@ async function timed(
     list.slice(0, TIMED).map(async (c) => {
       const route = routes.routes[c.r] as Route;
       const line = routes.slice(route, c.from.alongM, c.to.alongM);
-      // a failed request: left out, its time would be the flat one. (Valhalla without
-      // elevation data answers none: then the flat time is all there is, docs/hosting.md)
-      const heights = await valhalla.heights(line, HEIGHT_STEP_M, signal).catch(() => undefined);
+      // a failed request: left out, its time would be the flat one
+      const heights = await heightsOf(resample(line, HEIGHT_STEP_M), signal).catch(() => undefined);
       if (!heights) return undefined;
-      const { ascentM, descentM } = climb(heights);
-      const hikeS = din33466S(c.lengthM, ascentM, descentM);
+      // a point without a height (no elevation data there): the climb is unknown, not 0. The
+      // flat time is all there is then (docs/hosting.md), and the clients show no climb
+      const known = heights.every((h) => h !== undefined) ? climb(heights as number[]) : undefined;
       const stage: Stage = {
         route: { id: route.id, name: route.name, ref: route.ref, network: route.network },
         from: c.from,
         to: c.to,
         lengthM: Math.round(c.lengthM),
-        ascentM,
-        descentM,
-        hikeS,
+        ...known,
+        hikeS: din33466S(c.lengthM, known?.ascentM ?? 0, known?.descentM ?? 0),
         shape: encodeLine(line),
       };
       return stage;
@@ -445,8 +477,13 @@ const networkPenalty = (n: string | undefined) => (n ? (NETWORK_BONUS[n] ?? 1200
 export interface HikesDeps {
   motis: Motis;
   valhalla: Valhalla;
+  /** Valhalla's `/height` without one. */
+  heights?: Heights;
   hikingRoutes: HikingRoutes;
 }
+
+const heightsOf = (deps: HikesDeps): Heights =>
+  deps.heights ?? ((points, signal) => deps.valhalla.heights(points, signal));
 
 /** Stops this close along a route are one place (a village's stops). */
 const SAME_PLACE_M = 1000;
@@ -549,7 +586,7 @@ export async function discoverHikes(
     for (const [i, c] of list.slice(0, PER_ROUTE).entries()) ranks[i]?.push(c);
   }
   const best = ranks.flatMap((rank) => rank.sort((a, b) => a.score - b.score));
-  const stages = await timed(deps.hikingRoutes, deps.valhalla, best, minS, maxS, signal);
+  const stages = await timed(deps.hikingRoutes, heightsOf(deps), best, minS, maxS, signal);
   // one per route, and one per pair of places: routes that share a trail (an E path and a
   // national one) give the same Stage
   const out: Stage[] = [];
@@ -613,7 +650,7 @@ export async function stagesOfRoute(
     .sort((a, b) => a.score - b.score);
   // a village's stops are one place: Stages from and to the same places once
   const out: Stage[] = [];
-  for (const stage of await timed(deps.hikingRoutes, deps.valhalla, list, minS, maxS, signal)) {
+  for (const stage of await timed(deps.hikingRoutes, heightsOf(deps), list, minS, maxS, signal)) {
     const same = (a: Access, b: Access) => Math.abs(a.alongM - b.alongM) < SAME_PLACE_M;
     if (out.some((o) => same(o.from, stage.from) && same(o.to, stage.to))) continue;
     out.push(stage);

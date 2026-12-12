@@ -899,6 +899,7 @@
   "hikesRouteUnknown": "Diese Route hat keine Etappen zwischen Haltestellen: Sie ist zu kurz oder noch nicht bekannt.",
   "hikesNone": "Keine Etappe dieser Länge zwischen zwei Haltestellen gefunden.",
   "hikesStage": "Etwa {hike} · {length} · ↑ {up} m ↓ {down} m",
+  "hikesStageFlat": "Mindestens {hike} · {length} · Höhenmeter unbekannt",
   "hikesThere": "{time} Anreise",
   "hikesFromTo": "{from} → {to}",
   "outingHow": "Wie du hinkommst",

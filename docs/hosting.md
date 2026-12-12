@@ -305,8 +305,8 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   as on 12 GB, but routing is ~25 % slower at p95 and `/height` ~10×, because
   Valhalla's tiles (6.9 GB) and elevation data (2.3 GB) don't stay cached in 3.5 GB. (Route
   elevation profiles come from the graph, not from the elevation tiles; since ADR 0017 the
-  box has none. Only hikes by public transport ask `/height`: there every Stage is timed on
-  the flat, with no climb.) The
+  box has none. The hiking Stages of hikes by public transport take their heights from the
+  terrain archive, like the weather card; `/height` only where it has none.) The
   file now gives Valhalla 2.94 GB, transit 768 MB (the hiking routes) and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.

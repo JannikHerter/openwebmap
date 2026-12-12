@@ -868,6 +868,7 @@
     <string name="hikesRouteUnknown">Cet itinéraire n’a pas d’étapes entre deux arrêts : il est trop court ou pas encore connu.</string>
     <string name="hikesNone">Aucune étape de cette durée entre deux arrêts n’a été trouvée.</string>
     <string name="hikesStage">Environ %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesStageFlat">Au moins %1$s · %2$s · dénivelé inconnu</string>
     <string name="hikesThere">%1$s aller</string>
     <string name="hikesFromTo">%1$s → %2$s</string>
     <string name="hikesLength">Durée de la randonnée</string>
