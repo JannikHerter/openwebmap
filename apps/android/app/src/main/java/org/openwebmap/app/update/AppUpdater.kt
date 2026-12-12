@@ -197,7 +197,7 @@ class AppUpdater(
             }
             if (!ok) {
                 _state.value = UpdateState.Available(release)
-                notify(release, R.string.updateFailed, R.string.updateTryAgain, openApp(release))
+                notify(release, R.string.updateFailed, R.string.updateTryAgain, openApp())
                 return@launch
             }
             _state.value = UpdateState.Ready(release)
@@ -215,7 +215,7 @@ class AppUpdater(
 
     /**
      * Android's installer: it asks first (and the first time, whether OpenWebMap may install
-     * apps at all, in the system settings), and refuses an APK not signed with our key.
+     * apps at all, in the system settings), and refuses an update not signed with our key.
      */
     private fun install(release: Release) {
         notifications().cancel(NOTIFICATION_ID)
@@ -229,7 +229,7 @@ class AppUpdater(
     private fun installPending(release: Release): PendingIntent =
         PendingIntent.getActivity(context, 21, installIntent(release), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    private fun openApp(release: Release): PendingIntent = PendingIntent.getActivity(
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
         context, 20,
         Intent(context, MainActivity::class.java).setAction(ACTION_UPDATE).putExtra(EXTRA_TOKEN, token)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -237,7 +237,7 @@ class AppUpdater(
     )
 
     private fun notifyAvailable(release: Release) =
-        notify(release, R.string.updateAvailable, R.string.updateAvailableText, openApp(release))
+        notify(release, R.string.updateAvailable, R.string.updateAvailableText, openApp())
 
     private fun notifications() = context.getSystemService(NotificationManager::class.java)
 
