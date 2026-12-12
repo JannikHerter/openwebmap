@@ -34,6 +34,7 @@
     <string name="carPositionNotice">Toont uw locatie op het scherm in de auto</string>
     <string name="carRouteTooFar">De bestemming is te ver weg voor een route.</string>
     <string name="channelNavigation">Navigatie</string>
+    <string name="channelTrip">Afslag-voor-afslag-aanwijzingen</string>
     <string name="charging">Laadpalen</string>
     <string name="clearRecent">Wissen</string>
     <string name="clearSearch">Zoekopdracht wissen</string>

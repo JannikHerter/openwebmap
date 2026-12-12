@@ -34,6 +34,7 @@
     <string name="carPositionNotice">Affiche votre position sur l\'écran de la voiture</string>
     <string name="carRouteTooFar">La destination est trop éloignée pour un itinéraire.</string>
     <string name="channelNavigation">Navigation</string>
+    <string name="channelTrip">Instructions de navigation</string>
     <string name="charging">Recharge</string>
     <string name="clearRecent">Effacer</string>
     <string name="clearSearch">Effacer la recherche</string>
