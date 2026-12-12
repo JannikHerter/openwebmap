@@ -1,0 +1,17 @@
+# The transit import workflow's schedule times (.github/workflows/transit-import.yml): the
+# first run of the day imports and uploads, the later ones only if none did since 05:00 UTC.
+# Installed by scripts/data/install-transit-timer.sh (TRANSIT_REFRESH=upload).
+[Unit]
+Description=OpenWebMap: start the public transport import on GitHub Actions daily
+
+[Timer]
+OnCalendar=*-*-* 05:05:00 UTC
+OnCalendar=*-*-* 05:35:00 UTC
+OnCalendar=*-*-* 06:05:00 UTC
+AccuracySec=1min
+# a time missed while the box was off is caught up at the next start (if_due: the run
+# imports only if today's upload is missing)
+Persistent=true
+
+[Install]
+WantedBy=timers.target

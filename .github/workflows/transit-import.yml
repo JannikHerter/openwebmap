@@ -17,14 +17,21 @@ on:
   schedule:
     # after OpenOV's nightly timetable (published ~04:30 UTC), and after 05:00: the box's
     # monitor (cron 0 5 * * *) counts a run before 05:00 for the day before. GitHub starts
-    # schedules late under load, and sometimes not at all (2026-12-11: no run): the two later
-    # ones are the backups, and import only if no run uploaded since 05:00 (the job "due"). It
-    # also turns them off in a public repository after 60 days without activity: the monitor
-    # (grace until 07:00 UTC) catches a day without an upload
+    # schedules late under load, and sometimes not at all: on 2026-12-11 and 2026-12-12 it
+    # started none of these (and one at 21:53 UTC). So the box starts the workflow too, at the
+    # same times (owm-transit-dispatch.timer: scripts/data/dispatch-transit-import.sh, with
+    # if_due). Every run but the first imports only if no run uploaded since 05:00 (the job
+    # "due"). GitHub also turns schedules off in a public repository after 60 days without
+    # activity; the monitor (grace until 07:00 UTC) catches a day without an upload
     - cron: "5 5 * * *"
     - cron: "35 5 * * *"
     - cron: "5 6 * * *"
   workflow_dispatch:
+    inputs:
+      if_due:
+        description: "Only if no run uploaded since 05:00 UTC (as the schedules; the box's timer sets it)"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/transit-import.yml
@@ -50,8 +57,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # whether this run imports: a backup schedule doesn't when a run uploaded since 05:00 UTC
-  # (the monitor's day); a run from the Actions tab or a pull request always does
+  # whether this run imports: a schedule or the box's dispatch (if_due) doesn't when a run
+  # uploaded since 05:00 UTC (the monitor's day); a run from the Actions tab or a pull request
+  # always does
   due:
     if: github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != ''
     runs-on: ubuntu-latest
@@ -62,16 +70,16 @@ jobs:
     outputs:
       run: ${{ steps.due.outputs.run }}
     steps:
-      - if: github.event_name == 'schedule'
+      - if: github.event_name == 'schedule' || inputs.if_due
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: due
         env:
-          EVENT: ${{ github.event_name }}
+          CHECK: ${{ github.event_name == 'schedule' || inputs.if_due }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ $EVENT != schedule ]]; then
+          if [[ $CHECK != true ]]; then
             echo "run=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi

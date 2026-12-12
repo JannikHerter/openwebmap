@@ -1,0 +1,15 @@
+# Starts the transit import on GitHub Actions (scripts/data/dispatch-transit-import.sh), for
+# TRANSIT_REFRESH=upload: GitHub's own schedule doesn't start reliably. The upload it makes
+# then starts owm-transit-refresh through owm-transit-upload.path.
+# Installed by scripts/data/install-transit-timer.sh, which fills in @ROOT@.
+[Unit]
+Description=OpenWebMap: start the public transport import on GitHub Actions
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/scripts/data/dispatch-transit-import.sh
+# (5 tries, 20 s apart, of at most 30 s each)
+TimeoutStartSec=5min
