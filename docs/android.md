@@ -117,6 +117,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   position, and for what is spoken, it follows the rules above.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
+- **A data update on the server doesn't break the map** (`map/ArchiveVersions.kt`). MapLibre
+  caches each byte range of a tile archive under the archive's URL. It hands out expired
+  entries before it asks again, and its PMTiles reader keeps the first header it got until the
+  app ends. After the server replaced `basemap.pmtiles`, 0.5.0 read the new file with the old
+  one's header: garbage tiles ("unknown pbf field type") and an empty map until the next start.
+  So each archive's URL in the style names its build (`basemap.pmtiles?v=<token>`; the server
+  ignores the query), and the map's HTTP client compares every answer's ETag with the build
+  the token stands for. An answer from another build is refused, so it never lands among the
+  old build's cache entries. The archive gets a new token and the maps load their style
+  again. The web app does the same in its range reader (`apps/web/src/map/pmtiles.ts`).
 - **Map style and icons are exported from the web app** and checked in:
   - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
     (run after changing `apps/web/src/map/style.ts` or `src/map/basemap/`; a test

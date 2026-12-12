@@ -102,7 +102,7 @@ class SurfaceMapRenderer(
             view.getMapAsync { map ->
                 // the surface was replaced before the map was there
                 if (mapView !== view) return@getMapAsync
-                val created = MapController(window.context, map)
+                val created = MapController(window.context, map, (carContext.applicationContext as OwmApp).container.archiveVersions)
                 controller = created
                 (carContext.applicationContext as OwmApp).container.mapPois.add(created)
                 // no touches arrive here: the host sends scrolls and pinches, see below

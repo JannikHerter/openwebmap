@@ -16,6 +16,7 @@ import com.google.gson.JsonObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.module.http.HttpRequestUtil
+import org.openwebmap.app.data.ARCHIVE_TOKEN
 import okhttp3.OkHttpClient
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -133,6 +134,19 @@ import kotlin.math.roundToInt
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
 private const val STYLE_ORIGIN = "https://owm.invalid"
+
+/** The server's tile archives in a style (`pmtiles://https://…/tiles/basemap.pmtiles"`). */
+private val ARCHIVE_URL = Regex("pmtiles://(https?://[^\"?]+\\.pmtiles)\"")
+
+/**
+ * Names the build of each of the server's archives in its URL (`basemap.pmtiles?v=<token>`), so
+ * that MapLibre caches each build apart (see `ArchiveVersions`). A region's file stays as it is.
+ */
+internal fun withArchiveTokens(json: String, token: (String) -> String): String =
+    ARCHIVE_URL.replace(json) { m ->
+        val url = m.groupValues[1]
+        "pmtiles://$url?$ARCHIVE_TOKEN=${token(url)}\""
+    }
 private const val STYLE_LANG = "name:xx"
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
@@ -260,9 +274,12 @@ data class MePuck(val at: LngLat, val accuracyM: Double?, val bearing: Double?, 
  * phone's map and the car's. Everything set here survives a style change (light/dark,
  * satellite): the data is kept and put back when the new style has loaded.
  */
-class MapController(private val context: Context, val map: MapLibreMap) {
+class MapController(private val context: Context, val map: MapLibreMap, private val archives: ArchiveVersions) {
     private var style: Style? = null
     private var styleKey: String? = null
+    /** The last `setStyle`, again when a tile archive on the server has a new build. */
+    private var restyle: (() -> Unit)? = null
+    private val onArchiveChange: () -> Unit = { mainHandler.post { restyle?.invoke() } }
     /** A newer style than `style` is on its way (MapLibre refuses questions to the old one). */
     private var styleLoading = false
 
@@ -300,6 +317,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             syncBackdrop()
             syncBuildings()
         }
+        archives.onChange(onArchiveChange)
     }
 
     /**
@@ -333,6 +351,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
 
     /** The map is going away (the scans stop, and their thread with them). */
     fun destroy() {
+        archives.removeListener(onArchiveChange)
+        restyle = null
         partsScan++
         partsWorker.shutdownNow()
     }
@@ -392,7 +412,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
      */
     fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null, layers: MapLayers = MapLayers()) {
         // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
-        val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false, contours = false, air = false)}"
+        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers) }
+        val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false, contours = false, air = false)}|${archives.generation}"
         if (key == styleKey) return
         styleKey = key
         styleLoading = true
@@ -419,6 +440,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
+        if (serverUrl.isNotEmpty()) json = withArchiveTokens(json, archives::token)
         map.setStyle(Style.Builder().fromJson(json)) { loaded ->
             // a later setStyle won: this one is being replaced
             if (key != styleKey) return@setStyle

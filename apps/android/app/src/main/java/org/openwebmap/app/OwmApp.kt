@@ -30,6 +30,7 @@ import org.openwebmap.app.core.offline.SearchHttp
 import org.openwebmap.app.core.offline.search.OfflineGeocoder
 import org.openwebmap.app.data.OfflineSearchRegions
 import org.openwebmap.app.data.mapHttpClient
+import org.openwebmap.app.map.ArchiveVersions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.openwebmap.app.core.api.Geocoder
@@ -77,8 +78,11 @@ class AppContainer(
     val strings = AndroidStrings(context)
     val http: Http = httpOverride ?: OkHttpApi { settings.serverUrl }
 
+    /** The builds of the server's tile archives the maps read (see `ArchiveVersions`). */
+    val archiveVersions: ArchiveVersions by lazy { ArchiveVersions.of(context) }
+
     /** The one HTTP client of every map view (phone and car): see `mapHttpClient`. */
-    val mapHttp: OkHttpClient by lazy { mapHttpClient { settings.serverUrl } }
+    val mapHttp: OkHttpClient by lazy { mapHttpClient({ settings.serverUrl }, archiveVersions) }
 
     /** Android's view of the connection, and the regions downloaded for when there is none. */
     val connectivity = Connectivity(context, onlineOverride)
