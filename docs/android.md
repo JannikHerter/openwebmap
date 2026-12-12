@@ -752,8 +752,27 @@ asking to open the app on the phone, and opening it there starts the service
 (`NavigationController.retryService`). On the run above the service started from the car
 with the phone unlocked; with a locked phone it is untested.
 
-Until the app has passed Google's review for navigation apps, cars only show it with
-"Unknown sources" on.
+### Real cars
+
+A real car shows the app only when Google Play installed it. "Unknown sources" is not
+enough: it lets media, messaging and parked apps into a car, not apps built with the Car App
+Library, as Google's [testing guide](https://developer.android.com/training/cars/testing)
+says. Checked on 2026-12-12 with Android Auto 18.2 (its log tag `CAR.VALIDATOR`, and the
+check in its code). For a car app, Android Auto asks Google Play whether Play installed it
+("Finsky.IsValid"), or accepts Play as the app that started the install
+(`InstallSourceInfo.getInitiatingPackageName`). `adb install -i com.android.vending` doesn't
+pass that check, because Android records the shell as the app that started the install.
+An APK from GitHub or F-Droid is refused with "Package DENIED; failed all other checks"
+(Organic Maps from F-Droid too).
+
+The DHU skips this check: a head unit that reports itself as Google's "Desktop Head Unit"
+takes any installed app. That is why a sideloaded APK runs there, but that run doesn't show
+that it would run in a car.
+
+Play's internal testing gets the app into a car without Google's review for navigation apps
+([testing guide](https://developer.android.com/training/cars/testing), "Test in real
+vehicles"): `./gradlew :app:bundleRelease`, upload it to an internal testing track, and
+install it from the track's opt-in link on the phone.
 
 ## Privacy and permissions
 
