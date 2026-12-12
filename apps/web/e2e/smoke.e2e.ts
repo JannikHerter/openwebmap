@@ -638,6 +638,46 @@ test("mobile: the traffic button is tappable without a sheet (not under the attr
   await expect(toggle).not.toHaveAttribute("aria-pressed", before ?? "");
 });
 
+test("mobile: search results cover the sheet below them (settings)", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "mobile layout only");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  // what showed through the list: the sheet's handle, the disabled (translucent) export buttons
+  const exportButton = page.getByRole("button", { name: "Export saved places (GeoJSON)" });
+  await expect(exportButton).toBeDisabled();
+  await page.evaluate(() => {
+    const body = document.querySelector(".panel-body");
+    const button = [...document.querySelectorAll(".settings-actions button")][0];
+    if (!body || !button) throw new Error("no settings");
+    body.scrollTop += button.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  });
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Niedersxhach");
+  await expect(page.getByRole("option").first()).toContainText("Niedereschach", {
+    timeout: 15_000,
+  });
+  // the list reaches down over the buttons (once all its results are in)
+  const bottom = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    return box ? box.y + box.height : 0;
+  };
+  const buttonBottom = await bottom(exportButton);
+  await expect.poll(() => bottom(page.locator(".place-results"))).toBeGreaterThan(buttonBottom);
+  // every point of the list is the list's own, not the sheet's content behind it
+  const covered = await page.evaluate(() => {
+    const results = document.querySelector(".place-results");
+    if (!results) return ["no list"];
+    const r = results.getBoundingClientRect();
+    const others = new Set<string>();
+    for (let y = r.top + 4; y < r.bottom - 4; y += 8)
+      for (let x = r.left + 4; x < r.right - 4; x += 8) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit && !results.contains(hit)) others.add(`${hit.className} ${hit.textContent}`.trim());
+      }
+    return [...others];
+  });
+  expect(covered).toEqual([]);
+});
+
 test("language setting switches the UI and is remembered", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
