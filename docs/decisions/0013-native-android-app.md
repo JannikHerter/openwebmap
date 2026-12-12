@@ -44,5 +44,8 @@ server address is a setting, since the project is self-hosted.
   sharing. The first four have been added since. What is still missing is listed in
   [docs/android.md](../android.md#not-in-the-app-yet), not here.
 - Android Auto apps for navigation need Google's review before the Play Store offers them
-  to cars; until then they run with Android Auto's "unknown sources" developer setting.
+  to cars. Until then a real car only shows the app when Play installed it (an internal
+  testing track): Android Auto's "unknown sources" setting doesn't cover Car App Library
+  apps, and only the Desktop Head Unit takes a sideloaded APK
+  ([docs/android.md](../android.md#real-cars)).
 - iOS/CarPlay would be a third port; nothing here prepares or prevents it.
