@@ -57,7 +57,11 @@ jobs:
       # Gradle downloads the system image each run (not cached: with the emulator's files that
       # is 6–8 GB per device, most of the repository's 10 GB of caches). No GPU on the runner:
       # the emulator draws in software.
-      - run: ./gradlew :app:${{ matrix.device }}DebugAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+      # The -D: a download Maven Central refuses with 429 is tried 6 times over ~2.5 min instead
+      # of 3 times over 3 s. The cache above has the UI tests' jars, except after a change of
+      # its key: until ci.yml's android job has saved the new entry (on main, minutes after
+      # this job restored the old one; on a PR that changes it, never), they come from Central.
+      - run: ./gradlew :app:${{ matrix.device }}DebugAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         working-directory: apps/android
       # the test report, and the pictures the car map test takes of what it drew
       - if: always()
