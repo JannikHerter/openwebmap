@@ -81,6 +81,11 @@ class OfflineSearchTest {
         assertEquals("4-6", ask("/api", "q" to "Marktgasse 6 Tübingen").first().s("housenumber"))
         // the readings of "7/12" don't crowd out 12 as the number of a street named "Straße 7"
         assertTrue(hnReadings(listOf("strasse", "7", "12", "13059", "berlin")).any { it.second == "12" && "7" in it.third })
+        // nor do those of two years in the name, each also read as a postcode
+        val years = listOf("allee", "de", "la", "jeunesse", "sacrifiee", "1940", "1945", "22a", "alzingen")
+        assertTrue(hnReadings(years).any { it.second == "22a" && "1945" in it.third })
+        val postcode = listOf("rue", "du", "9", "mai", "1944", "50b", "5880", "hesperange")
+        assertTrue(hnReadings(postcode).any { it.second == "50b" && "1944" in it.third })
     }
 
     @Test

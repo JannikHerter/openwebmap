@@ -394,8 +394,10 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
         return out;
     }
     // readings of "18/2" and "15-17" don't count towards the limit below: "Straße 7 12 13059
-    // Berlin" still reads 12 as the number of "Straße 7"
-    let mut joined = 0;
+    // Berlin" still reads 12 as the number of "Straße 7"; nor do those without the
+    // postcode-looking words: "Allée de la Jeunesse Sacrifiée 1940-1945 22A" and "Rue du 9 mai
+    // 1944 50B, 5880 Hesperange" still read the number after the name's
+    let mut uncounted = 0;
     for (i, w) in words.iter().enumerate() {
         if !is_hn_word(w) {
             continue;
@@ -427,7 +429,6 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
         variants.push((w.clone(), vec![i]));
         for (hn, skip) in variants {
             let is_joined = hn.contains(['/', '-']);
-            let before = out.len();
             let rest: Vec<String> =
                 words.iter().enumerate().filter(|(j, _)| !skip.contains(j)).map(|(_, w)| w.clone()).collect();
             if rest.iter().all(|w| w.chars().all(|c| c.is_ascii_digit())) {
@@ -451,12 +452,13 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
             }
             if no_pc.len() != rest.len() && !no_pc.is_empty() {
                 out.push((i, hn, no_pc));
+                uncounted += 1;
             }
             if is_joined {
-                joined += out.len() - before;
+                uncounted += 1;
             }
         }
-        if out.len() - joined >= 4 {
+        if out.len() - uncounted >= 4 {
             break;
         }
     }
@@ -2392,6 +2394,12 @@ mod tests {
         assert!(
             hn_readings(&w("Straße 7 12 13059 Berlin")).iter().any(|x| x.1 == "12" && x.2.contains(&"7".to_string()))
         );
+        // two years in the name, each also read as a postcode: the number after them still
+        // has its reading
+        let r = hn_readings(&w("Allée de la Jeunesse Sacrifiée 1940-1945 22A, Alzingen"));
+        assert!(r.iter().any(|x| x.1 == "22a" && x.2.contains(&"1945".to_string())), "{r:?}");
+        let r = hn_readings(&w("Rue du 9 mai 1944 50B, 5880 Hesperange"));
+        assert!(r.iter().any(|x| x.1 == "50b" && x.2.contains(&"1944".to_string())), "{r:?}");
         // ranges with letters, as OSM writes them in one number
         let r = hn_readings(&w("Lëtzebuergerstrooss 8A-8C, Frisange"));
         assert_eq!((r[0].1.as_str(), &r[0].2), ("8a-8c", &vec!["letzeburgerstrooss".to_string(), "frisange".to_string()]));

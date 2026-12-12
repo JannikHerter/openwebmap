@@ -270,8 +270,9 @@ internal fun hnRangeCovers(range: String, want: String): Boolean {
 internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<String>>> {
     val out = ArrayList<Triple<Int, String, List<String>>>()
     if (words.size < 2) return out
-    // readings of "18/2" and "15-17" don't count towards the limit below ("Straße 7 12 13059 Berlin")
-    var joined = 0
+    // readings of "18/2" and "15-17" don't count towards the limit below ("Straße 7 12 13059 Berlin"),
+    // nor do those without the postcode-looking words ("Allée de la Jeunesse Sacrifiée 1940-1945 22A")
+    var uncounted = 0
     for ((i, w) in words.withIndex()) {
         if (!isHnWord(w)) continue
         val variants = ArrayList<Pair<String, Set<Int>>>()
@@ -294,7 +295,6 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
         }
         variants += w to setOf(i)
         for ((hn, skip) in variants) {
-            val before = out.size
             val rest = words.filterIndexed { j, _ -> j !in skip }
             if (rest.all(::isAsciiDigits)) continue
             out += Triple(i, hn, rest)
@@ -310,10 +310,13 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
                 }
                 k++
             }
-            if (noPc.size != rest.size && noPc.isNotEmpty()) out += Triple(i, hn, noPc)
-            if ('/' in hn || '-' in hn) joined += out.size - before
+            if (noPc.size != rest.size && noPc.isNotEmpty()) {
+                out += Triple(i, hn, noPc)
+                uncounted++
+            }
+            if ('/' in hn || '-' in hn) uncounted++
         }
-        if (out.size - joined >= 4) break
+        if (out.size - uncounted >= 4) break
     }
     return out
 }
