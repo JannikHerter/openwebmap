@@ -85,6 +85,38 @@ function avoidKeys(
     : ["avoidTolls", "avoidHighways", "avoidFerries"];
 }
 
+/**
+ * An electric car's range. The text is the user's while they type: "3" and "30" on the way to
+ * "300" are no range yet, so they leave the one in effect alone instead of emptying the field.
+ */
+function EvRangeField({ rangeKm, set }: { rangeKm: number; set: (km: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label className="select-row">
+      {t("evRange")}
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={1000}
+        step={10}
+        placeholder={t("evRangeNone")}
+        value={draft ?? (rangeKm || "")}
+        onChange={(e) => {
+          const text = e.target.value;
+          setDraft(text);
+          // Firefox lets letters in: the value is "" then, which isn't "no range"
+          if (e.target.validity.badInput) return;
+          const v = Number(text);
+          if (text === "") set(0);
+          else if (Number.isFinite(v) && v >= 50) set(Math.min(1000, v));
+        }}
+        onBlur={() => setDraft(null)}
+      />
+    </label>
+  );
+}
+
 function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
@@ -107,22 +139,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
         </label>
       ) : null}
       {mode === "auto" && options.vehicle === "car" ? (
-        <label className="select-row">
-          {t("evRange")}
-          <input
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={1000}
-            step={10}
-            placeholder={t("evRangeNone")}
-            value={options.evRangeKm || ""}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              set({ evRangeKm: Number.isFinite(v) && v >= 50 ? Math.min(1000, v) : 0 });
-            }}
-          />
-        </label>
+        <EvRangeField rangeKm={options.evRangeKm} set={(evRangeKm) => set({ evRangeKm })} />
       ) : null}
       {mode === "auto" && options.vehicle !== "truck" ? (
         <label className="check-row">

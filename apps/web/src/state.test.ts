@@ -193,6 +193,26 @@ describe("reducer", () => {
     expect(s.waypoints[1]?.name).toBe("Bakery");
   });
 
+  it("options that ask nothing new keep the route (nothing would ask again)", () => {
+    const shown = {
+      ...initialState,
+      waypoints: [place(6), place(7)],
+      routes: [{} as never],
+      routeStatus: "ready" as const,
+    };
+    const same = reducer(shown, { type: "setOptions", options: { evRangeKm: 0 } });
+    expect(same.routes).toHaveLength(1);
+    expect(same.routeStatus).toBe("ready");
+    const electric = reducer(shown, { type: "setOptions", options: { evRangeKm: 300 } });
+    expect(electric.options.evRangeKm).toBe(300);
+    expect(electric.routes).toEqual([]);
+    // public transport doesn't use a car's options
+    const transit = { ...shown, mode: "transit" as const, itineraries: [{} as never] };
+    const tolls = reducer(transit, { type: "setOptions", options: { avoidTolls: true } });
+    expect(tolls.options.avoidTolls).toBe(true);
+    expect(tolls.itineraries).toHaveLength(1);
+  });
+
   it("drops a late result computed for a trip that has changed since", () => {
     const before = { ...initialState, waypoints: [place(6), place(7), place(8), place(9)] };
     const basedOn = tripKey(before);

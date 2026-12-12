@@ -591,8 +591,11 @@ export function reducer(state: AppState, action: Action): AppState {
       const { outing: _outing, ...rest } = state;
       return action.outing ? { ...rest, outing: action.outing } : rest;
     }
-    case "setOptions":
-      return { ...clearRoutes(state), options: { ...state.options, ...action.options } };
+    case "setOptions": {
+      // options that ask nothing new keep the routes: nothing would fetch them again
+      const next = { ...state, options: { ...state.options, ...action.options } };
+      return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+    }
     case "retryRoutes": {
       const { here } = action;
       return {
