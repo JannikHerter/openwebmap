@@ -1,6 +1,7 @@
 package org.openwebmap.app.map
 
 import android.content.Context
+import androidx.core.content.edit
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.UUID
@@ -104,7 +105,7 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
             val prefs = context.getSharedPreferences("map-archives", Context.MODE_PRIVATE)
             return ArchiveVersions(object : Store {
                 override fun load(): Map<String, String> = prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
-                override fun save(archive: String, value: String) = prefs.edit().putString(archive, value).apply()
+                override fun save(archive: String, value: String) = prefs.edit { putString(archive, value) }
             })
         }
     }
