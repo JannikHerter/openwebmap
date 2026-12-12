@@ -243,6 +243,18 @@ export function createApp(
   });
 
   /**
+   * The same release for the Android app's update check (docs/android.md#updates): its
+   * version (`0.5.0`, from the tag) and the APK's address. 404 while no release is known.
+   */
+  app.get("/v1/android/release", async (c) => {
+    if (!deps.android) return c.json({ error: "not configured" }, 404);
+    const release = await deps.android.latest();
+    c.header("cache-control", "public, max-age=300");
+    if (!release) return c.json({ error: "no release known" }, 404);
+    return c.json({ version: release.version, url: release.url });
+  });
+
+  /**
    * Photos + description for a place. Inputs are the place's OSM tags and position. `brief=1`:
    * for a list row (a thumbnail and one line; no street photos, no travel guide). `hero=small`
    * or `full`: the size of the first photo the card shows (fetched ahead).

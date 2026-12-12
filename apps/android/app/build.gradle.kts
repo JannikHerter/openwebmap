@@ -30,6 +30,16 @@ val releaseLinkHost = releaseServerUrl.map { url -> url.takeIf { it.isNotEmpty()
  * by default `~/.config/openwebmap/android-signing.properties`. Without it (CI, other
  * machines) the release APK stays unsigned.
  */
+/**
+ * The update check (docs/android.md#updates): the APK published on GitHub asks its server about
+ * once a day for a newer version, and downloads and hands it to Android's installer when the
+ * user taps the notification. `-Powm.updater=true`, for that APK only: F-Droid and Google Play
+ * update the app themselves, and Google Play forbids an app to install its own updates. Without
+ * it the build has no permission to install apps, and the update check never runs
+ * (BuildConfig.UPDATER is false).
+ */
+val updater = providers.gradleProperty("owm.updater").map { it.toBoolean() }.orElse(false).get()
+
 val signingFile = file(
     providers.gradleProperty("owm.signing")
         .orElse(System.getProperty("user.home") + "/.config/openwebmap/android-signing.properties")
@@ -52,10 +62,20 @@ android {
         versionCode = 5
         versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "UPDATER", updater.toString())
         // The routing engine for offline use (Valhalla) comes with native code for four
         // kinds of processor at 6–8 MB each (stripped): 64-bit ARM (phones), 32-bit ARM (old
         // phones) and x86_64 (emulators) are enough.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+    // the update check's permission and file provider (src/updater), in both build types
+    if (updater) {
+        for (buildType in listOf("debug", "release")) {
+            sourceSets.getByName(buildType) {
+                manifest.srcFile("src/updater/AndroidManifest.xml")
+                res.directories.add("src/updater/res")
+            }
+        }
     }
     // needed to strip the debug symbols off that native code (127 MB per processor otherwise)
     ndkVersion = "29.0.14206865"

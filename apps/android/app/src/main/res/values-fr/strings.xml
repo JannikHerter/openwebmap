@@ -900,4 +900,17 @@
     <string name="transitBikeNote">Uniquement les trajets qui acceptent les vélos. Là où l’exploitant ne dit rien, nous supposons que les trains régionaux, S-Bahn, métros, tramways et bateaux les acceptent, mais pas les grandes lignes ni les bus : vérifiez auprès de l’exploitant, et s’il faut un billet vélo.</string>
     <string name="transitParkRide">En voiture jusqu’à un parking relais</string>
     <string name="transitParkRideNote">Roule jusqu’à un parking relais d’OpenStreetMap, à 25 minutes environ au plus, puis rejoint l’arrêt à pied. La voiture y reste : le retour n’est pas planifié.</string>
+    <!-- the update check of the APK from GitHub (AppUpdater) -->
+    <string name="channelUpdates">Mises à jour</string>
+    <string name="updateAvailable">OpenWebMap %1$s est disponible</string>
+    <string name="updateAvailableText">Touchez pour la télécharger et l’installer</string>
+    <string name="updateDownloading">Téléchargement d’OpenWebMap %1$s</string>
+    <string name="updateReady">OpenWebMap %1$s est prête à être installée</string>
+    <string name="updateReadyText">Touchez pour l’installer</string>
+    <string name="updateFailed">Impossible de télécharger OpenWebMap %1$s</string>
+    <string name="updateTryAgain">Touchez pour réessayer</string>
+    <string name="updateCheck">Rechercher des mises à jour</string>
+    <string name="updateCheckHint">Demande à %1$s environ une fois par jour si une version plus récente existe</string>
+    <string name="updateInstall">Mettre à jour vers %1$s</string>
+    <string name="updateInstallReady">Installer %1$s</string>
 </resources>

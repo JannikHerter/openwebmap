@@ -3690,6 +3690,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- settings -----------------------------------------------------------------------------
 
     fun setTheme(theme: ThemeChoice) = c.settings.update { it.copy(theme = theme) }
+
+    /** The update check of the APK from GitHub (`AppUpdater`; not in every build). */
+    val updates: org.openwebmap.app.update.AppUpdater get() = c.updates
     fun setBaseLayer(layer: BaseLayer) {
         c.settings.update { it.copy(baseLayer = layer) }
         refreshImagery()
