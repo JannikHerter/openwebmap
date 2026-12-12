@@ -10,6 +10,7 @@
     "./licenses": "./src/licenses.ts",
     "./limits": "./src/limits.ts",
     "./polyline": "./src/polyline.ts",
+    "./terrain": "./src/terrain/height.ts",
     "./week": "./src/week.ts"
   },
   "scripts": {

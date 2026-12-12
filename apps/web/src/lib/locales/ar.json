@@ -987,6 +987,7 @@
   "hikesRouteUnknown": "لا توجد لهذا المسار مراحل بين محطتين: إنه قصير جدًا أو غير معروف بعد.",
   "hikesNone": "لم يُعثر على مرحلة بهذا الطول بين محطتين.",
   "hikesStage": "حوالي {hike} · {length} · ↑ {up} م ↓ {down} م",
+  "hikesStageFlat": "على الأقل {hike} · {length} · الصعود غير معروف",
   "hikesThere": "الذهاب {time}",
   "hikesFromTo": "{from} ← {to}",
   "outingHow": "طريقة الوصول",

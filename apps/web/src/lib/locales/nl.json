@@ -899,6 +899,7 @@
   "hikesRouteUnknown": "Deze route heeft geen etappes tussen haltes: ze is te kort of nog niet bekend.",
   "hikesNone": "Geen etappe van die lengte tussen twee haltes gevonden.",
   "hikesStage": "Ongeveer {hike} · {length} · ↑ {up} m ↓ {down} m",
+  "hikesStageFlat": "Minstens {hike} · {length} · hoogtemeters onbekend",
   "hikesThere": "{time} heenreis",
   "hikesFromTo": "{from} → {to}",
   "outingHow": "Hoe je er komt",

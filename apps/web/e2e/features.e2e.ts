@@ -715,6 +715,35 @@ test("hikes by train and bus: a Stage of a waymarked route becomes a hike with a
   await expect(page.locator(".route-summary").first()).toBeVisible({ timeout: 45_000 });
 });
 
+test("hikes by train and bus: a Stage without heights shows no climb, not 0 m", async ({
+  page,
+}) => {
+  // the transit service had no heights for the second one (no elevation data there): no
+  // ascentM/descentM, its time the one on the flat
+  const stage = (id: string, name: string, climb: boolean) => ({
+    route: { id, name, network: "rwn" },
+    from: { stopId: `${id}a`, name: "Bonn Hbf", lat: 50.732, lon: 7.0971, travelS: 46 },
+    to: { stopId: `${id}b`, name: "Königswinter", lat: 50.7008, lon: 7.1839, travelS: 2467 },
+    lengthM: 11886,
+    ...(climb ? { ascentM: 261, descentM: 194 } : {}),
+    hikeS: climb ? 12962 : 10697,
+    shape: "mgttHoajj@|F}MXcHmB{GHaHeM`D{BlAm@`C",
+  });
+  await page.route("**/api/transit/v1/hikes?*", (route) =>
+    route.fulfill({
+      json: { stages: [stage("r1", "Rheinsteig", true), stage("r2", "Rheinhöhenweg", false)] },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Hikes" }).click();
+  const options = page
+    .getByRole("region", { name: "Hikes by train and bus" })
+    .locator(".design-tour-option");
+  await expect(options.nth(0)).toContainText("↑ 261 m ↓ 194 m", { timeout: 30_000 });
+  await expect(options.nth(1)).toContainText("At least 2 h 58 min · 12 km · climb unknown");
+  await expect(options.nth(1)).not.toContainText("↑");
+});
+
 test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {
   await page.goto("/?dir=6.9583,50.9413;6.9389,50.9366&mode=pedestrian&walk=hike&wc=1");
   await page

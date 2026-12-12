@@ -78,9 +78,11 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
-            // hikes by public transport: one Stage of 3.5 km between two stops
+            // hikes by public transport: a Stage of 3.5 km between two stops, and one the service
+            // had no heights for (no ascentM/descentM: the climb is unknown, not 0 m)
             path == "/api/transit/v1/hikes" ->
-                """{"stages":[{"route":{"id":"r1","name":"Rheinsteig","network":"rwn"},"from":{"stopId":"a","name":"Köln West","lat":50.94,"lon":6.93,"travelS":1800},"to":{"stopId":"b","name":"Köln Süd","lat":50.92,"lon":6.94},"lengthM":3500,"ascentM":120,"descentM":80,"hikeS":11000,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
+                """{"stages":[{"route":{"id":"r1","name":"Rheinsteig","network":"rwn"},"from":{"stopId":"a","name":"Köln West","lat":50.94,"lon":6.93,"travelS":1800},"to":{"stopId":"b","name":"Köln Süd","lat":50.92,"lon":6.94},"lengthM":3500,"ascentM":120,"descentM":80,"hikeS":11000,"shape":"_f|uHoohi@n}@g^n}@g^"},""" +
+                    """{"route":{"id":"r2","name":"Eifelsteig","network":"rwn"},"from":{"stopId":"c","name":"Kall","lat":50.55,"lon":6.56,"travelS":3600},"to":{"stopId":"d","name":"Gemünd","lat":50.58,"lon":6.5},"lengthM":12000,"hikeS":10800,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
             path == "/api/places/v1/media" -> fixture("place-media.json")
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // two stations in Köln measured at 17:00, a Belgian one at 15:00 (old by the tests' clock)

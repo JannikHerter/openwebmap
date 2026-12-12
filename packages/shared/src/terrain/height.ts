@@ -5,13 +5,16 @@ import { decodeWebpLossless, webpSize } from "./webp-lossless.ts";
 /**
  * Ground heights from the terrain archive the map's hillshade, 3D relief and contour lines
  * use (data/tiles/terrain.pmtiles: Mapterhorn, Terrarium-encoded lossless WebP, z12 ≈ 12 m
- * per pixel; docs/data-sources/terrain.md). Replaces Valhalla's `/height` for the weather
- * card, so the serve host needs no elevation tiles of its own (route profiles come from the
- * routing graph: docs/decisions/0017-elevation-from-terrain.md).
+ * per pixel; docs/data-sources/terrain.md). Replaces Valhalla's `/height` for the places
+ * service's weather card and the transit service's hiking Stages, so the serve host needs no
+ * elevation tiles of its own (route profiles come from the routing graph:
+ * docs/decisions/0017-elevation-from-terrain.md).
  *
  * Bilinear between pixel centres within one tile (at a tile's edge the last pixel is used:
  * half a pixel, ~6 m). A tile is decoded down to the row a lookup needs (~10 ms CPU for a
- * whole 512 px tile), and the last few tiles are kept (up to 1 MB each).
+ * whole 512 px tile), further down at least twice as far as before (a line's points walk
+ * down a tile row by row: decoding it again for each would cost a whole tile per point),
+ * and the last few tiles are kept (up to 1 MB each).
  * A replaced archive (a terrain update renames a new file into place) is noticed within a
  * minute and reopened.
  */
@@ -123,7 +126,7 @@ export function terrainHeight(path: string, options: TerrainOptions = {}): Terra
     const v = Math.min(t.height - 1, Math.max(0, (fy - y) * t.height - 0.5));
     const i = Math.max(0, Math.min(t.width - 2, Math.floor(u)));
     const j = Math.max(0, Math.min(t.height - 2, Math.floor(v)));
-    if (t.rows < j + 2) decode(t, j + 2);
+    if (t.rows < j + 2) decode(t, Math.max(j + 2, 2 * t.rows));
     const du = u - i;
     const dv = v - j;
     const h = (col: number, row: number) => t.heights[row * t.width + col] ?? 0;

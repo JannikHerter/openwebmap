@@ -1,9 +1,11 @@
 import { existsSync, watchFile } from "node:fs";
 import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
+import { terrainHeight } from "@openwebmap/shared/terrain";
 import { config } from "./config.ts";
 import { GbfsPoller, loadFeedList } from "./gbfs/poller.ts";
 import { GbfsStore } from "./gbfs/store.ts";
+import { groundHeights } from "./heights.ts";
 import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
 import { CarParks } from "./parkride.ts";
@@ -80,6 +82,8 @@ const deps: AppDeps = {
   ...(realtime ? { realtime } : {}),
   ...(carParks.size ? { carParks } : {}),
   ...(hikingRoutes.size ? { hikingRoutes } : {}),
+  // the hiking Stages' climb: the terrain archive, Valhalla's /height where it has none
+  heights: groundHeights(terrainHeight(config.terrainFile), valhalla),
   limits: {
     plans: new RateLimiter(config.limits.planBurst, config.limits.planRate),
     sharing: new RateLimiter(config.limits.sharingBurst, config.limits.sharingRate),

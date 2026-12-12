@@ -866,6 +866,7 @@
     <string name="hikesRouteUnknown">Diese Route hat keine Etappen zwischen Haltestellen: Sie ist zu kurz oder noch nicht bekannt.</string>
     <string name="hikesNone">Keine Etappe dieser Länge zwischen zwei Haltestellen gefunden.</string>
     <string name="hikesStage">Etwa %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesStageFlat">Mindestens %1$s · %2$s · Höhenmeter unbekannt</string>
     <string name="hikesThere">%1$s Anreise</string>
     <string name="hikesFromTo">%1$s → %2$s</string>
     <string name="hikesLength">Wie lange die Wanderung dauert</string>

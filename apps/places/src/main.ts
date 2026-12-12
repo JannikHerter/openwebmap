@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
+import { terrainHeight } from "@openwebmap/shared/terrain";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
@@ -29,7 +30,6 @@ import { type RadarOutlines, RadarService } from "./radar.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
-import { terrainHeight } from "./terrain/height.ts";
 import { WarningStore } from "./weather/dwd.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
 

@@ -62,5 +62,15 @@ class HikesTest {
         assertEquals(3600.0, stages[0].from.travelS)
         assertEquals(null, stages[0].to.travelS)
         assertEquals(18_000.0, stages[0].hikeS, 0.0)
+        assertEquals(360.0, stages[0].ascentM)
+    }
+
+    @Test
+    fun `reads a Stage without heights as an unknown climb, not 0 m`() {
+        val json = """{"stages":[{"route":{"id":"r1","name":"Eifelsteig"},"from":{"stopId":"a","name":"Kerpen","lat":50.3,"lon":6.7},
+            "to":{"stopId":"b","name":"Roth","lat":50.2,"lon":6.6},"lengthM":16000,"hikeS":14400,"shape":"abc"}]}"""
+        val stage = Json { ignoreUnknownKeys = true }.decodeFromString<StagesDto>(json).stages.single()
+        assertEquals(null, stage.ascentM)
+        assertEquals(null, stage.descentM)
     }
 }
