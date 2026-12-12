@@ -265,7 +265,8 @@ class MainActivity : ComponentActivity() {
         }
         // from the update notification: download it, then the installer
         if (intent?.action == org.openwebmap.app.update.ACTION_UPDATE) {
-            (application as OwmApp).container.updates.update()
+            val updates = (application as OwmApp).container.updates
+            if (updates.isOwnTap(intent)) updates.update()
             return
         }
         incomingFrom(intent, (application as OwmApp).container.settings.serverUrl)?.let(vm::onIncoming)

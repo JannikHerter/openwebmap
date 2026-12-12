@@ -57,7 +57,7 @@ sealed interface UpdateState {
  * for (not the one the user set: the release belongs to whoever built and signed the APK) for
  * the newest version. A newer one: a notification. Its tap opens the app, which downloads the
  * APK (from GitHub, the user's request) and hands it to Android's installer, which asks the
- * user and installs only an APK signed with the same key as this one.
+ * user and updates the app only with an APK signed with the same key as this one.
  */
 class AppUpdater(
     private val context: Context,
@@ -67,7 +67,9 @@ class AppUpdater(
     private val store = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val dir = File(context.cacheDir, "updates")
     private val client by lazy {
-        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+        // no redirect from https to plain http and back (the app allows cleartext for home servers)
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
+            .followSslRedirects(false).build()
     }
 
     private val _state = MutableStateFlow<UpdateState?>(null)
@@ -108,8 +110,9 @@ class AppUpdater(
                 }.onFailure { Log.i("OpenWebMap", "update check: ${it.message}") }
             }
             checking = false
-            // no connection: asked again the next time the app comes to the screen
-            if (release.isFailure) return@launch
+            // no connection: asked again the next time the app comes to the screen; switched
+            // off meanwhile: nothing offered
+            if (release.isFailure || !settings.prefs.value.updateCheck) return@launch
             store.edit { putLong("checkedAt", now) }
             val found = release.getOrNull()?.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) } ?: return@launch
             if (_state.value?.release == found) return@launch
@@ -143,6 +146,17 @@ class AppUpdater(
     }
 
     private fun apk(release: Release) = File(dir, "OpenWebMap-${release.version}.apk")
+
+    /**
+     * The notification's tap, not another app: MainActivity is exported, so anyone can send it
+     * ACTION_UPDATE. The notification's intent carries this app's own secret.
+     */
+    fun isOwnTap(intent: Intent): Boolean =
+        intent.getStringExtra(EXTRA_TOKEN)?.let { it == token } == true
+
+    private val token: String by lazy {
+        store.getString("token", null) ?: java.util.UUID.randomUUID().toString().also { store.edit { putString("token", it) } }
+    }
 
     private fun download(release: Release) {
         _state.value = UpdateState.Downloading(release, null)
@@ -217,7 +231,7 @@ class AppUpdater(
 
     private fun openApp(release: Release): PendingIntent = PendingIntent.getActivity(
         context, 20,
-        Intent(context, MainActivity::class.java).setAction(ACTION_UPDATE).putExtra("version", release.version)
+        Intent(context, MainActivity::class.java).setAction(ACTION_UPDATE).putExtra(EXTRA_TOKEN, token)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
@@ -261,6 +275,7 @@ class AppUpdater(
 
     private companion object {
         const val CHANNEL = "updates"
+        const val EXTRA_TOKEN = "org.openwebmap.app.extra.UPDATE_TOKEN"
         const val NOTIFICATION_ID = 30
     }
 }

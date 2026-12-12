@@ -482,8 +482,10 @@ may not be used for it). F-Droid allows it only with the user's consent.
 - **The update.** A tap on the notification opens the app, which downloads the APK from
   GitHub (`cacheDir/updates`, with a progress notification) and opens Android's installer.
   The installer asks the user, the first time also whether OpenWebMap may install apps (a
-  switch in the system settings), and installs only an APK signed with the same key as the
-  app. If the app is no longer on the screen when the download ends, a notification "ready to
+  switch in the system settings), and installs an update of the app only when it is signed
+  with the same key. The notification's tap carries a secret of the app's own (MainActivity is
+  exported: another app can't start a download), and the download follows no redirect between
+  https and plain http. If the app is no longer on the screen when the download ends, a notification "ready to
   install" opens the installer. The APK is deleted when the app next starts after the update.
 - **Settings → Updates** has the switch (on by default) and, while a newer version is known, a
   button to update. That's the way in when notifications aren't allowed: the app doesn't ask
