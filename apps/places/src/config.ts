@@ -70,6 +70,17 @@ export const config = {
    * it): useful only with elevation tiles mounted. Without any height the nearest station is used.
    */
   valhallaUrl: env("PLACES_VALHALLA_URL", "http://localhost:8002"),
+  /**
+   * Shared place links' previews in messengers (src/preview): the basemap they draw from, the
+   * map's label font, our geocoder for the address, and the site's address for the absolute
+   * URLs (empty: what the gateway was asked for).
+   */
+  preview: {
+    basemap: env("PLACES_BASEMAP_FILE", resolve(repoRoot, "data/tiles/basemap.pmtiles")),
+    fontDir: env("PLACES_FONT_DIR", resolve(repoRoot, "data/assets/fonts/Noto Sans Medium")),
+    geocoderUrl: env("PLACES_GEOCODER_URL", "http://localhost:2322"),
+    publicOrigin: env("PLACES_PUBLIC_ORIGIN", ""),
+  },
   /** OSM API for "report a problem" notes (the dev API for testing: master.apis.dev.openstreetmap.org). */
   osmApi: env("PLACES_OSM_API", "https://api.openstreetmap.org"),
   // Wikimedia asks for a descriptive User-Agent with a way to contact the operator

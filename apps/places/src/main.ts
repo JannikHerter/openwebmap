@@ -24,6 +24,7 @@ import { NoteLimiter } from "./notes.ts";
 import { OccupancyHistory } from "./occupancy-history.ts";
 import { OfflineFiles } from "./offline-files.ts";
 import { ParkingStore } from "./parking.ts";
+import { LinkPreviews } from "./preview/service.ts";
 import { ImageCache } from "./proxy.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
@@ -103,6 +104,9 @@ const tiles = new TileCache({
 });
 void tiles.prune();
 const app = createApp({
+  // shared place links' previews in messengers (src/preview)
+  previews: new LinkPreviews(config.preview),
+  ...(config.preview.publicOrigin ? { publicOrigin: config.preview.publicOrigin } : {}),
   // the offline region files that are recipes (PLACES_OFFLINE_DIR)
   offline: new OfflineFiles(config.offlineDir),
   charging,

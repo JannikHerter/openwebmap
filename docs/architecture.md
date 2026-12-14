@@ -154,6 +154,15 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Saved places move between devices in a link fragment, without a server. Saved places can
   be home or work (one tap to directions from the home screen), carry a note and belong to a
   named list (`src/place/saved.ts`); export, import and transfer keep these.
+- **Link previews**: a shared place link (`/?place=…&name=…`) shows the place's name, address
+  and a map in messengers like other map apps' links do. The app is a single page that sets
+  its title only when it runs, and link-preview fetchers don't run it, so the gateway sends
+  them (by User-Agent: WhatsApp, Signal, Telegram, iMessage, Slack, Discord, …;
+  `@linkPreview` in the Caddyfile) to the places service instead: a small page with Open
+  Graph tags, the address from our geocoder's `/reverse`, and a map image it draws itself
+  from the basemap tiles in the light style's colours, with the app's pin, the name in the
+  map's font and the OpenStreetMap credit (`apps/places/src/preview`: 1200 × 630, a palette
+  PNG of 50–160 kB, ~250 ms). People and search engines get the app as before.
 - **Languages**: English, German, Dutch, French, Turkish and Arabic (`src/lib/i18n.ts`, one
   JSON file per language in `src/lib/locales/`, loaded
   at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions

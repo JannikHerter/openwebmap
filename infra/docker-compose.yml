@@ -163,6 +163,14 @@ services:
       # update's new file is seen); Valhalla's /height only where it has no height
       PLACES_TERRAIN_FILE: "/srv/tiles/terrain.pmtiles"
       PLACES_VALHALLA_URL: "http://valhalla:8002"
+      # shared place links' previews in messengers (apps/places/src/preview): the map image is
+      # drawn from the basemap with the map's font, the address comes from the geocoder
+      PLACES_BASEMAP_FILE: "/srv/tiles/basemap.pmtiles"
+      PLACES_FONT_DIR: "/srv/map-assets/fonts/Noto Sans Medium"
+      PLACES_GEOCODER_URL: "http://geocoder:2322"
+      # the site's address in the previews' links; empty: what the gateway was asked for
+      # (docs/hosting.md, behind a proxy the gateway doesn't trust)
+      PLACES_PUBLIC_ORIGIN: "${PLACES_PUBLIC_ORIGIN:-}"
       # German live charging (docs/data-sources/charging.md#germany-live); 0 turns it off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
       # Swiss and Austrian rain drawn into the radar frames (docs/data-sources/weather.md); 0: DWD's alone
@@ -177,6 +185,7 @@ services:
       - ../data/places-cache:/data/places-cache
       # the map data, read-only, at the path the gateway has it
       - ../data/tiles:/srv/tiles:ro
+      - ../data/assets:/srv/map-assets:ro
     ports:
       - "127.0.0.1:8091:8091"
     restart: unless-stopped
