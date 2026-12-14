@@ -5492,7 +5492,7 @@ body:has(.measure-bar) .offline-notice {
 }
 .indoor-levels button[aria-pressed="true"] {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg);
 }
 
 .route-popup {
