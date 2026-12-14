@@ -174,6 +174,30 @@ test("indoor maps show a floor picker where buildings have levels", async ({ pag
   await expect.poll(dim).toBe("none");
   await levels.filter({ hasNotText: /^0$/ }).first().click();
   await expect.poll(dim).toBe("visible");
+
+  // the chosen floor's number stays readable on the accent in both themes (WCAG 1.4.3)
+  const chosenContrast = () =>
+    picker.locator('button[aria-pressed="true"]').evaluate((button) => {
+      const style = getComputedStyle(button);
+      const luminance = (css: string) => {
+        const [r, g, b] = (css.match(/\d+(\.\d+)?/g) ?? []).map(Number).map((c) => {
+          const s = c / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+      };
+      const [hi, lo] = [luminance(style.color), luminance(style.backgroundColor)].sort(
+        (a, b) => b - a,
+      );
+      return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+    });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+      .toBe(colorScheme);
+    expect(await chosenContrast()).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test("globe view switches the projection", async ({ page }) => {
