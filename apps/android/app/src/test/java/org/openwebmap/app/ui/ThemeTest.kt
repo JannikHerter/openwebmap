@@ -1,9 +1,12 @@
 package org.openwebmap.app.ui
 
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.data.Accent
@@ -40,6 +43,33 @@ class ThemeTest {
         }
     }
 
+    /**
+     * Material You's colours for a few wallpapers (Material Theme Builder: its baseline purple,
+     * a blue, a red, an olive and a green): primary, onPrimary, onPrimaryContainer, inversePrimary.
+     */
+    private val devicePalettes = listOf(
+        listOf(0xFF6750A4, 0xFFFFFFFF, 0xFF21005D, 0xFFD0BCFF) to listOf(0xFFD0BCFF, 0xFF381E72, 0xFFEADDFF, 0xFF6750A4),
+        listOf(0xFF415F91, 0xFFFFFFFF, 0xFF001B3E, 0xFFAAC7FF) to listOf(0xFFAAC7FF, 0xFF0A305F, 0xFFD6E3FF, 0xFF415F91),
+        listOf(0xFF904A43, 0xFFFFFFFF, 0xFF3B0907, 0xFFFFB4AB) to listOf(0xFFFFB4AB, 0xFF561E19, 0xFFFFDAD5, 0xFF904A43),
+        listOf(0xFF6D5E0F, 0xFFFFFFFF, 0xFF211B00, 0xFFDBC66E) to listOf(0xFFDBC66E, 0xFF3A3000, 0xFFF8E287, 0xFF6D5E0F),
+        listOf(0xFF4C662B, 0xFFFFFFFF, 0xFF102000, 0xFFB1D18A) to listOf(0xFFB1D18A, 0xFF1F3701, 0xFFCDEDA3, 0xFF4C662B),
+    )
+
+    @Test
+    fun `the device's colours are readable too, on the app's own soft tint`() {
+        for ((light, dark) in devicePalettes) for ((isDark, c) in listOf(false to light, true to dark)) {
+            val device = if (isDark) {
+                darkColorScheme(primary = Color(c[0]), onPrimary = Color(c[1]), onPrimaryContainer = Color(c[2]), inversePrimary = Color(c[3]))
+            } else {
+                lightColorScheme(primary = Color(c[0]), onPrimary = Color(c[1]), onPrimaryContainer = Color(c[2]), inversePrimary = Color(c[3]))
+            }
+            for ((what, pair) in pairs(colorScheme(isDark, device))) {
+                val ratio = contrast(pair.first, pair.second)
+                assertTrue("#%06X ${if (isDark) "dark" else "light"}: $what is $ratio".format(c[0] and 0xFFFFFFL), ratio >= 4.5)
+            }
+        }
+    }
+
     @Test
     fun `the swatch shows the accent the scheme draws`() {
         for (accent in Accent.entries) for (dark in listOf(false, true)) {
@@ -71,8 +101,9 @@ class ThemeTest {
         assertEquals(green.secondary, pink.secondary)
         assertEquals(green.error, pink.error)
         // the device's colours (Material You) likewise: only its accent is taken
-        val device = colorScheme(dark = false, pink.copy(surface = Color.Magenta, primary = Color.Cyan))
+        val device = colorScheme(dark = false, pink.copy(surface = Color.Magenta, primary = Color.Cyan, primaryContainer = Color.Red))
         assertEquals(Color.Cyan, device.primary)
         assertEquals(green.surface, device.surface)
+        assertNotEquals(Color.Red, device.primaryContainer)
     }
 }

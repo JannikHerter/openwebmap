@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -151,11 +152,17 @@ internal fun colorScheme(dark: Boolean, accent: Accent): ColorScheme {
     }
 }
 
-/** The app's scheme with the device's accent (Material You's [device] scheme, Android 12+). */
-internal fun colorScheme(dark: Boolean, device: ColorScheme): ColorScheme = withAccent(
-    if (dark) Dark else Light,
-    device.primary, device.onPrimary, device.primaryContainer, device.onPrimaryContainer, device.inversePrimary,
-)
+/**
+ * The app's scheme with the device's accent (Material You's [device] scheme, Android 12+). Its
+ * own containers are strong tones, on which the app's red and grey texts (a delay on the chosen
+ * route's card) would be hard to read: the soft tint is mixed from the accent as the presets'
+ * are, a little of it on the app's background (ThemeTest).
+ */
+internal fun colorScheme(dark: Boolean, device: ColorScheme): ColorScheme {
+    val base = if (dark) Dark else Light
+    val soft = lerp(base.background, device.primary, if (dark) 0.12f else 0.15f)
+    return withAccent(base, device.primary, device.onPrimary, soft, device.onPrimaryContainer, device.inversePrimary)
+}
 
 private fun withAccent(base: ColorScheme, accent: Color, onAccent: Color, soft: Color, onSoft: Color, inverse: Color) =
     base.copy(
