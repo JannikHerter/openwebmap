@@ -107,5 +107,7 @@ class ThemeTest {
         assertEquals(Color.Cyan, device.primary)
         assertEquals(green.surface, device.surface)
         assertNotEquals(Color.Red, device.primaryContainer)
+        // … and its text on its own container isn't (white on the monochrome theme's black)
+        assertEquals(green.onSurface, colorScheme(dark = false, pink.copy(onPrimaryContainer = Color.White)).onPrimaryContainer)
     }
 }
