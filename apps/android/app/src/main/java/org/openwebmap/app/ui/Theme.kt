@@ -153,15 +153,18 @@ internal fun colorScheme(dark: Boolean, accent: Accent): ColorScheme {
 }
 
 /**
- * The app's scheme with the device's accent (Material You's [device] scheme, Android 12+). Its
- * own containers are strong tones, on which the app's red and grey texts (a delay on the chosen
- * route's card) would be hard to read: the soft tint is mixed from the accent as the presets'
- * are, a little of it on the app's background (ThemeTest).
+ * The app's scheme with the device's accent (Material You's [device] scheme, Android 12+). Only
+ * its accent and the pairs Material makes readable (onPrimary, inversePrimary) are taken. Its
+ * containers are strong tones, and their text colours belong to them (white on near-black in the
+ * monochrome theme): the soft tint is 10 % of the accent on the app's own background, with the
+ * app's own text on it, so the red and grey texts of the chosen route's card stay readable too.
+ * Less than the dark presets' 19 %, which are of a darker shade than Material You's dark accent
+ * (ThemeTest checks a few palettes; an OEM's own palette is not checked).
  */
 internal fun colorScheme(dark: Boolean, device: ColorScheme): ColorScheme {
     val base = if (dark) Dark else Light
-    val soft = lerp(base.background, device.primary, if (dark) 0.12f else 0.15f)
-    return withAccent(base, device.primary, device.onPrimary, soft, device.onPrimaryContainer, device.inversePrimary)
+    val soft = lerp(base.background, device.primary, 0.1f)
+    return withAccent(base, device.primary, device.onPrimary, soft, base.onSurface, device.inversePrimary)
 }
 
 private fun withAccent(base: ColorScheme, accent: Color, onAccent: Color, soft: Color, onSoft: Color, inverse: Color) =

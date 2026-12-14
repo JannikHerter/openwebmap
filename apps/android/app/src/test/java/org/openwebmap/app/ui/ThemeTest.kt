@@ -45,9 +45,11 @@ class ThemeTest {
 
     /**
      * Material You's colours for a few wallpapers (Material Theme Builder: its baseline purple,
-     * a blue, a red, an olive and a green): primary, onPrimary, onPrimaryContainer, inversePrimary.
+     * a blue, a red, an olive and a green) and Android 14's monochrome theme: primary, onPrimary,
+     * onPrimaryContainer (the device's text on its own container, not taken), inversePrimary.
      */
     private val devicePalettes = listOf(
+        listOf(0xFF000000, 0xFFE2E2E2, 0xFFFFFFFF, 0xFFC6C6C6) to listOf(0xFFFFFFFF, 0xFF1B1B1B, 0xFF000000, 0xFF474747),
         listOf(0xFF6750A4, 0xFFFFFFFF, 0xFF21005D, 0xFFD0BCFF) to listOf(0xFFD0BCFF, 0xFF381E72, 0xFFEADDFF, 0xFF6750A4),
         listOf(0xFF415F91, 0xFFFFFFFF, 0xFF001B3E, 0xFFAAC7FF) to listOf(0xFFAAC7FF, 0xFF0A305F, 0xFFD6E3FF, 0xFF415F91),
         listOf(0xFF904A43, 0xFFFFFFFF, 0xFF3B0907, 0xFFFFB4AB) to listOf(0xFFFFB4AB, 0xFF561E19, 0xFFFFDAD5, 0xFF904A43),
