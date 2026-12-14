@@ -83,6 +83,7 @@ internal val CHARGING_SOURCES = mapOf(
     "ocpdb" to "MobiData BW (OCPDB)",
     "bnetza" to "Bundesnetzagentur (CC BY 4.0)",
     "bfe" to "Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)",
+    "ecomovement" to "Eco-Movement (CC BY 4.0)",
 )
 
 @Composable

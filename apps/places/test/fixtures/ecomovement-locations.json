@@ -1,0 +1,2307 @@
+{
+  "modelBaseVersionG": "3",
+  "profileNameG": "AFIR Energy Infrastructure",
+  "profileVersionG": "01-00-00",
+  "aegiEnergyInfrastructureTablePublication": {
+    "lang": "en",
+    "publicationTime": "2026-12-14T18:49:32Z",
+    "publicationCreator": {
+      "country": "NL",
+      "nationalIdentifier": "NL-EC0"
+    },
+    "headerInformation": {
+      "confidentiality": {
+        "value": "noRestriction"
+      },
+      "informationStatus": {
+        "value": "real"
+      }
+    },
+    "energyInfrastructureTable": [
+      {
+        "idG": "019c04a9-93ed-7df9-88fc-14db9d22060d",
+        "versionG": "1",
+        "energyInfrastructureSite": [
+          {
+            "idG": "Eneco-407290C2-E662-4221-B557-6A556BE0BE69",
+            "versionG": "1",
+            "brand": {
+              "values": [
+                {
+                  "lang": "be",
+                  "value": "Eneco eMobility Albert Heijn - Harelbeke BE"
+                }
+              ]
+            },
+            "entrance": [
+              {
+                "locAreaLocation": {
+                  "coordinatesForDisplay": {
+                    "latitude": 50.863233,
+                    "longitude": 3.323152
+                  },
+                  "locLocationExtensionG": {
+                    "FacilityLocation": {
+                      "timeZone": "Europe/Brussels",
+                      "address": {
+                        "postcode": "8530",
+                        "city": {
+                          "values": [
+                            {
+                              "lang": "be",
+                              "value": "Harelbeke"
+                            }
+                          ]
+                        },
+                        "countryCode": "BE",
+                        "addressLine": [
+                          {
+                            "order": 0,
+                            "type": {
+                              "value": "street"
+                            },
+                            "text": {
+                              "values": [
+                                {
+                                  "lang": "be",
+                                  "value": "Gentsesteenweg 79"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "energyDistributor": {
+              "afacAnOrganisation": {
+                "name": {
+                  "values": [
+                    {
+                      "lang": "be",
+                      "value": "Eneco"
+                    }
+                  ]
+                }
+              }
+            },
+            "energyInfrastructureStation": [
+              {
+                "idG": "407290C2-E662-4221-B557-6A556BE0BE69",
+                "versionG": "1",
+                "totalMaximumPower": 300000,
+                "authenticationAndIdentificationMethods": [
+                  {
+                    "value": "creditCard"
+                  },
+                  {
+                    "value": "apps"
+                  },
+                  {
+                    "value": "rfid"
+                  }
+                ],
+                "numberOfRefillPoints": 2,
+                "energyDistributor": {
+                  "afacAnOrganisation": {
+                    "name": {
+                      "values": [
+                        {
+                          "lang": "be",
+                          "value": "Eneco"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "serviceType": [
+                  {
+                    "serviceType": {
+                      "value": "unattended"
+                    }
+                  }
+                ],
+                "refillPoint": [
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "BE-ENE-EENEALP_00967-1",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "dc"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [400],
+                      "availableChargingPower": [150000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*ENE*EENEALP*00967*1",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2COMBO"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 150000,
+                          "voltage": 400,
+                          "maximumCurrent": 500
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "WF062",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2025-11-20T02:02:41Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.62,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "BE-ENE-EENEALP_00967-2",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "dc"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [400],
+                      "availableChargingPower": [150000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*ENE*EENEALP*00967*2",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2COMBO"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 150000,
+                          "voltage": 400,
+                          "maximumCurrent": 500
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "WF062",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2025-11-20T02:02:41Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.62,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "idG": "Eneco-9E733663-969D-4A1B-A690-47941E26BFBC",
+            "versionG": "1",
+            "brand": {
+              "values": [
+                {
+                  "lang": "be",
+                  "value": "Eneco eMobility HOOGSTRAAT 24 C, 8554 SINT-DENIJS, België"
+                }
+              ]
+            },
+            "entrance": [
+              {
+                "locAreaLocation": {
+                  "coordinatesForDisplay": {
+                    "latitude": 50.78419,
+                    "longitude": 3.35766
+                  },
+                  "locLocationExtensionG": {
+                    "FacilityLocation": {
+                      "timeZone": "Europe/Brussels",
+                      "address": {
+                        "postcode": "8554",
+                        "city": {
+                          "values": [
+                            {
+                              "lang": "be",
+                              "value": "SINT-DENIJS"
+                            }
+                          ]
+                        },
+                        "countryCode": "BE",
+                        "addressLine": [
+                          {
+                            "order": 0,
+                            "type": {
+                              "value": "street"
+                            },
+                            "text": {
+                              "values": [
+                                {
+                                  "lang": "be",
+                                  "value": "HOOGSTRAAT 24 C"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "energyDistributor": {
+              "afacAnOrganisation": {
+                "name": {
+                  "values": [
+                    {
+                      "lang": "be",
+                      "value": "Eneco"
+                    }
+                  ]
+                }
+              }
+            },
+            "energyInfrastructureStation": [
+              {
+                "idG": "9E733663-969D-4A1B-A690-47941E26BFBC",
+                "versionG": "1",
+                "totalMaximumPower": 22000,
+                "authenticationAndIdentificationMethods": [
+                  {
+                    "value": "apps"
+                  },
+                  {
+                    "value": "rfid"
+                  }
+                ],
+                "numberOfRefillPoints": 1,
+                "energyDistributor": {
+                  "afacAnOrganisation": {
+                    "name": {
+                      "values": [
+                        {
+                          "lang": "be",
+                          "value": "Eneco"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "serviceType": [
+                  {
+                    "serviceType": {
+                      "value": "unattended"
+                    }
+                  }
+                ],
+                "refillPoint": [
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "BE-ENE-EENECO_G44971-1",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "ac"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [230],
+                      "availableChargingPower": [22000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*ENE*EENECO*G44971*1",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 22000,
+                          "voltage": 230,
+                          "maximumCurrent": 32
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "CREGWPVG",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-09-29T02:02:37Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.3725,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.3722,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "idG": "ChargePoint-BECPIL7402315",
+            "versionG": "1",
+            "brand": {
+              "values": [
+                {
+                  "lang": "be",
+                  "value": "SAGA WATERLOO DC 1"
+                }
+              ]
+            },
+            "entrance": [
+              {
+                "locAreaLocation": {
+                  "coordinatesForDisplay": {
+                    "latitude": 50.685856,
+                    "longitude": 4.407214
+                  },
+                  "locLocationExtensionG": {
+                    "FacilityLocation": {
+                      "timeZone": "Europe/Brussels",
+                      "address": {
+                        "postcode": "1420",
+                        "city": {
+                          "values": [
+                            {
+                              "lang": "be",
+                              "value": "Braine-l'Alleud"
+                            }
+                          ]
+                        },
+                        "countryCode": "BE",
+                        "addressLine": [
+                          {
+                            "order": 0,
+                            "type": {
+                              "value": "street"
+                            },
+                            "text": {
+                              "values": [
+                                {
+                                  "lang": "be",
+                                  "value": "20 Chaussée de Charleroi"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "energyDistributor": {
+              "afacAnOrganisation": {
+                "name": {
+                  "values": [
+                    {
+                      "lang": "be",
+                      "value": "ChargePoint"
+                    }
+                  ]
+                }
+              }
+            },
+            "energyInfrastructureStation": [
+              {
+                "idG": "BECPIL7402315",
+                "versionG": "1",
+                "totalMaximumPower": 300000,
+                "authenticationAndIdentificationMethods": [
+                  {
+                    "value": "apps"
+                  },
+                  {
+                    "value": "rfid"
+                  }
+                ],
+                "numberOfRefillPoints": 2,
+                "energyDistributor": {
+                  "afacAnOrganisation": {
+                    "name": {
+                      "values": [
+                        {
+                          "lang": "be",
+                          "value": "ChargePoint"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "serviceType": [
+                  {
+                    "serviceType": {
+                      "value": "unattended"
+                    },
+                    "overallPeriod": {
+                      "overallStartTime": "2026-12-14T18:49:32Z",
+                      "validPeriod": [
+                        {
+                          "recurringTimePeriodOfDay": [
+                            {
+                              "startTimeOfPeriod": "08:30:00Z",
+                              "endTimeOfPeriod": "18:00:00Z"
+                            }
+                          ],
+                          "recurringDayWeekMonthPeriod": [
+                            {
+                              "comDayWeekMonth": {
+                                "applicableDay": [
+                                  {
+                                    "value": "sunday"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "recurringTimePeriodOfDay": [
+                            {
+                              "startTimeOfPeriod": "08:30:00Z",
+                              "endTimeOfPeriod": "18:00:00Z"
+                            }
+                          ],
+                          "recurringDayWeekMonthPeriod": [
+                            {
+                              "comDayWeekMonth": {
+                                "applicableDay": [
+                                  {
+                                    "value": "monday"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "recurringTimePeriodOfDay": [
+                            {
+                              "startTimeOfPeriod": "08:30:00Z",
+                              "endTimeOfPeriod": "18:00:00Z"
+                            }
+                          ],
+                          "recurringDayWeekMonthPeriod": [
+                            {
+                              "comDayWeekMonth": {
+                                "applicableDay": [
+                                  {
+                                    "value": "tuesday"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "recurringTimePeriodOfDay": [
+                            {
+                              "startTimeOfPeriod": "08:30:00Z",
+                              "endTimeOfPeriod": "18:00:00Z"
+                            }
+                          ],
+                          "recurringDayWeekMonthPeriod": [
+                            {
+                              "comDayWeekMonth": {
+                                "applicableDay": [
+                                  {
+                                    "value": "wednesday"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "recurringTimePeriodOfDay": [
+                            {
+                              "startTimeOfPeriod": "08:30:00Z",
+                              "endTimeOfPeriod": "18:00:00Z"
+                            }
+                          ],
+                          "recurringDayWeekMonthPeriod": [
+                            {
+                              "comDayWeekMonth": {
+                                "applicableDay": [
+                                  {
+                                    "value": "thursday"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "recurringTimePeriodOfDay": [
+                            {
+                              "startTimeOfPeriod": "08:30:00Z",
+                              "endTimeOfPeriod": "18:00:00Z"
+                            }
+                          ],
+                          "recurringDayWeekMonthPeriod": [
+                            {
+                              "comDayWeekMonth": {
+                                "applicableDay": [
+                                  {
+                                    "value": "friday"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "recurringTimePeriodOfDay": [
+                            {
+                              "startTimeOfPeriod": "08:30:00Z",
+                              "endTimeOfPeriod": "18:00:00Z"
+                            }
+                          ],
+                          "recurringDayWeekMonthPeriod": [
+                            {
+                              "comDayWeekMonth": {
+                                "applicableDay": [
+                                  {
+                                    "value": "saturday"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "refillPoint": [
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "4304385",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "dc"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [1000],
+                      "availableChargingPower": [150000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BECPIE7402315*1",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2COMBO"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 150000,
+                          "voltage": 1000,
+                          "maximumCurrent": 150
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "isGreenEnergy": false,
+                            "energyRate": [
+                              {
+                                "idG": "NLCPIT3Dul*1*0",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-09-23T09:02:14Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.7,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerMinute"
+                                    },
+                                    "value": 0.016666666666666666,
+                                    "taxIncluded": false,
+                                    "taxRate": 21,
+                                    "timeBasedApplicability": {
+                                      "fromMinute": 60
+                                    }
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerMinute"
+                                    },
+                                    "value": 0.016666666666666666,
+                                    "taxIncluded": false,
+                                    "taxRate": 21,
+                                    "timeBasedApplicability": {
+                                      "fromMinute": 60
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "4304395",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "dc"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [1000],
+                      "availableChargingPower": [150000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BECPIE7402315*2",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2COMBO"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 150000,
+                          "voltage": 1000,
+                          "maximumCurrent": 150
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "isGreenEnergy": false,
+                            "energyRate": [
+                              {
+                                "idG": "NLCPIT3Dul*1*0",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-09-23T09:02:14Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.7,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerMinute"
+                                    },
+                                    "value": 0.016666666666666666,
+                                    "taxIncluded": false,
+                                    "taxRate": 21,
+                                    "timeBasedApplicability": {
+                                      "fromMinute": 60
+                                    }
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerMinute"
+                                    },
+                                    "value": 0.016666666666666666,
+                                    "taxIncluded": false,
+                                    "taxRate": 21,
+                                    "timeBasedApplicability": {
+                                      "fromMinute": 60
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "idG": "Eneco-20221870-022B-444B-8B4F-D2208B31035E",
+            "versionG": "1",
+            "brand": {
+              "values": [
+                {
+                  "lang": "be",
+                  "value": "Eneco eMobility Plopsaland Belgium"
+                }
+              ]
+            },
+            "entrance": [
+              {
+                "locAreaLocation": {
+                  "coordinatesForDisplay": {
+                    "latitude": 51.08243,
+                    "longitude": 2.601423
+                  },
+                  "locLocationExtensionG": {
+                    "FacilityLocation": {
+                      "timeZone": "Europe/Brussels",
+                      "address": {
+                        "postcode": "8660",
+                        "city": {
+                          "values": [
+                            {
+                              "lang": "be",
+                              "value": "De Panne"
+                            }
+                          ]
+                        },
+                        "countryCode": "BE",
+                        "addressLine": [
+                          {
+                            "order": 0,
+                            "type": {
+                              "value": "street"
+                            },
+                            "text": {
+                              "values": [
+                                {
+                                  "lang": "be",
+                                  "value": "De Pannelaan 68"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "energyDistributor": {
+              "afacAnOrganisation": {
+                "name": {
+                  "values": [
+                    {
+                      "lang": "be",
+                      "value": "Eneco"
+                    }
+                  ]
+                }
+              }
+            },
+            "energyInfrastructureStation": [
+              {
+                "idG": "20221870-022B-444B-8B4F-D2208B31035E",
+                "versionG": "1",
+                "totalMaximumPower": 1188000,
+                "authenticationAndIdentificationMethods": [
+                  {
+                    "value": "apps"
+                  },
+                  {
+                    "value": "rfid"
+                  }
+                ],
+                "numberOfRefillPoints": 3,
+                "energyDistributor": {
+                  "afacAnOrganisation": {
+                    "name": {
+                      "values": [
+                        {
+                          "lang": "be",
+                          "value": "Eneco"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "serviceType": [
+                  {
+                    "serviceType": {
+                      "value": "unattended"
+                    }
+                  }
+                ],
+                "refillPoint": [
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "BE-ENE-EENECO_G30753-2",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "ac"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [230],
+                      "availableChargingPower": [22000],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*ENE*EENECO*G30753*2",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 22000,
+                          "voltage": 230,
+                          "maximumCurrent": 32
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "SS083WF050",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2025-11-20T02:02:41Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.5,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "flatRate"
+                                    },
+                                    "value": 0.83,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "BE-ENE-EENECO_G735971-1",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "ac"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [230],
+                      "availableChargingPower": [11000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*ENE*EENECO*G735971*1",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2"
+                          },
+                          "connectorFormat": {
+                            "value": "socket"
+                          },
+                          "maxPowerAtSocket": 11000,
+                          "voltage": 230,
+                          "maximumCurrent": 32
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "SS083WF050",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2025-11-20T02:02:41Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.5,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "flatRate"
+                                    },
+                                    "value": 0.83,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "BE-ENE-EENECO_G38756-2",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "ac"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [400],
+                      "availableChargingPower": [22000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*ENE*EENECO*G38756*2",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2"
+                          },
+                          "connectorFormat": {
+                            "value": "socket"
+                          },
+                          "maxPowerAtSocket": 22000,
+                          "voltage": 400,
+                          "maximumCurrent": 32
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "SS083WF050",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2025-11-20T02:02:41Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.5,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "flatRate"
+                                    },
+                                    "value": 0.83,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "idG": "Eneco-76D16BDB-26B7-4002-A9EE-38391A1739E9",
+            "versionG": "1",
+            "brand": {
+              "values": [
+                {
+                  "lang": "be",
+                  "value": "Eneco eMobility Watermolenstraat 35, 9230, Massemen"
+                }
+              ]
+            },
+            "entrance": [
+              {
+                "locAreaLocation": {
+                  "coordinatesForDisplay": {
+                    "latitude": 50.97962,
+                    "longitude": 3.8762
+                  },
+                  "locLocationExtensionG": {
+                    "FacilityLocation": {
+                      "timeZone": "Europe/Brussels",
+                      "address": {
+                        "postcode": "9230",
+                        "city": {
+                          "values": [
+                            {
+                              "lang": "be",
+                              "value": "Massemen"
+                            }
+                          ]
+                        },
+                        "countryCode": "BE",
+                        "addressLine": [
+                          {
+                            "order": 0,
+                            "type": {
+                              "value": "street"
+                            },
+                            "text": {
+                              "values": [
+                                {
+                                  "lang": "be",
+                                  "value": "Watermolenstraat 35"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "energyDistributor": {
+              "afacAnOrganisation": {
+                "name": {
+                  "values": [
+                    {
+                      "lang": "be",
+                      "value": "Eneco"
+                    }
+                  ]
+                }
+              }
+            },
+            "energyInfrastructureStation": [
+              {
+                "idG": "76D16BDB-26B7-4002-A9EE-38391A1739E9",
+                "versionG": "1",
+                "totalMaximumPower": 22000,
+                "authenticationAndIdentificationMethods": [
+                  {
+                    "value": "apps"
+                  },
+                  {
+                    "value": "rfid"
+                  }
+                ],
+                "numberOfRefillPoints": 1,
+                "energyDistributor": {
+                  "afacAnOrganisation": {
+                    "name": {
+                      "values": [
+                        {
+                          "lang": "be",
+                          "value": "Eneco"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "serviceType": [
+                  {
+                    "serviceType": {
+                      "value": "unattended"
+                    }
+                  }
+                ],
+                "refillPoint": [
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "BE-ENE-EENECO_G43988-1",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "ac"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [400],
+                      "availableChargingPower": [22000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*ENE*EENECO*G43988*1",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2"
+                          },
+                          "connectorFormat": {
+                            "value": "socket"
+                          },
+                          "maxPowerAtSocket": 22000,
+                          "voltage": 400,
+                          "maximumCurrent": 32
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "CREGWPVG",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-09-29T02:02:37Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.3725,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.3722,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "idG": "Shell Recharge-5334",
+            "versionG": "1",
+            "brand": {
+              "values": [
+                {
+                  "lang": "be",
+                  "value": "Shell Recharge Jemappes"
+                }
+              ]
+            },
+            "entrance": [
+              {
+                "locAreaLocation": {
+                  "coordinatesForDisplay": {
+                    "latitude": 50.447948,
+                    "longitude": 3.904883
+                  },
+                  "locLocationExtensionG": {
+                    "FacilityLocation": {
+                      "timeZone": "Europe/Brussels",
+                      "address": {
+                        "postcode": "07012",
+                        "city": {
+                          "values": [
+                            {
+                              "lang": "be",
+                              "value": "Jemappes"
+                            }
+                          ]
+                        },
+                        "countryCode": "BE",
+                        "addressLine": [
+                          {
+                            "order": 0,
+                            "type": {
+                              "value": "street"
+                            },
+                            "text": {
+                              "values": [
+                                {
+                                  "lang": "be",
+                                  "value": "Avenue Wilson 510"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "energyDistributor": {
+              "afacAnOrganisation": {
+                "name": {
+                  "values": [
+                    {
+                      "lang": "be",
+                      "value": "Shell Recharge"
+                    }
+                  ]
+                }
+              }
+            },
+            "energyInfrastructureStation": [
+              {
+                "idG": "5334",
+                "versionG": "1",
+                "totalMaximumPower": 658880,
+                "authenticationAndIdentificationMethods": [
+                  {
+                    "value": "apps"
+                  }
+                ],
+                "numberOfRefillPoints": 3,
+                "energyDistributor": {
+                  "afacAnOrganisation": {
+                    "name": {
+                      "values": [
+                        {
+                          "lang": "be",
+                          "value": "Shell Recharge"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "serviceType": [
+                  {
+                    "serviceType": {
+                      "value": "unattended"
+                    }
+                  }
+                ],
+                "refillPoint": [
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "fbac5e7e6ab1421d83bf828961d0c5ca-1",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "ac"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [230],
+                      "availableChargingPower": [7360],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*TNM*EGL3203003303*1",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 7360,
+                          "voltage": 230,
+                          "maximumCurrent": 32
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "PP359312149_999999",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-12-01T13:50:18Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.4628,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerMinute"
+                                    },
+                                    "value": 0,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "fbac5e7e6ab1421d83bf828961d0c5ca-2",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "ac"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [230],
+                      "availableChargingPower": [7360],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*TNM*EGL3203003303*2",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 7360,
+                          "voltage": 230,
+                          "maximumCurrent": 32
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "PP359312149_999999",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-12-01T13:50:18Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.4628,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerMinute"
+                                    },
+                                    "value": 0,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "bd8d1f8b6d9641aaa9ef982073537102-2",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "ac"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [230],
+                      "availableChargingPower": [7360],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*TNM*EGL3203003304*2",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 7360,
+                          "voltage": 230,
+                          "maximumCurrent": 32
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "PP359312149_999999",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-12-01T13:50:18Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.4628,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  },
+                                  {
+                                    "priceGroupIndex": 1,
+                                    "priceType": {
+                                      "value": "pricePerMinute"
+                                    },
+                                    "value": 0,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "idG": "Shell Recharge-5316",
+            "versionG": "1",
+            "brand": {
+              "values": [
+                {
+                  "lang": "be",
+                  "value": "Shell Recharge Kraainem"
+                }
+              ]
+            },
+            "entrance": [
+              {
+                "locAreaLocation": {
+                  "coordinatesForDisplay": {
+                    "latitude": 50.848281,
+                    "longitude": 4.471597
+                  },
+                  "locLocationExtensionG": {
+                    "FacilityLocation": {
+                      "timeZone": "Europe/Brussels",
+                      "address": {
+                        "postcode": "01950",
+                        "city": {
+                          "values": [
+                            {
+                              "lang": "be",
+                              "value": "Kraainem"
+                            }
+                          ]
+                        },
+                        "countryCode": "BE",
+                        "addressLine": [
+                          {
+                            "order": 0,
+                            "type": {
+                              "value": "street"
+                            },
+                            "text": {
+                              "values": [
+                                {
+                                  "lang": "be",
+                                  "value": "Wezembeeklaan 114"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "energyDistributor": {
+              "afacAnOrganisation": {
+                "name": {
+                  "values": [
+                    {
+                      "lang": "be",
+                      "value": "Shell Recharge"
+                    }
+                  ]
+                }
+              }
+            },
+            "energyInfrastructureStation": [
+              {
+                "idG": "5316",
+                "versionG": "1",
+                "totalMaximumPower": 1262500,
+                "authenticationAndIdentificationMethods": [
+                  {
+                    "value": "apps"
+                  }
+                ],
+                "numberOfRefillPoints": 3,
+                "energyDistributor": {
+                  "afacAnOrganisation": {
+                    "name": {
+                      "values": [
+                        {
+                          "lang": "be",
+                          "value": "Shell Recharge"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "serviceType": [
+                  {
+                    "serviceType": {
+                      "value": "unattended"
+                    }
+                  }
+                ],
+                "refillPoint": [
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "30cfca9eb65c45e5a7bbb04e72e06823-3",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "dc"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [600],
+                      "availableChargingPower": [300000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*TNM*EGL3203001102*3",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2COMBO"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 300000,
+                          "voltage": 600,
+                          "maximumCurrent": 500
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "PP359311935_999999",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-12-01T13:48:40Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.6529,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "a7730d13920a4bee857943db9ec308e8-2",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "dc"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [600],
+                      "availableChargingPower": [300000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*TNM*EGL3203001101*2",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2COMBO"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 300000,
+                          "voltage": 600,
+                          "maximumCurrent": 500
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "PP359311935_999999",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-12-01T13:48:40Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.6529,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "aegiElectricChargingPoint": {
+                      "idG": "a7730d13920a4bee857943db9ec308e8-1",
+                      "versionG": "1",
+                      "deliveryUnit": {
+                        "value": "kWh"
+                      },
+                      "currentType": {
+                        "value": "dc"
+                      },
+                      "usageType": [
+                        {
+                          "value": "electricVehicle"
+                        }
+                      ],
+                      "numberOfConnectors": 1,
+                      "availableVoltage": [600],
+                      "availableChargingPower": [300000],
+                      "smartRechargingServices": [
+                        {
+                          "value": "remoteMonitoring"
+                        }
+                      ],
+                      "connector": [
+                        {
+                          "externalIdentifier": [
+                            {
+                              "identifier": "BE*TNM*EGL3203001101*1",
+                              "typeOfIdentifier": {
+                                "value": "extendedG",
+                                "extendedValueG": "evseId"
+                              }
+                            }
+                          ],
+                          "connectorType": {
+                            "value": "iec62196T2COMBO"
+                          },
+                          "connectorFormat": {
+                            "value": "cableMode3"
+                          },
+                          "maxPowerAtSocket": 300000,
+                          "voltage": 600,
+                          "maximumCurrent": 500
+                        }
+                      ],
+                      "energyProduct": [
+                        {
+                          "aegiElectricEnergy": {
+                            "energyRate": [
+                              {
+                                "idG": "PP359311935_999999",
+                                "ratePolicy": {
+                                  "value": "adHoc"
+                                },
+                                "lastUpdated": "2026-12-01T13:48:40Z",
+                                "applicableCurrency": ["EUR"],
+                                "energyPrice": [
+                                  {
+                                    "priceGroupIndex": 0,
+                                    "priceType": {
+                                      "value": "pricePerKWh"
+                                    },
+                                    "value": 0.6529,
+                                    "taxIncluded": false,
+                                    "taxRate": 21
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "aegiEnergyInfrastructureStatusPublication": {
+    "lang": "en",
+    "publicationTime": "2026-12-14T18:49:32Z",
+    "publicationCreator": {
+      "country": "NL",
+      "nationalIdentifier": "NL-EC0"
+    },
+    "headerInformation": {
+      "confidentiality": {
+        "value": "noRestriction"
+      },
+      "informationStatus": {
+        "value": "real"
+      }
+    },
+    "tableReference": [
+      {
+        "targetClass": "EnergyInfrastructureTable",
+        "idG": "019c04a9-93ed-7df9-88fc-14db9d22060d",
+        "versionG": "1"
+      }
+    ],
+    "energyInfrastructureSiteStatus": [
+      {
+        "reference": {
+          "targetClass": "FacilityObject",
+          "idG": "Eneco-9E733663-969D-4A1B-A690-47941E26BFBC",
+          "versionG": "1"
+        },
+        "lastUpdated": "2026-12-13T20:14:20Z",
+        "energyInfrastructureStationStatus": [
+          {
+            "reference": {
+              "targetClass": "FacilityObject",
+              "idG": "9E733663-969D-4A1B-A690-47941E26BFBC",
+              "versionG": "1"
+            },
+            "lastUpdated": "2026-12-13T20:14:20Z",
+            "refillPointStatus": [
+              {
+                "aegiElectricChargingPointStatus": {
+                  "reference": {
+                    "targetClass": "FacilityObject",
+                    "idG": "BE-ENE-EENECO_G44971-1",
+                    "versionG": "1"
+                  },
+                  "lastUpdated": "2026-12-08T06:20:30Z",
+                  "status": {
+                    "value": "available"
+                  },
+                  "energyRateUpdate": [
+                    {
+                      "lastUpdated": "2026-09-29T02:02:37Z",
+                      "energyRateReference": {
+                        "targetClass": "EnergyRate",
+                        "idG": "CREGWPVG"
+                      },
+                      "energyPrice": [
+                        {
+                          "priceGroupIndex": 0,
+                          "priceType": {
+                            "value": "pricePerKWh"
+                          },
+                          "value": 0.3725,
+                          "taxIncluded": false,
+                          "taxRate": 21
+                        },
+                        {
+                          "priceGroupIndex": 1,
+                          "priceType": {
+                            "value": "pricePerKWh"
+                          },
+                          "value": 0.3722,
+                          "taxIncluded": false,
+                          "taxRate": 21
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "reference": {
+          "targetClass": "FacilityObject",
+          "idG": "Eneco-407290C2-E662-4221-B557-6A556BE0BE69",
+          "versionG": "1"
+        },
+        "lastUpdated": "2026-12-14T18:22:40Z",
+        "energyInfrastructureStationStatus": [
+          {
+            "reference": {
+              "targetClass": "FacilityObject",
+              "idG": "407290C2-E662-4221-B557-6A556BE0BE69",
+              "versionG": "1"
+            },
+            "lastUpdated": "2026-12-14T18:22:40Z",
+            "refillPointStatus": [
+              {
+                "aegiElectricChargingPointStatus": {
+                  "reference": {
+                    "targetClass": "FacilityObject",
+                    "idG": "BE-ENE-EENEALP_00967-1",
+                    "versionG": "1"
+                  },
+                  "lastUpdated": "2026-12-14T16:59:06Z",
+                  "status": {
+                    "value": "charging"
+                  },
+                  "energyRateUpdate": [
+                    {
+                      "lastUpdated": "2025-11-20T02:02:41Z",
+                      "energyRateReference": {
+                        "targetClass": "EnergyRate",
+                        "idG": "WF062"
+                      },
+                      "energyPrice": [
+                        {
+                          "priceGroupIndex": 0,
+                          "priceType": {
+                            "value": "pricePerKWh"
+                          },
+                          "value": 0.62,
+                          "taxIncluded": false,
+                          "taxRate": 21
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "aegiElectricChargingPointStatus": {
+                  "reference": {
+                    "targetClass": "FacilityObject",
+                    "idG": "BE-ENE-EENEALP_00967-2",
+                    "versionG": "1"
+                  },
+                  "lastUpdated": "2026-12-14T18:22:40Z",
+                  "status": {
+                    "value": "available"
+                  },
+                  "energyRateUpdate": [
+                    {
+                      "lastUpdated": "2025-11-20T02:02:41Z",
+                      "energyRateReference": {
+                        "targetClass": "EnergyRate",
+                        "idG": "WF062"
+                      },
+                      "energyPrice": [
+                        {
+                          "priceGroupIndex": 0,
+                          "priceType": {
+                            "value": "pricePerKWh"
+                          },
+                          "value": 0.62,
+                          "taxIncluded": false,
+                          "taxRate": 21
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "exchangeInformation": {
+    "exchangeContext": {
+      "codedExchangeProtocol": {
+        "value": "snapshotPush"
+      },
+      "exchangeSpecificationVersion": "3.0",
+      "supplierOrCisRequester": {}
+    },
+    "dynamicInformation": {
+      "exchangeStatus": {
+        "value": "online"
+      },
+      "messageGenerationTimestamp": "2026-12-14T18:49:32.953553437Z"
+    }
+  }
+}

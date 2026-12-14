@@ -6,6 +6,7 @@ import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
 import { BfeFeed } from "./charging/bfe.ts";
+import { EcoMovementFeed } from "./charging/ecomovement.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
@@ -46,6 +47,16 @@ if (process.env.PLACES_CHARGING !== "0") {
   // Switzerland's charge points and live states (BFE); PLACES_CHARGING_BFE=0 leaves it out
   if (process.env.PLACES_CHARGING_BFE !== "0")
     new BfeFeed(charging, config.userAgent, fetch, config.cacheDir).start();
+  // Belgium's charge points (Eco-Movement, CC BY 4.0), only with their API token
+  const ecoMovementToken = process.env.PLACES_ECOMOVEMENT_TOKEN?.trim();
+  if (ecoMovementToken)
+    new EcoMovementFeed(
+      charging,
+      ecoMovementToken,
+      config.userAgent,
+      fetch,
+      config.cacheDir,
+    ).start();
 }
 // live parking occupancy (DE: MobiData BW, NL: RDW, BE: Ghent); PLACES_PARKING=0 disables it.
 // The counts also teach the "usually busy" charts (parking-history.json): all RDW facilities

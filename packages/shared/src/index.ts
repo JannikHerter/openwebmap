@@ -477,9 +477,10 @@ export interface ChargeLocation {
   /**
    * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
    * bnetza: the German register (locations, no live state); bfe: Switzerland's charging
-   * points with their live state (Swiss Federal Office of Energy).
+   * points with their live state (Swiss Federal Office of Energy); ecomovement: Belgium's
+   * charge points from Eco-Movement's AFIR API (no live state).
    */
-  source: "ndw" | "chargy" | "ocpdb" | "bnetza" | "bfe";
+  source: "ndw" | "chargy" | "ocpdb" | "bnetza" | "bfe" | "ecomovement";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
