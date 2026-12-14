@@ -12,8 +12,10 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.data.Accent
@@ -49,7 +51,9 @@ private val Light = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE5E7EB),
     outline = Color(0xFF9CA3AF),
     outlineVariant = Color(0xFFE5E7EB),
-    error = Color(0xFFDC2626),
+    // red-700, darker than the web's #dc2626: readable (≥ 4.5:1) also on every accent's soft
+    // tint, as a delay on the chosen route's card (ThemeTest)
+    error = Color(0xFFB91C1C),
     onError = Color.White,
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF7F1D1D),
@@ -165,6 +169,18 @@ private fun withAccent(base: ColorScheme, accent: Color, onAccent: Color, soft: 
         // a tonal elevation's tint (NoServerCard)
         surfaceTint = accent,
     )
+
+/**
+ * "Open", "free": the brand's green whatever the accent (an orange or pink one would look
+ * like the red of [good] = false: "closed", "in use").
+ */
+@Composable
+@ReadOnlyComposable
+internal fun goodOrBad(good: Boolean): Color = when {
+    !good -> MaterialTheme.colorScheme.error
+    MaterialTheme.colorScheme.surface.luminance() < 0.5f -> colors(Accent.GREEN).dark
+    else -> colors(Accent.GREEN).light
+}
 
 /** The accent the swatch of [accent] shows: its colour in the scheme the app draws now. */
 internal fun accentColor(accent: Accent, dark: Boolean): Color = colors(accent).let { if (dark) it.dark else it.light }

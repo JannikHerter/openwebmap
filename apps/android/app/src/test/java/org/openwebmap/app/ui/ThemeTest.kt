@@ -24,6 +24,10 @@ class ThemeTest {
         "onSecondaryContainer on secondaryContainer (chosen chips)" to (s.secondaryContainer to s.onSecondaryContainer),
         "primary on primaryContainer (the web's chosen tabs)" to (s.primaryContainer to s.primary),
         "inversePrimary on inverseSurface (a snackbar's Undo)" to (s.inverseSurface to s.inversePrimary),
+        // what else the chosen route's card (primaryContainer) says: a delay, the distance
+        "error on primaryContainer" to (s.primaryContainer to s.error),
+        "onSurfaceVariant on primaryContainer" to (s.primaryContainer to s.onSurfaceVariant),
+        "error on surface" to (s.surface to s.error),
     )
 
     @Test

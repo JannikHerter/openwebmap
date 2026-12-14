@@ -605,7 +605,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 Text(
                     text,
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("openState"),
-                    color = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    color = goodOrBad(open),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -851,7 +851,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
-                                Text(text, style = MaterialTheme.typography.bodyMedium, color = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                                Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
                             ResultRating(ui.categoryRatings[place.id])

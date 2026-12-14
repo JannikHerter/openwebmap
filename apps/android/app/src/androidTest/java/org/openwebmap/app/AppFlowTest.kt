@@ -192,6 +192,7 @@ class AppFlowTest {
         scrollToInSheet("deviceColors").performClick()
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.deviceColors }
         compose.onNodeWithTag("accent:BLUE").assertIsSelected()
+        scrollToInSheet(radio).assertShows(Color(0xFF1D4ED8))
     }
 
     /** The colours a node draws, most used first (a radio button's dot: the scheme's primary). */
