@@ -43,6 +43,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   during a trip by GPS until the arrival, and for as long as a car screen is connected
   (Android counts an app that is only on the car's screen as in the background, where it gets
   no positions without such a service). A simulated drive needs none.
+- **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
+  screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
+  app shows nothing but the navigation, and ending the trip brings the lock back), and the
+  trip's notification is on a channel of its own that isn't silent (`trip`: no sound, no
+  vibration), with the turn public. Android hides silent notifications on the lock screen and
+  in the status bar.
 - **Positions have an age.** A route starts from a position at most a minute old (else the
   app waits for a new one: the phone may have last been used at home), navigation follows
   only positions younger than 10 s and better than 200 m (`location/LocationSource.kt`).

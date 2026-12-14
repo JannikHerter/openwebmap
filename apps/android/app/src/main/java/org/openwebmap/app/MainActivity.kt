@@ -1,18 +1,26 @@
 package org.openwebmap.app
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,6 +28,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -167,6 +176,26 @@ class MainActivity : ComponentActivity() {
         true
     }
 
+    /**
+     * The trip ended while the app showed over the lock screen: the app is covered until the
+     * phone is unlocked. Android brings the lock back with an animation, and without the cover
+     * the map screen (with the saved places on it) would show for a moment.
+     */
+    private val coveredAfterTrip = mutableStateOf(false)
+
+    private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    @Suppress("DEPRECATION") // the window flag is how Android 8.0 knew it
+    private fun showOverLockScreen(show: Boolean) {
+        if (!show && locked) coveredAfterTrip.value = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(show)
+        } else {
+            if (show) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+    }
+
     private fun applySystemBars(dark: Boolean) {
         val transparent = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(
@@ -184,6 +213,14 @@ class MainActivity : ComponentActivity() {
         hadLocalNetwork = hasLocalNetwork()
         val folds = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
             .map { info -> info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull() }
+        // during a trip the navigation shows over the lock screen, as in Google Maps: woken in
+        // its holder, the phone shows the next turn without being unlocked. Only the
+        // navigation, which leads nowhere else (no panels, no saved places); once the trip
+        // ends or arrives, the lock is back. Not only while started: the trip can end with
+        // the screen off.
+        lifecycleScope.launch {
+            vm.nav.map { it != null && !it.arrived }.distinctUntilChanged().collect(::showOverLockScreen)
+        }
         setContent {
             val prefs by vm.prefs.collectAsStateWithLifecycle()
             val nav by vm.nav.collectAsStateWithLifecycle()
@@ -221,11 +258,13 @@ class MainActivity : ComponentActivity() {
                     requestLocation = ::askForLocation,
                 )
             }
+            if (coveredAfterTrip.value) Box(Modifier.fillMaxSize().background(Color.Black))
         }
     }
 
     override fun onStart() {
         super.onStart()
+        uncoverIfUnlocked()
         // access may have been given (or taken) in the system settings meanwhile: listeners
         // that started without it would wait forever
         val allowed = vm.hasLocationPermission
@@ -244,6 +283,17 @@ class MainActivity : ComponentActivity() {
             it.visible = true
             it.checkIfDue()
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // unlocked without the app having been stopped (the lock was put back and taken away
+        // again at once)
+        if (hasFocus) uncoverIfUnlocked()
+    }
+
+    private fun uncoverIfUnlocked() {
+        if (coveredAfterTrip.value && !locked) coveredAfterTrip.value = false
     }
 
     override fun onStop() {
