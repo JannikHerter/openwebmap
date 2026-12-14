@@ -248,6 +248,14 @@
     <string name="supermarket">Supermarkets</string>
     <string name="swap">Swap start and destination</string>
     <string name="reverseTrip">Reverse the trip</string>
+    <string name="accent">Accent colour</string>
+    <string name="accentGreen">Green</string>
+    <string name="accentTeal">Teal</string>
+    <string name="accentBlue">Blue</string>
+    <string name="accentPurple">Purple</string>
+    <string name="accentPink">Pink</string>
+    <string name="accentOrange">Orange</string>
+    <string name="deviceColors">Colours of the device</string>
     <string name="theme">Appearance</string>
     <string name="themeDark">Dark</string>
     <string name="themeLight">Light</string>

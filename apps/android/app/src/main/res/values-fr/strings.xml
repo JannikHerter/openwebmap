@@ -247,6 +247,14 @@
     <string name="supermarket">Supermarchés</string>
     <string name="swap">Inverser départ et destination</string>
     <string name="reverseTrip">Inverser le trajet</string>
+    <string name="accent">Couleur d\'accent</string>
+    <string name="accentGreen">Vert</string>
+    <string name="accentTeal">Turquoise</string>
+    <string name="accentBlue">Bleu</string>
+    <string name="accentPurple">Violet</string>
+    <string name="accentPink">Rose</string>
+    <string name="accentOrange">Orange</string>
+    <string name="deviceColors">Couleurs de l\'appareil</string>
     <string name="theme">Apparence</string>
     <string name="themeDark">Sombre</string>
     <string name="themeLight">Clair</string>

@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.LaunchedEffect(prefs.timeline) {
                 if (prefs.timeline) askForNotifications()
             }
-            OwmTheme(prefs.theme) {
+            OwmTheme(prefs.theme, prefs.accent, prefs.deviceColors) {
                 OwmScreen(
                     vm = vm,
                     fold = fold,

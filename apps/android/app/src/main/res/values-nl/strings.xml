@@ -247,6 +247,14 @@
     <string name="supermarket">Supermarkten</string>
     <string name="swap">Start en bestemming omwisselen</string>
     <string name="reverseTrip">Rit omkeren</string>
+    <string name="accent">Accentkleur</string>
+    <string name="accentGreen">Groen</string>
+    <string name="accentTeal">Turkoois</string>
+    <string name="accentBlue">Blauw</string>
+    <string name="accentPurple">Paars</string>
+    <string name="accentPink">Roze</string>
+    <string name="accentOrange">Oranje</string>
+    <string name="deviceColors">Kleuren van het apparaat</string>
     <string name="theme">Weergave</string>
     <string name="themeDark">Donker</string>
     <string name="themeLight">Licht</string>
