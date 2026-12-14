@@ -1,6 +1,14 @@
 package org.openwebmap.app
 
 import android.content.Intent
+import android.os.Build
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
+import org.openwebmap.app.data.Accent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -149,6 +157,57 @@ class AppFlowTest {
         compose.onNodeWithTag("licenceText:BSD-2-Clause").assertTextContains("Redistributions in binary form", substring = true)
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("settingsPanel")
+    }
+
+    @Test
+    fun settingsChangeTheAccentColour() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        // the light scheme, whatever the device's: the colours below are its
+        scrollToInSheet("theme:LIGHT").performClick()
+        val radio = "theme:LIGHT"
+        assertTrue(scrollToInSheet(radio).shows(Color(0xFF15803D)))
+
+        // blue: chosen, kept, and the app's controls in blue at once
+        scrollToInSheet("accent:BLUE").performClick()
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.accent == Accent.BLUE }
+        compose.onNodeWithTag("accent:BLUE").assertIsSelected()
+        compose.onNodeWithTag("accent:GREEN").assertIsNotSelected()
+        compose.waitForIdle()
+        assertTrue(scrollToInSheet(radio).shows(Color(0xFF1D4ED8)))
+        assertFalse(compose.onNodeWithTag(radio).shows(Color(0xFF15803D)))
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            // no Material You before Android 12: no switch for it
+            compose.onNodeWithTag("deviceColors").assertDoesNotExist()
+            return
+        }
+        // the device's colours: the swatches go, the chosen one comes back when switched off
+        scrollToInSheet("deviceColors").performClick()
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.deviceColors }
+        compose.onNodeWithTag("accent:BLUE").assertDoesNotExist()
+        compose.waitForIdle()
+        val device = androidx.compose.material3.dynamicLightColorScheme(app).primary
+        assertTrue(scrollToInSheet(radio).shows(device))
+        scrollToInSheet("deviceColors").performClick()
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.deviceColors }
+        compose.onNodeWithTag("accent:BLUE").assertIsSelected()
+    }
+
+    /** Whether the node draws [color] somewhere (a radio button's dot: the scheme's primary). */
+    private fun SemanticsNodeInteraction.shows(color: Color): Boolean {
+        val bitmap = captureToImage().asAndroidBitmap()
+        val want = color.toArgb()
+        fun near(a: Int, b: Int) = abs(a - b) <= 3
+        for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+            val p = bitmap.getPixel(x, y)
+            if (near(android.graphics.Color.red(p), android.graphics.Color.red(want)) &&
+                near(android.graphics.Color.green(p), android.graphics.Color.green(want)) &&
+                near(android.graphics.Color.blue(p), android.graphics.Color.blue(want))
+            ) return true
+        }
+        return false
     }
 
     private fun launch(intent: Intent? = null) {

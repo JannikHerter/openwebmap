@@ -17,12 +17,18 @@ import org.openwebmap.app.core.model.TravelMode
 
 enum class ThemeChoice { SYSTEM, LIGHT, DARK }
 
+/** The colour of buttons, switches and what is chosen (ui/Theme.kt): the brand's green or another. */
+enum class Accent { GREEN, TEAL, BLUE, PURPLE, PINK, ORANGE }
+
 enum class BaseLayer { MAP, SATELLITE }
 
 data class Prefs(
     /** The OpenWebMap server (gateway) without a trailing slash; empty: none set yet. */
     val serverUrl: String,
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
+    val accent: Accent = Accent.GREEN,
+    /** Android 12+: the device's accent (Material You, from the wallpaper) instead of [accent]. */
+    val deviceColors: Boolean = false,
     val baseLayer: BaseLayer = BaseLayer.MAP,
     val showTraffic: Boolean = true,
     /** The rain radar over the map (DWD). */
@@ -148,6 +154,8 @@ class Settings(context: Context) {
                 // the build's default goes through the same check as what the user types
                 ?: normalizeServerUrl(BuildConfig.DEFAULT_SERVER_URL).orEmpty(),
             theme = enumOr(store.getString("theme", null), ThemeChoice.SYSTEM),
+            accent = enumOr(store.getString("accent", null), Accent.GREEN),
+            deviceColors = store.getBoolean("deviceColors", false),
             baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
             showTraffic = store.getBoolean("showTraffic", true),
             radar = store.getBoolean("radar", false),
@@ -176,6 +184,8 @@ class Settings(context: Context) {
         store.edit {
             putString("serverUrl", p.serverUrl)
             putString("theme", p.theme.name)
+            putString("accent", p.accent.name)
+            putBoolean("deviceColors", p.deviceColors)
             putString("baseLayer", p.baseLayer.name)
             putBoolean("showTraffic", p.showTraffic)
             putBoolean("radar", p.radar)

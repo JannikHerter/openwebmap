@@ -1,21 +1,30 @@
 package org.openwebmap.app.ui
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.ThemeChoice
 
 /*
  * The web app's colours (apps/web/src/styles.css) as a Material 3 scheme, so both look like
- * one product. No dynamic (wallpaper) colours: the green is the brand. What is chosen (filter
- * chips, toggle buttons: Material's secondary container) is in the soft green too, as on the web.
+ * one product. The green is the brand and the default; the user can choose another accent
+ * ([Accent]) or, on Android 12+, the device's (Material You). Only the accent changes: the
+ * surfaces stay the web's neutral greys, beside the map. What is chosen (filter chips, toggle
+ * buttons: Material's secondary container) is in the soft accent too, as on the web.
  */
 
 private val Light = lightColorScheme(
@@ -77,6 +86,83 @@ private val Dark = darkColorScheme(
     inversePrimary = Color(0xFF15803D),
 )
 
+/**
+ * One accent in both schemes: Tailwind's shades, as the web's green (700 on white, 100 as the
+ * soft tint with 900 on it, 300 on a dark snackbar; 400/500 on the dark surfaces with 950 on it,
+ * a 19 % tint of 500 on the dark background with 200 on it). Each pair has a contrast of at
+ * least 4.5:1 (ThemeTest).
+ */
+private class AccentColors(
+    val light: Color,
+    val lightSoft: Color,
+    val lightOnSoft: Color,
+    val lightInverse: Color,
+    val dark: Color,
+    val darkOn: Color,
+    val darkSoft: Color,
+    val darkOnSoft: Color,
+)
+
+private fun colors(accent: Accent): AccentColors = when (accent) {
+    Accent.GREEN -> AccentColors(
+        Color(0xFF15803D), Color(0xFFDCFCE7), Color(0xFF14532D), Color(0xFF86EFAC),
+        Color(0xFF22C55E), Color(0xFF052E14), Color(0xFF14361F), Color(0xFFBBF7D0),
+    )
+    Accent.TEAL -> AccentColors(
+        Color(0xFF0F766E), Color(0xFFCCFBF1), Color(0xFF134E4A), Color(0xFF5EEAD4),
+        Color(0xFF2DD4BF), Color(0xFF042F2E), Color(0xFF123333), Color(0xFF99F6E4),
+    )
+    Accent.BLUE -> AccentColors(
+        Color(0xFF1D4ED8), Color(0xFFDBEAFE), Color(0xFF1E3A8A), Color(0xFF93C5FD),
+        Color(0xFF60A5FA), Color(0xFF172554), Color(0xFF192942), Color(0xFFBFDBFE),
+    )
+    Accent.PURPLE -> AccentColors(
+        Color(0xFF7E22CE), Color(0xFFF3E8FF), Color(0xFF581C87), Color(0xFFD8B4FE),
+        Color(0xFFC084FC), Color(0xFF3B0764), Color(0xFF2E2042), Color(0xFFE9D5FF),
+    )
+    Accent.PINK -> AccentColors(
+        Color(0xFFBE185D), Color(0xFFFCE7F3), Color(0xFF831843), Color(0xFFF9A8D4),
+        Color(0xFFF472B6), Color(0xFF500724), Color(0xFF3B1E31), Color(0xFFFBCFE8),
+    )
+    Accent.ORANGE -> AccentColors(
+        Color(0xFFC2410C), Color(0xFFFFEDD5), Color(0xFF7C2D12), Color(0xFFFDBA74),
+        Color(0xFFFB923C), Color(0xFF431407), Color(0xFF3D2618), Color(0xFFFED7AA),
+    )
+}
+
+/** The app's scheme with an accent: the web's colours, the accent's roles replaced. */
+internal fun colorScheme(dark: Boolean, accent: Accent): ColorScheme {
+    val a = colors(accent)
+    return if (dark) {
+        withAccent(Dark, a.dark, a.darkOn, a.darkSoft, a.darkOnSoft, inverse = a.light)
+    } else {
+        withAccent(Light, a.light, Color.White, a.lightSoft, a.lightOnSoft, inverse = a.lightInverse)
+    }
+}
+
+/** The app's scheme with the device's accent (Material You's [device] scheme, Android 12+). */
+internal fun colorScheme(dark: Boolean, device: ColorScheme): ColorScheme = withAccent(
+    if (dark) Dark else Light,
+    device.primary, device.onPrimary, device.primaryContainer, device.onPrimaryContainer, device.inversePrimary,
+)
+
+private fun withAccent(base: ColorScheme, accent: Color, onAccent: Color, soft: Color, onSoft: Color, inverse: Color) =
+    base.copy(
+        primary = accent,
+        onPrimary = onAccent,
+        primaryContainer = soft,
+        onPrimaryContainer = onSoft,
+        secondaryContainer = soft,
+        onSecondaryContainer = onSoft,
+        inversePrimary = inverse,
+    )
+
+/** The accent the swatch of [accent] shows: its colour in the scheme the app draws now. */
+internal fun accentColor(accent: Accent, dark: Boolean): Color = colors(accent).let { if (dark) it.dark else it.light }
+
+/** Material You's colours exist from Android 12. */
+val deviceColorsAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
 @Composable
 fun isDark(choice: ThemeChoice): Boolean = when (choice) {
     ThemeChoice.SYSTEM -> isSystemInDarkTheme()
@@ -91,6 +177,20 @@ private val OwmShapes = Shapes(small = CircleShape)
 internal val LabelShape = RoundedCornerShape(8.dp)
 
 @Composable
-fun OwmTheme(choice: ThemeChoice, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isDark(choice)) Dark else Light, shapes = OwmShapes, content = content)
+fun OwmTheme(
+    choice: ThemeChoice,
+    accent: Accent = Accent.GREEN,
+    deviceColors: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val dark = isDark(choice)
+    val context = LocalContext.current
+    val scheme = remember(dark, accent, deviceColors, context) {
+        if (deviceColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            colorScheme(dark, if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context))
+        } else {
+            colorScheme(dark, accent)
+        }
+    }
+    MaterialTheme(colorScheme = scheme, shapes = OwmShapes, content = content)
 }
