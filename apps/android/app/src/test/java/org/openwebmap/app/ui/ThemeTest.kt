@@ -23,6 +23,7 @@ class ThemeTest {
         "onPrimaryContainer on primaryContainer" to (s.primaryContainer to s.onPrimaryContainer),
         "onSecondaryContainer on secondaryContainer (chosen chips)" to (s.secondaryContainer to s.onSecondaryContainer),
         "primary on primaryContainer (the web's chosen tabs)" to (s.primaryContainer to s.primary),
+        "inversePrimary on inverseSurface (a snackbar's Undo)" to (s.inverseSurface to s.inversePrimary),
     )
 
     @Test
@@ -53,7 +54,8 @@ class ThemeTest {
         assertEquals(Color(0xFF22C55E), dark.primary)
         assertEquals(Color(0xFF052E14), dark.onPrimary)
         assertEquals(Color(0xFF14361F), dark.secondaryContainer)
-        assertEquals(Color(0xFF15803D), dark.inversePrimary)
+        // (was 0xFF15803D: 3.9:1 on the snackbar)
+        assertEquals(Color(0xFF166534), dark.inversePrimary)
     }
 
     @Test

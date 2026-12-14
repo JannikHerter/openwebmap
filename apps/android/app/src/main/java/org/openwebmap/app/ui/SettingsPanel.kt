@@ -184,7 +184,6 @@ private fun AccentSettings(vm: AppViewModel, prefs: Prefs) {
             stringResource(R.string.deviceColors),
             prefs.deviceColors,
             Modifier.testTag("deviceColors"),
-            hint = stringResource(R.string.deviceColorsHint),
         ) { vm.setDeviceColors(it) }
         if (prefs.deviceColors) return
     }

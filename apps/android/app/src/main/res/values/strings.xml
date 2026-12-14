@@ -256,7 +256,6 @@
     <string name="accentPink">Pink</string>
     <string name="accentOrange">Orange</string>
     <string name="deviceColors">Colours of the device</string>
-    <string name="deviceColorsHint">From your wallpaper</string>
     <string name="theme">Appearance</string>
     <string name="themeDark">Dark</string>
     <string name="themeLight">Light</string>

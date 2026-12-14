@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import org.openwebmap.app.data.Accent
 import androidx.compose.ui.semantics.SemanticsActions
@@ -217,7 +218,13 @@ class AppFlowTest {
                 near(android.graphics.Color.blue(it), android.graphics.Color.blue(want))
         }
         var seen = colours()
-        if (!not) runCatching { compose.waitUntil(5_000) { found(colours().also { seen = it }) } }
+        if (!not && !found(seen)) {
+            try {
+                compose.waitUntil(5_000) { found(colours().also { seen = it }) }
+            } catch (_: ComposeTimeoutException) {
+                // said below, with the colours seen
+            }
+        }
         val top = seen.take(6).joinToString { "#%06X".format(it and 0xFFFFFF) }
         assertEquals("#%06X among $top".format(want and 0xFFFFFF), !not, found(seen))
     }

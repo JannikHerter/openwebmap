@@ -255,7 +255,6 @@
     <string name="accentPink">Roze</string>
     <string name="accentOrange">Oranje</string>
     <string name="deviceColors">Kleuren van het apparaat</string>
-    <string name="deviceColorsHint">Passend bij je achtergrond</string>
     <string name="theme">Weergave</string>
     <string name="themeDark">Donker</string>
     <string name="themeLight">Licht</string>
