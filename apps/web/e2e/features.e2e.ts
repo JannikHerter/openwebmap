@@ -830,6 +830,28 @@ test("charging stations in Germany show live availability and prices (MobiData B
   if (await price.count()) await expect(price).toContainText(/Without a contract/);
 });
 
+test("charging stations in Belgium show plugs and prices (Eco-Movement)", async ({ page }) => {
+  // depends on the places service having Eco-Movement's token and one walk of its API
+  // (charging.md#belgium)
+  const probe = await page.request.get(
+    "/api/places/v1/charging?bbox=4.34,50.83,4.38,50.85&sources=ecomovement",
+  );
+  const { fetched } = (await probe.json()) as { fetched?: { ecomovement?: string } };
+  test.skip(!fetched?.ecomovement, "places service has no Eco-Movement charging data");
+  await page.goto("/#map=16/50.8385/4.3612"); // Brussels, Porte de Namur
+  await page.getByRole("button", { name: "Charging" }).first().click();
+  await expect(page.locator(".category .charging-source")).toContainText(
+    "Eco-Movement (CC BY 4.0)",
+    { timeout: 20_000 },
+  );
+  await page.locator(".category .list-item").first().click();
+  // no live counts in Belgium: "Charge points", not "Charging points"
+  const card = page.getByRole("region", { name: "Charge points" });
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await expect(card).toContainText("kW");
+  await expect(card).toContainText("Eco-Movement (CC BY 4.0)");
+});
+
 test("report a problem sends an OSM note through our service (intercepted)", async ({ page }) => {
   const sent: Array<{ lat: number; lon: number; text: string }> = [];
   await page.route("**/api/places/v1/notes", async (route) => {
