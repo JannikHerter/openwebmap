@@ -167,16 +167,15 @@ class AppFlowTest {
         // the light scheme, whatever the device's: the colours below are its
         scrollToInSheet("theme:LIGHT").performClick()
         val radio = "theme:LIGHT"
-        assertTrue(scrollToInSheet(radio).shows(Color(0xFF15803D)))
+        scrollToInSheet(radio).assertShows(Color(0xFF15803D))
 
         // blue: chosen, kept, and the app's controls in blue at once
         scrollToInSheet("accent:BLUE").performClick()
         compose.waitUntil(5_000) { app.container.settings.prefs.value.accent == Accent.BLUE }
         compose.onNodeWithTag("accent:BLUE").assertIsSelected()
         compose.onNodeWithTag("accent:GREEN").assertIsNotSelected()
-        compose.waitForIdle()
-        assertTrue(scrollToInSheet(radio).shows(Color(0xFF1D4ED8)))
-        assertFalse(compose.onNodeWithTag(radio).shows(Color(0xFF15803D)))
+        scrollToInSheet(radio).assertShows(Color(0xFF1D4ED8))
+        compose.onNodeWithTag(radio).assertShows(Color(0xFF15803D), not = true)
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             // no Material You before Android 12: no switch for it
@@ -187,27 +186,40 @@ class AppFlowTest {
         scrollToInSheet("deviceColors").performClick()
         compose.waitUntil(5_000) { app.container.settings.prefs.value.deviceColors }
         compose.onNodeWithTag("accent:BLUE").assertDoesNotExist()
-        compose.waitForIdle()
         val device = androidx.compose.material3.dynamicLightColorScheme(app).primary
-        assertTrue(scrollToInSheet(radio).shows(device))
+        scrollToInSheet(radio).assertShows(device)
         scrollToInSheet("deviceColors").performClick()
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.deviceColors }
         compose.onNodeWithTag("accent:BLUE").assertIsSelected()
     }
 
-    /** Whether the node draws [color] somewhere (a radio button's dot: the scheme's primary). */
-    private fun SemanticsNodeInteraction.shows(color: Color): Boolean {
+    /** The colours a node draws, most used first (a radio button's dot: the scheme's primary). */
+    private fun SemanticsNodeInteraction.colours(): List<Int> {
         val bitmap = captureToImage().asAndroidBitmap()
+        val counts = HashMap<Int, Int>()
+        for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+            val p = bitmap.getPixel(x, y) or 0xFF000000.toInt()
+            counts[p] = (counts[p] ?: 0) + 1
+        }
+        return counts.entries.sortedByDescending { it.value }.map { it.key }
+    }
+
+    /**
+     * Waits until the node draws [color] (to within 3 per channel; a radio button's colour
+     * changes with a short animation) or, with [not], asserts that it doesn't.
+     */
+    private fun SemanticsNodeInteraction.assertShows(color: Color, not: Boolean = false) {
         val want = color.toArgb()
         fun near(a: Int, b: Int) = abs(a - b) <= 3
-        for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
-            val p = bitmap.getPixel(x, y)
-            if (near(android.graphics.Color.red(p), android.graphics.Color.red(want)) &&
-                near(android.graphics.Color.green(p), android.graphics.Color.green(want)) &&
-                near(android.graphics.Color.blue(p), android.graphics.Color.blue(want))
-            ) return true
+        fun found(seen: List<Int>) = seen.any {
+            near(android.graphics.Color.red(it), android.graphics.Color.red(want)) &&
+                near(android.graphics.Color.green(it), android.graphics.Color.green(want)) &&
+                near(android.graphics.Color.blue(it), android.graphics.Color.blue(want))
         }
-        return false
+        var seen = colours()
+        if (!not) runCatching { compose.waitUntil(5_000) { found(colours().also { seen = it }) } }
+        val top = seen.take(6).joinToString { "#%06X".format(it and 0xFFFFFF) }
+        assertEquals("#%06X among $top".format(want and 0xFFFFFF), !not, found(seen))
     }
 
     private fun launch(intent: Intent? = null) {
