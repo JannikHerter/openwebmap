@@ -48,7 +48,7 @@ test("shared words are searched for", async ({ page }) => {
   await expect(page.locator(".search-bar input")).toHaveValue("Kölner Dom");
 });
 
-test("home with a note: one tap from the home screen to directions", async ({ page }) => {
+test("home with a note: one tap from the home screen to directions", async ({ page, context }) => {
   await page.goto("/?place=6.958,50.941&name=K%C3%B6lner%20Dom&osm=w4532022");
   await page.getByRole("button", { name: "Home", exact: true }).click();
   const note = page.getByRole("textbox", { name: "Note" });
@@ -62,6 +62,8 @@ test("home with a note: one tap from the home screen to directions", async ({ pa
   await page.goto("/");
   const home = page.locator(".shortcuts .list-item").first();
   await expect(home).toContainText("Home");
+  // A fresh fix after the reloads, not the one from when the browser opened.
+  await context.setGeolocation({ latitude: 52.52, longitude: 13.405 });
   await home.click();
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
