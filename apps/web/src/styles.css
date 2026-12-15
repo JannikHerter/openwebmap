@@ -5800,6 +5800,14 @@ fieldset.indoor-levels {
   direction: ltr;
 }
 
+/* The commas between <bdi> parts follow the first part of the saved address.
+   Keep the lines aligned with the Arabic Home and Work labels. */
+[dir="rtl"] .shortcuts .result-address:has(> bdi:first-child:dir(ltr)) {
+  direction: ltr;
+  text-align: end;
+  text-wrap: balance;
+}
+
 /* arrows that mean "back" or "forward" in reading order */
 [dir="rtl"] .icon-flip-rtl {
   transform: scaleX(-1);
