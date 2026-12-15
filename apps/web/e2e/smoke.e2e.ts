@@ -1,3 +1,4 @@
+import { PMTiles } from "pmtiles";
 import { expect, type Locator, mapIdle, type Page, type Request, test } from "./fixtures.ts";
 
 test("map loads and shows the search box", async ({ page }) => {
@@ -552,15 +553,24 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
 test("offices and healthcare places from our own tiles open their card like the basemap's POIs", async ({
   page,
   devBuild,
+  baseURL,
 }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  // an overlay archive built before the extra POIs has no `pois` layer: nothing to test.
+  // Its metadata says so (MapLibre doesn't keep a PMTiles source's list of layers).
+  const archive = new PMTiles(new URL("/tiles/overlays.pmtiles", baseURL).href);
+  const metadata = (await archive.getMetadata()) as {
+    vector_layers?: { id: string }[];
+  };
+  expect(metadata.vector_layers).toBeDefined();
+  test.skip(
+    !metadata.vector_layers?.some((l) => l.id === "pois"),
+    "the overlay archive has no pois layer (build-overlays.sh)",
+  );
   await page.goto("/#map=18/50.9500/6.9560"); // Köln, Eigelstein: practices and offices
   await mapIdle(page);
-  const found = await page.evaluate(() => {
+  const target = await page.evaluate(() => {
     const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-    // the archive's own list of layers (its metadata), not what the map has loaded
-    const source = map.getSource("owm-overlays") as { vectorLayerIds?: string[] } | undefined;
-    const inArchive = source?.vectorLayerIds?.includes("pois") ?? false;
     // the one nearest the middle: the search box and the chips cover the map's top
     const middle = map.project(map.getCenter());
     const drawn = map
@@ -577,12 +587,9 @@ test("offices and healthcare places from our own tiles open their card like the 
       )
       .sort((a, b) => a.p.dist(middle) - b.p.dist(middle));
     const f = drawn[0];
-    return { inArchive, target: f ? { x: f.p.x, y: f.p.y, name: f.name } : null };
+    return f ? { x: f.p.x, y: f.p.y, name: f.name } : null;
   });
-  // an overlay archive built before the extra POIs has no `pois` layer: nothing to test
-  test.skip(!found.inArchive, "the overlay archive has no pois layer (build-overlays.sh)");
   // the archive has them: some must be drawn here
-  const target = found.target;
   expect(target).not.toBeNull();
   if (!target) return;
   await page.mouse.click(target.x, target.y);
