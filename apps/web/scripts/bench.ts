@@ -9,6 +9,7 @@
  *     so a machine busy with other work slows all of them alike
  *     --runs=3            repetitions per scenario (each in a place not seen before)
  *     --only=load,search  some scenarios: load, pan, zoom, jump, search, click
+ *     --only=button       one tap on Zoom in, from zoom 13 to 14
  *     --only=route        opt in to a long drive with live traffic, Hamburg → Munich
  *     --rtt=40            adds this many ms to every request (CDP network emulation), for a
  *                         local server that answers in no time; off for a real site. Blocks
@@ -385,7 +386,7 @@ async function benchLoad() {
   console.log("load: a fresh browser (cold), then a reload (warm cache, service worker)");
   for (let i = 0; i < runs; i++) {
     const city = nextCity();
-    for (const target of targets) {
+    for (const target of i % 2 ? targets.toReversed() : targets) {
       const { context, page } = await newPage();
       for (const kind of ["cold", "warm"] as const) {
         const url = `${target}/#map=15/${city.lat}/${city.lon}`;
@@ -451,7 +452,8 @@ async function eachRun(
   }
   for (let i = 0; i < runs; i++) {
     const city = nextCity();
-    for (const { target, page } of pages) await run(page, target, city, i);
+    for (const { target, page } of i % 2 ? pages.toReversed() : pages)
+      await run(page, target, city, i);
   }
   for (const { context } of pages) await context.close();
 }
@@ -482,19 +484,35 @@ async function benchPan() {
   });
 }
 
-async function benchZoom() {
-  console.log("zoom: ten wheel notches in at the middle, from zoom 13");
+async function benchZoom(kind: "zoom" | "button") {
+  console.log(
+    kind === "button"
+      ? "button: Zoom in once from zoom 13"
+      : "zoom: ten wheel notches in at the middle, from zoom 13",
+  );
   await eachRun(async (page, target, city) => {
     const vp = page.viewportSize() ?? { width: 1600, height: 1000 };
     {
       await jumpTo(page, { center: [city.lon, city.lat], zoom: 13, pitch: 0, bearing: 0 });
       await untilIdle(page, 0);
-      await page.mouse.move(vp.width * 0.6, vp.height / 2);
+      const button = page.getByRole("button", { name: "Zoom in", exact: true });
+      if (kind === "button") await button.waitFor();
+      else await page.mouse.move(vp.width * 0.6, vp.height / 2);
       await startFrames(page);
-      const t0 = await now(page);
-      for (let n = 0; n < 10; n++) {
-        await page.mouse.wheel(0, -120);
-        await page.waitForTimeout(40);
+      let t0: number;
+      if (kind === "button") {
+        // Count from activation, excluding Playwright's own wait for a stable button.
+        t0 = await button.evaluate((el: HTMLElement) => {
+          const start = performance.now();
+          el.click();
+          return start;
+        });
+      } else {
+        t0 = await now(page);
+        for (let n = 0; n < 10; n++) {
+          await page.mouse.wheel(0, -120);
+          await page.waitForTimeout(40);
+        }
       }
       const settle = await untilIdle(page, t0);
       const zoom = await page.evaluate(() =>
@@ -505,7 +523,7 @@ async function benchZoom() {
         ).getZoom(),
       );
       const frames = await stopFrames(page);
-      record(target, "zoom", {
+      record(target, kind, {
         ...frames,
         toSharpMs: settle,
         zoomTo: zoom * 100,
@@ -531,7 +549,7 @@ async function benchJump() {
 async function benchRoute() {
   console.log("route: Your location (Hamburg) → Munich, driving");
   for (let i = 0; i < runs; i++) {
-    for (const target of i % 2 ? [...targets].reverse() : targets) {
+    for (const target of i % 2 ? targets.toReversed() : targets) {
       const { context, page } = await newPage();
       await context.grantPermissions(["geolocation"]);
       await context.setGeolocation({ longitude: 9.9937, latitude: 53.5511 });
@@ -726,7 +744,8 @@ try {
   );
   if (want("load")) await benchLoad();
   if (want("pan")) await benchPan();
-  if (want("zoom")) await benchZoom();
+  if (want("zoom")) await benchZoom("zoom");
+  if (only?.includes("button")) await benchZoom("button");
   if (want("jump")) await benchJump();
   if (want("search")) await benchSearch();
   if (want("click")) await benchClick();
