@@ -31,7 +31,14 @@ import { createHash, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { connect } from "node:tls";
-import { type Browser, type BrowserContext, chromium, devices, type Page } from "@playwright/test";
+import {
+  type Browser,
+  type BrowserContext,
+  chromium,
+  devices,
+  type Page,
+  type Request,
+} from "@playwright/test";
 
 const args = new Map(
   process.argv
@@ -269,37 +276,38 @@ async function untilIdle(page: Page, since: number, timeout = 30_000): Promise<n
 
 const now = (page: Page) => page.evaluate(() => performance.now());
 
-/**
- * Arms a timer for the next click. Measure in the page from the event to the first frame
- * with the requested UI in the DOM. Playwright's own round trips would add ~100 ms of noise.
- */
+type ClickTimer = { __benchClick: number; __benchVisible: Promise<number> };
+
+/** Start watching at the click itself. Its first frame can precede Playwright returning. */
 async function afterClick(
   page: Page,
   selector = 'article, [role="article"]',
 ): Promise<() => Promise<number>> {
-  await page.evaluate(() => {
-    const w = window as unknown as { __benchClick: number };
-    w.__benchClick = 0;
-    document.addEventListener("click", (e) => (w.__benchClick ||= e.timeStamp), {
-      capture: true,
-      once: true,
+  await page.evaluate((selector) => {
+    const w = window as unknown as ClickTimer;
+    w.__benchVisible = new Promise((resolve) => {
+      let frame = 0;
+      const timer = setTimeout(() => {
+        cancelAnimationFrame(frame);
+        resolve(-1);
+      }, 15_000);
+      const check = () => {
+        if (document.querySelector(selector)) {
+          clearTimeout(timer);
+          resolve(performance.now() - w.__benchClick);
+        } else frame = requestAnimationFrame(check);
+      };
+      document.addEventListener(
+        "click",
+        (e) => {
+          w.__benchClick = e.timeStamp;
+          frame = requestAnimationFrame(check);
+        },
+        { capture: true, once: true },
+      );
     });
-  });
-  return () =>
-    page.evaluate(
-      (selector) =>
-        new Promise<number>((resolve) => {
-          const w = window as unknown as { __benchClick: number };
-          const check = () => {
-            if (w.__benchClick && document.querySelector(selector))
-              return resolve(performance.now() - w.__benchClick);
-            requestAnimationFrame(check);
-          };
-          requestAnimationFrame(check);
-          setTimeout(() => resolve(-1), 15_000);
-        }),
-      selector,
-    );
+  }, selector);
+  return () => page.evaluate(() => (window as unknown as ClickTimer).__benchVisible);
 }
 
 async function mapReady(page: Page) {
@@ -610,14 +618,14 @@ async function benchRoute() {
       const here = page.getByRole("option", { name: "Your location" });
       await here.waitFor();
       // Resource Timing can omit requests cancelled by a rerender. Count them when sent.
-      let routeCalls = 0;
+      const calls: Request[] = [];
       let httpErrors = 0;
       const isRoute = (url: string) => {
         const path = new URL(url).pathname;
         return path.startsWith("/api/route/") || path === "/api/traffic/v1/events/along";
       };
       page.on("request", (req) => {
-        if (isRoute(req.url())) routeCalls++;
+        if (isRoute(req.url())) calls.push(req);
       });
       page.on("response", (res) => {
         if (isRoute(res.url()) && res.status() >= 400) {
@@ -632,10 +640,22 @@ async function benchRoute() {
       await here.click();
       const summaryMs = await summary();
       if (summaryMs < 0) throw new Error(`No driving route at ${target}`);
-      const clicked = await page.evaluate(
-        () => (window as unknown as { __benchClick: number }).__benchClick,
-      );
+      const clicked = await page.evaluate(() => (window as unknown as ClickTimer).__benchClick);
       const toSharpMs = await untilIdle(page, clicked);
+      // A late comparison can start another report lookup after the map is sharp.
+      // Let the page apply each batch of responses before counting the final calls.
+      let routeCalls = 0;
+      while (routeCalls < calls.length) {
+        const batch = calls.slice(routeCalls);
+        routeCalls = calls.length;
+        await Promise.allSettled(batch.map(async (req) => (await req.response())?.finished()));
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+        );
+      }
       const frames = await stopFrames(page);
       record(target, "route", { summaryMs, toSharpMs, routeCalls, httpErrors, ...frames });
       await context.close();

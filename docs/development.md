@@ -415,8 +415,9 @@ Compare the same gesture across builds.
 For a long drive, add `route` to `--only` or run `--only=route`. It chooses “Your location”
 in Hamburg for a trip to Munich. `summaryMs` measures from that click to the route summary,
 `toSharpMs` through the map drawing the trip, and `routeCalls` counts requests issued for routing and
-reports along the route, including cancellations. Check `httpErrors` for rate limits or service
-failures before comparing results. Watch the longest frame and total time in long tasks too.
+reports along the route, including cancellations. Keep measuring frame times and requests through
+the response from the comparison route and any report lookup it starts. Check `httpErrors` for
+rate limits or service failures before comparing results.
 Matching reports along a long route can block the page after the summary appears. The trip
 uses live traffic, so compare both builds on the same local stack in one run.
 
