@@ -152,9 +152,13 @@ android {
         // automated tests) the car map never reaches its surface. x86_64, as the APK has no
         // 32-bit x86 code and the images can't run ARM code.
         managedDevices {
+            // AGP 9.5 registers one additional test output per variant. With both devices the
+            // phone's screenshots end up under tablet/ and the tablet's are lost. Each CI job
+            // registers just its own device. Locally both tasks and the group stay available.
+            val ciDevice = providers.gradleProperty("owm.ciDevice").orNull
             localDevices {
                 // a small phone on an older Android, like OWM_Phone_API_30 (docs/android.md)
-                create("phone") {
+                if (ciDevice == null || ciDevice == "phone") create("phone") {
                     device = "Pixel 5"
                     apiLevel = 30
                     systemImageSource = "google"
@@ -165,7 +169,7 @@ android {
                 // Studio's small tablet (960 x 600 dp), not the Pixel Tablet: drawn in software,
                 // the time the tests take grows with the pixels, and the Pixel Tablet has 1.8 times
                 // as many (its run took twice as long as the phone's)
-                create("tablet") {
+                if (ciDevice == null || ciDevice == "tablet") create("tablet") {
                     device = "Small Tablet"
                     apiLevel = 37
                     systemImageSource = "google"
@@ -175,8 +179,7 @@ android {
             }
             groups {
                 create("ci") {
-                    targetDevices.add(localDevices["phone"])
-                    targetDevices.add(localDevices["tablet"])
+                    targetDevices.addAll(localDevices)
                 }
             }
         }
