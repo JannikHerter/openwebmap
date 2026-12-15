@@ -404,11 +404,11 @@ export function reducer(state: AppState, action: Action): AppState {
       return home(afterTour(state));
     case "openDirections": {
       const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
-      const { outing: _outing, ...rest } = clearRoutes(afterTour(state));
+      const { outing: _outing, picking: _picking, ...rest } = clearRoutes(afterTour(state));
       return { ...rest, view: "directions", waypoints };
     }
     case "planTour": {
-      const { track: _track, ...rest } = clearRoutes(state);
+      const { track: _track, picking: _picking, ...rest } = clearRoutes(state);
       return {
         ...rest,
         view: "directions",
@@ -536,33 +536,35 @@ export function reducer(state: AppState, action: Action): AppState {
     case "addWaypoint": {
       if (state.waypoints.length >= 6) return state;
       const waypoints = [...state.waypoints];
-      waypoints.splice(waypoints.length - 1, 0, null);
-      return { ...state, waypoints };
+      const destination = waypoints.length - 1;
+      waypoints.splice(destination, 0, null);
+      const picking = state.picking === destination ? destination + 1 : state.picking;
+      return { ...state, waypoints, picking };
     }
     case "removeWaypoint": {
-      if (state.waypoints.length <= 2) {
-        const waypoints = [...state.waypoints];
-        waypoints[action.index] = null;
-        return { ...clearRoutes(state), waypoints };
-      }
-      return {
-        ...clearRoutes(state),
-        waypoints: state.waypoints.filter((_, i) => i !== action.index),
-      };
+      const waypoints = [...state.waypoints];
+      let picking = state.picking === action.index ? undefined : state.picking;
+      if (waypoints.length > 2) {
+        waypoints.splice(action.index, 1);
+        if (picking !== undefined && picking > action.index) picking--;
+      } else waypoints[action.index] = null;
+      return { ...clearRoutes(state), waypoints, picking };
     }
     case "swapWaypoints":
       return reorder(state, [...state.waypoints].reverse());
     case "setWaypoints":
       if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       return reorder(state, action.waypoints);
-    case "setTrack":
+    case "setTrack": {
       if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
+      const { picking: _picking, ...rest } = clearRoutes(state);
       return {
-        ...clearRoutes(state),
+        ...rest,
         view: "directions",
         waypoints: action.waypoints,
         track: action.track,
       };
+    }
     case "clearTrack": {
       const { track: _track, ...rest } = state;
       return clearRoutes(rest);
