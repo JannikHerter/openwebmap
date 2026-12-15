@@ -1280,6 +1280,57 @@ class AppFlowTest {
     }
 
     @Test
+    fun aClosedRoadIsALineWithOneDotWhereItStartsAndCanBeTappedAlongIt() {
+        org.junit.Assume.assumeFalse("the fake traffic report", live)
+        // a closure along a road east of the cathedral: 20 points, 650 m, as the feeds' lines are
+        val line = (0 until 20).map { LngLat(6.950 + it * 0.0005, 50.9413) }
+        val coordinates = line.joinToString(",") { "[${it.lon},${it.lat}]" }
+        fakeHttp().trafficEvents = """{"type":"FeatureCollection","features":[{"type":"Feature",""" +
+            """"geometry":{"type":"LineString","coordinates":[$coordinates]},""" +
+            """"properties":{"id":"test:closure","source":"bw-roadworks","kind":"closure","blocking":true}}]}"""
+        // the map opens on the line's middle, between two of its points, at a town's zoom
+        val middle = LngLat(6.95475, 50.9413)
+        app.container.settings.update { it.copy(camera = Triple(middle.lon, middle.lat, 14.0)) }
+        launch()
+        // what the map draws of it, once it does: the dot layers' features, and the middle on the screen
+        val deadline = android.os.SystemClock.uptimeMillis() + 20_000
+        lateinit var dots: List<org.maplibre.geojson.Feature>
+        lateinit var tapAt: android.graphics.PointF
+        while (true) {
+            val found = java.util.concurrent.CompletableFuture<Boolean>()
+            scenario!!.onActivity { activity ->
+                fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
+                    v as? org.maplibre.android.maps.MapView
+                        ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+                val view = find(activity.window.decorView)!!
+                val onScreen = IntArray(2).also(view::getLocationOnScreen)
+                view.getMapAsync { map ->
+                    val all = android.graphics.RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+                    val drawn = map.queryRenderedFeatures(all, org.openwebmap.app.map.LAYER_EVENT_LINES).isNotEmpty()
+                    dots = map.queryRenderedFeatures(all, org.openwebmap.app.map.LAYER_EVENT_POINTS, org.openwebmap.app.map.LAYER_EVENT_POINTS_MINOR)
+                    val p = map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(middle.lat, middle.lon))
+                    tapAt = android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1])
+                    found.complete(drawn)
+                }
+            }
+            if (found.get(5, java.util.concurrent.TimeUnit.SECONDS)) break
+            check(android.os.SystemClock.uptimeMillis() < deadline) { "the closure's line was never drawn" }
+            Thread.sleep(250)
+        }
+        // one dot, where it starts: none at the line's other points (a circle layer draws one at each)
+        assertTrue(dots.map { it.geometry()?.type() }.toString(), dots.isNotEmpty() && dots.all { it.geometry() is org.maplibre.geojson.Point })
+        // (a rendered feature's coordinates are its tile's, rounded)
+        val atStart = { it: org.maplibre.geojson.Feature ->
+            val p = it.geometry() as org.maplibre.geojson.Point
+            abs(p.longitude() - line.first().lon) < 1e-4 && abs(p.latitude() - line.first().lat) < 1e-4
+        }
+        assertTrue(dots.map { it.geometry()?.toJson() }.toString(), dots.all(atStart))
+        // and tapped away from that dot, on the line, it opens the closure's card
+        tapScreen(tapAt)
+        waitForTag("eventPanel")
+    }
+
+    @Test
     fun theMapsOwnPoisNameALandmarkAtATurn() {
         // a fuel station of the basemap in Köln: the map tiles come from the gateway, which the
         // recorded answers don't stand in for (CI has no gateway)
