@@ -220,6 +220,30 @@ test("a failing search does not cover the category chips", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
 });
 
+test("mobile: the place sheet lets the map finish zooming to the search result", async ({
+  page,
+  isMobile,
+  devBuild,
+}) => {
+  test.skip(!isMobile || !devBuild, "needs a phone and the dev build's map");
+  // Start far away. The sheet grows while the pin is still well outside the view.
+  await page.goto("/#map=12/52.52/13.405");
+  await mapIdle(page);
+  await page.getByRole("combobox").fill("9F469V5P+X3");
+  await page.getByRole("option").filter({ hasText: "Plus code" }).first().click();
+  const pin = page.locator(".marker.pin");
+  await expect(pin).toBeAttached();
+  await mapIdle(page);
+  await expect(page).toHaveURL(/#map=16\//);
+  await expect
+    .poll(async () => {
+      const marker = await pin.boundingBox();
+      const sheet = await page.locator(".panel").boundingBox();
+      return !!marker && !!sheet && marker.y > 0 && marker.y + marker.height < sheet.y;
+    })
+    .toBe(true);
+});
+
 test("mobile: a long route fits above the bottom sheet (Flensburg → Konstanz)", async ({
   page,
   isMobile,

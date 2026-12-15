@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { mapPadding, useSheetHeight } from "../ui/layout.ts";
@@ -20,6 +20,10 @@ export function Markers() {
   const { view, place, waypoints, anchor } = useAppState();
   const placeMarker = useRef<maplibregl.Marker | null>(null);
   const lastFlown = useRef<string | undefined>(undefined);
+
+  // The initial URL can identify a place without including a camera. On a fresh
+  // page there is no previous map to fly from.
+  const [linked] = useState(() => (view === "place" && !location.hash ? place?.id : undefined));
 
   // Selected place
   useEffect(() => {
@@ -51,6 +55,7 @@ export function Markers() {
       .setLngLat(place.lngLat)
       .addTo(map);
     if (lastFlown.current !== place.id) {
+      const duration = lastFlown.current === undefined && linked === place.id ? 0 : 800;
       lastFlown.current = place.id;
       const padding = mapPadding(40);
       if (place.bbox && place.bbox[2] - place.bbox[0] > 0.01) {
@@ -59,7 +64,7 @@ export function Markers() {
             [place.bbox[0], place.bbox[1]],
             [place.bbox[2], place.bbox[3]],
           ],
-          { padding, duration: 800, maxZoom: 15 },
+          { padding, duration, maxZoom: 15 },
         );
       } else if (!map.getBounds().contains(place.lngLat) || map.getZoom() < 14) {
         const zoom = Math.max(map.getZoom(), 16);
@@ -68,31 +73,47 @@ export function Markers() {
           center: place.lngLat,
           zoom,
           padding,
-          duration: 800,
+          duration,
         });
       }
     }
-  }, [map, view, place, anchor]);
+  }, [map, view, place, anchor, linked]);
 
   // On phones the sheet grows to its height after the camera moved: if it now covers the
   // place's pin, bring the pin back into the part of the map that is still visible.
   const shownPlace = useRef<{ view: string; lngLat?: LngLat }>({ view });
   shownPlace.current = { view, ...(place ? { lngLat: place.lngLat } : {}) };
   const recentreTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onSheetChange = useCallback(() => {
-    clearTimeout(recentreTimer.current);
-    recentreTimer.current = setTimeout(() => {
-      const { view: v, lngLat } = shownPlace.current;
-      if (!map || v !== "place" || !lngLat) return;
-      const padding = mapPadding(40);
-      const { x, y } = map.project(lngLat);
-      const { clientWidth: w, clientHeight: h } = map.getContainer();
-      const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
-      const hidden = y > h - bottom || y < top || x < left || x > w - right;
-      if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 });
-    }, 150);
-  }, [map]);
+  const onSheetChange = useCallback(
+    function afterResize() {
+      clearTimeout(recentreTimer.current);
+      recentreTimer.current = setTimeout(() => {
+        const { view: v, lngLat } = shownPlace.current;
+        if (!map || v !== "place" || !lngLat) return;
+        // Changing the padding with easeTo interrupts a flight to the selected place.
+        // Let the zoom finish before checking whether the pin needs to move.
+        if (map.isMoving()) {
+          map.once("moveend", afterResize);
+          return;
+        }
+        const padding = mapPadding(40);
+        const { x, y } = map.project(lngLat);
+        const { clientWidth: w, clientHeight: h } = map.getContainer();
+        const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
+        const hidden = y > h - bottom || y < top || x < left || x > w - right;
+        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 });
+      }, 150);
+    },
+    [map],
+  );
   useSheetHeight(onSheetChange);
+  useEffect(
+    () => () => {
+      clearTimeout(recentreTimer.current);
+      map?.off("moveend", onSheetChange);
+    },
+    [map, onSheetChange],
+  );
 
   if (view !== "directions" && view !== "navigating") return null;
   return waypoints.map((wp, index) => {
