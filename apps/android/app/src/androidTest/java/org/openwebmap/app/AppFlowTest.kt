@@ -1319,6 +1319,9 @@ class AppFlowTest {
         }
         assertTrue("the dot in force is red", red(now))
         assertFalse("the scheduled dot is dimmed", red(tomorrow))
+        // (but there: a paler red over the map)
+        val pale = bitmap.getPixel(tomorrow.x.toInt(), tomorrow.y.toInt())
+        assertTrue("#%06X".format(pale and 0xFFFFFF), android.graphics.Color.red(pale) - android.graphics.Color.green(pale) > 40)
 
         // and a tap on it still opens its report, which says it is scheduled
         val offset = onMap { _, view -> IntArray(2).also(view::getLocationOnScreen) }
