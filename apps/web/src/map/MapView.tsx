@@ -211,7 +211,11 @@ const INITIAL_VIEW = initialView();
 export function prepareView(center: [number, number], zoom: number) {
   void prepareDirectory(window.location.origin + BASEMAP_PATH, center, zoom);
 }
-prepareView(INITIAL_VIEW.center, INITIAL_VIEW.zoom);
+
+/** Start the index download from the entry point, after the app modules have loaded. */
+export function prepareInitialView() {
+  prepareView(INITIAL_VIEW.center, INITIAL_VIEW.zoom);
+}
 
 /** The live map instance as soon as it exists (style may still be loading). */
 let currentInstance: MapLibreMap | null = null;
