@@ -574,6 +574,8 @@
   "vehicleScooterShort": "Roller",
   "truckHeight": "Höhe (m)",
   "truckWeight": "Gewicht (t)",
+  "truckRange": "Gib einen Wert zwischen {min} und {max} ein.",
+  "truckDimensionsInvalid": "Prüfe die Lkw-Maße unter „Optionen“.",
   "bikeType": "Fahrrad",
   "bikeCity": "City- / Trekkingrad",
   "bikeRoad": "Rennrad",

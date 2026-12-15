@@ -1,10 +1,13 @@
 import { DEFAULT_HIKE_DIFFICULTY, SAC_LEVELS } from "../directions/hiking.ts";
-import type {
-  BikeType,
-  RouteOptions,
-  StreetMode,
-  TravelMode,
-  Vehicle,
+import {
+  type BikeType,
+  type RouteOptions,
+  type StreetMode,
+  TRUCK_HEIGHT,
+  TRUCK_WEIGHT,
+  type TravelMode,
+  truckDimension,
+  type Vehicle,
 } from "../directions/valhalla.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
@@ -184,8 +187,10 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   ].filter(Boolean);
   if (mode === "auto" && options.vehicle !== "car") p.set("veh", options.vehicle);
   if (mode === "auto" && options.vehicle === "truck") {
-    p.set("th", String(options.truckHeightM));
-    p.set("tw", String(options.truckWeightT));
+    // An empty dimension still needs correcting after reload. Omitting it would
+    // silently use the receiving device's truck.
+    p.set("th", String(truckDimension(options.truckHeightM, TRUCK_HEIGHT) ?? ""));
+    p.set("tw", String(truckDimension(options.truckWeightT, TRUCK_WEIGHT) ?? ""));
   }
   if (mode === "bicycle" && options.bikeType !== "city") p.set("bike", options.bikeType);
   if ((mode === "pedestrian" || mode === "transit") && options.wheelchair) p.set("wc", "1");
@@ -218,10 +223,12 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     out.avoidTolls = avoid.has("tolls");
     out.avoidHighways = avoid.has("highways");
     out.avoidPlanned = avoid.has("planned");
-    const h = Number(params.get("th"));
-    const w = Number(params.get("tw"));
-    if (Number.isFinite(h) && h >= 1.5 && h <= 5) out.truckHeightM = h;
-    if (Number.isFinite(w) && w >= 2 && w <= 60) out.truckWeightT = w;
+    if (veh === "truck") {
+      if (params.has("th"))
+        out.truckHeightM = truckDimension(Number(params.get("th")), TRUCK_HEIGHT);
+      if (params.has("tw"))
+        out.truckWeightT = truckDimension(Number(params.get("tw")), TRUCK_WEIGHT);
+    }
     const ev = Number(params.get("ev"));
     out.evRangeKm = Number.isFinite(ev) && ev >= 50 && ev <= 1000 ? ev : 0;
     out.eco = params.get("eco") === "1";
