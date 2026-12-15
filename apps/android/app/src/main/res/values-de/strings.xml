@@ -29,6 +29,7 @@
     <string name="carDestinations">Ziele</string>
     <string name="carLocationNeeded">OpenWebMap braucht Ihren Standort, um Ihre Position zu zeigen und zu navigieren. Erlauben Sie ihn auf dem Handy, sobald es sicher ist.</string>
     <string name="carNearby">In der Nähe</string>
+    <string name="carNoOfflineMap">Hier fehlt die Offline-Karte</string>
     <string name="carNoServerText">Es ist kein Kartenserver eingestellt. Öffnen Sie OpenWebMap auf dem Handy, sobald es sicher ist, und tragen Sie in den Einstellungen die Adresse Ihres Servers ein.</string>
     <string name="carNothingNearby">Nichts in der Nähe gefunden.</string>
     <string name="carPositionNotice">Zeigt Ihren Standort auf dem Display im Auto</string>

@@ -29,6 +29,7 @@
     <string name="carDestinations">Bestemmingen</string>
     <string name="carLocationNeeded">OpenWebMap heeft je locatie nodig om te tonen waar je bent en om te navigeren. Sta dit toe op je telefoon zodra het veilig is.</string>
     <string name="carNearby">In de buurt</string>
+    <string name="carNoOfflineMap">Hier is geen offline kaart</string>
     <string name="carNoServerText">Er is geen kaartserver ingesteld. Open OpenWebMap op je telefoon zodra het veilig is en vul bij de instellingen het adres van je server in.</string>
     <string name="carNothingNearby">Niets gevonden in de buurt.</string>
     <string name="carPositionNotice">Toont uw locatie op het scherm in de auto</string>
