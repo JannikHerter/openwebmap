@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import { mergePlaces, parsePlaces, toGeoJSON, toGPX } from "./exchange.ts";
 
@@ -51,6 +52,41 @@ describe("place export/import", () => {
       "w123",
       "pin:4.900300,52.379100",
     ]);
+  });
+
+  it("recognises a search result in its GeoJSON backup before counting free slots", () => {
+    const station: SavedPlace = {
+      id: "N3856100103",
+      osm: { type: "node", id: 3856100103 },
+      name: "Berlin Central Station",
+      lngLat: [13.3696614, 52.5249451],
+      label: "home",
+      list: "City trip",
+      note: "Meet at platform 1",
+    };
+    const backup = parsePlaces(toGeoJSON([station]));
+    expect(mergePlaces([station], backup)).toEqual({ saved: [station], added: 0, skipped: 0 });
+
+    // Same name, coordinates and number, but a way is distinct from a node.
+    const way: Place = {
+      id: "w3856100103",
+      osm: { type: "way", id: 3856100103 },
+      name: station.name,
+      lngLat: station.lngLat,
+    };
+    const saved = [
+      station,
+      ...Array.from({ length: MAX_SAVED - 2 }, (_, i) => ({
+        id: `other-${i}`,
+        name: "Other",
+        lngLat: station.lngLat,
+      })),
+    ];
+    expect(mergePlaces(saved, [...backup, way, way, ...backup])).toEqual({
+      saved: [...saved, way],
+      added: 1,
+      skipped: 0,
+    });
   });
 });
 
