@@ -848,12 +848,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         )
 
         style.addSource(GeoJsonSource(SRC_EVENTS, eventFeatures()))
+        // only what is in force now: a closure that starts tomorrow doesn't close the road
+        // today (as the web app; its dot stays, dimmed)
         below(
             LineLayer(LAYER_EVENT_LINES, SRC_EVENTS).withProperties(
                 lineColor(match(get("kind"), literal("#f97316"), stop("closure", "#b91c1c"))),
                 lineWidth(interpolate(linear(), zoom(), stop(6, 2f), stop(12, 4f), stop(16, 7f))),
                 lineDasharray(arrayOf(1.5f, 1f)),
-            ).withFilter(eq(Expression.geometryType(), literal("LineString"))).apply { minZoom = 9f },
+            ).withFilter(
+                Expression.all(eq(Expression.geometryType(), literal("LineString")), eq(get("active"), literal(true))),
+            ).apply { minZoom = 9f },
         )
 
         style.addSource(GeoJsonSource(SRC_ROUTES, routeFeatures()))
@@ -947,15 +951,19 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
         // above the labels: what the user is looking for must not hide under a street name
         // closures from zoom 9 (as the web app); the many roadworks and warnings only closer
-        // in, where their dots don't bury the roads. Dots only for points: a circle layer draws
-        // one at every vertex of a line, and a line has its own dot where it starts (eventFeatures)
+        // in, where their dots don't bury the roads; the dot of one not in force yet dimmed. Dots
+        // only for points: a circle layer draws one at every vertex of a line, and a line has its
+        // own dot where it starts (eventFeatures)
         val isPoint = eq(Expression.geometryType(), literal("Point"))
+        val eventDotOpacity = Expression.switchCase(eq(get("active"), literal(true)), literal(1f), literal(0.55f))
         style.addLayer(
             CircleLayer(LAYER_EVENT_POINTS, SRC_EVENTS).withProperties(
                 circleColor("#b91c1c"),
                 circleRadius(interpolate(linear(), zoom(), stop(9, 5f), stop(14, 8f))),
                 circleStrokeColor("#ffffff"),
                 circleStrokeWidth(2f),
+                circleOpacity(eventDotOpacity),
+                circleStrokeOpacity(eventDotOpacity),
             ).withFilter(Expression.all(isPoint, eq(get("kind"), literal("closure")))).apply { minZoom = 9f },
         )
         style.addLayer(
@@ -964,6 +972,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 circleRadius(interpolate(linear(), zoom(), stop(12, 5f), stop(15, 8f))),
                 circleStrokeColor("#ffffff"),
                 circleStrokeWidth(2f),
+                circleOpacity(eventDotOpacity),
+                circleStrokeOpacity(eventDotOpacity),
             ).withFilter(Expression.all(isPoint, Expression.neq(get("kind"), literal("closure")))).apply { minZoom = 12f },
         )
         // what a tool draws: a route's traffic lights, a measured line, the reachable area
@@ -1175,6 +1185,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             val props = JsonObject().apply {
                 addProperty("id", e.id)
                 addProperty("kind", if (e.kind == TrafficEventKind.CLOSURE || e.blocking) "closure" else "other")
+                addProperty("active", e.active)
             }
             // a line also gets a point where it starts, so it can be tapped at any zoom
             val start = (e.geometry as? EventGeometry.Line)?.coordinates?.first()

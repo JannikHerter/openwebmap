@@ -23,6 +23,8 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
+import org.openwebmap.app.map.LAYER_EVENT_LINES
+import org.openwebmap.app.map.LAYER_EVENT_POINTS
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
 import android.net.Uri
@@ -1294,6 +1296,71 @@ class AppFlowTest {
         Espresso.pressBack()
         compose.waitUntil(5_000) { shown("airLegend") == 0 }
         assertNull(vm.air.value.stations)
+    }
+
+    /** Runs [block] with the phone's map on the main thread, and returns what it gives. */
+    private fun <T> onMap(block: (org.maplibre.android.maps.MapLibreMap, org.maplibre.android.maps.MapView) -> T): T {
+        val result = java.util.concurrent.CompletableFuture<T>()
+        scenario!!.onActivity { activity ->
+            fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
+                v as? org.maplibre.android.maps.MapView
+                    ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+            val view = find(activity.window.decorView)!!
+            view.getMapAsync { map -> result.complete(block(map, view)) }
+        }
+        return result.get(5, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    @Test
+    fun aClosureNotInForceYetDrawsNoLineButADimmedDotThatOpensIt() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        // two closures of a street in Köln, one in force now, one only from tomorrow
+        fun closure(id: String, lat: Double, active: Boolean) =
+            """{"type":"Feature","geometry":{"type":"LineString","coordinates":[[6.950,$lat],[6.956,$lat]]},""" +
+                """"properties":{"id":"$id","source":"bw-roadworks","kind":"closure","active":$active,"blocking":false,"measure":"roadClosed"}}"""
+        fakeHttp().trafficEvents =
+            """{"type":"FeatureCollection","features":[${closure("now", 50.9445, true)},${closure("tomorrow", 50.9405, false)}]}"""
+        // the map opens between the two
+        app.container.settings.update { it.copy(camera = Triple(6.953, 50.9425, 14.0)) }
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        compose.waitUntil(20_000) { vm.events.value.size == 2 }
+
+        fun near(map: org.maplibre.android.maps.MapLibreMap, lon: Double, lat: Double, vararg layers: String) =
+            map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(lat, lon)).let { p ->
+                map.queryRenderedFeatures(android.graphics.RectF(p.x - 4, p.y - 4, p.x + 4, p.y + 4), *layers)
+            }
+        // the closure in force: its line, once the map has drawn the reports
+        compose.waitUntil(15_000) { onMap { map, _ -> near(map, 6.953, 50.9445, LAYER_EVENT_LINES).isNotEmpty() } }
+        // the scheduled one: no line (the road is open today), its dot at its start
+        onMap { map, _ ->
+            assertEquals(emptyList<String>(), near(map, 6.953, 50.9405, LAYER_EVENT_LINES).map { it.getStringProperty("id") })
+            assertEquals(listOf("tomorrow"), near(map, 6.950, 50.9405, LAYER_EVENT_POINTS).map { it.getStringProperty("id") })
+        }
+        // … dimmed: the middle of the dot in force is the closures' red, of the other one not
+        val snapshot = java.util.concurrent.CompletableFuture<android.graphics.Bitmap>()
+        val (now, tomorrow) = onMap { map, _ ->
+            map.snapshot { snapshot.complete(it) }
+            listOf(50.9445, 50.9405).map { map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(it, 6.950)) }
+        }
+        val bitmap = snapshot.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        fun red(p: android.graphics.PointF) = bitmap.getPixel(p.x.toInt(), p.y.toInt()).let {
+            abs(android.graphics.Color.red(it) - 0xB9) <= 3 && abs(android.graphics.Color.green(it) - 0x1C) <= 3 &&
+                abs(android.graphics.Color.blue(it) - 0x1C) <= 3
+        }
+        assertTrue("the dot in force is red", red(now))
+        assertFalse("the scheduled dot is dimmed", red(tomorrow))
+        // (but there: a paler red over the map)
+        val pale = bitmap.getPixel(tomorrow.x.toInt(), tomorrow.y.toInt())
+        assertTrue("#%06X".format(pale and 0xFFFFFF), android.graphics.Color.red(pale) - android.graphics.Color.green(pale) > 40)
+
+        // and a tap on it still opens its report, which says it is scheduled
+        val offset = onMap { _, view -> IntArray(2).also(view::getLocationOnScreen) }
+        tapScreen(android.graphics.PointF(tomorrow.x + offset[0], tomorrow.y + offset[1]))
+        waitForTag("eventPanel", 5_000)
+        assertEquals("tomorrow", vm.ui.value.event?.id)
+        waitForText(app.getString(R.string.scheduled), 5_000)
     }
 
     @Test

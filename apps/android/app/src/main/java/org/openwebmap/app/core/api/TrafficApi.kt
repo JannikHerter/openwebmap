@@ -112,7 +112,7 @@ internal fun parseEvent(feature: JsonElement): TrafficEvent? {
         direction = p.string("direction"),
         startsAt = p.string("startsAt"),
         endsAt = p.string("endsAt"),
-        // brief events (the map layer) carry no `active`: they are what is in force now
+        // one without `active` counts as in force now
         active = (p["active"] as? JsonPrimitive)?.booleanOrNull ?: true,
         blocking = p.bool("blocking"),
         delayMinutes = (p["delayMinutes"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
