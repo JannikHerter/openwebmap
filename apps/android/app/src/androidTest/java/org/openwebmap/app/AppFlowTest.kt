@@ -1029,6 +1029,25 @@ class AppFlowTest {
     }
 
     @Test
+    fun switchingFromAFuelSavingCarToAMopedKeepsTheMopedSpeed() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
+        waitForTag("optionsCard")
+        scrollToInSheet("eco").performClick()
+        compose.waitUntil(10_000) { lastTripAsked()?.contains("\"top_speed\":100") == true }
+        scrollToInSheet("vehicle").performClick()
+        compose.onNodeWithTag("vehicle-SCOOTER").performClick()
+        compose.waitUntil(10_000) { lastTripAsked()?.contains("motor_scooter") == true }
+        assertFalse(lastTripAsked()!!.contains("top_speed"))
+        assertEquals(0, shown("eco"))
+    }
+
+    @Test
     fun aHikeAsksForMountainPathsUpToItsLimit() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()

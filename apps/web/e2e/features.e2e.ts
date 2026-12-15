@@ -135,6 +135,23 @@ test("bike type is sent to the router and remembered on this device", async ({ p
   await expect(page.getByLabel(/^Bike/)).toHaveValue("road");
 });
 
+test("switching from a fuel-saving car to a moped keeps the moped speed", async ({ page }) => {
+  const bodies = routeBodies(page);
+  await page.goto(`${COLOGNE_DUESSELDORF}&eco=1`);
+  await page.locator(".options-toggle").click();
+  const eco = page.getByLabel("Fuel-saving (at most 100 km/h)");
+  await expect(eco).toBeChecked();
+  await page.getByLabel("Vehicle").selectOption("scooter");
+  await expect(eco).toHaveCount(0);
+  await expect(page.locator(".options-toggle .chip-value")).toHaveText("1");
+  await expect(page).not.toHaveURL(/eco=1/);
+  const scooter = () => bodies.find((b) => b.costing === "motor_scooter");
+  await expect.poll(scooter).toBeDefined();
+  expect(scooter()).not.toHaveProperty("costing_options.motor_scooter.top_speed");
+  await page.getByLabel("Vehicle").selectOption("car");
+  await expect(eco).toBeChecked();
+});
+
 test("truck routing sends the truck costing with its dimensions", async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto(COLOGNE_DUESSELDORF);

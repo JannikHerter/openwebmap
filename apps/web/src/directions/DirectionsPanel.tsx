@@ -55,6 +55,7 @@ import {
   type RouteOptions,
   routeLimitM,
   type StreetMode,
+  supportsEco,
   TRUCK_HEIGHT,
   TRUCK_WEIGHT,
   type TravelMode,
@@ -194,7 +195,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
       {mode === "auto" && options.vehicle === "car" ? (
         <EvRangeField rangeKm={options.evRangeKm} set={(evRangeKm) => set({ evRangeKm })} />
       ) : null}
-      {mode === "auto" && options.vehicle !== "truck" ? (
+      {mode === "auto" && supportsEco(options.vehicle) ? (
         <label className="check-row">
           <input
             type="checkbox"
@@ -299,7 +300,7 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
     ].filter(Boolean).length;
   return [
     ...avoidKeys(mode, options).map((key) => options[key]),
-    mode === "auto" && options.vehicle !== "truck" && options.eco,
+    mode === "auto" && supportsEco(options.vehicle) && options.eco,
     mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
     mode === "pedestrian" && options.wheelchair,
     mode === "pedestrian" && !options.wheelchair && options.walkType === "hike",

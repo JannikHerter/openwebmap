@@ -74,7 +74,7 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
     if (mode == "transit" && o.bikeOnBoard) p += "bikes" to "1"
     if (mode == "transit" && o.parkRide) p += "pr" to "1"
     if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) p += "ev" to o.evRangeKm.toString()
-    if (car && o.eco) p += "eco" to "1"
+    if (car && o.vehicle != Vehicle.SCOOTER && o.eco) p += "eco" to "1"
     if (avoid.isNotEmpty()) p += "avoid" to avoid.joinToString(",")
     return p
 }
@@ -91,15 +91,16 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
         val h = params["th"]?.toDoubleOrNull()
         val w = params["tw"]?.toDoubleOrNull()
         val ev = params["ev"]?.toIntOrNull()
+        val vehicle = Vehicle.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["veh"] } ?: Vehicle.CAR
         o = o.copy(
-            vehicle = Vehicle.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["veh"] } ?: Vehicle.CAR,
+            vehicle = vehicle,
             avoidTolls = "tolls" in avoid,
             avoidHighways = "highways" in avoid,
             avoidPlanned = "planned" in avoid,
             truckHeightM = h?.takeIf { it in 1.5..5.0 } ?: o.truckHeightM,
             truckWeightT = w?.takeIf { it in 2.0..60.0 } ?: o.truckWeightT,
             evRangeKm = ev?.takeIf { it in 50..1000 } ?: 0,
-            eco = params["eco"] == "1",
+            eco = vehicle != Vehicle.SCOOTER && params["eco"] == "1",
         )
     }
     if (mode == "bicycle") o = o.copy(bikeType = BikeType.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["bike"] } ?: BikeType.CITY)

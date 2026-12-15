@@ -43,6 +43,14 @@ describe("route options in links", () => {
     }
   });
 
+  it("moped links ignore the old fuel-saving flag and leave it out when shared", async () => {
+    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
+    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+    const scooter = { ...DEFAULT_ROUTE_OPTIONS, vehicle: "scooter" as const, eco: true };
+    expect(routeOptionParams(scooter, "auto").toString()).toBe("veh=scooter");
+    expect(routeOptionsFrom(new URLSearchParams("veh=scooter&eco=1"), "auto").eco).toBe(false);
+  });
+
   it("a wheelchair walk and a truck route keep their options", async () => {
     const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
     const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
