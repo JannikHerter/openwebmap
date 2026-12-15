@@ -306,6 +306,24 @@ describe("isLoop", () => {
 describe("routes and their extras", () => {
   const route = (id: string, timeS: number) =>
     ({ id, timeS, lengthM: 1000, shape: [], maneuvers: [], via: [] }) as never;
+
+  it("keeps the selected route until the travel mode actually changes", () => {
+    const loaded = reducer(
+      { ...initialState, view: "directions", mode: "auto", waypoints: [place(6), place(7)] },
+      { type: "routesLoaded", routes: [route("r0", 600), route("r1", 660)] },
+    );
+    const picked = reducer(loaded, { type: "selectRoute", index: 1 });
+    expect(reducer(picked, { type: "setMode", mode: "auto" })).toBe(picked);
+
+    const walk = reducer(picked, { type: "setMode", mode: "pedestrian" });
+    expect(walk).toMatchObject({
+      mode: "pedestrian",
+      routes: [],
+      selectedRoute: 0,
+      routeStatus: "idle",
+    });
+  });
+
   it("adds the extras to the routes they belong to, keeping the selection", () => {
     const loaded = reducer(
       { ...initialState, view: "directions" },

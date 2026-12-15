@@ -586,6 +586,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return rest;
     }
     case "setMode": {
+      if (action.mode === state.mode) return state;
       // an Outing's Tour is on foot or by bike
       const { outing, ...rest } = clearRoutes(state);
       const tour = action.mode === "pedestrian" || action.mode === "bicycle";
