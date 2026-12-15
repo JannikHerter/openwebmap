@@ -1,22 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- For themed icons (Android 13+): the folded map and the pin in one colour. -->
+<!-- Themed icons use the layer's alpha. Cut the arrow and pin centre out of the silhouette. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="1.4"
-        android:scaleY="1.4"
-        android:translateX="9.2"
-        android:translateY="9.2">
-        <path
-            android:pathData="M12 19 25.3 15 38.7 19 52 15v30l-13.3 4-13.4-4L12 49ZM25.3 15v30M38.7 19v30"
-            android:strokeColor="#FF000000"
-            android:strokeLineJoin="round"
-            android:strokeWidth="2.5" />
-        <path
-            android:fillColor="#FF000000"
-            android:pathData="M44 30.5c-2-2.4-5-5.6-5-8.6a5 5 0 0 1 10 0c0 3-3 6.2-5 8.6Z" />
-    </group>
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M28 42Q28 40 30 39.3L45 34L51 36C49 45 57 53 64 62C71 53 79 45 77 35Q80 34 80 37V66Q80 68 78 68.7L63 74L45 68L31 73Q28 74 28 71Z M32 56L51 46L42 66L39.5 58.5Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M64 56C61 52 54 45 54 39A10 10 0 0 1 74 39C74 45 67 52 64 56Z M60.5 39a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0Z" />
 </vector>
