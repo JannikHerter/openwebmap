@@ -263,8 +263,7 @@ function cachedWalk(
   p: LatLon,
   maxS: number,
   reverse: boolean,
-  signal?: AbortSignal,
-  costing: WalkCosting = "pedestrian",
+  costing: WalkCosting,
 ): Promise<WalkAccess | undefined> {
   const key = `${p.lat.toFixed(6)},${p.lon.toFixed(6)},${maxS},${reverse ? 1 : 0},${costing}`;
   let v = accessCache.get(key);
@@ -277,7 +276,7 @@ function cachedWalk(
     if (maxS > 900) v.finally(() => accessCache.delete(key)).catch(() => {});
     accessCache.set(key, v);
   }
-  return signal ? raceAbort(v, signal) : v;
+  return v;
 }
 
 function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -392,14 +391,19 @@ export async function plan(
     !wheelchair &&
     !!deps.rental &&
     (preModes.has("RENTAL") || postModes.has("RENTAL") || directModes.has("RENTAL"));
-  const walkFromP =
+  const sharedFrom =
     preModes.has("WALK") || preModes.has("RENTAL") || rentalAny
-      ? cachedWalk(deps, from, preMax, false, signal, walking)
-      : Promise.resolve(undefined);
-  const walkToP =
+      ? cachedWalk(deps, from, preMax, false, walking)
+      : undefined;
+  const sharedTo =
     postModes.has("WALK") || postModes.has("RENTAL") || rentalAny
-      ? cachedWalk(deps, to, postMax, true, signal, walking)
-      : Promise.resolve(undefined);
+      ? cachedWalk(deps, to, postMax, true, walking)
+      : undefined;
+  // Bind the walks to this request only after both lookups succeed. If the second
+  // throws a 503, there's no Promise.all to handle an abort of the first.
+  const walkFromP =
+    sharedFrom && signal ? raceAbort(sharedFrom, signal) : Promise.resolve(sharedFrom);
+  const walkToP = sharedTo && signal ? raceAbort(sharedTo, signal) : Promise.resolve(sharedTo);
   const [walkFrom, walkTo, walkDirect, rent, parked] = await Promise.all([
     walkFromP,
     walkToP,

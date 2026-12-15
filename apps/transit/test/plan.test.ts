@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import { distanceM } from "../src/geo.ts";
@@ -294,6 +295,32 @@ describe("plan", () => {
       expect(distanceM({ lat, lon }, O)).toBeLessThanOrEqual(distanceM(X, O) + 1);
       expect(distanceM({ lat, lon }, X)).toBeLessThanOrEqual(distanceM(X, O) + 1);
     }
+  });
+
+  it("handles an abort when only the first of two walks fits under the limit", async () => {
+    const { deps, valhalla } = setup({ lat: 51, lon: 7 });
+    const query = (i: number, both = false) =>
+      new URLSearchParams({
+        fromPlace: `51,${7 + i / 1000}`,
+        toPlace: "51.1,8",
+        preTransitModes: "WALK",
+        postTransitModes: both ? "WALK" : "",
+        directModes: "",
+      });
+
+    // Start all requests before the first await so none of the 48 walks can finish.
+    const pending = Array.from({ length: 47 }, (_, i) => plan(deps, query(i)));
+    const controller = new AbortController();
+    const busy = plan(deps, query(47, true), controller.signal);
+    controller.abort();
+    // Another request can still use the last admitted walk, even at capacity.
+    pending.push(plan(deps, query(47)));
+
+    await expect(busy).rejects.toMatchObject({ name: "PlanError", status: 503 });
+    await Promise.all(pending);
+    expect(valhalla.calls).toHaveLength(48);
+    // Let Node report any unhandled rejection from the aborted request to Vitest.
+    await setImmediate();
   });
 
   it("rejects places that are neither coordinates nor stops", () => {
