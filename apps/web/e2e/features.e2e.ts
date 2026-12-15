@@ -164,6 +164,51 @@ test("truck routing waits for valid dimensions and shares the exact decimals", a
   });
 });
 
+test("choosing the same stop again ignores the cancelled map click", async ({ page, isMobile }) => {
+  await page.goto(
+    "/?dir=13.38,52.51;13.4,52.53;13.41,52.54&names=Origin|Via|Destination#map=15/52.517/13.39",
+  );
+  const destination = page.getByRole("combobox", { name: "Destination" });
+  const pin = page.getByRole("button", { name: "Click on the map to choose" }).last();
+  const hint = page.getByText("Click on the map to choose", { exact: true });
+  const canvas = page.locator(".maplibregl-canvas");
+  const position = isMobile ? { x: 120, y: 145 } : { x: 930, y: 330 };
+  await pin.click();
+  await expect(hint).toBeVisible();
+  await expect(canvas).toHaveCSS("cursor", "crosshair");
+
+  // Cancel and start again while the first click is still waiting for its address.
+  const reverse = "**/api/search/reverse?*";
+  let lookups = 0;
+  await page.route(reverse, async (route) => {
+    const cancelled = ++lookups === 1;
+    if (cancelled) {
+      await pin.click();
+      await expect(hint).toBeHidden();
+      await pin.click();
+      await expect(hint).toBeVisible();
+    }
+    const params = new URL(route.request().url()).searchParams;
+    const coordinates = [Number(params.get("lon")), Number(params.get("lat"))];
+    const properties = { name: cancelled ? "Cancelled pick" : "Fresh pick" };
+    await route.fulfill({ json: { features: [{ geometry: { coordinates }, properties }] } });
+  });
+  const first = page.waitForResponse(reverse);
+  await canvas.click({ position });
+  await (await first).finished();
+  // Give the handler a paint to apply the response before checking that nothing changed.
+  await page.evaluate(
+    () => new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame))),
+  );
+  await expect(destination).toHaveValue("Destination");
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect(hint).toBeVisible();
+
+  await canvas.click({ position: { x: position.x + 60, y: position.y } });
+  await expect(destination).toHaveValue("Fresh pick");
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+});
+
 test("optimise stop order puts the nearer stop first", async ({ page }) => {
   // Köln → Amsterdam → Düsseldorf → Utrecht: visiting Düsseldorf first is much shorter
   await page.goto(
