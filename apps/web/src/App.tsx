@@ -151,7 +151,8 @@ function UrlSync() {
 }
 
 function SearchBar() {
-  const { view, place, anchor, areaFrom } = useAppState();
+  const state = useAppState();
+  const { view, place, anchor, areaFrom } = state;
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
@@ -182,6 +183,8 @@ function SearchBar() {
     <div className="search-bar">
       <PlaceInput
         value={value}
+        // Toggling a category changes the selection within the same history entry.
+        choiceKey={`${pageKey(state)}:${state.categories.join(",")}`}
         initialQuery={initialQuery}
         placeholder={t("searchPlaceholder")}
         // all saved places, by list: on phones this is the way to reach them

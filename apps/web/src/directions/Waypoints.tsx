@@ -40,6 +40,13 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
   /** The handle a click or tap focused: no keyboard focus ring there until a key is pressed. */
   const [pointerGrip, setPointerGrip] = useState<number>();
 
+  // Two empty stops both have value null. A GPS reply still belongs only to the
+  // original row, even when another empty stop took its place.
+  const [rowVersions, setRowVersions] = useState<number[]>([]);
+  const invalidateRows = (affected: (index: number) => boolean) => {
+    setRowVersions(waypoints.map((_, i) => (rowVersions[i] ?? 0) + Number(affected(i))));
+  };
+
   // the menu closes on a press or the focus going elsewhere, and on Escape (back to its handle)
   useEffect(() => {
     if (menu === undefined) return;
@@ -85,6 +92,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
 
   const move = (from: number, to: number) => {
     if (from === to || to < 0 || to >= waypoints.length) return false;
+    invalidateRows((i) => i >= Math.min(from, to) && i <= Math.max(from, to));
     dispatch({ type: "setWaypoints", waypoints: moveItem(waypoints, from, to) });
     const name =
       waypoints[from]?.name ??
@@ -191,7 +199,10 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
       className="icon-button small swap"
       title={t("swap")}
       aria-label={t("swap")}
-      onClick={() => dispatch({ type: "swapWaypoints" })}
+      onClick={() => {
+        invalidateRows((i) => i !== waypoints.length - 1 - i);
+        dispatch({ type: "swapWaypoints" });
+      }}
     >
       <Icon name="swap" size={16} />
     </button>
@@ -223,8 +234,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
           <div
             // public transport goes start → destination: stops in between are left out
             className={`waypoint${mode === "transit" && !isFirst && !isLast ? " skipped" : ""}${drag?.from === i ? " lifted" : ""}`}
-            // biome-ignore lint/suspicious/noArrayIndexKey: waypoints have no identity besides their position
-            key={`${i}-${waypoints.length}`}
+            // biome-ignore lint/suspicious/noArrayIndexKey: a new stop takes the destination's index
+            key={`${i}-${isLast}`}
             style={dy ? { transform: `translateY(${dy}px)` } : undefined}
           >
             <button
@@ -282,6 +293,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
             </span>
             <PlaceInput
               value={wp}
+              choiceKey={rowVersions[i] ?? 0}
               placeholder={label}
               ariaLabel={label}
               allowMyLocation
@@ -292,15 +304,14 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               autoFocus={i === waypoints.findIndex((w) => !w)}
               onChange={(place) => {
                 dispatch({ type: "setWaypoint", index: i, place });
-                // on to the next field still empty (after the list has closed)
+                // Stops and focus can change while waiting for GPS or the list to close.
                 if (!place) return;
-                const next = waypoints.findIndex((w, j) => j !== i && !w);
-                if (next >= 0)
-                  setTimeout(() => {
-                    document
-                      .querySelectorAll<HTMLInputElement>(".waypoints .place-input input")
-                      [next]?.focus();
-                  }, 200);
+                setTimeout(() => {
+                  if (document.activeElement !== document.body) return;
+                  list.current
+                    ?.querySelector<HTMLInputElement>(".place-input input:placeholder-shown")
+                    ?.focus();
+                }, 200);
               }}
               trailing={
                 <button
@@ -309,9 +320,10 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
                   title={t("chooseOnMap")}
                   aria-label={t("chooseOnMap")}
                   aria-pressed={picking === i}
-                  onClick={() =>
-                    dispatch({ type: "pickOnMap", index: picking === i ? undefined : i })
-                  }
+                  onClick={() => {
+                    if (picking !== i) invalidateRows((j) => j === i);
+                    dispatch({ type: "pickOnMap", index: picking === i ? undefined : i });
+                  }}
                 >
                   <Icon name="pin" size={16} />
                 </button>
@@ -323,7 +335,10 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
                 className="icon-button small"
                 title={t("removeStop")}
                 aria-label={t("removeStop")}
-                onClick={() => dispatch({ type: "removeWaypoint", index: i })}
+                onClick={() => {
+                  invalidateRows((j) => j >= i);
+                  dispatch({ type: "removeWaypoint", index: i });
+                }}
               >
                 <Icon name="close" size={16} />
               </button>

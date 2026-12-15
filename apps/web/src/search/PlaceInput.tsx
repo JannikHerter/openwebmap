@@ -28,6 +28,8 @@ import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 
 interface Props {
   value: Place | null;
+  /** The page or waypoint this choice belongs to. The field can outlive either. */
+  choiceKey: string | number;
   placeholder: string;
   onChange: (place: Place | null) => void;
   /** Shown above the results when the input is empty and focused. */
@@ -102,6 +104,7 @@ function dedupe(places: Place[]): Place[] {
 
 export function PlaceInput({
   value,
+  choiceKey,
   placeholder,
   onChange,
   suggestions = [],
@@ -396,10 +399,23 @@ export function PlaceInput({
   const chooseRef = useRef<(place: Place, anchor?: Place) => Promise<void>>(async () => {});
   chooseRef.current = choose;
 
+  // getCurrentPosition can't be cancelled. Ignore its reply after another choice, an
+  // edit, a change of page or waypoint, or when the field goes away.
+  const choice = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new target invalidates the last choice
+  useLayoutEffect(() => {
+    setLocationError(false);
+    return () => {
+      choice.current++;
+    };
+  }, [choiceKey, value?.id]);
+
   /** `anchor`: the place a nearby list is around, when it was found after this render. */
   async function choose(place: Place, anchor = anchorPlace) {
+    const id = ++choice.current;
     inputRef.current?.blur();
     setFocused(false);
+    setLocationError(false);
     onFocusChange?.(false);
     if (place.id === INTENT_ID && onCategory && intent) {
       setText("");
@@ -413,7 +429,7 @@ export function PlaceInput({
       const around =
         anchor ??
         (intent.nearMe ? (recent ?? (await myLocationPlace().catch(() => undefined))) : undefined);
-      onCategory(intent, around);
+      if (id === choice.current) onCategory(intent, around);
       return;
     }
     if (place.id.startsWith(BRAND_PREFIX)) {
@@ -425,13 +441,13 @@ export function PlaceInput({
       return;
     }
     if (place.isMyLocation && place.lngLat[0] === 0) {
-      try {
-        setLocationError(false);
-        onChange(await myLocationPlace());
-      } catch {
-        // denied or no fix: say so next to the field, and stay in it to type a place instead
+      const here = await myLocationPlace().catch(() => undefined);
+      if (id !== choice.current) return;
+      if (here) onChange(here);
+      else {
+        // Denied or no fix: offer typing instead, unless the user moved on to another field.
         setLocationError(true);
-        inputRef.current?.focus();
+        if (document.activeElement === document.body) inputRef.current?.focus();
       }
       return;
     }
@@ -459,6 +475,7 @@ export function PlaceInput({
           // biome-ignore lint/a11y/noAutofocus: focusing the search field is the expected behaviour
           autoFocus={autoFocus}
           onChange={(e) => {
+            choice.current++;
             setText(e.target.value);
             setActive(-1);
             setLocationError(false);
@@ -474,6 +491,8 @@ export function PlaceInput({
           onBlur={() => {
             // delay so clicks on results register
             setTimeout(() => {
+              // Already back to type instead, or to retry after a quick denial.
+              if (document.activeElement === inputRef.current) return;
               setFocused(false);
               onFocusChange?.(false);
               setText(valueRef.current?.name ?? "");
