@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -128,6 +129,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var zoom by remember { mutableStateOf(0.0) }
     // how to use the street photos' layer, until a photo was opened from it (web: its hint)
     var streetHintDone by rememberSaveable { mutableStateOf(false) }
+    // Explain a gap once, even when panning around outside the downloaded regions.
+    val missingRegion = ui.offline && !ui.offlineCovered
+    var coverageHintDone by rememberSaveable(missingRegion) { mutableStateOf(false) }
     // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
     var tappedRoutes by remember { mutableStateOf<MapTap.Routes?>(null) }
     tappedRoutes?.let { tap ->
@@ -406,6 +410,15 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             val footer: (@Composable () -> Unit)? =
                 if (hasDirectionsFooter(ui, prefs)) ({ DirectionsFooter(vm, ui, prefs) }) else null
             val buttons: @Composable (Modifier) -> Unit = { modifier ->
+                // Give the user time to read it on the map after switching offline in Settings.
+                val explainGap = missingRegion && !coverageHintDone && ui.panel != Panel.OFFLINE && ui.panel != Panel.SETTINGS
+                if (explainGap) {
+                    val accessibility = LocalAccessibilityManager.current
+                    LaunchedEffect(Unit) {
+                        delay(accessibility?.calculateRecommendedTimeoutMillis(5_000L, containsText = true) ?: 5_000L)
+                        coverageHintDone = true
+                    }
+                }
                 MapButtons(
                     modifier = modifier,
                     prefs = prefs,
@@ -447,7 +460,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         !ui.offline && prefs.layers.streetPhotos && zoom < STREET_TILES_MIN_ZOOM -> stringResource(R.string.streetPhotosZoomIn)
                         !ui.offline && prefs.layers.streetPhotos && !streetHintDone -> stringResource(R.string.streetPhotosHint)
                         !ui.offline -> null
-                        !ui.offlineCovered -> stringResource(R.string.offlineNoMapHere)
+                        explainGap -> stringResource(R.string.offlineNoMapHere)
                         else -> stringResource(R.string.offlineBadge)
                     },
                 )
