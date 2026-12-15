@@ -9,6 +9,7 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import type { Place } from "../search/photon.ts";
+import type { FollowedTrack } from "../state.tsx";
 
 export interface StageEnd {
   stopId: string;
@@ -109,8 +110,11 @@ const stopPlace = (end: StageEnd): Place => ({
  * The trip a Stage becomes: from its first stop to its last, along the route (a track: the
  * stops to and from the route are walked as the router finds).
  */
-export function stageTrip(stage: Stage): { waypoints: Place[]; track: LngLat[] } {
+export function stageTrip(stage: Stage): { waypoints: Place[]; track: FollowedTrack } {
   const from = stopPlace(stage.from);
   const to = stopPlace(stage.to);
-  return { waypoints: [from, to], track: [from.lngLat, ...stageLine(stage), to.lngLat] };
+  return {
+    waypoints: [from, to],
+    track: { points: [from.lngLat, ...stageLine(stage), to.lngLat], stageName: stage.route.name },
+  };
 }

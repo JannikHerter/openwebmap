@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
-import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } from "./state.tsx";
+import {
+  activeTrack,
+  initialState,
+  isLoop,
+  reducer,
+  rememberTrack,
+  restoredTrack,
+  routeRequestKey,
+  tripKey,
+} from "./state.tsx";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
@@ -76,9 +85,9 @@ describe("reducer", () => {
       waypoints: [place(1), place(2)],
       outing: { approach: "transit" },
       leave: 5,
-      track,
+      track: { points: track, stageName: "E10" },
     });
-    expect(stage.track).toBe(track);
+    expect(stage.track?.stageName).toBe("E10");
     expect(stage.mode).toBe("pedestrian");
     const tour = reducer(stage, {
       type: "planTour",
@@ -281,6 +290,24 @@ describe("GPX tracks", () => {
       { id: "a", name: "start", lngLat: [6, 51] },
       { id: "b", name: "end", lngLat: [7, 51] },
     ],
+  });
+
+  it("remembers a Stage name with its points and still reads older unnamed tracks", () => {
+    let stored = JSON.stringify(track);
+    vi.stubGlobal("sessionStorage", {
+      getItem: () => stored,
+      setItem: (_key: string, value: string) => {
+        stored = value;
+      },
+    });
+    try {
+      expect(restoredTrack()).toEqual({ points: track });
+      const stage = { points: track, stageName: "E10" };
+      rememberTrack(stage);
+      expect(restoredTrack()).toEqual(stage);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("is followed while the trip runs between its ends", () => {

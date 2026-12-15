@@ -1023,6 +1023,12 @@ export function DirectionsPanel() {
               <span>{t("start")}</span>
             </button>
           </StickySummary>
+          {following && state.track?.stageName && mode === "pedestrian" ? (
+            <div>
+              <strong>{state.track.stageName}</strong>
+              <p className="hint">{t("hikesStopToStop")}</p>
+            </div>
+          ) : null}
           {state.outing && (mode === "pedestrian" || mode === "bicycle") ? (
             <OutingCard
               outing={state.outing}
