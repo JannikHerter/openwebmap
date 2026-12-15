@@ -10,7 +10,13 @@ import {
   useDispatch,
 } from "../state.tsx";
 import { optionsQuery, planTransit, TransitError } from "../transit/motis.ts";
-import { fetchRoutes, fetchTrackRoute, type RouteOptions, RoutingError } from "./valhalla.ts";
+import {
+  fetchRoutes,
+  fetchTrackRoute,
+  invalidTruck,
+  type RouteOptions,
+  RoutingError,
+} from "./valhalla.ts";
 
 /** Fetches routes whenever waypoints, mode or options change. Renders nothing. */
 export function RouteController() {
@@ -21,7 +27,8 @@ export function RouteController() {
   const dispatch = useDispatch();
   const active = view === "directions" || view === "navigating";
   const points = waypoints.filter((w) => w !== null).map((w) => w.lngLat);
-  const complete = waypoints.every((w) => w !== null) && points.length >= 2;
+  const complete =
+    waypoints.every((w) => w !== null) && points.length >= 2 && !invalidTruck(mode, options);
   const key = routeRequestKey(state);
   // a route navigation took over as it is (a faster way): nothing to ask the router
   const taken = state.takenRoute === key;

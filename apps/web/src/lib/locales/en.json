@@ -574,6 +574,8 @@
   "vehicleScooterShort": "Moped",
   "truckHeight": "Height (m)",
   "truckWeight": "Weight (t)",
+  "truckRange": "Enter a value between {min} and {max}.",
+  "truckDimensionsInvalid": "Check the truck dimensions in Options.",
   "bikeType": "Bike",
   "bikeCity": "City / trekking bike",
   "bikeRoad": "Road bike",

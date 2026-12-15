@@ -574,6 +574,8 @@
   "vehicleScooterShort": "Moped",
   "truckHeight": "Yükseklik (m)",
   "truckWeight": "Ağırlık (t)",
+  "truckRange": "{min} ile {max} arasında bir değer girin.",
+  "truckDimensionsInvalid": "Seçenekler bölümünde kamyonun ölçülerini kontrol edin.",
   "bikeType": "Bisiklet",
   "bikeCity": "Şehir / tur bisikleti",
   "bikeRoad": "Yol bisikleti",

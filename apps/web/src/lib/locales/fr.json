@@ -574,6 +574,8 @@
   "vehicleScooterShort": "Cyclomoteur",
   "truckHeight": "Hauteur (m)",
   "truckWeight": "Poids (t)",
+  "truckRange": "Saisissez une valeur entre {min} et {max}.",
+  "truckDimensionsInvalid": "Vérifiez les dimensions du poids lourd dans les options.",
   "bikeType": "Vélo",
   "bikeCity": "Vélo de ville / trekking",
   "bikeRoad": "Vélo de route",

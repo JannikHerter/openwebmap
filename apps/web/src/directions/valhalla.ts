@@ -25,9 +25,9 @@ export interface RouteOptions {
   avoidHighways: boolean;
   avoidFerries: boolean;
   vehicle: Vehicle;
-  /** Truck dimensions (only used for vehicle "truck"). */
-  truckHeightM: number;
-  truckWeightT: number;
+  /** null while a truck dimension needs correcting. Never route with a substitute. */
+  truckHeightM: number | null;
+  truckWeightT: number | null;
   bikeType: BikeType;
   wheelchair: boolean;
   walkType: WalkType;
@@ -56,6 +56,23 @@ export interface RouteOptions {
   evRangeKm: number;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
   eco: boolean;
+}
+
+/** The ranges shared by the web and Android trip links. */
+export const TRUCK_HEIGHT = { min: 1.5, max: 5 };
+export const TRUCK_WEIGHT = { min: 2, max: 60 };
+
+export function truckDimension(value: number | null, { min, max }: { min: number; max: number }) {
+  return typeof value === "number" && value >= min && value <= max ? value : null;
+}
+
+export function invalidTruck(mode: TravelMode, options: RouteOptions): boolean {
+  return (
+    mode === "auto" &&
+    options.vehicle === "truck" &&
+    (truckDimension(options.truckHeightM, TRUCK_HEIGHT) === null ||
+      truckDimension(options.truckWeightT, TRUCK_WEIGHT) === null)
+  );
 }
 
 export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
@@ -399,8 +416,9 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
     // fuel-saving: Valhalla plans (and times) the trip at no more than 100 km/h
     if (o.eco && o.vehicle !== "truck") vehicle.top_speed = 100;
     if (o.vehicle === "truck") {
-      vehicle.height = clamp(o.truckHeightM, 1.5, 5);
-      vehicle.weight = clamp(o.truckWeightT, 2, 60);
+      if (invalidTruck(mode, o)) throw new RangeError("Invalid truck dimensions");
+      vehicle.height = o.truckHeightM;
+      vehicle.weight = o.truckWeightT;
     }
     return { [costing]: vehicle };
   }

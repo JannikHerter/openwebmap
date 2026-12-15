@@ -10,7 +10,7 @@ import {
 } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import { type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
+import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
@@ -45,12 +45,16 @@ import {
   type BikeType,
   fetchModeDurations,
   hasSteps,
+  invalidTruck,
   optimizeStopOrder,
   type Route,
   type RouteOptions,
   routeLimitM,
   type StreetMode,
+  TRUCK_HEIGHT,
+  TRUCK_WEIGHT,
   type TravelMode,
+  truckDimension,
   type Vehicle,
 } from "./valhalla.ts";
 import { Waypoints } from "./Waypoints.tsx";
@@ -117,6 +121,51 @@ function EvRangeField({ rangeKm, set }: { rangeKm: number; set: (km: number) => 
   );
 }
 
+/** Keep a typo in the field for correction, out of the route and saved settings. */
+function TruckField({
+  label,
+  range,
+  value,
+  set,
+}: {
+  label: string;
+  range: { min: number; max: number };
+  value: number | null;
+  set: (value: number | null) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const id = useId();
+  const invalid = truckDimension(value, range) === null;
+  return (
+    <div>
+      <label>
+        {label}
+        <input
+          type="number"
+          inputMode="decimal"
+          min={range.min}
+          max={range.max}
+          step="any"
+          required
+          aria-invalid={invalid}
+          aria-describedby={invalid ? id : undefined}
+          value={value ?? draft}
+          onChange={(e) => {
+            const next = truckDimension(e.target.valueAsNumber, range);
+            setDraft(next === null ? e.target.value : "");
+            set(next);
+          }}
+        />
+      </label>
+      {invalid ? (
+        <div className="status error" id={id} role="alert">
+          {t("truckRange", { min: range.min.toLocaleString(locale), max: range.max })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
@@ -153,36 +202,18 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
       ) : null}
       {mode === "auto" && options.vehicle === "truck" ? (
         <div className="truck-dimensions">
-          <label>
-            {t("truckHeight")}
-            <input
-              type="number"
-              inputMode="decimal"
-              min={1.5}
-              max={5}
-              step={0.1}
-              value={options.truckHeightM}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 0) set({ truckHeightM: v });
-              }}
-            />
-          </label>
-          <label>
-            {t("truckWeight")}
-            <input
-              type="number"
-              inputMode="decimal"
-              min={2}
-              max={60}
-              step={0.5}
-              value={options.truckWeightT}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 0) set({ truckWeightT: v });
-              }}
-            />
-          </label>
+          <TruckField
+            label={t("truckHeight")}
+            range={TRUCK_HEIGHT}
+            value={options.truckHeightM}
+            set={(truckHeightM) => set({ truckHeightM })}
+          />
+          <TruckField
+            label={t("truckWeight")}
+            range={TRUCK_WEIGHT}
+            value={options.truckWeightT}
+            set={(truckWeightT) => set({ truckWeightT })}
+          />
         </div>
       ) : null}
       {mode === "bicycle" ? (
@@ -369,6 +400,11 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
         {/* after the buttons, also for the keyboard: it is drawn on a row of its own */}
         {timed ? <TransitDateTime /> : null}
       </div>
+      {shown !== "options" && invalidTruck(mode, options) ? (
+        <p className="status error" role="alert">
+          {t("truckDimensionsInvalid")}
+        </p>
+      ) : null}
       {shown === "options" ? (
         <section className="route-extra" id={panelId} aria-label={t("options")}>
           {mode === "transit" ? (
@@ -485,7 +521,13 @@ function OptimizeStops() {
   const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the trip changes
   useEffect(() => setStatus("idle"), [waypoints, mode]);
-  if (mode === "transit" || waypoints.length < 4 || !waypoints.every(Boolean)) return null;
+  if (
+    mode === "transit" ||
+    invalidTruck(mode, options) ||
+    waypoints.length < 4 ||
+    !waypoints.every(Boolean)
+  )
+    return null;
   const places = waypoints as Place[];
   const run = () => {
     setStatus("busy");

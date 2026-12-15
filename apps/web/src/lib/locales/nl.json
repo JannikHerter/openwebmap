@@ -574,6 +574,8 @@
   "vehicleScooterShort": "Bromfiets",
   "truckHeight": "Hoogte (m)",
   "truckWeight": "Gewicht (t)",
+  "truckRange": "Vul een waarde tussen {min} en {max} in.",
+  "truckDimensionsInvalid": "Controleer de afmetingen van de vrachtwagen bij Opties.",
   "bikeType": "Fiets",
   "bikeCity": "Stads- / toerfiets",
   "bikeRoad": "Racefiets",

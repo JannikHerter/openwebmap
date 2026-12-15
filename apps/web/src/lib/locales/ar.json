@@ -642,6 +642,8 @@
   "vehicleScooterShort": "دراجة بخارية",
   "truckHeight": "الارتفاع (م)",
   "truckWeight": "الوزن (طن)",
+  "truckRange": "أدخل قيمة بين {min} و{max}.",
+  "truckDimensionsInvalid": "تحقّق من أبعاد الشاحنة في الخيارات.",
   "bikeType": "الدراجة",
   "bikeCity": "دراجة مدينة / رحلات",
   "bikeRoad": "دراجة طريق",
