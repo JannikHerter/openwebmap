@@ -1,6 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { GbfsStore } from "../src/gbfs/store.ts";
 import { distanceM } from "../src/geo.ts";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
 import {
@@ -10,8 +11,10 @@ import {
   plan,
   pruneOffsets,
   slowerThanDirect,
+  streetLeg,
   withoutSteps,
 } from "../src/plan.ts";
+import { RentalPlanner } from "../src/rental.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -83,6 +86,54 @@ function setup(origin: { lat: number; lon: number }) {
 }
 
 describe("plan", () => {
+  it.each([
+    { abort: "quick", lon: 6.95 },
+    { abort: "full", lon: 6.96 },
+    { abort: "neither", lon: 6.97 },
+    { abort: "both", lon: 6.98 },
+  ])("shares the rental plan when cancelling $abort during the walks", async ({ abort, lon }) => {
+    // Different points per case so both walking trees start cold.
+    const from = { name: "START", lat: 50.95, lon };
+    const to = { name: "END", ...offset(from, 0, 4900) };
+    const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();
+    const valhalla = new FakeValhalla([]);
+    const rental = new RentalPlanner(new GbfsStore(), motis, valhalla);
+    const leg = streetLeg("RENTAL", from, to, T0, 900, 4900, []);
+    const { startTime, endTime, duration } = leg;
+    const ride = { startTime, endTime, duration, transfers: 0, legs: [leg] };
+    const rent = vi.spyOn(rental, "plan").mockResolvedValue({ direct: [ride] });
+    const deps = { motis, valhalla, rental, maxPrePostS: 2700, maxDirectS: 7200 };
+    const query = (numItineraries: string) =>
+      new URLSearchParams({
+        fromPlace: `${from.lat},${from.lon}`,
+        toPlace: `${to.lat},${to.lon}`,
+        time: iso(T0),
+        preTransitModes: "WALK,RENTAL",
+        postTransitModes: "WALK,RENTAL",
+        directModes: "WALK,RENTAL",
+        maxDirectTime: "1200",
+        numItineraries,
+      });
+    const quick = new AbortController();
+    const full = new AbortController();
+    const results = Promise.allSettled([
+      plan(deps, query("1"), quick.signal),
+      plan(deps, query("5"), full.signal),
+    ]);
+    // Cancel synchronously, before either async expansion can finish the walks.
+    if (abort === "quick" || abort === "both") quick.abort();
+    if (abort === "full" || abort === "both") full.abort();
+
+    const cancelled = { status: "rejected", reason: { name: "AbortError" } };
+    const planned = { status: "fulfilled", value: { direct: [ride], itineraries: [] } };
+    expect(await results).toMatchObject([
+      quick.signal.aborted ? cancelled : planned,
+      full.signal.aborted ? cancelled : planned,
+    ]);
+    expect(valhalla.calls).toEqual(["expansion pedestrian fwd", "expansion pedestrian rev"]);
+    expect(rent).toHaveBeenCalledTimes(abort === "both" ? 0 : 1);
+  });
+
   it("hands MOTIS walking offsets (whole minutes, rounded up) and fills in the walks", async () => {
     const O = { lat: 52.5, lon: 13.3 };
     const { X, motis, deps } = setup(O);

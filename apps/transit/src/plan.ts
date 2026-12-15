@@ -301,9 +301,9 @@ function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
  * Shared-vehicle options being computed, per trip: the app asks for a quick and a full plan
  * of the same trip at once. Only while in flight: a finished one holds its Valhalla trees.
  */
-const rentalInFlight = new Map<string, Promise<RentalTrip>>();
+const rentalInFlight = new Map<string, { waiting: number; trip?: Promise<RentalTrip> }>();
 
-function cachedRental(
+async function cachedRental(
   rental: RentalPlanner,
   q: Omit<RentalTripInput, "walkFrom" | "walkTo" | "signal">,
   walkFromP: Promise<WalkAccess | undefined>,
@@ -324,19 +324,29 @@ function cachedRental(
     q.arriveBy,
     Math.floor(q.time.getTime() / 60_000),
   ].join(",");
-  let v = rentalInFlight.get(key);
-  if (!v) {
-    // not tied to this request's signal: another request may use it
-    v = detach(() =>
-      Promise.all([walkFromP, walkToP]).then(([wf, wt]) =>
-        rental.plan({ ...q, ...(wf ? { walkFrom: wf } : {}), ...(wt ? { walkTo: wt } : {}) }),
-      ),
-    );
-    const done = () => rentalInFlight.delete(key);
-    v.then(done, done);
-    rentalInFlight.set(key, v);
+  let job = rentalInFlight.get(key);
+  if (!job) {
+    job = { waiting: 0 };
+    rentalInFlight.set(key, job);
   }
-  return signal ? raceAbort(v, signal) : v;
+  // Join before waiting so a request that needs a fresh walking tree can still use
+  // a ride that finishes first. Each request can cancel its own wait for the walks.
+  if (!job.trip) {
+    job.waiting++;
+    try {
+      const [walkFrom, walkTo] = await Promise.all([walkFromP, walkToP]);
+      signal?.throwIfAborted();
+      if (!job.trip) {
+        job.trip = detach(() => rental.plan({ ...q, walkFrom, walkTo }));
+        const done = () => rentalInFlight.delete(key);
+        job.trip.then(done, done);
+      }
+    } finally {
+      job.waiting--;
+      if (!job.waiting && !job.trip) rentalInFlight.delete(key);
+    }
+  }
+  return signal ? raceAbort(job.trip, signal) : job.trip;
 }
 
 /** Parameters MOTIS must not see: we do the street routing. */
@@ -431,8 +441,8 @@ export async function plan(
           walkToP,
           signal,
         ).catch((e) => {
-          // without shared vehicles rather than no plan at all
-          if (signal?.aborted) throw e;
+          // A rental failure can fall back to walking. A busy server (detach) still returns 503.
+          if (signal?.aborted || e instanceof PlanError) throw e;
           console.error(
             `${new Date().toISOString()} sharing failed, planning on foot:`,
             e instanceof Error ? e.message : e,
