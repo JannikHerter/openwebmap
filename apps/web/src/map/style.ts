@@ -871,7 +871,21 @@ export function carryOverOverlays(
   const base = [...next.layers];
   if (labelIndex >= 0) base.splice(labelIndex, 0, ...below);
   else base.push(...below);
-  return { ...next, sources, layers: [...base, ...above] };
+  // Pitch and globe settings are applied on the live map. Resetting them here and
+  // immediately setting them back makes MapLibre lay out all the visible tiles twice.
+  const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);
+  if (buildings?.type === "fill-extrusion" && buildings.layout?.visibility === "visible") {
+    const index = base.findIndex((l) => l.id === BUILDINGS_3D_LAYER);
+    const layer = base[index];
+    if (layer?.type === "fill-extrusion")
+      base[index] = { ...layer, layout: { ...layer.layout, visibility: "visible" } };
+  }
+  return {
+    ...(previous.projection ? { projection: previous.projection } : {}),
+    ...next,
+    sources,
+    layers: [...base, ...above],
+  };
 }
 
 function isBelowLabels(layer: LayerSpecification): boolean {

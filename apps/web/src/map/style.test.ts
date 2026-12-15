@@ -174,6 +174,22 @@ describe("transit badge", () => {
 });
 
 describe("carryOverOverlays", () => {
+  it("keeps the active projection and building visibility while adding terrain", () => {
+    const globe = { ...base, globe: true, terrain: true };
+    const previous = buildStyle(globe);
+    previous.projection = { type: "globe" };
+    const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);
+    if (buildings?.type !== "fill-extrusion") throw new Error("Missing buildings");
+    buildings.layout = { visibility: "visible" };
+
+    const tilted = carryOverOverlays(previous, buildStyle({ ...globe, terrain3d: true }));
+    expect(tilted.projection).toEqual(previous.projection);
+    expect(tilted.terrain?.source).toBe(TERRAIN_SOURCE);
+    expect(tilted.layers.find((l) => l.id === BUILDINGS_3D_LAYER)).toEqual(buildings);
+    const lite = carryOverOverlays(tilted, buildStyle({ ...globe, lite: true }));
+    expect(ids(lite)).not.toContain(BUILDINGS_3D_LAYER);
+  });
+
   it("keeps app overlays but not the previous style's own layers", () => {
     const previous = buildStyle({ ...base, base: "satellite", terrain: true });
     previous.sources["owm-flow"] = {

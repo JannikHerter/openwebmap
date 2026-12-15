@@ -438,7 +438,7 @@ export function MapView({ children }: { children?: ReactNode }) {
     });
     const onPitch = () => syncBuildings3d(instance);
     instance.on("pitch", onPitch);
-    // the style swap (light/dark) recreates the layer hidden
+    // First load and switching from lite to full detail create the layer hidden.
     instance.on("styledata", onPitch);
     trackBuildingParts(instance, trackLabelOcclusion(instance));
     // debugging/e2e aid in development only
