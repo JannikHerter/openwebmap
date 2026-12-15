@@ -2,6 +2,7 @@ package org.openwebmap.app
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Rect
@@ -53,6 +54,25 @@ class CarMapSurfaceTest {
         override fun onZoomedByUser(delta: Double, focus: PointF?) = Unit
     }
 
+    private fun showsLabel(frame: Bitmap, x: Int, y: Int): Boolean {
+        val colours = HashSet<Int>()
+        for (dy in -24..24 step 2) for (dx in -24..24 step 2) colours += frame.getPixel(x + dx, y + dy)
+        return colours.size >= 3
+    }
+
+    private fun showsCar(frame: Bitmap, x: Int, y: Int, density: Float): Boolean {
+        // The blue disc extends 17 dp from the centre. It used to shrink to 7 on the car
+        // display. Look between the car and the rim, then for white strokes inside the disc.
+        val blue = frame.getPixel(x - (13 * density).toInt(), y)
+        if (Color.blue(blue) - Color.red(blue) < 80) return false
+        val r = (8 * density).toInt()
+        for (dy in -r..r) for (dx in -r..r) {
+            val pixel = frame.getPixel(x + dx, y + dy)
+            if (minOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) > 210) return true
+        }
+        return false
+    }
+
     /**
      * Waits until the reader has a frame that shows our own drawing where it belongs: the
      * marker and car icon in the middle of the area the templates leave free, or
@@ -60,7 +80,7 @@ class CarMapSurfaceTest {
      * need no server, only the style. The frame is kept as a picture with the test's other
      * output (Gradle copies it to build/outputs/connected_android_test_additional_output).
      */
-    private fun drewTheMap(reader: ImageReader, timeoutMs: Long, name: String, centerX: Int, centerY: Int): Boolean {
+    private fun drewTheMap(reader: ImageReader, timeoutMs: Long, name: String, centerX: Int, centerY: Int, density: Float? = null): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         var seenAt = 0L
         var last: Bitmap? = null
@@ -68,16 +88,12 @@ class CarMapSurfaceTest {
             // a map at rest draws no new frames: the newest one seen is what the screen shows
             reader.acquireLatestImage()?.use { image -> last = bitmap(image) }
             val frame = last
-            if (frame != null) {
-                val colours = HashSet<Int>()
-                for (y in centerY - 24..centerY + 24 step 2) for (x in centerX - 24..centerX + 24 step 2) colours += frame.getPixel(x, y)
-                if (colours.size >= 3) {
-                    // a moment more, so tiles from a running stack make it into the picture
-                    if (seenAt == 0L) seenAt = System.currentTimeMillis()
-                    if (System.currentTimeMillis() - seenAt >= 4_000) {
-                        save(frame, name)
-                        return true
-                    }
+            if (frame != null && if (density != null) showsCar(frame, centerX, centerY, density) else showsLabel(frame, centerX, centerY)) {
+                // a moment more, so tiles from a running stack make it into the picture
+                if (seenAt == 0L) seenAt = System.currentTimeMillis()
+                if (System.currentTimeMillis() - seenAt >= 4_000) {
+                    save(frame, name)
+                    return true
                 }
             }
             Thread.sleep(200)
@@ -136,11 +152,11 @@ class CarMapSurfaceTest {
             renderer.follow(COLOGNE, 0.0, 15.0, 45.0, animate = false)
         }
         // 300 px of the 800 are taken by a template: the camera aims at the middle of the rest
-        assertTrue("marker and car are not where the free area's middle is", drewTheMap(reader, 40_000, "car-map-light", 550, 240))
+        assertTrue("no car in the free area's middle", drewTheMap(reader, 40_000, "car-map-light", 550, 240, 1f))
         assertEquals(800 to 480, listener.size)
         assertEquals(Rect(300, 0, 800, 480), listener.area)
 
-        // Offline mode with a connection, during guidance. The route and arrow stay
+        // Offline mode with a connection, during guidance. The route and car stay
         // visible, with an explanation at the bottom of the area beside the turn card.
         instrumentation.runOnMainSync {
             app.container.settings.update { it.copy(offline = true) }
@@ -148,7 +164,7 @@ class CarMapSurfaceTest {
             renderer.setMarkers(emptyList())
             val route = Route("test", TravelMode.CAR, shape = shape, maneuvers = emptyList(), lengthM = 1100.0, timeS = 100.0)
             renderer.setRoutes(listOf(route), 0)
-            renderer.setMe(MePuck(COLOGNE, null, 0.0))
+            renderer.setMe(MePuck(COLOGNE, null, 0.0, icon = NavigationIcon.CAR))
             renderer.setStyle(false, app.container.settings.serverUrl, "de", app.container.offlineMapHere())
         }
         assertTrue("missing explanation beside the turn card", drewTheMap(reader, 40_000, "car-map-gap-guidance", 550, 450))
@@ -163,7 +179,7 @@ class CarMapSurfaceTest {
             renderer.setMe(MePuck(COLOGNE, null, 90.0, icon = NavigationIcon.CAR))
             renderer.follow(COLOGNE, 0.0, 15.0, 0.0, animate = false)
         }
-        assertTrue("nothing of ours was drawn into the new surface", drewTheMap(larger, 40_000, "car-map-dark", 640, 360))
+        assertTrue("no car on the new surface", drewTheMap(larger, 40_000, "car-map-dark", 640, 360, 1.5f))
 
         // Browsing, now on the larger night map without a turn card.
         instrumentation.runOnMainSync {

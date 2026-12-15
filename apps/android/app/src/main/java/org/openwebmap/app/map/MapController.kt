@@ -1124,11 +1124,9 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // hundreds of pixels wide with them; scaled as a whole, the corners of a long ref get a
         // little wider
         style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true)
-        style.addImage(IMG_POSITION, requireNotNull(ContextCompat.getDrawable(context, R.drawable.nav_position)).toBitmap())
+        style.addImage(IMG_POSITION, navigationBitmap(R.drawable.nav_position))
         for (icon in NavigationIcon.entries) {
-            val drawable = requireNotNull(ContextCompat.getDrawable(context, icon.drawable)).mutate()
-            drawable.setTint(Color.WHITE)
-            style.addImage(icon.image, drawable.toBitmap())
+            style.addImage(icon.image, navigationBitmap(icon.drawable, Color.WHITE))
         }
         style.addImage(IMG_CONE, coneBitmap())
         style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
@@ -1203,6 +1201,14 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // MapLibre takes the image's pixel ratio from its density
         bitmap.density = (TB_RATIO * android.util.DisplayMetrics.DENSITY_DEFAULT).toInt()
         return bitmap
+    }
+
+    private fun navigationBitmap(@DrawableRes id: Int, tint: Int? = null): Bitmap {
+        val drawable = requireNotNull(ContextCompat.getDrawable(context, id)).mutate()
+        if (tint != null) drawable.setTint(tint)
+        // MapLibre reads the pixel ratio from the bitmap. On Android Auto the drawable is
+        // sized for the car display, but toBitmap() gives it the phone's density by default.
+        return drawable.toBitmap().apply { density = context.resources.displayMetrics.densityDpi }
     }
 
     /** A beam fading outwards from the middle, pointing up: the middle is the position. */
