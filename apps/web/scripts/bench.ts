@@ -618,15 +618,25 @@ async function benchRoute() {
       const here = page.getByRole("option", { name: "Your location" });
       await here.waitFor();
       // Resource Timing can omit requests cancelled by a rerender. Count them when sent.
-      const calls: Request[] = [];
+      let routeCalls = 0;
+      const pending = new Set<Request>();
+      let drained: (() => void) | undefined;
       let httpErrors = 0;
       const isRoute = (url: string) => {
         const path = new URL(url).pathname;
         return path.startsWith("/api/route/") || path === "/api/traffic/v1/events/along";
       };
       page.on("request", (req) => {
-        if (isRoute(req.url())) calls.push(req);
+        if (!isRoute(req.url())) return;
+        routeCalls++;
+        pending.add(req);
       });
+      // A cancellation after headers can leave Playwright's response.finished() pending.
+      const finish = (req: Request) => {
+        if (pending.delete(req) && !pending.size) drained?.();
+      };
+      page.on("requestfinished", finish);
+      page.on("requestfailed", finish);
       page.on("response", (res) => {
         if (isRoute(res.url()) && res.status() >= 400) {
           httpErrors++;
@@ -644,18 +654,18 @@ async function benchRoute() {
       const toSharpMs = await untilIdle(page, clicked);
       // A late comparison can start another report lookup after the map is sharp.
       // Let the page apply each batch of responses before counting the final calls.
-      let routeCalls = 0;
-      while (routeCalls < calls.length) {
-        const batch = calls.slice(routeCalls);
-        routeCalls = calls.length;
-        await Promise.allSettled(batch.map(async (req) => (await req.response())?.finished()));
+      do {
+        if (pending.size)
+          await new Promise<void>((done) => {
+            drained = done;
+          });
         await page.evaluate(
           () =>
             new Promise<void>((done) =>
               requestAnimationFrame(() => requestAnimationFrame(() => done())),
             ),
         );
-      }
+      } while (pending.size);
       const frames = await stopFrames(page);
       record(target, "route", { summaryMs, toSharpMs, routeCalls, httpErrors, ...frames });
       await context.close();
