@@ -111,7 +111,7 @@ function run(
 const remoteBuild = (env: Record<string, string> = {}, phases: string[] = []) =>
   run("remote-build.sh", ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
 
-describe("remote-build.sh, TILES_ON=serve", { timeout: 30_000 }, () => {
+describe("remote-build.sh, TILES_ON=serve", () => {
   it("downloads the basemap, world overview and terrain on the serve host and renames them in", async () => {
     daysAgo(join(serveData(), "tiles/terrain.pmtiles"), 100);
     // a request that is being served keeps its file: a rename, not an overwrite
