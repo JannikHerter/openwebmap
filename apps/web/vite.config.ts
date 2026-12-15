@@ -102,7 +102,7 @@ const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
 function precompress(): Plugin {
   return {
     name: "owm-precompress",
-    apply: "build",
+    apply: (_, env) => env.command === "build" && env.mode !== "e2e",
     // once the files are on disk (not for a build kept in memory, `write: false`)
     async writeBundle(options) {
       if (!options.dir) return;

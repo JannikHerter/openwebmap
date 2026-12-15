@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @openwebmap/web --filter @openwebmap/traffic --filter @openwebmap/places dev",
     "dev:web": "pnpm --filter @openwebmap/web dev",
+    "dev:web:agent": "OWM_AGENT_IDLE_SECONDS=600 pnpm dev:web",
     "dev:traffic": "pnpm --filter @openwebmap/traffic dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
@@ -17,7 +18,7 @@
     "test:watch": "vitest",
     "lint": "biome check .",
     "fix": "biome check --write .",
-    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "check": "pnpm lint && node scripts/dev/check.ts",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",

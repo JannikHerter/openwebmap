@@ -102,8 +102,26 @@ desktop with an RTX 3060, panning the map
 | an emulator (Pixel 9, the app's map) | 9.2 cores (lavapipe) | 1.9 cores (`-gpu host`) |
 | a headless Chromium (the web app) | 7.7 cores (SwiftShader) | 0.5 cores (ANGLE on the GPU) |
 
-Memory comes second (an emulator ~5 GB, a Gradle build 3.5–4 GB, two at once 7 GB), disk
-I/O wasn't a limit. So:
+An emulator can take ~5 GB and a Gradle build 3.5–4 GB. Worktrees can share work without
+sharing a running app or a browser session.
+
+- **Checks across worktrees.** On Linux, `pnpm check` always runs lint. It reuses each
+  workspace's successful typecheck and Vitest run and the script tests when their inputs
+  match. The key covers working files (including untracked edits), dependency lockfiles,
+  shared packages, scripts, infra, Node and configuration. Update the external inputs in
+  [check.ts](../scripts/dev/check.ts) when a test starts reading another workspace's files.
+  Two processes asking for the same key share one run. A changed input during a build
+  fails that run. Re-run it on stable files. TypeScript's incremental state stays local.
+  Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` run independently.
+  The cache lives under the clone's common Git directory in `owm-cache/`. A cache miss
+  removes outputs in that group unused for over a week.
+- **Web servers.** Run `pnpm --filter @openwebmap/web test:e2e` directly. After it gets
+  a slot, Playwright starts a server and stops it on exit. On Linux it serves a cached
+  Vite bundle with the map hooks and API proxies, without Brotli or a service worker.
+  The tests themselves run every time. `OWM_E2E_DEV=1` or `OWM_TILES` uses the ordinary
+  development server. An existing dev server for this checkout is reused and stays up.
+  For interactive agent work use `pnpm dev:web:agent`. It closes after ten minutes
+  without requests or connected live-reload clients. `pnpm dev:web` stays up as usual.
 
 - **Emulators on the GPU.** Start them with `-gpu host` where the machine has a GPU. Headless
   (`-no-window`) works with the NVIDIA driver. `-gpu auto` picks software rendering when

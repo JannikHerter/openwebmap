@@ -18,8 +18,8 @@
 #   gradle/libs.versions.toml, the compiler's own libraries from its POM files, all from
 #   ~/.gradle/caches. A version Gradle hasn't downloaded yet (after a dependency update): run
 #   a Gradle build once.
-# - Runs in app/ with app/src/test/resources on the classpath, as Gradle does. Skips the
-#   compile when the last run compiled the same files and none changed. Output: build/core-test (apps/android).
+# - Runs in app/ with app/src/test/resources on the classpath, as Gradle does.
+#   Worktrees of one clone reuse the jar for identical inputs. JUnit runs every time.
 set -euo pipefail
 
 usage() {
@@ -185,15 +185,29 @@ done
 
 # --- compile -----------------------------------------------------------------------------
 args=(-nowarn -no-stdlib -no-reflect -jvm-target 17 -module-name app -Xplugin="$plugin" -cp "$libs_cp")
-key="$( {
-  printf '%s\n' "${args[@]}" "${main_files[@]}" "${test_files[@]}"
-  cat "${main_files[@]}" "${test_files[@]}"
-} | sha256sum | cut -d' ' -f1)"
-if [[ -f $out/key && "$(cat "$out/key")" == "$key" && -d $out/classes ]]; then
-  echo "core-test: sources unchanged, not compiled again"
+# Gradle's artifact paths include the jar content hashes. Include the compiler itself,
+# JVM version and each source path and hash, even for an uncommitted edit.
+input_key() {
+  {
+    printf '%s\n' "$compiler_cp" "${args[@]}"
+    java -version 2>&1
+    sha256sum scripts/core-test.sh "${main_files[@]}" "${test_files[@]}"
+  } | sha256sum | cut -d' ' -f1
+}
+store="$(git rev-parse --path-format=absolute --git-common-dir)/owm-cache/core-test"
+mkdir -p "$store"
+key="$(input_key)"
+jar="$store/$key.jar"
+exec 8>"$jar.lock"
+flock 8
+if [[ -f $jar ]]; then
+  [[ $(input_key) == "$key" ]] || die "sources changed while waiting, run again"
+  echo "core-test: reusing compiled Kotlin from this clone"
+  touch "$jar"
 else
   echo "core-test: compiling ${#main_files[@]} files of core/ and ${#test_files[@]} test files (Kotlin $kotlin)"
-  rm -rf "$out/classes" "$out/key"
+  tmp="$(mktemp -d "$store/.building-XXXXXXXX")"
+  trap 'rm -rf "$tmp"' EXIT
   # C1 only: for one short compile it is faster than C2 and takes a quarter of the CPU
   jvm=(-XX:TieredStopAtLevel=1 -XX:+UseParallelGC)
   # (newer JDKs warn about the compiler's Unsafe and native calls; older ones don't know the flags)
@@ -201,11 +215,16 @@ else
     jvm+=(--sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED)
   fi
   java "${jvm[@]}" -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-    "${args[@]}" -d "$out/classes" "${main_files[@]}" "${test_files[@]}" ||
+    "${args[@]}" -d "$tmp/classes.jar" "${main_files[@]}" "${test_files[@]}" ||
     die "compile failed"
-  printf '%s\n' "$key" >"$out/key"
+  [[ $(input_key) == "$key" ]] || die "sources changed while compiling, run again"
+  mv "$tmp/classes.jar" "$jar"
+  rmdir "$tmp"
+  trap - EXIT
+  find "$store" -maxdepth 1 -name '*.jar' -mtime +7 -delete
 fi
+exec 8>&-
 
 # --- run ---------------------------------------------------------------------------------
 cd app
-exec java -cp "../$out/classes:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"
+exec java -cp "$jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"

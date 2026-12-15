@@ -19,7 +19,9 @@ type DevMap = {
 
 /** Whether this is the dev build (it has window.__owmMap, made once MapLibre has loaded). */
 const devMap = async (page: Page) => {
-  const dev = await page.evaluate(() => !!document.querySelector('script[src="/@vite/client"]'));
+  const dev = await page.evaluate(
+    () => !!document.querySelector('script[src="/@vite/client"],meta[name="owm-e2e"]'),
+  );
   if (!dev) return false;
   await page.waitForFunction(() => !!(window as never as { __owmMap?: DevMap }).__owmMap);
   return true;

@@ -73,6 +73,15 @@ describe("assertOwnDevServer", () => {
     await expect(assertOwnDevServer(await url)).resolves.toBeUndefined();
   });
 
+  it("rejects a static bundle left running across edits in the same checkout", async () => {
+    serve("application/json", { root: checkoutRoot, bundle: "before" });
+    await expect(assertOwnDevServer(await url, () => "before")).resolves.toBeUndefined();
+    await expect(assertOwnDevServer(await url, () => "after")).rejects.toThrow(
+      "different test bundle",
+    );
+    await expect(assertOwnDevServer(await url)).rejects.toThrow("different test bundle");
+  });
+
   it("refuses another checkout's dev server", async () => {
     serve("application/json", { root: "/somewhere/else" });
     await expect(assertOwnDevServer(await url)).rejects.toThrow(/\/somewhere\/else/);
