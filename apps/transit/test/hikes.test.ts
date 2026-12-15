@@ -247,6 +247,20 @@ describe("discoverHikes", () => {
 });
 
 describe("stagesOfRoute", () => {
+  it("finds a day hike when the most centred pairs are all too short", async () => {
+    const { deps, motis, valhalla } = setup();
+    // Five stops on each side of the picked point make 25 well-centred 6 km walks.
+    // A longer Stage starts farther out, at S0.
+    motis.stops.length = 0;
+    motis.stops.push(stop("S0", 0));
+    for (let i = 0; i < 5; i++) {
+      motis.stops.push(stop(`A${i}`, 12 + i / 10), stop(`B${i}`, 18 + i / 10));
+    }
+    const stages = await stagesOfRoute(deps, "r1", along(15), 3 * 3600, 6 * 3600);
+    expect(stages?.map((s) => s.from.name)).toEqual(["S0"]);
+    expect(valhalla.asked.length).toBeLessThanOrEqual(24);
+  });
+
   it("offers the Stages over the point picked, the one centred on it first", async () => {
     const { deps } = setup();
     const stages = await stagesOfRoute(deps, "r1", along(15), MIN_S, 6 * 3600);

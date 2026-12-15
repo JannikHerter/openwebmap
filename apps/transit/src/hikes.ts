@@ -605,6 +605,26 @@ export async function discoverHikes(
 }
 
 /**
+ * Close to a town, the best-centred pairs can all be short walks between nearby stops.
+ * Reserve one pair per half hour on the flat (2 km), then fill the remaining height lookups
+ * in score order. Keep short pairs too: the climb can make them a full day's hike.
+ */
+function routeCandidates(ranked: Candidate[]): Candidate[] {
+  if (ranked.length <= TIMED) return ranked;
+  const byLength = new Map<number, Candidate>();
+  for (const c of ranked) {
+    const band = Math.floor(c.lengthM / (1800 * DIN_FLAT));
+    if (!byLength.has(band)) byLength.set(band, c);
+  }
+  const chosen = new Set(byLength.values());
+  for (const c of ranked) {
+    if (chosen.size >= TIMED) break;
+    chosen.add(c);
+  }
+  return ranked.filter((c) => chosen.has(c));
+}
+
+/**
  * Stages of one route around a point on it (a route picked on the map): between two stops
  * on it, one before and one after the point, DIN time within [minS, maxS], the stretch
  * centred on the point first.
@@ -640,7 +660,7 @@ export async function stagesOfRoute(
         const known = stops.get(s.name);
         if (!known || access.offM < known.offM) stops.set(s.name, access);
       }
-  const list = candidates(r, [...stops.values()], minS, maxS, (a, b) => {
+  const ranked = candidates(r, [...stops.values()], minS, maxS, (a, b) => {
     // the point within the stretch, near its middle
     const [x, y] = [Math.min(a.alongM, b.alongM), Math.max(a.alongM, b.alongM)];
     if (hit.alongM < x || hit.alongM > y) return Number.POSITIVE_INFINITY;
@@ -648,6 +668,7 @@ export async function stagesOfRoute(
   })
     .filter((c) => Number.isFinite(c.score) && c.from.alongM < c.to.alongM)
     .sort((a, b) => a.score - b.score);
+  const list = routeCandidates(ranked);
   // a village's stops are one place: Stages from and to the same places once
   const out: Stage[] = [];
   for (const stage of await timed(deps.hikingRoutes, heightsOf(deps), list, minS, maxS, signal)) {
