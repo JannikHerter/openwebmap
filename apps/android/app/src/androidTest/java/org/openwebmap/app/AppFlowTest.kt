@@ -1391,11 +1391,11 @@ class AppFlowTest {
         val middle = LngLat(6.95475, 50.9413)
         app.container.settings.update { it.copy(camera = Triple(middle.lon, middle.lat, 14.0)) }
         launch()
-        // what the map draws of it, once it does: the dot layers' features, and the middle on the screen
-        val deadline = android.os.SystemClock.uptimeMillis() + 20_000
+        // The traffic report can arrive after launch. Keep Compose's clock advancing so
+        // MapEffects can pass it to MapLibre while we wait for the line to be drawn.
         lateinit var dots: List<org.maplibre.geojson.Feature>
         lateinit var tapAt: android.graphics.PointF
-        while (true) {
+        compose.waitUntil("the closure's line is drawn", 20_000) {
             val found = java.util.concurrent.CompletableFuture<Boolean>()
             scenario!!.onActivity { activity ->
                 fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
@@ -1412,9 +1412,7 @@ class AppFlowTest {
                     found.complete(drawn)
                 }
             }
-            if (found.get(5, java.util.concurrent.TimeUnit.SECONDS)) break
-            check(android.os.SystemClock.uptimeMillis() < deadline) { "the closure's line was never drawn" }
-            Thread.sleep(250)
+            found.get(5, java.util.concurrent.TimeUnit.SECONDS)
         }
         // one dot, where it starts: none at the line's other points (a circle layer draws one at each)
         assertTrue(dots.map { it.geometry()?.type() }.toString(), dots.isNotEmpty() && dots.all { it.geometry() is org.maplibre.geojson.Point })
