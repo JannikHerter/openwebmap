@@ -33,11 +33,23 @@ export interface Snap {
  */
 export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0, fromM = 0): Snap | undefined {
   if (line.length < 2) return undefined;
+  return snapToPart(line, p, 0, line.length - 1, 0, fromIndex, fromM);
+}
+
+/** Segments [start, end), with the distance to the first one already counted. */
+function snapToPart(
+  line: LngLat[],
+  p: LngLat,
+  start: number,
+  end: number,
+  along: number,
+  fromIndex = 0,
+  fromM = 0,
+): Snap | undefined {
   const kx = Math.cos(p[1] * rad) * EARTH_RADIUS_M * rad;
   const ky = EARTH_RADIUS_M * rad;
   let best: Snap | undefined;
-  let along = 0;
-  for (let i = 0; i < line.length - 1; i++) {
+  for (let i = start; i < end; i++) {
     const a = line[i] as LngLat;
     const b = line[i + 1] as LngLat;
     const ax = (a[0] - p[0]) * kx;
@@ -71,6 +83,39 @@ export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0, fromM = 0):
     along += segLen;
   }
   return best;
+}
+
+/**
+ * For many points against one route (traffic reports, comparing two routes): skip whole
+ * stretches whose bounding box is too far from the point. Check the rest in route order
+ * with the same projection, distance sums and tie breaking as snapToLine.
+ */
+export function snapWithin(line: LngLat[], maxM: number) {
+  const parts: Array<{ start: number; end: number; bounds: ReturnType<typeof bboxOf> }> = [];
+  const cum = cumulative(line);
+  const size = 32;
+  for (let start = 0; start < line.length - 1; start += size) {
+    const end = Math.min(start + size, line.length - 1);
+    parts.push({ start, end, bounds: bboxOf(line.slice(start, end + 1)) });
+  }
+  // Pad only the box test for rounding. The exact test below is inclusive at maxM.
+  const dy = (maxM + 1) / (EARTH_RADIUS_M * rad);
+  return (p: LngLat): Snap | undefined => {
+    const dx = dy / Math.cos(p[1] * rad);
+    let best: Snap | undefined;
+    for (const { start, end, bounds } of parts) {
+      if (
+        p[1] + dy < bounds[1] ||
+        p[1] - dy > bounds[3] ||
+        p[0] + dx < bounds[0] ||
+        p[0] - dx > bounds[2]
+      )
+        continue;
+      const snap = snapToPart(line, p, start, end, cum[start] ?? 0);
+      if (snap && snap.distanceM <= maxM && (!best || snap.distanceM < best.distanceM)) best = snap;
+    }
+    return best;
+  };
 }
 
 export function lineLength(line: LngLat[]): number {
