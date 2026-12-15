@@ -1,5 +1,5 @@
 import connections from "../src/transit/fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
-import { expect, type Page, test } from "./fixtures.ts";
+import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
  * Public transport (needs the `motis` service with imported timetables, see
@@ -234,5 +234,47 @@ test("local and regional transport only leaves out ICE, IC and Flix", async ({ p
     expect(theirs.filter((u) => !regional(u))).toEqual([]);
   } finally {
     await other.close();
+  }
+});
+
+test("a transit trip from a place along a drive fits above the directions sheet", async ({
+  page,
+  context,
+  devBuild,
+}) => {
+  await context.setGeolocation({ longitude: 6.9583, latitude: 50.943 });
+  await page.route("**/api/transit/v6/plan?**", (route) => route.fulfill({ json: connections }));
+  // A café by the destination of the recorded Köln → Düsseldorf connection.
+  const cafe = {
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [6.7942, 51.2199] },
+    properties: {
+      name: "Station café",
+      osm_type: "N",
+      osm_id: 32,
+      osm_key: "amenity",
+      osm_value: "cafe",
+    },
+  };
+  await page.route("**/api/search/reverse?**", (route) =>
+    route.fulfill({ json: { features: [cafe] } }),
+  );
+  await page.goto(KOELN_DUESSELDORF.replace("mode=transit", "mode=auto"));
+  const along = page.getByRole("region", { name: "Along the route" });
+  await along.getByRole("button", { name: "Cafés" }).click({ timeout: 20_000 });
+  await along.locator(".list-item").first().click();
+  await expect(page.locator(".marker.pin")).toBeInViewport();
+  if (devBuild) await mapIdle(page);
+  await page.getByRole("button", { name: "Directions", exact: true }).first().click();
+  await page.getByRole("tab", { name: /Transit/ }).click();
+  await page.getByRole("combobox", { name: "Start", exact: true }).click();
+  await page.getByRole("option", { name: "Your location" }).click();
+  await expect(page.locator(".itinerary-option").first()).toBeVisible();
+  if (devBuild) await mapIdle(page);
+  // A marker can be inside the viewport but underneath the directions sheet.
+  for (const selector of [".marker.start", ".marker.end"]) {
+    const marker = page.locator(selector);
+    await expect(marker).toBeInViewport({ ratio: 1 });
+    await marker.click({ trial: true, timeout: 10_000 });
   }
 });

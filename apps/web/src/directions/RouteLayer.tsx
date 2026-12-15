@@ -10,7 +10,7 @@ import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
-import { mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { fitTrip, useSheetHeight } from "../ui/layout.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
@@ -207,19 +207,6 @@ function useRouteTraffic(route: Route | undefined, refreshMs?: number): Congesti
     : NO_CONGESTION;
 }
 
-/** A place's flyTo leaves padding behind. fitBounds would add it to the new panel's
- * padding, which can hide the entire trip under the sheet. Clear it only when fitting
- * the route so a place can finish zooming in while the start is still empty. */
-function fitTrip(
-  map: maplibregl.Map,
-  bounds: [number, number, number, number],
-  options: maplibregl.FitBoundsOptions,
-) {
-  if (Object.values(map.getPadding()).some(Boolean))
-    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  map.fitBounds(bounds, options);
-}
-
 /** Draws the routes and fits the map to them when new routes arrive. */
 export function RouteLayer() {
   const map = useMap();
@@ -241,10 +228,7 @@ export function RouteLayer() {
     (duration: number) => {
       const b = fittedBounds.current;
       if (!map || !b) return;
-      const padding = mapPadding(40);
-      // The destination pin extends 40px above its coordinate. Leave a small gap too.
-      padding.top = Math.max(padding.top ?? 0, 48);
-      fitTrip(map, b, { padding, duration });
+      fitTrip(map, b, { duration });
     },
     [map],
   );
@@ -256,7 +240,7 @@ export function RouteLayer() {
     if (!map || (routeStatus !== "no-route" && routeStatus !== "too-far")) return;
     const pts = JSON.parse(endsKey) as LngLat[];
     if (pts.length < 2) return;
-    fitTrip(map, bboxOf(pts), { padding: mapPadding(60), duration: 600, maxZoom: 14 });
+    fitTrip(map, bboxOf(pts), { margin: 60, duration: 600, maxZoom: 14 });
   }, [map, routeStatus, endsKey]);
 
   useEffect(() => {

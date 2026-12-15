@@ -5,7 +5,7 @@ import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
-import { mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { fitTrip, useSheetHeight } from "../ui/layout.ts";
 import type { TransitItinerary } from "./motis.ts";
 
 const SOURCE = "owm-transit";
@@ -157,13 +157,7 @@ export function TransitLayer() {
     (duration: number) => {
       const b = bounds.current;
       if (!map || !b) return;
-      map.fitBounds(
-        [
-          [b[0], b[1]],
-          [b[2], b[3]],
-        ],
-        { padding: mapPadding(40), duration },
-      );
+      fitTrip(map, b, { duration });
     },
     [map],
   );

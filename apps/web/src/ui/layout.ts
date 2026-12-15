@@ -1,4 +1,4 @@
-import type { PaddingOptions } from "maplibre-gl";
+import type { Map as MapLibreMap, PaddingOptions } from "maplibre-gl";
 import { createContext, useEffect } from "react";
 import { direction } from "../lib/i18n.ts";
 
@@ -79,6 +79,22 @@ export function mapPadding(extra = 40): PaddingOptions {
   const atTop = rect.top < vh / 3 && (rect.bottom < vh / 2 || home);
   if (atTop) return { top: Math.max(top, rect.bottom + 16), bottom: extra, left: 24, right: 24 };
   return { top, bottom: Math.max(extra, vh - sheetTop + 16), left: 24, right: 60 };
+}
+
+/** Show a street or transit trip clear of the directions panel. A place's flyTo
+ * leaves its own padding behind, which fitBounds would add to the new panel's.
+ * Clear it only when fitting so the place can finish zooming while the start is empty. */
+export function fitTrip(
+  map: MapLibreMap,
+  bounds: [number, number, number, number],
+  { margin, ...options }: { duration: number; margin?: number; maxZoom?: number },
+) {
+  const padding = mapPadding(margin);
+  // The destination pin extends 40px above its coordinate. Leave a small gap too.
+  padding.top = Math.max(padding.top ?? 0, 48);
+  if (Object.values(map.getPadding()).some(Boolean))
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+  map.fitBounds(bounds, { ...options, padding });
 }
 
 /** The status bar's height on a phone with a notch (the page uses viewport-fit=cover). */
