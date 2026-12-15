@@ -281,6 +281,28 @@ describe("reducer", () => {
     expect(lateAfterAdd.waypoints).toHaveLength(5);
   });
 
+  it("a map click fills only the first empty row of the original waypoint list", () => {
+    const trip = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), null, null],
+    };
+    const click = { type: "fillNextWaypoint" as const, basedOn: trip.waypoints, place: place(7) };
+    const filled = reducer(trip, click);
+    expect(filled.waypoints).toEqual([place(6), place(7), null]);
+
+    // Even another blank at the very same index isn't the row the click was for.
+    const removed = reducer(trip, { type: "removeWaypoint", index: 1 });
+    const picking = reducer(trip, { type: "pickOnMap", index: 2 });
+    const left = reducer(trip, { type: "showSettings" });
+    for (const changed of [removed, filled, picking, left]) {
+      expect(reducer(changed, click)).toBe(changed);
+    }
+
+    const fresh = reducer(filled, { ...click, basedOn: filled.waypoints, place: place(8) });
+    expect(fresh.waypoints).toEqual([place(6), place(7), place(8)]);
+  });
+
   it("keeps navigating when the start is replaced during a reroute", () => {
     const s = reducer(
       { ...initialState, view: "navigating", waypoints: [place(6), place(7)] },

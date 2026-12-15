@@ -192,6 +192,8 @@ export type Action =
     }
   | { type: "showHikes"; route?: { id: string; name: string }; at?: LngLat }
   | { type: "setWaypoint"; index: number; place: Place | null }
+  /** A click in Directions with no waypoint pin selected. */
+  | { type: "fillNextWaypoint"; basedOn: AppState["waypoints"]; place: Place }
   /** The start, unless the user has chosen one meanwhile (a position that came in late). */
   | { type: "fillStart"; place: Place }
   | { type: "addWaypoint" }
@@ -528,6 +530,14 @@ export function reducer(state: AppState, action: Action): AppState {
         view: state.view === "navigating" ? "navigating" : "directions",
         waypoints,
       };
+    }
+    case "fillNextWaypoint": {
+      if (state.view !== "directions" || state.picking !== undefined) return state;
+      // Edits replace the array. Even a blank at the same index may now be a different stop.
+      if (state.waypoints !== action.basedOn) return state;
+      const index = state.waypoints.indexOf(null);
+      if (index === -1) return state;
+      return reducer(state, { type: "setWaypoint", index, place: action.place });
     }
     case "fillStart": {
       if (state.view !== "directions" || state.waypoints[0]) return state;

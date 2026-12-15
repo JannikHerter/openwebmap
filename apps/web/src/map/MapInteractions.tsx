@@ -288,8 +288,7 @@ export function MapInteractions() {
       // Directions: a click fills the next empty field (start, then destination). Filled
       // fields are not overwritten by a stray click — use the pin buttons or drag markers.
       if (currentView === "directions") {
-        const index = wps.indexOf(null);
-        if (index === -1) return;
+        if (!wps.includes(null)) return;
         const place: Place = poi
           ? {
               id: `poi:${poi.name}:${lngLat.join(",")}`,
@@ -297,7 +296,7 @@ export function MapInteractions() {
               lngLat: poi.lngLat,
             }
           : await placeAt(lngLat);
-        dispatch({ type: "setWaypoint", index, place });
+        dispatch({ type: "fillNextWaypoint", basedOn: wps, place });
         return;
       }
 
