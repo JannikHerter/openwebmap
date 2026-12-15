@@ -2301,6 +2301,37 @@ test("mobile: the place card's handle swipes the sheet down and up again", async
   await expect(card).toBeVisible();
 });
 
+test("Arabic: Home and Work keep the order of addresses saved in English", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("owm:language", '"ar"');
+    localStorage.setItem(
+      "owm:saved",
+      JSON.stringify([
+        {
+          id: "N3421260909",
+          name: "Potsdam Hauptbahnhof",
+          lngLat: [13.0672, 52.3915],
+          label: "home",
+          address: "near Friedrich-List-Straße, 14473 Potsdam, Germany",
+        },
+        {
+          id: "N3856100103",
+          name: "Berlin Hauptbahnhof",
+          lngLat: [13.3697, 52.5249],
+          label: "work",
+          address: "Europaplatz 1, 10557 Berlin, Germany",
+        },
+      ]),
+    );
+  });
+  await page.goto("/");
+  await expect(page.locator(".shortcuts")).toHaveCSS("direction", "rtl");
+  // The commas between the isolated parts need the address's direction too.
+  const addresses = page.locator(".shortcuts .result-address");
+  await expect(addresses.first()).toHaveCSS("direction", "ltr");
+  await expect(addresses.nth(1)).toHaveCSS("direction", "ltr");
+});
+
 test("Arabic: Latin names, numbers and coordinates keep their own direction", async ({
   page,
   isMobile,
