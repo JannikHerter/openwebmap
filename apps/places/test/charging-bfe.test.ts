@@ -12,6 +12,7 @@ import {
   withStates,
 } from "../src/charging/bfe.ts";
 import { ChargingStore } from "../src/charging/store.ts";
+import { createApp } from "../src/server.ts";
 
 // hand-written in the structure of the SFOE's OICP files (the terms ask before commercial reuse)
 const read = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name));
@@ -299,7 +300,6 @@ describe("Swiss charging points (BFE, OICP)", () => {
       (async () => new Response(new Uint8Array(read("bfe-data.json")))) as unknown as typeof fetch,
     );
     await feed.refreshData();
-    const { createApp } = await import("../src/server.ts");
     const app = createApp({
       userAgent: "test",
       fetchJson: async () => ({}),
