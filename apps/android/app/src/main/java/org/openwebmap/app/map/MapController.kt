@@ -935,14 +935,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
         // above the labels: what the user is looking for must not hide under a street name
         // closures from zoom 9 (as the web app); the many roadworks and warnings only closer
-        // in, where their dots don't bury the roads
+        // in, where their dots don't bury the roads. Dots only for points: a circle layer draws
+        // one at every vertex of a line, and a line has its own dot where it starts (eventFeatures)
+        val isPoint = eq(Expression.geometryType(), literal("Point"))
         style.addLayer(
             CircleLayer(LAYER_EVENT_POINTS, SRC_EVENTS).withProperties(
                 circleColor("#b91c1c"),
                 circleRadius(interpolate(linear(), zoom(), stop(9, 5f), stop(14, 8f))),
                 circleStrokeColor("#ffffff"),
                 circleStrokeWidth(2f),
-            ).withFilter(eq(get("kind"), literal("closure"))).apply { minZoom = 9f },
+            ).withFilter(Expression.all(isPoint, eq(get("kind"), literal("closure")))).apply { minZoom = 9f },
         )
         style.addLayer(
             CircleLayer(LAYER_EVENT_POINTS_MINOR, SRC_EVENTS).withProperties(
@@ -950,7 +952,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 circleRadius(interpolate(linear(), zoom(), stop(12, 5f), stop(15, 8f))),
                 circleStrokeColor("#ffffff"),
                 circleStrokeWidth(2f),
-            ).withFilter(Expression.neq(get("kind"), literal("closure"))).apply { minZoom = 12f },
+            ).withFilter(Expression.all(isPoint, Expression.neq(get("kind"), literal("closure")))).apply { minZoom = 12f },
         )
         // what a tool draws: a route's traffic lights, a measured line, the reachable area
         style.addSource(GeoJsonSource(SRC_SKETCH, sketchFeatures()))

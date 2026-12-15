@@ -69,6 +69,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
+            path == "/api/traffic/v1/events" -> trafficEvents ?: empty
             path.startsWith("/api/traffic/v1/events") -> empty
             path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
             path.startsWith("/api/places/v1/live/") ->
@@ -108,6 +109,10 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each search asked for, in order. */
     val searchAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+
+    /** The traffic reports of every view (`/api/traffic/v1/events`, brief GeoJSON); none while null. */
+    @Volatile
+    var trafficEvents: String? = null
 
     /** The areas the traffic overlay asked about (`bbox`: west,south,east,north), in order. */
     val trafficBoxes = java.util.concurrent.CopyOnWriteArrayList<String>()
