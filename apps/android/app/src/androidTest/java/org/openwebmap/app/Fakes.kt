@@ -35,6 +35,15 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** Lets a test keep a contour tile in flight until MapLibre retires its source. */
+    @Volatile
+    var onTerrainRequest: suspend () -> Unit = {}
+
+    override suspend fun getRange(path: String, offset: Long, length: Int): ByteArray? {
+        if (path == "/tiles/terrain.pmtiles") onTerrainRequest()
+        return null
+    }
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         // (when it is sent, as a server would see it: one cancelled during the latency too)
         if (path.startsWith("/api/traffic/v1/")) query.firstOrNull { it.first == "bbox" }?.let { trafficBoxes += it.second }

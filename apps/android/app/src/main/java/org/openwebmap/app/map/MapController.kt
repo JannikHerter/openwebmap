@@ -353,6 +353,9 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     fun destroy() {
         archives.removeListener(onArchiveChange)
         restyle = null
+        styleKey = null
+        style?.let(::removeContours)
+        style = null
         partsScan++
         partsWorker.shutdownNow()
     }
@@ -419,6 +422,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         styleLoading = true
         styleKind = kind
         labelLanguage = language
+        style?.let(::removeContours)
         style = null
         // MapLibre asks for nothing while Android reports no network. A server on this device
         // (or forwarded to it with `adb reverse`) is reachable all the same: the phone's
@@ -681,10 +685,18 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         style?.let(::syncContours)
     }
 
-    private fun syncContours(style: Style) {
+    // Letting MapLibre destroy the style also clears the contour source's native pointer
+    // while a worker can still call setTileData. Explicit removal hands ownership back
+    // to the Java source and stops its workers before the style goes away.
+    private fun removeContours(style: Style) {
+        val source = style.getSourceAs<CustomGeometrySource>(SRC_CONTOURS) ?: return
         style.removeLayer(LAYER_CONTOUR_LABELS)
         style.removeLayer(LAYER_CONTOUR_LINES)
-        style.removeSource(SRC_CONTOURS)
+        style.removeSource(source)
+    }
+
+    private fun syncContours(style: Style) {
+        removeContours(style)
         val tiles = contours ?: return
         val satellite = styleKind == MapStyleKind.SATELLITE || styleKind == MapStyleKind.SATELLITE_DARK
         val dark = styleKind == MapStyleKind.DARK
