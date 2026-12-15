@@ -18,6 +18,7 @@ import org.openwebmap.app.core.api.SpeedLimit
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.snapAhead
 import org.openwebmap.app.core.api.speedLimitAt
+import org.openwebmap.app.core.api.stopShapeIndices
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
@@ -973,7 +974,8 @@ class NavigationSession(
                     }
                     val left = async {
                         try {
-                            router.liveTimeS(remainingShape, route.mode, s.options)
+                            val stops = stopShapeIndices(route.maneuvers, p.snap.index)
+                            router.liveTimeS(remainingShape, route.mode, s.options, stops)
                         } catch (_: ApiException) {
                             null
                         }

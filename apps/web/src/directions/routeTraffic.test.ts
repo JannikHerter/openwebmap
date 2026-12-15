@@ -1,6 +1,7 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
+import { stopShapeIndices } from "./routeDetails.ts";
 import { congestionLevel, congestionSpans, departure, fetchLiveTimeS } from "./routeTraffic.ts";
 import { DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
 
@@ -72,15 +73,51 @@ describe("fetchLiveTimeS", () => {
       [6.9, 50.9],
       [6.95, 50.95],
     ];
-    expect(await fetchLiveTimeS(shape, "auto", DEFAULT_ROUTE_OPTIONS, undefined, now)).toBe(600);
+    expect(await fetchLiveTimeS(shape, "auto", DEFAULT_ROUTE_OPTIONS, [], undefined, now)).toBe(
+      600,
+    );
     expect(bodies).toHaveLength(1);
     expect(bodies[0]?.date_time).toEqual({ type: 0 });
+  });
+
+  it("times both sides of a turnaround after driving past an earlier stop", async () => {
+    const bodies = answer([600, 900]);
+    const shape: LngLat[] = [
+      [7, 52],
+      [7.01, 52],
+      [7.02, 52],
+      [7.01, 52],
+      [7, 52],
+    ];
+    // The remaining shape starts at index 3 of the original route.
+    const stops = stopShapeIndices(
+      [{ stop: 1, beginShapeIndex: 1 }, { beginShapeIndex: 4 }, { stop: 2, beginShapeIndex: 5 }],
+      3,
+    );
+    expect(await fetchLiveTimeS(shape, "auto", DEFAULT_ROUTE_OPTIONS, stops, undefined, now)).toBe(
+      1500,
+    );
+    expect(bodies.map((b) => decodePolyline(b.encoded_polyline as string, 6))).toEqual([
+      shape.slice(0, 3),
+      shape.slice(2),
+    ]);
+    expect(bodies[1]?.date_time).toEqual({ type: 1, value: "2026-12-03T08:10" });
+  });
+
+  it("discards a trace that still split the trip into alternates", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        trip: { summary: { time: 1801 } },
+        alternates: [{ trip: { summary: { time: 2005 } } }],
+      }),
+    );
+    expect(await fetchLiveTimeS(longShape, "auto", DEFAULT_ROUTE_OPTIONS, [])).toBeUndefined();
   });
 
   it("times each piece of a long shape from when the car gets there", async () => {
     // the first piece takes 66 min 40 s: the second one departs at 09:06:40, so 09:07
     const bodies = answer([4000, 3000]);
-    expect(await fetchLiveTimeS(longShape, "auto", DEFAULT_ROUTE_OPTIONS, undefined, now)).toBe(
+    expect(await fetchLiveTimeS(longShape, "auto", DEFAULT_ROUTE_OPTIONS, [], undefined, now)).toBe(
       7000,
     );
     expect(bodies.map((b) => b.date_time)).toEqual([
@@ -95,10 +132,10 @@ describe("fetchLiveTimeS", () => {
   it("has no time when a piece can't be timed, and asks no further", async () => {
     const bodies = answer([undefined, 3000]);
     expect(
-      await fetchLiveTimeS(longShape, "auto", DEFAULT_ROUTE_OPTIONS, undefined, now),
+      await fetchLiveTimeS(longShape, "auto", DEFAULT_ROUTE_OPTIONS, [], undefined, now),
     ).toBeUndefined();
     expect(bodies).toHaveLength(1);
-    expect(await fetchLiveTimeS([], "auto", DEFAULT_ROUTE_OPTIONS)).toBeUndefined();
+    expect(await fetchLiveTimeS([], "auto", DEFAULT_ROUTE_OPTIONS, [])).toBeUndefined();
   });
 });
 

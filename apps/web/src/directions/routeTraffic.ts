@@ -110,14 +110,19 @@ export async function fetchLiveTimeS(
   shape: LngLat[],
   costing: string,
   options: RouteOptions,
+  stops: number[],
   signal?: AbortSignal,
   now = Date.now(),
 ): Promise<number | undefined> {
-  const chunks = chunkShape(shape);
+  // A turnaround matched across a stop can leave only the first leg in trip.summary.
+  const chunks = chunkShape(shape, undefined, stops);
   if (!chunks.length) return undefined;
   let total = 0;
   for (const { points } of chunks) {
-    const data = await post<{ trip?: { summary?: { time?: number } } }>(
+    const data = await post<{
+      trip?: { summary?: { time?: number } };
+      alternates?: unknown[];
+    }>(
       "trace_route",
       {
         encoded_polyline: encodePolyline(points, 6),
@@ -129,6 +134,8 @@ export async function fetchLiveTimeS(
       },
       signal,
     );
+    // A split trace puts the rest in alternates. Never compare a partial time.
+    if (data?.alternates?.length) return undefined;
     const time = data?.trip?.summary?.time;
     if (typeof time !== "number") return undefined;
     total += time;

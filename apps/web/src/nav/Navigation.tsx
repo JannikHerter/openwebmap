@@ -7,6 +7,7 @@ import {
   laneIcon,
   type RouteDetails,
   speedLimitAt,
+  stopShapeIndices,
 } from "../directions/routeDetails.ts";
 import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
 import {
@@ -733,6 +734,7 @@ export function Navigation() {
         remainingShape,
         route.costing,
         trip.options,
+        stopShapeIndices(route.maneuvers, p.snap.index),
         controller.signal,
       ).catch(() => undefined);
       // the next check may ask when both of this one's requests are over

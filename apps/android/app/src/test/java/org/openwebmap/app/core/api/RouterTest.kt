@@ -1051,6 +1051,35 @@ class RouterTest {
     private val eight = java.time.Instant.parse("2026-12-03T07:00:00Z").toEpochMilli()
 
     @Test
+    fun `times both sides of a turnaround after driving past an earlier stop`() = runTest {
+        http.on("/api/route/trace_route") {
+            val time = if (http.requests.size == 1) 600 else 900
+            ok("""{"trip":{"summary":{"time":$time}}}""")
+        }
+        val shape = listOf(7.0, 7.01, 7.02, 7.01, 7.0).map { LngLat(it, 52.0) }
+        // The remaining shape starts at index 3 of the original route.
+        val stop = routeFixture("route/koeln-car-stop.json").maneuvers.single { it.stop != null }
+        val maneuvers = listOf(
+            stop.copy(beginShapeIndex = 1),
+            stop.copy(stop = null, beginShapeIndex = 4),
+            stop.copy(stop = 2, beginShapeIndex = 5),
+        )
+        val stops = stopShapeIndices(maneuvers, 3)
+        assertEquals(1_500.0, router.liveTimeS(shape, TravelMode.CAR, RouteOptions(), stops, eight)!!, 1e-9)
+        val pieces = http.requests.map { decodePolyline(it.json["encoded_polyline"].text!!, 6) }
+        assertEquals(listOf(shape.take(3), shape.drop(2)), pieces)
+        assertEquals("""{"type":1,"value":"2026-12-03T08:10"}""", http.requests[1].json["date_time"].toString())
+    }
+
+    @Test
+    fun `discards a trace that still split the trip into alternates`() = runTest {
+        http.on("/api/route/trace_route") {
+            ok("""{"trip":{"summary":{"time":1801}},"alternates":[{"trip":{"summary":{"time":2005}}}]}""")
+        }
+        assertNull(router.liveTimeS(longShape, TravelMode.CAR, RouteOptions()))
+    }
+
+    @Test
     fun `times each piece of a long shape from when the car gets there`() = runTest {
         // the first piece takes 66 min 40 s: the second one departs at 09:06:40, so 09:07
         http.on("/api/route/trace_route") {
