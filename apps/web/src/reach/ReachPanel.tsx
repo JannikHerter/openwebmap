@@ -151,10 +151,13 @@ export function ReachPanel() {
       <button
         type="button"
         className="action primary"
-        onClick={() => dispatch({ type: "openDirections", to: place })}
+        onClick={() => {
+          if (mode !== travelMode) dispatch({ type: "setMode", mode });
+          dispatch({ type: "openDirections", from: place });
+        }}
       >
         <Icon name="directions" />
-        <span>{t("directions")}</span>
+        <span>{t("directionsFromHere")}</span>
       </button>
     </section>
   );
