@@ -1,10 +1,10 @@
-import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { Route, RouteOptions, StreetMode } from "../directions/valhalla.ts";
 import { formatDuration, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
+import { updateOverlay } from "../map/overlay.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useSaved } from "../place/saved.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
@@ -269,6 +269,7 @@ export function OutingCard({
 }
 
 const SOURCE = "owm-outing";
+const LINE_LAYERS = [SOURCE, `${SOURCE}-walk`] as const;
 const EMPTY = { type: "FeatureCollection" as const, features: [] };
 
 /** The Approach and the Return on the map: public transport in its lines' colours, car grey. */
@@ -295,6 +296,7 @@ function useOutingLines(plan: OutingPlan | undefined) {
       if (leg.drive) lines.push({ kind: "car", color: "#475569", shape: leg.drive.shape });
       if (leg.walk) lines.push({ kind: "walk", color: "#64748b", shape: leg.walk.shape });
     }
+    if (!lines.length) return;
     const data = {
       type: "FeatureCollection" as const,
       features: lines.map((l) => ({
@@ -304,8 +306,7 @@ function useOutingLines(plan: OutingPlan | undefined) {
       })),
     };
     const add = () => {
-      const source = map.getSource(SOURCE) as GeoJSONSource | undefined;
-      if (source) return source.setData(data);
+      if (map.getSource(SOURCE)) return updateOverlay(map, SOURCE, LINE_LAYERS, data);
       const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
       map.addSource(SOURCE, { type: "geojson", data });
       map.addLayer(
@@ -345,7 +346,7 @@ function useOutingLines(plan: OutingPlan | undefined) {
     map.on("style.load", add);
     return () => {
       map.off("style.load", add);
-      (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(EMPTY);
+      updateOverlay(map, SOURCE, LINE_LAYERS, EMPTY);
     };
   }, [map, plan]);
 }

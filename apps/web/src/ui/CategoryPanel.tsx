@@ -517,7 +517,7 @@ export function CategoryPanel() {
     [askFilters, askCuisine],
   );
   const [moved, setMoved] = useState(false);
-  const [hovered, setHovered] = useState<string | undefined>();
+  const hovered = useRef<string | undefined>(undefined);
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(false);
@@ -682,35 +682,12 @@ export function CategoryPanel() {
     // offline index that doesn't know the parameter.
     const extra = extraParams(wanted);
     const passes = (p: Place) => !extra.length || matchesIntent(p, wanted);
-    // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another cuisine
-    // ("italian"), which the geocoder's tag filter leaves out (matchesCuisine: which count)
-    // (one lookup per name: "pizza" doesn't find "Pizzeria Roma")
-    const named = async (places: Place[], radiusKm: number): Promise<Place[]> => {
-      const names = wanted.cuisine ? CUISINES[wanted.cuisine].names : [];
-      const more = await Promise.all(
-        names.map((word) =>
-          namedNearby(center, word, [...tagToDef.keys()], controller.signal).catch(
-            (err: unknown) => {
-              if ((err as Error).name === "AbortError") throw err;
-              return [] as Place[];
-            },
-          ),
-        ),
-      );
-      const ids = new Set(places.map((p) => p.id));
-      const near = more.flat().filter((p) => {
-        if (ids.has(p.id) || !passes(p) || distanceM(center, p.lngLat) > radiusKm * 1000)
-          return false;
-        ids.add(p.id);
-        return true;
-      });
-      return [...places, ...near];
-    };
-    widenUntil(
+    const tags = [...tagToDef.keys()];
+    const byTag = widenUntil(
       RADIUS_STEPS_KM,
       async (km) =>
         (
-          await nearbyPlaces(center, [...tagToDef.keys()], {
+          await nearbyPlaces(center, tags, {
             radiusKm: km,
             limit: LIMIT,
             signal: controller.signal,
@@ -726,11 +703,29 @@ export function CategoryPanel() {
           }
         : (found) => found.length,
       ENOUGH,
-    )
-      .then(async ({ answer, km }) => ({ places: await named(answer, km), radiusKm: km }))
-      .then(async ({ places, radiusKm }) => {
+    );
+    // "Pizzeria Roma" can be tagged "italian" or have no cuisine. Each name search ("pizza",
+    // "pizzeria") needs only the centre and tags. Apply the final radius when both are ready.
+    const names = wanted.cuisine ? CUISINES[wanted.cuisine].names : [];
+    const byName = Promise.all(
+      names.map((word) =>
+        namedNearby(center, word, tags, controller.signal).catch((err: unknown) => {
+          if ((err as Error).name === "AbortError") throw err;
+          return [] as Place[];
+        }),
+      ),
+    );
+    Promise.all([byTag, byName])
+      .then(async ([{ answer, km: radiusKm }, more]) => {
+        const ids = new Set(answer.map((p) => p.id));
+        const near = more.flat().filter((p) => {
+          if (ids.has(p.id) || !passes(p) || distanceM(center, p.lngLat) > radiusKm * 1000)
+            return false;
+          ids.add(p.id);
+          return true;
+        });
         const list: Nearby[] = [];
-        for (const p of places) {
+        for (const p of [...answer, ...near]) {
           const def = tagToDef.get((p.category ?? "").replace("=", ":"));
           if (def) list.push({ ...p, def, distance: distanceM(center, p.lngLat) });
         }
@@ -841,6 +836,7 @@ export function CategoryPanel() {
       })
       .catch((err: unknown) => {
         if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
+        controller.abort(); // a failed radius lookup can leave name searches in flight
       });
     return () => controller.abort();
   }, [center, defs, map, brand, wanted, openOnly]);
@@ -916,16 +912,8 @@ export function CategoryPanel() {
       const place = visible.find((p) => p.id === id);
       if (place) dispatch({ type: "showPlace", place });
     };
-    const enter = () => {
-      map.getCanvas().style.cursor = "pointer";
-    };
-    const leave = () => {
-      map.getCanvas().style.cursor = "";
-    };
     map.on("style.load", onStyle);
     map.on("click", "owm-nearby-dots", onClick);
-    map.on("mouseenter", "owm-nearby-dots", enter);
-    map.on("mouseleave", "owm-nearby-dots", leave);
     (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData({
       type: "FeatureCollection",
       features: visible.map((p) => ({
@@ -934,23 +922,27 @@ export function CategoryPanel() {
         geometry: { type: "Point", coordinates: p.lngLat },
       })),
     });
+    // The pointer can reach the list before the map loads, or stay put as results change.
+    const id = hovered.current;
+    if (id) {
+      const hover = visible.some((p) => p.id === id);
+      map.setFeatureState({ source: SOURCE, id }, { hover });
+      if (!hover) hovered.current = undefined;
+    }
     return () => {
       map.off("style.load", onStyle);
       map.off("click", "owm-nearby-dots", onClick);
-      map.off("mouseenter", "owm-nearby-dots", enter);
-      map.off("mouseleave", "owm-nearby-dots", leave);
     };
   }, [map, visible, openStates, dispatch]);
 
-  // list hover ↔ map highlight
-  useEffect(() => {
-    if (!map || !hovered || !map.getSource(SOURCE)) return;
-    map.setFeatureState({ source: SOURCE, id: hovered }, { hover: true });
-    return () => {
-      if (map.getSource(SOURCE))
-        map.setFeatureState({ source: SOURCE, id: hovered }, { hover: false });
-    };
-  }, [map, hovered]);
+  // Only MapLibre draws the highlight. Moving across the list shouldn't rerender every row.
+  function setHovered(id: string | undefined) {
+    const previous = hovered.current;
+    hovered.current = id;
+    if (previous === id || !map?.getSource(SOURCE)) return;
+    if (previous) map.setFeatureState({ source: SOURCE, id: previous }, { hover: false });
+    if (id) map.setFeatureState({ source: SOURCE, id }, { hover: true });
+  }
 
   useEffect(
     () => () => {

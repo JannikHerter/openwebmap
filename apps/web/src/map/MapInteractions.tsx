@@ -1,6 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
-import type { MapLayerMouseEvent, MapMouseEvent, MapTouchEvent } from "maplibre-gl";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
+import { type Dispatch, useEffect, useLayoutEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { readStored } from "../lib/storage.ts";
@@ -49,6 +49,8 @@ export const OVERLAY_LAYERS = [
   "owm-air-stations",
 ];
 
+const POINTER_LAYERS = ["pois", ...OVERLAY_LAYERS, ...TRANSIT_CLICK_LAYERS, "owm-nearby-dots"];
+
 /**
  * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
  * stops on the track, and in directions to the click that fills a field: most main roads
@@ -73,9 +75,8 @@ function pinAt(lngLat: LngLat): Place {
 }
 
 /** The pin named after the nearest place of the index, if that is close by. */
-function namedPin(lngLat: LngLat, nearest: Place | undefined): Place {
-  const pin = pinAt(lngLat);
-  if (!nearest || distanceM(nearest.lngLat, lngLat) >= 60) return pin;
+function namedPin(pin: Place, nearest: Place | undefined): Place {
+  if (!nearest || distanceM(nearest.lngLat, pin.lngLat) >= 60) return pin;
   return {
     ...pin,
     name: nearest.name,
@@ -88,8 +89,21 @@ function namedPin(lngLat: LngLat, nearest: Place | undefined): Place {
 const nearbyAt = (lngLat: LngLat, limit: number) =>
   reverseGeocodeAll(lngLat, limit).catch(() => [] as Place[]);
 
-export async function placeAt(lngLat: LngLat): Promise<Place> {
-  return namedPin(lngLat, (await nearbyAt(lngLat, 1))[0]);
+async function labelPin(pin: Place): Promise<Place> {
+  return namedPin(pin, (await nearbyAt(pin.lngLat, 1))[0]);
+}
+
+/** Route to the exact coordinates immediately. Only the pin's label needs the geocoder. */
+export function routePin(
+  lngLat: LngLat,
+  dispatch: Dispatch<Action>,
+  action: (pin: Place) => Action,
+) {
+  const pin = pinAt(lngLat);
+  dispatch(action(pin));
+  void labelPin(pin).then((place) => {
+    if (place !== pin) dispatch({ type: "nameWaypoint", pin, place });
+  });
 }
 
 /**
@@ -191,7 +205,7 @@ export function MapInteractions() {
         dispatch({ type: "showPlace", place: house });
         return;
       }
-      dispatch({ type: "showPlace", place: { ...namedPin(lngLat, nearby[0]), id: pin.id } });
+      dispatch({ type: "showPlace", place: namedPin(pin, nearby[0]) });
     };
 
     const openMenu = (lngLat: LngLat) => {
@@ -204,9 +218,9 @@ export function MapInteractions() {
         menu.remove();
         if (keyboard) map.getCanvas().focus({ preventScroll: true });
       };
-      const run = (fn: (place: Place) => Action) => async () => {
+      const run = (fn: (place: Place) => Action) => () => {
         close();
-        dispatch(fn(await placeAt(lngLat)));
+        routePin(lngLat, dispatch, fn);
       };
       const { waypoints: wps, view: v } = stateRef.current;
       const inDirections = v === "directions";
@@ -267,9 +281,14 @@ export function MapInteractions() {
       }
       const pick = activePick.current;
       if (pick) {
-        const place = await placeAt(lngLat);
-        if (activePick.current === pick)
-          dispatch({ type: "setWaypoint", index: pick.index, place });
+        const set = (place: Place): Action => ({ type: "setWaypoint", index: pick.index, place });
+        if (stateRef.current.waypoints[pick.index]) {
+          // Keep the existing stop and route while the replacement can still be cancelled.
+          const place = await labelPin(pinAt(lngLat));
+          if (activePick.current === pick) dispatch(set(place));
+        } else {
+          routePin(lngLat, dispatch, set);
+        }
         return;
       }
       // ignore clicks handled by overlay layers
@@ -289,14 +308,14 @@ export function MapInteractions() {
       // fields are not overwritten by a stray click — use the pin buttons or drag markers.
       if (currentView === "directions") {
         if (!wps.includes(null)) return;
-        const place: Place = poi
-          ? {
-              id: `poi:${poi.name}:${lngLat.join(",")}`,
-              name: poi.name,
-              lngLat: poi.lngLat,
-            }
-          : await placeAt(lngLat);
-        dispatch({ type: "fillNextWaypoint", basedOn: wps, place });
+        const set = (place: Place): Action => ({ type: "fillNextWaypoint", basedOn: wps, place });
+        if (poi) {
+          dispatch(
+            set({ id: `poi:${poi.name}:${lngLat.join(",")}`, name: poi.name, lngLat: poi.lngLat }),
+          );
+        } else {
+          routePin(lngLat, dispatch, set);
+        }
         return;
       }
 
@@ -355,7 +374,7 @@ export function MapInteractions() {
         // across the street is no nearer for it)
         const enriched = poi.named
           ? await enrichPoi(tapped)
-          : await placeAt(coords).then((p) => ({
+          : await labelPin(pinAt(coords)).then((p) => ({
               id: provisionalId,
               name,
               lngLat: coords,
@@ -393,12 +412,19 @@ export function MapInteractions() {
     };
     const cancelPress = () => clearTimeout(pressTimer);
 
-    // on every move: a POI hidden behind a 3D building can lie next to a visible one
-    const onPoiMove = (e: MapLayerMouseEvent) => {
-      map.getCanvas().style.cursor = e.features?.some((f) => !occluded(f)) ? "pointer" : "";
+    // MapLibre runs a hit test for every layer's enter and leave listener on every
+    // mouse move. One query covers all the clickable layers, including overlaps.
+    const canvas = map.getCanvas();
+    const onMove = ({ point }: MapMouseEvent) => {
+      if (activePick.current || stateRef.current.measure) return;
+      const layers = POINTER_LAYERS.filter((id) => map.getLayer(id));
+      const hits = map.queryRenderedFeatures(point, { layers });
+      const clickable = hits.some((f) => f.layer.id !== "pois" || !occluded(f));
+      const cursor = clickable ? "pointer" : "";
+      if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
     };
-    const onPoiLeave = () => {
-      map.getCanvas().style.cursor = "";
+    const onLeave = () => {
+      if (canvas.style.cursor === "pointer") canvas.style.cursor = "";
     };
 
     map.on("click", onClick);
@@ -407,8 +433,8 @@ export function MapInteractions() {
     map.on("touchend", cancelPress);
     map.on("touchmove", cancelPress);
     map.on("movestart", cancelPress);
-    map.on("mousemove", "pois", onPoiMove);
-    map.on("mouseleave", "pois", onPoiLeave);
+    map.on("mousemove", onMove);
+    map.on("mouseout", onLeave);
     return () => {
       map.off("click", onClick);
       map.off("contextmenu", onContext);
@@ -416,8 +442,9 @@ export function MapInteractions() {
       map.off("touchend", cancelPress);
       map.off("touchmove", cancelPress);
       map.off("movestart", cancelPress);
-      map.off("mousemove", "pois", onPoiMove);
-      map.off("mouseleave", "pois", onPoiLeave);
+      map.off("mousemove", onMove);
+      map.off("mouseout", onLeave);
+      onLeave();
       menu.remove();
     };
   }, [map, dispatch, setSaved]);

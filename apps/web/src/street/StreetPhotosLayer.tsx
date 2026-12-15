@@ -127,25 +127,11 @@ export function StreetPhotosLayer() {
       setHintDone(true);
       writeStored(HINT_KEY, true);
     };
-    const pointer = () => {
-      map.getCanvas().style.cursor = "pointer";
-    };
-    const unpointer = () => {
-      map.getCanvas().style.cursor = "";
-    };
     map.on("style.load", add);
-    for (const id of LAYERS) {
-      map.on("click", id, onClick);
-      map.on("mouseenter", id, pointer);
-      map.on("mouseleave", id, unpointer);
-    }
+    map.on("click", LAYERS, onClick);
     return () => {
       map.off("style.load", add);
-      for (const id of LAYERS) {
-        map.off("click", id, onClick);
-        map.off("mouseenter", id, pointer);
-        map.off("mouseleave", id, unpointer);
-      }
+      map.off("click", LAYERS, onClick);
     };
   }, [map, layers.streetPhotos]);
 

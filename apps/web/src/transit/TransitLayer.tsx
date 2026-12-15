@@ -1,8 +1,8 @@
 import type * as maplibregl from "maplibre-gl";
-import type { GeoJSONSource } from "maplibre-gl";
 import { useCallback, useEffect, useRef } from "react";
 import { bboxOf } from "../lib/geo.ts";
 import { useMap } from "../map/MapView.tsx";
+import { updateOverlay } from "../map/overlay.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
 import { mapPadding, useSheetHeight } from "../ui/layout.ts";
@@ -146,6 +146,8 @@ export function itineraryFeatures(it: TransitItinerary | undefined) {
 export function TransitLayer() {
   const map = useMap();
   const { itineraries, selectedRoute, view, mode } = useAppState();
+  const itinerary =
+    view === "directions" && mode === "transit" ? itineraries[selectedRoute] : undefined;
   const fittedFor = useRef<string | undefined>(undefined);
   const bounds = useRef<[number, number, number, number] | undefined>(undefined);
   const viewRef = useRef(view);
@@ -166,33 +168,39 @@ export function TransitLayer() {
     [map],
   );
 
+  // Empty GeoJSON sources still put work on the map workers at every zoom. Create them
+  // only for a trip, and clear the last trip when leaving public transport.
+  const visible = !!itinerary;
   useEffect(() => {
-    if (!map) return;
+    if (!map || !visible) return;
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     map.on("style.load", onStyle);
     return () => {
       map.off("style.load", onStyle);
     };
-  }, [map]);
+  }, [map, visible]);
 
   useEffect(() => {
     if (!map) return;
-    const visible = view === "directions" && mode === "transit";
-    const it = visible ? itineraries[selectedRoute] : undefined;
-    const { lines, stops } = itineraryFeatures(it);
-    (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(lines);
-    (map.getSource(STOPS) as GeoJSONSource | undefined)?.setData(stops);
-    if (!it) {
+    const { lines, stops } = itineraryFeatures(itinerary);
+    updateOverlay(
+      map,
+      SOURCE,
+      ["owm-transit-walk", "owm-transit-rental", "owm-transit-casing", "owm-transit-line"],
+      lines,
+    );
+    updateOverlay(map, STOPS, ["owm-transit-stops", "owm-transit-stop-labels"], stops);
+    if (!itinerary) {
       fittedFor.current = undefined;
       bounds.current = undefined;
       return;
     }
-    if (fittedFor.current === it.id) return;
-    fittedFor.current = it.id;
-    bounds.current = bboxOf(it.legs.flatMap((l) => l.shape));
+    if (fittedFor.current === itinerary.id) return;
+    fittedFor.current = itinerary.id;
+    bounds.current = bboxOf(itinerary.legs.flatMap((l) => l.shape));
     fit(600);
-  }, [map, itineraries, selectedRoute, view, mode, fit]);
+  }, [map, itinerary, fit]);
 
   // refit when the sidebar / bottom sheet changes size
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

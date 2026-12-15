@@ -577,6 +577,76 @@ test("natural-language search: pizza near me lists pizza places around the user"
     .toBeGreaterThan(52);
 });
 
+test("nearby cuisine searches by name while the radius is still being decided", async ({
+  page,
+  devBuild,
+  isMobile,
+}) => {
+  const asked = new Set<string>();
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/search/**", async (route) => {
+    const url = new URL(route.request().url());
+    const params = url.searchParams;
+    if (!params.getAll("osm_tag").includes("amenity:restaurant"))
+      return route.fulfill({ json: { features: [] } });
+    const restaurant = (id: number, name: string, offset: number) => ({
+      geometry: { coordinates: [Number(params.get("lon")) + offset, Number(params.get("lat"))] },
+      properties: { osm_type: "N", osm_id: id, osm_key: "amenity", osm_value: "restaurant", name },
+    });
+    if (url.pathname.endsWith("/reverse")) {
+      asked.add("radius");
+      await wait;
+      return route.fulfill({ json: { features: [restaurant(1, "Pizza Napoli", 0)] } });
+    }
+    const word = params.get("q") ?? "";
+    asked.add(word);
+    if (word === "pizza") return route.fulfill({ status: 503 });
+    return route.fulfill({
+      json: {
+        features: [
+          restaurant(1, "Pizzeria duplicate", 0),
+          restaurant(2, "Pizzeria Roma", 0.05), // beyond 1 km, inside the final radius
+          restaurant(3, "Pizzeria too far", 1),
+        ],
+      },
+    });
+  });
+  await page.goto("/#map=15/50.941/6.958");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("pizza");
+  await page
+    .getByRole("option", { name: /Nearby/ })
+    .first()
+    .click();
+  try {
+    await expect.poll(() => [...asked].sort()).toEqual(["pizza", "pizzeria", "radius"]);
+  } finally {
+    release();
+  }
+  await expect(page.locator(".category .result-name")).toHaveText([
+    "Pizza Napoli",
+    "Pizzeria Roma",
+  ]);
+  if (devBuild && !isMobile) {
+    const highlighted = () =>
+      page.evaluate(() => {
+        const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+        const source = "owm-nearby";
+        if (!map?.getSource(source)) return;
+        return ["N1", "N2"].filter((id) => map.getFeatureState({ source, id }).hover);
+      });
+    const list = page.locator(".category .list-item");
+    await list.first().hover();
+    await expect.poll(highlighted).toEqual(["N1"]);
+    await list.last().hover();
+    await expect.poll(highlighted).toEqual(["N2"]);
+    await page.mouse.move(0, 0);
+    await expect.poll(highlighted).toEqual([]);
+  }
+});
+
 test("natural-language search: modifiers become filters, words OSM can't answer a note", async ({
   page,
 }) => {
@@ -664,6 +734,8 @@ test("measure distance from the map menu", async ({ page, isMobile, devBuild }) 
   const y = box.y + box.height / 2;
   await page.mouse.click(box.x + box.width / 2, y, { button: "right" });
   await page.getByRole("button", { name: "Measure distance" }).click();
+  await page.mouse.move(box.x + box.width / 2 + 200, y);
+  await expect(canvas).toHaveCSS("cursor", "crosshair");
   await page.mouse.click(box.x + box.width / 2 + 200, y);
   const bar = page.getByRole("status", { name: "Measure distance" });
   // 200 px at zoom 14 (512 px tiles) around 51° N ≈ 600 m
@@ -2151,6 +2223,8 @@ test("a turn toward slash-joined destinations stays inside the banner, also righ
   const long =
     "Turn left to take the A 100 ramp toward Magdeburg/Leipzig/Wilmersdorf/Flughafen/Schönefeld/Dreieck-Funkturm/Charlottenburg.";
   await page.route("**/api/route/route", async (route) => {
+    // Mode times and the traffic comparison have no turn instructions.
+    if (route.request().postDataJSON().directions_type === "none") return route.continue();
     const response = await route.fetch();
     const json = (await response.json()) as {
       trip?: { legs: Array<{ maneuvers: Array<{ instruction: string }> }> };

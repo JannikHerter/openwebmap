@@ -1,3 +1,4 @@
+import connections from "../src/transit/fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 import { expect, type Page, test } from "./fixtures.ts";
 
 /**
@@ -41,17 +42,20 @@ test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with l
     page.locator(".itinerary-option", { hasText: "Deutschlandticket" }).first(),
   ).toBeVisible();
   // the selected itinerary is drawn on the map (data of the transit line source)
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
-        const source = map?.getSource("owm-transit") as
+  const drawn = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+      return ["owm-transit", "owm-transit-stops"].map((id) => {
+        const source = map?.getSource(id) as
           | { serialize(): { data?: { features?: unknown[] } } }
           | undefined;
-        return source?.serialize().data?.features?.length ?? 0;
-      }),
-    )
-    .toBeGreaterThan(0);
+        return !!source?.serialize().data?.features?.length;
+      });
+    });
+  await expect.poll(drawn).toEqual([true, true]);
+  // The trip and its stop labels disappear together when switching modes.
+  await page.locator('[role="tab"][data-mode="auto"]').click();
+  await expect.poll(drawn).toEqual([false, false]);
 });
 
 test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ page }) => {
@@ -78,6 +82,22 @@ test("Berlin Hbf → Potsdam Hbf: the Berlin ABC single ticket", async ({ page }
   await expect(priced).toContainText("€");
   await priced.click();
   await expect(page.locator(".fare-note")).toContainText("Single ticket Berlin ABC");
+});
+
+test("removing a skipped stop keeps the chosen transit connection", async ({ page }) => {
+  const plans = planRequests(page);
+  await page.route("**/api/transit/v6/plan?**", (route) => route.fulfill({ json: connections }));
+  await page.goto(
+    "/?dir=6.9583,50.9430;6.99,51;6.7942,51.2199&names=Köln|Via|Düsseldorf&mode=transit",
+  );
+  const second = page.locator(".itinerary-option").nth(1);
+  await second.click();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  const before = plans.length;
+  await page.locator(".waypoint.skipped").getByRole("button", { name: "Remove stop" }).click();
+  await expect(page.locator(".waypoint")).toHaveCount(2);
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  expect(plans).toHaveLength(before);
 });
 
 test("a shared transit link restores mode and 'arrive by' time", async ({ page }) => {

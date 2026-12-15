@@ -1,11 +1,12 @@
 import type { FeatureCollection } from "geojson";
 import type * as maplibregl from "maplibre-gl";
-import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
+import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
 import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -23,10 +24,14 @@ const LABELS = "owm-route-labels";
 /** While navigating, the part of the route already driven: over the route and its traffic. */
 const TRAVELED_SOURCE = "owm-route-traveled";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
+const NO_CONGESTION: CongestionSpan[] = [];
 
 /** Draws `line` as the part of the route driven already (navigation); undefined = none. */
 export function showTraveled(map: maplibregl.Map, line: LngLat[] | undefined): void {
-  (map.getSource(TRAVELED_SOURCE) as GeoJSONSource | undefined)?.setData(
+  updateOverlay(
+    map,
+    TRAVELED_SOURCE,
+    ["owm-route-traveled-casing", "owm-route-traveled"],
     line && line.length >= 2
       ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } }
       : EMPTY,
@@ -121,7 +126,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: TRAFFIC_SOURCE,
       metadata: meta,
-      layout: { "line-cap": "round", "line-join": "round" },
+      layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
       paint: {
         // the colours of the live traffic layer (traffic/TrafficLayer.tsx)
         "line-color": [
@@ -146,7 +151,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: TRAVELED_SOURCE,
       metadata: meta,
-      layout: { "line-cap": "round", "line-join": "round" },
+      layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#6b7280",
         "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 11],
@@ -160,7 +165,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: TRAVELED_SOURCE,
       metadata: meta,
-      layout: { "line-cap": "round", "line-join": "round" },
+      layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#9ca3af",
         "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 8],
@@ -172,25 +177,34 @@ function ensureLayers(map: maplibregl.Map) {
 
 /** The busy stretches of a car route leaving now; looked up again every `refreshMs`. */
 function useRouteTraffic(route: Route | undefined, refreshMs?: number): CongestionSpan[] {
-  const [spans, setSpans] = useState<{ route?: Route; spans: CongestionSpan[] }>({ spans: [] });
+  const [spans, setSpans] = useState<{
+    shape: LngLat[];
+    costing: string;
+    spans: CongestionSpan[];
+  }>();
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!refreshMs) return;
     const timer = setInterval(() => setTick((n) => n + 1), refreshMs);
     return () => clearInterval(timer);
   }, [refreshMs]);
-  const live = route && isMotorised(route.costing) && route.departAt === undefined;
+  // The comparison time and better road labels arrive later, on the same line.
+  const shape = route?.shape;
+  const costing = route?.costing;
+  const live = costing && isMotorised(costing) && route?.departAt === undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` asks again for the same route
   useEffect(() => {
-    if (!route || !live) return;
+    if (!shape || !costing || !live) return;
     const controller = new AbortController();
-    fetchRouteTraffic(route, controller.signal)
-      .then((found) => setSpans({ route, spans: found }))
+    fetchRouteTraffic({ shape, costing }, controller.signal)
+      .then((found) => setSpans({ shape, costing, spans: found }))
       .catch(() => {}); // no colours: the plain route line
     return () => controller.abort();
-  }, [route, live, tick]);
+  }, [shape, costing, live, tick]);
   // another route: never the colours of the one before
-  return live && spans.route === route ? spans.spans : [];
+  return live && spans && spans.shape === shape && spans.costing === costing
+    ? spans.spans
+    : NO_CONGESTION;
 }
 
 /** Draws the routes and fits the map to them when new routes arrive. */
@@ -200,6 +214,7 @@ export function RouteLayer() {
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
   const visible = view === "directions" || view === "navigating";
+  const active = visible && routes.length > 0;
   const congestion = useRouteTraffic(
     visible ? routes[selectedRoute] : undefined,
     view === "navigating" ? TRAFFIC_REFRESH_MS : undefined,
@@ -252,7 +267,7 @@ export function RouteLayer() {
   }, [map, routeStatus, endsKey]);
 
   useEffect(() => {
-    if (!map) return;
+    if (!map || !active) return;
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
@@ -260,27 +275,17 @@ export function RouteLayer() {
       const index = e.features?.[0]?.properties?.index;
       if (typeof index === "number") dispatch({ type: "selectRoute", index });
     };
-    const pointer = () => {
-      map.getCanvas().style.cursor = "pointer";
-    };
-    const unpointer = () => {
-      map.getCanvas().style.cursor = "";
-    };
     map.on("style.load", onStyle);
     map.on("click", "owm-route-alt", onClick);
-    map.on("mouseenter", "owm-route-alt", pointer);
-    map.on("mouseleave", "owm-route-alt", unpointer);
     return () => {
       map.off("style.load", onStyle);
       map.off("click", "owm-route-alt", onClick);
-      map.off("mouseenter", "owm-route-alt", pointer);
-      map.off("mouseleave", "owm-route-alt", unpointer);
     };
-  }, [map, dispatch]);
+  }, [map, active, dispatch]);
 
   useEffect(() => {
     if (!map) return;
-    (map.getSource(TRAFFIC_SOURCE) as GeoJSONSource | undefined)?.setData({
+    updateOverlay(map, TRAFFIC_SOURCE, ["owm-route-traffic"], {
       type: "FeatureCollection",
       features: visible
         ? congestion.map((c) => ({
@@ -292,8 +297,28 @@ export function RouteLayer() {
     });
   }, [map, congestion, visible]);
 
+  const drawn = useRef<
+    | {
+        map: maplibregl.Map;
+        routes: Route[];
+        selectedRoute: number;
+      }
+    | undefined
+  >(undefined);
   useEffect(() => {
     if (!map) return;
+    // Starting navigation, road names and the comparison time don't change the lines.
+    // Calling setData here would tile the same routes again in the workers.
+    const last = drawn.current;
+    if (
+      active &&
+      last?.map === map &&
+      last.selectedRoute === selectedRoute &&
+      routes.length === last.routes.length &&
+      routes.every((r, i) => r.shape === last.routes[i]?.shape && r.timeS === last.routes[i]?.timeS)
+    )
+      return;
+    drawn.current = active ? { map, routes, selectedRoute } : undefined;
     const data = {
       type: "FeatureCollection" as const,
       features: visible
@@ -306,9 +331,9 @@ export function RouteLayer() {
     };
     // selected route last so it is drawn on top
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
-    (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data);
+    updateOverlay(map, SOURCE, ["owm-route-alt", "owm-route-casing", "owm-route"], data);
     // labels at different points along each route so they don't sit on top of each other
-    (map.getSource(LABELS) as GeoJSONSource | undefined)?.setData({
+    updateOverlay(map, LABELS, ["owm-route-time"], {
       type: "FeatureCollection",
       features: visible
         ? routes.map((r, i) => {
@@ -322,7 +347,10 @@ export function RouteLayer() {
           })
         : [],
     });
+  }, [map, routes, selectedRoute, visible, active]);
 
+  useEffect(() => {
+    if (!map) return;
     const first = routes[0];
     if (visible && first && view !== "navigating") {
       const key = routes.map((r) => r.id + r.lengthM).join("|");
@@ -345,7 +373,7 @@ export function RouteLayer() {
       fittedFor.current = undefined;
       fittedBounds.current = undefined;
     }
-  }, [map, routes, selectedRoute, view, visible, fit]);
+  }, [map, routes, view, visible, fit]);
 
   // Refit when the sidebar/bottom sheet changes size (e.g. route list appears, sheet collapsed)
   const refitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
