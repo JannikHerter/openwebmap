@@ -314,8 +314,12 @@ export function isLoop(waypoints: Array<Place | null>): boolean {
 export function activeTrack(state: AppState): LngLat[] | undefined {
   const { track, waypoints } = state;
   if (!track || waypoints.length !== 2) return undefined;
-  const same = (a: LngLat | undefined, b: LngLat | undefined) =>
-    !!a && !!b && a[0] === b[0] && a[1] === b[1];
+  // On reload the directions URL has six decimals, but the stored track keeps full precision.
+  const same = (stop: LngLat | undefined, end: LngLat | undefined) =>
+    !!stop &&
+    !!end &&
+    ((stop[0] === end[0] && stop[1] === end[1]) ||
+      (stop[0] === Number(end[0].toFixed(6)) && stop[1] === Number(end[1].toFixed(6))));
   return same(waypoints[0]?.lngLat, track[0]) && same(waypoints[1]?.lngLat, track[track.length - 1])
     ? track
     : undefined;

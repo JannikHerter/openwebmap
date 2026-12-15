@@ -1381,11 +1381,12 @@ test("trip tools: a meeting point with travel times for both people", async ({ p
 test("trip tools: follows a GPX track along the roads", async ({ page }) => {
   await page.goto("/?dir=;&mode=bicycle");
   await page.getByText("Trip tools").click();
+  // Both ends have more precision than the directions URL keeps on reload.
   const gpx = `<gpx><trk><trkseg>${[
-    [50.9375, 6.9603],
+    [50.93750043, 6.96030013],
     [50.9389, 6.9587],
     [50.9402, 6.9571],
-    [50.9413, 6.9583],
+    [50.94130081, 6.95830071],
   ]
     .map(([lat, lon]) => `<trkpt lat="${lat}" lon="${lon}"/>`)
     .join("")}</trkseg></trk></gpx>`;
@@ -1395,6 +1396,9 @@ test("trip tools: follows a GPX track along the roads", async ({ page }) => {
     .setInputFiles({ name: "walk.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(gpx) });
   expect((await traced).status()).toBe(200);
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Following your GPX track.")).toBeVisible();
+  await page.reload();
+  await page.getByText("Trip tools").click();
   await expect(page.getByText("Following your GPX track.")).toBeVisible();
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByText("Following your GPX track.")).toBeHidden();
