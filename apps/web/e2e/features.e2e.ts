@@ -21,6 +21,42 @@ test("navigation shows the speed limit and the current speed", async ({ page }) 
   await expect(page.locator(".navigation .speedometer")).toContainText("km/h");
 });
 
+test("starting navigation cancels the map pick and its lookup", async ({ page, isMobile }) => {
+  const routes = routeBodies(page);
+  await page.goto(
+    "/?simulate=1&dir=13.38,52.51;13.4,52.53;13.41,52.54&names=Origin|Via|Destination#map=15/52.517/13.39",
+  );
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  await page.getByRole("button", { name: "Click on the map to choose" }).last().click();
+  await expect(canvas).toHaveCSS("cursor", "crosshair");
+
+  // Hold the first click's address until after another click during navigation.
+  const reverse = "**/api/search/reverse?*";
+  const picks: Route[] = [];
+  await page.route(reverse, (route) => {
+    picks.push(route);
+  });
+  await canvas.click({ position: isMobile ? { x: 120, y: 145 } : { x: 930, y: 330 } });
+  await expect.poll(() => picks.length).toBe(1);
+  await page.locator(".start-button").click();
+  await expect(page.locator(".navigation")).toBeVisible();
+  await expect(canvas).not.toHaveCSS("cursor", "crosshair");
+  await canvas.click({ position: isMobile ? { x: 120, y: 315 } : { x: 930, y: 330 } });
+  const reply = page.waitForResponse(reverse);
+  await picks[0]?.fulfill({ json: { features: [] } });
+  await (await reply).finished();
+
+  // Check while driving: ending navigation restores the original trip even after a reroute.
+  await page.evaluate(
+    () => new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame))),
+  );
+  expect(picks).toHaveLength(1);
+  expect(routes.length).toBeGreaterThan(0);
+  for (const { locations } of routes)
+    expect((locations as unknown[]).at(-1)).toMatchObject({ lon: 13.41, lat: 52.54 });
+});
+
 test("navigation keeps the speed limit when the exact route match fails", async ({ page }) => {
   const matches: string[] = [];
   await page.route("**/api/route/trace_attributes", async (route) => {

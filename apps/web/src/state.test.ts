@@ -199,6 +199,22 @@ describe("reducer", () => {
     ).toBeUndefined();
   });
 
+  it("cancels the map picker only when navigation starts", () => {
+    const picking = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), place(7)],
+      picking: 1,
+    };
+    const start = { type: "startNavigation" } as const;
+    expect(reducer(picking, start)).toBe(picking); // no route yet
+    const driving = reducer({ ...picking, routes: [{} as never] }, start);
+    expect(driving.view).toBe("navigating");
+    expect(driving.picking).toBeUndefined();
+    expect(driving.plannedWaypoints).toBe(picking.waypoints);
+    expect(reducer(driving, { type: "stopNavigation" }).picking).toBeUndefined();
+  });
+
   it("a new stop order asks for a new route and ends choosing on the map", () => {
     const s = reducer(
       {
