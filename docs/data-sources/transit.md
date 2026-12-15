@@ -17,8 +17,8 @@ scripts/data/install-transit-timer.sh # both daily (refresh-transit.sh), as a sy
 
 Plans go through the **transit service** (`apps/transit`, see [Streets](#streets)): it
 computes the walks and shared-vehicle rides to and from the stops with Valhalla and gives
-them to MOTIS, which has no street graph of its own. Departures, trips and stops come
-straight from MOTIS.
+them to MOTIS, which has no street graph of its own. The service also filters duplicate
+DELFI trains on departure boards. Trips and stops come straight from MOTIS.
 
 > **Keep the static timetables fresh.** OpenOV rebuilds the Dutch GTFS every day with new
 > trip ids; with a static feed a few days old, MOTIS can't match most of the realtime trip
@@ -45,6 +45,14 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
 `apps/android/.../core/api/Transit.kt` — keep both in sync with the feed list).
 
 ### DELFI (DE)
+
+- **Departure boards.** DELFI sometimes lists the same regional train twice, with separate
+  trip ids and destination names. At Berlin Hbf on 2026-12-15 the 10:25 RE 8 to Wismar
+  (train 062013) had two listings with the same 42 stops and times. On `/v6/stoptimes`
+  the transit service matches train number, line, end stations, boarding station, scheduled
+  platform and scheduled arrival and departure. It drops only timetable copies within
+  that response, keeping any live reports, cancellations and alerts. Both trips stay in
+  MOTIS for routing and realtime matching.
 
 - Download URL is a "sharing" link on opendata-oepnv.de that redirects to the newest file
   (`…/datasets/delfi/<date>_fahrplaene_gesamtdeutschland_gtfs.zip`, ~590 MB zipped). No login.

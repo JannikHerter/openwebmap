@@ -302,8 +302,8 @@ services:
       TRAFFIC_UPSTREAM: "${TRAFFIC_UPSTREAM:-host.docker.internal:8090}"
       # Same for the places service (`pnpm dev:places`); production: PLACES_UPSTREAM=places:8091
       PLACES_UPSTREAM: "${PLACES_UPSTREAM:-host.docker.internal:8091}"
-      # Public transport: MOTIS for departures, trips and stops; plans through the transit
-      # service (walks and shared vehicles). With MOTIS' own street graph
+      # Public transport: MOTIS for trips and stops, transit service for departures
+      # and plans (walks and shared vehicles). With MOTIS' own street graph
       # (TRANSIT_STREET_GRAPH=1 import) set TRANSIT_PLAN_UPSTREAM=motis:8080.
       TRANSIT_UPSTREAM: "${TRANSIT_UPSTREAM:-motis:8080}"
       TRANSIT_PLAN_UPSTREAM: "${TRANSIT_PLAN_UPSTREAM:-transit:8096}"

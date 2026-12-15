@@ -1,5 +1,6 @@
 import { get as httpGet } from "node:http";
 import { get as httpsGet } from "node:https";
+import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
@@ -195,6 +196,10 @@ export class Motis {
       });
       req.on("error", reject);
     });
+  }
+
+  async stopTimes(query: string, signal?: AbortSignal): Promise<{ stopTimes: StopTime[] }> {
+    return (await this.get(`/api/v6/stoptimes${query}`, signal)) as { stopTimes: StopTime[] };
   }
 
   /**

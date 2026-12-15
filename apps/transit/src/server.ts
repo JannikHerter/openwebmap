@@ -1,5 +1,6 @@
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { type Context, Hono } from "hono";
+import { departures } from "./departures.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { MotisError } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
@@ -76,6 +77,19 @@ export function createApp(deps: AppDeps): Hono {
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
   const gate = new Gate(deps.maxPlans ?? 16, deps.maxQueued ?? 64);
   const limits = deps.limits ?? defaultLimits();
+
+  app.get("/api/v6/stoptimes", async (c) => {
+    try {
+      const board = await deps.motis.stopTimes(new URL(c.req.url).search, c.req.raw.signal);
+      return c.json({ ...board, stopTimes: departures(board.stopTimes) });
+    } catch (e) {
+      if (e instanceof MotisError)
+        return c.body(e.body, e.status as 400, { "content-type": "application/json" });
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      if (e instanceof Error && e.name === "TimeoutError") return c.json({ error: "timeout" }, 504);
+      return c.json({ error: "departures failed" }, 502);
+    }
+  });
 
   app.get("/api/v6/plan", async (c) => {
     const params = new URL(c.req.url).searchParams;
