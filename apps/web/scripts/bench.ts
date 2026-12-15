@@ -9,6 +9,7 @@
  *     so a machine busy with other work slows all of them alike
  *     --runs=3            repetitions per scenario (each in a place not seen before)
  *     --only=load,search  some scenarios: load, pan, zoom, jump, search, click
+ *     --only=route        opt in to a long drive with live traffic, Hamburg → Munich
  *     --rtt=40            adds this many ms to every request (CDP network emulation), for a
  *                         local server that answers in no time; off for a real site. Blocks
  *                         the service worker: its requests would escape the emulation
@@ -266,11 +267,13 @@ async function untilIdle(page: Page, since: number, timeout = 30_000): Promise<n
 const now = (page: Page) => page.evaluate(() => performance.now());
 
 /**
- * Times the place card the next click opens, in the page from the click event to the frame
- * after the card is in the DOM (Playwright's own round trips would add ~100 ms of noise).
- * Resolves once the listener is in place; its result resolves to -1 if no card showed in 15 s.
+ * Arms a timer for the next click. Measure in the page from the event to the first frame
+ * with the requested UI in the DOM. Playwright's own round trips would add ~100 ms of noise.
  */
-async function cardAfterClick(page: Page): Promise<() => Promise<number>> {
+async function afterClick(
+  page: Page,
+  selector = 'article, [role="article"]',
+): Promise<() => Promise<number>> {
   await page.evaluate(() => {
     const w = window as unknown as { __benchClick: number };
     w.__benchClick = 0;
@@ -281,17 +284,18 @@ async function cardAfterClick(page: Page): Promise<() => Promise<number>> {
   });
   return () =>
     page.evaluate(
-      () =>
+      (selector) =>
         new Promise<number>((resolve) => {
           const w = window as unknown as { __benchClick: number };
           const check = () => {
-            if (w.__benchClick && document.querySelector('article, [role="article"]'))
+            if (w.__benchClick && document.querySelector(selector))
               return resolve(performance.now() - w.__benchClick);
             requestAnimationFrame(check);
           };
           requestAnimationFrame(check);
           setTimeout(() => resolve(-1), 15_000);
         }),
+      selector,
     );
 }
 
@@ -523,6 +527,54 @@ async function benchJump() {
   });
 }
 
+/** A fresh trip in each run, so a preceding result can't supply the summary or the road line. */
+async function benchRoute() {
+  console.log("route: Your location (Hamburg) → Munich, driving");
+  for (let i = 0; i < runs; i++) {
+    for (const target of i % 2 ? [...targets].reverse() : targets) {
+      const { context, page } = await newPage();
+      await context.grantPermissions(["geolocation"]);
+      await context.setGeolocation({ longitude: 9.9937, latitude: 53.5511 });
+      await page.goto(`${target}/?dir=;11.5755,48.1374&names=|Munich&mode=auto`);
+      await mapReady(page);
+      await untilIdle(page, 0);
+      await page.getByRole("combobox", { name: "Start", exact: true }).click();
+      const here = page.getByRole("option", { name: "Your location" });
+      await here.waitFor();
+      // Resource Timing can omit requests cancelled by a rerender. Count them when sent.
+      let routeCalls = 0;
+      let httpErrors = 0;
+      const isRoute = (url: string) => {
+        const path = new URL(url).pathname;
+        return path.startsWith("/api/route/") || path === "/api/traffic/v1/events/along";
+      };
+      page.on("request", (req) => {
+        if (isRoute(req.url())) routeCalls++;
+      });
+      page.on("response", (res) => {
+        if (isRoute(res.url()) && res.status() >= 400) {
+          httpErrors++;
+          console.warn(
+            `  ${label(target)} HTTP ${res.status()} for ${new URL(res.url()).pathname}`,
+          );
+        }
+      });
+      const summary = await afterClick(page, ".route-summary");
+      await startFrames(page);
+      await here.click();
+      const summaryMs = await summary();
+      if (summaryMs < 0) throw new Error(`No driving route at ${target}`);
+      const clicked = await page.evaluate(
+        () => (window as unknown as { __benchClick: number }).__benchClick,
+      );
+      const toSharpMs = await untilIdle(page, clicked);
+      const frames = await stopFrames(page);
+      record(target, "route", { summaryMs, toSharpMs, routeCalls, httpErrors, ...frames });
+      await context.close();
+    }
+  }
+}
+
 async function benchSearch() {
   console.log("search: type a name (110 ms a key), then pick the first suggestion");
   await eachRun(async (page, target, _city, i) => {
@@ -569,7 +621,7 @@ async function benchSearch() {
       // pick it: the place card, then the camera's flight and the map drawn there
       const option = page.getByRole("option").filter({ hasText: query.expect }).first();
       const clicked = await now(page);
-      const cardShown = await cardAfterClick(page);
+      const cardShown = await afterClick(page);
       await option.click();
       const card = await cardShown();
       const flown = await untilIdle(page, clicked);
@@ -624,7 +676,7 @@ async function benchClick() {
       }
       await startFrames(page);
       const clicked = await now(page);
-      const cardShown = await cardAfterClick(page);
+      const cardShown = await afterClick(page);
       await page.mouse.click(spot.x, spot.y);
       const card = await cardShown();
       // the card's photo, when the place has one
@@ -678,6 +730,7 @@ try {
   if (want("jump")) await benchJump();
   if (want("search")) await benchSearch();
   if (want("click")) await benchClick();
+  if (only?.includes("route")) await benchRoute();
 } finally {
   await browser.close();
 }
