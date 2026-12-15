@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import {
+  type Action,
   activeTrack,
   rememberTrack,
   routeRequestKey,
@@ -29,9 +30,8 @@ export function RouteController() {
   // would replace the user's chosen alternative with the first route.
   const active =
     view === "directions" || view === "navigating" || (view === "place" && !!state.fromAlongRoute);
-  const points = waypoints.filter((w) => w !== null).map((w) => w.lngLat);
   const complete =
-    waypoints.every((w) => w !== null) && points.length >= 2 && !invalidTruck(mode, options);
+    waypoints.length >= 2 && !waypoints.includes(null) && !invalidTruck(mode, options);
   const key = routeRequestKey(state);
   // a route navigation took over as it is (a faster way): nothing to ask the router
   const taken = state.takenRoute === key;
@@ -57,9 +57,14 @@ export function RouteController() {
     if (!active || !complete || taken) return;
     const controller = new AbortController();
     dispatch({ type: "routesLoading" });
+    // A reply already being decoded can still resolve (or become a routing error)
+    // after a newer trip has taken over. Only this request's own trip may receive it.
+    const commit = (action: Action) => {
+      if (!controller.signal.aborted) dispatch(action);
+    };
     const failed = (err: unknown) => {
       if ((err as Error).name === "AbortError") return;
-      dispatch({
+      commit({
         type: "routesFailed",
         noRoute: (err instanceof RoutingError || err instanceof TransitError) && err.noRoute,
         tooFar: err instanceof RoutingError && err.tooFar,
@@ -86,7 +91,7 @@ export function RouteController() {
         controller.signal,
       )
         .then((plan) =>
-          dispatch({
+          commit({
             type: "itinerariesLoaded",
             itineraries: plan.itineraries,
             cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
@@ -95,7 +100,7 @@ export function RouteController() {
         .catch(failed);
     } else if (track) {
       fetchTrackRoute(track, m, opts, controller.signal)
-        .then((route) => dispatch({ type: "routesLoaded", routes: [route] }))
+        .then((route) => commit({ type: "routesLoaded", routes: [route] }))
         .catch(failed);
     } else {
       fetchRoutes(
@@ -104,10 +109,10 @@ export function RouteController() {
         opts,
         controller.signal,
         when ?? undefined,
-        (routes) => dispatch({ type: "routesEnriched", routes }),
+        (routes) => commit({ type: "routesEnriched", routes }),
         !navigating.current,
       )
-        .then((routes) => dispatch({ type: "routesLoaded", routes }))
+        .then((routes) => commit({ type: "routesLoaded", routes }))
         .catch(failed);
     }
     return () => controller.abort();

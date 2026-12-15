@@ -194,6 +194,7 @@ export type Action =
   | { type: "setWaypoint"; index: number; place: Place | null }
   /** A click in Directions with no waypoint pin selected. */
   | { type: "fillNextWaypoint"; basedOn: AppState["waypoints"]; place: Place }
+  | { type: "nameWaypoint"; pin: Place; place: Place }
   /** The start, unless the user has chosen one meanwhile (a position that came in late). */
   | { type: "fillStart"; place: Place }
   | { type: "addWaypoint" }
@@ -331,13 +332,15 @@ export function activeTrack(state: AppState): LngLat[] | undefined {
 }
 
 /**
- * New stop order (dragged, swapped, optimised). Choosing a stop on the map ends: its row may
- * have moved. When the router would be asked the same (stops at the same place), the route
- * stays: nothing would ask for it again.
+ * End the map picker unless its row is still known. Keep a route if the request is
+ * unchanged, for example when removing a stop that transit skips.
  */
-function reorder(state: AppState, waypoints: Array<Place | null>): AppState {
-  const { picking: _picking, ...rest } = state;
-  const next = { ...rest, waypoints };
+function withWaypoints(
+  state: AppState,
+  waypoints: Array<Place | null>,
+  picking?: number,
+): AppState {
+  const next = { ...state, waypoints, picking };
   return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
 }
 
@@ -347,7 +350,7 @@ function clearRoutes(state: AppState): AppState {
 }
 
 /**
- * The trip as the user sees it: the route request plus every stop row, empty ones included.
+ * The trip as the user sees it: the route request plus every stop row, even skipped stops.
  * A late result (optimised order, junction plan) made for another trip is dropped.
  */
 export function tripKey(state: AppState): string {
@@ -360,8 +363,13 @@ export function tripKey(state: AppState): string {
  */
 export function routeRequestKey(state: AppState): string {
   const { waypoints, mode, options, transitTime } = state;
+  // Battery range only changes the charging stops suggested along the current route.
+  const { evRangeKm: _range, ...street } = options;
+  // Empty fields pause RouteController. Once complete, MOTIS receives just the endpoints.
+  const points = waypoints.map((w) => w?.lngLat ?? null);
+  const endpointsOnly = mode === "transit" && points.length > 2 && !points.includes(null);
   return JSON.stringify([
-    waypoints.filter((w) => w !== null).map((w) => w.lngLat),
+    endpointsOnly ? [points[0], points.at(-1)] : points,
     mode,
     // transit uses only these options: other changes mustn't plan the trip again
     mode === "transit"
@@ -372,7 +380,7 @@ export function routeRequestKey(state: AppState): string {
           bikeOnBoard: options.bikeOnBoard,
           parkRide: options.parkRide,
         }
-      : options,
+      : street,
     mode === "transit" || mode === "auto" ? transitTime : null,
     state.routeAttempt ?? 0,
   ]);
@@ -522,13 +530,12 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
       waypoints[action.index] = action.place;
-      const { picking, ...rest } = state;
       // A GPS fix can arrive while a different stop is being picked on the map.
-      const keepPicker = action.place?.isMyLocation && picking !== action.index;
+      const picking =
+        action.place?.isMyLocation && state.picking !== action.index ? state.picking : undefined;
       return {
-        ...clearRoutes(keepPicker ? state : rest),
+        ...withWaypoints(state, waypoints, picking),
         view: state.view === "navigating" ? "navigating" : "directions",
-        waypoints,
       };
     }
     case "fillNextWaypoint": {
@@ -538,6 +545,20 @@ export function reducer(state: AppState, action: Action): AppState {
       const index = state.waypoints.indexOf(null);
       if (index === -1) return state;
       return reducer(state, { type: "setWaypoint", index, place: action.place });
+    }
+    case "nameWaypoint": {
+      // The row may have moved or been replaced, even with a pin at the same spot.
+      // Keep navigation's original plan in sync without turning a rename into a reroute.
+      if (state.view !== "directions" && state.view !== "navigating") return state;
+      const rename = (points: AppState["waypoints"]) =>
+        points.includes(action.pin)
+          ? points.map((p) => (p === action.pin ? action.place : p))
+          : points;
+      const waypoints = rename(state.waypoints);
+      const plan = state.plannedWaypoints;
+      const plannedWaypoints = plan === state.waypoints ? waypoints : plan && rename(plan);
+      if (waypoints === state.waypoints && plan === plannedWaypoints) return state;
+      return { ...state, waypoints, ...(plannedWaypoints ? { plannedWaypoints } : {}) };
     }
     case "fillStart": {
       if (state.view !== "directions" || state.waypoints[0]) return state;
@@ -558,13 +579,13 @@ export function reducer(state: AppState, action: Action): AppState {
         waypoints.splice(action.index, 1);
         if (picking !== undefined && picking > action.index) picking--;
       } else waypoints[action.index] = null;
-      return { ...clearRoutes(state), waypoints, picking };
+      return withWaypoints(state, waypoints, picking);
     }
     case "swapWaypoints":
-      return reorder(state, [...state.waypoints].reverse());
+      return withWaypoints(state, [...state.waypoints].reverse());
     case "setWaypoints":
       if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
-      return reorder(state, action.waypoints);
+      return withWaypoints(state, action.waypoints);
     case "setTrack": {
       if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       const { picking: _picking, ...rest } = clearRoutes(state);
@@ -631,6 +652,8 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         ...(here
           ? {
+              // The route still on screen belongs to the previous GPS position.
+              routeStatus: state.routeStatus === "ready" ? "loading" : state.routeStatus,
               waypoints: state.waypoints.map((w) => (w?.isMyLocation ? { ...w, lngLat: here } : w)),
             }
           : {}),
@@ -766,26 +789,15 @@ export function reducer(state: AppState, action: Action): AppState {
         beforeTour: _beforeTour,
         ...rest
       } = state;
-      // Same route inputs (e.g. back from navigation to directions): keep the routes, the
-      // route fetcher only runs when waypoints/mode/options change.
-      const transitTime = action.snapshot.transitTime ?? initialState.transitTime;
-      const sameRoute =
-        JSON.stringify([rest.waypoints, rest.mode, rest.options, rest.transitTime]) ===
-        JSON.stringify([
-          action.snapshot.waypoints,
-          action.snapshot.mode,
-          action.snapshot.options,
-          transitTime,
-        ]);
       const next: AppState = {
-        ...(sameRoute ? rest : clearRoutes(rest)),
+        ...rest,
         view: action.snapshot.view,
         fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
         waypoints: action.snapshot.waypoints,
         mode: action.snapshot.mode,
         options: { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options },
         reachMinutes: action.snapshot.reachMinutes ?? rest.reachMinutes,
-        transitTime,
+        transitTime: action.snapshot.transitTime ?? initialState.transitTime,
       };
       if (action.snapshot.place) next.place = action.snapshot.place;
       next.categories = action.snapshot.categories ?? [];
@@ -796,7 +808,9 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
       if (action.snapshot.beforeTour) next.beforeTour = action.snapshot.beforeTour;
-      return next;
+      // Going back across a change such as EV range won't trigger a new request.
+      // Compare the same inputs as RouteController, including incomplete stop rows.
+      return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
   }
 }

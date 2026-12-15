@@ -350,7 +350,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   crosses (else "No live traffic data for part of this route"); a public transport trip that
   starts or ends in Belgium says that the Belgian timetables are missing. The mode tabs say
   how long the trip takes each way ("–": no route; the quickest connection of the next half
-  hour for public transport; web: `useModeDurations`, `fetchModeDurations`), and a route
+  hour for public transport; web: `useModeDurations`, `fetchModeDuration`), and a route
   leaving now says when it arrives. With "avoid
   motorways" a route that still takes one says so (Valhalla's avoid is a preference). A traffic
   report's card has the web popup's facts: in force now or scheduled, average and maximum

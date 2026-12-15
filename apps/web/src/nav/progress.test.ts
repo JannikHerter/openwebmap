@@ -8,6 +8,7 @@ import {
   remainingTime,
   rerouteWaypoints,
   snapAhead,
+  stopPositions,
   stopsReached,
   traveledPart,
   tripFrom,
@@ -119,21 +120,31 @@ describe("rerouteWaypoints", () => {
       timeS: 600,
     } as unknown as Route;
     const trip = [at(13, "A"), at(13.02, "B"), at(13.025, "C"), at(13.1, "D")];
-    expect(stopsReached(route, trip, 0, 1369 - 30, undefined)).toBe(1);
-    expect(stopsReached(route, trip, 0, undefined, [13.02, 52 + 30 / 110_540])).toBe(1);
-    expect(stopsReached(route, trip, 0, undefined, [13.025, 52 + 300 / 110_540])).toBe(0);
-    expect(stopsReached(route, trip, 1, 100, undefined)).toBe(1);
+    const positions = stopPositions(route, trip);
+    expect(stopsReached(positions, trip, 0, 1369 - 30, undefined)).toBe(1);
+    expect(stopsReached(positions, trip, 0, undefined, [13.02, 52 + 30 / 110_540])).toBe(1);
+    expect(stopsReached(positions, trip, 0, undefined, [13.025, 52 + 300 / 110_540])).toBe(0);
+    expect(stopsReached(positions, trip, 1, 100, undefined)).toBe(1);
     expect(tripFrom(at(13.03, "here"), trip, 1).map((p) => p?.name)).toEqual(["here", "C", "D"]);
     // on the route 500 m before B, 30 m beside it (the other carriageway): not B; from 100 m before: B
-    expect(stopsReached(route, trip, 0, 1369 - 500, [13.02, 52 + 30 / 110_540])).toBe(0);
-    expect(stopsReached(route, trip, 0, 1369 - 100, [13.02, 52 + 30 / 110_540])).toBe(1);
+    expect(stopsReached(positions, trip, 0, 1369 - 500, [13.02, 52 + 30 / 110_540])).toBe(0);
+    expect(stopsReached(positions, trip, 0, 1369 - 100, [13.02, 52 + 30 / 110_540])).toBe(1);
     // after a reroute the trip starts where the car was: the first stop's radius is the full 40 m
     const m = 1 / 68_500;
     const fromHere = [at(13.02 - 50 * m, "here"), at(13.02, "B"), at(13.1, "D")];
-    expect(stopsReached(route, fromHere, 0, undefined, [13.02 + 30 * m, 52], true)).toBe(1);
+    expect(
+      stopsReached(
+        stopPositions(route, fromHere),
+        fromHere,
+        0,
+        undefined,
+        [13.02 + 30 * m, 52],
+        true,
+      ),
+    ).toBe(1);
     // … but on the planned trip a shop 35 m from its start is not reached before the car moves
     const shop = [at(13, "A"), at(13 + 35 * m, "shop"), at(13.1, "D")];
-    expect(stopsReached(route, shop, 0, 0, [13, 52])).toBe(0);
+    expect(stopsReached(stopPositions(route, shop), shop, 0, 0, [13, 52])).toBe(0);
   });
 
   it("drops the stops already passed and keeps the destination", () => {
@@ -148,6 +159,21 @@ describe("rerouteWaypoints", () => {
 });
 
 describe("snapAhead", () => {
+  it("uses the same travel window with precomputed distances, including duplicate points", () => {
+    const turn: LngLat = [13.05, 52];
+    const loop = [...shape.slice(0, 5), turn, turn, turn, ...shape.slice(0, 5).reverse()];
+    const cum = cumulative(loop);
+    const stop = cum[5] as number;
+    for (const delta of [-2000, -40, 0, 40, 100, 101, 2000]) {
+      for (const heading of [90, 270]) {
+        const last = stop + delta;
+        expect(snapAhead(loop, turn, last, 50, heading, [stop], cum)).toEqual(
+          snapAhead(loop, turn, last, 50, heading, [stop]),
+        );
+      }
+    }
+  });
+
   // out and back on the same street: the way back runs 10 m north of the way out
   const outAndBack: LngLat[] = [
     [13, 52],

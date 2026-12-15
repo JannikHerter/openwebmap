@@ -1,3 +1,4 @@
+import type { FilterSpecification } from "maplibre-gl";
 import { speechLanguage, tSpeech } from "../lib/i18n.ts";
 
 /**
@@ -59,6 +60,8 @@ export const LANDMARK_KINDS = new Set([
   "train_station",
   "bus_station",
 ]);
+
+export const LANDMARK_FILTER: FilterSpecification = ["in", "kind", ...LANDMARK_KINDS];
 
 /** "In 400 metres, turn right onto Heumarkt." (rounded to 50 m, 100 m from 500 m on). */
 export function withDistance(text: string, metres: number): string {

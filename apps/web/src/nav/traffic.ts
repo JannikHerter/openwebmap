@@ -1,6 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { distanceM, type LngLat, snapToLine } from "../lib/geo.ts";
-import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
+import { distanceM, type LngLat, snapToLine, snapWithin } from "../lib/geo.ts";
+import { routeEventMatcher } from "../traffic/useRouteIncidents.ts";
 
 /**
  * Live traffic while navigating: the next traffic report ahead on the route, and whether a
@@ -19,14 +19,39 @@ export interface EventAhead {
 }
 
 /** Where on the route an event starts (its first point that lies on the route). */
-function startAlong(event: TrafficEvent, shape: LngLat[]): number | undefined {
+function startAlong(event: TrafficEvent, near: ReturnType<typeof snapWithin>): number | undefined {
   const coords: LngLat[] =
     event.geometry.type === "Point" ? [event.geometry.coordinates] : event.geometry.coordinates;
   for (const p of coords) {
-    const snap = snapToLine(shape, p);
-    if (snap && snap.distanceM <= 40) return snap.alongM;
+    const snap = near(p);
+    if (snap) return snap.alongM;
   }
   return undefined;
+}
+
+interface PositionedEvent {
+  event: TrafficEvent;
+  start: number;
+  end: number;
+}
+
+/** Reports move only when the feed or route changes. Match them once between GPS fixes. */
+export function positionEvents(events: TrafficEvent[], shape: LngLat[]): PositionedEvent[] {
+  if (!events.length) return [];
+  const near = snapWithin(shape, 40);
+  const out: PositionedEvent[] = [];
+  for (const event of events) {
+    const start = startAlong(event, near);
+    if (start === undefined) continue;
+    let end = start;
+    if (event.geometry.type === "LineString") {
+      const last = event.geometry.coordinates[event.geometry.coordinates.length - 1];
+      const snap = last ? near(last) : undefined;
+      if (snap) end = Math.max(start, snap.alongM);
+    }
+    out.push({ event, start, end });
+  }
+  return out;
 }
 
 /**
@@ -34,17 +59,9 @@ function startAlong(event: TrafficEvent, shape: LngLat[]): number | undefined {
  * begun behind the position (we are in the jam) counts as 0 m ahead until we have passed its
  * end.
  */
-export function eventsAhead(events: TrafficEvent[], shape: LngLat[], alongM: number): EventAhead[] {
+export function eventsAhead(events: PositionedEvent[], alongM: number): EventAhead[] {
   const out: EventAhead[] = [];
-  for (const event of events) {
-    const start = startAlong(event, shape);
-    if (start === undefined) continue;
-    let end = start;
-    if (event.geometry.type === "LineString") {
-      const last = event.geometry.coordinates[event.geometry.coordinates.length - 1];
-      const snap = last ? snapToLine(shape, last) : undefined;
-      if (snap && snap.distanceM <= 40) end = Math.max(start, snap.alongM);
-    }
+  for (const { event, start, end } of events) {
     if (end < alongM) continue;
     const aheadM = Math.max(0, start - alongM);
     if (aheadM <= AHEAD_MAX_M) out.push({ event, aheadM });
@@ -81,11 +98,9 @@ function sample(line: LngLat[], stepM: number): LngLat[] {
 export function overlapShare(candidate: LngLat[], other: LngLat[]): number {
   if (candidate.length < 2 || other.length < 2) return 0;
   const points = sample(candidate, 200);
+  const onOther = snapWithin(other, 30);
   let near = 0;
-  for (const p of points) {
-    const snap = snapToLine(other, p);
-    if (snap && snap.distanceM <= 30) near++;
-  }
+  for (const p of points) if (onOther(p)) near++;
   return near / points.length;
 }
 
@@ -124,6 +139,7 @@ export function canStillFollow(
   // how far along the driven route the shared stretch has got: it may only go on
   let reached = snapToLine(current, at)?.alongM;
   if (reached === undefined) return false;
+  const onRoad = snapWithin(current, SAME_ROAD_M);
   const until = here.alongM + leadM;
   let along = 0;
   for (let i = 1; i < candidate.length; i++) {
@@ -138,8 +154,8 @@ export function canStillFollow(
       const pointAlong = along + length * t;
       if (pointAlong <= here.alongM) continue;
       const p: LngLat = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-      const onCurrent = snapToLine(current, p);
-      if (!onCurrent || onCurrent.distanceM > SAME_ROAD_M) return false;
+      const onCurrent = onRoad(p);
+      if (!onCurrent) return false;
       if (onCurrent.alongM < reached - ONWARDS_SLACK_M) return false;
       reached = Math.max(reached, onCurrent.alongM);
       if (pointAlong >= until) return true;
@@ -193,8 +209,9 @@ export function avoidsClosures(
    */
   uncertainOk = true,
 ): boolean {
+  const matches = routeEventMatcher(candidateShape);
   const passes = (c: TrafficEvent) => {
-    if (c.geometry.type !== "Point") return eventOnRoute(c, candidateShape);
+    if (c.geometry.type !== "Point") return matches(c);
     const spot = snapToLine(currentShape, c.geometry.coordinates)?.point;
     if (!spot) return false;
     const pass = snapToLine(candidateShape, spot);

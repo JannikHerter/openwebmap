@@ -161,6 +161,37 @@ describe("reducer", () => {
     expect(s.waypoints[1]?.name).toBe("p7");
   });
 
+  it("a late address follows its pin, leaving a newer edit and the chosen route alone", () => {
+    const pin = { ...place(7), isPin: true };
+    const named = { ...pin, name: "Bonn", namedNear: true };
+    const answer = { type: "nameWaypoint", pin, place: named } as const;
+    const trip = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), pin],
+      routes: [{} as never],
+      routeStatus: "ready" as const,
+    };
+    const moved = reducer(trip, { type: "swapWaypoints" });
+    const picking = reducer(moved, { type: "pickOnMap", index: 1 });
+    expect(reducer(picking, answer)).toMatchObject({ picking: 1, waypoints: [named, place(6)] });
+    // Two drags can have the same rounded pin id. Only the exact pin may be named.
+    const edited = reducer(trip, { type: "setWaypoint", index: 1, place: { ...pin } });
+    expect(reducer(edited, answer)).toBe(edited);
+    const closed = reducer(trip, { type: "home" });
+    expect(reducer(closed, answer)).toBe(closed);
+
+    const driving = reducer(trip, { type: "startNavigation" });
+    const resolved = reducer(driving, answer);
+    expect(resolved.waypoints[1]).toBe(named);
+    expect(resolved.plannedWaypoints).toBe(resolved.waypoints);
+    expect(reducer(resolved, { type: "stopNavigation" }).routes).toBe(trip.routes);
+    const rerouted = reducer(driving, { type: "reroute", waypoints: [place(5), pin] });
+    const arrived = reducer(rerouted, answer);
+    expect(arrived.waypoints).toEqual([place(5), named]);
+    expect(arrived.plannedWaypoints).toEqual([place(6), named]);
+  });
+
   it("removing the stop being chosen on the map cancels the pick, even at the end", () => {
     const waypoints = [place(6), place(7), place(8)];
     for (const index of [1, 2]) {
@@ -259,12 +290,36 @@ describe("reducer", () => {
     expect(same.routeStatus).toBe("ready");
     const electric = reducer(shown, { type: "setOptions", options: { evRangeKm: 300 } });
     expect(electric.options.evRangeKm).toBe(300);
-    expect(electric.routes).toEqual([]);
+    expect(electric.routes).toBe(shown.routes);
+    expect(electric.routeStatus).toBe("ready");
+    const eco = reducer(electric, { type: "setOptions", options: { eco: true } });
+    expect(eco.routes).toEqual([]);
     // public transport doesn't use a car's options
     const transit = { ...shown, mode: "transit" as const, itineraries: [{} as never] };
     const tolls = reducer(transit, { type: "setOptions", options: { avoidTolls: true } });
     expect(tolls.options.avoidTolls).toBe(true);
     expect(tolls.itineraries).toHaveLength(1);
+  });
+
+  it("Back restores the EV range without discarding a route the router won't fetch again", () => {
+    const directions = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), place(7)],
+      routes: [{} as never],
+      routeStatus: "ready" as const,
+    };
+    const driving = reducer(directions, { type: "startNavigation" });
+    const stopped = reducer(driving, { type: "stopNavigation" });
+    const electric = reducer(stopped, { type: "setOptions", options: { evRangeKm: 300 } });
+    const back = reducer(electric, { type: "restore", snapshot: snapshotOf(driving) });
+    expect(back.options.evRangeKm).toBe(directions.options.evRangeKm);
+    expect(routeRequestKey(back)).toBe(routeRequestKey(electric));
+    expect(back.routes).toBe(directions.routes);
+    expect(back.routeStatus).toBe("ready");
+    const changed = reducer(electric, { type: "setOptions", options: { avoidTolls: true } });
+    const ready = reducer(changed, { type: "routesLoaded", routes: [{} as never] });
+    expect(reducer(ready, { type: "restore", snapshot: snapshotOf(driving) }).routes).toEqual([]);
   });
 
   it("drops a late result computed for a trip that has changed since", () => {
@@ -464,6 +519,44 @@ describe("routeRequestKey", () => {
     mode: "transit" as const,
     waypoints: [place(6.9), place(6.8)],
   };
+  it("keeps a transit selection and its pages when only skipped stops change", () => {
+    const before = {
+      ...trip,
+      view: "directions" as const,
+      waypoints: [place(6), place(7), place(8), place(9)],
+      routeStatus: "ready" as const,
+      itineraries: [{} as never, {} as never],
+      selectedRoute: 1,
+      transitCursors: { later: "next" },
+    };
+    const moved = reducer(before, {
+      type: "setWaypoints",
+      waypoints: [place(6), place(8), place(7), place(9)],
+    });
+    const replaced = reducer(moved, { type: "setWaypoint", index: 1, place: place(5) });
+    const removed = reducer(replaced, { type: "removeWaypoint", index: 2 });
+    const back = reducer(removed, { type: "restore", snapshot: snapshotOf(before) });
+    for (const edited of [moved, replaced, removed, back]) {
+      expect(routeRequestKey(edited)).toBe(routeRequestKey(before));
+      expect(edited.itineraries).toBe(before.itineraries);
+      expect(edited.selectedRoute).toBe(1);
+      expect(edited.transitCursors).toBe(before.transitCursors);
+    }
+    expect(tripKey(removed)).not.toBe(tripKey(before));
+    for (const edited of [
+      reducer(removed, { type: "setWaypoint", index: 1, place: null }),
+      reducer(removed, { type: "removeWaypoint", index: 0 }),
+      reducer(removed, { type: "swapWaypoints" }),
+    ]) {
+      expect(routeRequestKey(edited)).not.toBe(routeRequestKey(before));
+      expect(edited.itineraries).toEqual([]);
+    }
+    const street = { ...before, mode: "auto" as const };
+    expect(routeRequestKey({ ...street, waypoints: moved.waypoints })).not.toBe(
+      routeRequestKey(street),
+    );
+  });
+
   it("changes with the transit options, not with the others", () => {
     const key = routeRequestKey(trip);
     const regional = { ...trip, options: { ...trip.options, regionalOnly: true } };

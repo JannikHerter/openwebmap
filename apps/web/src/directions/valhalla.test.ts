@@ -1,3 +1,4 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
@@ -7,7 +8,7 @@ import {
   costingOptions,
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
-  fetchModeDurations,
+  fetchModeDuration,
   fetchRoutes,
   pickVia,
   routeLimitM,
@@ -261,6 +262,33 @@ describe("fetchRoutes: our own alternatives", () => {
   const geisingen: [number, number] = [9.402225, 48.234986];
   const reutlingen: [number, number] = [9.211414, 48.491951];
 
+  it("requests instructions only for the route shown and joins all legs of its comparison", async () => {
+    const stop: [number, number] = [9.3, 48.3];
+    const legs = [
+      [geisingen, stop],
+      [stop, reutlingen],
+    ].map((points) => ({
+      shape: encodePolyline(points, 6),
+    }));
+    const requests: Array<{ directions_type?: string }> = [];
+    vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
+      const body = init.body as string;
+      requests.push(JSON.parse(body));
+      const live = body.includes('"current"');
+      return Response.json({
+        trip: {
+          legs: live ? legs.map((leg) => ({ ...leg, maneuvers: [] })) : legs,
+          summary: { length: 40, time: live ? 2500 : 2400 },
+        },
+      });
+    });
+    const trip = [geisingen, stop, reutlingen];
+    const [route] = await fetchRoutes(trip, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(requests.map((r) => r.directions_type)).toEqual([undefined, "none"]);
+    expect(route?.baselineTimeS).toBe(2400);
+    expect(route?.baselineShape).toEqual(trip);
+  });
+
   /**
    * Answers Geisingen → Reutlingen as recorded. `broken`: the probe with that spot answers
    * nonsense; `noTime`: it answers its route without a time; `badBaseline`: the request
@@ -271,6 +299,7 @@ describe("fetchRoutes: our own alternatives", () => {
       broken?: keyof typeof recorded;
       noTime?: keyof typeof recorded;
       badBaseline?: boolean;
+      baselineGate?: Promise<void>;
     } = {},
   ) {
     vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
@@ -280,6 +309,7 @@ describe("fetchRoutes: our own alternatives", () => {
       const spot = body.exclude_locations?.[0];
       if (!spot) {
         const live = text.includes('"current"');
+        if (!live && opts.baselineGate) await opts.baselineGate;
         if (!live && opts.badBaseline)
           return new Response(JSON.stringify({ trip: { summary: { time: 2900, length: 38 } } }));
         return new Response(JSON.stringify({ trip: recorded.trip }));
@@ -311,6 +341,38 @@ describe("fetchRoutes: our own alternatives", () => {
   it("adds the Holzelfinger Steige and the way over Trochtelfingen", async () => {
     answer();
     expect((await routes()).map((r) => r.id)).toEqual(["r0", "r1", "r2"]);
+  });
+
+  it("shows ready alternatives while the comparison is pending and keeps their order", async () => {
+    let release!: () => void;
+    answer({
+      baselineGate: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    });
+    const updates: Awaited<ReturnType<typeof fetchRoutes>>[] = [];
+    const first = await fetchRoutes(
+      [geisingen, reutlingen],
+      "auto",
+      DEFAULT_ROUTE_OPTIONS,
+      undefined,
+      undefined,
+      (next) => updates.push(next),
+      true,
+    );
+    expect(first).toHaveLength(1);
+    try {
+      await vi.waitFor(() => expect(updates.at(-1)).toHaveLength(3));
+      expect(updates.at(-1)?.[0]?.baselineTimeS).toBeUndefined();
+    } finally {
+      release();
+    }
+    await vi.waitFor(() => expect(updates.at(-1)?.[0]?.baselineTimeS).toBeDefined());
+    expect(updates.at(-1)?.map((r) => r.id)).toEqual(["r0", "r1", "r2"]);
+    const early = updates[0];
+    for (const [i, route] of (updates.at(-1) ?? []).entries())
+      expect(route.shape).toBe(early?.[i]?.shape);
+    expect(updates.at(-1)).toEqual(await routes());
   });
 
   it("keeps the other alternatives when one answer can't be read", async () => {
@@ -493,16 +555,27 @@ describe("fetchRoutes: wheelchair alternatives", () => {
   });
 });
 
-describe("fetchModeDurations: the router's distance limits", () => {
+describe("fetchModeDuration: the router's distance limits", () => {
   afterEach(() => vi.unstubAllGlobals());
   /** Asks for the tabs' times and answers every request; returns the costings asked for. */
   async function asked(to: [number, number]) {
     const costings: string[] = [];
+    const directions: Array<string | undefined> = [];
     vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
-      costings.push((JSON.parse(init.body as string) as { costing: string }).costing);
+      const body = JSON.parse(init.body as string) as { costing: string; directions_type?: string };
+      costings.push(body.costing);
+      directions.push(body.directions_type);
       return new Response(JSON.stringify({ trip: { summary: { time: 3600, length: 1 } } }));
     });
-    const times = await fetchModeDurations([[9.1829, 48.7758], to], DEFAULT_ROUTE_OPTIONS);
+    const times = Object.fromEntries(
+      await Promise.all(
+        (["auto", "bicycle", "pedestrian"] as const).map(async (mode) => [
+          mode,
+          await fetchModeDuration([[9.1829, 48.7758], to], mode, DEFAULT_ROUTE_OPTIONS),
+        ]),
+      ),
+    );
+    expect(directions.every((d) => d === "none")).toBe(true);
     return { costings: costings.sort(), times };
   }
 

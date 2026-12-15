@@ -142,7 +142,9 @@ export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, of
   return spans;
 }
 
-async function speedLimitsOf(route: Route, signal?: AbortSignal): Promise<SpeedLimitSpan[]> {
+type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers">;
+
+async function speedLimitsOf(route: RouteTrace, signal?: AbortSignal): Promise<SpeedLimitSpan[]> {
   const cum = cumulative(route.shape);
   const parts = await Promise.all(
     chunkShape(route.shape).map(async ({ start, points }) => {
@@ -176,7 +178,7 @@ interface OsrmTrace {
 }
 
 /** Lanes at maneuver points: OSRM step i's first intersection holds the lanes for its turn. */
-async function lanesOf(route: Route, signal?: AbortSignal): Promise<Map<number, Lane[]>> {
+async function lanesOf(route: RouteTrace, signal?: AbortSignal): Promise<Map<number, Lane[]>> {
   const lanes = new Map<number, Lane[]>();
   const results = await Promise.all(
     chunkShape(route.shape).map(({ points }) =>
@@ -222,7 +224,10 @@ async function lanesOf(route: Route, signal?: AbortSignal): Promise<Map<number, 
   return lanes;
 }
 
-export async function fetchRouteDetails(route: Route, signal?: AbortSignal): Promise<RouteDetails> {
+export async function fetchRouteDetails(
+  route: RouteTrace,
+  signal?: AbortSignal,
+): Promise<RouteDetails> {
   const [speedLimits, lanes] = await Promise.all([
     speedLimitsOf(route, signal).catch(() => []),
     lanesOf(route, signal).catch(() => new Map<number, Lane[]>()),
@@ -416,7 +421,7 @@ export function breakdownOf(
 
 /** Surface and road types along a route (trace_attributes over the exact shape). */
 export async function fetchRoadBreakdown(
-  route: Route,
+  route: RouteTrace,
   signal?: AbortSignal,
   /** A hike's SAC limit: matched with it, so the edges are the ones the route took. */
   hikeDifficulty?: number,

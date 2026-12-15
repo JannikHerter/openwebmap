@@ -8,6 +8,7 @@ import {
   eventsAhead,
   minSavingS,
   overlapShare,
+  positionEvents,
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
@@ -38,19 +39,35 @@ function event(id: string, from: number, to: number): TrafficEvent {
 describe("eventsAhead", () => {
   it("lists reports ahead, nearest first, and drops those behind", () => {
     const along = 50 * 70.2; // at point 50
-    const out = eventsAhead(
+    const positioned = positionEvents(
       [event("far", 150, 160), event("near", 80, 90), event("behind", 10, 20)],
       road,
-      along,
     );
+    const out = eventsAhead(positioned, along);
     expect(out.map((e) => e.event.id)).toEqual(["near", "far"]);
     expect(out[0]?.aheadM).toBeGreaterThan(2000);
     expect(out[0]?.aheadM).toBeLessThan(2200);
   });
 
   it("keeps a report we are in at 0 m", () => {
-    const out = eventsAhead([event("in", 40, 60)], road, 50 * 70.2);
+    const out = eventsAhead(positionEvents([event("in", 40, 60)], road), 50 * 70.2);
     expect(out[0]?.aheadM).toBe(0);
+  });
+
+  it("starts at the first point within 40 m and ignores an end off the route", () => {
+    const partial = event("partial", 40, 60);
+    partial.geometry = {
+      type: "LineString",
+      coordinates: [
+        [6.94, 50.90037],
+        [6.95, 50.90035],
+        [6.96, 50.90037],
+      ],
+    };
+    const positioned = positionEvents([partial], road);
+    const [report] = eventsAhead(positioned, 0);
+    expect(report?.aheadM).toBeCloseTo(50 * 70.2, -2);
+    expect(eventsAhead(positioned, 55 * 70.2)).toEqual([]);
   });
 });
 
@@ -125,7 +142,7 @@ describe("closuresAhead and shownAhead", () => {
       id: "on",
       geometry: { type: "Point" as const, coordinates: [6.99, 50.9] as LngLat },
     };
-    const ahead = eventsAhead([inIt, later, beside, onIt], road, along);
+    const ahead = eventsAhead(positionEvents([inIt, later, beside, onIt], road), along);
     // both bridges are checked for a way round (the router decides), the closure we're in isn't
     expect(
       closuresAhead(ahead)
