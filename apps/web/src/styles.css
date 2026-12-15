@@ -2344,11 +2344,25 @@ details[open] > summary:not(.plain)::after {
 }
 
 .marker.nav-position {
-  width: 34px;
-  height: 34px;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  color: white;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
+}
+
+.marker.nav-position::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  direction: ltr;
+  transform: rotate(var(--heading, 0deg));
   background:
     no-repeat center / contain
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Ccircle cx='17' cy='17' r='16' fill='%233b82f6' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M17 7l7 18-7-4-7 4z' fill='%23fff'/%3E%3C/svg%3E");
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Cpath d='M21 15.58L30 3L39 15.58A17 17 0 1 1 21 15.58Z' fill='%232563eb' stroke='%23fff' stroke-linejoin='round' stroke-width='2.5'/%3E%3C/svg%3E");
 }
 
 /* --- popups ----------------------------------------------------------------------- */

@@ -24,6 +24,7 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.NavigationIcon
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -54,7 +55,7 @@ class CarMapSurfaceTest {
 
     /**
      * Waits until the reader has a frame that shows our own drawing where it belongs: the
-     * marker and position arrow in the middle of the area the templates leave free, or
+     * marker and car icon in the middle of the area the templates leave free, or
      * the letters of the missing-map label below (several colours against a plain map). They
      * need no server, only the style. The frame is kept as a picture with the test's other
      * output (Gradle copies it to build/outputs/connected_android_test_additional_output).
@@ -130,12 +131,12 @@ class CarMapSurfaceTest {
             renderer.setStyle(dark = false, serverUrl = app.container.settings.serverUrl, language = "en")
             renderer.onVisibleAreaChanged(Rect(300, 0, 800, 480))
             renderer.setPadding(300, 0, 0, 0)
-            renderer.setMe(MePuck(COLOGNE, null, 90.0))
+            renderer.setMe(MePuck(COLOGNE, null, 90.0, icon = NavigationIcon.CAR))
             renderer.setMarkers(listOf(Place(id = "x", name = "x", lngLat = COLOGNE) to "destination"))
             renderer.follow(COLOGNE, 0.0, 15.0, 45.0, animate = false)
         }
         // 300 px of the 800 are taken by a template: the camera aims at the middle of the rest
-        assertTrue("marker and arrow are not where the free area's middle is", drewTheMap(reader, 40_000, "car-map-light", 550, 240))
+        assertTrue("marker and car are not where the free area's middle is", drewTheMap(reader, 40_000, "car-map-light", 550, 240))
         assertEquals(800 to 480, listener.size)
         assertEquals(Rect(300, 0, 800, 480), listener.area)
 
@@ -159,7 +160,7 @@ class CarMapSurfaceTest {
         assertTrue("no map on the new surface", listener.ready.await(20, TimeUnit.SECONDS))
         instrumentation.runOnMainSync {
             renderer.setStyle(dark = true, serverUrl = app.container.settings.serverUrl, language = "de")
-            renderer.setMe(MePuck(COLOGNE, null, 90.0))
+            renderer.setMe(MePuck(COLOGNE, null, 90.0, icon = NavigationIcon.CAR))
             renderer.follow(COLOGNE, 0.0, 15.0, 0.0, animate = false)
         }
         assertTrue("nothing of ours was drawn into the new surface", drewTheMap(larger, 40_000, "car-map-dark", 640, 360))

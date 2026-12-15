@@ -478,6 +478,19 @@ test("a #map= link opened right after a move goes there", async ({ page, devBuil
   expect(await page.evaluate(() => window.location.hash)).toContain("map=12/50.7753/6.0839");
 });
 
+test("the navigation marker shows the selected travel mode", async ({ page }) => {
+  for (const [mode, label] of [
+    ["auto", "Car"],
+    ["bicycle", "Bike"],
+    ["auto&veh=truck", "Truck"],
+    ["pedestrian&wc=1", "Wheelchair access"],
+  ] as const) {
+    await page.goto(`/?simulate=1&dir=6.9603,50.9375;6.9411,50.9367&mode=${mode}`);
+    await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
+    await expect(page.locator(".nav-position").getByRole("img", { name: label })).toBeVisible();
+  }
+});
+
 test("the route stays in the URL while navigating", async ({ page }) => {
   await page.goto(
     "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",

@@ -1,5 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
 import {
@@ -376,6 +377,27 @@ function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?:
   );
 }
 
+function positionIcon(costing: string, wheelchair: boolean) {
+  switch (costing) {
+    case "bicycle":
+      return <Icon name="bike" title={t("bike")} size={24} />;
+    case "pedestrian":
+      return wheelchair ? (
+        <Icon name="wheelchair" title={t("wheelchair")} size={24} />
+      ) : (
+        <Icon name="walk" title={t("walk")} size={24} />
+      );
+    case "motorcycle":
+      return <Icon name="motorcycle" title={t("vehicleMotorcycle")} size={24} />;
+    case "motor_scooter":
+      return <Icon name="moped" title={t("vehicleScooterShort")} size={24} />;
+    case "truck":
+      return <Icon name="truck" title={t("vehicleTruckShort")} size={24} />;
+    default:
+      return <Icon name="car" title={t("car")} size={24} />;
+  }
+}
+
 export function Navigation() {
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
@@ -405,6 +427,11 @@ export function Navigation() {
   const [following, setFollowing] = useState(true);
   const spoken = useRef(new Set<string>());
   const marker = useRef<maplibregl.Marker | null>(null);
+  const [markerElement] = useState(() => {
+    const el = document.createElement("div");
+    el.className = "marker nav-position";
+    return el;
+  });
   const shape = route?.shape;
   const cum = useMemo(() => (shape ? cumulative(shape) : []), [shape]);
   const total = cum[cum.length - 1] ?? 0;
@@ -521,19 +548,29 @@ export function Navigation() {
     };
   }, [route, fix, cum, total, stops]);
 
+  // Only the rim turns with the route. Keep the vehicle upright even when panning away.
+  const bearing = progress?.bearing ?? 0;
+  useEffect(() => {
+    if (!map) return;
+    const rotate = () => {
+      markerElement.style.setProperty("--heading", `${bearing - map.getBearing()}deg`);
+    };
+    rotate();
+    map.on("rotate", rotate);
+    return () => {
+      map.off("rotate", rotate);
+    };
+  }, [map, markerElement, bearing]);
+
   // camera + position marker
   useEffect(() => {
     if (!map || !fix) return;
     const position =
       progress && progress.snap.distanceM < OFF_ROUTE_M ? progress.snap.point : fix.lngLat;
     if (!marker.current) {
-      const el = document.createElement("div");
-      el.className = "marker nav-position";
-      marker.current = new gl.Marker({ element: el, rotationAlignment: "map" })
-        .setLngLat(position)
-        .addTo(map);
+      marker.current = new gl.Marker({ element: markerElement }).setLngLat(position).addTo(map);
     }
-    marker.current.setLngLat(position).setRotation(progress?.bearing ?? 0);
+    marker.current.setLngLat(position);
     if (!following) return;
     const fast = (fix.speedMps ?? 0) > 22;
     const follow = (duration: number) => {
@@ -560,7 +597,7 @@ export function Navigation() {
     return () => {
       map.off("resize", resize);
     };
-  }, [map, fix, progress, following]);
+  }, [map, fix, progress, following, markerElement]);
 
   // the way driven in another colour than the way ahead; up to where the marker is (off the
   // route: the last spot on it)
@@ -968,6 +1005,7 @@ export function Navigation() {
 
   return (
     <section className="navigation" aria-label={t("start")}>
+      {route && createPortal(positionIcon(route.costing, options.wheelchair), markerElement)}
       <div className="nav-banner" aria-live="polite">
         {gps.problem ? (
           <div className="nav-gps" role="alert">

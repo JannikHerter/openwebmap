@@ -4,6 +4,11 @@
  * not taken at a fork). Maneuver geometry follows the Codex icon review (2026-11-20).
  */
 export const custom: Record<string, Array<{ d: string; faded?: boolean; filled?: boolean }>> = {
+  // A seated moped, distinct from a standing rental scooter.
+  moped: [
+    { d: "M3 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M16 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0" },
+    { d: "M2 13.5Q3 10 7 10h2l2 5h2.5l3-5L15 5h-3M16 7h3M16.5 10l2 7M4 10h6" },
+  ],
   // contour lines: nested closed isolines around a summit
   contours: [
     {
