@@ -1229,6 +1229,38 @@ class AppFlowTest {
     }
 
     @Test
+    fun changingLayersWhileContoursLoadKeepsTheMapOpen() {
+        org.junit.Assume.assumeFalse("holds terrain requests", live)
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 15.0)) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("layerTerrain").performScrollTo().performClick()
+
+        // Each style gets its own contour source. Keep its workers busy until the next
+        // switch replaces the style, then check the new map requests contours too.
+        val workers = java.util.concurrent.CopyOnWriteArraySet<Thread>()
+        fakeHttp().onTerrainRequest = {
+            val worker = Thread.currentThread()
+            workers.add(worker)
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                workers.remove(worker)
+            }
+        }
+        for (tag in listOf("layerContours", "layerTransit", "layerHiking")) {
+            val previous = workers.toTypedArray()
+            compose.onNodeWithTag(tag).performScrollTo().performClick()
+            compose.waitUntil(15_000) {
+                val current = workers.toTypedArray()
+                current.isNotEmpty() && previous.none { it in current }
+            }
+        }
+        Espresso.pressBack()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).assertIsDisplayed()
+    }
+
+    @Test
     fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         // the map at a station in Köln
