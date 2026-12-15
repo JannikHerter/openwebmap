@@ -367,20 +367,20 @@ export async function brandStores(
   near: LngLat | undefined,
   opts: { limit?: number; signal?: AbortSignal } = {},
 ): Promise<Place[]> {
+  return recentPlaces(brandUrl(query, near, opts.limit ?? 10), opts.signal, true);
+}
+
+function brandUrl(query: string, near: LngLat | undefined, limit: number): string {
   const params = new URLSearchParams({
     q: query,
-    limit: String(opts.limit ?? 10),
+    limit: String(limit),
     lang: photonLang,
   });
   if (near) {
     params.set("lon", near[0].toFixed(5));
     params.set("lat", near[1].toFixed(5));
   }
-  return recentPlaces(`/api/search/brand?${params}`, opts.signal, async (res) => {
-    if (res.status === 404) return [];
-    if (!res.ok) throw new Error(`brand search failed: ${res.status}`);
-    return ((await res.json()) as PhotonResponse).features.map(placeFromPhoton);
-  });
+  return `/api/search/brand?${params}`;
 }
 
 export function mergeResults(
@@ -569,15 +569,19 @@ const recentSearches = new Map<string, { at: number; places: Place[] }>();
 const RECENT_SEARCHES = 100;
 const RECENT_SEARCH_MS = 5 * 60_000;
 
-/** The places a search endpoint answers, from `recentSearches` while recent. */
-async function recentPlaces(
-  url: string,
-  signal: AbortSignal | undefined,
-  read: (res: Response) => Promise<Place[]>,
-): Promise<Place[]> {
+function cachedPlaces(url: string): Place[] | undefined {
   const hit = recentSearches.get(url);
-  if (hit && Date.now() - hit.at < RECENT_SEARCH_MS) return hit.places;
-  const places = await read(await fetch(url, { signal: withTimeout(signal) }));
+  return hit && Date.now() - hit.at < RECENT_SEARCH_MS ? hit.places : undefined;
+}
+
+/** The places a search endpoint answers, from `recentSearches` while recent. */
+async function recentPlaces(url: string, signal?: AbortSignal, brand = false): Promise<Place[]> {
+  const hit = cachedPlaces(url);
+  if (hit) return hit;
+  const res = await fetch(url, { signal: withTimeout(signal) });
+  if (!res.ok && !(brand && res.status === 404))
+    throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
+  const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
   recentSearches.delete(url);
   recentSearches.set(url, { at: Date.now(), places });
   // the oldest first (a Map keeps insertion order)
@@ -588,12 +592,7 @@ async function recentPlaces(
   return places;
 }
 
-function photonSearch(params: URLSearchParams, signal?: AbortSignal): Promise<Place[]> {
-  return recentPlaces(`/api/search/api?${params}`, signal, async (res) => {
-    if (!res.ok) throw new Error(`search failed: ${res.status}`);
-    return ((await res.json()) as PhotonResponse).features.map(placeFromPhoton);
-  });
-}
+const photonUrl = (params: URLSearchParams) => `/api/search/api?${params}`;
 
 /**
  * The full search entry (address, opening hours, website …) of a place known only by name,
@@ -640,7 +639,7 @@ async function findOsm(
     zoom: "16",
     location_bias_scale: "0.1",
   });
-  const found = await photonSearch(params);
+  const found = await recentPlaces(photonUrl(params));
   return found.find((p) => p.osm?.type === osm.type && p.osm?.id === osm.id);
 }
 
@@ -661,26 +660,28 @@ export async function searchPlaces(
   return (await search(query, opts)).places;
 }
 
-/**
- * Search suggestions, and with `brands` the chain the query names ("IKEA": its nearest
- * stores among the suggestions, and the chain for an "all locations" entry).
- */
-export async function search(
-  query: string,
-  opts: {
-    near?: LngLat;
-    zoom?: number;
-    limit?: number;
-    signal?: AbortSignal;
-    brands?: boolean;
-  } = {},
-): Promise<{ places: Place[]; brand?: BrandMatch; stores?: Place[] }> {
-  const limit = opts.limit ?? 8;
-  const q = expandAbbreviations(query);
-  const base = { q, limit: String(limit), lang: photonLang };
-  if (!opts.near) return { places: await photonSearch(new URLSearchParams(base), opts.signal) };
+interface SearchOptions {
+  near?: LngLat;
+  zoom?: number;
+  limit?: number;
+  signal?: AbortSignal;
+  brands?: boolean;
+}
 
+interface SearchUrls {
+  local: string;
+  global?: string;
+  native?: string;
+  airports?: string;
+  brand?: string;
+}
+
+/** One set of URLs for both the cache check and the search itself. */
+function searchRequests(query: string, opts: SearchOptions): { q: string; urls: SearchUrls } {
+  const q = expandAbbreviations(query);
+  const base = { q, limit: String(opts.limit ?? 8), lang: photonLang };
   const biased = new URLSearchParams(base);
+  if (!opts.near) return { q, urls: { local: photonUrl(biased) } };
   biased.set("lon", opts.near[0].toFixed(5));
   biased.set("lat", opts.near[1].toFixed(5));
   // Strong location bias when zoomed in, weak when looking at the whole country. Two levels
@@ -688,49 +689,70 @@ export async function search(
   // beats "Köln Hauptbahnhof" in the middle of the map. Far places come from the global query.
   biased.set("zoom", String(Math.round(Math.min(16, Math.max(4, (opts.zoom ?? 12) + 2)))));
   biased.set("location_bias_scale", "0.3");
-  // the unbiased queries are best effort: if they fail, local results are still shown
-  // … and don't hold up the local ones: after 1.2 s they're left out of this round
-  const bestEffort = (params: URLSearchParams) =>
-    Promise.race([
-      photonSearch(params, opts.signal).catch((err) => {
-        if ((err as Error).name === "AbortError") throw err;
-        return [] as Place[];
-      }),
-      new Promise<Place[]>((resolve) => setTimeout(() => resolve([]), OPTIONAL_DEADLINE_MS)),
-    ]);
-  // far and native-name matches need a few letters to mean anything: one request per round
-  // until then (typing on a phone makes a round per key)
-  const wide = query.trim().length >= 3;
-  const none = Promise.resolve([] as Place[]);
+  // Far and native-name matches need a few letters to mean anything.
+  const length = query.trim().length;
+  const urls = {
+    local: photonUrl(biased),
+    global: length >= 3 ? photonUrl(new URLSearchParams({ ...base, limit: "5" })) : undefined,
+    // Biased like the local query: far landmarks still come first by their exact name
+    // ("Kölner Dom" from Amsterdam), and local places are found by their own name too.
+    native:
+      length >= 3
+        ? photonUrl(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
+        : undefined,
+    // A word of an airport's name or its code. "Bonn" also offers Köln/Bonn Airport.
+    airports:
+      length >= 5 || queryAsAirportCode(query)
+        ? photonUrl(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
+        : undefined,
+    // A chain's nearest stores: two letters already name one ("dm").
+    brand: opts.brands && length >= 2 ? brandUrl(q, opts.near, BRAND_STORES) : undefined,
+  };
+  return { q, urls };
+}
+
+/** The whole search (including optional lookups) can run without a network request. */
+export function hasCachedSearch(query: string, opts: SearchOptions): boolean {
+  const { urls } = searchRequests(query, opts);
+  return Object.values(urls).every((url) => !url || cachedPlaces(url) !== undefined);
+}
+
+/**
+ * Search suggestions, and with `brands` the chain the query names ("IKEA": its nearest
+ * stores among the suggestions, and the chain for an "all locations" entry).
+ */
+export async function search(
+  query: string,
+  opts: SearchOptions = {},
+): Promise<{ places: Place[]; brand?: BrandMatch; stores?: Place[] }> {
+  const { q, urls } = searchRequests(query, opts);
+  const nearby = recentPlaces(urls.local, opts.signal);
+  if (!opts.near) return { places: await nearby };
   const near = opts.near;
+  // Keep the local results even if an optional lookup fails or takes over 1.2 s.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<Place[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), OPTIONAL_DEADLINE_MS);
+  });
+  const optional = async (url: string | undefined): Promise<Place[]> => {
+    if (!url) return [];
+    // Turkish and Arabic already search in the local language (lang=default).
+    const request =
+      url === urls.local ? nearby : recentPlaces(url, opts.signal, url === urls.brand);
+    try {
+      return await Promise.race([request, deadline]);
+    } catch (err) {
+      if ((err as Error).name === "AbortError") throw err;
+      return [];
+    }
+  };
   const [local, global, native, airports, found] = await Promise.all([
-    photonSearch(biased, opts.signal),
-    wide ? bestEffort(new URLSearchParams({ ...base, limit: "5" })) : none,
-    // biased like the local query: far landmarks still come first by their exact name
-    // ("Kölner Dom" from Amsterdam), and local places are found by their own name too
-    wide
-      ? bestEffort(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
-      : none,
-    // a word of an airport's name or its code: one small filtered lookup (fast: few aerodromes);
-    // for every 3–4 letter word, so "Bonn" also offers Köln/Bonn Airport, as "Frankfurt" does
-    query.trim().length >= 5 || queryAsAirportCode(query)
-      ? bestEffort(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
-      : none,
-    // a chain's nearest stores: an empty answer for anything that isn't one (cheap; two
-    // letters already name one: "dm")
-    opts.brands && query.trim().length >= 2
-      ? Promise.race([
-          brandStores(q, near, {
-            limit: BRAND_STORES,
-            ...(opts.signal ? { signal: opts.signal } : {}),
-          }).catch((err) => {
-            if ((err as Error).name === "AbortError") throw err;
-            return [] as Place[];
-          }),
-          new Promise<Place[]>((resolve) => setTimeout(() => resolve([]), OPTIONAL_DEADLINE_MS)),
-        ])
-      : none,
-  ]);
+    nearby,
+    optional(urls.global),
+    optional(urls.native),
+    optional(urls.airports),
+    optional(urls.brand),
+  ]).finally(() => clearTimeout(timer));
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
   // no chain when a city of that name is what the search found first ("Essen" the city,
@@ -740,7 +762,7 @@ export async function search(
     !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
   const view = { center: near, radiusKm };
   const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
-  const places = mergeResults(local, global, q, limit, view, native, airports, stores);
+  const places = mergeResults(local, global, q, opts.limit ?? 8, view, native, airports, stores);
   const brand = brandMatch(q, stores);
   const shown = new Set(stores.map((p) => p.id));
   return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };
@@ -766,7 +788,7 @@ export async function namedNearby(
     location_bias_scale: "1",
   });
   for (const tag of osmTags) params.append("osm_tag", tag);
-  return photonSearch(params, signal);
+  return recentPlaces(photonUrl(params), signal);
 }
 
 export async function reverseGeocode(

@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { DEBOUNCE_MS, MAX_WAIT_MS, searchDelay, stillMatching } from "./asYouType.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  DEBOUNCE_MS,
+  MAX_WAIT_MS,
+  scheduleSearch,
+  searchDelay,
+  stillMatching,
+} from "./asYouType.ts";
 import type { Place } from "./photon.ts";
 
 const place = (name: string, address?: string, tags?: Record<string, string>): Place => ({
@@ -12,15 +18,49 @@ const place = (name: string, address?: string, tags?: Record<string, string>): P
 
 describe("searchDelay", () => {
   it("searches at once for the first query", () => {
-    expect(searchDelay(1000, undefined)).toBe(0);
+    expect(searchDelay(1000, undefined, false)).toBe(0);
   });
 
   it("waits a moment after a key, but searches at least every MAX_WAIT_MS while typing", () => {
     // a key right after a search: the debounce
-    expect(searchDelay(1000, 1000)).toBe(DEBOUNCE_MS);
+    expect(searchDelay(1000, 1000, false)).toBe(DEBOUNCE_MS);
     // keys every 110 ms: the next search goes out MAX_WAIT_MS after the last one
-    expect(searchDelay(1220, 1000)).toBe(MAX_WAIT_MS - 220);
-    expect(searchDelay(1000 + MAX_WAIT_MS + 50, 1000)).toBe(0);
+    expect(searchDelay(1110, 1000, false)).toBe(DEBOUNCE_MS);
+    expect(searchDelay(1220, 1000, true)).toBe(MAX_WAIT_MS - 220);
+    expect(searchDelay(1000 + MAX_WAIT_MS + 50, 1000, true)).toBe(0);
+  });
+
+  it("searches on the key at a slower pace, but keeps batching through an uneven burst", () => {
+    expect(searchDelay(1200, 1000, false)).toBe(0);
+    expect(searchDelay(1400, 1200, false)).toBe(0);
+    expect(searchDelay(1200, 1000, true)).toBe(MAX_WAIT_MS - 200);
+  });
+});
+
+describe("scheduleSearch", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("sends immediately without a timer on the first key or a cache hit", () => {
+    vi.useFakeTimers();
+    const search = vi.fn();
+    const queued = scheduleSearch(search, 0);
+    expect(search).toHaveBeenCalledOnce();
+    queued.sendNow();
+    expect(search).toHaveBeenCalledOnce();
+  });
+
+  it("sends exactly once on Enter, replacing the waiting search when typing on", () => {
+    vi.useFakeTimers();
+    const search = vi.fn();
+    const replaced = scheduleSearch(() => search("Berl"), DEBOUNCE_MS);
+    replaced.cancel();
+    const queued = scheduleSearch(() => search("Berlin"), DEBOUNCE_MS);
+    expect(search).not.toHaveBeenCalled();
+    queued.sendNow();
+    expect(search).toHaveBeenCalledWith("Berlin");
+    queued.sendNow();
+    vi.advanceTimersByTime(MAX_WAIT_MS);
+    expect(search).toHaveBeenCalledOnce();
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
@@ -89,6 +89,17 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
     focusAfterMove.current = undefined;
     list.current?.querySelectorAll<HTMLElement>(".waypoint-grip")[index]?.focus();
   });
+
+  // The chosen place closes its list and blurs its field. Send the next keystroke to
+  // the first empty field as soon as the new stops are drawn. A location fix can arrive
+  // after the user has focused another control, in which case leave focus there.
+  const advance = useRef(false);
+  useLayoutEffect(() => {
+    if (!advance.current) return;
+    advance.current = false;
+    if (document.activeElement !== document.body || waypoints.every(Boolean)) return;
+    list.current?.querySelector<HTMLInputElement>(".place-input input:placeholder-shown")?.focus();
+  }, [waypoints]);
 
   const move = (from: number, to: number) => {
     if (from === to || to < 0 || to >= waypoints.length) return false;
@@ -303,15 +314,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               // the first field still to fill in (keyboard users land there)
               autoFocus={i === waypoints.findIndex((w) => !w)}
               onChange={(place) => {
+                advance.current = !!place;
                 dispatch({ type: "setWaypoint", index: i, place });
-                // Stops and focus can change while waiting for GPS or the list to close.
-                if (!place) return;
-                setTimeout(() => {
-                  if (document.activeElement !== document.body) return;
-                  list.current
-                    ?.querySelector<HTMLInputElement>(".place-input input:placeholder-shown")
-                    ?.focus();
-                }, 200);
               }}
               trailing={
                 <button

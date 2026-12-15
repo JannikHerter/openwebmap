@@ -16,13 +16,20 @@ import type { SavedPlace } from "../place/saved.ts";
 import { AddressText } from "../ui/AddressText.tsx";
 import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { searchDelay, stillMatching } from "./asYouType.ts";
+import { scheduleSearch, searchDelay, stillMatching } from "./asYouType.ts";
 import { parseCoordinates } from "./coords.ts";
 import { placeList } from "./floatingList.ts";
 import { parseQuery, type QueryIntent } from "./intent.ts";
 import { intentDetails, intentTitle } from "./intentLabels.ts";
 import { withOwnMatches } from "./order.ts";
-import { type BrandMatch, firstSettlement, type Place, search, searchPlaces } from "./photon.ts";
+import {
+  type BrandMatch,
+  firstSettlement,
+  hasCachedSearch,
+  type Place,
+  search,
+  searchPlaces,
+} from "./photon.ts";
 import { lastPosition, PIVOT_POSITION_MAX_AGE_MS, searchPivot } from "./pivot.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 
@@ -97,6 +104,15 @@ function cancelAll(searches: Set<AbortController>) {
   searches.clear();
 }
 
+/** Around the user while on the map, else its middle, even before the style has loaded. */
+function searchBias() {
+  // The view follows a watched live share: don't tell the search server where that is.
+  if (isViewingLive()) return {};
+  const view = currentView();
+  const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
+  return { near, zoom: view.zoom };
+}
+
 function dedupe(places: Place[]): Place[] {
   const seen = new Set<string>();
   return places.filter((p) => !seen.has(p.id) && seen.add(p.id));
@@ -128,6 +144,7 @@ export function PlaceInput({
   const brandRef = useRef<BrandMatch | undefined>(undefined);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [focused, setFocused] = useState(false);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [active, setActive] = useState(-1);
   const [locationError, setLocationError] = useState(false);
   /** The place an intent's "in Köln" names, and the query it was looked up for. */
@@ -145,7 +162,14 @@ export function PlaceInput({
   const valueRef = useRef(value);
   valueRef.current = value;
 
-  useEffect(() => setText(value?.name ?? ""), [value]);
+  // A pin's address can arrive while the user is already typing its replacement.
+  // Update the committed value for blur, but keep the draft and its search results.
+  const [previous, setPrevious] = useState(value);
+  if (value !== previous) {
+    setPrevious(value);
+    if (!value?.namedNear || previous?.lngLat !== value.lngLat || text === previous.name)
+      setText(value?.name ?? "");
+  }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the first query counts
   useEffect(() => {
@@ -155,9 +179,13 @@ export function PlaceInput({
   }, []);
 
   const wantsIntent = !!onCategory;
+  const parsed = useMemo(() => parseQuery(text), [text]);
+  const matchesValue = text.trim() === value?.name;
 
-  /** When the last search went out (performance.now()), for `searchDelay`. */
+  /** When the last search went out and whether we're batching a burst of keys. */
   const lastSent = useRef<number | undefined>(undefined);
+  const batching = useRef(false);
+  const sendNow = useRef<(() => void) | undefined>(undefined);
   /** Searches sent and the latest one shown: answers that come in late don't replace newer. */
   const sent = useRef(0);
   const shown = useRef(0);
@@ -166,7 +194,10 @@ export function PlaceInput({
   textRef.current = text;
   useEffect(() => {
     const searches = pending.current;
-    return () => cancelAll(searches);
+    return () => {
+      clearTimeout(blurTimer.current);
+      cancelAll(searches);
+    };
   }, []);
 
   // Search as you type (asYouType.ts), biased to the visible map area (or the user on it).
@@ -178,9 +209,10 @@ export function PlaceInput({
     // a short plus code with a town ("9V5P+X3 Amsterdam"): look for the town, the code is
     // found near it; other plus codes need no search (see `plusOption`)
     const town = plus && !plus.full && plus.near ? plus.near : undefined;
-    if (!focused || query.length < 2 || query === value?.name || (plus && !town)) {
+    if (!focused || query.length < 2 || matchesValue || (plus && !town)) {
       cancelAll(pending.current);
       lastSent.current = undefined;
+      batching.current = false;
       shown.current = sent.current;
       setResults([]);
       setBrand(undefined);
@@ -190,29 +222,33 @@ export function PlaceInput({
       setStatus("idle");
       return;
     }
-    const timer = setTimeout(
+    // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea. A query naming a
+    // place ("Café am Markt", "pizza in Köln") as typed: it may be a name.
+    const where = town ? undefined : parsed.intent?.location;
+    const words = town ?? (where ? query : parsed.searchText);
+    const delay = searchDelay(performance.now(), lastSent.current, batching.current);
+    batching.current = delay > 0;
+    let cached = false;
+    if (delay) {
+      const bias = searchBias();
+      cached =
+        hasCachedSearch(words, { ...bias, brands: !town }) &&
+        (!where || !wantsIntent || hasCachedSearch(where, { ...bias, limit: 1 }));
+    }
+    const scheduled = scheduleSearch(
       async () => {
-        lastSent.current = performance.now();
+        if (!cached) lastSent.current = performance.now();
         const id = ++sent.current;
         const controller = new AbortController();
         pending.current.add(controller);
         setStatus("loading");
         try {
-          // works even before the map style has loaded
-          const view = currentView();
-          // the view follows a watched live share: don't tell the search server where that is
-          // around the user while they are on the map, else around the map's middle
-          const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
-          const bias = isViewingLive() ? {} : { near, zoom: view.zoom };
-          // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea; a query naming a
-          // place ("Café am Markt", "pizza in Köln") as typed: it may be a name
-          const parsed = parseQuery(query);
-          // (the place's own lookup only where a nearby list can be offered)
-          const where = town ? undefined : parsed.intent?.location;
+          // The view or live sharing may have changed during the delay.
+          const bias = searchBias();
           // a short plus code's town is a place, not a chain; a chain's nearest stores in every
           // field (a route to "IKEA"), its "All locations" row only where it can open (`onBrand`)
           const [{ places: found, brand, stores: chainStores }, place] = await Promise.all([
-            search(town ?? (where ? query : parsed.searchText), {
+            search(words, {
               ...bias,
               signal: controller.signal,
               brands: !town,
@@ -224,7 +260,7 @@ export function PlaceInput({
               : undefined,
           ]);
           // a later search's results are on screen already
-          if (id < shown.current) return;
+          if (controller.signal.aborted || id < shown.current) return;
           shown.current = id;
           setLocated(place ? { query, place } : undefined);
           const first = town ? firstSettlement(found) : undefined;
@@ -258,16 +294,16 @@ export function PlaceInput({
           pending.current.delete(controller);
         }
       },
-      searchDelay(performance.now(), lastSent.current),
+      cached ? 0 : delay,
     );
-    return () => clearTimeout(timer);
-  }, [text, focused, value, wantsIntent]);
+    sendNow.current = scheduled.sendNow;
+    return scheduled.cancel;
+  }, [text, focused, matchesValue, wantsIntent, parsed]);
 
   const empty = text.trim().length === 0;
   const myLocationOption: Place | undefined = allowMyLocation
     ? { id: "my-location", name: t("myLocation"), lngLat: [0, 0], isMyLocation: true }
     : undefined;
-  const parsed = useMemo(() => parseQuery(text), [text]);
   const intent = onCategory && !empty ? parsed.intent : undefined;
   const intentIcon = CATEGORIES.find((c) => c.id === intent?.categories[0])?.icon ?? "search";
   // "in Köln": offered once Köln is found
@@ -476,6 +512,15 @@ export function PlaceInput({
           autoFocus={autoFocus}
           onChange={(e) => {
             choice.current++;
+            // Pasting or accepting an autofill suggestion enters a whole query at once.
+            const edit = e.nativeEvent as InputEvent;
+            if (
+              !edit.isComposing &&
+              (edit.inputType === "insertFromPaste" ||
+                edit.inputType === "insertReplacementText" ||
+                (edit.data?.length ?? 0) > 1)
+            )
+              lastSent.current = undefined;
             setText(e.target.value);
             setActive(-1);
             setLocationError(false);
@@ -484,21 +529,24 @@ export function PlaceInput({
             if (!e.target.value) onChange(null);
           }}
           onFocus={(e) => {
+            // Moving straight back to this field mustn't erase what we type next.
+            // A quick GPS denial or the next waypoint can bring focus back before blur ran.
+            clearTimeout(blurTimer.current);
             setFocused(true);
             onFocusChange?.(true);
             e.target.select();
           }}
           onBlur={() => {
             // delay so clicks on results register
-            setTimeout(() => {
-              // Already back to type instead, or to retry after a quick denial.
-              if (document.activeElement === inputRef.current) return;
+            blurTimer.current = setTimeout(() => {
               setFocused(false);
               onFocusChange?.(false);
               setText(valueRef.current?.name ?? "");
             }, 150);
           }}
           onKeyDown={(e) => {
+            // These keys belong to the input method while choosing a character.
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               picked.current = true;
@@ -514,8 +562,10 @@ export function PlaceInput({
               // one when they come, unless the user picked one with the arrow keys
               const stale =
                 waiting && (!option || (!picked.current && shownResults.includes(option)));
-              if (stale) enterPending.current = true;
-              else if (option) void choose(option);
+              if (stale) {
+                enterPending.current = true;
+                sendNow.current?.();
+              } else if (option) void choose(option);
             } else if (e.key === "Escape") {
               // A search input can clear itself after blur, removing an unchanged waypoint.
               if (text === value?.name) e.preventDefault();

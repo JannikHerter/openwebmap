@@ -5,6 +5,7 @@ import {
   brandWords,
   chainLeads,
   firstSettlement,
+  hasCachedSearch,
   MAX_OSM_TAGS,
   mergeResults,
   nearbyPlaces,
@@ -683,6 +684,54 @@ describe("search", () => {
         : collection(feature(1, "IKEA", "amenity", "cafe")),
     );
 
+  it("can skip the typing delay only for a complete, fresh answer at the same spot", async () => {
+    vi.useFakeTimers();
+    try {
+      const opts = { near: [9.18, 48.78] as LngLat, zoom: 12, brands: true };
+      const query = "Köln Hbf";
+      stub(async () => new Response("", { status: 503 }));
+      await search(query, opts);
+      // The text searches are cached. A missing chain lookup still needs the network.
+      expect(hasCachedSearch(query, opts)).toBe(false);
+      expect(hasCachedSearch(query, { ...opts, brands: false })).toBe(true);
+      stub(async () => collection());
+      const found = await search(query, opts);
+      expect(hasCachedSearch(query, opts)).toBe(true);
+      expect(hasCachedSearch(query, { ...opts, zoom: 7 })).toBe(false);
+      expect(hasCachedSearch(query, { ...opts, near: [9.19, 48.78] })).toBe(false);
+      expect(hasCachedSearch(query, { ...opts, limit: 1 })).toBe(false);
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      expect(await search(query, opts)).toEqual(found);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(5 * 60_000);
+      expect(hasCachedSearch(query, opts)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses the same response for local and native names when the UI uses the default language", async () => {
+    vi.resetModules();
+    vi.stubGlobal("navigator", { languages: ["tr"] });
+    const { photonLang, search } = await import("./photon.ts");
+    expect(photonLang).toBe("default");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const params = new URL(url, "http://x").searchParams;
+      asked.push(url);
+      return params.has("lon") && !url.includes("/brand?")
+        ? collection(feature(4, "Kölner Dom", "building", "cathedral", { wikidata: "Q4176" }))
+        : collection();
+    });
+    const { places } = await search("Kölner Dom", { near: [6.9, 50.9], brands: true });
+    expect(places.map((p) => p.name)).toEqual(["Kölner Dom"]);
+    // Local, global, airport and brand, with the local answer also used for native names.
+    expect(asked).toHaveLength(4);
+    expect(new Set(asked).size).toBe(4);
+  });
+
   it("keeps the text search's results when /brand fails or is late", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -698,9 +747,10 @@ describe("search", () => {
             setTimeout(() => resolve(collection(feature(2, "IKEA", "shop", "furniture"))), 5_000),
           ),
       ];
-      for (const answer of answers) {
+      for (const [i, answer] of answers.entries()) {
         stub(answer);
-        const found = search("ikea", { near: [9.18, 48.78], brands: true });
+        // A different spot each time so the cached 404 cannot answer the later cases.
+        const found = search("ikea", { near: [9.18 + i / 1000, 48.78], brands: true });
         await vi.advanceTimersByTimeAsync(1_500);
         const { places, brand } = await found;
         expect(places.map((p) => p.id)).toEqual(["N1"]);
