@@ -51,6 +51,11 @@ export function formatDistance(meters: number, units = UNITS): string {
   return `${km < 10 ? numberFmt.format(km) : Math.round(km)} ${units.km}`;
 }
 
+/** Keep Valhalla's single metres between close turns so a short stretch never reads "0 m". */
+export function formatManeuverDistance(meters: number): string {
+  return meters < 10 ? `${meters} ${UNITS.m}` : formatDistance(meters);
+}
+
 /** `formatDistance` for what the voice says (in `speechLanguage`, English for Arabic). */
 export const formatSpokenDistance = (meters: number): string =>
   formatDistance(meters, SPEECH_UNITS);

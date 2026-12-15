@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAgo, formatDateTime, formatDistance } from "./format.ts";
+import { formatAgo, formatDateTime, formatDistance, formatManeuverDistance } from "./format.ts";
 
 describe("formatAgo", () => {
   const now = Date.parse("2026-11-25T12:00:00Z");
@@ -27,5 +27,14 @@ describe("formatDistance", () => {
     expect(formatDistance(940)).toBe("950 m");
     expect(formatDistance(980)).toBe("1 km");
     expect(formatDistance(12_400)).toBe("12 km");
+  });
+});
+
+describe("formatManeuverDistance", () => {
+  it("keeps single metres between close turns and rounds longer stretches as usual", () => {
+    expect(formatManeuverDistance(2)).toBe("2 m");
+    expect(formatManeuverDistance(4)).toBe("4 m");
+    expect(formatManeuverDistance(9)).toBe("9 m");
+    expect(formatManeuverDistance(16)).toBe("20 m");
   });
 });
