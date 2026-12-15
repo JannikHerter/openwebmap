@@ -22,6 +22,38 @@ async function tabToMap(page: Page, { badges = true } = {}) {
   return canvas;
 }
 
+test("Escape dismisses suggestions without clearing a confirmed destination", async ({
+  page,
+  isMobile,
+}) => {
+  // A recent place gives the unchanged field a matching suggestion.
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "owm:recent",
+      JSON.stringify([{ id: "hbf", name: "Berlin Hauptbahnhof", lngLat: [13.369661, 52.524945] }]),
+    );
+  });
+  await page.goto(
+    "/?dir=13.376640,52.509403;13.369661,52.524945&names=Potsdamer+Platz|Berlin+Hauptbahnhof&mode=auto",
+  );
+  const summary = page.locator(".route-summary");
+  await expect(summary).toBeVisible({ timeout: 20_000 });
+  const route = new URL(page.url()).search;
+  const destination = page.getByRole("combobox", { name: "Destination" });
+  if (isMobile) await destination.tap();
+  else await destination.click();
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await expect(destination).toHaveValue("Berlin Hauptbahnhof");
+  await expect(summary).toBeVisible();
+  expect(new URL(page.url()).search).toBe(route);
+
+  await destination.clear();
+  await expect(summary).toBeHidden();
+  await expect(destination).toHaveValue("");
+});
+
 test("the map tells screen readers how to use it and hands them the keys", async ({ page }) => {
   await page.goto(BERLIN);
   const canvas = page.locator("canvas.maplibregl-canvas");
