@@ -146,10 +146,17 @@ free_slots() {
 
 fd="" slot=""
 take_slot() {
-  local i
+  local i waiting
   for ((i = 1; i <= slots; i++)); do
     exec {fd}>>"$dir/slot-$i.lock" || continue
     if flock -n "$fd"; then
+      # A waiter can reclaim an earlier place between our poll and this lock. Keep the
+      # slot only if the other free slots still leave room for everyone ahead.
+      waiting=$(ahead)
+      if ((waiting > 0)) && ((waiting > $(free_slots))); then
+        exec {fd}>&-
+        return 1
+      fi
       slot=$i
       return 0
     fi
