@@ -862,3 +862,36 @@ test("light/dark switch keeps satellite, terrain and traffic layers", async ({ p
     expect(await hasLayer(page, id), id).toBe(true);
   }
 });
+
+test("an open category hides the basemap's own POIs of its kind on every map look", async ({
+  page,
+}) => {
+  const poiFilter = () =>
+    page.evaluate(() =>
+      JSON.stringify(
+        (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap?.getFilter("pois"),
+      ),
+    );
+  const restaurants = page.getByRole("button", { name: "Restaurants", exact: true });
+  await page.goto("/#map=17/50.9375/6.9603");
+  await mapReady(page);
+  await restaurants.click();
+  await expect(page.locator(".category .list-item").first()).toBeVisible({ timeout: 15_000 });
+  // the category's part of the filter: leave out the POIs of its kinds; the transit map's stops
+  const category = '["!",["in",["get","kind"],["literal",';
+  const transit = '["station","halt","bus_station"';
+  await expect.poll(poiFilter).toContain(category);
+
+  // the transit map's style has its own POI filter: the category's goes in again
+  await openLayers(page);
+  await page.getByRole("button", { name: "Public transport", exact: true }).click();
+  await expect.poll(poiFilter).toContain(transit);
+  await expect.poll(poiFilter).toContain(category);
+  const layers = page.getByRole("dialog", { name: "Map layers" });
+  await layers.getByRole("button", { name: "Close", exact: true }).click();
+
+  // closed, the category leaves the transit map's filter, not the one from before
+  await restaurants.click();
+  await expect.poll(poiFilter).not.toContain(category);
+  expect(await poiFilter()).toContain(transit);
+});
