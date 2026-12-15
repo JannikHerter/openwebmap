@@ -414,11 +414,11 @@ private fun Footer(
             Column(Modifier.weight(1f)) {
                 val progress = state.progress
                 if (progress != null && !state.arrived) {
-                    val arrival = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (progress.remainingS * 1000).toLong()))
+                    val arrival = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (state.remainingS * 1000).toLong()))
                     // one line each, never broken inside a word (large fonts: cut off at the end)
                     Text(arrival, Modifier.testTag("navEta"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${formatDuration(progress.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}",
+                        "${formatDuration(state.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,

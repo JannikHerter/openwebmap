@@ -151,7 +151,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         if (progress != null && !state.arrived) {
             val line = if (carContext.carAppApiLevel >= API_NOTICES) tripLine(state) else null
             template.setDestinationTravelEstimate(
-                travelEstimate(progress.remainingM, progress.remainingS, line?.first, line?.second),
+                travelEstimate(progress.remainingM, state.remainingS, line?.first, line?.second),
             )
         }
         return template.build()

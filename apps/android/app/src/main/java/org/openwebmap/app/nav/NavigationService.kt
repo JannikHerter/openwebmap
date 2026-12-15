@@ -166,7 +166,7 @@ class NavigationService : LifecycleService() {
         val text = when {
             // the turn of the last position, said to be that
             turn == TurnShown.LAST_KNOWN -> getString(R.string.lastKnownTurn, instruction)
-            progress != null -> "${formatDuration(progress.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}"
+            progress != null -> "${formatDuration(state.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}"
             else -> state.destination?.name
         }
         val icon = if (next != null && turn == TurnShown.LIVE) maneuverIcon(next.type) else R.drawable.ic_navigation

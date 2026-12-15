@@ -149,6 +149,7 @@ data class Progress(
     val after: Maneuver?,
     val distanceToNextM: Double,
     val remainingM: Double,
+    /** Driving time. For the destination ETA use NavState.remainingS. */
     val remainingS: Double,
     /** Direction of the route at the position. */
     val bearingDeg: Double,
@@ -228,7 +229,14 @@ data class NavState(
      * location"; web: Navigation.tsx `toTrip`).
      */
     val toTrip: Boolean = false,
+    /** Kept across reroutes, which start partway through the trip with an unknown battery level. */
+    val chargingMinutesLeft: Int = if (route.mode.motorised && options.electric) {
+        (1 until waypoints.lastIndex).sumOf { waypoints[it].plannedChargingMinutes }
+    } else 0,
 ) {
+    val remainingS: Double
+        get() = if (arrived) 0.0 else (progress?.remainingS ?: route.timeS) + chargingMinutesLeft * 60
+
     val turnShown: TurnShown
         get() = when {
             arrived || status != RouteStatus.READY || progress?.next == null -> TurnShown.NONE
@@ -572,6 +580,11 @@ class NavigationSession(
             // only shortly before it along the route, not from an earlier stretch passing by
             onRouteM = progress.snap.alongM.takeIf { progress.onRoute },
         )
+
+        if (reachedStops > reachedBefore && s.chargingMinutesLeft > 0) {
+            val minutes = (reachedBefore + 1..reachedStops).sumOf { trip[it].plannedChargingMinutes }
+            s = s.copy(chargingMinutesLeft = s.chargingMinutesLeft - minutes)
+        }
 
         // Not only along the route: an off-route fix snaps to the end too (300 m past the
         // destination is "0 m to go" on the route). The fix must really be there, and precise.

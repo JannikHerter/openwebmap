@@ -31,7 +31,12 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.openwebmap.app.core.api.ChargeLocation
+import org.openwebmap.app.core.api.ChargingStop
+import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.testing.GermanStrings
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.SpeedLimit
@@ -319,6 +324,57 @@ class NavigationSessionTest {
         // later positions elsewhere don't take it back
         session.onFix(fix(onRoute(1000.0)))
         assertTrue(state.arrived)
+    }
+
+    @Test
+    fun `the trip still includes the six planned charges when guidance starts`() = navTest {
+        val shape = listOf(0, 104, 208, 312, 416, 520, 624, 717).map { LngLat(0.0, it / 111.195) }
+        val line = cumulative(shape)
+        // The route through the chargers is longer than the one the phone suggested them on.
+        val detour = shape.dropLast(1) + LngLat(0.0, 619 / 111.195) + shape.last()
+        val drive = route.copy(shape = detour, lengthM = cumulative(detour).last(), timeS = 28_480.0, maneuvers = emptyList())
+        val stops = (1..6).map { i ->
+            ChargingStop(ChargeLocation("c$i", listOf(0.0, shape[i].lat)), line[i], 150.0)
+        }
+        val minutes = chargingMinutes(stops, line.last(), 112_000.0)
+        assertEquals(58, minutes.sum())
+        assertEquals(59, chargingMinutes(stops, drive.lengthM, 112_000.0).sum())
+        val via = stops.mapIndexed { i, stop -> stop.waypoint("Laden", minutes[i]) }
+        val points = listOf(start.copy(lngLat = shape.first())) + via + goal.copy(lngLat = drive.shape.last())
+        session.start(drive, points, RouteOptions(evRangeKm = 140))
+        assertEquals(drive.timeS + 58 * 60, state.remainingS, 0.01)
+        session.onFix(fix(shape.first()))
+        val german = GermanStrings()
+        assertEquals("8 Std. 53 Min.", formatDuration(state.remainingS, german))
+        for (i in 1..6) {
+            session.onFix(fix(shape[i]))
+            session.onFix(fix(shape[i]))
+            assertEquals(minutes.drop(i).sum() * 60.0, state.remainingS - state.progress!!.remainingS, 0.01)
+        }
+        session.start(drive, points, RouteOptions())
+        assertEquals(drive.timeS, state.remainingS, 0.01)
+    }
+
+    @Test
+    fun `a reroute carries only future charges even with an ordinary stop in between`() = navTest {
+        fun charger(m: Double): Place {
+            val p = onRoute(m)
+            return ChargingStop(ChargeLocation("c$m", listOf(p.lon, p.lat)), m, 150.0).waypoint("Charger", 5)
+        }
+        val points = listOf(start, charger(1_500.0), start.copy(name = "Shop", lngLat = onRoute(3_000.0)), charger(5_000.0), goal)
+        session.start(route, points, RouteOptions(evRangeKm = 4))
+        assertEquals(10, state.chargingMinutesLeft)
+        session.onFix(fix(onRoute(1_500.0)))
+        assertEquals(5, state.chargingMinutesLeft)
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        repeat(3) { session.onFix(fix(beside(2_000.0))) }
+        settle()
+        assertNotSame(route, state.route)
+        session.onFix(fix(onRoute(3_000.0)))
+        assertEquals(300.0, state.remainingS - state.progress!!.remainingS, 0.01)
+        session.onFix(fix(onRoute(5_000.0)))
+        session.onFix(fix(onRoute(4_900.0)))
+        assertEquals(state.progress!!.remainingS, state.remainingS, 0.01)
     }
 
     @Test

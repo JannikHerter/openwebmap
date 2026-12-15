@@ -202,8 +202,7 @@ fun carTrip(carContext: CarContext, state: NavState, language: String): Trip {
         destination.address?.forCar()?.takeIf { it.isNotEmpty() }?.let { place.setAddress(it) }
         val estimate = when {
             state.arrived -> travelEstimate(0.0, 0.0)
-            progress != null -> travelEstimate(progress.remainingM, progress.remainingS)
-            else -> travelEstimate(state.route.lengthM, state.route.timeS)
+            else -> travelEstimate(progress?.remainingM ?: state.route.lengthM, state.remainingS)
         }
         trip.addDestination(place.build(), estimate)
     }

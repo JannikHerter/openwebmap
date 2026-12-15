@@ -135,6 +135,7 @@ import org.openwebmap.app.core.api.samplesAlong
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.alongOf
+import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.planChargingStops
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
@@ -3481,15 +3482,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val route = s.route ?: return
         val stops = plan.stops.orEmpty()
         if (plan.route !== route || stops.isEmpty() || s.via.size + stops.size > MAX_STOPS) return
-        val chargers = stops.map { stop ->
-            stop.alongM to Place(
-                id = stop.location.id,
-                name = stop.location.name ?: stop.location.operator ?: getApplication<Application>().getString(org.openwebmap.app.R.string.charging),
-                lngLat = stop.location.at,
-                category = "amenity=charging_station",
-                address = stop.location.address,
-            )
-        }
+        // Keep the minutes shown with the suggestion, before the route changes to visit the chargers.
+        val minutes = chargingMinutes(stops, route.lengthM, routing.evRangeKm * 1000 * EV_USABLE)
+        val fallback = getApplication<Application>().getString(org.openwebmap.app.R.string.charging)
+        val chargers = stops.mapIndexed { i, stop -> stop.alongM to stop.waypoint(fallback, minutes[i]) }
         val via = (s.via.map { alongOf(route.shape, it.lngLat) to it } + chargers).sortedBy { it.first }.map { it.second }
         _ui.update { it.copy(via = via, ev = null) }
         loadRoutes()
