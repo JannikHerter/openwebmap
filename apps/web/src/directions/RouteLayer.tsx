@@ -241,7 +241,10 @@ export function RouteLayer() {
     (duration: number) => {
       const b = fittedBounds.current;
       if (!map || !b) return;
-      fitTrip(map, b, { padding: mapPadding(40), duration });
+      const padding = mapPadding(40);
+      // The destination pin extends 40px above its coordinate. Leave a small gap too.
+      padding.top = Math.max(padding.top ?? 0, 48);
+      fitTrip(map, b, { padding, duration });
     },
     [map],
   );
@@ -343,18 +346,22 @@ export function RouteLayer() {
     if (!map) return;
     const first = routes[0];
     if (visible && first && view !== "navigating") {
-      const key = routes.map((r) => r.id + r.lengthM).join("|");
+      const key = endsKey + routes.map((r) => r.id + r.lengthM).join("|");
       if (fittedFor.current !== key) {
         fittedFor.current = key;
-        const bounds = routes.reduce<[number, number, number, number]>((acc, r) => {
-          const [w, s, e, n] = bboxOf(r.shape);
-          return [
-            Math.min(acc[0], w),
-            Math.min(acc[1], s),
-            Math.max(acc[2], e),
-            Math.max(acc[3], n),
-          ];
-        }, bboxOf(first.shape));
+        // Valhalla snaps the route to roads. The pins stay where the user placed them.
+        const bounds = routes.reduce<[number, number, number, number]>(
+          (acc, r) => {
+            const [w, s, e, n] = bboxOf(r.shape);
+            return [
+              Math.min(acc[0], w),
+              Math.min(acc[1], s),
+              Math.max(acc[2], e),
+              Math.max(acc[3], n),
+            ];
+          },
+          bboxOf(JSON.parse(endsKey) as LngLat[]),
+        );
         fittedBounds.current = bounds;
         fit(600);
       }
@@ -363,7 +370,7 @@ export function RouteLayer() {
       fittedFor.current = undefined;
       fittedBounds.current = undefined;
     }
-  }, [map, routes, view, visible, fit]);
+  }, [map, routes, view, visible, fit, endsKey]);
 
   // Refit when the sidebar/bottom sheet changes size (e.g. route list appears, sheet collapsed)
   const refitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
