@@ -2,7 +2,7 @@ import { encodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, densify, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { speechLocale } from "../lib/i18n.ts";
-import type { Route } from "./valhalla.ts";
+import type { Maneuver, Route } from "./valhalla.ts";
 
 /**
  * Details for turn-by-turn navigation that Valhalla's native route response doesn't carry:
@@ -69,6 +69,16 @@ export function chunkShape(
     start = end;
   }
   return chunks;
+}
+
+/** Intermediate stops, relative to the first vertex of the shape we are tracing. */
+export function stopShapeIndices(
+  maneuvers: Pick<Maneuver, "stop" | "beginShapeIndex">[],
+  fromIndex = 0,
+): number[] {
+  return maneuvers.flatMap((m) =>
+    m.stop !== undefined && m.beginShapeIndex > fromIndex ? [m.beginShapeIndex - fromIndex] : [],
+  );
 }
 
 /** Valhalla's "exact route match failed" (edge walk) error. */
@@ -414,7 +424,7 @@ export async function fetchRoadBreakdown(
   const cum = cumulative(route.shape);
   // leg by leg: a hike up and back down matched as one line went astray at the turnaround
   // (4 m of T4 on a T3 hike)
-  const stops = route.maneuvers.flatMap((m) => (m.stop !== undefined ? [m.beginShapeIndex] : []));
+  const stops = stopShapeIndices(route.maneuvers);
   const chunks = chunkShape(route.shape, undefined, stops);
   const parts = await Promise.all(
     chunks.map(({ points }) =>

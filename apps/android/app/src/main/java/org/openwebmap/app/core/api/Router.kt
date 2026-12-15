@@ -6,6 +6,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -550,9 +551,18 @@ internal fun departure(nowMs: Long, afterS: Double): JsonObject = buildJsonObjec
 private val GERMANY = ZoneId.of("Europe/Berlin")
 private val VALHALLA_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
 
+/** Intermediate stops, relative to the first vertex of the shape we are tracing. */
+internal fun stopShapeIndices(maneuvers: List<Maneuver>, fromIndex: Int = 0): List<Int> =
+    maneuvers.mapNotNull { m ->
+        if (m.stop != null && m.beginShapeIndex > fromIndex) m.beginShapeIndex - fromIndex else null
+    }
+
 /** `trip.summary.time` of an answer, if it has one (an answer without a time is not "0 s"). */
 private fun tripTime(body: String): Double? = runCatching {
-    val trip = (lenientJson.parseToJsonElement(body) as? JsonObject)?.get("trip") as? JsonObject
+    val data = lenientJson.parseToJsonElement(body).jsonObject
+    // A split trace puts the rest in alternates. Never compare a partial time.
+    if (!(data["alternates"] as? JsonArray).isNullOrEmpty()) return null
+    val trip = data["trip"] as? JsonObject
     ((trip?.get("summary") as? JsonObject)?.get("time") as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 }.getOrNull()
 
@@ -1245,7 +1255,7 @@ class Router(
      */
     suspend fun roadBreakdown(route: Route, hikeDifficulty: Int? = null): RoadBreakdown? = coroutineScope {
         // leg by leg: a hike up and back down matched as one line went astray at the turnaround
-        val stops = route.maneuvers.mapNotNull { m -> m.stop?.let { m.beginShapeIndex } }
+        val stops = stopShapeIndices(route.maneuvers)
         val chunks = chunkShape(route.shape, breaks = stops)
         val offsets = chunks.runningFold(0.0) { at, points -> at + lineLength(points) }
         val pieces = chunks.map { points ->
@@ -1345,9 +1355,11 @@ class Router(
         shape: List<LngLat>,
         mode: TravelMode,
         options: RouteOptions,
+        stops: List<Int> = emptyList(),
         nowMs: Long = System.currentTimeMillis(),
     ): Double? {
-        val chunks = chunkShape(shape)
+        // A turnaround matched across a stop can leave only the first leg in trip.summary.
+        val chunks = chunkShape(shape, breaks = stops)
         if (chunks.isEmpty()) return null
         var total = 0.0
         for (points in chunks) {
