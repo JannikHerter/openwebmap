@@ -1038,12 +1038,14 @@ class AppFlowTest {
         waitForTag("route-0")
         compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
         waitForTag("optionsCard")
+        // The bike and walk tabs ask for their times too, so the last request can be theirs.
+        val requests = fakeHttp().routeRequests
         scrollToInSheet("eco").performClick()
-        compose.waitUntil(10_000) { lastTripAsked()?.contains("\"top_speed\":100") == true }
+        compose.waitUntil(10_000) { requests.any { "\"top_speed\":100" in it } }
         scrollToInSheet("vehicle").performClick()
         compose.onNodeWithTag("vehicle-SCOOTER").performClick()
-        compose.waitUntil(10_000) { lastTripAsked()?.contains("motor_scooter") == true }
-        assertFalse(lastTripAsked()!!.contains("top_speed"))
+        compose.waitUntil(10_000) { requests.any { "motor_scooter" in it } }
+        assertFalse(requests.first { "motor_scooter" in it }.contains("top_speed"))
         assertEquals(0, shown("eco"))
     }
 
