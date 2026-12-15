@@ -50,7 +50,12 @@ export const OVERLAY_LAYERS = [
   "owm-air-stations",
 ];
 
-const POINTER_LAYERS = [...POI_LAYERS, ...OVERLAY_LAYERS, ...TRANSIT_CLICK_LAYERS, "owm-nearby-dots"];
+const POINTER_LAYERS = [
+  ...POI_LAYERS,
+  ...OVERLAY_LAYERS,
+  ...TRANSIT_CLICK_LAYERS,
+  "owm-nearby-dots",
+];
 
 /**
  * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
