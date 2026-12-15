@@ -22,6 +22,7 @@ export function Markers() {
   const placeMarker = useRef<maplibregl.Marker | null>(null);
   const waypointMarkers = useRef<maplibregl.Marker[]>([]);
   const lastFlown = useRef<string | undefined>(undefined);
+  const bounds = place?.bbox && place.bbox[2] - place.bbox[0] > 0.01 ? place.bbox : undefined;
 
   // Selected place
   useEffect(() => {
@@ -55,14 +56,12 @@ export function Markers() {
     if (lastFlown.current !== place.id) {
       lastFlown.current = place.id;
       const padding = mapPadding(40);
-      if (place.bbox && place.bbox[2] - place.bbox[0] > 0.01) {
-        map.fitBounds(
-          [
-            [place.bbox[0], place.bbox[1]],
-            [place.bbox[2], place.bbox[3]],
-          ],
-          { padding, duration: 800, maxZoom: 15 },
-        );
+      if (bounds) {
+        // fitBounds adds to any padding a previous pin's flyTo left on the map.
+        if (Object.values(map.getPadding()).some(Boolean)) {
+          map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+        }
+        map.fitBounds(bounds, { padding, duration: 800, maxZoom: 15 });
       } else if (!map.getBounds().contains(place.lngLat) || map.getZoom() < 14) {
         map.flyTo({
           center: place.lngLat,
@@ -72,27 +71,49 @@ export function Markers() {
         });
       }
     }
-  }, [map, view, place, anchor]);
+  }, [map, view, place, anchor, bounds]);
 
-  // On phones the sheet grows to its height after the camera moved: if it now covers the
-  // place's pin, bring the pin back into the part of the map that is still visible.
-  const shownPlace = useRef<{ view: string; lngLat?: LngLat }>({ view });
-  shownPlace.current = { view, ...(place ? { lngLat: place.lngLat } : {}) };
+  // The sheet can grow during the flight. Wait to check what it covers because an
+  // easeTo mid-flight would stop the zoom before the city's outline is in the tiles.
+  const checkPlace = useCallback(
+    function checkPlace() {
+      if (!map || view !== "place" || !place) return;
+      if (map.isMoving()) {
+        map.once("moveend", checkPlace);
+        return;
+      }
+      const padding = mapPadding(40);
+      const { clientWidth: w, clientHeight: h } = map.getContainer();
+      const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
+      const hidden = (point: LngLat) => {
+        const { x, y } = map.project(point);
+        // Allow for subpixel rounding at the edges of a fitted area.
+        return y > h - bottom + 1 || y < top - 1 || x < left - 1 || x > w - right + 1;
+      };
+      if (bounds) {
+        // A late sheet can cover part of the outline even when the pin is visible.
+        const [west, south, east, north] = bounds;
+        if (hidden([west, south]) || hidden([east, north])) {
+          map.fitBounds(bounds, { padding, linear: true, duration: 300, maxZoom: 15 });
+        }
+      } else if (hidden(place.lngLat)) {
+        map.easeTo({ center: place.lngLat, padding, duration: 300 });
+      }
+    },
+    [map, view, place, bounds],
+  );
   const recentreTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSheetChange = useCallback(() => {
     clearTimeout(recentreTimer.current);
-    recentreTimer.current = setTimeout(() => {
-      const { view: v, lngLat } = shownPlace.current;
-      if (!map || v !== "place" || !lngLat) return;
-      const padding = mapPadding(40);
-      const { x, y } = map.project(lngLat);
-      const { clientWidth: w, clientHeight: h } = map.getContainer();
-      const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
-      const hidden = y > h - bottom || y < top || x < left || x > w - right;
-      if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 });
-    }, 150);
-  }, [map]);
+    recentreTimer.current = setTimeout(checkPlace, 150);
+  }, [checkPlace]);
   useSheetHeight(onSheetChange);
+  useEffect(() => {
+    return () => {
+      clearTimeout(recentreTimer.current);
+      map?.off("moveend", checkPlace);
+    };
+  }, [map, checkPlace]);
 
   // Waypoints
   useEffect(() => {
