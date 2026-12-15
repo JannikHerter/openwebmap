@@ -11,6 +11,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
+import { routePosition } from "../nav/gps.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { AddressText } from "../ui/AddressText.tsx";
@@ -67,25 +68,24 @@ const INTENT_ID = "intent:nearby";
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
 
-/** `maximumAgeMs`: how old a position the browser may answer with (one it already has). */
-export function myLocationPlace(maximumAgeMs = 30_000): Promise<Place> {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error("no geolocation"));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) =>
-        resolve({
-          id: "my-location",
-          name: t("myLocation"),
-          lngLat: [pos.coords.longitude, pos.coords.latitude],
-          isMyLocation: true,
-        }),
-      (err) => reject(err),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: maximumAgeMs },
-    );
-  });
+/** A nearby search can use an approximate position. A route needs a fresh, usable one. */
+export async function myLocationPlace(use: "route" | "nearby" = "route"): Promise<Place> {
+  const pos =
+    use === "route"
+      ? await routePosition()
+      : await new Promise<GeolocationPosition>((resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 10_000,
+            maximumAge: 30_000,
+          }),
+        );
+  return {
+    id: "my-location",
+    name: t("myLocation"),
+    lngLat: [pos.coords.longitude, pos.coords.latitude],
+    isMyLocation: true,
+  };
 }
 
 /** A spot a plus code names; `town`: the place a short code was found from. */
@@ -168,7 +168,7 @@ export function PlaceInput({
   const [focused, setFocused] = useState(false);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [active, setActive] = useState(-1);
-  const [locationError, setLocationError] = useState(false);
+  const [location, setLocation] = useState<"waiting" | "error">();
   /** The place an intent's "in Köln" names, and the query it was looked up for. */
   const [located, setLocated] = useState<{ query: string; place: Place } | undefined>();
   const listId = useId();
@@ -451,12 +451,12 @@ export function PlaceInput({
   const chooseRef = useRef<(place: Place, anchor?: Place) => Promise<void>>(async () => {});
   chooseRef.current = choose;
 
-  // getCurrentPosition can't be cancelled. Ignore its reply after another choice, an
+  // Ignore a late location reply after another choice, an
   // edit, a change of page or waypoint, or when the field goes away.
   const choice = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new target invalidates the last choice
   useLayoutEffect(() => {
-    setLocationError(false);
+    setLocation(undefined);
     return () => {
       choice.current++;
     };
@@ -467,7 +467,7 @@ export function PlaceInput({
     const id = ++choice.current;
     inputRef.current?.blur();
     setFocused(false);
-    setLocationError(false);
+    setLocation(undefined);
     onFocusChange?.(false);
     if (place.id === INTENT_ID && onCategory && intent) {
       setText("");
@@ -480,7 +480,9 @@ export function PlaceInput({
           : undefined;
       const around =
         anchor ??
-        (intent.nearMe ? (recent ?? (await myLocationPlace().catch(() => undefined))) : undefined);
+        (intent.nearMe
+          ? (recent ?? (await myLocationPlace("nearby").catch(() => undefined)))
+          : undefined);
       if (id === choice.current) onCategory(intent, around);
       return;
     }
@@ -493,12 +495,15 @@ export function PlaceInput({
       return;
     }
     if (place.isMyLocation && place.lngLat[0] === 0) {
+      setLocation("waiting");
       const here = await myLocationPlace().catch(() => undefined);
       if (id !== choice.current) return;
-      if (here) onChange(here);
-      else {
+      if (here) {
+        setLocation(undefined);
+        onChange(here);
+      } else {
         // Denied or no fix: offer typing instead, unless the user moved on to another field.
-        setLocationError(true);
+        setLocation("error");
         if (document.activeElement === document.body) inputRef.current?.focus();
       }
       return;
@@ -539,7 +544,7 @@ export function PlaceInput({
               lastSent.current = undefined;
             setText(e.target.value);
             setActive(-1);
-            setLocationError(false);
+            setLocation(undefined);
             enterPending.current = false;
             picked.current = false;
             if (!e.target.value) onChange(null);
@@ -591,7 +596,12 @@ export function PlaceInput({
         />
         {trailing}
       </div>
-      {locationError ? (
+      {location === "waiting" ? (
+        <p className="status" role="status">
+          {t("gpsWaiting")}
+        </p>
+      ) : null}
+      {location === "error" ? (
         <p className="status error place-input-error" role="alert">
           {t("locationUnavailable")}
         </p>

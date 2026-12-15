@@ -29,7 +29,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { gpsLost } from "./gps.ts";
+import { gpsLost, usablePosition } from "./gps.ts";
 import {
   remainingTime,
   snapAhead,
@@ -243,7 +243,13 @@ function useGeolocation(
     let lastSpeed: number | undefined;
     const id = navigator.geolocation.watchPosition(
       (pos) => {
-        last = Date.now();
+        const now = Date.now();
+        // Keep the last good turn. Even a high-accuracy watch may send a cell-tower position.
+        if (!usablePosition(pos.coords.accuracy, now - pos.timestamp)) {
+          setProblem("waiting");
+          return;
+        }
+        last = now;
         lastSpeed = pos.coords.speed ?? undefined;
         setProblem(undefined);
         cb.current({

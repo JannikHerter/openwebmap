@@ -1,13 +1,16 @@
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatDistance } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
+import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
 import { notePosition } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
+import { mapPadding } from "./layout.ts";
 
 /**
  * Just above 60°, where MapLibre starts lowering tile detail towards the horizon: at exactly
@@ -17,7 +20,9 @@ const VIEW_3D_PITCH = 61;
 
 export function MapControls() {
   const map = useMap();
-  const { trafficVisible } = useAppState();
+  const { trafficVisible, view } = useAppState();
+  const navigating = view === "navigating";
+  const [accuracy, setAccuracy] = useState<number>();
   const dispatch = useDispatch();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
   const [tilted, setTilted] = useState(false);
@@ -53,25 +58,40 @@ export function MapControls() {
   }, [map]);
 
   useEffect(() => {
-    if (!map) return;
+    // Navigation has its own watch, marker and camera. A second blue dot would still
+    // follow positions too coarse for guidance.
+    if (!map || navigating) return;
     // The built-in control draws the blue dot + accuracy circle; we hide its button and
     // trigger it from our own UI.
     const control = new gl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true },
+      fitBoundsOptions: {
+        maxZoom: 15,
+        // Keep the dot above the directions sheet, whatever its height at the time of the fix.
+        get padding() {
+          return mapPadding();
+        },
+      },
       trackUserLocation: true,
       showAccuracyCircle: true,
     });
     map.addControl(control, "bottom-right");
     // where the user is, for the search (search/pivot.ts)
-    control.on("geolocate", (e: { coords: { longitude: number; latitude: number } }) =>
-      notePosition([e.coords.longitude, e.coords.latitude], Date.now()),
-    );
+    control.on("geolocate", ({ coords, timestamp }) => {
+      notePosition([coords.longitude, coords.latitude], timestamp);
+      setAccuracy(coords.accuracy);
+    });
+    control.on("outofmaxbounds", () => setAccuracy(undefined));
+    control.on("error", (error) => {
+      if (error.code === 1) setAccuracy(undefined); // permission revoked: the dot is gone
+    });
     geolocate.current = control;
     return () => {
       map.removeControl(control);
       geolocate.current = null;
+      setAccuracy(undefined);
     };
-  }, [map]);
+  }, [map, navigating]);
 
   return (
     <div className={`map-controls${layersOpen ? " layers-open" : ""}`}>
@@ -107,15 +127,27 @@ export function MapControls() {
       >
         <Icon name="minus" />
       </button>
-      <button
-        type="button"
-        className="map-button"
-        title={t("locate")}
-        aria-label={t("locate")}
-        onClick={() => geolocate.current?.trigger()}
-      >
-        <Icon name="locate" />
-      </button>
+      {!navigating ? (
+        <button
+          type="button"
+          className="map-button locate"
+          title={t("locate")}
+          aria-label={t("locate")}
+          onClick={() => {
+            geolocate.current?.trigger();
+            // Panning also fires trackuserlocationend, but leaves the dot on the map.
+            if (!map?.getContainer().querySelector(".maplibregl-user-location-dot"))
+              setAccuracy(undefined);
+          }}
+        >
+          <Icon name="locate" />
+          {accuracy !== undefined && accuracy > GUIDANCE_MAX_ACCURACY_M ? (
+            <span className="location-accuracy" role="status">
+              ±{formatDistance(accuracy)}
+            </span>
+          ) : null}
+        </button>
+      ) : null}
       <button
         type="button"
         className={`map-button tilt${tilted ? " active" : ""}`}

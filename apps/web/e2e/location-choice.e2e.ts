@@ -7,10 +7,18 @@ async function holdLocation(page: Page) {
     navigator.geolocation.getCurrentPosition = (success, error) => {
       replies.push((allowed) => {
         if (allowed)
-          success({ coords: { longitude: 13.405, latitude: 52.52 } } as GeolocationPosition);
+          success({
+            timestamp: Date.now(),
+            coords: { longitude: 13.405, latitude: 52.52, accuracy: 5 },
+          } as GeolocationPosition);
         else error?.({ code: 1 } as GeolocationPositionError);
       });
     };
+    navigator.geolocation.watchPosition = (success, error) => {
+      navigator.geolocation.getCurrentPosition(success, error);
+      return replies.length;
+    };
+    navigator.geolocation.clearWatch = () => {};
     return replies;
   });
   return (result: "allow" | "deny") =>
