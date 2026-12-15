@@ -94,13 +94,16 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
     override fun onGetTemplate(): Template {
         val template = SearchTemplate.Builder(callback)
             .setHeaderAction(Action.BACK)
-            // The host can rebuild the search box when loading or results replace the list.
             .setInitialSearchText(query)
             .setSearchHint(carContext.getString(R.string.searchPlaceholder))
             .setShowKeyboardByDefault(true)
         when (val s = state) {
             State.Idle -> Unit
-            State.Loading -> template.setLoading(true)
+            // Android Auto 18.1 drops focus and clears the field on setLoading(true).
+            // Keep the list in place, replacing stale destinations with a progress message.
+            State.Loading -> template.setItemList(
+                ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.searching)).build(),
+            )
             is State.Found -> {
                 val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.noResults))
                 for (place in s.places) {
