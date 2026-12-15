@@ -354,7 +354,8 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   profiles): the build samples Skadi tiles from the public AWS bucket `elevation-tiles-prod`
   (kept in `data/valhalla-elevation`) and stores the heights in the graph, so the running
   Valhalla needs no elevation tiles (ADR 0017; its `/height` answers `null`). The weather
-  card's ground height comes from the terrain archive (`apps/places/src/terrain`).
+  card's ground height and the hiking Stages' climb come from the terrain archive
+  (`packages/shared/src/terrain`).
   `BUILD_ELEVATION=0 scripts/data/build-routing.sh` builds without.
 
 ## Useful things

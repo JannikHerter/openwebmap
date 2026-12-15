@@ -38,6 +38,8 @@ import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { ParkingStore } from "./parking.ts";
+import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
+import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, type RadarService } from "./radar.ts";
 import {
@@ -87,6 +89,24 @@ function logUpstream(what: string, err: unknown): undefined {
   return undefined;
 }
 
+/** `https://host` from the gateway's forwarding headers, when they look like a host. */
+export function requestOrigin(
+  proto: string | undefined,
+  host: string | undefined,
+): string | undefined {
+  if (!host || !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return undefined;
+  return `${proto === "http" ? "http" : "https"}://${host}`;
+}
+
+/** The address language our geocoder knows that the fetcher asks for first; else local names. */
+export function previewLang(acceptLanguage: string | undefined): string | undefined {
+  for (const part of (acceptLanguage ?? "").split(",")) {
+    const lang = part.trim().slice(0, 2).toLowerCase();
+    if (["en", "de", "nl", "fr"].includes(lang)) return lang;
+  }
+  return undefined;
+}
+
 export function createApp(
   deps: MediaDeps & {
     images: ImageCache;
@@ -121,6 +141,13 @@ export function createApp(
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
     /** The Android app's offline region files that are recipes (offline-files.ts). */
     offline?: Pick<OfflineFiles, "serve" | "head">;
+    /** Shared place links' previews in messengers; without it /v1/preview/* answers 404. */
+    previews?: Pick<LinkPreviews, "address" | "image">;
+    /**
+     * The site's address for the previews' absolute URLs (`https://openwebmap.org`); without
+     * it, the one the gateway was asked for (X-Forwarded-Proto and -Host).
+     */
+    publicOrigin?: string;
   },
 ): Hono {
   const app = new Hono();
@@ -209,6 +236,54 @@ export function createApp(
   app.get("/health", (c) => c.json({ ok: true }));
 
   /**
+   * The page a messenger reads for a shared place link (preview/page.ts): the gateway sends
+   * link-preview fetchers of `/?place=…` here, with the link's query.
+   */
+  app.get("/v1/preview/page", async (c) => {
+    const link = parsePlaceLink(new URL(c.req.url).searchParams);
+    if (!deps.previews || !link) return c.text("Not found", 404);
+    const origin =
+      deps.publicOrigin ??
+      requestOrigin(
+        c.req.header("x-forwarded-proto"),
+        c.req.header("x-forwarded-host") ?? c.req.header("host"),
+      );
+    if (!origin) return c.text("Not found", 404);
+    const address = await deps.previews.address(link, previewLang(c.req.header("accept-language")));
+    const html = previewPage({
+      link,
+      address,
+      zoom: previewZoom(link, address),
+      origin,
+      prefix: deps.publicPrefix,
+    });
+    return c.html(html);
+  });
+
+  /** The map image of a place's link preview: `?lon=&lat=&z=&name=`. */
+  app.get("/v1/preview/map.png", limited(limits.lookups), async (c) => {
+    const lon = num(c.req.query("lon"));
+    const lat = num(c.req.query("lat"));
+    const z = num(c.req.query("z")) ?? 16;
+    const name = (c.req.query("name") ?? "").slice(0, 120) || undefined;
+    if (!deps.previews) return c.text("Not found", 404);
+    if (lon === undefined || lat === undefined || Math.abs(lon) > 180 || Math.abs(lat) > 85)
+      return c.json({ error: "lon and lat required" }, 400);
+    try {
+      const png = await deps.previews.image(lon, lat, z, name);
+      return c.body(new Uint8Array(png), 200, {
+        "content-type": "image/png",
+        "cache-control": "public, max-age=86400",
+      });
+    } catch (err) {
+      if (err instanceof PreviewBusy)
+        return c.json({ error: "busy, try later" }, 503, { "retry-after": "5" });
+      logUpstream("preview image", err);
+      return c.json({ error: "no map here" }, 404);
+    }
+  });
+
+  /**
    * A region file of the Android app that is assembled from the main archives (ADR 0018): the
    * gateway asks here for /tiles/offline/<file> when there is only its recipe. Written to the
    * response directly (Range, HEAD), as a file server would.
@@ -240,6 +315,18 @@ export function createApp(
     // short, so a new release is offered soon after the hourly lookup sees it
     c.header("cache-control", "public, max-age=300");
     return c.redirect(release?.url ?? deps.android.releasesPage, 302);
+  });
+
+  /**
+   * The same release for the Android app's update check (docs/android.md#updates): its
+   * version (`0.5.0`, from the tag) and the APK's address. 404 while no release is known.
+   */
+  app.get("/v1/android/release", async (c) => {
+    if (!deps.android) return c.json({ error: "not configured" }, 404);
+    const release = await deps.android.latest();
+    c.header("cache-control", "public, max-age=300");
+    if (!release) return c.json({ error: "no release known" }, 404);
+    return c.json({ version: release.version, url: release.url });
   });
 
   /**

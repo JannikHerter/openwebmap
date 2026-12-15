@@ -43,6 +43,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   during a trip by GPS until the arrival, and for as long as a car screen is connected
   (Android counts an app that is only on the car's screen as in the background, where it gets
   no positions without such a service). A simulated drive needs none.
+- **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
+  screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
+  app shows nothing but the navigation, and ending the trip brings the lock back), and the
+  trip's notification is on a channel of its own that isn't silent (`trip`: no sound, no
+  vibration), with the turn public. Android hides silent notifications on the lock screen and
+  in the status bar.
 - **Positions have an age.** A route starts from a position at most a minute old (else the
   app waits for a new one: the phone may have last been used at home), navigation follows
   only positions younger than 10 s and better than 200 m (`location/LocationSource.kt`).
@@ -117,6 +123,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   position, and for what is spoken, it follows the rules above.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
+- **A data update on the server doesn't break the map** (`map/ArchiveVersions.kt`). MapLibre
+  caches each byte range of a tile archive under the archive's URL. It hands out expired
+  entries before it asks again, and its PMTiles reader keeps the first header it got until the
+  app ends. After the server replaced `basemap.pmtiles`, 0.5.0 read the new file with the old
+  one's header: garbage tiles ("unknown pbf field type") and an empty map until the next start.
+  So each archive's URL in the style names its build (`basemap.pmtiles?v=<token>`; the server
+  ignores the query), and the map's HTTP client compares every answer's ETag with the build
+  the token stands for. An answer from another build is refused, so it never lands among the
+  old build's cache entries. The archive gets a new token and the maps load their style
+  again. The web app does the same in its range reader (`apps/web/src/map/pmtiles.ts`).
 - **Map style and icons are exported from the web app** and checked in:
   - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
     (run after changing `apps/web/src/map/style.ts` or `src/map/basemap/`; a test
@@ -457,6 +473,45 @@ A new release is offered within about an hour (plus the redirect's 5-minute brow
 with no change to the website. Another repository's releases:
 `PLACES_ANDROID_REPO=owner/name`.
 
+Build the APK for a GitHub release with `-Powm.updater=true` (next section):
+`./gradlew :app:assembleRelease -Powm.updater=true`.
+
+### Updates
+
+The APK from GitHub tells its users about a new release itself; builds for F-Droid or Google
+Play leave this out, since those stores update the app, and Google Play forbids an app to
+install its own updates (its Device and Network Abuse policy, and `REQUEST_INSTALL_PACKAGES`
+may not be used for it). F-Droid allows it only with the user's consent.
+
+- **Only with `-Powm.updater=true`.** The flag sets `BuildConfig.UPDATER` and merges
+  `app/src/updater` (the `REQUEST_INSTALL_PACKAGES` permission, a `FileProvider` for the
+  downloaded APK) into the build's manifest. Without it the APK can't install anything, and
+  the update check never runs: every entry point of `update/AppUpdater.kt` returns at once.
+  The code itself is in every build, so CI compiles and lints it.
+- **The check.** When the app comes to the screen and the last check is 20 hours ago or more,
+  it asks the server the build was made for (`-Powm.serverUrl`, not the one set in the app:
+  the release belongs to whoever built and signed the APK) at
+  `/api/places/v1/android/release`: the newest release's `version` (from its tag) and `url`
+  (its APK on GitHub), 404 while none is known. A version later than the app's
+  (`core/update/Releases.kt`, compared as numbers) gets a notification "OpenWebMap 0.5.0 is
+  available", once per version. No connection: it asks again the next time.
+- **The update.** A tap on the notification opens the app, which downloads the APK from
+  GitHub (`cacheDir/updates`, with a progress notification) and opens Android's installer.
+  The installer asks the user, the first time also whether OpenWebMap may install apps (a
+  switch in the system settings), and installs an update of the app only when it is signed
+  with the same key. The notification's tap carries a secret of the app's own (MainActivity is
+  exported: another app can't start a download), and the download follows no redirect between
+  https and plain http. If the app is no longer on the screen when the download ends, a notification "ready to
+  install" opens the installer. The APK is deleted when the app next starts after the update.
+- **Settings → Updates** has the switch (on by default) and, while a newer version is known, a
+  button to update. That's the way in when notifications aren't allowed: the app doesn't ask
+  for that permission just for updates.
+
+The download goes to GitHub, the only request of the app that isn't to its server; it is made
+only on the user's tap. To try it: build a debug APK with the flag, install it, and let the
+places service (or any server on the app's address) offer a later version of the same build
+(`versionName` raised, signed with the same debug key).
+
 ### Links
 
 The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&mode=…`, with
@@ -703,8 +758,27 @@ asking to open the app on the phone, and opening it there starts the service
 (`NavigationController.retryService`). On the run above the service started from the car
 with the phone unlocked; with a locked phone it is untested.
 
-Until the app has passed Google's review for navigation apps, cars only show it with
-"Unknown sources" on.
+### Real cars
+
+A real car shows the app only when Google Play installed it. "Unknown sources" is not
+enough: it lets media, messaging and parked apps into a car, not apps built with the Car App
+Library, as Google's [testing guide](https://developer.android.com/training/cars/testing)
+says. Checked on 2026-12-12 with Android Auto 18.2 (its log tag `CAR.VALIDATOR`, and the
+check in its code). For a car app, Android Auto asks Google Play whether Play installed it
+("Finsky.IsValid"), or accepts Play as the app that started the install
+(`InstallSourceInfo.getInitiatingPackageName`). `adb install -i com.android.vending` doesn't
+pass that check, because Android records the shell as the app that started the install.
+An APK from GitHub or F-Droid is refused with "Package DENIED; failed all other checks"
+(Organic Maps from F-Droid too).
+
+The DHU skips this check: a head unit that reports itself as Google's "Desktop Head Unit"
+takes any installed app. That is why a sideloaded APK runs there, but that run doesn't show
+that it would run in a car.
+
+Play's internal testing gets the app into a car without Google's review for navigation apps
+([testing guide](https://developer.android.com/training/cars/testing), "Test in real
+vehicles"): `./gradlew :app:bundleRelease`, upload it to an internal testing track, and
+install it from the track's opt-in link on the phone.
 
 ## Privacy and permissions
 

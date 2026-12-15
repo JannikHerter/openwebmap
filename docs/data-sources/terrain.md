@@ -77,6 +77,7 @@ separate from this: the build host only, the heights are built into the graph (A
 ## On the server
 
 The places service reads ground heights from the same archive for the weather card's
-station choice (`apps/places/src/terrain`: its own lossless WebP decoder and PMTiles reader,
-~10 ms CPU for a whole tile, a lookup decodes down to its row; the last 16 tiles kept;
-ADR 0017).
+station choice, the transit service for the climb of a hiking Stage
+(`packages/shared/src/terrain`: its own lossless WebP decoder and PMTiles reader, ~10 ms CPU
+for a whole tile, a lookup decodes down to its row and further down at least twice as far as
+before; the last 16 tiles kept; ADR 0017).

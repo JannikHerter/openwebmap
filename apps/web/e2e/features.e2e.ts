@@ -715,6 +715,35 @@ test("hikes by train and bus: a Stage of a waymarked route becomes a hike with a
   await expect(page.locator(".route-summary").first()).toBeVisible({ timeout: 45_000 });
 });
 
+test("hikes by train and bus: a Stage without heights shows no climb, not 0 m", async ({
+  page,
+}) => {
+  // the transit service had no heights for the second one (no elevation data there): no
+  // ascentM/descentM, its time the one on the flat
+  const stage = (id: string, name: string, climb: boolean) => ({
+    route: { id, name, network: "rwn" },
+    from: { stopId: `${id}a`, name: "Bonn Hbf", lat: 50.732, lon: 7.0971, travelS: 46 },
+    to: { stopId: `${id}b`, name: "Königswinter", lat: 50.7008, lon: 7.1839, travelS: 2467 },
+    lengthM: 11886,
+    ...(climb ? { ascentM: 261, descentM: 194 } : {}),
+    hikeS: climb ? 12962 : 10697,
+    shape: "mgttHoajj@|F}MXcHmB{GHaHeM`D{BlAm@`C",
+  });
+  await page.route("**/api/transit/v1/hikes?*", (route) =>
+    route.fulfill({
+      json: { stages: [stage("r1", "Rheinsteig", true), stage("r2", "Rheinhöhenweg", false)] },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Hikes" }).click();
+  const options = page
+    .getByRole("region", { name: "Hikes by train and bus" })
+    .locator(".design-tour-option");
+  await expect(options.nth(0)).toContainText("↑ 261 m ↓ 194 m", { timeout: 30_000 });
+  await expect(options.nth(1)).toContainText("At least 2 h 58 min · 12 km · climb unknown");
+  await expect(options.nth(1)).not.toContainText("↑");
+});
+
 test("a wheelchair walk from a hike's link can still be switched off", async ({ page }) => {
   await page.goto("/?dir=6.9583,50.9413;6.9389,50.9366&mode=pedestrian&walk=hike&wc=1");
   await page
@@ -799,6 +828,28 @@ test("charging stations in Germany show live availability and prices (MobiData B
   // most German operators publish an ad-hoc price
   const price = card.locator(".charging-price");
   if (await price.count()) await expect(price).toContainText(/Without a contract/);
+});
+
+test("charging stations in Belgium show plugs and prices (Eco-Movement)", async ({ page }) => {
+  // depends on the places service having Eco-Movement's token and one walk of its API
+  // (charging.md#belgium)
+  const probe = await page.request.get(
+    "/api/places/v1/charging?bbox=4.34,50.83,4.38,50.85&sources=ecomovement",
+  );
+  const { fetched } = (await probe.json()) as { fetched?: { ecomovement?: string } };
+  test.skip(!fetched?.ecomovement, "places service has no Eco-Movement charging data");
+  await page.goto("/#map=16/50.8385/4.3612"); // Brussels, Porte de Namur
+  await page.getByRole("button", { name: "Charging" }).first().click();
+  await expect(page.locator(".category .charging-source")).toContainText(
+    "Eco-Movement (CC BY 4.0)",
+    { timeout: 20_000 },
+  );
+  await page.locator(".category .list-item").first().click();
+  // no live counts in Belgium: "Charge points", not "Charging points"
+  const card = page.getByRole("region", { name: "Charge points" });
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await expect(card).toContainText("kW");
+  await expect(card).toContainText("Eco-Movement (CC BY 4.0)");
 });
 
 test("report a problem sends an OSM note through our service (intercepted)", async ({ page }) => {

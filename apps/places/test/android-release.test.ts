@@ -107,4 +107,16 @@ describe("AndroidReleases", () => {
       "https://github.com/JannikHerter/openwebmap/releases",
     );
   });
+
+  it("tells the app the newest version and its APK", async () => {
+    const gh = github();
+    const app = appWith(new AndroidReleases("JannikHerter/openwebmap", "test", gh.fetchFn));
+    const res = await app.request("/v1/android/release");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ version: "0.1.0", url: APK_010 });
+
+    gh.setFail(true);
+    const offline = appWith(new AndroidReleases("JannikHerter/openwebmap", "test", gh.fetchFn));
+    expect((await offline.request("/v1/android/release")).status).toBe(404);
+  });
 });

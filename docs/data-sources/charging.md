@@ -22,7 +22,7 @@ credit line.
 | DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0 (the card names each source's contributor with its licence, e.g. "EnBW AG (CC BY 4.0)") | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, Latin-1, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
 | CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `Reserved` / `OutOfService` / `Unknown` / `EvseNotFound` | See [Switzerland](#switzerland). ~20,000 charge points, ~5,200 public sites. |
-| BE | — | — | ❌ | No openly licensed live feed yet: see [Belgium](#belgium). |
+| BE | Eco-Movement's AFIR API for transportdata.be (`nap-be.eco-movement.com/datex2/v1/locations`, bearer token) | CC BY 4.0, attribution "Eco-Movement" | ❌ static: plugs, power, ad-hoc prices | See [Belgium](#belgium). 17,100 sites, 71,000 charge points (2026-12-14). |
 
 Only "free" connectors count as available (Chargy: `AVAILABLE`; DOT-NL: `available`;
 OCPDB: `AVAILABLE`). Feed texts (names, addresses) are rendered as text, never as HTML.
@@ -201,21 +201,47 @@ map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/char
 
 ## Belgium
 
-There is no openly licensed live feed for Belgium yet (checked 2026-12-06 on transportdata.be,
-the Belgian access point; none of its charging datasets states a licence, `isopen: false`):
+Belgium's charge points come from **Eco-Movement's** API for transportdata.be, the Belgian
+access point under AFIR (`apps/places/src/charging/ecomovement.ts`, source `ecomovement`):
+
+- **Licence:** CC BY 4.0, free of charge (Eco-Movement's answer of 2026-12-14; transportdata.be
+  itself states none). Cards and lists credit "Eco-Movement (CC BY 4.0)".
+- **Access:** a bearer token by e-mail from `support@eco-movement.com`, kept in the server's
+  `.env` as `PLACES_ECOMOVEMENT_TOKEN` (empty: no Belgian chargers). The fixture
+  `test/fixtures/ecomovement-locations.json` is trimmed from the real API.
+- **Paging:** `/datex2/v1/locations` sends 1000 sites a page with a `Link: rel="next"` header
+  (`limit` above 1000 is ignored; the docs say the snapshot isn't paged). 18 pages, 1–14 MB
+  each, uncompressed, on 2026-12-14: 17,100 sites and 71,000 charge points of 71 operators
+  (TotalEnergies 5,260 sites, ENGIE Vianeo 3,100, Allego 2,400, MobilityPlus 740, D'Ieteren
+  670, Blink 540, 50five 480, DATS 24 440, Eneco, Lidl, Fastned, Ionity, Shell Recharge, …).
+- **Limits:** 30 requests an hour per token for `/locations`, 1 request every 10 s per IP for
+  everything. The service walks the pages once a day, one every 125 s (~40 minutes), keeps
+  the last complete walk if one fails, and saves the parsed sites
+  (`charging-ecomovement.json` in the cache, ~5 MB) so a restart doesn't walk again.
+- **Prices:** ad-hoc rates (`ratePolicy: adHoc`), net with `taxRate` 21: VAT is added. Prices
+  with the same `priceGroupIndex` apply together (as an OCPI tariff element); a group with a
+  restriction (`timeBasedApplicability`, e.g. ChargePoint's fee from minute 60) is left out,
+  as for the OCPDB.
+- **No live state.** Status is meant "one charger at a time" (`/datex2/v1/status/{evse_id}`,
+  2 requests/min per charge point, 1 request/10 s per IP): a station with 6 charge points takes
+  a minute, and all users share the server's IP. Each `/locations` page does carry the charge
+  points' states (`aegiEnergyInfrastructureStatusPublication`, many reported minutes before),
+  but a whole walk takes over half an hour within the hourly limit, and Eco-Movement says
+  there is no bulk status: not used.
+- Some operators pad postcodes to five digits ("07012"): written with four.
+
+Other Belgian datasets on transportdata.be (checked 2026-12-06; none states a licence,
+`isopen: false`):
 
 | Dataset | Who | Access | Live | Coverage |
 |---|---|---|---|---|
-| "Public charging infrastructure static and dynamic dataset selected CPOs (DATEX II)" | Eco-Movement | Bearer token by e-mail (`support@eco-movement.com`; we have one since 2026-12-10); no terms published, asked ([licence-requests.md](licence-requests.md)) | per EVSE only: `GET /datex2/v1/status/{evse_id}`, 2 requests/min per EVSE, 1 request/10 s per IP | "selected CPOs" (Allego among them) |
 | Road Public Charging Network (OCPI locations file) | Road (E-Flux) | open URL (`roaming.road.io/files/…/locations.json`, 5.5 MB), no licence | ✅ EVSE `status` in the file | 3,580 locations, 8,500 EVSEs (E-Flux, Pluq, Smart-E-Grid, …) |
 | Public charging infrastructure Monta | Monta | OAuth app in the Monta portal; no terms published | ✅ `/api/v1/afir/charge-points/status` with a change cursor | BE and DK |
 | Tesla-API | Tesla | OCPI credentials (401 without) | ✅ | Tesla |
 | EnergyVision (AFIR / DATEX II) | EnergyVision | "communicated via email" | ✅ | EnergyVision |
 | Indigo, Gireve EVCI | Indigo, Gireve | static / commercial | ❌ | — |
 
-The per-EVSE limit of the Eco-Movement endpoint rules it out for a live map even with a token
-(Belgium has well over 50,000 public charge points; 1 request per 10 s is 8,640 a day). Road's
-file would work technically (a 5-minute poll) but states no licence: ask first
+Road's file would work technically (a 5-minute poll) but states no licence: ask first
 ([licence-requests.md](licence-requests.md)). Open Charge Map (CC BY 4.0 for its own data) has
 no live states.
 

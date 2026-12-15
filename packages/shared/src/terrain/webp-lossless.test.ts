@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { decodeWebpLossless, WebpError, webpSize } from "../src/terrain/webp-lossless.ts";
+import { decodeWebpLossless, WebpError, webpSize } from "./webp-lossless.ts";
 
 const dir = join(import.meta.dirname, "fixtures", "webp");
 const read = (name: string) => new Uint8Array(readFileSync(join(dir, name)));
@@ -12,7 +12,7 @@ const terrarium = (h4: number): Argb => {
   return [255, (v >> 16) & 255, (v >> 8) & 255, v & 255];
 };
 
-/** The pixels of apps/places/scripts/make-webp-fixtures.py, which wrote the fixtures. */
+/** The pixels of packages/shared/scripts/make-webp-fixtures.py, which wrote the fixtures. */
 const PATTERNS: Record<string, [number, number, (x: number, y: number) => Argb]> = {
   one: [1, 1, () => [255, 12, 34, 56]],
   palette2: [

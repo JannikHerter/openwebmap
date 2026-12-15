@@ -32,7 +32,7 @@ mirrors) and need a look at the publisher's own page before building on them.
 | Public transport timetables | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | Public transport realtime | ❌ (Mobilithek) | ✅ | ❌ | ❌ (mobiliteit.lu key) | ❌ | ❌ | ❌ |
 | Fares | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| EV charging, live | ✅ OCPDB | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| EV charging, live | ✅ OCPDB | ✅ | ❌ (sites and prices: Eco-Movement) | ✅ | ❌ | ❌ | ❌ |
 | Fuel prices | ❌ (MTS-K approval) | ❌ | ✅ caps | ✅ caps | ❌ | ❌ | ❌ |
 | Parking occupancy | ◐ MobiData BW | ✅ RDW | ◐ Ghent | ❌ | ❌ | ❌ | ❌ |
 | Weather warnings | ✅ DWD | ✅ KNMI | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -77,7 +77,7 @@ Most of these are already in `licence-requests.md`. Nothing here needs a contrac
 | **AT timetables** (rail + 8 transport authorities) | Mobilitätsverbünde Österreich account, `data.mobilitaetsverbuende.at` | not started | About ten GTFS feeds; ask whether a script may download them with the account. Then AT fares |
 | **CH transit realtime, CH traffic messages** | opentransportdata.swiss API key | not started | GTFS-RT, and the traffic situations (DATEX II). The road counters there are "NonCommercialAllowed-CommercialAllowed-ReferenceRequired": fine for us |
 | **AT live charging** | E-Control Ladestellenverzeichnis, personal API key (`admin.ladestellen.at`) | not started | Live free/occupied since 2025. The only reuse statements found are E-Control's CC BY 4.0 waiver and consent **for OSM**; ask `support@ladestellen.at` whether an app may show it |
-| **BE live charging** | transportdata.be (Belgian AFIR access point): Eco-Movement DATEX II static + dynamic for selected operators; Road (E-Flux) OCPI; Monta | asked 2026-12-10 (licence-requests.md): Eco-Movement's token arrived, its terms and a bulk status feed didn't | Eco-Movement's per-charge-point status limit makes it unusable for a map without a bulk feed |
+| **BE live charging** | transportdata.be (Belgian AFIR access point): Eco-Movement DATEX II static + dynamic for selected operators; Road (E-Flux) OCPI; Monta | Eco-Movement answered 2026-12-14: CC BY 4.0, no bulk status. Its sites, plugs and prices are in (`ecomovement`, charging.md#belgium) | Live states: only per charge point, too slow for a map |
 | **BE timetables** | SNCB, De Lijn, STIB, TEC registrations | not started (on the roadmap) | — |
 | **DE traffic flow, DE transit realtime** | Mobilithek | organisation in review | roadmap "Next" |
 | **LU transit realtime** | mobiliteit.lu API key | not started | data-sources/transit.md, "Not included" |

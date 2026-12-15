@@ -104,13 +104,20 @@ internal fun HikesPanel(vm: AppViewModel, hikes: HikesUi) {
                         val fromTo = stringResource(R.string.hikesFromTo, s.from.name, s.to.name)
                         Text(if (route != null) fromTo else s.route.name, fontWeight = FontWeight.SemiBold)
                         if (route == null) Text(fromTo)
-                        val facts = stringResource(
-                            R.string.hikesStage,
-                            formatDuration(s.hikeS, vm.strings),
-                            formatDistance(s.lengthM, locale),
-                            s.ascentM.roundToInt(),
-                            s.descentM.roundToInt(),
-                        )
+                        val up = s.ascentM
+                        val down = s.descentM
+                        val facts = if (up != null && down != null) {
+                            stringResource(
+                                R.string.hikesStage,
+                                formatDuration(s.hikeS, vm.strings),
+                                formatDistance(s.lengthM, locale),
+                                up.roundToInt(),
+                                down.roundToInt(),
+                            )
+                        } else {
+                            // no heights: not "↑ 0 m", and the time is the one on the flat
+                            stringResource(R.string.hikesStageFlat, formatDuration(s.hikeS, vm.strings), formatDistance(s.lengthM, locale))
+                        }
                         val there = s.from.travelS?.let { stringResource(R.string.hikesThere, formatDuration(it, vm.strings)) }
                         Text(listOfNotNull(facts, there).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = muted)
                     }

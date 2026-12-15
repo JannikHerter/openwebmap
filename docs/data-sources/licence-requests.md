@@ -17,7 +17,6 @@ are not kept here.
 | Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
 | Licence of the open OCPI locations file (live EVSE states, Belgium) | Road (E-Flux), `roaming-dev@road.io` | Sent 2026-12-10, no answer yet. Road's German AFIR feed on Mobilithek is open data: ask for the same terms in Belgium | Live charging for 3,580 Belgian locations (charging.md#belgium) |
-| Token and terms for the Belgian AFIR DATEX II API | Eco-Movement, `support@eco-movement.com` | Sent 2026-12-10. **Token received** the same day (the maintainer keeps it; nothing uses it yet), but the terms and the bulk status feed went unanswered: asked again 2026-12-10. Its per-EVSE status limit (2/min per EVSE, 1 request/10 s per IP) makes it unusable for a map without a bulk status feed. The reply speaks of pages of 1000 sites; the API docs (2026-08-07) list `/locations` as one unpaginated snapshot and status only per EVSE | Live charging and prices for "selected CPOs" in Belgium |
 | Terms of the AFIR endpoint (redistribution in a public app) | Monta, `datacompliance@monta.com` (needs an app in the Monta portal) | Sent 2026-12-10, no answer yet. Monta's German dynamic AFIR offer on Mobilithek is CC0 (its static offer names no licence) | Live Monta chargers in Belgium |
 | Recommended polling for the OCPDB; a status filter on the time the OCPDB received a state (or a bulk status feed); adding the open AFIR offers it lacks ([list](#afir-charging-offers)); EnBW's and Tesla's states stopped | MobiData BW, `mobidata-bw@nvbw.de` | Sent 2026-12-10, no answer yet | No missed late reports (3 % now); more German live coverage without our own Mobilithek subscriptions |
 | Dott, Zeus GBFS outside Baden-Württemberg | — | **Not asked.** Dott's partner API terms forbid passing data on; Zeus publishes no feed or terms. Wait for their feeds on Mobilithek (EU 2024/490 obliges operators to publish on the national access point) | — |
@@ -57,6 +56,11 @@ Answered:
   "in connection with real-time navigation or route guidance", and OpenWebMap has turn-by-turn
   navigation; no exception or separate agreement. Street photos stay Panoramax (+ Commons);
   details in `research/2026-12-mapillary.md`.
+- **Eco-Movement** (2026-12-14, support ticket EM-32991): the Belgian AFIR API's data is free
+  and **CC BY 4.0**; there is **no bulk status** ("one charger at a time"). The token arrived
+  on 2026-12-10 and is a secret in the server's `.env` (`PLACES_ECOMOVEMENT_TOKEN`). Charging
+  source `ecomovement`: Belgium's sites, plugs, power and ad-hoc prices, without live state
+  (charging.md#belgium).
 
 Settled without asking:
 

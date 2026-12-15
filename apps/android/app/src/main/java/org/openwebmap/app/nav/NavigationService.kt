@@ -36,6 +36,15 @@ import org.openwebmap.app.ui.routeStatusText
 import java.util.Locale
 
 private const val CHANNEL = "navigation"
+
+/**
+ * The trip's next turn. Not silent like `CHANNEL` (whose importance can't be raised any more):
+ * Android hides silent notifications on the lock screen and in the status bar, where the
+ * turn belongs during a trip, as Google Maps shows it. It makes no sound and doesn't vibrate;
+ * the spoken directions are the sound.
+ */
+private const val CHANNEL_TRIP = "trip"
+
 private const val NOTIFICATION_ID = 1
 const val ACTION_STOP_NAVIGATION = "org.openwebmap.app.STOP_NAVIGATION"
 const val ACTION_STOP_LIVE = "org.openwebmap.app.STOP_LIVE"
@@ -64,6 +73,13 @@ class NavigationService : LifecycleService() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.channelNavigation), NotificationManager.IMPORTANCE_LOW)
                 .apply { setShowBadge(false) },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_TRIP, getString(R.string.channelTrip), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+            },
         )
         lifecycleScope.launch {
             combine(navigation.state, navigation.serviceWanted, live.state) { state, wanted, _ -> if (wanted) shown(state) else null }
@@ -163,7 +179,7 @@ class NavigationService : LifecycleService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val builder = NotificationCompat.Builder(this, CHANNEL)
+        val builder = NotificationCompat.Builder(this, if (shown.trip) CHANNEL_TRIP else CHANNEL)
             .setSmallIcon(shown.icon)
             .setContentTitle(shown.title)
             .setContentText(shown.text)
@@ -173,6 +189,9 @@ class NavigationService : LifecycleService() {
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (shown.trip) {
+            // the next turn in full on the lock screen, also where it hides what notifications
+            // say (the navigation itself shows there during a trip, see MainActivity)
+            builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             // Android Auto shows the next turn from this notification while another app is
             // on the car's screen; a tap there brings our screen back
             builder.extend(

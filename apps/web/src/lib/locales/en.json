@@ -899,6 +899,7 @@
   "hikesRouteUnknown": "This route has no stages between stops: it is too short, or not known yet.",
   "hikesNone": "No stage of that length between two stops was found.",
   "hikesStage": "About {hike} · {length} · ↑ {up} m ↓ {down} m",
+  "hikesStageFlat": "At least {hike} · {length} · climb unknown",
   "hikesThere": "{time} there",
   "hikesFromTo": "{from} → {to}",
   "outingHow": "How you get there",

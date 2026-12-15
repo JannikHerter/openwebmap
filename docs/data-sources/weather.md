@@ -101,7 +101,7 @@ time only.
   are on summits (Brocken 1,142 m, Großer Arber 1,446 m, Hornisgrinde 1,119 m …), and a summit
   is several degrees colder and much windier than the villages below it. So the place's
   ground height comes from the terrain archive the map's hillshade uses
-  (`data/tiles/terrain.pmtiles`, `PLACES_TERRAIN_FILE`, `apps/places/src/terrain`; Valhalla's
+  (`data/tiles/terrain.pmtiles`, `PLACES_TERRAIN_FILE`, `packages/shared/src/terrain`; Valhalla's
   `/height` only where it has none, ADR 0017), and a height difference beyond 100 m counts
   like distance: every
   20 m like one km more. Torfhaus (790 m) then gets Schierke (609 m, 8 km) instead of the

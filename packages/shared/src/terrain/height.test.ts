@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
-import { terrainHeight } from "../src/terrain/height.ts";
-import { PmTiles, tileId } from "../src/terrain/pmtiles.ts";
+import { terrainHeight } from "./height.ts";
+import { PmTiles, tileId } from "./pmtiles.ts";
 
 /** 96 × 80 px, Terrarium: height (m) = (2000 + (3x² + 5y² + xy) mod 997) / 4 (webp-lossless.test.ts) */
 const tile = readFileSync(join(import.meta.dirname, "fixtures", "webp", "terrain-m4.webp"));

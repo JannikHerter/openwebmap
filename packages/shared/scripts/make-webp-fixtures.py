@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Writes the lossless WebP fixtures of apps/places/test/webp-lossless.test.ts with libwebp
+"""Writes the lossless WebP fixtures of packages/shared/src/terrain/webp-lossless.test.ts with libwebp
 (through Pillow): small images whose pixels follow integer formulas, so the test computes the
 expected pixels itself (PATTERNS there must match the ones here). Each pattern is written
 with several encoder settings, to cover the format's parts: palettes with 1, 2, 4 and 8
 pixels per byte, the predictor, cross-color and subtract-green transforms, the color cache,
 meta prefix codes, backward references, alpha.
 
-    python3 -I apps/places/scripts/make-webp-fixtures.py
+    python3 -I packages/shared/scripts/make-webp-fixtures.py
 """
 import os
 from PIL import Image
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "test", "fixtures", "webp")
+OUT = os.path.join(os.path.dirname(__file__), "..", "src", "terrain", "fixtures", "webp")
 
 
 def terrarium(h4):  # a height in quarter metres → Terrarium RGB

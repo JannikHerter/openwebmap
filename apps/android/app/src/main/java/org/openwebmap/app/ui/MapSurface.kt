@@ -70,7 +70,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
             // lets UI tests and screen readers find the map
             contentDescription = label
             getMapAsync { map ->
-                val controller = MapController(context, map)
+                val controller = MapController(context, map, container.archiveVersions)
                 shown[0] = controller
                 container.mapPois.add(controller)
                 map.addOnMapClickListener { latLng ->

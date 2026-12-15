@@ -7,7 +7,7 @@
  * ways.opl needs the node locations on the ways (`-f opl,locations_on_ways=true`).
  */
 import { createReadStream, createWriteStream, type WriteStream } from "node:fs";
-import { createInterface } from "node:readline";
+import { lines as linesOf } from "./lines.ts";
 import {
   buildChains,
   bundleOffsets,
@@ -51,8 +51,7 @@ function fields(line: string): { id: number; f: Record<string, string> } {
 }
 
 async function* lines(path: string) {
-  for await (const line of createInterface({ input: createReadStream(path), crlfDelay: Infinity }))
-    if (line) yield line;
+  for await (const line of linesOf(createReadStream(path))) if (line) yield line;
 }
 
 // 1. relations: the lines, and which ways each runs over

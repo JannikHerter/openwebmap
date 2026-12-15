@@ -1,0 +1,159 @@
+package org.openwebmap.app.map
+
+import com.sun.net.httpserver.HttpServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.data.mapHttpClient
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.util.concurrent.Executors
+
+/** The builds of the server's tile archives, so the map never mixes two (0.5.0's empty map). */
+class ArchiveVersionsTest {
+    private class MemoryStore(val saved: MutableMap<String, String> = mutableMapOf()) : ArchiveVersions.Store {
+        override fun load() = saved.toMap()
+        override fun save(archive: String, value: String) {
+            saved[archive] = value
+        }
+    }
+
+    private var tokens = 0
+    private fun versions(store: MemoryStore = MemoryStore()) = ArchiveVersions(store) { "t${++tokens}" }
+
+    private val basemap = "https://openwebmap.org/tiles/basemap.pmtiles"
+    private fun url(token: String) = "$basemap?v=$token".toHttpUrl()
+
+    @Test
+    fun `an archive keeps its token while its build stays the same`() {
+        val v = versions()
+        val token = v.token(basemap)
+        assertTrue(v.accepts(url(token), token, "\"a\""))
+        assertTrue(v.accepts(url(token), token, "\"a\""))
+        assertEquals(token, v.token(basemap))
+        assertEquals(0, v.generation)
+    }
+
+    @Test
+    fun `a new build gets a new token, and its first answer under the old one is refused`() {
+        val v = versions()
+        var changes = 0
+        v.onChange { changes++ }
+        val old = v.token(basemap)
+        assertTrue(v.accepts(url(old), old, "\"a\""))
+
+        assertFalse(v.accepts(url(old), old, "\"b\""))
+        val new = v.token(basemap)
+        assertNotEquals(old, new)
+        assertEquals(1, changes)
+        assertEquals(1, v.generation)
+        // the style still being replaced: nothing of the new build under the old token
+        assertFalse(v.accepts(url(old), old, "\"b\""))
+        assertEquals(1, changes)
+        // the new style
+        assertTrue(v.accepts(url(new), new, "\"b\""))
+    }
+
+    @Test
+    fun `answers without an ETag are taken as they are`() {
+        val v = versions()
+        val token = v.token(basemap)
+        assertTrue(v.accepts(url(token), token, null))
+        assertTrue(v.accepts(url(token), token, "\"a\""))
+        assertTrue(v.accepts(url(token), token, null))
+    }
+
+    @Test
+    fun `the builds are remembered across starts, per archive and server`() {
+        val store = MemoryStore()
+        val first = versions(store)
+        val token = first.token(basemap)
+        assertTrue(first.accepts(url(token), token, "\"a\""))
+        val terrain = first.token("https://openwebmap.org/tiles/terrain.pmtiles")
+        val other = first.token("https://maps.example.org/tiles/basemap.pmtiles")
+        assertEquals(3, setOf(token, terrain, other).size)
+
+        val again = versions(store)
+        assertEquals(token, again.token(basemap))
+        assertEquals(terrain, again.token("https://openwebmap.org/tiles/terrain.pmtiles"))
+        // the build it stands for came along: another one is noticed
+        assertFalse(again.accepts(url(token), token, "\"b\""))
+    }
+
+    @Test
+    fun `the style's archives get the tokens, a region's file doesn't`() {
+        val json = """{"a":{"url":"pmtiles://https://openwebmap.org/tiles/basemap.pmtiles"},""" +
+            """"b":{"url":"pmtiles://https://openwebmap.org/tiles/terrain.pmtiles"},""" +
+            """"c":{"url":"pmtiles://file:///data/offline/bw.pmtiles"}}"""
+        val out = withArchiveTokens(json) { url -> url.substringAfterLast('/').substringBefore('.') }
+        assertEquals(
+            """{"a":{"url":"pmtiles://https://openwebmap.org/tiles/basemap.pmtiles?v=basemap"},""" +
+                """"b":{"url":"pmtiles://https://openwebmap.org/tiles/terrain.pmtiles?v=terrain"},""" +
+                """"c":{"url":"pmtiles://file:///data/offline/bw.pmtiles"}}""",
+            out,
+        )
+    }
+
+    // ---- the map's HTTP client against a server whose archive is replaced --------------------
+
+    private val pool = Executors.newCachedThreadPool()
+    private var server: HttpServer? = null
+
+    @After
+    fun stop() {
+        server?.stop(0)
+        pool.shutdownNow()
+    }
+
+    @Test
+    fun `the map's client refuses a range of a replaced archive, and takes it under the new token`() {
+        var file = ByteArray(1000) { 1 }
+        var etag = "\"build-1\""
+        val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = pool
+            createContext("/tiles/basemap.pmtiles") { exchange ->
+                exchange.use {
+                    it.responseHeaders.add("ETag", etag)
+                    it.responseHeaders.add("Content-Range", "bytes 0-9/${file.size}")
+                    it.sendResponseHeaders(206, 10)
+                    it.responseBody.write(file, 0, 10)
+                }
+            }
+            start()
+        }
+        server = http
+        val origin = "http://127.0.0.1:${http.address.port}"
+        val v = versions()
+        var changed = 0
+        v.onChange { changed++ }
+        val client = mapHttpClient({ origin }, v)
+        fun get(token: String) = client.newCall(
+            Request.Builder().url("$origin/tiles/basemap.pmtiles?v=$token").header("Range", "bytes=0-9").build(),
+        ).execute().use { it.body!!.bytes() }
+
+        val old = v.token("$origin/tiles/basemap.pmtiles")
+        assertArrayEquals(ByteArray(10) { 1 }, get(old))
+
+        // the data update
+        file = ByteArray(1000) { 2 }
+        etag = "\"build-2\""
+        // (a range of the new build under the old token)
+        assertThrows(IOException::class.java) { get(old) }
+        assertEquals(1, changed)
+        val new = v.token("$origin/tiles/basemap.pmtiles")
+        assertArrayEquals(ByteArray(10) { 2 }, get(new))
+        // requests without a token (the contour lines' own reader) aren't the map's business
+        assertArrayEquals(
+            ByteArray(10) { 2 },
+            client.newCall(Request.Builder().url("$origin/tiles/basemap.pmtiles").header("Range", "bytes=0-9").build())
+                .execute().use { it.body!!.bytes() },
+        )
+    }
+}

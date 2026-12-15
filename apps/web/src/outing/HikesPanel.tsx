@@ -212,12 +212,18 @@ export function HikesPanel() {
                   <span>{t("hikesFromTo", { from: s.from.name, to: s.to.name })}</span>
                 )}
                 <span className="muted">
-                  {t("hikesStage", {
-                    hike: formatDuration(s.hikeS),
-                    length: formatDistance(s.lengthM),
-                    up: Math.round(s.ascentM),
-                    down: Math.round(s.descentM),
-                  })}
+                  {s.ascentM !== undefined && s.descentM !== undefined
+                    ? t("hikesStage", {
+                        hike: formatDuration(s.hikeS),
+                        length: formatDistance(s.lengthM),
+                        up: Math.round(s.ascentM),
+                        down: Math.round(s.descentM),
+                      })
+                    : // no heights: not "↑ 0 m", and the time is the one on the flat
+                      t("hikesStageFlat", {
+                        hike: formatDuration(s.hikeS),
+                        length: formatDistance(s.lengthM),
+                      })}
                   {s.from.travelS !== undefined
                     ? ` · ${t("hikesThere", { time: formatDuration(s.from.travelS) })}`
                     : ""}

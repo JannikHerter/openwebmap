@@ -83,6 +83,7 @@ internal val CHARGING_SOURCES = mapOf(
     "ocpdb" to "MobiData BW (OCPDB)",
     "bnetza" to "Bundesnetzagentur (CC BY 4.0)",
     "bfe" to "Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)",
+    "ecomovement" to "Eco-Movement (CC BY 4.0)",
 )
 
 @Composable
@@ -108,7 +109,7 @@ fun formatAgo(iso: String, nowMs: Long): String? = when (val ago = agoOf(iso, no
 }
 
 @Composable
-private fun freeColor(free: Boolean) = if (free) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+private fun freeColor(free: Boolean) = goodOrBad(free)
 
 /** "2 of 4 free" / "all 4 in use" for a charging station, "12 spaces free" / "Full" for a car park. */
 @Composable

@@ -33,8 +33,9 @@ data class Stage(
     val from: StageEnd,
     val to: StageEnd,
     val lengthM: Double,
-    val ascentM: Double = 0.0,
-    val descentM: Double = 0.0,
+    /** Metres up and down; both null when the service had no heights (then `hikeS` is flat). */
+    val ascentM: Double? = null,
+    val descentM: Double? = null,
     /** DIN 33466 on the route (s), the walks from and to the stops not included. */
     val hikeS: Double,
     /** The route between the two stops, encoded polyline precision 5. */

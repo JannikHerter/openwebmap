@@ -487,13 +487,22 @@ private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (Stri
             Column(Modifier.heightIn(max = 264.dp).verticalScroll(rememberScrollState())) {
                 for (level in levels.reversed()) {
                     val label = stringResource(R.string.indoorLevelN, level)
+                    // the chosen floor filled with the accent, like the web app's: a container
+                    // tint is too faint on the panel to tell which floor the map shows
+                    val chosen = level == shown
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                            .background(if (level == shown) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                            .background(if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent)
                             .clickable(role = Role.RadioButton) { onPick(level) }
-                            .semantics { contentDescription = label; selected = level == shown },
+                            .semantics { contentDescription = label; selected = chosen },
                         contentAlignment = Alignment.Center,
-                    ) { Text(level, style = MaterialTheme.typography.labelLarge) }
+                    ) {
+                        Text(
+                            level,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (chosen) MaterialTheme.colorScheme.onPrimary else Color.Unspecified,
+                        )
+                    }
                 }
             }
         }

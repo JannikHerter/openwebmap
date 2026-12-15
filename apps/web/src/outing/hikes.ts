@@ -24,8 +24,9 @@ export interface Stage {
   from: StageEnd;
   to: StageEnd;
   lengthM: number;
-  ascentM: number;
-  descentM: number;
+  /** Metres up and down; both missing when the service had no heights (then `hikeS` is flat). */
+  ascentM?: number;
+  descentM?: number;
   /** DIN 33466 on the route (s), the walks from and to the stops not included. */
   hikeS: number;
   /** The route between the two stops, encoded polyline precision 5. */

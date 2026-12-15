@@ -91,7 +91,7 @@ private fun InsideRow(vm: AppViewModel, p: Place, language: String) {
             p.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
                 Text(
                     text,
-                    color = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    color = goodOrBad(open),
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.bodySmall,
                 )

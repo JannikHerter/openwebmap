@@ -19,6 +19,7 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.map.ArchiveVersions
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -57,9 +58,10 @@ fun onServer(url: okhttp3.HttpUrl, serverUrl: String): Boolean {
  * The HTTP client for the map's tiles, fonts and sprites (MapLibre brings its own otherwise).
  * Like the API client it follows no redirects, and it refuses any address that is not on the
  * configured server: a redirect or a tampered style must not send the area someone looks at
- * to a third party (ADR 0004).
+ * to a third party (ADR 0004). An archive's range from another build than its URL names
+ * (`?v=`, see `ArchiveVersions`) is refused, so MapLibre never caches it among the old one's.
  */
-fun mapHttpClient(serverUrl: () -> String): OkHttpClient = OkHttpClient.Builder()
+fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): OkHttpClient = OkHttpClient.Builder()
     .followRedirects(false)
     .followSslRedirects(false)
     // a PMTiles archive is read in many small range requests to one host
@@ -67,9 +69,20 @@ fun mapHttpClient(serverUrl: () -> String): OkHttpClient = OkHttpClient.Builder(
     .addInterceptor { chain ->
         val request = chain.request()
         if (!onServer(request.url, serverUrl())) throw IOException("map request outside the configured server")
-        chain.proceed(request)
+        val response = chain.proceed(request)
+        val token = request.url.queryParameter(ARCHIVE_TOKEN)
+        if (archives != null && token != null && request.url.encodedPath.endsWith(".pmtiles") &&
+            !archives.accepts(request.url, token, response.header("ETag"))
+        ) {
+            response.close()
+            throw IOException("the tile archive ${request.url.encodedPath} changed on the server")
+        }
+        response
     }
     .build()
+
+/** The query parameter that names an archive's build in the style (`basemap.pmtiles?v=…`). */
+const val ARCHIVE_TOKEN = "v"
 
 /**
  * Requests to the configured server. Every request has a deadline, so a hanging backend shows

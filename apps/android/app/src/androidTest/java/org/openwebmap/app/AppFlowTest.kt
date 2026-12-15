@@ -1,6 +1,15 @@
 package org.openwebmap.app
 
 import android.content.Intent
+import android.os.Build
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.captureToImage
+import org.openwebmap.app.data.Accent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -149,6 +158,76 @@ class AppFlowTest {
         compose.onNodeWithTag("licenceText:BSD-2-Clause").assertTextContains("Redistributions in binary form", substring = true)
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("settingsPanel")
+    }
+
+    @Test
+    fun settingsChangeTheAccentColour() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        // the light scheme, whatever the device's: the colours below are its
+        scrollToInSheet("theme:LIGHT").performClick()
+        val radio = "theme:LIGHT"
+        scrollToInSheet(radio).assertShows(Color(0xFF15803D))
+
+        // blue: chosen, kept, and the app's controls in blue at once
+        scrollToInSheet("accent:BLUE").performClick()
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.accent == Accent.BLUE }
+        compose.onNodeWithTag("accent:BLUE").assertIsSelected()
+        compose.onNodeWithTag("accent:GREEN").assertIsNotSelected()
+        scrollToInSheet(radio).assertShows(Color(0xFF1D4ED8))
+        compose.onNodeWithTag(radio).assertShows(Color(0xFF15803D), not = true)
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            // no Material You before Android 12: no switch for it
+            compose.onNodeWithTag("deviceColors").assertDoesNotExist()
+            return
+        }
+        // the device's colours: the swatches go, the chosen one comes back when switched off
+        scrollToInSheet("deviceColors").performClick()
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.deviceColors }
+        compose.onNodeWithTag("accent:BLUE").assertDoesNotExist()
+        val device = androidx.compose.material3.dynamicLightColorScheme(app).primary
+        scrollToInSheet(radio).assertShows(device)
+        scrollToInSheet("deviceColors").performClick()
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.deviceColors }
+        compose.onNodeWithTag("accent:BLUE").assertIsSelected()
+        scrollToInSheet(radio).assertShows(Color(0xFF1D4ED8))
+    }
+
+    /** The colours a node draws, most used first (a radio button's dot: the scheme's primary). */
+    private fun SemanticsNodeInteraction.colours(): List<Int> {
+        val bitmap = captureToImage().asAndroidBitmap()
+        val counts = HashMap<Int, Int>()
+        for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+            val p = bitmap.getPixel(x, y) or 0xFF000000.toInt()
+            counts[p] = (counts[p] ?: 0) + 1
+        }
+        return counts.entries.sortedByDescending { it.value }.map { it.key }
+    }
+
+    /**
+     * Waits until the node draws [color] (to within 3 per channel; a radio button's colour
+     * changes with a short animation) or, with [not], asserts that it doesn't.
+     */
+    private fun SemanticsNodeInteraction.assertShows(color: Color, not: Boolean = false) {
+        val want = color.toArgb()
+        fun near(a: Int, b: Int) = abs(a - b) <= 3
+        fun found(seen: List<Int>) = seen.any {
+            near(android.graphics.Color.red(it), android.graphics.Color.red(want)) &&
+                near(android.graphics.Color.green(it), android.graphics.Color.green(want)) &&
+                near(android.graphics.Color.blue(it), android.graphics.Color.blue(want))
+        }
+        var seen = colours()
+        if (!not && !found(seen)) {
+            try {
+                compose.waitUntil(5_000) { found(colours().also { seen = it }) }
+            } catch (_: ComposeTimeoutException) {
+                // said below, with the colours seen
+            }
+        }
+        val top = seen.take(6).joinToString { "#%06X".format(it and 0xFFFFFF) }
+        assertEquals("#%06X among $top".format(want and 0xFFFFFF), !not, found(seen))
     }
 
     private fun launch(intent: Intent? = null) {
@@ -883,6 +962,11 @@ class AppFlowTest {
         waitForTag("hikesChip")
         compose.onAllNodesWithTag("hikesChip")[0].performScrollTo().performClick()
         waitForTag("hikesStage0")
+        compose.onNodeWithTag("hikesStage0").assert(hasText("↑ 120 m ↓ 80 m", substring = true))
+        // the Stage without heights: no "↑ 0 m"
+        waitForTag("hikesStage1")
+        compose.onNodeWithTag("hikesStage1").assert(hasText("Eifelsteig", substring = true))
+        compose.onNodeWithTag("hikesStage1").assert(!hasText("↑", substring = true))
         compose.onNodeWithTag("hikesStage0").performScrollTo().performClick()
         // the Stage's stops as start and end, its line as the track, a hike with an Outing by
         // public transport around it

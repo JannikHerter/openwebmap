@@ -34,6 +34,7 @@
     <string name="carPositionNotice">Affiche votre position sur l\'écran de la voiture</string>
     <string name="carRouteTooFar">La destination est trop éloignée pour un itinéraire.</string>
     <string name="channelNavigation">Navigation</string>
+    <string name="channelTrip">Instructions de navigation</string>
     <string name="charging">Recharge</string>
     <string name="clearRecent">Effacer</string>
     <string name="clearSearch">Effacer la recherche</string>
@@ -247,6 +248,14 @@
     <string name="supermarket">Supermarchés</string>
     <string name="swap">Inverser départ et destination</string>
     <string name="reverseTrip">Inverser le trajet</string>
+    <string name="accent">Couleur d\'accent</string>
+    <string name="accentGreen">Vert</string>
+    <string name="accentTeal">Turquoise</string>
+    <string name="accentBlue">Bleu</string>
+    <string name="accentPurple">Violet</string>
+    <string name="accentPink">Rose</string>
+    <string name="accentOrange">Orange</string>
+    <string name="deviceColors">Couleurs de l\'appareil</string>
     <string name="theme">Apparence</string>
     <string name="themeDark">Sombre</string>
     <string name="themeLight">Clair</string>
@@ -868,6 +877,7 @@
     <string name="hikesRouteUnknown">Cet itinéraire n’a pas d’étapes entre deux arrêts : il est trop court ou pas encore connu.</string>
     <string name="hikesNone">Aucune étape de cette durée entre deux arrêts n’a été trouvée.</string>
     <string name="hikesStage">Environ %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesStageFlat">Au moins %1$s · %2$s · dénivelé inconnu</string>
     <string name="hikesThere">%1$s aller</string>
     <string name="hikesFromTo">%1$s → %2$s</string>
     <string name="hikesLength">Durée de la randonnée</string>
@@ -900,4 +910,17 @@
     <string name="transitBikeNote">Uniquement les trajets qui acceptent les vélos. Là où l’exploitant ne dit rien, nous supposons que les trains régionaux, S-Bahn, métros, tramways et bateaux les acceptent, mais pas les grandes lignes ni les bus : vérifiez auprès de l’exploitant, et s’il faut un billet vélo.</string>
     <string name="transitParkRide">En voiture jusqu’à un parking relais</string>
     <string name="transitParkRideNote">Roule jusqu’à un parking relais d’OpenStreetMap, à 25 minutes environ au plus, puis rejoint l’arrêt à pied. La voiture y reste : le retour n’est pas planifié.</string>
+    <!-- the update check of the APK from GitHub (AppUpdater) -->
+    <string name="channelUpdates">Mises à jour</string>
+    <string name="updateAvailable">OpenWebMap %1$s est disponible</string>
+    <string name="updateAvailableText">Touchez pour la télécharger et l’installer</string>
+    <string name="updateDownloading">Téléchargement d’OpenWebMap %1$s</string>
+    <string name="updateReady">OpenWebMap %1$s est prête à être installée</string>
+    <string name="updateReadyText">Touchez pour l’installer</string>
+    <string name="updateFailed">Impossible de télécharger OpenWebMap %1$s</string>
+    <string name="updateTryAgain">Touchez pour réessayer</string>
+    <string name="updateCheck">Rechercher des mises à jour</string>
+    <string name="updateCheckHint">Demande à %1$s environ une fois par jour si une version plus récente existe</string>
+    <string name="updateInstall">Mettre à jour vers %1$s</string>
+    <string name="updateInstallReady">Installer %1$s</string>
 </resources>

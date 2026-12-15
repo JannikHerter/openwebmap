@@ -8,7 +8,7 @@
  * the zoom that fits it in a phone's width: a country from zoom 3, a village from zoom 9, so
  * no zoomed-out tile has to carry every municipality.
  */
-import { createInterface } from "node:readline";
+import { geoJsonSeq } from "./lines.ts";
 
 type Position = number[];
 interface Input {
@@ -74,11 +74,8 @@ export function outlineOf(f: Input): Outline | undefined {
 
 if (import.meta.main) {
   let count = 0;
-  for await (const line of createInterface({ input: process.stdin })) {
-    if (!line.trim()) continue;
-    // GeoJSONSeq may start records with the RS character (RFC 8142)
-    const text = line.startsWith(String.fromCharCode(0x1e)) ? line.slice(1) : line;
-    const outline = outlineOf(JSON.parse(text) as Input);
+  for await (const feature of geoJsonSeq<Input>(process.stdin)) {
+    const outline = outlineOf(feature);
     if (!outline) continue;
     count++;
     process.stdout.write(`${JSON.stringify(outline)}\n`);

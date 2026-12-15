@@ -218,6 +218,7 @@ import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.core.text.findPlusCode
 import org.openwebmap.app.core.text.plusCodeSpot
 import org.openwebmap.app.core.api.firstSettlement
+import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.location.anyFix
@@ -3690,6 +3691,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- settings -----------------------------------------------------------------------------
 
     fun setTheme(theme: ThemeChoice) = c.settings.update { it.copy(theme = theme) }
+
+    fun setAccent(accent: Accent) = c.settings.update { it.copy(accent = accent) }
+
+    fun setDeviceColors(on: Boolean) = c.settings.update { it.copy(deviceColors = on) }
+
+    /** The update check of the APK from GitHub (`AppUpdater`; not in every build). */
+    val updates: org.openwebmap.app.update.AppUpdater get() = c.updates
     fun setBaseLayer(layer: BaseLayer) {
         c.settings.update { it.copy(baseLayer = layer) }
         refreshImagery()

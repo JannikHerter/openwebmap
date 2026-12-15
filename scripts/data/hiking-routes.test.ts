@@ -26,6 +26,28 @@ describe("chain", () => {
     expect(lengthOf(line)).toBeCloseTo(10_000, -2);
     expect(line.every((p) => p[1] === 50)).toBe(true);
   });
+  // Known limits of keeping the longest chain (docs/data-sources/transit.md#hikes): rules that
+  // fix these made as many of the region's real routes worse as better. `it.fails` until then.
+  it.fails("doesn't take a spur longer than the arm it cuts off", () => {
+    // 10 km in 2 km ways; at km 2 a 3 km spur north: km 10 → km 2 → up the spur is 11 km
+    const spur: Point[] = [0, 1, 2, 3].map((km) => [7 + 2 * KM_LON, 50 + km / 111.2]);
+    const ways = [piece(0, 2), piece(2, 4), piece(4, 6), piece(6, 8), piece(8, 10)];
+    expect(lengthOf(chain([...ways, spur]))).toBeCloseTo(10_000, -2);
+  });
+  it.fails("doesn't walk a variant back to the junction it left, cutting the route off", () => {
+    // Z–A–B–D along 50° N (km 0, 1, 4, 6), a 5.4 km variant A~B bulging north
+    const north = (km: number) => 50 + km / 111.2;
+    const variant: Point[] = [
+      [7 + 1 * KM_LON, 50],
+      [7 + 1.5 * KM_LON, north(0.5)],
+      [7 + 1.5 * KM_LON, north(1.5)],
+      [7 + 3.5 * KM_LON, north(1.5)],
+      [7 + 3.5 * KM_LON, north(0.5)],
+      [7 + 4 * KM_LON, 50],
+    ];
+    const line = chain([piece(0, 1), piece(1, 4), piece(4, 6), variant]);
+    expect(lengthOf(line)).toBeCloseTo(6_000, -2);
+  });
   it("leaves out a piece that doesn't join (a spur, a variant far off)", () => {
     const far = piece(20, 25);
     expect(chain([piece(0, 6), far]).at(-1)?.[0]).toBeCloseTo(7 + 6 * KM_LON, 6);

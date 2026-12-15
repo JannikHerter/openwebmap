@@ -41,6 +41,11 @@ export const config = {
     resolve(repoRoot, "data/tiles/hiking-routes.json"),
   ),
   /**
+   * The terrain archive (Mapterhorn, the map's hillshade): the heights along a hiking Stage,
+   * for its climb and DIN time (heights.ts, ADR 0017). Valhalla's `/height` where it has none.
+   */
+  terrainFile: env("TRANSIT_TERRAIN_FILE", resolve(repoRoot, "data/tiles/terrain.pmtiles")),
+  /**
    * Realtime (GTFS-RT) feeds MOTIS fetches from here (realtime.ts): the list
    * scripts/data/import-transit.sh writes (data/transit/live/gtfsrt-feeds.json), set by
    * compose for the container only. Empty (the default) = no relay: a second transit service

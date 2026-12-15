@@ -1,6 +1,6 @@
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { type Context, Hono } from "hono";
-import { discoverHikes, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
+import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { MotisError } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
 import type { RtAnswer } from "./realtime.ts";
@@ -19,6 +19,8 @@ export interface AppDeps extends PlanDeps {
   limits?: { plans: RateLimiter; sharing: RateLimiter };
   /** The waymarked hiking routes (hikes.ts); none: no hikes by public transport. */
   hikingRoutes?: HikingRoutes;
+  /** Ground heights along a hiking Stage (heights.ts); none: Valhalla's `/height`. */
+  heights?: Heights;
 }
 
 /**
@@ -193,7 +195,7 @@ export function createApp(deps: AppDeps): Hono {
     if (!(travel >= 900 && travel <= MAX_HIKE_TRAVEL_S && minTravel >= 0 && minTravel < travel))
       return c.json({ error: `travel: 900–${MAX_HIKE_TRAVEL_S} s, mintravel below it` }, 400);
     return hikesCall(c, async (hikingRoutes) => {
-      const d = { motis: deps.motis, valhalla: deps.valhalla, hikingRoutes };
+      const d = { motis: deps.motis, valhalla: deps.valhalla, heights: deps.heights, hikingRoutes };
       const stages = await discoverHikes(
         d,
         { lat, lon },
@@ -217,7 +219,7 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: "id (r…), lat and lon needed" }, 400);
     if (!stage) return c.json({ error: `min < max, ${STAGE_MIN_S}–${STAGE_MAX_S} s` }, 400);
     return hikesCall(c, async (hikingRoutes) => {
-      const d = { motis: deps.motis, valhalla: deps.valhalla, hikingRoutes };
+      const d = { motis: deps.motis, valhalla: deps.valhalla, heights: deps.heights, hikingRoutes };
       const stages = await stagesOfRoute(
         d,
         id,

@@ -12,8 +12,8 @@
  * one line, end to end; pieces that don't join it (a spur, a variant) are left out.
  */
 import { createReadStream, renameSync, writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { encodePolyline, simplifyLine } from "../../packages/shared/src/polyline.ts";
+import { geoJsonSeq } from "./lines.ts";
 
 export type Point = [number, number];
 
@@ -81,7 +81,7 @@ const STARTS = 6;
 export function chain(parts: Point[][], maxGapM = MAX_GAP_M): Point[] {
   const pieces = parts.filter((p) => p.length >= 2).sort((a, b) => lengthOf(b) - lengthOf(a));
   if (!pieces.length) return [];
-  const nearest = chainFrom(0, pieces, maxGapM, false);
+  const nearest = chainFrom(0, pieces, maxGapM);
   // every piece in it: no other start can do better
   if (nearest.left === 0) return nearest.line;
   // the pieces' ends in cells of ~10 m: the others within JUNCTION_M are in the 3 × 3 around
@@ -108,10 +108,20 @@ export function chain(parts: Point[][], maxGapM = MAX_GAP_M): Point[] {
       .map((p, i) => (i > 0 && (!met(p[0] as Point) || !met(p[p.length - 1] as Point)) ? i : -1))
       .filter((i) => i > 0),
   ].slice(0, STARTS);
+  // the directions each piece leaves its start and its end in, worked out once
+  const dirs = new Map<Point[], [number, number]>(
+    pieces.map((p) => [
+      p,
+      [
+        heading(p[0] as Point, p[1] as Point),
+        heading(p[p.length - 1] as Point, p[p.length - 2] as Point),
+      ],
+    ]),
+  );
   let best = nearest.line;
   let bestM = lengthOf(best);
   for (const i of starts) {
-    const { line } = chainFrom(i, pieces, maxGapM, true);
+    const { line } = chainFrom(i, pieces, maxGapM, dirs);
     const m = lengthOf(line);
     if (m > bestM + 1) [best, bestM] = [line, m];
   }
@@ -121,15 +131,15 @@ export function chain(parts: Point[][], maxGapM = MAX_GAP_M): Point[] {
 /**
  * The pieces chained from piece `start` (and how many didn't join): repeatedly add the piece
  * whose end lies nearest to either end of the line (turned round as needed), as long as it is
- * within `maxGapM`. With `straight`, at a junction (several pieces meeting the line's end) the
- * one that goes on straightest: a spur leaves at an angle, and once taken the rest of the route
- * can't join.
+ * within `maxGapM`. Given the pieces' directions (`straight`), at a junction (several pieces
+ * meeting the line's end) the one that goes on straightest: a spur leaves at an angle, and once
+ * taken the rest of the route can't join.
  */
 function chainFrom(
   start: number,
   pieces: Point[][],
   maxGapM: number,
-  straight: boolean,
+  straight?: Map<Point[], [number, number]>,
 ): { line: Point[]; left: number } {
   const left = pieces.filter((_, i) => i !== start);
   const first = pieces[start] as Point[];
@@ -150,20 +160,16 @@ function chainFrom(
     for (const [i, p] of left.entries()) {
       const s = p[0] as Point;
       const e = p[p.length - 1] as Point;
-      const n = p.length;
+      // (`end`: the candidate's end that joins, whose direction is `dir[end]`)
       for (const c of [
-        { gap: distanceM(tail, s), atEnd: true, reverse: false, dir: heading(s, p[1] as Point) },
-        { gap: distanceM(tail, e), atEnd: true, reverse: true, dir: heading(e, p[n - 2] as Point) },
-        {
-          gap: distanceM(head, e),
-          atEnd: false,
-          reverse: false,
-          dir: heading(e, p[n - 2] as Point),
-        },
-        { gap: distanceM(head, s), atEnd: false, reverse: true, dir: heading(s, p[1] as Point) },
+        { gap: distanceM(tail, s), atEnd: true, reverse: false, end: 0 },
+        { gap: distanceM(tail, e), atEnd: true, reverse: true, end: 1 },
+        { gap: distanceM(head, e), atEnd: false, reverse: false, end: 1 },
+        { gap: distanceM(head, s), atEnd: false, reverse: true, end: 0 },
       ]) {
         if (c.gap > maxGapM) continue;
-        const bend = straight ? turn(c.atEnd ? outAtEnd : outAtStart, c.dir) : 0;
+        const dir = straight?.get(p)?.[c.end];
+        const bend = dir === undefined ? 0 : turn(c.atEnd ? outAtEnd : outAtStart, dir);
         const better =
           !best ||
           (straight && c.gap <= JUNCTION_M && best.gap <= JUNCTION_M
@@ -227,11 +233,8 @@ if (import.meta.main) {
   }
   const routes: HikingRoute[] = [];
   const seen = new Set<string>();
-  for await (const raw of createInterface({ input: createReadStream(input) })) {
-    if (!raw.trim()) continue;
-    // GeoJSONSeq may start records with the RS character (RFC 8142)
-    const line = raw.startsWith(String.fromCharCode(0x1e)) ? raw.slice(1) : raw;
-    const route = routeOf(JSON.parse(line) as Input);
+  for await (const feature of geoJsonSeq<Input>(createReadStream(input))) {
+    const route = routeOf(feature);
     // a relation on a border is in two country extracts
     if (!route || seen.has(route.id)) continue;
     seen.add(route.id);

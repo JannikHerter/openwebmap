@@ -35,6 +35,7 @@
     <string name="carPositionNotice">Showing your position on the car screen</string>
     <string name="carRouteTooFar">The destination is too far away for a route.</string>
     <string name="channelNavigation">Navigation</string>
+    <string name="channelTrip">Turn-by-turn directions</string>
     <string name="charging">Charging</string>
     <string name="clearRecent">Clear</string>
     <string name="clearSearch">Clear search</string>
@@ -248,6 +249,14 @@
     <string name="supermarket">Supermarkets</string>
     <string name="swap">Swap start and destination</string>
     <string name="reverseTrip">Reverse the trip</string>
+    <string name="accent">Accent colour</string>
+    <string name="accentGreen">Green</string>
+    <string name="accentTeal">Teal</string>
+    <string name="accentBlue">Blue</string>
+    <string name="accentPurple">Purple</string>
+    <string name="accentPink">Pink</string>
+    <string name="accentOrange">Orange</string>
+    <string name="deviceColors">Colours of the device</string>
     <string name="theme">Appearance</string>
     <string name="themeDark">Dark</string>
     <string name="themeLight">Light</string>
@@ -868,6 +877,7 @@
     <string name="hikesRouteUnknown">This route has no stages between stops: it is too short, or not known yet.</string>
     <string name="hikesNone">No stage of that length between two stops was found.</string>
     <string name="hikesStage">About %1$s · %2$s · ↑ %3$d m ↓ %4$d m</string>
+    <string name="hikesStageFlat">At least %1$s · %2$s · climb unknown</string>
     <string name="hikesThere">%1$s there</string>
     <string name="hikesFromTo">%1$s → %2$s</string>
     <string name="hikesLength">How long the hike is</string>
@@ -900,4 +910,17 @@
     <string name="transitBikeNote">Only connections that carry bikes. Where the operator says nothing, we assume regional trains, S-Bahn, U-Bahn, trams and ferries take them and long-distance trains and buses don’t: check with the operator, and whether you need a bike ticket.</string>
     <string name="transitParkRide">Drive to a P+R car park</string>
     <string name="transitParkRideNote">Drives to a park-and-ride car park from OpenStreetMap, up to about 25 minutes away, and walks from there to the stop. The car stays there: the way back isn’t planned.</string>
+    <!-- the update check of the APK from GitHub (AppUpdater) -->
+    <string name="channelUpdates">Updates</string>
+    <string name="updateAvailable">OpenWebMap %1$s is available</string>
+    <string name="updateAvailableText">Tap to download and install it</string>
+    <string name="updateDownloading">Downloading OpenWebMap %1$s</string>
+    <string name="updateReady">OpenWebMap %1$s is ready to install</string>
+    <string name="updateReadyText">Tap to install it</string>
+    <string name="updateFailed">OpenWebMap %1$s could not be downloaded</string>
+    <string name="updateTryAgain">Tap to try again</string>
+    <string name="updateCheck">Check for updates</string>
+    <string name="updateCheckHint">Asks %1$s about once a day whether a newer version is out</string>
+    <string name="updateInstall">Update to %1$s</string>
+    <string name="updateInstallReady">Install %1$s</string>
 </resources>
