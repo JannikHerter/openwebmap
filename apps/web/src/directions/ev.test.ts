@@ -61,24 +61,27 @@ describe("pickCharger: plugs and occupancy", () => {
 });
 
 describe("chargingMinutes", () => {
+  it("uses a manual stop for the next leg without inventing its charging time", () => {
+    expect(
+      chargingMinutes([{ alongM: 100_000 }, { alongM: 180_000, powerKw: 150 }], 280_000, 120_000),
+    ).toEqual([undefined, 9]);
+  });
+
   it("charges what the next leg needs", () => {
-    const loc = charger("a", 7, 150);
     // 400 km with 200 km usable: empty at 200 km, the next 100 km need 20 kWh at 127.5 kW
     // ≈ 9 min; empty again at 300 km, 100 km more at 50 kW (42.5 kW) ≈ 28 min
     expect(
       chargingMinutes(
         [
-          { location: loc, alongM: 200_000, powerKw: 150 },
-          { location: loc, alongM: 300_000, powerKw: 50 },
+          { alongM: 200_000, powerKw: 150 },
+          { alongM: 300_000, powerKw: 50 },
         ],
         400_000,
         200_000,
       ),
     ).toEqual([9, 28]);
     // the last stop 8 km short: a short top-up, not a full charge
-    expect(
-      chargingMinutes([{ location: loc, alongM: 195_000, powerKw: 150 }], 208_000, 200_000),
-    ).toEqual([5]);
+    expect(chargingMinutes([{ alongM: 195_000, powerKw: 150 }], 208_000, 200_000)).toEqual([5]);
   });
 });
 

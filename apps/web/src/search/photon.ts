@@ -1,3 +1,4 @@
+import type { ChargeLocation } from "@openwebmap/shared";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
@@ -18,6 +19,8 @@ export interface Place {
   osm?: { type: "node" | "way" | "relation"; id: number };
   /** A car park OSM marks for hikers (hiking=yes; from the transit service's car parks). */
   hiking?: boolean;
+  /** Fast charger selected by the EV planner. Time depends on the route and range. */
+  charger?: { source: ChargeLocation["source"]; powerKw: number };
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
   bbox?: [number, number, number, number];

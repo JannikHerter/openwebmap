@@ -1,6 +1,6 @@
 import type { GeoJSONSource } from "maplibre-gl";
-import { useEffect, useState } from "react";
-import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
+import { useEffect, useMemo, useState } from "react";
+import { chargingSourcesLine, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { formatDecimal, formatDistance, formatDuration } from "../lib/format.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -114,26 +114,27 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
   const dispatch = useDispatch();
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();
   const [unavailable, setUnavailable] = useState(false);
-  const needed = route.lengthM > rangeKm * 1000 * 0.8;
+  const usableM = rangeKm * 1000 * EV_USABLE;
+  const needed = route.lengthM > usableM;
   useStopsLayer(stops);
-  // charging stations already among the stops (added from here before, or by hand)
-  const chargedKey = waypoints
-    .slice(1, -1)
-    .filter((w) => w?.category === "amenity=charging_station")
-    .map((w) => w?.lngLat.join(","))
-    .join(";");
+  // A leg ends at each waypoint. Use that visit even if the route passes the same
+  // station twice. The planner and the estimate need the same distances.
+  const points = useMemo(() => waypoints.filter((w) => w !== null), [waypoints]);
+  const placed = useMemo(() => {
+    const cum = cumulative(route.shape);
+    const arrivals = new Map(route.maneuvers.map((m) => [m.stop, cum[m.beginShapeIndex]]));
+    return points.slice(1, -1).map((place, i) => ({
+      place,
+      alongM: arrivals.get(i + 1) ?? alongOf(route.shape, cum, place.lngLat),
+    }));
+  }, [points, route]);
 
   useEffect(() => {
     setStops(undefined);
     setUnavailable(false);
     if (!needed) return;
     const controller = new AbortController();
-    const cum = cumulative(route.shape);
-    const chargedAt = chargedKey
-      ? chargedKey
-          .split(";")
-          .map((p) => alongOf(route.shape, cum, p.split(",").map(Number) as LngLat))
-      : [];
+    const chargedAt = placed.filter((s) => isChargingStation(s.place)).map((s) => s.alongM);
     planChargingStops(route.shape, rangeKm, controller.signal, chargedAt)
       .then((s) => setStops(s ?? null))
       .catch((err: unknown) => {
@@ -142,7 +143,7 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
         setStops(null);
       });
     return () => controller.abort();
-  }, [route, rangeKm, needed, chargedKey]);
+  }, [route, rangeKm, needed, placed]);
 
   if (!needed) return <p className="muted ev-note">{t("evNoStop")}</p>;
   if (stops === undefined) return <p className="muted ev-note">{t("evPlanning")}</p>;
@@ -150,66 +151,87 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
     return (
       <p className="status error ev-note">{t(unavailable ? "evUnavailable" : "evNoCharger")}</p>
     );
-  if (!stops.length) return <p className="muted ev-note">{t("evCovered")}</p>;
-  const minutes = chargingMinutes(stops, route.lengthM, rangeKm * 1000 * EV_USABLE);
-  const totalMin = minutes.reduce((a, b) => a + b, 0);
-
+  const suggestions = stops.map((s, i) => ({
+    alongM: s.alongM,
+    suggestion: i + 1,
+    place: {
+      id: s.location.id,
+      name: s.location.name ?? s.location.operator ?? t("charging"),
+      lngLat: [s.location.lngLat[0], s.location.lngLat[1]],
+      category: "amenity=charging_station",
+      charger: { source: s.location.source, powerKw: s.powerKw },
+      ...(s.location.address ? { address: s.location.address } : {}),
+    } satisfies Place,
+  }));
+  const middle: { place: Place; alongM: number; suggestion?: number }[] = [
+    ...placed,
+    ...suggestions,
+  ].sort((a, b) => a.alongM - b.alongM);
+  const plan = middle.filter((s) => isChargingStation(s.place));
+  if (!plan.length) return <p className="muted ev-note">{t("evNoStop")}</p>;
+  const minutes = chargingMinutes(
+    plan.map(({ place, alongM }) => ({ alongM, powerKw: place.charger?.powerKw })),
+    route.lengthM,
+    usableM,
+  );
+  const totalMin = minutes.reduce<number>((a, b) => a + (b ?? 0), 0);
+  const sources = plan.flatMap(({ place }) => (place.charger ? [place.charger.source] : []));
   const add = () => {
-    const cum = cumulative(route.shape);
-    const placed = waypoints.flatMap((w, i) =>
-      w ? [{ place: w, along: i === 0 ? 0 : alongOf(route.shape, cum, w.lngLat) }] : [],
-    );
-    const chargers: Array<{ place: Place; along: number }> = stops.map((s) => ({
-      along: s.alongM,
-      place: {
-        id: s.location.id,
-        name: s.location.name ?? s.location.operator ?? t("charging"),
-        lngLat: [s.location.lngLat[0], s.location.lngLat[1]],
-        category: "amenity=charging_station",
-        ...(s.location.address ? { address: s.location.address } : {}),
-      },
-    }));
-    const first = placed[0];
-    const rest = [...placed.slice(1), ...chargers].sort((a, b) => a.along - b.along);
-    // the destination stays last
-    const last = placed[placed.length - 1];
-    const middle = rest.filter((r) => r !== last);
     dispatch({
       type: "setWaypoints",
-      waypoints: [first?.place ?? null, ...middle.map((m) => m.place), last?.place ?? null],
+      waypoints: [points[0] ?? null, ...middle.map((m) => m.place), points.at(-1) ?? null],
     });
   };
 
   return (
     <section className="ev-stops" aria-label={t("evStops")}>
       <h3>
-        <Icon name="charging" size={16} /> {t("evStopsN", { n: stops.length })}
+        <Icon name="charging" size={16} /> {t("evStopsN", { n: plan.length })}
       </h3>
+      {!stops.length ? <p className="muted ev-note">{t("evCovered")}</p> : null}
       <ol>
-        {stops.map((s, i) => (
-          <li key={s.location.id}>
-            <strong>{s.location.name ?? s.location.operator ?? t("charging")}</strong>
+        {plan.map(({ place, alongM, suggestion }, i) => (
+          <li
+            key={`${place.id}:${alongM}`}
+            value={suggestion}
+            style={stops.length && !suggestion ? { listStyle: "none" } : undefined}
+          >
+            <strong>{place.name}</strong>
             <span className="muted">
+              {stops.length && !suggestion ? <> · {t("evAdded")}</> : null}
+              {place.charger ? (
+                <>
+                  {" "}
+                  · <bdi>{place.charger.powerKw} kW</bdi>
+                </>
+              ) : null}
               {" · "}
-              <bdi>{s.powerKw} kW</bdi> · {t("evAfter", { distance: formatDistance(s.alongM) })} ·{" "}
-              {t("evChargeMin", { n: minutes[i] ?? 0 })}
+              {t("evAfter", { distance: formatDistance(alongM) })}
+              {minutes[i] !== undefined ? <> · {t("evChargeMin", { n: minutes[i] })}</> : null}
             </span>
           </li>
         ))}
       </ol>
-      <p className="muted small">
-        <LicensedText text={chargingSourcesLine(stops.map((s) => s.location.source))} />
-      </p>
+      {sources.length ? (
+        <p className="muted small">
+          <LicensedText text={chargingSourcesLine(sources)} />
+        </p>
+      ) : null}
       <p className="ev-total">
-        {t("evTotal", {
-          charge: formatDuration(totalMin * 60),
-          total: formatDuration(route.timeS + totalMin * 60),
-        })}
+        {minutes.includes(undefined)
+          ? t("evTimeUnknown")
+          : t("evTotal", {
+              drive: formatDuration(route.timeS),
+              charge: formatDuration(totalMin * 60),
+              total: formatDuration(route.timeS + totalMin * 60),
+            })}
       </p>
-      <button type="button" className="action" onClick={add}>
-        <Icon name="plus" size={16} />
-        <span>{t("evAddStops")}</span>
-      </button>
+      {stops.length ? (
+        <button type="button" className="action" onClick={add}>
+          <Icon name="plus" size={16} />
+          <span>{t("evAddStops")}</span>
+        </button>
+      ) : null}
       <p className="muted small">{t("evNote")}</p>
     </section>
   );
