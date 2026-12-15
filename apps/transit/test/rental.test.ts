@@ -144,6 +144,41 @@ describe("RentalPlanner", () => {
     expect(distanceM(legs[1]?.to as LatLon, allowed)).toBeLessThan(1);
   });
 
+  it("checks enough direct rides for three allowed choices, skipping slower operators", async () => {
+    const X = offset(O, 0, 3000);
+    const vehicles = ["first", "blocked", "third", "fourth", "last"].map((feedId, i) => {
+      const p = pickup(offset(O, 0, (i + 1) * 60), { feedId });
+      p.rental = { ...p.rental, providerId: feedId };
+      return p;
+    });
+    const v = new FakeValhalla([...vehicles, X, O]);
+    const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();
+    const store = fakeStore(vehicles);
+    store.rideThroughAllowed = (id) => id !== "blocked";
+    const walkFrom = await walkAccess(motis, v, O, 900, false);
+    const walkTo = await walkAccess(motis, v, X, 900, true);
+    const { direct } = await new RentalPlanner(store, motis, v).plan({
+      from: O,
+      to: X,
+      ...(walkFrom ? { walkFrom } : {}),
+      ...(walkTo ? { walkTo } : {}),
+      pre: false,
+      post: false,
+      direct: true,
+      preMaxS: 900,
+      postMaxS: 900,
+      directMaxS: 1200,
+      time: new Date("2026-12-02T07:30:00Z"),
+      arriveBy: false,
+    });
+    expect(direct.map((it) => it.legs.find((l) => l.rental)?.rental?.providerId)).toEqual([
+      "first",
+      "third",
+      "fourth",
+    ]);
+    expect(v.calls.filter((c) => c === "route bicycle")).toHaveLength(4);
+  });
+
   it("ignores the range of bikes without a motor (feeds report 0)", async () => {
     const bike = offset(O, 0, 60);
     const stop = { stopId: "s", name: "S", ...offset(O, 0, 2500), modes: ["TRAM"] };
