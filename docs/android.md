@@ -713,17 +713,18 @@ tests (Robolectric), and the map drawn into a surface is a device test.
 
 Category navigation, Car App Library 1.7, minimum car API level 2 (map buttons on the route
 preview need level 4, alerts level 5; both are guarded). Screens: map, search, destinations
-(home, work, saved, recent, nearby categories), route preview with up to three routes (for
-an electric car whose range falls short, each says so, and "Charging stops" routes through the
-fast chargers the phone would suggest, as the web app's `EvStops.tsx`; the route through them
-is checked again leg by leg, since the detour to a charger can make a leg too long, and then
-more are offered; each row says how many stops, how long they charge and the trip with it, and
-the chargers by name on its second line, numbered on the car's map as on the phone's; a charger
-counts where the route through it reaches it),
+(home, work, saved, recent, nearby categories), route preview with up to three routes, and
 navigation (with lanes, and "along the route" to add a stop). Spoken directions come from the
 shared session. The car's map shows live traffic beyond the route (speeds and reports of its
 view, `map/TrafficFeed.kt`, shared with the phone's map) unless traffic is switched off on the
 phone or the app is offline.
+
+The preview flags routes beyond an electric car's range. "Charging stops" routes through the
+same fast chargers the phone would suggest (web: `EvStops.tsx`). It checks each leg again
+and offers more stops if a detour to a charger puts the next one out of reach. The trip
+duration includes charging. A short summary underneath shows the stop count and estimated
+charging time in place of road and station names to leave room for Start on small displays.
+The map still numbers the stops, and the estimate uses their positions along the new route.
 
 To try it without a car, use the Desktop Head Unit (DHU) with a real phone (the emulator
 images only carry a stub of Android Auto):
