@@ -514,7 +514,13 @@ class AppFlowTest {
         compose.onNodeWithTag("startButton").performClick()
         fun openNextRoute() {
             val link = "https://openwebmap.org/?dir=6.0919%2C50.7679%3B5.7055%2C50.8501&names=Aachen+Hbf%7CMaastricht&mode=auto"
-            scenario!!.onActivity { it.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(it, MainActivity::class.java)) }
+            scenario!!.onActivity { activity ->
+                // ActivityScenario only tracks lifecycle events matching the original launch intent.
+                val original = activity.intent
+                val next = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(activity, MainActivity::class.java)
+                InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(activity, next)
+                activity.intent = original
+            }
         }
 
         waitForTag("navBanner")
