@@ -53,6 +53,34 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await expect(search).toHaveValue("Amsterdam");
 });
 
+test("a shared place looks up its details while the card downloads", async ({ page, devBuild }) => {
+  test.skip(devBuild, "the dev build loads all views up front");
+  let release = () => {};
+  const card = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let cardRequested = false;
+  await page.route(/\/assets\/PlaceCard-.*\.js$/, async (route) => {
+    cardRequested = true;
+    await card;
+    await route.continue();
+  });
+  let lookupFailed = false;
+  await page.route("**/api/search/api?*", async (route) => {
+    await route.fulfill({ status: 503 });
+    lookupFailed = true;
+  });
+  await page.goto("/?place=4.384989,50.947976&name=Lintbos&osm=w5", { waitUntil: "commit" });
+  try {
+    await expect.poll(() => cardRequested && lookupFailed).toBe(true);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("article", { name: /Lintbos/ })).toContainText(
+    "Address and opening hours can't be loaded right now.",
+  );
+});
+
 test("search finds a city", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Amsterdam");

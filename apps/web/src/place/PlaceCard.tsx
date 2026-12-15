@@ -7,7 +7,7 @@ import { formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
-import { lookupPlace, type Place } from "../search/photon.ts";
+import type { Place } from "../search/photon.ts";
 import { plusCodeOf } from "../search/plusCode.ts";
 import { useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
@@ -147,12 +147,11 @@ export function shareUrl(place: Place): string {
   return url.toString();
 }
 
-export function PlaceCard({ place }: { place: Place }) {
+export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed: boolean }) {
   const dispatch = useDispatch();
   const [saved, setSaved] = useSaved();
   const [opening, setOpening] = useState<OpeningInfo | undefined>();
   const [copied, setCopied] = useState(false);
-  const [lookupFailed, setLookupFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   // a chosen search result leaves focus nowhere (the field closes): continue on the card
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per place
@@ -162,29 +161,6 @@ export function PlaceCard({ place }: { place: Place }) {
   const isSaved = saved.some((p) => p.id === place.id);
   const tags = place.tags ?? {};
   const website = tags.website ?? tags["contact:website"];
-
-  // from a link or a reload only the name, position and OSM id are known: look up the rest
-  useEffect(() => {
-    setLookupFailed(false);
-    if (place.tags || !place.osm || place.isPin) return;
-    const controller = new AbortController();
-    lookupPlace(place, controller.signal)
-      .then((full) => {
-        if (full)
-          dispatch({
-            type: "enrichPlace",
-            place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
-          });
-        // not found: no tags to wait for (PlaceMedia)
-        else dispatch({ type: "lookedUp", id: place.id });
-      })
-      .catch((err: unknown) => {
-        if ((err as Error).name === "AbortError") return;
-        setLookupFailed(true);
-        dispatch({ type: "lookedUp", id: place.id });
-      });
-    return () => controller.abort();
-  }, [place, dispatch]);
 
   useEffect(() => {
     setOpening(undefined);

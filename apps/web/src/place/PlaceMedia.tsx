@@ -74,7 +74,7 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
         .then((m) => m && setMedia(m))
         .catch(() => {});
     };
-    // a tapped label (MapInteractions) or a place known by its OSM id (PlaceCard's lookup):
+    // a tapped label (MapInteractions) or a place known by its OSM id (PlaceView's lookup):
     // its tags follow in a moment, and with them another request. A request with the name
     // before that would cost the service a search that is thrown away (one at a time)
     const tagsFollow =

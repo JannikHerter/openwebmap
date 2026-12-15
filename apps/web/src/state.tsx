@@ -72,7 +72,7 @@ export interface AppState {
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
   /**
-   * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceCard's lookupPlace)
+   * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceView's lookupPlace)
    * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
    */
   lookedUp?: string;
@@ -782,7 +782,7 @@ export function reducer(state: AppState, action: Action): AppState {
         picking: _picking,
         brand: _brand,
         nearbyIntent: _intent,
-        // the lookups of the card of then: a restored card waits only for PlaceCard's own
+        // the lookups of the card of then: a restored card waits only for PlaceView's own
         lookingUp: _lookingUp,
         lookedUp: _lookedUp,
         outing: _outing,

@@ -27,7 +27,7 @@ import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
-import type { Place } from "./search/photon.ts";
+import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
 import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
@@ -336,6 +336,35 @@ function SearchChips() {
   );
 }
 
+/** On a shared link or reload, look up the details while the card's code downloads. */
+function PlaceView({ place }: { place: Place }) {
+  const dispatch = useDispatch();
+  const [lookupFailed, setLookupFailed] = useState(false);
+  useEffect(() => {
+    setLookupFailed(false);
+    if (place.tags || !place.osm || place.isPin) return;
+    const controller = new AbortController();
+    lookupPlace(place, controller.signal)
+      .then((full) => {
+        if (full)
+          dispatch({
+            type: "enrichPlace",
+            place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
+          });
+        // not found: no tags to wait for (PlaceMedia)
+        else dispatch({ type: "lookedUp", id: place.id });
+      })
+      .catch((err: unknown) => {
+        if ((err as Error).name === "AbortError") return;
+        setLookupFailed(true);
+        dispatch({ type: "lookedUp", id: place.id });
+      });
+    return () => controller.abort();
+  }, [place, dispatch]);
+
+  return <PlaceCard place={place} lookupFailed={lookupFailed} />;
+}
+
 /**
  * `expanded`: the panel (on phones the bottom sheet) is open. App holds it: a street photo
  * viewer over the map closes it, wherever it was opened.
@@ -394,7 +423,7 @@ function Panel({
 
   const body =
     view === "place" && place ? (
-      <PlaceCard place={place} />
+      <PlaceView place={place} />
     ) : view === "reach" ? (
       <ReachPanel />
     ) : view === "hikes" ? (
