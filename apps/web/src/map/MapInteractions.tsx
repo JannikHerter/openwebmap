@@ -1,6 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
 import type { MapLayerMouseEvent, MapMouseEvent, MapTouchEvent } from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { readStored } from "../lib/storage.ts";
@@ -156,8 +156,18 @@ export function MapInteractions() {
   const { picking, waypoints, view, place, measure } = useAppState();
   const dispatch = useDispatch();
   const [, setSaved] = useSaved();
-  const stateRef = useRef({ picking, waypoints, view, place, measure });
-  stateRef.current = { picking, waypoints, view, place, measure };
+  const stateRef = useRef({ waypoints, view, place, measure });
+  stateRef.current = { waypoints, view, place, measure };
+
+  // Choosing the same stop again must not revive a cancelled click's address lookup.
+  const activePick = useRef<{ index: number }>(undefined);
+  useLayoutEffect(() => {
+    if (picking === undefined) return;
+    activePick.current = { index: picking };
+    return () => {
+      activePick.current = undefined;
+    };
+  }, [picking]);
 
   useEffect(() => {
     if (!map) return;
@@ -251,13 +261,15 @@ export function MapInteractions() {
     const onClick = async (e: MapMouseEvent) => {
       menu.remove();
       const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
-      const { picking: pickIndex, measure: measuring } = stateRef.current;
-      if (measuring) {
+      if (stateRef.current.measure) {
         dispatch({ type: "measureAdd", at: lngLat });
         return;
       }
-      if (pickIndex !== undefined) {
-        dispatch({ type: "setWaypoint", index: pickIndex, place: await placeAt(lngLat) });
+      const pick = activePick.current;
+      if (pick) {
+        const place = await placeAt(lngLat);
+        if (activePick.current === pick)
+          dispatch({ type: "setWaypoint", index: pick.index, place });
         return;
       }
       // ignore clicks handled by overlay layers
