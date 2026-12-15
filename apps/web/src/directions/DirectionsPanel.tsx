@@ -1033,7 +1033,11 @@ export function DirectionsPanel() {
             />
           ) : null}
           <div className="route-details">
-            <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
+            <RouteActions
+              route={route}
+              alternative={selectedRoute !== 0}
+              waypoints={waypoints.filter((w): w is Place => !!w)}
+            />
             <div className="route-facts">
               {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
