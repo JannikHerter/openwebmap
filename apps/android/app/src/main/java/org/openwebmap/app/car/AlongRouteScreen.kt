@@ -37,7 +37,7 @@ private fun alongTemplate(title: String) = ListTemplate.Builder().setTitle(title
  */
 class AlongRouteScreen(private val env: CarEnv) : Screen(env.carContext) {
     init {
-        lifecycleScope.launch { env.container.navigation.state.collect { if (it == null) finish() } }
+        lifecycleScope.launch { env.drives.collect { if (it == null) finish() } }
     }
 
     override fun onGetTemplate(): Template {
@@ -73,7 +73,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
     private var job: Job? = null
 
     init {
-        lifecycleScope.launch { navigation.state.collect { if (it == null) finish() } }
+        lifecycleScope.launch { env.drives.collect { if (it == null) finish() } }
         load()
     }
 
@@ -81,7 +81,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
         job?.cancel()
         state = State.Loading
         job = lifecycleScope.launch {
-            val nav = navigation.state.value ?: return@launch
+            val nav = env.drive ?: return@launch
             val route = nav.route
             // off the route, its last snap is no "where the car is"
             val carAlongM = nav.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
@@ -106,7 +106,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
         // the route the search measured its distances on
         val searched = (state as? State.Found)?.route ?: return
         // passed while the list was open: the list is asked again (without it), not a stop behind
-        val now = navigation.state.value
+        val now = env.drive
         val carAlongM = now?.progress?.takeIf { it.onRoute }?.snap?.alongM
         if (now?.route === searched && carAlongM != null && found.alongM < carAlongM) {
             load()

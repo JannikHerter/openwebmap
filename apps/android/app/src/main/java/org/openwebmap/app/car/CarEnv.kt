@@ -15,11 +15,14 @@ import androidx.car.app.model.Distance
 import androidx.car.app.model.DistanceSpan
 import androidx.car.app.model.DurationSpan
 import androidx.core.graphics.drawable.IconCompat
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.openwebmap.app.AppContainer
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.location.anyFix
 import java.util.Locale
 import kotlin.math.max
@@ -32,6 +35,13 @@ class CarEnv(val carContext: CarContext, val container: AppContainer, val map: C
      * testing at a desk): trips started from now on are simulated.
      */
     var autoDrive = false
+
+    // A drive can be replaced directly by a walk or bike ride. Emit null then, just as
+    // when a drive ends, and use the same rule for callbacks that read the trip immediately.
+    private fun driveOnly(state: NavState?) = state?.takeIf { it.route.mode.motorised }
+
+    val drives = container.navigation.state.map(::driveOnly).distinctUntilChanged()
+    val drive get() = driveOnly(container.navigation.state.value)
 
     val locale: Locale get() = Locale.forLanguageTag(container.strings.locale)
 

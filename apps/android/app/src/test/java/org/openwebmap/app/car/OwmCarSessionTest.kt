@@ -1,8 +1,12 @@
 package org.openwebmap.app.car
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
 import androidx.car.app.CarContext
+import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.navigation.model.RoutingInfo
+import androidx.car.app.notification.CarAppExtender
 import androidx.car.app.testing.SessionController
 import androidx.car.app.testing.navigation.TestNavigationManager
 import androidx.lifecycle.Lifecycle
@@ -16,6 +20,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.nav.NavigationService
+import org.openwebmap.app.testing.routeFixture
+import org.robolectric.Robolectric
 import androidx.car.app.navigation.model.Maneuver as CarManeuver
 
 /** The session as the host runs it: screens, intents, and what the host is told about the trip. */
@@ -107,6 +117,79 @@ class OwmCarSessionTest : CarTest() {
         assertTrue(screens.top is MainScreen)
         assertEquals(1, nav.navigationEndedCount)
         assertTrue(renderer.routes.isEmpty())
+    }
+
+    @Test
+    fun `a simulated walk stays on the phone and the next drive takes over the car`() {
+        connect()
+        val walk = routeFixture("route/koeln-walk-de.json", mode = TravelMode.WALK)
+        val stops = listOf(env.myLocation(walk.shape.first()), RUDOLFPLATZ)
+        container.navigation.start(walk, stops, RouteOptions(), simulation = Simulation())
+        idle(4_000)
+        assertEquals("Links auf Fußweg abbiegen.", container.navigation.state.value!!.progress?.next?.instruction)
+        assertNull((screens.top.onGetTemplate() as NavigationTemplate).navigationInfo)
+        assertTrue(screens.top is MainScreen)
+        assertTrue(renderer.routes.isEmpty())
+        assertEquals(0, nav.navigationStartedCount)
+        assertTrue(nav.tripsSent.isEmpty())
+
+        val route = routes().first()
+        startTrip(route)
+        assertTrue((screens.top.onGetTemplate() as NavigationTemplate).navigationInfo is RoutingInfo)
+        assertEquals(1, nav.navigationStartedCount)
+        assertEquals(listOf(route), renderer.routes)
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `switching to a bike ends car guidance even with a trip update pending`() {
+        connect()
+        val route = routes().first()
+        startTrip(route)
+        driveTo(route.shape[1])
+        val sent = nav.tripsSent.size
+        val bike = routeFixture("route/koeln-bike.json", mode = TravelMode.BIKE)
+        startTrip(bike)
+        idle(1_500)
+        assertTrue(screens.top is MainScreen)
+        assertTrue(renderer.routes.isEmpty())
+        assertEquals(1, nav.navigationEndedCount)
+        assertEquals(sent, nav.tripsSent.size)
+        assertSame(bike, container.navigation.state.value!!.route)
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `connecting and car commands leave a GPS walk running on the phone`() {
+        val walk = routeFixture("route/koeln-walk-de.json", mode = TravelMode.WALK)
+        startTrip(walk)
+        connect()
+        session.onNewIntent(Intent(Intent.ACTION_VIEW))
+        nav.onAutoDriveEnabled()
+        nav.navigationManagerCallback!!.onStopNavigation()
+        idle()
+        assertTrue(screens.top is MainScreen)
+        assertEquals(0, nav.navigationStartedCount)
+        val trip = container.navigation.state.value!!
+        assertSame(walk, trip.route)
+        assertFalse(trip.simulated)
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `only driving turns are sent to the car from the phone notification`() {
+        connect()
+        val route = routes().first()
+        val service = Robolectric.buildService(NavigationService::class.java).create().startCommand(0, 1)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        for (mode in listOf(TravelMode.CAR, TravelMode.WALK, TravelMode.BIKE, TravelMode.CAR)) {
+            startTrip(route.copy(mode = mode, costing = mode.costing))
+            val notification = manager.activeNotifications.single().notification
+            assertEquals(mode == TravelMode.CAR, CarAppExtender.isExtended(notification))
+            assertEquals("End", notification.actions.single().title.toString())
+        }
+        container.navigation.stop()
+        service.destroy()
     }
 
     @Test

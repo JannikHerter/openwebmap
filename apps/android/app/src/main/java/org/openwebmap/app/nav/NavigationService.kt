@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import org.openwebmap.app.MainActivity
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.RouteStatus
@@ -50,7 +51,7 @@ const val ACTION_STOP_NAVIGATION = "org.openwebmap.app.STOP_NAVIGATION"
 const val ACTION_STOP_LIVE = "org.openwebmap.app.STOP_LIVE"
 
 /** What the notification shows: compared before posting, so it isn't posted every second. */
-private data class Shown(val icon: Int, val title: String, val text: String?, val trip: Boolean, val live: Boolean = false)
+private data class Shown(val icon: Int, val title: String, val text: String?, val mode: TravelMode? = null, val live: Boolean = false)
 
 /**
  * Keeps the position coming (and with it navigation and its spoken directions) while the app
@@ -140,9 +141,9 @@ class NavigationService : LifecycleService() {
         // no trip: the service runs for a live location share, or for a connected car screen
         if (state == null || state.arrived) {
             if (sharing != null) {
-                return Shown(R.drawable.ic_share, getString(R.string.liveSharing, clockTime(this, sharing.expiresAt)), getString(R.string.liveShareNotice), trip = false, live = true)
+                return Shown(R.drawable.ic_share, getString(R.string.liveSharing, clockTime(this, sharing.expiresAt)), getString(R.string.liveShareNotice), live = true)
             }
-            return Shown(R.drawable.ic_navigation, getString(R.string.carPositionNotice), null, trip = false)
+            return Shown(R.drawable.ic_navigation, getString(R.string.carPositionNotice), null)
         }
         val strings = (application as OwmApp).container.strings
         val locale = Locale.forLanguageTag(strings.locale)
@@ -170,7 +171,7 @@ class NavigationService : LifecycleService() {
         }
         val icon = if (next != null && turn == TurnShown.LIVE) maneuverIcon(next.type) else R.drawable.ic_navigation
         // a trip while the location is shared: said too, and it can be stopped from here
-        return Shown(icon, title, if (sharing != null) listOfNotNull(text, getString(R.string.liveLocationShared)).joinToString(" · ") else text, trip = true, live = sharing != null)
+        return Shown(icon, title, if (sharing != null) listOfNotNull(text, getString(R.string.liveLocationShared)).joinToString(" · ") else text, mode = state.route.mode, live = sharing != null)
     }
 
     private fun notification(shown: Shown): Notification {
@@ -179,7 +180,7 @@ class NavigationService : LifecycleService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val builder = NotificationCompat.Builder(this, if (shown.trip) CHANNEL_TRIP else CHANNEL)
+        val builder = NotificationCompat.Builder(this, if (shown.mode != null) CHANNEL_TRIP else CHANNEL)
             .setSmallIcon(shown.icon)
             .setContentTitle(shown.title)
             .setContentText(shown.text)
@@ -188,10 +189,7 @@ class NavigationService : LifecycleService() {
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (shown.trip) {
-            // the next turn in full on the lock screen, also where it hides what notifications
-            // say (the navigation itself shows there during a trip, see MainActivity)
-            builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        if (shown.mode?.motorised == true) {
             // Android Auto shows the next turn from this notification while another app is
             // on the car's screen; a tap there brings our screen back
             builder.extend(
@@ -209,6 +207,10 @@ class NavigationService : LifecycleService() {
                     )
                     .build(),
             )
+        }
+        if (shown.mode != null) {
+            // The lock screen and Stop action stay available for walks and bike rides too.
+            builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             val stop = PendingIntent.getService(
                 this, 1,
                 Intent(this, NavigationService::class.java).setAction(ACTION_STOP_NAVIGATION),
