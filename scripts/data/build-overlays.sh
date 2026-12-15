@@ -12,7 +12,9 @@
 # data/tiles/carparks.json, the park-and-ride and hikers' car parks the transit service drives
 # to (docs/data-sources/transit.md#park-and-ride; it reloads the file when it changes), and
 # data/tiles/hiking-routes.json, the hiking routes as one line each for hikes by public
-# transport (docs/data-sources/transit.md#hikes; reloaded the same way).
+# transport (docs/data-sources/transit.md#hikes; reloaded the same way), and
+# data/tiles/pois.pmtiles, the `pois` layer alone, for the Android app's offline regions
+# (build-offline.sh: 2.5 MB for Nordrhein-Westfalen, its whole overlays 114 MB).
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap). Traffic lights on a route
 # come from the routing graph (Valhalla), not from these tiles.
 #
@@ -100,12 +102,14 @@ run tile-join -o overlays.mbtiles --force routes.mbtiles indoor.mbtiles junction
   pois.mbtiles
 "$DATA/bin/pmtiles" convert "$OUT/overlays.mbtiles" "$DATA/tiles/overlays.pmtiles.tmp"
 mv "$DATA/tiles/overlays.pmtiles.tmp" "$DATA/tiles/overlays.pmtiles"
+"$DATA/bin/pmtiles" convert "$OUT/pois.mbtiles" "$DATA/tiles/pois.pmtiles.tmp"
+mv "$DATA/tiles/pois.pmtiles.tmp" "$DATA/tiles/pois.pmtiles"
 # an archive of its own: up to z13 and overzoomed beyond (in overlays.pmtiles it would have to
 # go to z15 like the indoor maps). No dropped features: the selected outline must be there.
 run tippecanoe -o boundaries.mbtiles -l boundaries -Z0 -z13 --no-feature-limit \
   --no-tile-size-limit --force boundaries.geojsonl
 "$DATA/bin/pmtiles" convert "$OUT/boundaries.mbtiles" "$DATA/tiles/boundaries.pmtiles.tmp"
 mv "$DATA/tiles/boundaries.pmtiles.tmp" "$DATA/tiles/boundaries.pmtiles"
-ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles/boundaries.pmtiles" "$DATA/tiles"/junctions-*.json
+ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles/pois.pmtiles" "$DATA/tiles/boundaries.pmtiles" "$DATA/tiles"/junctions-*.json
 # intermediates are several GB
 rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.geojsonseq "$OUT"/*.mbtiles

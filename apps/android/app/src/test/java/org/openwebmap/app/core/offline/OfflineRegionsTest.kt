@@ -106,6 +106,16 @@ class OfflineRegionsTest {
     }
 
     @Test
+    fun `a region's extra POIs are part of its download, in a file beside its map`() {
+        val list = parseRegions(
+            """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"poisBytes":3,"routingBytes":240,"built":"20261128T130623Z"}]}""",
+        )
+        assertEquals(3L, list.single().poisBytes)
+        assertEquals(12L + 3 + 240, list.single().bytes)
+        assertEquals("/files/koeln.20261128T130623Z.pois.pmtiles", poisOf("/files/koeln.20261128T130623Z.pmtiles"))
+    }
+
+    @Test
     fun `a region's id is a file name of ours`() {
         assertTrue(isRegionId("baden-wuerttemberg"))
         assertTrue(isRegionId("nl2"))

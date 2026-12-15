@@ -43,10 +43,15 @@ data class OfflineRegion(
      * tar (a build from before, or a server that doesn't pack them).
      */
     val routingGzBytes: Long = 0,
+    /**
+     * Its extra POIs (`<files>.pois.pmtiles`: the offices and healthcare places the basemap
+     * leaves out, the map's `pois_extra`); 0: none (a build from before them).
+     */
+    val poisBytes: Long = 0,
 ) {
     /**
      * What its files are called, on the server and on the phone: `<files>.pmtiles`,
-     * `<files>.routing.tar`, `<files>.search.sqlite`.
+     * `<files>.pois.pmtiles`, `<files>.routing.tar`, `<files>.search.sqlite`.
      */
     val files: String get() = "$id.$built"
 
@@ -83,9 +88,12 @@ data class OfflineRegion(
     }
 
     /** What the phone downloads of it. */
-    val bytes: Long get() = mapBytes + routingBytes + (if (searchReadable) searchBytes else 0)
+    val bytes: Long get() = mapBytes + poisBytes + routingBytes + (if (searchReadable) searchBytes else 0)
     fun contains(p: LngLat): Boolean = bounds?.contains(p) == true
 }
+
+/** The file of a region's extra POIs beside the file of its map. */
+fun poisOf(mapFile: String): String = mapFile.removeSuffix(".pmtiles") + ".pois.pmtiles"
 
 @Serializable
 internal data class RegionList(val regions: List<OfflineRegion> = emptyList())

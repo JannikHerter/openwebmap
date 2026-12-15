@@ -22,7 +22,7 @@ import { speechLanguage, speechLocale, t, tSpeech } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
-import { BASEMAP_SOURCE } from "../map/style.ts";
+import { BASEMAP_SOURCE, OVERLAY_SOURCE } from "../map/style.ts";
 import { ArrivalRating } from "../place/ArrivalRating.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -144,14 +144,19 @@ function useLandmark(
     // not for the start, and not again at a roundabout's exit (right by its entrance)
     if (!m || !at || isArrival(m.type) || [1, 2, 3, 27].includes(m.type)) return;
     const find = () => {
-      if (!map.getSource(BASEMAP_SOURCE)) return;
       let best: { name: string; d: number } | undefined;
-      // Discard other kinds in the vector tiles, before making GeoJSON for each POI.
-      const features = map.querySourceFeatures(BASEMAP_SOURCE, {
-        sourceLayer: "pois",
-        filter: LANDMARK_FILTER,
-        validate: false, // constant filter, checked by wording.test.ts
-      });
+      // Discard other kinds in the vector tiles, before making GeoJSON for each POI. The
+      // basemap's POIs and ours (`pois_extra`: pharmacies and hospitals tagged only
+      // `healthcare=*`), both in a source layer called "pois".
+      const features = [BASEMAP_SOURCE, OVERLAY_SOURCE].flatMap((source) =>
+        map.getSource(source)
+          ? map.querySourceFeatures(source, {
+              sourceLayer: "pois",
+              filter: LANDMARK_FILTER,
+              validate: false, // constant filter, checked by wording.test.ts
+            })
+          : [],
+      );
       for (const f of features) {
         const label = f.properties.name;
         if (typeof label !== "string" || !label) continue;

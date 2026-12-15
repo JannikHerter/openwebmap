@@ -1,7 +1,8 @@
 /**
  * The Android app's offline region files, assembled on request from their recipes (ADR 0018):
- * `<id>.<build>.pmtiles`, `.routing.tar` and `.routing.tar.gz` are byte ranges of the main
- * archives (the basemap, Valhalla's tiles, the packed tiles) and a few bytes of their own,
+ * `<id>.<build>.pmtiles`, `.pois.pmtiles`, `.routing.tar` and `.routing.tar.gz` are byte
+ * ranges of the main archives (the basemap, our extra POIs, Valhalla's tiles, the packed tiles)
+ * and a few bytes of their own,
  * written by scripts/data/offline-virtual.py beside the other files as `<file>.virtual`.
  *
  * The gateway sends a request here when there is no such file but its recipe
@@ -119,9 +120,11 @@ function partAt(ends: number[], offset: number): number {
   return lo;
 }
 
-const FILE = /^[a-z0-9][a-z0-9-]{0,63}\.[0-9A-Za-z]+\.(pmtiles|routing\.tar|routing\.tar\.gz)$/;
+const FILE =
+  /^[a-z0-9][a-z0-9-]{0,63}\.[0-9A-Za-z]+\.(pmtiles|pois\.pmtiles|routing\.tar|routing\.tar\.gz)$/;
 const TYPES: Record<string, string> = {
   pmtiles: "application/octet-stream",
+  "pois.pmtiles": "application/octet-stream",
   "routing.tar": "application/x-tar",
   "routing.tar.gz": "application/gzip",
 };

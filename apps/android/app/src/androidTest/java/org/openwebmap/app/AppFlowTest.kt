@@ -1553,6 +1553,28 @@ class AppFlowTest {
     }
 
     @Test
+    fun ourOwnPoisNameALandmarkAtATurnToo() {
+        // a clinic tagged only healthcare=hospital in Hürth: not in the basemap, in our overlays
+        // (scripts/data/extra-pois.ts); live, like the test above
+        org.junit.Assume.assumeTrue("needs the gateway's map tiles (live)", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val clinic = LngLat(6.8680965, 50.8856937)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.showPlace(org.openwebmap.app.core.model.Place(id = "clinic", name = "Fachklinik", lngLat = clinic))
+        }
+        val turn = LngLat(clinic.lon + 0.0002, clinic.lat)
+        var pois = emptyList<org.openwebmap.app.core.nav.MapPoi>()
+        compose.waitUntil(30_000) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                pois = app.container.mapPois.poisNear(turn, org.openwebmap.app.core.nav.LANDMARK_M)
+            }
+            pois.any { it.name == "Fachklinik für Suchterkrankungen" && it.kind == "hospital" }
+        }
+    }
+
+    @Test
     fun aStationTheSearchIndexDoesNotKnowStillGetsItsDepartures() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()

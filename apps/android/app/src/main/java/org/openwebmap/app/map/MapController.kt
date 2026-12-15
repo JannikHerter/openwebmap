@@ -102,6 +102,7 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.nav.LANDMARK_KINDS
+import org.openwebmap.app.core.offline.poisOf
 import org.openwebmap.app.core.nav.MapPoi
 import org.openwebmap.app.core.nav.traveledPart
 import org.maplibre.geojson.Polygon
@@ -437,12 +438,20 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             // keeps only its current version (the folder is the sprite's content hash).
             .replace(Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/"), "asset://offline/sprites/")
         if (offlineMap != null) {
-            // Without a connection: the map of a downloaded region from its file, the fonts from
-            // the app itself. Everything else of the style (the world overview, aerial photos)
-            // stays with the server and simply does not load.
+            // Without a connection: the map of a downloaded region from its file, its extra POIs
+            // (`pois_extra`) from theirs where it has them (a build from before them has none),
+            // the fonts from the app itself. Everything else of the style (the world overview,
+            // aerial photos, our routes and indoor maps) stays with the server and simply does
+            // not load.
             json = json
                 .replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
                 .replace("$STYLE_ORIGIN/map-assets/fonts/", "asset://offline/fonts/")
+            // (the overlays' source then has only its `pois` layer: the layers of the others are
+            // off without a connection, OwmScreen)
+            val pois = poisOf(offlineMap)
+            if (java.io.File(pois).isFile) {
+                json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/overlays.pmtiles", "pmtiles://file://$pois")
+            }
         }
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
@@ -473,11 +482,18 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
     // ---- landmarks at turns (web: Navigation.tsx `useLandmark`) -------------------------------
 
-    /** The basemap's named POIs of a landmark kind within `radiusM` of `at`, of the tiles loaded. */
+    /**
+     * The named POIs of a landmark kind within `radiusM` of `at`, of the tiles loaded: the
+     * basemap's and ours (`pois_extra`: pharmacies and hospitals tagged only `healthcare=*`),
+     * both in a source layer called "pois".
+     */
     fun poisNear(at: LngLat, radiusM: Double): List<MapPoi> {
-        val source = style?.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return emptyList()
+        val loaded = style ?: return emptyList()
         val kinds = match(get("kind"), literal(false), *LANDMARK_KINDS.map { stop(it, true) }.toTypedArray())
-        return source.querySourceFeatures(arrayOf("pois"), kinds).mapNotNull { f ->
+        val features = listOf(SRC_BASEMAP, SRC_OVERLAYS).flatMap { id ->
+            loaded.getSourceAs<VectorSource>(id)?.querySourceFeatures(arrayOf("pois"), kinds).orEmpty()
+        }
+        return features.mapNotNull { f ->
             val p = f.geometry() as? Point ?: return@mapNotNull null
             val spot = LngLat(p.longitude(), p.latitude())
             if (distanceM(spot, at) > radiusM) return@mapNotNull null
