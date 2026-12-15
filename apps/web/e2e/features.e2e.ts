@@ -258,7 +258,9 @@ test("optimise stop order puts the nearer stop first", async ({ page }) => {
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
-test("reachable within: shows the area and switches minutes", async ({ page }) => {
+test("reachable within: switches minutes and plans from the place in the shown mode", async ({
+  page,
+}) => {
   const isochrones: number[] = [];
   page.on("response", (r) => {
     if (r.url().endsWith("/api/route/isochrone")) isochrones.push(r.status());
@@ -272,6 +274,11 @@ test("reachable within: shows the area and switches minutes", async ({ page }) =
   expect(new URL(page.url()).searchParams.get("min")).toBe("30");
   await expect.poll(() => isochrones.length).toBeGreaterThan(1);
   expect(isochrones.every((s) => s === 200)).toBe(true);
+
+  await page.getByRole("button", { name: "Directions from here" }).click();
+  await expect(page.getByRole("combobox", { name: "Start" })).toHaveValue("Kölner Dom");
+  await expect(page.getByRole("combobox", { name: "Destination" })).toHaveValue("");
+  await expect(page.getByRole("tab", { name: "Bike" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("place card opens the reachable view", async ({ page }) => {
