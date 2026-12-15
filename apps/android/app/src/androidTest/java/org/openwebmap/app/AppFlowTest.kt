@@ -452,8 +452,13 @@ class AppFlowTest {
         tapScreen(dot)
         waitForTag("navEventCard", 5_000)
         val card = compose.onNodeWithTag("navEventCard").fetchSemanticsNode().boundsInWindow
-        val beside = android.graphics.PointF(dot.x + 64 * app.resources.displayMetrics.density, dot.y)
+        // toward the middle of the screen (a dot near the edge of a narrow phone: not off the
+        // map), and further than a double tap's reach, after its time: a click, not a zoom
+        val metrics = app.resources.displayMetrics
+        val step = 120 * metrics.density * (if (dot.x < metrics.widthPixels / 2f) 1 else -1)
+        val beside = android.graphics.PointF(dot.x + step, dot.y)
         assertFalse(card.contains(Offset(beside.x, beside.y)))
+        Thread.sleep(android.view.ViewConfiguration.getDoubleTapTimeout() + 200L)
         tapScreen(beside)
         compose.waitUntil(5_000) { shown("navEventCard") == 0 }
         assertNotNull(app.container.navigation.state.value)
