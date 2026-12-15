@@ -207,10 +207,23 @@ function useRouteTraffic(route: Route | undefined, refreshMs?: number): Congesti
     : NO_CONGESTION;
 }
 
+/** A place's flyTo leaves padding behind. fitBounds would add it to the new panel's
+ * padding, which can hide the entire trip under the sheet. Clear it only when fitting
+ * the route so a place can finish zooming in while the start is still empty. */
+function fitTrip(
+  map: maplibregl.Map,
+  bounds: [number, number, number, number],
+  options: maplibregl.FitBoundsOptions,
+) {
+  if (Object.values(map.getPadding()).some(Boolean))
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+  map.fitBounds(bounds, options);
+}
+
 /** Draws the routes and fits the map to them when new routes arrive. */
 export function RouteLayer() {
   const map = useMap();
-  const { routes, selectedRoute, view, routeStatus, waypoints, fromAlongRoute } = useAppState();
+  const { routes, selectedRoute, view, routeStatus, waypoints } = useAppState();
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
   const visible = view === "directions" || view === "navigating";
@@ -223,28 +236,12 @@ export function RouteLayer() {
   const viewRef = useRef(view);
   viewRef.current = view;
 
-  // The place pin's flyTo leaves its padding on the map. Adding the directions sheet's
-  // padding to it can leave no room to fit the trip on a phone.
-  useEffect(() => {
-    if (!map || view !== "place" || !fromAlongRoute) return;
-    return () => {
-      if (viewRef.current === "directions")
-        map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-    };
-  }, [map, view, fromAlongRoute]);
-
   /** Fits the map to the current routes, keeping them clear of the panel / bottom sheet. */
   const fit = useCallback(
     (duration: number) => {
       const b = fittedBounds.current;
       if (!map || !b) return;
-      map.fitBounds(
-        [
-          [b[0], b[1]],
-          [b[2], b[3]],
-        ],
-        { padding: mapPadding(40), duration },
-      );
+      fitTrip(map, b, { padding: mapPadding(40), duration });
     },
     [map],
   );
@@ -256,14 +253,7 @@ export function RouteLayer() {
     if (!map || (routeStatus !== "no-route" && routeStatus !== "too-far")) return;
     const pts = JSON.parse(endsKey) as LngLat[];
     if (pts.length < 2) return;
-    const [w, s, e, n] = bboxOf(pts);
-    map.fitBounds(
-      [
-        [w, s],
-        [e, n],
-      ],
-      { padding: mapPadding(60), duration: 600, maxZoom: 14 },
-    );
+    fitTrip(map, bboxOf(pts), { padding: mapPadding(60), duration: 600, maxZoom: 14 });
   }, [map, routeStatus, endsKey]);
 
   useEffect(() => {

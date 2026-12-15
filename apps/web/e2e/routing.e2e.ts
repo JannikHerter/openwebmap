@@ -82,6 +82,26 @@ async function chooseStart(page: Page, baseline?: string, passReports = false) {
   return pending;
 }
 
+test("a route from a shared place fits clear of the directions panel", async ({
+  page,
+  context,
+  devBuild,
+}) => {
+  await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
+  await page.goto("/?place=9.211414,48.491951&name=Reutlingen");
+  await expect(page.locator(".marker.pin")).toBeInViewport();
+  await page.getByRole("button", { name: "Directions", exact: true }).first().click();
+  const pending = await chooseStart(page);
+  await pending.evaluate(({ release }) => release());
+  if (devBuild) await mapIdle(page);
+  // A marker can be inside the viewport but underneath the directions sheet.
+  for (const selector of [".marker.start", ".marker.end"]) {
+    const marker = page.locator(selector);
+    await expect(marker).toBeInViewport({ ratio: 1 });
+    await marker.click({ trial: true, timeout: 10_000 });
+  }
+});
+
 async function routeToPin(page: Page) {
   await page.goto("/?dir=9.402225,48.234986;&names=Geisingen|&mode=auto#map=12/48.49/9.21");
   await expect(page.locator(".marker.start")).toBeAttached();
