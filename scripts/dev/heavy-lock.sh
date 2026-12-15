@@ -15,10 +15,11 @@
 # `flock` of a slot file) runs at once.
 # The command doesn't inherit the lock's file descriptor: a daemon it starts (Gradle, adb,
 # Vite) doesn't keep the slot after the job. The command runs in its own process group with
-# stdin from /dev/null. SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group; after
-# one, the slot is held until the group has ended (at most 30 s more, OWM_HEAVY_GRACE). If this
-# script is killed outright (SIGKILL), the command gets SIGTERM (setpriv --pdeathsig), but
-# not what it started, and the slot is free at once: kill the job, not this script. Ctrl-Z
+# stdin from /dev/null. SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group. If
+# SIGTERM kills the command directly, it goes to the rest of the group too. In either case
+# the slot is held until the group has ended (at most 30 s more, OWM_HEAVY_GRACE).
+# If this script is killed outright (SIGKILL), the command gets SIGTERM (setpriv --pdeathsig),
+# but not what it started, and the slot is free at once: kill the job, not this script. Ctrl-Z
 # is ignored: stop a job with Ctrl-C. Started with `&` from a script, a command ignores
 # SIGINT, with or without this wrapper: stop it with SIGTERM.
 # A waiter that leaves without a slot (--timeout, or killed while it waits, as a coding agent's
@@ -249,15 +250,19 @@ command -v setpriv >/dev/null && pdeath=(setpriv --pdeathsig TERM --)
 pending=()
 trap 'pending+=(TERM)' TERM
 trap 'pending+=(INT)' INT
+# Only this job runs until wait returns. During CHLD, Bash's jobs table still distinguishes
+# a command killed by SIGTERM ("Terminated") from one that called exit 143 ("Exit 143").
+status_file="$dir/slot-$slot.status"
+trap 'LC_ALL=C jobs -l >"$status_file"' CHLD
 "${pdeath[@]}" "$@" {fd}>&- </dev/null &
 job=$!
 trap '' TSTP
 # job control only for that fork: with it on, `wait` would return at once for a job that is
 # stopped (SIGSTOP), and the loop below would spin
 set +m
-signalled=""
+declare -A forwarded=()
 forward() {
-  signalled=1
+  forwarded[$1]=1
   kill -s "$1" -- "-$job" 2>/dev/null
 }
 trap 'forward TERM' TERM
@@ -269,9 +274,16 @@ while :; do
   # wait returns early (>128) when a trapped signal arrives: wait again for the job's own end
   kill -0 "$job" 2>/dev/null || break
 done
+trap - CHLD
+# If just the batch was killed, its children are still running and our TERM trap never ran.
+if [[ -z ${forwarded[TERM]:-} && $rc == 143 ]] && read -r _ pid state _ <"$status_file" &&
+    [[ $pid == "$job" && $state == Terminated ]]; then
+  forward TERM
+fi
+rm -f "$status_file"
 # After a signal, what the job started (Playwright's browsers, Gradle's workers) may still be
 # shutting down. Without one, a process left in the group is a daemon: it doesn't keep the slot.
-if [[ -n $signalled ]]; then
+if ((${#forwarded[@]})); then
   end=$((SECONDS + ${OWM_HEAVY_GRACE:-30}))
   while kill -0 -- "-$job" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
 fi

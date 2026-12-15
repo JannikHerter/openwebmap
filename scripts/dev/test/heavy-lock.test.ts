@@ -291,7 +291,7 @@ describe("heavy-lock.sh", () => {
     expect(tickets()).toEqual([]);
   });
 
-  it("doesn't leave the slot to a daemon the job started", async () => {
+  it.each([0, 143])("doesn't disturb a daemon when the job calls exit %i", async (status) => {
     const daemonPid = join(dir, "daemon.pid");
     // the job starts a long-lived background process (like a Gradle daemon) and ends
     const first = await run([
@@ -300,15 +300,17 @@ describe("heavy-lock.sh", () => {
       "--",
       "bash",
       "-c",
-      `sleep 30 >/dev/null 2>&1 & echo $! > ${daemonPid}`,
+      `sleep 30 >/dev/null 2>&1 & echo $! > ${daemonPid}; exit ${status}`,
     ]);
-    expect(first.code).toBe(0);
+    const daemon = Number(readFileSync(daemonPid, "utf8"));
     try {
+      expect(first.code).toBe(status);
       const second = await run(["--slots", "1", "--timeout", "2", "--", "echo", "free"]);
       expect(second.code).toBe(0);
       expect(second.out).toContain("free");
+      expect(alive(daemon)).toBe(true);
     } finally {
-      process.kill(Number(readFileSync(daemonPid, "utf8")));
+      if (alive(daemon)) process.kill(daemon);
     }
   });
 
@@ -430,23 +432,38 @@ trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
 
   // the job itself ends at once; its child (a browser, a Gradle worker) takes a while: here
   // until the test releases it, so that a slow machine can't end it before the test looks
-  it("keeps the slot after a signal until everything the job started has ended", async () => {
+  it.each(["wrapper", "batch", "batch after SIGINT"] as const)(
+    "keeps the slot through worker cleanup on SIGTERM to the %s",
+    checkCleanup,
+  );
+
+  async function checkCleanup(target: "wrapper" | "batch" | "batch after SIGINT") {
     const jobPid = join(dir, "job.pid");
     const ready = join(dir, "ready");
+    const interrupted = join(dir, "interrupted");
     const stopping = join(dir, "stopping");
     const releaseFile = join(dir, "release");
     const marker = join(dir, "cleaned-up");
     // ready holds the pid of that child
-    const cleanup = `trap 'touch ${stopping}; until [ -e ${releaseFile} ]; do sleep 0.1; done; touch ${marker}; exit 0' TERM; echo \\$\\$ > ${ready}; while :; do sleep 0.1; done`;
+    const cleanup = `trap 'touch ${interrupted}' INT
+trap 'touch ${stopping}; until [ -e ${releaseFile} ]; do sleep 0.1; done; touch ${marker}; exit 0' TERM
+echo \\$\\$ > ${ready}
+while :; do sleep 0.1; done`;
+    // The worker has its own log, so it can't keep tee (and the pipeline) alive by itself.
+    const pipeline =
+      target === "batch"
+        ? ["-o", "pipefail", "-c", '"$@" 2>&1 | tee -a "$OWM_HEAVY_DIR/log"', "bash", SCRIPT]
+        : [];
     const child = spawn(
-      SCRIPT,
+      target === "batch" ? "bash" : SCRIPT,
       [
+        ...pipeline,
         "--slots",
         "1",
         "--",
         "bash",
         "-c",
-        `echo $$ > ${jobPid}; sh -c "${cleanup}"; echo not reached`,
+        `echo $$ > ${jobPid}; sh -c "${cleanup}" > ${dir}/worker.log 2>&1; echo not reached`,
       ],
       { env: env(), stdio: "ignore" },
     );
@@ -456,13 +473,20 @@ trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
       const pid = () => (existsSync(ready) ? Number(readFileSync(ready, "utf8")) : 0);
       await waitUntil(() => pid() > 0, "the job's child didn't start");
       cleaner = pid();
-      child.kill("SIGTERM");
-      // the job has ended, its child is still cleaning up
-      await waitForFile(stopping);
       const job = Number(readFileSync(jobPid, "utf8"));
+      expect(job).toBeGreaterThan(1);
+      if (target === "batch after SIGINT") {
+        child.kill("SIGINT");
+        await waitForFile(interrupted);
+      }
+      if (target === "wrapper") child.kill("SIGTERM");
+      else process.kill(job, "SIGTERM");
+      // the job has ended, its child is still cleaning up
+      await waitUntil(() => existsSync(stopping) || child.exitCode !== null, "no shutdown");
       await waitUntil(() => !alive(job), "the job didn't end");
       const during = await run(["--slots", "1", "--timeout", "0", "--", "true"]);
       expect(during.code).toBe(75);
+      expect(existsSync(stopping)).toBe(true);
       expect(child.exitCode).toBe(null);
       writeFileSync(releaseFile, "");
       expect(await exited).toBe(143);
@@ -475,7 +499,7 @@ trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
         if (cleaner) process.kill(cleaner, "SIGKILL");
       } catch {}
     }
-  });
+  }
 
   it("doesn't spin while the job is stopped", async () => {
     const pidFile = join(dir, "job.pid");
