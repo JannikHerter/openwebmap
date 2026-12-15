@@ -137,7 +137,7 @@ function remoteBuild(
   });
 }
 
-describe("remote-build.sh, SEARCH_ON=serve", { timeout: 30_000 }, () => {
+describe("remote-build.sh, SEARCH_ON=serve", () => {
   it("builds the index on the serve host with its geocoder's image and swaps it in", async () => {
     const r = await remoteBuild({});
     expect(r.code, r.out).toBe(0);
