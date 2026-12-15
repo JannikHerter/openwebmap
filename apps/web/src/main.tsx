@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import { direction, language, loadLanguage } from "./lib/i18n.ts";
+import { direction, language, languageReady } from "./lib/i18n.ts";
 import { loadAllViews } from "./lib/lazy.ts";
 import { takeShare } from "./lib/shareTarget.ts";
 import { isDark } from "./lib/theme.ts";
@@ -43,7 +43,7 @@ const reloading = takeShare();
 // the UI language's dictionary (its own small file, English is in the bundle) before the first
 // render: `t` answers in English until then
 if (!reloading)
-  void loadLanguage().then(() =>
+  void languageReady.then(() =>
     createRoot(root).render(
       <StrictMode>
         <AppStateProvider initial={withTrack(stateFromUrl(window.location.search))}>

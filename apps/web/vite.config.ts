@@ -5,10 +5,49 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 import { thirdPartyLicenses } from "./third-party-licenses.ts";
+
+/**
+ * Both pages need the chosen language and MapLibre. Run the small language module as
+ * soon as it arrives to start its dictionary download. The entries import the very same
+ * module, so it only runs once. Fetch the map at low priority while the app downloads.
+ * Its imports stay dynamic so search can start while MapLibre is still on the way.
+ */
+function parallelDownloads(): Plugin {
+  return {
+    name: "owm-parallel-downloads",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, ctx) {
+        const tags: HtmlTagDescriptor[] = [];
+        for (const file of Object.keys(ctx.bundle ?? {})) {
+          if (file.startsWith("assets/language-") && file.endsWith(".js"))
+            tags.push({
+              tag: "script",
+              attrs: { type: "module", async: true, crossorigin: true, src: `/${file}` },
+              injectTo: "head",
+            });
+          if (file.startsWith("assets/maplibre-") && /\.m?js$/.test(file))
+            tags.push({
+              tag: "link",
+              attrs: {
+                rel: "modulepreload",
+                href: `/${file}`,
+                crossorigin: true,
+                fetchpriority: "low",
+              },
+              injectTo: "head",
+            });
+        }
+        return tags;
+      },
+    },
+  };
+}
 
 /**
  * Lists every bundle file in the page (`<script type="application/json" id="owm-app-files">`)
@@ -148,6 +187,7 @@ const traffic = process.env.OWM_TRAFFIC;
 export default defineConfig({
   plugins: [
     react(),
+    parallelDownloads(),
     listAppFiles(),
     thirdPartyLicenses(),
     precompress(),
@@ -234,6 +274,15 @@ export default defineConfig({
             // app's first chunk depend on the library's (loaded later, see src/map/gl.ts)
             { name: "maplibre", test: /node_modules[\\/].*maplibre-gl[\\/].*\.m?js$/ },
             { name: "react", test: /node_modules[\\/].*[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: "language", test: /src[\\/]lib[\\/]i18n\.ts$/ },
+            // Group the static imports of App together. Otherwise every different set of
+            // lazy views that shares a helper with App makes another file at startup.
+            // The map and its helpers come first so the embed never pulls in the React UI.
+            {
+              name: "base",
+              test: /src[\\/](map[\\/](style|pmtiles|gl|software)|embed[\\/]params)\.ts$|maplibre-gl[\\/]dist[\\/]maplibre-gl\.css$/,
+            },
+            { name: "shell", test: /src[\\/]App\.tsx$/ },
           ],
         },
       },

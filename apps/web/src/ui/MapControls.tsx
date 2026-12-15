@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
-import { TILT_3D, useMap } from "../map/MapView.tsx";
+import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { notePosition } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
@@ -24,6 +24,13 @@ export function MapControls() {
   const [layersOpen, setLayersOpen] = useState(false);
   const [layers] = useMapLayers();
   const closeLayers = useCallback(() => setLayersOpen(false), []);
+
+  const zoomBy = (step: 1 | -1) => {
+    if (!map) return;
+    prepareView(map.getCenter().toArray(), map.getZoom() + step);
+    if (step === 1) map.zoomIn();
+    else map.zoomOut();
+  };
 
   const toggle3d = () =>
     map?.easeTo({
@@ -111,7 +118,7 @@ export function MapControls() {
         className="map-button zoom"
         title={t("zoomIn")}
         aria-label={t("zoomIn")}
-        onClick={() => map?.zoomIn()}
+        onClick={() => zoomBy(1)}
       >
         <Icon name="plus" />
       </button>
@@ -120,7 +127,7 @@ export function MapControls() {
         className="map-button zoom"
         title={t("zoomOut")}
         aria-label={t("zoomOut")}
-        onClick={() => map?.zoomOut()}
+        onClick={() => zoomBy(-1)}
       >
         <Icon name="minus" />
       </button>

@@ -2,7 +2,7 @@
  * Tiny i18n: the UI language follows the browser unless the user picked one in the settings
  * (stored on this device). The dictionaries are JSON files in ./locales (one per language, the
  * format translation platforms such as Weblate edit); English is part of the bundle, the
- * others load at startup (`loadLanguage`), so each visitor downloads only their own.
+ * others load at startup (`languageReady`), so each visitor downloads only their own.
  *
  * Add a language: a JSON file with every key of en.json, an entry in LANGUAGES and in LOADERS.
  * A missing key is a type error (LOADERS), the plural forms a language needs are checked by
@@ -130,11 +130,13 @@ let dict: Dictionary = en;
 let ready = language === "en";
 
 /**
- * Loads the UI language's dictionary. Call once before the first render; until it resolves,
+ * Start loading the UI language's dictionary as soon as this module runs. Until it resolves,
  * `t` answers in English. Falls back to English when the file can't load (offline before the
  * service worker cached it).
  */
-export async function loadLanguage(): Promise<void> {
+export const languageReady = loadLanguage();
+
+async function loadLanguage(): Promise<void> {
   if (language === "en") return;
   try {
     dict = (await LOADERS[language]()).default;
@@ -149,7 +151,7 @@ let warned = false;
 function lookup(d: Dictionary, key: string): string {
   if (!ready && !warned && import.meta.env?.DEV) {
     warned = true;
-    console.warn(`t("${key}") before loadLanguage(): call it inside a function, not at import`);
+    console.warn(`t("${key}") before languageReady: call it inside a function, not at import`);
   }
   return (d as Record<string, string>)[key] ?? (en as Record<string, string>)[key] ?? key;
 }

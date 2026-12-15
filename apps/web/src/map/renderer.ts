@@ -26,6 +26,6 @@ export function useMapDetail(): [MapDetail, (detail: MapDetail) => void] {
   return [parseDetail(stored), setStored];
 }
 
-export function isLite(detail: MapDetail): boolean {
-  return detail === "light" || (detail === "auto" && usesSoftwareRendering());
+export function isLite(detail: MapDetail, canvas: HTMLCanvasElement): boolean {
+  return detail === "light" || (detail === "auto" && usesSoftwareRendering(canvas));
 }

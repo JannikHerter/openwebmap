@@ -13,10 +13,12 @@ import { guardHashWrites } from "./hashGuard.ts";
 import { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
-import { pmtilesTile } from "./pmtiles.ts";
+import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
+import { syncPixelRatio } from "./software.ts";
 import {
+  BASEMAP_PATH,
   BASEMAP_SOURCE,
   BUILDINGS_3D_LAYER,
   buildStyle,
@@ -71,14 +73,14 @@ function initialView(): typeof DEFAULT_VIEW {
   };
 }
 
-function initialStyleOptions(): StyleOptions {
+function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
   const layers = readMapLayers();
   return {
     dark: isDark(),
     base: layers.base,
     terrain: layers.terrain,
     terrain3d: layers.terrain && INITIAL_VIEW.pitch > TILT_3D,
-    lite: isLite(readMapDetail()),
+    lite: isLite(readMapDetail(), canvas),
     hiking: layers.hiking,
     cycling: layers.cycling,
     indoor: layers.indoor,
@@ -102,11 +104,12 @@ function MapStyle({ map }: { map: MapLibreMap }) {
   }, [map]);
   const [layers] = useMapLayers();
   const [detail] = useMapDetail();
-  const lite = isLite(detail);
+  const lite = isLite(detail, map.getCanvas());
   const dark = useDark();
   const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
-  const applied = useRef<string>(JSON.stringify(initialStyleOptions()));
+  const applied = useRef<string | undefined>(undefined);
+  applied.current ??= JSON.stringify(initialStyleOptions(map.getCanvas()));
 
   useEffect(() => {
     // Only after the camera has settled: changing the style (terrain) mid-animation would
@@ -186,16 +189,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
 
   // Lite resolution, kept up to date with the window size and the setting.
   useEffect(() => {
-    const apply = () => {
-      const container = map.getContainer();
-      const ratio = lite
-        ? litePixelRatio(container.clientWidth, container.clientHeight, window.devicePixelRatio)
-        : undefined;
-      // setPixelRatio fires "resize" again: this comparison ends that loop
-      if (map.getPixelRatio() !== (ratio ?? window.devicePixelRatio))
-        // MapLibre follows the screen again when the override is cleared
-        map.setPixelRatio((ratio ?? null) as number);
-    };
+    const apply = () => syncPixelRatio(map, lite);
     apply();
     map.on("resize", apply);
     return () => {
@@ -208,6 +202,16 @@ function MapStyle({ map }: { map: MapLibreMap }) {
 
 // Read once at startup, before the first map instance can rewrite the hash.
 const INITIAL_VIEW = initialView();
+
+/**
+ * Overlap the destination's index read with the animation (or MapLibre download on startup).
+ * Only for known destinations. Looking ahead at every level of a wheel zoom makes the map
+ * download and lay out tiles for intermediate levels it would otherwise skip.
+ */
+export function prepareView(center: [number, number], zoom: number) {
+  void prepareDirectory(window.location.origin + BASEMAP_PATH, center, zoom);
+}
+prepareView(INITIAL_VIEW.center, INITIAL_VIEW.zoom);
 
 /** The live map instance as soon as it exists (style may still be loading). */
 let currentInstance: MapLibreMap | null = null;
@@ -336,18 +340,19 @@ export function MapView({ children }: { children?: ReactNode }) {
       protocolRegistered = true;
     }
 
-    const startRatio = isLite(readMapDetail())
-      ? litePixelRatio(
-          container.current.clientWidth,
-          container.current.clientHeight,
-          window.devicePixelRatio,
-        )
-      : undefined;
-    let instance: MapLibreMap;
+    // Until we know the renderer, keep the first allocation within the lite map's limit.
+    const startRatio =
+      readMapDetail() !== "full"
+        ? litePixelRatio(
+            container.current.clientWidth,
+            container.current.clientHeight,
+            window.devicePixelRatio,
+          )
+        : undefined;
+    let started: MapLibreMap | undefined;
     try {
-      instance = new gl.Map({
+      started = new gl.Map({
         container: container.current,
-        style: buildStyle(initialStyleOptions()),
         ...INITIAL_VIEW,
         ...(startRatio !== undefined ? { pixelRatio: startRatio } : {}),
         // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
@@ -370,14 +375,21 @@ export function MapView({ children }: { children?: ReactNode }) {
         // link's "#map=2/…" keeps its zoom.
         ...(readMapLayers().globe ? { minZoom: 1 } : { maxBounds: cameraBounds() }),
       });
+      // a link opened in this tab moves the map even right after a move of its own
+      guardHashWrites(started);
+      // Creating a second WebGL context just to identify the GPU blocks the main thread.
+      // Choose the same style and resolution on the map's canvas before the first frame.
+      const options = initialStyleOptions(started.getCanvas());
+      syncPixelRatio(started, !!options.lite);
+      started.setStyle(buildStyle(options));
     } catch {
       // no WebGL (disabled, blocked or a broken driver): search and directions still work
+      started?.remove();
       setFailed(true);
       return;
     }
+    const instance = started;
     currentInstance = instance;
-    // a link opened in this tab moves the map even right after a move of its own
-    guardHashWrites(instance);
     addWithoutValidation(instance);
     // the basemap not loading (server down, offline without a saved area) shouldn't look like
     // a blank map
@@ -428,7 +440,7 @@ export function MapView({ children }: { children?: ReactNode }) {
     instance.on("pitch", onPitch);
     // the style swap (light/dark) recreates the layer hidden
     instance.on("styledata", onPitch);
-    trackBuildingParts(instance, trackLabelOcclusion(instance).invalidate);
+    trackBuildingParts(instance, trackLabelOcclusion(instance));
     // debugging/e2e aid in development only
     if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
 

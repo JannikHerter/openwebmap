@@ -9,6 +9,50 @@ test("map loads and shows the search box", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("the map downloads alongside the app and slow map code doesn't hold up search", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(devBuild, "the production build splits the app and map into bundles");
+  let releaseApp = () => {};
+  const app = new Promise<void>((resolve) => {
+    releaseApp = resolve;
+  });
+  let releaseMap = () => {};
+  const map = new Promise<void>((resolve) => {
+    releaseMap = resolve;
+  });
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+  let mapRequested = false;
+  let dictionaryRequested = false;
+  let cardRequested = false;
+  page.on("request", (request) => {
+    if (/\/assets\/de-.*\.js$/.test(request.url())) dictionaryRequested = true;
+    if (/\/assets\/PlaceCard-.*\.js$/.test(request.url())) cardRequested = true;
+  });
+  await page.route(/\/assets\/main-.*\.js$/, async (route) => {
+    await app;
+    await route.continue();
+  });
+  await page.route(/\/assets\/maplibre-.*\.js$/, async (route) => {
+    mapRequested = true;
+    await map;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await expect.poll(() => mapRequested && dictionaryRequested).toBe(true);
+  releaseApp();
+  const search = page.getByRole("combobox", { name: "Orte und Adressen suchen" });
+  await search.focus();
+  await expect.poll(() => cardRequested).toBe(true);
+  await search.fill("Amsterdam");
+  await expect(page.getByRole("option").filter({ hasText: "Amsterdam" }).first()).toBeVisible();
+  await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
+  releaseMap();
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await expect(search).toHaveValue("Amsterdam");
+});
+
 test("search finds a city", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Amsterdam");

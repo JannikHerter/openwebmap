@@ -93,91 +93,110 @@ function safeAreaTop(): number {
   return safeProbe.getBoundingClientRect().height;
 }
 
+// The four map overlays share the same sheet and attribution. Measure them once per
+// change and retire the observers when their last subscriber leaves.
+const sheetListeners = new Set<() => void>();
+let stopObserving: (() => void) | undefined;
+
 /**
  * Publishes the height of the mobile bottom sheet as the CSS variable `--sheet-h` and that of
  * the map attribution on top of it as `--attrib-h` (so the map controls can sit above both:
  * the opened attribution is several lines long), and calls `onChange` when the sheet changes
  * size.
  */
-export function useSheetHeight(onChange?: () => void): void {
+export function useSheetHeight(onChange: () => void): void {
   useEffect(() => {
-    const root = document.documentElement;
-    let observed: HTMLElement | null = null;
-    let observedAttribution: HTMLElement | null = null;
-    // the attribution doesn't change the map padding: no onChange (it refits routes) for it
-    const update = (notify = true) => {
-      const rect = panelRect();
-      const vh = window.innerHeight;
-      // a bottom sheet: low on the screen, or any height while it ends at the bottom (an
-      // opened card makes the directions sheet tall). Not the search bar at the top
-      const home = document.querySelector(".panel")?.classList.contains("home-panel");
-      const bottomSheet = rect && (rect.top > vh / 3 || (!home && rect.bottom >= vh - 1));
-      const sheet = isMobile() && rect && bottomSheet ? vh - rect.top : 0;
-      root.style.setProperty("--sheet-h", `${Math.round(sheet)}px`);
-      const attribution = attributionHeight();
-      root.style.setProperty("--attrib-h", `${attribution}px`);
-      // Room for the map buttons between the search bar (and chips) and the sheet. On a short
-      // phone they'd run off the top or under the search bar: fewer buttons then (pinch zooms,
-      // two fingers tilt).
-      const top = Math.max(
-        safeAreaTop(),
-        // the home view's cards under the search bar (a running share, shortcuts)
-        home && rect ? rect.bottom : 0,
-        document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
-        document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
-      );
-      const room = vh - sheet - attribution - CONTROLS_BOTTOM_GAP - top - 8;
-      const mobile = isMobile();
-      root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
-      root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
-      // then Layers and Locate (live traffic is in the layers sheet too); with less room none:
-      // they'd sit under the sheet
-      root.classList.toggle("controls-two", mobile && room < buttonsPx(3));
-      root.classList.toggle("controls-none", mobile && room < buttonsPx(2));
-      // the compass (rotated map) is one button more: then the traffic shortcut makes way
-      const shown =
-        room < buttonsPx(2)
-          ? 0
-          : room < buttonsPx(3)
-            ? 2
-            : room < CONTROLS_TIGHT_PX
-              ? 3
-              : room < CONTROLS_FULL_PX
-                ? 4
-                : 6;
-      root.classList.toggle("controls-crowded", mobile && shown > 2 && room < buttonsPx(shown + 1));
-      if (notify) onChange?.();
-    };
-    const resize = new ResizeObserver(() => update());
-    const resizeAttribution = new ResizeObserver(() => update(false));
-    // the panel element is replaced when the view changes (and the attribution appears once
-    // the map is created), so re-attach on DOM changes
-    const attach = () => {
-      const el = document.querySelector<HTMLElement>(".panel");
-      const attribution = attributionControl();
-      if (attribution !== observedAttribution) {
-        if (observedAttribution) resizeAttribution.unobserve(observedAttribution);
-        observedAttribution = attribution;
-        if (attribution) resizeAttribution.observe(attribution);
-      }
-      if (el === observed) return;
-      if (observed) resize.unobserve(observed);
-      observed = el;
-      if (el) resize.observe(el);
-      update();
-    };
-    const mutations = new MutationObserver(attach);
-    mutations.observe(document.body, { childList: true, subtree: true });
-    const onResize = () => update();
-    window.addEventListener("resize", onResize);
-    attach();
+    const listener = () => onChange();
+    sheetListeners.add(listener);
+    if (!stopObserving) stopObserving = observeSheet();
+    else if (document.querySelector(".panel")) onChange();
     return () => {
-      mutations.disconnect();
-      resize.disconnect();
-      resizeAttribution.disconnect();
-      window.removeEventListener("resize", onResize);
+      sheetListeners.delete(listener);
+      if (sheetListeners.size === 0) {
+        stopObserving?.();
+        stopObserving = undefined;
+      }
     };
   }, [onChange]);
+}
+
+function observeSheet() {
+  const root = document.documentElement;
+  let observed: HTMLElement | null = null;
+  let observedAttribution: HTMLElement | null = null;
+  // the attribution doesn't change the map padding: no onChange (it refits routes) for it
+  const update = (notify = true) => {
+    const rect = panelRect();
+    const vh = window.innerHeight;
+    // a bottom sheet: low on the screen, or any height while it ends at the bottom (an
+    // opened card makes the directions sheet tall). Not the search bar at the top
+    const home = document.querySelector(".panel")?.classList.contains("home-panel");
+    const bottomSheet = rect && (rect.top > vh / 3 || (!home && rect.bottom >= vh - 1));
+    const sheet = isMobile() && rect && bottomSheet ? vh - rect.top : 0;
+    root.style.setProperty("--sheet-h", `${Math.round(sheet)}px`);
+    const attribution = attributionHeight();
+    root.style.setProperty("--attrib-h", `${attribution}px`);
+    // Room for the map buttons between the search bar (and chips) and the sheet. On a short
+    // phone they'd run off the top or under the search bar: fewer buttons then (pinch zooms,
+    // two fingers tilt).
+    const top = Math.max(
+      safeAreaTop(),
+      // the home view's cards under the search bar (a running share, shortcuts)
+      home && rect ? rect.bottom : 0,
+      document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
+      document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
+    );
+    const room = vh - sheet - attribution - CONTROLS_BOTTOM_GAP - top - 8;
+    const mobile = isMobile();
+    root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
+    root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
+    // then Layers and Locate (live traffic is in the layers sheet too); with less room none:
+    // they'd sit under the sheet
+    root.classList.toggle("controls-two", mobile && room < buttonsPx(3));
+    root.classList.toggle("controls-none", mobile && room < buttonsPx(2));
+    // the compass (rotated map) is one button more: then the traffic shortcut makes way
+    const shown =
+      room < buttonsPx(2)
+        ? 0
+        : room < buttonsPx(3)
+          ? 2
+          : room < CONTROLS_TIGHT_PX
+            ? 3
+            : room < CONTROLS_FULL_PX
+              ? 4
+              : 6;
+    root.classList.toggle("controls-crowded", mobile && shown > 2 && room < buttonsPx(shown + 1));
+    if (notify) for (const listener of sheetListeners) listener();
+  };
+  const resize = new ResizeObserver(() => update());
+  const resizeAttribution = new ResizeObserver(() => update(false));
+  // the panel element is replaced when the view changes (and the attribution appears once
+  // the map is created), so re-attach on DOM changes
+  const attach = () => {
+    const el = document.querySelector<HTMLElement>(".panel");
+    const attribution = attributionControl();
+    if (attribution !== observedAttribution) {
+      if (observedAttribution) resizeAttribution.unobserve(observedAttribution);
+      observedAttribution = attribution;
+      if (attribution) resizeAttribution.observe(attribution);
+    }
+    if (el === observed) return;
+    if (observed) resize.unobserve(observed);
+    observed = el;
+    if (el) resize.observe(el);
+    update();
+  };
+  const mutations = new MutationObserver(attach);
+  mutations.observe(document.body, { childList: true, subtree: true });
+  const onResize = () => update();
+  window.addEventListener("resize", onResize);
+  attach();
+  return () => {
+    mutations.disconnect();
+    resize.disconnect();
+    resizeAttribution.disconnect();
+    window.removeEventListener("resize", onResize);
+  };
 }
 
 /**

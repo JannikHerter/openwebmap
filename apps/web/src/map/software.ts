@@ -1,3 +1,5 @@
+import type { Map as MapLibreMap } from "maplibre-gl";
+
 /**
  * Whether WebGL runs on the CPU, and the lite map's resolution (see renderer.ts). No storage
  * and no React here: the embeddable map (src/embed/main.ts) uses these too.
@@ -16,17 +18,18 @@ let detected: boolean | undefined;
 
 /**
  * Whether WebGL runs on the CPU here. Asked afresh on every page load and not stored: after a
- * driver fix, browsers restore a session's storage along with its tabs.
+ * driver fix, browsers restore a session's storage along with its tabs. Reuse the map's
+ * actual context at startup. Only dispose of a canvas we created for the check ourselves.
  */
-export function usesSoftwareRendering(): boolean {
+export function usesSoftwareRendering(canvas?: HTMLCanvasElement): boolean {
   if (detected !== undefined) return detected;
   detected = false;
   try {
-    const gl = document.createElement("canvas").getContext("webgl2");
+    const gl = (canvas ?? document.createElement("canvas")).getContext("webgl2");
     if (!gl) return detected;
     const info = gl.getExtension("WEBGL_debug_renderer_info");
     const name: unknown = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    if (!canvas) gl.getExtension("WEBGL_lose_context")?.loseContext();
     detected = typeof name === "string" && isSoftwareRenderer(name);
   } catch {
     // no WebGL details: keep the full style
@@ -42,4 +45,15 @@ export function litePixelRatio(width: number, height: number, dpr: number): numb
   const fit = Math.sqrt(LITE_MAX_PIXELS / Math.max(1, width * height));
   const ratio = Math.min(1, dpr, Math.max(LITE_MIN_RATIO, fit));
   return ratio < dpr ? ratio : undefined;
+}
+
+/** Adjust a live canvas when we know its renderer, on resize and when the setting changes. */
+export function syncPixelRatio(map: MapLibreMap, lite: boolean) {
+  const container = map.getContainer();
+  const ratio = lite
+    ? litePixelRatio(container.clientWidth, container.clientHeight, window.devicePixelRatio)
+    : undefined;
+  // setPixelRatio fires "resize" again. MapLibre documents null to follow the screen again.
+  if (map.getPixelRatio() !== (ratio ?? window.devicePixelRatio))
+    map.setPixelRatio((ratio ?? null) as number);
 }

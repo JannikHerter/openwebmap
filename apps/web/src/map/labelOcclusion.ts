@@ -220,11 +220,15 @@ const SLICE_MS = 8;
  * slices between frames and starts over when the map moves again; while it moves, the labels
  * keep what the last check found.
  */
-export function trackLabelOcclusion(map: MapLibreMap): { invalidate: () => void } {
+export function trackLabelOcclusion(map: MapLibreMap): (changed: boolean) => void {
   let stale = true;
-  let running = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let anyHidden = false;
-  const later = (run: () => void) => setTimeout(run, 0);
+  const invalidate = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    stale = true;
+  };
 
   const set = (f: MapGeoJSONFeature, hidden: boolean) => {
     if (occluded(f) === hidden) return;
@@ -236,7 +240,6 @@ export function trackLabelOcclusion(map: MapLibreMap): { invalidate: () => void 
   };
 
   const run = () => {
-    if (running) return;
     stale = false;
     const flat =
       !map.getLayer(BUILDINGS_3D_LAYER) ||
@@ -248,7 +251,6 @@ export function trackLabelOcclusion(map: MapLibreMap): { invalidate: () => void 
       anyHidden = false;
       return;
     }
-    running = true;
     const frame = cameraFrame(map);
     const seen = new Set<string | number>();
     const pois: { f: MapGeoJSONFeature; anchor: Point }[] = [];
@@ -271,18 +273,8 @@ export function trackLabelOcclusion(map: MapLibreMap): { invalidate: () => void 
     };
     let next = 0;
     const slice = () => {
-      // moved meanwhile: the screen points are wrong now, the next rest starts over
-      if (map.isMoving()) {
-        running = false;
-        stale = true;
-        return;
-      }
-      // new tiles or flattened outlines at rest: no idle may follow, so start over now
-      if (stale) {
-        running = false;
-        later(run);
-        return;
-      }
+      timer = undefined;
+      if (map.isMoving()) return invalidate();
       const until = performance.now() + SLICE_MS;
       while (next < pois.length && performance.now() < until) {
         const poi = pois[next++];
@@ -301,31 +293,22 @@ export function trackLabelOcclusion(map: MapLibreMap): { invalidate: () => void 
         );
         set(f, hidden);
       }
-      if (next < pois.length) later(slice);
-      else running = false;
+      if (next < pois.length) timer = setTimeout(slice, 0);
     };
     slice();
   };
 
-  // a resized map (the phone's layout settling, a turned phone) moves the labels without a move
-  for (const event of ["moveend", "resize"] as const)
-    map.on(event, () => {
-      stale = true;
-    });
+  // Cancel the current pass before waiting for the next settled view. A resize
+  // can shift labels without a move, and a style change can switch buildings off.
+  for (const event of ["movestart", "resize", "styledata", "remove"] as const)
+    map.on(event, invalidate);
   map.on("sourcedata", (event) => {
-    if (event.sourceId === BASEMAP_SOURCE && event.tile) stale = true;
+    if (event.sourceId === BASEMAP_SOURCE && event.tile) invalidate();
   });
-  // tilting on and off switches the buildings; a new style (light/dark) has new tiles
-  map.on("styledata", () => {
-    stale = true;
-  });
-  map.on("idle", () => {
-    if (stale) run();
-  });
-  // the caller's change repaints the map, and the idle after it checks again
-  return {
-    invalidate: () => {
-      stale = true;
-    },
+  // Check only after the outlines are known. If they changed, first let MapLibre
+  // repaint the flattened buildings so a point query sees the new heights.
+  return (changed) => {
+    if (changed) invalidate();
+    else if (stale) run();
   };
 }

@@ -18,6 +18,7 @@ import { TRANSIT_SOURCE, transitLayers, transitPois } from "./transitLayer.ts";
 export const LABELS_START_LAYER = "water_waterway_label";
 
 export const BASEMAP_SOURCE = "protomaps";
+export const BASEMAP_PATH = "/tiles/basemap.pmtiles";
 /** The road number shields' own tiles (`StyleOptions.shields`). */
 export const SHIELD_TILES_SOURCE = "owm-shields";
 /**
@@ -104,46 +105,6 @@ export interface StyleOptions {
    * first tile (docs/map-style.md#road-shields).
    */
   shields?: "tiles" | "expressions";
-}
-
-/**
- * The shields from their own tiles (`shieldTileLayers`) in place of the basemap's shield
- * layers; outside the region, where there are none, the neutral ones from the world overview
- * as before (`withBackdrop`), without the country outlines: every road there is outside our
- * countries.
- */
-function shieldsFromTiles(style: StyleSpecification, origin: string) {
-  const regional = (l: LayerSpecification) =>
-    l.id.startsWith("roads_shields") && "source" in l && l.source === BASEMAP_SOURCE;
-  const at = style.layers.findIndex(regional);
-  if (at < 0) return;
-  style.sources[SHIELD_TILES_SOURCE] = {
-    type: "vector",
-    url: `pmtiles://${origin}/tiles/shields.pmtiles`,
-  };
-  // the same layer, its filter without the outlines (`withBackdrop` adds "outside the region")
-  const world = shieldLayers(WORLD_SOURCE, { only: "other", countries: false })[0] as {
-    filter: unknown[];
-  };
-  const backdrop = `backdrop-${shieldTileLayerId("alone")}`;
-  style.layers = style.layers
-    .filter((l) => !regional(l))
-    .map((l) =>
-      l.id === backdrop && l.type === "symbol"
-        ? ({
-            ...l,
-            filter: [...world.filter, (l.filter as unknown[]).at(-1)],
-          } as LayerSpecification)
-        : l,
-    );
-  // where the expression layers were: the slots where the countries' layers were, the neutral
-  // shields above the world overview's, as before (the order of placement)
-  const layers = shieldTileLayers(SHIELD_TILES_SOURCE).map((l) => ({ ...l, maxzoom: 24 }));
-  const neutral = layers.filter((l) => l.id === shieldTileLayerId("alone"));
-  const slots = layers.filter((l) => l.id !== shieldTileLayerId("alone"));
-  const above = style.layers.findIndex((l) => l.id === backdrop);
-  if (above >= 0) style.layers.splice(above + 1, 0, ...neutral);
-  style.layers.splice(at, 0, ...slots, ...(above >= 0 ? [] : neutral));
 }
 
 /**
@@ -491,6 +452,8 @@ function untilImagery(
   layer: LayerSpecification,
   over: LayerSpecification | undefined,
 ): LayerSpecification | undefined {
+  // Both looks share the same shields. Avoid serializing their expressions to compare them.
+  if (layer === over) return layer;
   if (!over) {
     if ((layer.minzoom ?? 0) >= IMAGERY_FROM) return undefined;
     return { ...layer, maxzoom: Math.min(layer.maxzoom ?? 24, IMAGERY_FROM) };
@@ -593,17 +556,23 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   const sources: Record<string, SourceSpecification> = {
     [BASEMAP_SOURCE]: {
       type: "vector",
-      url: `pmtiles://${origin}/tiles/basemap.pmtiles`,
+      url: `pmtiles://${origin}${BASEMAP_PATH}`,
       attribution:
         '<a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a> © <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
     },
   };
   const lang = options.lang ?? language;
+  // Build just the layers this client uses. The native expressions alone are ~525 kB.
+  const tiledShields = options.shields !== "expressions";
+  const shields = tiledShields
+    ? shieldTileLayers(SHIELD_TILES_SOURCE)
+    : shieldLayers(BASEMAP_SOURCE);
   let baseLayers = basemapLayers({
     source: BASEMAP_SOURCE,
     palette: dark ? DARK : WARM_LIGHT,
     dark,
     lang,
+    shields,
   });
   const ground: LayerSpecification[] = [];
   if (satellite) {
@@ -626,7 +595,13 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       attribution: imageryAttribution(),
     };
     ground.push(imageryLayer());
-    const looks = basemapLayers({ source: BASEMAP_SOURCE, palette: DARK, dark: true, lang });
+    const looks = basemapLayers({
+      source: BASEMAP_SOURCE,
+      palette: DARK,
+      dark: true,
+      lang,
+      shields,
+    });
     const over = new Map(looks.flatMap((l) => forSatellite(l) ?? []).map((l) => [l.id, l]));
     // the ground under the imagery ends where it begins: drawn over, it only costs time
     const lastGround = baseLayers.findIndex((l) => l.id === LAST_GROUND_LAYER);
@@ -700,6 +675,11 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   if (cycling) overlays.push(...routeLayers("cycling", flavorDark));
   if (hiking) overlays.push(junctionLayer("hiking"));
   if (cycling) overlays.push(junctionLayer("cycling"));
+  if (tiledShields)
+    sources[SHIELD_TILES_SOURCE] = {
+      type: "vector",
+      url: `pmtiles://${origin}/tiles/shields.pmtiles`,
+    };
   const style: StyleSpecification = {
     version: 8,
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
@@ -719,7 +699,6 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     ).concat(aboveLabels),
   };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
-  if (options.shields !== "expressions") shieldsFromTiles(style, origin);
   return style;
 }
 
@@ -790,9 +769,9 @@ export function syncBackdrop(map: MapLibreMap): boolean {
 
 function withBackdrop(list: LayerSpecification[], fromZoom = 0): LayerSpecification[] {
   const regional = (l: LayerSpecification) => "source" in l && l.source === BASEMAP_SOURCE;
+  const outside = ["!", ["within", REGION_POLYGON]] as unknown as FilterSpecification;
   const copy = (l: LayerSpecification, outsideOnly: boolean): LayerSpecification => {
     const filter = (l as { filter?: FilterSpecification }).filter;
-    const outside = ["!", ["within", REGION_POLYGON]] as unknown as FilterSpecification;
     return {
       ...l,
       id: `backdrop-${l.id}`,
@@ -821,6 +800,16 @@ function withBackdrop(list: LayerSpecification[], fromZoom = 0): LayerSpecificat
   for (const [i, l] of list.entries()) {
     if (i === at) out.push(...fills);
     if (regional(l) && BACKDROP_OUTSIDE.has(l.id)) out.push(copy(l, true));
+    if (l.id === shieldTileLayerId("alone") && "source" in l && l.source === SHIELD_TILES_SOURCE) {
+      // Outside the region only the world's roads exist. Draw their neutral shields right
+      // below the regional ones. No country outline is needed there.
+      const [world] = shieldLayers(WORLD_SOURCE, { only: "other", countries: false });
+      if (world?.type === "symbol" && Array.isArray(world.filter))
+        out.push({
+          ...copy(world, false),
+          filter: [...world.filter, outside],
+        } as LayerSpecification);
+    }
     out.push(l);
   }
   if (at >= list.length) out.push(...fills);

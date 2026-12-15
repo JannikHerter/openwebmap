@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { inPolygon } from "../lib/geo.ts";
-import { containsAny, indexPoints } from "./buildings3d.ts";
+import { containsAny, indexPoints, trackBuildingParts } from "./buildings3d.ts";
 
 describe("inPolygon", () => {
   const square: Array<[number, number]> = [
@@ -54,5 +55,77 @@ describe("containsAny", () => {
 
   it("handles empty geometry", () => {
     expect(containsAny([], indexPoints([[0, 0]]))).toBe(false);
+  });
+});
+
+describe("matching 3D buildings at rest", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("discards interrupted scans and publishes the completed set once before checking labels", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", { requestIdleCallback: setTimeout, cancelIdleCallback: clearTimeout });
+    let time = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (time += 8));
+    const listeners = new Map<string, (event?: unknown) => void>();
+    const fire = (type: string, event?: unknown) => listeners.get(type)?.(event);
+    const geometry = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [6, 51],
+          [6.001, 51],
+          [6.001, 51.001],
+          [6, 51.001],
+          [6, 51],
+        ],
+      ],
+    };
+    let id = 1;
+    const setFeatureState = vi.fn();
+    const querySourceFeatures = vi.fn(() => [
+      { geometry, properties: { kind: "building_part" } },
+      ...Array(40).fill({ id, geometry, properties: { kind: "building" } }),
+    ]);
+    const map = {
+      on: (type: string, fn: () => void) => listeners.set(type, fn),
+      isMoving: () => false,
+      getLayer: () => ({}),
+      getLayoutProperty: () => "visible",
+      getFeatureState: () => ({}),
+      setFeatureState,
+      querySourceFeatures,
+    };
+    const labels = vi.fn();
+    trackBuildingParts(map as unknown as MapLibreMap, labels);
+    for (const event of ["movestart", "sourcedata"]) {
+      fire("idle");
+      // The query and two batches have run, with matches still to check.
+      for (let i = 0; i < 3; i++) vi.advanceTimersToNextTimer();
+      fire(event, { sourceId: "protomaps", tile: {} });
+      vi.runAllTimers();
+      expect(setFeatureState).not.toHaveBeenCalled();
+      expect(labels).not.toHaveBeenCalled();
+      id++;
+    }
+    fire("idle");
+    vi.runAllTimers();
+    expect(setFeatureState).toHaveBeenCalledExactlyOnceWith(
+      { source: "protomaps", sourceLayer: "buildings", id: 3 },
+      { hasParts: true },
+    );
+    expect(labels).toHaveBeenCalledExactlyOnceWith(true);
+    fire("sourcedata", { sourceId: "owm-flow", tile: {} });
+    fire("idle");
+    vi.runAllTimers();
+    expect(labels).toHaveBeenLastCalledWith(false);
+    fire("sourcedata", { sourceId: "protomaps", tile: {} });
+    fire("idle");
+    fire("remove");
+    vi.runAllTimers();
+    expect(querySourceFeatures).toHaveBeenCalledTimes(3);
   });
 });

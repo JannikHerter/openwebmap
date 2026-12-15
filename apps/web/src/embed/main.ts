@@ -3,10 +3,10 @@ import "./embed.css";
 import type { ErrorEvent, MapLibreEvent, Map as MapLibreMap } from "maplibre-gl";
 import { COUNTRIES_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
-import { direction, language, loadLanguage, t } from "../lib/i18n.ts";
+import { direction, language, languageReady, t } from "../lib/i18n.ts";
 import { loadGl } from "../map/gl.ts";
 import { pmtilesTile } from "../map/pmtiles.ts";
-import { litePixelRatio, usesSoftwareRendering } from "../map/software.ts";
+import { litePixelRatio, syncPixelRatio, usesSoftwareRendering } from "../map/software.ts";
 import {
   BASEMAP_SOURCE,
   buildStyle,
@@ -38,7 +38,7 @@ document.documentElement.lang = language;
 document.documentElement.dir = direction;
 // the UI language's dictionary (its own small file) before the first text: `t` answers in
 // English until then
-await loadLanguage();
+await languageReady;
 
 const media = window.matchMedia?.("(prefers-color-scheme: dark)");
 const isDark = () => (embed.theme ? embed.theme === "dark" : (media?.matches ?? false));
@@ -180,17 +180,15 @@ function startCamera(c: EmbedContent) {
 async function start() {
   const gl = await loadGl();
   gl.addProtocol("pmtiles", pmtilesTile);
-  const lite = usesSoftwareRendering();
-  const style = () =>
-    buildStyle({ dark: isDark(), base: "map", terrain: false, terrain3d: false, lite });
-  const ratio = lite
-    ? litePixelRatio(container.clientWidth, container.clientHeight, window.devicePixelRatio)
-    : undefined;
+  const ratio = litePixelRatio(
+    container.clientWidth,
+    container.clientHeight,
+    window.devicePixelRatio,
+  );
   let map: MapLibreMap;
   try {
     map = new gl.Map({
       container,
-      style: style(),
       ...startCamera(content),
       ...(ratio !== undefined ? { pixelRatio: ratio } : {}),
       // the wide bounds: in a 600×450 frame the desktop ones (CAMERA_BOUNDS) stop zooming out
@@ -217,6 +215,12 @@ async function start() {
     showProblem(t("mapUnavailable"));
     return;
   }
+  // Use this map's renderer and resolve its full resolution before the first frame.
+  const lite = usesSoftwareRendering(map.getCanvas());
+  syncPixelRatio(map, lite);
+  const style = () =>
+    buildStyle({ dark: isDark(), base: "map", terrain: false, terrain3d: false, lite });
+  map.setStyle(style());
   // on the inline end, opposite the card (the top left in Arabic)
   map.addControl(
     new gl.NavigationControl({ showCompass: false }),
