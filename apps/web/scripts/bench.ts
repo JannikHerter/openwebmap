@@ -676,7 +676,12 @@ async function benchSearch() {
           }),
         { pattern: query.expect.source, before },
       );
-      await page.keyboard.type(query.text, { delay: 110 });
+      // Playwright puts its delay before a non-US character and after an ASCII key.
+      // Keep the same cadence either side of the ö in Kölner Dom.
+      for (const char of query.text) {
+        await page.keyboard.type(char);
+        await page.waitForTimeout(110);
+      }
       const seen = await watcher;
       const keys = await page.evaluate(
         () => (window as unknown as { __bench: { keys: number[] } }).__bench.keys,
