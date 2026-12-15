@@ -172,7 +172,7 @@ function SearchBar() {
         return;
       // a native dialog closes on Escape itself; the card behind it stays
       if (document.querySelector("dialog[open]")) return;
-      dispatch({ type: "home" });
+      dispatch({ type: "closePlace" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -216,7 +216,7 @@ function SearchBar() {
                     ? dispatch({ type: "backFromArea" })
                     : view === "reach" && place
                       ? dispatch({ type: "showPlace", place })
-                      : dispatch({ type: "home" })
+                      : dispatch({ type: view === "place" ? "closePlace" : "home" })
               }
             >
               <Icon name="back" />

@@ -67,6 +67,8 @@ export interface Report {
 export interface AppState {
   view: View;
   place?: Place;
+  /** This card was opened from an along-route result. Back resumes the trip. */
+  fromAlongRoute?: boolean;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
   /**
@@ -157,7 +159,8 @@ export const REACH_MINUTES = [10, 15, 30, 60] as const;
 export type Action =
   | { type: "home" }
   /** `lookingUp`: its tags are being looked up (a tapped map label: its photos wait for them). */
-  | { type: "showPlace"; place: Place; lookingUp?: true }
+  | { type: "showPlace"; place: Place; lookingUp?: true; fromAlongRoute?: true }
+  | { type: "closePlace" }
   /** Open the nearby view with one category, optionally around a place. */
   | {
       type: "showCategory";
@@ -377,6 +380,7 @@ export function routeRequestKey(state: AppState): string {
 function home(state: AppState): AppState {
   const {
     place: _place,
+    fromAlongRoute: _along,
     anchor: _anchor,
     areaCenter: _area,
     areaFrom: _from,
@@ -433,8 +437,14 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "place",
         place: action.place,
+        fromAlongRoute: action.fromAlongRoute ?? false,
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
       };
+    }
+    case "closePlace": {
+      if (!state.fromAlongRoute) return home(afterTour(state));
+      const { place: _place, fromAlongRoute: _along, ...rest } = state;
+      return { ...rest, view: "directions" };
     }
     case "lookedUp":
       return state.place?.id === action.id ? { ...state, lookedUp: action.id } : state;
@@ -755,6 +765,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const next: AppState = {
         ...(sameRoute ? rest : clearRoutes(rest)),
         view: action.snapshot.view,
+        fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
         waypoints: action.snapshot.waypoints,
         mode: action.snapshot.mode,
         options: { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options },

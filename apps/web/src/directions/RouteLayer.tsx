@@ -196,7 +196,7 @@ function useRouteTraffic(route: Route | undefined, refreshMs?: number): Congesti
 /** Draws the routes and fits the map to them when new routes arrive. */
 export function RouteLayer() {
   const map = useMap();
-  const { routes, selectedRoute, view, routeStatus, waypoints } = useAppState();
+  const { routes, selectedRoute, view, routeStatus, waypoints, fromAlongRoute } = useAppState();
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
   const visible = view === "directions" || view === "navigating";
@@ -207,6 +207,16 @@ export function RouteLayer() {
   const fittedBounds = useRef<[number, number, number, number] | undefined>(undefined);
   const viewRef = useRef(view);
   viewRef.current = view;
+
+  // The place pin's flyTo leaves its padding on the map. Adding the directions sheet's
+  // padding to it can leave no room to fit the trip on a phone.
+  useEffect(() => {
+    if (!map || view !== "place" || !fromAlongRoute) return;
+    return () => {
+      if (viewRef.current === "directions")
+        map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    };
+  }, [map, view, fromAlongRoute]);
 
   /** Fits the map to the current routes, keeping them clear of the panel / bottom sheet. */
   const fit = useCallback(

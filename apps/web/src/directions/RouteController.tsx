@@ -25,7 +25,10 @@ export function RouteController() {
   const track = mode === "transit" ? undefined : activeTrack(state);
   useEffect(() => rememberTrack(state.track), [state.track]);
   const dispatch = useDispatch();
-  const active = view === "directions" || view === "navigating";
+  // Inspecting a place along the route keeps the trip active. Fetching it again on Back
+  // would replace the user's chosen alternative with the first route.
+  const active =
+    view === "directions" || view === "navigating" || (view === "place" && !!state.fromAlongRoute);
   const points = waypoints.filter((w) => w !== null).map((w) => w.lngLat);
   const complete =
     waypoints.every((w) => w !== null) && points.length >= 2 && !invalidTruck(mode, options);

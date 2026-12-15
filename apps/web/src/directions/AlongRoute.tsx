@@ -73,7 +73,7 @@ function useAlongLayer(places: AlongPlace[]) {
     });
     const onClick = (e: MapLayerMouseEvent) => {
       const place = places.find((p) => p.id === e.features?.[0]?.properties?.id);
-      if (place) dispatch({ type: "showPlace", place });
+      if (place) dispatch({ type: "showPlace", place, fromAlongRoute: true });
     };
     map.on("click", "owm-along-dots", onClick);
     return () => {
@@ -156,7 +156,7 @@ export function AlongRoute({ route }: { route: Route }) {
               <button
                 type="button"
                 className="list-item"
-                onClick={() => dispatch({ type: "showPlace", place: p })}
+                onClick={() => dispatch({ type: "showPlace", place: p, fromAlongRoute: true })}
               >
                 <span>
                   <span className="result-name">{p.name}</span>
