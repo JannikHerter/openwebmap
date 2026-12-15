@@ -269,6 +269,46 @@ describe("the service worker's install", () => {
     expect(await cachedPage(caches)).toBe(page("new"));
   });
 
+  it.each(["/assets/later.js", "/map-assets/font/0-255.pbf", "/map-sprites/new/light.png"])(
+    "serves %s while writing its offline copy",
+    async (url) => {
+      files = { [url]: "downloaded" };
+      const caches = installed();
+      const shell = caches.get(SHELL) as MemoryCache;
+      const put = shell.put.bind(shell);
+      const order: string[] = [];
+      // All other cache and network operations here settle in microtasks.
+      shell.put = async (request, response) => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        order.push("write");
+        await put(request, response);
+      };
+      const waits: Promise<unknown>[] = [];
+      const response = await worker(caches).fetch(url, waits);
+      order.push("response");
+      expect(await response?.text()).toBe("downloaded");
+      await Promise.all(waits);
+      expect(order).toEqual(["response", "write"]);
+      expect(await (await shell.match(url))?.text()).toBe("downloaded");
+    },
+  );
+
+  it("a full cache doesn't take an online view or its labels down with it", async () => {
+    const caches = installed();
+    const shell = caches.get(SHELL) as MemoryCache;
+    shell.put = async () => {
+      throw new Error("quota exceeded");
+    };
+    const sw = worker(caches);
+    for (const url of ["/assets/later.js", "/map-assets/font/0-255.pbf"]) {
+      files = { [url]: "online" };
+      const waits: Promise<unknown>[] = [];
+      expect(await (await sw.fetch(url, waits))?.text()).toBe("online");
+      await Promise.all(waits);
+      expect(await shell.match(url)).toBeUndefined();
+    }
+  });
+
   it("keeps the previous release's files for tabs still running it", async () => {
     const v1 = new MemoryCache();
     for (const p of ["/", "/assets/index-old.js", "/assets/settings-old.js"])
