@@ -648,9 +648,19 @@ fn gather(
             return true;
         }
         let mut near = 0;
-        for cells in &ctx.cells {
+        let mut first_count = 0;
+        for (i, cells) in ctx.cells.iter().enumerate() {
+            // After the first block and its parent, local_levels only asks for finer
+            // 3×3 blocks inside the first one. A complete first block already has
+            // those ids. Still count repeats while they could change whether we widen.
+            if i >= 2 && first_count < kl && (first_count == 0 || near >= NEAR_WANTED) {
+                break;
+            }
             let q = ctx.with_filters(clone(&must), Some(cells), x(), hn);
             let ids = e.first_k(searcher, q.as_ref(), kl);
+            if i == 0 {
+                first_count = ids.len();
+            }
             near += ids.len();
             add(found, ids, rank, hn);
         }
@@ -890,16 +900,23 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         // fuzzy queries are the expensive ones: globally and in the bias cells only
         let clone = |v: &Vec<Box<dyn Query>>| v.iter().map(|q| q.box_clone()).collect::<Vec<_>>();
         let fq = ctx.with_filters(clone(&must), None, None, false);
-        add(&mut fz, e.first_k(&searcher, fq.as_ref(), K_GLOBAL), 1, false);
-        // the bias cells and the finest level around the point
-        let mut levels: Vec<&Vec<String>> = ctx.cells.iter().take(1).collect();
-        if let Some(z12) = ctx.cells.iter().skip(1).find(|c| c.first().is_some_and(|t| t.starts_with("12/")))
-        {
-            levels.push(z12);
-        }
-        for cells in levels.into_iter().take(weights().fuzzy_on as usize - 1) {
-            let fq = ctx.with_filters(clone(&must), Some(cells), None, false);
-            add(&mut fz, e.first_k(&searcher, fq.as_ref(), K_LOCAL), 1, false);
+        let global = e.first_k(&searcher, fq.as_ref(), K_GLOBAL);
+        // As in gather, a cell only narrows the global query. If it found fewer than the
+        // limit, we have every match already. Count before removing previously scored ids.
+        let complete = global.len() < K_GLOBAL;
+        add(&mut fz, global, 1, false);
+        if !complete {
+            // the bias cells and the finest level around the point
+            let mut levels: Vec<&Vec<String>> = ctx.cells.iter().take(1).collect();
+            if let Some(z12) =
+                ctx.cells.iter().skip(1).find(|c| c.first().is_some_and(|t| t.starts_with("12/")))
+            {
+                levels.push(z12);
+            }
+            for cells in levels.into_iter().take(weights().fuzzy_on as usize - 1) {
+                let fq = ctx.with_filters(clone(&must), Some(cells), None, false);
+                add(&mut fz, e.first_k(&searcher, fq.as_ref(), K_LOCAL), 1, false);
+            }
         }
         fz.retain(|id, _| !seen.contains(id));
         if !fz.is_empty() {
@@ -1464,9 +1481,14 @@ fn score(
             }
         }
         let name_words = word_set(info.n.values());
-        let mut ctx_words = word_set(info.s.iter().flat_map(|s| s.values()));
-        for t in &info.r {
-            ctx_words.extend(t.split(' ').map(str::to_string));
+        // A whole word or prefix in the name wins before address words are consulted.
+        // For those names, avoid building a second set from the street and every locality.
+        let mut ctx_words = HashSet::new();
+        if fuzzy || !ctx.words.iter().all(|w| name_words.iter().any(|n| n.starts_with(w.as_str()))) {
+            ctx_words = word_set(info.s.iter().flat_map(|s| s.values()));
+            for t in &info.r {
+                ctx_words.extend(t.split(' ').map(str::to_string));
+            }
         }
         let (m, corrected) = matches(&ctx.words, ctx.last_partial, &name_words, &ctx_words, fuzzy);
         let cov = coverage(&m, ctx.last_partial);
@@ -1590,7 +1612,7 @@ fn score(
         } else {
             rerank::rerank(q, &vw)
         };
-        let name_n = info.n.get("default").map(|n| text::norm_phrase(n)).unwrap_or_default();
+        let name_n = vw.local.unwrap_or_default();
         let all = m
             .iter()
             .all(|k| matches!(k, Match::NameWord | Match::NamePrefix | Match::CtxWord | Match::CtxPrefix));
@@ -1617,7 +1639,7 @@ fn score(
             all,
             other,
             group: feature_class(&info.o, &info.k)
-                .and_then(|c| info.n.get("default").map(|n| (text::norm_phrase(n), c))),
+                .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
             city: city_named(e, &info, q, name_n.as_str(), &mut part_cache),
             key: name_n,
         });
