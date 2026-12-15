@@ -17,6 +17,14 @@ private val PLUG_TAGS = mapOf(
 
 private fun hasSocket(value: String?) = value != null && value != "no" && value != "0"
 
+/** Android Auto: bicycle charging alone does not imply car charging. Keep shared sites and
+ * stations where OSM says nothing about the vehicle. */
+fun isCarCharger(tags: Map<String, String>): Boolean = when (tags["motorcar"]) {
+    "no" -> false
+    "yes" -> true
+    else -> tags["bicycle"] != "yes" || PLUG_TAGS.values.any { keys -> keys.any { hasSocket(tags[it]) } }
+}
+
 private val KW = Regex("(\\d+(?:[.,]\\d+)?)\\s*(kw|w)?\\s*$", RegexOption.IGNORE_CASE)
 
 /** "50 kW", "22kW", "150" → kW; "3 x 22 kW" counts per plug. */

@@ -65,12 +65,18 @@ fun alongTheLine(shape: List<LngLat>, places: List<Place>, maxOffM: Double = MAX
  * that come after this point of the route (Android Auto, while driving it; the web app
  * searches before a trip only).
  */
-suspend fun searchAlongRoute(geocoder: Geocoder, shape: List<LngLat>, osmTags: List<String>, aheadOfM: Double? = null): List<AlongPlace> = coroutineScope {
+suspend fun searchAlongRoute(
+    geocoder: Geocoder,
+    shape: List<LngLat>,
+    osmTags: List<String>,
+    aheadOfM: Double? = null,
+    carChargersOnly: Boolean = false,
+): List<AlongPlace> = coroutineScope {
     val (points, radiusKm) = samplePoints(shape, aheadOfM ?: 0.0)
     val results = points.map { p ->
         async {
             try {
-                geocoder.nearby(p, osmTags, radiusKm = radiusKm, limit = 30)
+                geocoder.nearby(p, osmTags, radiusKm = radiusKm, limit = 30, carChargersOnly = carChargersOnly)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

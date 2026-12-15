@@ -12,6 +12,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceAddr
+import org.openwebmap.app.core.model.isCarCharger
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.max
@@ -632,8 +633,17 @@ class Geocoder(
      * Places of given OSM tags (e.g. "amenity:restaurant") around a point, nearest first, with
      * their OSM details (opening hours, cuisine, …).
      */
-    suspend fun nearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): List<Place> =
-        findNearby(center, osmTags, radiusKm, limit).places
+    suspend fun nearby(
+        center: LngLat,
+        osmTags: List<String>,
+        radiusKm: Double = 5.0,
+        limit: Int = 30,
+        carChargersOnly: Boolean = false,
+    ): List<Place> {
+        if (!carChargersOnly) return findNearby(center, osmTags, radiusKm, limit).places
+        // Ask for the index's maximum before applying the car host's (often six-row) limit.
+        return findNearby(center, osmTags, radiusKm, limit = 50).places.filter { isCarCharger(it.tags) }.take(limit)
+    }
 
     /**
      * `nearby`, saying whether the phone answered. More tags than one question takes (things to

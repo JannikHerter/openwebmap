@@ -87,7 +87,10 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
             val carAlongM = nav.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
             state = try {
                 // only what is still ahead: a fuel station passed is no stop to add
-                val ahead = searchAlongRoute(env.container.geocoder, route.shape, category.osmTags, aheadOfM = carAlongM)
+                val ahead = searchAlongRoute(
+                    env.container.geocoder, route.shape, category.osmTags, aheadOfM = carAlongM,
+                    carChargersOnly = category == Category.CHARGING,
+                )
                 State.Found(ahead, route, carAlongM)
             } catch (e: CancellationException) {
                 throw e

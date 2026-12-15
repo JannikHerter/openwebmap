@@ -130,7 +130,10 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
             else location.awaitRecentFix(20_000)?.lngLat
             state = if (here == null) State.NoPosition else try {
                 val limit = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-                State.Found(env.container.geocoder.nearby(here, category.osmTags, NEARBY_RADIUS_KM, limit), here)
+                val places = env.container.geocoder.nearby(
+                    here, category.osmTags, NEARBY_RADIUS_KM, limit, carChargersOnly = category == Category.CHARGING,
+                )
+                State.Found(places, here)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

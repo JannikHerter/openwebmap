@@ -64,6 +64,24 @@ class AlongRouteScreenTest : CarTest() {
     }
 
     @Test
+    fun `charging nearby and on the way only offers the shared site to the driver`() {
+        show(MainScreen(env))
+        startTrip()
+        val at = state.route.shape[60]
+        http.nearbyAnswer = """{"features":[
+            {"geometry":{"coordinates":[${at.lon},${at.lat}]},"properties":{"osm_type":"N","osm_id":1,"name":"Lockers","extra":{"bicycle":"yes"}}},
+            {"geometry":{"coordinates":[${at.lon},${at.lat}]},"properties":{"osm_type":"N","osm_id":2,"name":"Shared","extra":{"bicycle":"yes","motorcar":"yes"}}}
+        ]}"""
+        val nearby = show(NearbyScreen(env, Category.CHARGING))
+        idle(100)
+        assertEquals(listOf("Shared"), (nearby.onGetTemplate() as ListTemplate).rows().map { it.title.toString() })
+
+        val along = show(AlongPlacesScreen(env, Category.CHARGING))
+        idle(500)
+        assertEquals(listOf("Shared"), (along.onGetTemplate() as ListTemplate).rows().map { it.title.toString() })
+    }
+
+    @Test
     fun `a place passed while the list was open is not added, the list is asked again`() {
         show(MainScreen(env))
         startTrip()
