@@ -53,25 +53,40 @@ class AboutTest {
                 }
             }
         }
+        savePages(language, scroll)
         compose.onNodeWithText(title).assertExists()
         compose.onNodeWithText("©swisstopo").assertExists()
-        val links = mutableSetOf<String>()
+        val by = "https://creativecommons.org/licenses/by/4.0/"
+        val dlBy = "https://www.govdata.de/dl-de/by-2-0"
+        val dlZero = "https://www.govdata.de/dl-de/zero-2-0"
+        val expected = mutableMapOf(
+            "ACT " to "https://creativecommons.org/publicdomain/zero/1.0/",
+            "BOSA" to by, "Österreichisches Adressregister" to by,
+            "LGL" to dlBy, "LVermGeoRP" to dlBy, "GeoSN" to dlBy,
+            "Geobasis NRW" to dlZero, "Geoportal Berlin" to dlZero,
+        )
         val layout = SemanticsActions.GetTextLayoutResult
         for (node in compose.onAllNodes(SemanticsMatcher.keyIsDefined(layout)).fetchSemanticsNodes()) {
             val results = mutableListOf<TextLayoutResult>()
             node.config[layout].action?.invoke(results)
             val result = results.single()
             val text = result.layoutInput.text
-            assertFalse("Clipped in $language: $text", result.hasVisualOverflow)
-            for (link in text.getLinkAnnotations(0, text.length)) links.add((link.item as LinkAnnotation.Url).url)
+            // Compose recreates the paragraph at the available width for plain text.
+            // A short heading can be narrower than that paragraph. Check the lines themselves.
+            assertFalse("Clipped vertically in $language: $text", result.didOverflowHeight)
+            for (line in 0 until result.lineCount) {
+                val right = result.getLineRight(line)
+                assertTrue("Clipped in $language ($right of ${result.size.width} px): $text", right <= result.size.width + 1f)
+            }
+            val provider = expected.keys.firstOrNull { it in text.text } ?: continue
+            val url = expected.remove(provider)
+            val links = text.getLinkAnnotations(0, text.length)
+            assertTrue("Missing $url in $language: $text", links.any { (it.item as LinkAnnotation.Url).url == url })
         }
-        assertTrue("Missing licence links in $language: $links", links.containsAll(listOf(
-            "https://creativecommons.org/publicdomain/zero/1.0/",
-            "https://creativecommons.org/licenses/by/4.0/",
-            "https://www.govdata.de/dl-de/by-2-0",
-            "https://www.govdata.de/dl-de/zero-2-0",
-        )))
+        assertTrue("Missing credits in $language: ${expected.keys}", expected.isEmpty())
+    }
 
+    private fun savePages(language: String, scroll: ScrollState) {
         // Keep the pages with the managed device's test report for visual review.
         val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         File(dir).mkdirs()
