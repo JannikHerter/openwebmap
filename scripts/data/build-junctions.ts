@@ -10,7 +10,7 @@
  */
 import { createReadStream, createWriteStream, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
+import { geoJsonSeq } from "./lines.ts";
 
 const [input, tilesOut, jsonDir] = process.argv.slice(2);
 if (!input || !tilesOut || !jsonDir) {
@@ -28,14 +28,10 @@ const json: Record<"cycling" | "hiking", Array<[number, number, string]>> = {
   hiking: [],
 };
 const seen = new Set<string>();
-for await (const line of createInterface({ input: createReadStream(input) })) {
-  if (!line.trim()) continue;
-  // GeoJSONSeq may start records with the RS character (RFC 8142)
-  const text = line.startsWith(String.fromCharCode(0x1e)) ? line.slice(1) : line;
-  const f = JSON.parse(text) as {
-    geometry?: { type: string; coordinates: [number, number] };
-    properties: Record<string, unknown>;
-  };
+for await (const f of geoJsonSeq<{
+  geometry?: { type: string; coordinates: [number, number] };
+  properties: Record<string, unknown>;
+}>(createReadStream(input))) {
   if (f.geometry?.type !== "Point") continue;
   const [lon, lat] = f.geometry.coordinates.map(round) as [number, number];
   for (const [network, key] of [
