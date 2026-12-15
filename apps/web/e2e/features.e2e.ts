@@ -1804,7 +1804,11 @@ test("live location: the link shows the sharer's position, then the end", async 
   }
 });
 
-test("live location: the nearby list doesn't look around the sharer", async ({ page, browser }) => {
+test("live location: the nearby list doesn't look around the sharer", async ({
+  page,
+  browser,
+  devBuild,
+}) => {
   const relay = fakeLiveRelay("e2eNearbyLive001");
   await page.context().route("**/api/places/v1/live**", relay);
   // the sharer in Berlin (the config's position)
@@ -1833,19 +1837,26 @@ test("live location: the nearby list doesn't look around the sharer", async ({ p
     });
     try {
       await viewer.goto(path);
-      await expect(viewer.locator(".live-marker")).toBeVisible({ timeout: 20_000 });
-      // the map at the sharer (zoomed in to the street), as the list opens
-      await expect
-        .poll(() =>
-          viewer.evaluate(() => {
-            const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
-            const c = map?.getCenter();
-            return map && c && map.getZoom() >= 14.9
-              ? Math.hypot(c.lng - 13.405, c.lat - 52.52)
-              : 99;
-          }),
-        )
-        .toBeLessThan(0.01);
+      const marker = viewer.locator(".live-marker");
+      await expect(marker).toBeVisible({ timeout: 20_000 });
+      if (devBuild) {
+        // the map at the sharer (zoomed in to the street), as the list opens
+        await expect
+          .poll(() =>
+            viewer.evaluate(() => {
+              const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+              const c = map?.getCenter();
+              return map && c && map.getZoom() >= 14.9
+                ? Math.hypot(c.lng - 13.405, c.lat - 52.52)
+                : 99;
+            }),
+          )
+          .toBeLessThan(0.01);
+      } else {
+        // Berlin can already be in view at startup. Wait for street scale before opening the list.
+        await expect(viewer.locator(".maplibregl-ctrl-scale")).toHaveText("100 m");
+        await expect(marker).toBeInViewport({ ratio: 1 });
+      }
       await viewer.getByRole("button", { name: "Restaurants" }).click();
       await check(viewer);
       return asked;
