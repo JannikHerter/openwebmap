@@ -76,7 +76,9 @@ test("directions from a shared link show a route with live traffic info", async 
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".route-summary")).toContainText("min");
-  await expect(page.locator(".traffic-summary")).toBeVisible();
+  // With no delay, the summary waits for coverage. The fixture retries a rate-limited
+  // sources request for up to 12 s.
+  await expect(page.locator(".traffic-summary")).toBeVisible({ timeout: 15_000 });
 });
 
 test("a car trip lists the alternative Valhalla drops", async ({ page }) => {
