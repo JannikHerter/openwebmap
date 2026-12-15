@@ -12,8 +12,8 @@
  * one line, end to end; pieces that don't join it (a spur, a variant) are left out.
  */
 import { createReadStream, renameSync, writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { encodePolyline, simplifyLine } from "../../packages/shared/src/polyline.ts";
+import { geoJsonSeq } from "./lines.ts";
 
 export type Point = [number, number];
 
@@ -233,11 +233,8 @@ if (import.meta.main) {
   }
   const routes: HikingRoute[] = [];
   const seen = new Set<string>();
-  for await (const raw of createInterface({ input: createReadStream(input) })) {
-    if (!raw.trim()) continue;
-    // GeoJSONSeq may start records with the RS character (RFC 8142)
-    const line = raw.startsWith(String.fromCharCode(0x1e)) ? raw.slice(1) : raw;
-    const route = routeOf(JSON.parse(line) as Input);
+  for await (const feature of geoJsonSeq<Input>(createReadStream(input))) {
+    const route = routeOf(feature);
     // a relation on a border is in two country extracts
     if (!route || seen.has(route.id)) continue;
     seen.add(route.id);
