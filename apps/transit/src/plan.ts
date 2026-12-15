@@ -617,10 +617,14 @@ export async function withoutSteps(
       const legs = [...it.legs];
       const firstIndex = 0;
       const lastIndex = legs.length - 1;
-      for (const i of new Set([firstIndex, lastIndex])) {
+      // The walks can be checked together, but apply the first detour before testing
+      // the last against the trip's time window. A direct walk has just one check.
+      const walks = [...new Set([firstIndex, lastIndex])].flatMap((i) => {
         const leg = legs[i];
-        if (!isWalk(leg)) continue;
-        const r = await check(leg);
+        return isWalk(leg) ? [{ i, leg, result: check(leg) }] : [];
+      });
+      for (const { i, leg, result } of walks) {
+        const r = await result;
         if (!r.ok) {
           legs[i] = { ...leg, steps: true };
           continue;
