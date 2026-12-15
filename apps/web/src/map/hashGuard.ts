@@ -5,8 +5,8 @@ import type { Map as MapLibreMap } from "maplibre-gl";
  * internal (MapLibre 6.19), and kept in its minified build.
  */
 export interface MapHash {
-  /** Writes the view into the URL, at most every 300 ms; the `moveend` listener. */
-  _updateHash: () => ReturnType<typeof setTimeout> | null;
+  /** The `moveend` listener. Hash.remove() calls it without an event to get the timer. */
+  _updateHash: (event?: unknown) => ReturnType<typeof setTimeout> | null;
   /** Writes the map's view into the URL now. */
   _updateHashUnthrottled: () => void;
   /** The URL's `map=` value, split at "/". */
@@ -19,7 +19,7 @@ export interface MapHash {
 const WRITE_MS = 300;
 
 /** MapLibre's `throttle`: at once, then at most once every `ms`, the last call. */
-function throttle(fn: () => void, ms: number): () => ReturnType<typeof setTimeout> | null {
+function throttle(fn: () => void, ms: number): MapHash["_updateHash"] {
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const later = () => {
@@ -29,7 +29,14 @@ function throttle(fn: () => void, ms: number): () => ReturnType<typeof setTimeou
     fn();
     timer = setTimeout(later, ms);
   };
-  return () => {
+  return (event) => {
+    if (event === undefined) {
+      // Hash.remove() clears the returned timer. Forget it too so addTo() can resume.
+      const current = timer;
+      timer = null;
+      pending = false;
+      return current;
+    }
     pending = true;
     if (!timer) later();
     return timer;
@@ -71,8 +78,11 @@ export function guardHashWrites(map: MapLibreMap): void {
     write.call(hash);
     written = read.call(hash).join("/");
   };
-  // MapLibre's own listener; `remove()` and `addTo()` (LiveShare) use the property, so ours
+  // The constructor's jumpTo and resize already queued a write. Cancel it as Hash.remove()
+  // would, before replacing the listener. Otherwise it can run after remove() deletes _map.
   map.off("moveend", hash._updateHash);
+  clearTimeout(hash._updateHash() ?? undefined);
+  guarded(); // resize may have moved the initial view to fit the bounds
   hash._updateHash = throttle(guarded, WRITE_MS);
   map.on("moveend", hash._updateHash);
 }

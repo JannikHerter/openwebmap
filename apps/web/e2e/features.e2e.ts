@@ -1667,6 +1667,8 @@ test("live location: the link shows the sharer's position, then the end", async 
   expect(link).toMatch(/\?live=[\w-]{16}#k=[\w-]{43}$/);
 
   const viewer = await browser.newPage();
+  const errors: string[] = [];
+  viewer.on("pageerror", (error) => errors.push(error.message));
   await viewer.route("**/api/places/v1/live**", relay);
   // what the viewer asks our APIs about the area in view: nothing, while watching (ADR 0009)
   const aboutTheArea: string[] = [];
@@ -1689,6 +1691,7 @@ test("live location: the link shows the sharer's position, then the end", async 
     // would be asked by then is what this checks for
     await viewer.waitForTimeout(3000);
     expect(viewer.url()).not.toContain("map=");
+    expect(errors).toEqual([]); // no startup write into the disconnected map hash
     // no traffic requests around the sharer while watching (they'd tell the server where), nor
     // the area card's: the town, its weather and the traffic summary
     expect(aboutTheArea).toEqual([]);
@@ -1718,6 +1721,9 @@ test("live location: the link shows the sharer's position, then the end", async 
       "/api/traffic/v1/summary",
     ];
     expect(aboutTheArea.filter((url) => card.some((p) => url.includes(p)))).toEqual([]);
+    // After leaving the shared view, moving the map updates the URL again.
+    await viewer.locator(".maplibregl-canvas").press("ArrowRight");
+    await expect(viewer).toHaveURL(/#map=/);
   } finally {
     await viewer.close();
   }

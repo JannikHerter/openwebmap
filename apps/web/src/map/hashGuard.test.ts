@@ -5,24 +5,27 @@ import { guardHashWrites, type MapHash } from "./hashGuard.ts";
 /** A map with MapLibre's hash handler, reduced to the URL's `map=` and the map's view. */
 function fakeMap(url: string) {
   const state = { url, view: url };
-  const listeners = new Set<() => void>();
+  type Listener = (event: { type: string }) => void;
+  const listeners = new Set<Listener>();
   const hash: MapHash = {
-    _updateHash: () => null,
+    _updateHash: () => startup,
     _updateHashUnthrottled: () => {
       state.url = state.view;
     },
     _getCurrentHash: () => state.url.split("/"),
     _isValidHash: (h) => h.length >= 3 && h.every((v) => v !== "" && !Number.isNaN(Number(v))),
   };
+  // MapLibre's constructor already queued a write (jumpTo, then resize).
+  const startup = setTimeout(hash._updateHashUnthrottled, 300);
   listeners.add(hash._updateHash);
   const map = {
     _hash: hash,
-    on: (_: "moveend", fn: () => void) => listeners.add(fn),
-    off: (_: "moveend", fn: () => void) => listeners.delete(fn),
+    on: (_: "moveend", fn: Listener) => listeners.add(fn),
+    off: (_: "moveend", fn: Listener) => listeners.delete(fn),
   };
   const moveTo = (view: string) => {
     state.view = view;
-    for (const fn of listeners) fn();
+    for (const fn of listeners) fn({ type: "moveend" });
   };
   return { map: map as unknown as MapLibreMap, hash, state, listeners, moveTo };
 }
@@ -36,6 +39,14 @@ describe("guardHashWrites", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("keeps the initial view adjusted by the map's bounds on resize", () => {
+    const { map, state } = fakeMap("6/51.3/8.6");
+    state.view = "6/51.3/9.41";
+    guardHashWrites(map);
+    vi.advanceTimersByTime(300);
+    expect(state.url).toBe(state.view);
   });
 
   it("writes the view after a move, the last of quick ones 300 ms later", () => {
@@ -73,10 +84,19 @@ describe("guardHashWrites", () => {
     expect(state.url).toBe(AACHEN);
   });
 
-  it("writes over what isn't a view (the hash taken out while watching a live location)", () => {
-    const { map, state, moveTo } = fakeMap(HAMBURG);
+  it("cancels the startup and guarded writes while watching a live location, then resumes", () => {
+    const { map, hash, state, listeners, moveTo } = fakeMap(HAMBURG);
     guardHashWrites(map);
+    moveTo(HAMBURG);
+    moveTo("12/53.7/10");
+    // Hash.remove() disconnects the listener and clears the timer it returns.
+    listeners.delete(hash._updateHash);
+    clearTimeout(hash._updateHash() ?? undefined);
     state.url = "";
+    moveTo(AACHEN);
+    vi.advanceTimersByTime(600);
+    expect(state.url).toBe("");
+    listeners.add(hash._updateHash);
     moveTo(AACHEN);
     expect(state.url).toBe(AACHEN);
   });
