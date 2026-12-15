@@ -39,7 +39,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **Weather**: rain radar (DWD; MeteoSwiss and GeoSphere Austria in Switzerland, Liechtenstein
   and Austria) and official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux), also
   along your route. (KNMI needs a free API key in production: the anonymous one's quota is shared.)
-- **EV charging**: live availability (NL, LU, DE, CH), the German charger register, filters for
+- **EV charging**: live availability (NL, LU, DE, CH), the German charger register, Belgium's
+  charge points and prices, filters for
   plug type and fast charging, and charging stops planned on long drives.
 - **Outdoors and indoors**: hiking and cycling route networks, indoor floor plans with a
   floor picker, historic aerial photos (NL), where street photos exist, and a globe view.

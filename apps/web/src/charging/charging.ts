@@ -15,10 +15,11 @@ const CREDITED: Record<ChargeLocation["source"], true> = {
   ocpdb: true,
   bnetza: true,
   bfe: true,
+  ecomovement: true,
 };
 const SOURCES_PARAM = Object.keys(CREDITED).join(",");
 
-/** Live charging locations in a bbox (our places service: NL, LU, DE, CH). */
+/** Live charging locations in a bbox (our places service: NL, LU, DE, CH, BE). */
 export async function fetchCharging(
   [w, s, e, n]: [number, number, number, number],
   signal?: AbortSignal,
