@@ -1,5 +1,5 @@
 /**
- * How fast the app feels: page load, panning, wheel zoom, a jump to an unseen area, search as
+ * How fast the app feels: page load, panning, wheel or pinch zoom, a jump to an unseen area, search as
  * you type, and a click on a place, timed in a real Chromium on the GPU. Works against any
  * build of the app, the production site included (it finds the map instance through React,
  * so it needs no `window.__owmMap`), and prints medians of several runs.
@@ -509,7 +509,9 @@ async function benchZoom(kind: "zoom" | "button") {
   console.log(
     kind === "button"
       ? "button: Zoom in once from zoom 13"
-      : "zoom: ten wheel notches in at the middle, from zoom 13",
+      : mobile
+        ? "zoom: spread two fingers at the centre, from zoom 13"
+        : "zoom: ten wheel notches in at the middle, from zoom 13",
   );
   await eachRun(async (page, target, city) => {
     const vp = page.viewportSize() ?? { width: 1600, height: 1000 };
@@ -517,8 +519,10 @@ async function benchZoom(kind: "zoom" | "button") {
       await jumpTo(page, { center: [city.lon, city.lat], zoom: 13, pitch: 0, bearing: 0 });
       await untilIdle(page, 0);
       const button = page.getByRole("button", { name: "Zoom in", exact: true });
+      const pinch =
+        kind === "zoom" && mobile ? await page.context().newCDPSession(page) : undefined;
       if (kind === "button") await button.waitFor();
-      else await page.mouse.move(vp.width * 0.6, vp.height / 2);
+      else if (!pinch) await page.mouse.move(vp.width * 0.6, vp.height / 2);
       await startFrames(page);
       let t0: number;
       if (kind === "button") {
@@ -528,6 +532,29 @@ async function benchZoom(kind: "zoom" | "button") {
           el.click();
           return start;
         });
+      } else if (pinch) {
+        // A wheel in phone emulation moves less than one level, so no new tiles arrive.
+        const fingers = (span: number) => [
+          { id: 1, x: vp.width / 2 - span, y: vp.height / 2 },
+          { id: 2, x: vp.width / 2 + span, y: vp.height / 2 },
+        ];
+        t0 = await now(page);
+        await pinch.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: fingers(30),
+        });
+        for (let i = 1; i <= 20; i++) {
+          await pinch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: fingers(30 + 6 * i),
+          });
+          await page.waitForTimeout(16);
+        }
+        // Hold the final distance past MapLibre's 160 ms inertia window so every run
+        // ends at the same zoom, independent of the frame rate.
+        await page.waitForTimeout(175);
+        await pinch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await pinch.detach();
       } else {
         t0 = await now(page);
         for (let n = 0; n < 10; n++) {
