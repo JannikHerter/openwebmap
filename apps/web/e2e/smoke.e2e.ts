@@ -558,7 +558,9 @@ test("offices and healthcare places from our own tiles open their card like the 
   await mapIdle(page);
   const found = await page.evaluate(() => {
     const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-    const inTiles = map.querySourceFeatures("owm-overlays", { sourceLayer: "pois" }).length;
+    // the archive's own list of layers (its metadata), not what the map has loaded
+    const source = map.getSource("owm-overlays") as { vectorLayerIds?: string[] } | undefined;
+    const inArchive = source?.vectorLayerIds?.includes("pois") ?? false;
     // the one nearest the middle: the search box and the chips cover the map's top
     const middle = map.project(map.getCenter());
     const drawn = map
@@ -575,11 +577,11 @@ test("offices and healthcare places from our own tiles open their card like the 
       )
       .sort((a, b) => a.p.dist(middle) - b.p.dist(middle));
     const f = drawn[0];
-    return { inTiles, target: f ? { x: f.p.x, y: f.p.y, name: f.name } : null };
+    return { inArchive, target: f ? { x: f.p.x, y: f.p.y, name: f.name } : null };
   });
   // an overlay archive built before the extra POIs has no `pois` layer: nothing to test
-  test.skip(found.inTiles === 0, "the overlay archive has no pois layer (build-overlays.sh)");
-  // the tiles have them: some must be drawn
+  test.skip(!found.inArchive, "the overlay archive has no pois layer (build-overlays.sh)");
+  // the archive has them: some must be drawn here
   const target = found.target;
   expect(target).not.toBeNull();
   if (!target) return;

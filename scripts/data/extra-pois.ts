@@ -8,6 +8,8 @@
  * Input: osmium export (GeoJSONSeq with `@type`/`@id`) on stdin; output: GeoJSONSeq for
  * tippecanoe on stdout. Used by build-overlays.sh.
  */
+import { geoJsonSeq } from "./lines.ts";
+
 type Position = number[];
 interface Input {
   geometry?: { type: string; coordinates: unknown } | null;
@@ -116,27 +118,10 @@ export function extraPoi(f: Input): ExtraPoi | undefined {
   };
 }
 
-/**
- * The records of GeoJSONSeq, split at "\n" only: readline also ends a line at U+2028, which
- * OSM tags contain (a doctor's practice in the 2026-12 extract), and cuts the record there.
- */
-async function* records(input: AsyncIterable<string>): AsyncGenerator<string> {
-  let rest = "";
-  for await (const chunk of input) {
-    const lines = (rest + chunk).split("\n");
-    rest = lines.pop() ?? "";
-    yield* lines;
-  }
-  yield rest;
-}
-
 if (import.meta.main) {
   let count = 0;
-  for await (const line of records(process.stdin.setEncoding("utf8"))) {
-    if (!line.trim()) continue;
-    // GeoJSONSeq may start records with the RS character (RFC 8142)
-    const json = line.startsWith(String.fromCharCode(0x1e)) ? line.slice(1) : line;
-    const poi = extraPoi(JSON.parse(json) as Input);
+  for await (const f of geoJsonSeq<Input>(process.stdin)) {
+    const poi = extraPoi(f);
     if (!poi) continue;
     count++;
     process.stdout.write(`${JSON.stringify(poi)}\n`);
