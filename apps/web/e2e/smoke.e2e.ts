@@ -46,6 +46,9 @@ test("a city found by search is outlined on the map, until its card closes", asy
 }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.goto("/");
+  // Let the map preload the place card. Then the sheet can open early enough to
+  // interrupt the flight while the map is still too far out to show the outline.
+  await mapIdle(page);
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Gundremmingen");
   await page.getByRole("option").filter({ hasText: "Gundremmingen" }).first().click();
   await expect(page.getByRole("article", { name: /Gundremmingen/ })).toBeVisible();
