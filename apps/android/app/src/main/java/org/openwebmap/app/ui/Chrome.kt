@@ -189,8 +189,8 @@ fun nearbyTitle(place: Place): String = when {
 }
 
 /**
- * Home, work and the nearby categories, in one row that scrolls sideways. `near`: the
- * categories around that place (its card is open), without the ways home and to work.
+ * Directions, home, work and nearby categories. With a place card open (`near`), only
+ * the categories around that place: the card has its own directions button.
  */
 @Composable
 fun ShortcutChips(
@@ -206,7 +206,8 @@ fun ShortcutChips(
 ) {
     val content: @Composable () -> Unit = {
         if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search), onMap) { vm.openSearch(near = near) }
-        // where the car was parked, first (web: HomePanel.tsx `ParkedCar`, shown on phones too)
+        if (near == null) MapChip(R.drawable.ic_directions, stringResource(R.string.directions), onMap) { vm.openDirections() }
+        // where the car was parked (web: HomePanel.tsx `ParkedCar`, shown on phones too)
         val parked = vm.prefs.collectAsStateWithLifecycle().value.parked
         if (near == null && parked != null) {
             val context = LocalContext.current

@@ -2276,7 +2276,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- directions ---------------------------------------------------------------------------
 
-    /** Directions from the device's position to a place. */
     /**
      * "Navigate to …" from another app or the car: a route to start, not the train plan the
      * directions were last used for (a connection is read, not navigated).
@@ -2286,15 +2285,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         directionsTo(place)
     }
 
-    fun directionsTo(place: Place) {
+    /** The map opens a fresh planner with "Your location" as the start and no destination. */
+    fun openDirections(from: Place? = null, to: Place? = null) {
+        modeTimesJob?.cancel()
         _ui.update {
             it.copy(
-                from = null, to = place, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
+                from = from, to = to, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(), ev = null,
+                following = false, // a moving position must not pull the map away from the route
+                routeLoad = RouteLoad.IDLE, optimizeLoad = Load.IDLE, modeTimes = emptyMap(), modeTimesFor = null,
                 transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
+    }
+
+    /** Directions from the device's position to a place. */
+    fun directionsTo(place: Place) {
+        openDirections(to = place)
         // the destination until the routes are there to fit (or if none can be found)
         _camera.trySend(CameraCommand.FlyTo(place.lngLat, max(viewZoom, 13.0)))
         loadRoutes()
@@ -2557,14 +2565,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             loadRoutes()
             return
         }
-        _ui.update {
-            it.copy(
-                from = place, to = null, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
-                transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
-                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
-            )
-        }
-        push(Panel.DIRECTIONS)
+        openDirections(from = place)
         openSearch(SearchTarget.TO)
     }
 
