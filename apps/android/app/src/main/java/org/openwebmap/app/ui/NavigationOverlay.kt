@@ -105,10 +105,10 @@ fun BoxScope.NavigationOverlay(
     onStop: () -> Unit,
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
-    /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
-    arrival: @Composable () -> Unit = {},
     /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
     card: @Composable (Modifier) -> Unit = {},
+    /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
+    arrival: @Composable () -> Unit = {},
 ) {
     // keep the screen on while navigating (the web app's wake lock)
     val view = LocalView.current
@@ -137,8 +137,9 @@ fun BoxScope.NavigationOverlay(
                     .padding(8.dp),
             )
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                // (not part of what the map keeps clear: the camera stays where it was)
-                card(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+                // (not part of what the map keeps clear: the camera stays where it was; weighted:
+                // the controls are measured first, a long report scrolls in what they leave)
+                card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 8.dp))
                 Column(Modifier.fillMaxWidth().onSizeChanged { onBottomHeight(it.height) }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                         Speed(state, Modifier.padding(12.dp))
@@ -159,7 +160,8 @@ fun BoxScope.NavigationOverlay(
             ) {
                 banner(Modifier.fillMaxWidth())
                 Column {
-                    card(Modifier.fillMaxWidth().padding(bottom = 12.dp))
+                    // (weighted: End stays on a low window, a landscape phone's)
+                    card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = 12.dp))
                     MapCreditsButton(satellite = satellite)
                     Speed(state, Modifier.padding(bottom = 12.dp))
                     Surface(shape = RoundedCornerShape(20.dp), shadowElevation = 6.dp) { footer(Modifier.fillMaxWidth()) }
@@ -183,7 +185,7 @@ fun BoxScope.NavigationOverlay(
                 Surface(Modifier.fillMaxWidth().weight(1f), color = MaterialTheme.colorScheme.surface) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         footer(Modifier.fillMaxWidth())
-                        card(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(8.dp))
+                        card(Modifier.weight(1f, fill = false).widthIn(max = 520.dp).fillMaxWidth().padding(8.dp))
                     }
                 }
             }

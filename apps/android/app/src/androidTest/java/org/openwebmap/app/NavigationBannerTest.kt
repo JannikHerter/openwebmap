@@ -2,6 +2,10 @@ package org.openwebmap.app
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +24,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,7 +97,7 @@ class NavigationBannerTest {
 
     private var state by mutableStateOf(driving)
 
-    private fun show(arrival: @Composable () -> Unit = {}, card: @Composable (Modifier) -> Unit = {}) = compose.setContent {
+    private fun show(card: @Composable (Modifier) -> Unit = {}, arrival: @Composable () -> Unit = {}) = compose.setContent {
         OwmTheme(ThemeChoice.LIGHT) {
             Box(Modifier.fillMaxSize()) {
                 NavigationOverlay(
@@ -107,8 +112,8 @@ class NavigationBannerTest {
                     onStop = {},
                     onTopHeight = {},
                     onBottomHeight = {},
-                    arrival = arrival,
                     card = card,
+                    arrival = arrival,
                 )
             }
         }
@@ -232,5 +237,32 @@ class NavigationBannerTest {
         compose.onNodeWithTag("navEventClose").performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(0, shown("navEventCard"))
+    }
+
+    @Test
+    fun aLongReportLeavesEndOnALowWindow() {
+        val long = closure("long").copy(description = List(8) { "Line $it of a long report from the road authority, with details on the detour." })
+        var layout by mutableStateOf<PaneLayout>(PaneLayout.Sheet)
+        compose.setContent {
+            OwmTheme(ThemeChoice.LIGHT) {
+                // a landscape phone's height
+                Box(Modifier.width(720.dp).height(380.dp).testTag("window")) {
+                    NavigationOverlay(
+                        state = state, following = true, voiceUnavailable = false, satellite = false,
+                        layout = layout, strings = container.strings,
+                        onRecenter = {}, onMute = {}, onStop = {}, onTopHeight = {}, onBottomHeight = {},
+                        card = { m -> NavEventCard(long, Load.DONE, container.strings, onClose = {}, modifier = m) },
+                    )
+                }
+            }
+        }
+        for (l in listOf(PaneLayout.Sheet, PaneLayout.Side(widthDp = 360f, mapStartDp = 360f))) {
+            layout = l
+            compose.waitForIdle()
+            val window = compose.onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
+            val end = compose.onNodeWithTag("navStop").fetchSemanticsNode().boundsInRoot
+            assertTrue("End inside the window in $l: $end of $window", end.bottom <= window.bottom + 0.5f && end.top >= window.top)
+            assertEquals(1, shown("navEventCard"))
+        }
     }
 }
