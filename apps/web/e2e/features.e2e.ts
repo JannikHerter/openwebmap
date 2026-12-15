@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { expect, type Page, type Route, test } from "./fixtures.ts";
+import { expect, mapIdle, type Page, type Route, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
@@ -351,6 +351,32 @@ test("bike routes show an elevation profile with climb and a hover readout", asy
   await expect(page.locator(".elevation-tooltip")).toContainText(" m");
   if (process.env.OWM_SHOTS)
     await page.screenshot({ path: `${process.env.OWM_SHOTS}/elevation.png` });
+});
+
+test("Back from a place along the route returns to the chosen walk", async ({ page, devBuild }) => {
+  await page.goto(
+    "/?dir=13.413636,52.521981;13.369661,52.524945&names=Alexanderplatz|Berlin+Hauptbahnhof&mode=pedestrian",
+  );
+  const alternative = page.locator(".route-option").nth(1);
+  await alternative.click({ timeout: 20_000 });
+  const along = page.getByRole("region", { name: "Along the route" });
+  await along.getByRole("button", { name: "Cafés" }).click({ timeout: 20_000 });
+  await along.locator(".list-item").first().click({ timeout: 20_000 });
+  await expect(page.locator(".place-card")).toBeVisible();
+  if (devBuild) await mapIdle(page);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Start", exact: true })).toHaveValue(
+    "Alexanderplatz",
+  );
+  await expect(page.getByRole("combobox", { name: "Destination" })).toHaveValue(
+    "Berlin Hauptbahnhof",
+  );
+  await expect(page.getByRole("tab", { name: /Walk/, selected: true })).toBeVisible();
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  if (devBuild) await mapIdle(page);
+  await expect(alternative).toHaveClass(/selected/);
+  await expect(page.locator(".marker.start")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".marker.end")).toBeInViewport({ ratio: 1 });
 });
 
 test("fuel along the route can be added as a stop", async ({ page }) => {

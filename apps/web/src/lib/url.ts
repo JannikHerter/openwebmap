@@ -363,6 +363,7 @@ export function urlFromState(state: AppState): string {
 export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
+  fromAlongRoute?: true;
   categories?: AppState["categories"];
   brand?: AppState["brand"];
   anchor?: AppState["anchor"];
@@ -390,6 +391,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     transitTime: state.plannedTransitTime ?? state.transitTime,
   };
   if (state.place) snap.place = state.place;
+  if (state.view === "place" && state.fromAlongRoute) snap.fromAlongRoute = true;
   if (state.categories.length) snap.categories = state.categories;
   if (state.brand) snap.brand = state.brand;
   if (state.anchor) snap.anchor = state.anchor;
