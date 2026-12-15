@@ -15,6 +15,27 @@ import {
   valhallaDateTime,
 } from "./valhalla.ts";
 
+describe("truck dimensions", () => {
+  const truck = { ...DEFAULT_ROUTE_OPTIONS, vehicle: "truck" as const };
+  it("sends the exact dimensions, including both ends of each range", () => {
+    for (const [height, weight] of [
+      [1.5, 2],
+      [3.05, 18.25],
+      [5, 60],
+    ] as const) {
+      expect(
+        costingOptions("auto", { ...truck, truckHeightM: height, truckWeightT: weight }, true),
+      ).toMatchObject({ truck: { height, weight } });
+    }
+  });
+  it("never substitutes a different truck for invalid saved dimensions", () => {
+    for (const truckHeightM of [1.4, 6, NaN, Infinity])
+      expect(() => costingOptions("auto", { ...truck, truckHeightM }, true)).toThrow(RangeError);
+    for (const truckWeightT of [1, 184.5])
+      expect(() => costingOptions("auto", { ...truck, truckWeightT }, true)).toThrow(RangeError);
+  });
+});
+
 describe("distinctVia", () => {
   // Freiburg → Konstanz: both routes were "via B31, B33"; the second turns off at Hüfingen
   const best = {

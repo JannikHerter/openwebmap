@@ -741,16 +741,21 @@ Three obstacles met on Linux (`dhu.sh` handles the first two):
   `adb shell dumpsys package com.google.android.projection.gearhead | grep versionName`.
 
 The host hides the buttons of a map screen until the screen is touched: the first tap only
-shows them. The car's simulated drive is switched on with
-`adb shell dumpsys activity service org.openwebmap.app/.car.OwmCarAppService AUTO_DRIVE`
-(the debug build:
-`org.openwebmap.app.debug/org.openwebmap.app.car.OwmCarAppService`).
+shows them.
+
+To [simulate navigation](https://developer.android.com/training/cars/apps/navigation#simulating-navigation),
+start a trip in Android Auto, then run the command for your build in a terminal on your
+computer. Replace `SERIAL` with the phone's serial. The Linux DHU 2.1 console doesn't
+recognize `auto drive`.
+
+- Release build — `adb -s SERIAL shell dumpsys activity service org.openwebmap.app/.car.OwmCarAppService AUTO_DRIVE`
+- Debug build — `adb -s SERIAL shell dumpsys activity service org.openwebmap.app.debug/org.openwebmap.app.car.OwmCarAppService AUTO_DRIVE`
 
 What to try on a run: start a trip in the car and end it on the phone (and the other
 way round); resize the DHU window during a trip (a new surface); "navigate to …" while a trip
 runs; switch to another app on the car's screen during a trip (the next turn should show in
 the rail, from the notification's `CarAppExtender`); lock the phone, then start a trip from
-the car; drive to the arrival (`auto drive` in the DHU console simulates it).
+the car; let the simulated trip run until the arrival screen appears.
 
 If Android refuses the location service (started from the background, phone locked), the log
 says "navigation service not started", the car shows a toast and a line beside the arrival

@@ -8,6 +8,7 @@ import {
   type MessageKey,
   setLanguagePreference,
   t,
+  tn,
 } from "../lib/i18n.ts";
 import { readStored, useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
@@ -39,7 +40,7 @@ function DataSettings() {
       skipped > 0
         ? t("importFull", { n: added, skipped, max: MAX_SAVED })
         : added > 0
-          ? t("importedN", { n: added })
+          ? tn("importedN", added)
           : t("importNone"),
     );
     if (input.current) input.current.value = "";

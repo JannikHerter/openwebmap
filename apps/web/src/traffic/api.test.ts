@@ -6,10 +6,11 @@ describe("fetchEventsAlong", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("sends a long route in pieces and merges the events once each", async () => {
-    // a zigzag across the region: thousands of points that simplification can't drop
+    // The zigzag keeps all 4000 points. Curve it so Douglas–Peucker can split near
+    // the middle instead of peeling off one point per scan (quadratic work).
     const shape: Array<[number, number]> = Array.from({ length: 4000 }, (_, i) => [
       6 + i * 0.002,
-      51 + (i % 2) * 0.01,
+      51 + (i % 2) * 0.01 + ((i - 2000) / 2000) ** 2,
     ]);
     const urls: URL[] = [];
     vi.stubGlobal("fetch", async (input: string) => {

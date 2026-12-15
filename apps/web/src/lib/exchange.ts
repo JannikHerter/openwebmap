@@ -9,6 +9,7 @@ import type { LngLat } from "./geo.ts";
  */
 
 const OSM_TYPES = { node: "n", way: "w", relation: "r" } as const;
+const osmId = (osm: NonNullable<Place["osm"]>) => `${OSM_TYPES[osm.type]}${osm.id}`;
 
 export function toGeoJSON(places: SavedPlace[]): string {
   return JSON.stringify(
@@ -21,7 +22,7 @@ export function toGeoJSON(places: SavedPlace[]): string {
           name: p.name,
           ...(p.address ? { address: p.address } : {}),
           ...(p.category ? { category: p.category } : {}),
-          ...(p.osm ? { osm: `${OSM_TYPES[p.osm.type]}${p.osm.id}` } : {}),
+          ...(p.osm ? { osm: osmId(p.osm) } : {}),
           ...(p.note ? { note: p.note } : {}),
           ...(p.list ? { list: p.list } : {}),
           ...(p.label ? { label: p.label } : {}),
@@ -78,9 +79,7 @@ function makePlace(
 ) {
   const clean = (name ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
   const place: SavedPlace = {
-    id: extra.osm
-      ? `${OSM_TYPES[extra.osm.type]}${extra.osm.id}`
-      : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`,
+    id: extra.osm ? osmId(extra.osm) : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`,
     name: clean || `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
     lngLat: [lon, lat],
     ...extra,
@@ -213,7 +212,7 @@ function pointsOf(text: string, tag: "trkpt" | "rtept"): LngLat[] {
 }
 
 /**
- * Adds imported places to the saved ones, skipping duplicates (same id). Home and work stay
+ * Adds imported places to the saved ones, skipping duplicates. Home and work stay
  * where they are: an imported label only counts if no saved place has it yet. Only as many as
  * fit into the saved places (MAX_SAVED): the next save would drop the rest again, and the
  * user's own with them.
@@ -222,11 +221,15 @@ export function mergePlaces(
   saved: SavedPlace[],
   imported: SavedPlace[],
 ): { saved: SavedPlace[]; added: number; skipped: number } {
-  const ids = new Set(saved.map((p) => p.id));
+  // Search uses "N123" where GeoJSON uses "n123". Compare the OSM type and number
+  // without changing the saved id or treating nearby pins as the same place.
+  const key = (p: Place) => (p.osm ? osmId(p.osm) : p.id);
+  const ids = new Set(saved.map(key));
   const labels = new Set(saved.flatMap((p) => (p.label ? [p.label] : [])));
   const fresh = imported.filter((p) => {
-    if (ids.has(p.id)) return false;
-    ids.add(p.id);
+    const id = key(p);
+    if (ids.has(id)) return false;
+    ids.add(id);
     return true;
   });
   const room = Math.max(0, MAX_SAVED - saved.length);

@@ -33,6 +33,16 @@ describe("stateFromUrl (public transport)", () => {
 });
 
 describe("route options in links", () => {
+  it("blocks an invalid truck link even when the device has a valid truck", () => {
+    const trip = "?dir=13.41,52.52;13.37,52.52&mode=auto&veh=truck";
+    for (const dimensions of ["th=43.2&tw=184.5", "th=&tw=", "th=bad&tw=0"]) {
+      expect(stateFromUrl(`${trip}&${dimensions}`).options).toMatchObject({
+        truckHeightM: null,
+        truckWeightT: null,
+      });
+    }
+  });
+
   it("a wheelchair walk and a truck route keep their options", async () => {
     const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
     const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");

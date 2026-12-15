@@ -378,29 +378,55 @@ describe("heavy-lock.sh", () => {
   });
 
   // the job's own child (Gradle's workers, Playwright's browsers) must stop too
-  it.each([
+  const signals = [
     ["SIGINT", 130],
     ["SIGTERM", 143],
-  ] as const)("passes %s on to everything the job started", async (signal, status) => {
+  ] as const;
+  it.each(signals)("passes %s on to everything the job started", (signal, status) =>
+    checkForwarding(signal, status, false),
+  );
+  it.each(signals)("passes %s on even before saving the job pid", (signal, status) =>
+    checkForwarding(signal, status, true),
+  );
+
+  async function checkForwarding(signal: NodeJS.Signals, status: number, pause: boolean) {
     const pidFile = join(dir, "grandchild.pid");
+    const wrapperEnv = env();
+    if (pause) {
+      // Let the job run while the wrapper is descheduled just after the fork. DEBUG runs
+      // before the first command with $! set, even before the wrapper saves the job pid.
+      wrapperEnv.BASH_ENV = join(dir, "pause.bash");
+      writeFileSync(
+        wrapperEnv.BASH_ENV,
+        `unset BASH_ENV
+trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
+      );
+    }
     const child = spawn(
       SCRIPT,
       ["--", "bash", "-c", `sh -c 'echo $$ > ${pidFile}; exec sleep 300'; echo not reached`],
-      { env: env(), stdio: "ignore" },
+      { env: wrapperEnv, stdio: "ignore" },
     );
     const exited = exitOf(child);
     let grandchild = 0;
     try {
       await waitForFile(pidFile);
       while (!grandchild) grandchild = Number(readFileSync(pidFile, "utf8"));
+      if (pause) {
+        await waitUntil(
+          () => readFileSync(`/proc/${child.pid}/status`, "utf8").includes("State:\tT"),
+          "the wrapper didn't stop after the fork",
+        );
+      }
       child.kill(signal);
+      if (pause) child.kill("SIGCONT");
       expect(await exited).toBe(status);
       await waitUntil(() => !alive(grandchild), "the job's child didn't stop");
     } finally {
       if (grandchild && alive(grandchild)) process.kill(grandchild, "SIGKILL");
       child.kill("SIGKILL");
     }
-  });
+  }
 
   // the job itself ends at once; its child (a browser, a Gradle worker) takes a while: here
   // until the test releases it, so that a slow machine can't end it before the test looks

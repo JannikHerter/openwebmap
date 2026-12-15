@@ -117,6 +117,53 @@ test("truck routing sends the truck costing with its dimensions", async ({ page 
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
+test("truck routing waits for valid dimensions and shares the exact decimals", async ({ page }) => {
+  const bodies = routeBodies(page);
+  const trip = "/?dir=13.413636,52.521981;13.369661,52.524945&mode=auto&veh=truck";
+  await page.goto(`${trip}&th=4&tw=18`);
+  const summary = page.locator(".route-summary");
+  await expect(summary).toBeVisible({ timeout: 20_000 });
+  await page.locator(".options-toggle").click();
+  const height = page.getByLabel("Height (m)");
+  const weight = page.getByLabel("Weight (t)");
+  const replace = async (field: typeof height, value: string) => {
+    await field.press("Control+a");
+    await field.pressSequentially(value);
+    await field.press("Tab");
+  };
+  await replace(height, "6");
+  await expect(height).toHaveAttribute("aria-invalid", "true");
+  await expect(height).toHaveAccessibleDescription(/1\.5.*5/);
+  await expect(summary).toBeHidden();
+  await expect(page).not.toHaveURL(/th=6/);
+  await weight.fill("184.5");
+  await expect(weight).toHaveAccessibleDescription(/2.*60/);
+  await page.getByRole("tab", { name: /^Bike/ }).click();
+  await expect(summary).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("tab", { name: /^Truck/ }).click();
+  await expect(summary).toBeHidden();
+  await page.reload();
+  await expect(page.getByText("Check the truck dimensions in Options.")).toBeVisible();
+  // An old link must not route with this device's previous (smaller) truck either.
+  await page.goto(`${trip}&th=43.2&tw=184.5`);
+  await page.locator(".options-toggle").click();
+  await expect(height).toHaveAttribute("aria-invalid", "true");
+  await expect(weight).toHaveAttribute("aria-invalid", "true");
+  await replace(height, "3.05");
+  await expect(summary).toBeHidden();
+  for (const body of bodies.filter((b) => b.costing === "truck")) {
+    expect(body.costing_options).toMatchObject({ truck: { height: 4, weight: 18 } });
+  }
+  await replace(weight, "18.25");
+  await expect(summary).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/th=3\.05&tw=18\.25/);
+  await page.reload();
+  await expect(summary).toBeVisible({ timeout: 20_000 });
+  expect(bodies.filter((b) => b.costing === "truck").at(-1)?.costing_options).toMatchObject({
+    truck: { height: 3.05, weight: 18.25 },
+  });
+});
+
 test("optimise stop order puts the nearer stop first", async ({ page }) => {
   // Köln → Amsterdam → Düsseldorf → Utrecht: visiting Düsseldorf first is much shorter
   await page.goto(
