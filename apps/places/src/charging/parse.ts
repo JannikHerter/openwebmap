@@ -377,7 +377,7 @@ export function parseBnetzaBytes(bytes: Uint8Array): ChargeLocation[] {
 }
 
 /**
- * `parseBnetza` for the register as it is read or downloaded (Latin-1 bytes, ~60 MB): rows are
+ * `parseBnetza` for the register as it is read or downloaded (~60 MB): rows are
  * parsed as they come, the whole text is never one string.
  */
 export class BnetzaParser {
@@ -386,17 +386,32 @@ export class BnetzaParser {
     const loc = bnetzaRow(row);
     if (loc) this.out.push(loc);
   });
-  // WHATWG "latin1" is windows-1252 (0x96 is "–"). Always decoded as a stream, also for a
-  // whole file: Node 25 decodes 0x80–0x9F differently without `stream` (ISO-8859-1).
-  private readonly decoder = new TextDecoder("latin1");
+  private readonly prefix: number[] = [];
+  private decoder?: TextDecoder;
 
   /** Text, or the file's bytes. */
   push(chunk: string | Uint8Array): void {
-    this.csv.push(typeof chunk === "string" ? chunk : this.decoder.decode(chunk, { stream: true }));
+    if (typeof chunk === "string") {
+      this.csv.push(chunk);
+      return;
+    }
+    if (!this.decoder) {
+      // The December 2026 register starts with a UTF-8 BOM, which can span chunks.
+      // Older files use Windows-1252 (0x96 is "–" only with stream: true on Node 25).
+      const take = Math.min(3 - this.prefix.length, chunk.length);
+      this.prefix.push(...chunk.subarray(0, take));
+      if (this.prefix.length < 3) return;
+      const [a, b, c] = this.prefix;
+      const utf8 = a === 0xef && b === 0xbb && c === 0xbf;
+      this.decoder = new TextDecoder(utf8 ? "utf-8" : "windows-1252");
+      this.csv.push(this.decoder.decode(Uint8Array.from(this.prefix), { stream: true }));
+      chunk = chunk.subarray(take);
+    }
+    this.csv.push(this.decoder.decode(chunk, { stream: true }));
   }
 
   end(): FeedLocation[] {
-    const rest = this.decoder.decode();
+    const rest = this.decoder?.decode();
     if (rest) this.csv.push(rest);
     this.csv.end();
     return mergeSameSite(dropStacked(dropMisplaced(this.out)));

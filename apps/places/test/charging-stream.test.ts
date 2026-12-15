@@ -95,7 +95,22 @@ describe("reading big feeds in pieces", () => {
     expect(rows).toEqual([["a", "b"], ["c"]]);
   });
 
-  it("parses the register from bytes in pieces, as from the whole text", () => {
+  it("reads the UTF-8 register even when the BOM and Straße span chunks", () => {
+    const file = Buffer.from(
+      "\uFEFFLadesäulenregister Bundesnetzagentur\r\n1141481;EnBW GmbH;;In Betrieb;;;;;Rudolf-Diesel-Straße;3a;;19243;Wittenburg;;;53,500512;11,097561;A24 Rudolf-Diesel-Straße;;;;;;CCS;400",
+    );
+    const expected = parseBnetzaBytes(file);
+    expect(expected[0]).toMatchObject({
+      id: "bnetza:1141481",
+      name: "A24 Rudolf-Diesel-Straße",
+      address: "Rudolf-Diesel-Straße 3a, 19243 Wittenburg",
+    });
+    const parser = new BnetzaParser();
+    for (let i = 0; i < file.length; i++) parser.push(file.subarray(i, i + 1));
+    expect(parser.end()).toStrictEqual(expected);
+  });
+
+  it("parses the older Windows-1252 register in pieces, as from the whole text", () => {
     const file = bytes("bnetza-register.csv");
     const expected = parseBnetzaBytes(file);
     // windows-1252, as WHATWG's "latin1" is: 0x96 is an en dash (also on Node 25, see BnetzaParser)
