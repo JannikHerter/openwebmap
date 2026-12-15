@@ -119,16 +119,32 @@ class IndexCache implements Cache {
   private cache = new SharedPromiseCache();
   private preparing = new Map<number, Promise<unknown>>();
 
-  async prepare<T>(offset: number, read: (cache: Cache, signal: AbortSignal) => Promise<T>) {
-    const controller = new AbortController();
+  // Every directory caller owns a share of the request, including calls with no
+  // abort signal. Release that share on failure so a later view can try again.
+  private async read<T>(
+    offset: number,
+    load: (cache: Cache, signal?: AbortSignal) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    signal?.throwIfAborted();
     const cache = this.cache;
-    const pending = read(cache, controller.signal).catch((error: unknown) => {
-      // Aborting evicts a failed directory. Headers have no abort signal.
-      controller.abort();
-      if (this.cache === cache && (offset === 0 || error instanceof EtagMismatch)) {
+    const share = offset === 0 ? undefined : new AbortController();
+    try {
+      return await load(
+        cache,
+        share && signal ? AbortSignal.any([share.signal, signal]) : share?.signal,
+      );
+    } catch (error) {
+      share?.abort();
+      // Headers have no abort signal. A failed header or a new archive needs a new index.
+      if (this.cache === cache && (offset === 0 || error instanceof EtagMismatch))
         this.cache = new SharedPromiseCache();
-      }
-    });
+      throw error;
+    }
+  }
+
+  async prepare<T>(offset: number, load: (cache: Cache, signal?: AbortSignal) => Promise<T>) {
+    const pending = this.read(offset, load).catch(() => undefined);
     this.preparing.set(offset, pending);
     try {
       return await pending;
@@ -140,7 +156,7 @@ class IndexCache implements Cache {
   async getHeader(source: Source) {
     const pending = this.preparing.get(0);
     if (pending) await pending;
-    return this.cache.getHeader(source);
+    return this.read(0, (index) => index.getHeader(source));
   }
 
   async getDirectory(
@@ -151,11 +167,12 @@ class IndexCache implements Cache {
     signal?: AbortSignal,
   ) {
     const pending = this.preparing.get(offset);
-    if (pending) {
-      await pending;
-      signal?.throwIfAborted();
-    }
-    return this.cache.getDirectory(source, offset, length, h, signal);
+    if (pending) await pending;
+    return this.read(
+      offset,
+      (index, caller) => index.getDirectory(source, offset, length, h, caller),
+      signal,
+    );
   }
 
   invalidate(source: Source) {

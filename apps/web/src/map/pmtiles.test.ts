@@ -244,6 +244,28 @@ describe("preparing a view", () => {
     },
   );
 
+  it.each([0, 16384])(
+    "can prepare the next view after a tile's own index read at offset %i failed",
+    async (offset) => {
+      const { reads, ready, finish } = holdRange(offset);
+      const url = `https://x.org/later-${offset}.pmtiles`;
+      const archive = pmtilesArchive(url);
+      const tile = () => archive.getZxy(1, 1, 0);
+      const first = Promise.all([
+        expect(tile()).rejects.toThrow("HTTP 503"),
+        expect(tile()).rejects.toThrow("HTTP 503"),
+      ]);
+      await ready;
+      finish(new Response(null, { status: 503 }));
+      await first;
+      expect(reads.filter((start) => start === offset)).toHaveLength(1);
+      await prepareDirectory(url, [6, 50], 1);
+      expect(reads.filter((start) => start === offset)).toHaveLength(2);
+      expect((await tile())?.data).toEqual(new Uint8Array([42]).buffer);
+      expect(reads.filter((start) => start === 16384)).toHaveLength(offset === 0 ? 1 : 2);
+    },
+  );
+
   it("aborting a tile leaves the shared directory request for the next tile", async () => {
     const { reads, ready, finish } = holdRange(16384);
     const url = "https://x.org/aborted.pmtiles";
