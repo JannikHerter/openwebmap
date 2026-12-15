@@ -221,6 +221,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onTap(tap: MapTap, at: LngLat) {
                 // measuring: every tap is a point, also on a label or a marker (web: MapInteractions)
                 if (vm.ui.value.measure != null) return vm.measureAdd(at)
+                // navigating: a tap anywhere else on the map (a place, a label too) closes a closure's card
+                if (nav != null && tap !is MapTap.Event) vm.closeNavEvent()
                 when (tap) {
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)
@@ -364,6 +366,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             c.setPadding(left, top, right, bottom)
         }
 
+        // a closure's card goes with the navigation it was opened in (also one Android Auto ended)
+        LaunchedEffect(nav == null) { if (nav == null) vm.closeNavEvent() }
         val currentNav = nav
         if (currentNav != null) {
             NavigationOverlay(
@@ -378,6 +382,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 onStop = vm::stopNavigation,
                 onTopHeight = { navTopPx = it },
                 onBottomHeight = { navBottomPx = it },
+                card = { modifier ->
+                    ui.navEvent?.let { event ->
+                        key(event.id) { NavEventCard(event, ui.navEventLoad, vm.strings, onClose = vm::closeNavEvent, modifier = modifier) }
+                    }
+                },
                 arrival = {
                     // asked once per arrival: rating it mustn't make the question vanish before the thanks
                     currentNav.destination?.let { dest ->

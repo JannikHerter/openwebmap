@@ -436,6 +436,9 @@ data class UiState(
     val ev: EvPlan? = null,
     val event: TrafficEvent? = null,
     val eventLoad: Load = Load.IDLE,
+    /** While navigating: the closure or roadworks tapped on the map, in a card over it (no panels then). */
+    val navEvent: TrafficEvent? = null,
+    val navEventLoad: Load = Load.IDLE,
     /** The map keeps the device's position in the middle. */
     val following: Boolean = false,
     /** While navigating: the camera follows the trip (false after the user moved the map). */
@@ -1259,18 +1262,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openEvent(id: String) {
         val brief = events.value.firstOrNull { it.id == id } ?: return
-        _ui.update { it.copy(event = brief, eventLoad = Load.LOADING) }
-        push(Panel.EVENT)
+        // navigating shows no panels: a card over the map then (web: the popup at the dot)
+        val navigating = nav.value != null
+        if (navigating) {
+            _ui.update { it.copy(navEvent = brief, navEventLoad = Load.LOADING) }
+        } else {
+            _ui.update { it.copy(event = brief, eventLoad = Load.LOADING) }
+            push(Panel.EVENT)
+        }
         eventJob?.cancel()
         eventJob = viewModelScope.launch {
-            try {
-                val full = c.traffic.event(id)
-                _ui.update { if (it.event?.id == id) it.copy(event = full, eventLoad = Load.DONE) else it }
+            val full = try {
+                c.traffic.event(id)
             } catch (_: ApiException) {
                 // ended meanwhile, or no connection
-                _ui.update { if (it.event?.id == id) it.copy(eventLoad = Load.ERROR) else it }
+                null
+            }
+            val load = if (full != null) Load.DONE else Load.ERROR
+            _ui.update {
+                when {
+                    navigating && it.navEvent?.id == id -> it.copy(navEvent = full ?: it.navEvent, navEventLoad = load)
+                    !navigating && it.event?.id == id -> it.copy(event = full ?: it.event, eventLoad = load)
+                    else -> it
+                }
             }
         }
+    }
+
+    /** Closes the card of a closure tapped while navigating. */
+    fun closeNavEvent() {
+        if (_ui.value.navEvent == null) return
+        eventJob?.cancel()
+        _ui.update { it.copy(navEvent = null, navEventLoad = Load.IDLE) }
     }
 
     // ---- search -------------------------------------------------------------------------------

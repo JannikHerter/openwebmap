@@ -2,6 +2,10 @@ package org.openwebmap.app.ui
 
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -33,19 +38,25 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +67,7 @@ import kotlinx.coroutines.delay
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.ManeuverSign
+import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
@@ -93,6 +105,8 @@ fun BoxScope.NavigationOverlay(
     onStop: () -> Unit,
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
+    /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
+    card: @Composable (Modifier) -> Unit = {},
     /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
     arrival: @Composable () -> Unit = {},
 ) {
@@ -122,14 +136,19 @@ fun BoxScope.NavigationOverlay(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(8.dp),
             )
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { onBottomHeight(it.height) }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                    Speed(state, Modifier.padding(12.dp))
-                    Box(Modifier.weight(1f))
-                    // the map's credits stay reachable while navigating
-                    MapCreditsButton(satellite = satellite, Modifier.padding(4.dp))
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                // (not part of what the map keeps clear: the camera stays where it was; weighted:
+                // the controls are measured first, a long report scrolls in what they leave)
+                card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 8.dp))
+                Column(Modifier.fillMaxWidth().onSizeChanged { onBottomHeight(it.height) }) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                        Speed(state, Modifier.padding(12.dp))
+                        Box(Modifier.weight(1f))
+                        // the map's credits stay reachable while navigating
+                        MapCreditsButton(satellite = satellite, Modifier.padding(4.dp))
+                    }
+                    footer(Modifier.fillMaxWidth())
                 }
-                footer(Modifier.fillMaxWidth())
             }
         }
         is PaneLayout.Side -> {
@@ -141,6 +160,8 @@ fun BoxScope.NavigationOverlay(
             ) {
                 banner(Modifier.fillMaxWidth())
                 Column {
+                    // (weighted: End stays on a low window, a landscape phone's)
+                    card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = 12.dp))
                     MapCreditsButton(satellite = satellite)
                     Speed(state, Modifier.padding(bottom = 12.dp))
                     Surface(shape = RoundedCornerShape(20.dp), shadowElevation = 6.dp) { footer(Modifier.fillMaxWidth()) }
@@ -162,7 +183,10 @@ fun BoxScope.NavigationOverlay(
                 // the fold itself stays empty
                 Box(Modifier.height((layout.panelTopDp - layout.mapBottomDp).dp))
                 Surface(Modifier.fillMaxWidth().weight(1f), color = MaterialTheme.colorScheme.surface) {
-                    Box(contentAlignment = Alignment.TopCenter) { footer(Modifier.fillMaxWidth()) }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        footer(Modifier.fillMaxWidth())
+                        card(Modifier.weight(1f, fill = false).widthIn(max = 520.dp).fillMaxWidth().padding(8.dp))
+                    }
                 }
             }
         }
@@ -433,4 +457,57 @@ internal fun routeStatusText(state: NavState): Int = when {
     state.status != RouteStatus.REROUTING -> R.string.rerouteFailed
     state.toTrip -> R.string.routeFromHere
     else -> R.string.rerouting
+}
+
+/** How long a closure's card stays when it isn't touched (longer when accessibility asks for it). */
+private const val NAV_EVENT_SHOWN_MS = 10_000L
+
+/**
+ * A closure or roadworks tapped on the map while navigating (web: the popup at its dot, which
+ * stays while driving too). It closes by itself, so the driver need not reach for the ×, unless
+ * the user touched it to read on.
+ */
+@Composable
+internal fun NavEventCard(event: TrafficEvent, load: Load, strings: AppStrings, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    var held by remember(event.id) { mutableStateOf(false) }
+    val close by rememberUpdatedState(onClose)
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(event.id, held) {
+        if (held) return@LaunchedEffect
+        val shownMs = accessibility?.calculateRecommendedTimeoutMillis(
+            NAV_EVENT_SHOWN_MS,
+            containsIcons = true,
+            containsText = true,
+            containsControls = true,
+        ) ?: NAV_EVENT_SHOWN_MS
+        // (Long.MAX_VALUE: the user's accessibility settings keep it until closed)
+        if (shownMs == Long.MAX_VALUE) return@LaunchedEffect
+        delay(shownMs)
+        close()
+    }
+    Surface(
+        modifier.testTag("navEventCard").pointerInput(event.id) {
+            // any touch holds it (without taking the touch: the × and scrolling still work)
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                held = true
+            }
+        },
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 6.dp,
+    ) {
+        Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    eventHeading(event, strings),
+                    Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                IconButton(onClick = onClose, Modifier.testTag("navEventClose")) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
+            }
+            EventDetails(event, load, strings, Modifier.padding(horizontal = 16.dp))
+        }
+    }
 }
