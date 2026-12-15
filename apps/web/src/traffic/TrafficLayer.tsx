@@ -14,14 +14,17 @@ import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
-import { joinFlow, needsNewShapes } from "./flow.ts";
+import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
 import { snapToGrid } from "./grid.ts";
 import { iconForKind, installTrafficIcons } from "./icons.ts";
 import { causeLabel, eventTitle } from "./labels.ts";
 
 const FLOW_SOURCE = "owm-flow";
 const EVENTS_SOURCE = "owm-events";
-const EVENT_POINTS_SOURCE = "owm-event-points";
+const layers = {
+  [FLOW_SOURCE]: ["owm-flow-casing", "owm-flow-line"],
+  [EVENTS_SOURCE]: ["owm-events-line", "owm-events-icon"],
+};
 const REFRESH_MS = 60_000;
 /** Road shapes are kept this long for an unchanged view, then revalidated (new sites). */
 const SHAPES_MS = 10 * 60_000;
@@ -107,7 +110,6 @@ function addLayers(map: maplibregl.Map) {
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addSource(FLOW_SOURCE, { type: "geojson", data: empty });
   map.addSource(EVENTS_SOURCE, { type: "geojson", data: empty });
-  map.addSource(EVENT_POINTS_SOURCE, { type: "geojson", data: empty });
 
   // a dark outline keeps the colours apart from the road tints below (ADR 0015)
   map.addLayer(
@@ -189,12 +191,7 @@ function addLayers(map: maplibregl.Map) {
       source: EVENTS_SOURCE,
       metadata: below,
       minzoom: EVENTS_MIN_ZOOM,
-      filter: [
-        "all",
-        ["==", ["geometry-type"], "LineString"],
-        ["any", ["get", "blocking"], ["in", ["get", "kind"], ["literal", ["jam", "closure"]]]],
-        ["get", "active"],
-      ],
+      filter: ["==", ["geometry-type"], "LineString"],
       layout: { "line-cap": "butt", "line-join": "round" },
       paint: {
         "line-color": ["case", ["get", "blocking"], FLOW_COLORS.closed, FLOW_COLORS.jam],
@@ -209,12 +206,14 @@ function addLayers(map: maplibregl.Map) {
   map.addLayer({
     id: "owm-events-icon",
     type: "symbol",
-    source: EVENT_POINTS_SOURCE,
+    source: EVENTS_SOURCE,
     // Like other map apps: no traffic icons when looking at a whole country. Jams and
     // accidents from zoom 9, closures from 11, roadworks only when zoomed into a town.
     minzoom: EVENTS_MIN_ZOOM,
     filter: [
       "case",
+      ["!=", ["geometry-type"], "Point"],
+      false,
       ["in", ["get", "kind"], ["literal", ["jam", "accident", "slow-traffic"]]],
       true,
       ["==", ["get", "kind"], "roadworks"],
@@ -233,35 +232,59 @@ function addLayers(map: maplibregl.Map) {
   });
 }
 
-/** Point for an event icon: the middle vertex of its line. */
-function eventPoints(data: EventsResponse) {
+/**
+ * One tile per location for both the icon and the dashed line. Every event has an icon
+ * (the middle vertex for a line), only active jams, closures and blockages need the line.
+ */
+function eventFeatures(data: EventsResponse) {
+  const lines = data.features
+    .filter(
+      ({ geometry, properties: p }) =>
+        geometry.type === "LineString" &&
+        p.active &&
+        (p.blocking || p.kind === "jam" || p.kind === "closure"),
+    )
+    .map(({ geometry, properties: p }) => ({
+      type: "Feature" as const,
+      geometry,
+      properties: { blocking: p.blocking },
+    }));
   return {
     type: "FeatureCollection" as const,
-    features: data.features.map((f) => {
-      const coords =
-        f.geometry.type === "Point"
-          ? f.geometry.coordinates
-          : f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
-      const p = f.properties;
-      return {
-        type: "Feature" as const,
-        id: p.id,
-        geometry: { type: "Point" as const, coordinates: coords ?? [0, 0] },
-        properties: {
-          ...p,
-          icon: iconForKind(p.kind),
-          priority: p.blocking
-            ? 0
-            : p.kind === "jam" || p.kind === "accident"
-              ? 1
-              : p.kind === "roadworks"
-                ? 3
-                : 2,
-          description: JSON.stringify(p.description),
-        },
-      };
-    }),
+    features: [
+      ...lines,
+      ...data.features.map((f) => {
+        const coords =
+          f.geometry.type === "Point"
+            ? f.geometry.coordinates
+            : f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
+        const p = f.properties;
+        return {
+          type: "Feature" as const,
+          id: p.id,
+          geometry: { type: "Point" as const, coordinates: coords ?? [0, 0] },
+          properties: {
+            ...p,
+            icon: iconForKind(p.kind),
+            priority: p.blocking
+              ? 0
+              : p.kind === "jam" || p.kind === "accident"
+                ? 1
+                : p.kind === "roadworks"
+                  ? 3
+                  : 2,
+            description: JSON.stringify(p.description),
+          },
+        };
+      }),
+    ],
   };
+}
+
+function showSource(map: maplibregl.Map, source: keyof typeof layers, show: boolean) {
+  for (const id of layers[source]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", show ? "visible" : "none");
+  }
 }
 
 function el(tag: string, className?: string, text?: string): HTMLElement {
@@ -378,6 +401,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
   const map = useMap();
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  const populated = useRef(new Set<keyof typeof layers>());
   const refreshRef = useRef<() => void>(() => {});
   const wasVisible = useRef<boolean | undefined>(undefined);
   /** The traffic service didn't answer: say so, an empty map would read as "no jams". */
@@ -389,6 +413,34 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     addLayers(map);
     const onStyle = () => addLayers(map);
     map.on("style.load", onStyle);
+
+    // Even an empty visible GeoJSON source starts a worker task for each tile during zoom.
+    // Keep the layer ids for interaction and style changes, but only draw populated sources.
+    const update = (
+      ...[id, data]:
+        | [typeof FLOW_SOURCE, FlowData]
+        | [typeof EVENTS_SOURCE, GeoJSON.FeatureCollection]
+    ) => {
+      const hadData = populated.current.has(id);
+      const hasData = data.features.length > 0;
+      if (!hadData && !hasData) return;
+      const source = map.getSource<GeoJSONSource>(id);
+      if (!source) return;
+      if (id === FLOW_SOURCE && hadData && hasData && source.loaded()) {
+        // Compare with the roads on this map, never with a pending or failed request.
+        const change = flowChange(source.serialize().data as FlowData, data);
+        if (change === "same") return;
+        if (change !== "replace") {
+          void source.updateData(change);
+          return;
+        }
+      }
+      void source.setData(data);
+      if (hadData === hasData) return;
+      if (hasData) populated.current.add(id);
+      else populated.current.delete(id);
+      showSource(map, id, visibleRef.current && hasData);
+    };
 
     let controller: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -424,7 +476,9 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       // Skip when the view is still inside what we loaded (e.g. the navigation camera moving
       // every second) and the data is fresh; refetch on leaving it or crossing a zoom band.
       const inLoaded = loaded && loaded.band === band && contains(loaded.bbox, view);
-      if (!force && inLoaded && loaded && Date.now() - loaded.at < REFRESH_MS) return;
+      // Another view's request can already have replaced just the reports or just the lines.
+      // Coming back to the last complete view must supersede that request too.
+      if (!force && !pending && inLoaded && loaded && Date.now() - loaded.at < REFRESH_MS) return;
       // The request on its way covers this view too: let it finish. Restarting it on every
       // camera move (navigation moves it every second) never finished one on a slow
       // connection, and asked again each second.
@@ -450,11 +504,14 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       const asked = { bbox, band };
       pending = asked;
       try {
-        const empty = { type: "FeatureCollection" as const, features: [] };
-        // below zoom 8 flow lines are hardly visible; don't download them
-        const withFlow = atZoom >= 8;
-        const loadFlow = async () => {
-          if (!withFlow) return { flow: empty, shapesAt: now };
+        // Draw each layer as soon as its answer arrives. A closure shouldn't wait for all
+        // the road shapes, and a slow reports request shouldn't hold up the traffic colours.
+        const showFlow = async () => {
+          if (atZoom < 8) {
+            // At this scale the lines are hardly visible.
+            update(FLOW_SOURCE, empty);
+            return { shapesAt: now };
+          }
           const [cachedShapes, speeds] = await Promise.all([
             keep?.shapes ?? fetchFlowShapes(bbox, atZoom, signal),
             fetchFlowSpeeds(bbox, atZoom, signal),
@@ -465,30 +522,18 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
             shapes = await fetchFlowShapes(bbox, atZoom, signal, true);
             shapesAt = now;
           }
-          return { flow: joinFlow(shapes, speeds), shapes, shapesAt };
+          if (!signal.aborted) update(FLOW_SOURCE, joinFlow(shapes, speeds));
+          return { shapes, shapesAt };
         };
-        // each on its own: the reports (closures!) show when the flow lines time out or are
-        // refused, and the other way round
-        const [flow, events] = await Promise.allSettled([
-          loadFlow(),
-          atZoom < EVENTS_MIN_ZOOM
-            ? Promise.resolve(empty)
-            : fetchEvents(bbox, signal, atZoom, undefined, true),
-        ]);
+        const showEvents = async () => {
+          const data =
+            atZoom < EVENTS_MIN_ZOOM
+              ? empty
+              : await fetchEvents(bbox, signal, atZoom, undefined, true);
+          if (!signal.aborted) update(EVENTS_SOURCE, eventFeatures(data));
+        };
+        const [flow, events] = await Promise.allSettled([showFlow(), showEvents()]);
         if (signal.aborted) return; // a newer request replaces this one
-        if (flow.status === "fulfilled") {
-          (map.getSource(FLOW_SOURCE) as GeoJSONSource | undefined)?.setData(
-            flow.value.flow as never,
-          );
-        }
-        if (events.status === "fulfilled") {
-          (map.getSource(EVENTS_SOURCE) as GeoJSONSource | undefined)?.setData(
-            events.value as never,
-          );
-          (map.getSource(EVENT_POINTS_SOURCE) as GeoJSONSource | undefined)?.setData(
-            eventPoints(events.value) as never,
-          );
-        }
         // traffic is optional: keep the last data of what failed, but tell the user it isn't
         // live. What's drawn is no longer one view's: the next move asks again.
         if (flow.status === "rejected" || events.status === "rejected") {
@@ -570,18 +615,8 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       popup.setLngLat(e.lngLat).setDOMContent(flowPopup(f.properties)).addTo(map);
       labelClose(popup);
     };
-    const pointer = () => {
-      map.getCanvas().style.cursor = "pointer";
-    };
-    const unpointer = () => {
-      map.getCanvas().style.cursor = "";
-    };
     map.on("click", "owm-events-icon", onEventClick);
     map.on("click", "owm-flow-line", onFlowClick);
-    for (const layer of ["owm-events-icon", "owm-flow-line"]) {
-      map.on("mouseenter", layer, pointer);
-      map.on("mouseleave", layer, unpointer);
-    }
 
     return () => {
       controller?.abort();
@@ -592,10 +627,6 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       map.off("style.load", onStyle);
       map.off("click", "owm-events-icon", onEventClick);
       map.off("click", "owm-flow-line", onFlowClick);
-      for (const layer of ["owm-events-icon", "owm-flow-line"]) {
-        map.off("mouseenter", layer, pointer);
-        map.off("mouseleave", layer, unpointer);
-      }
       popupRequest?.abort();
       popup.remove();
       removeIcons();
@@ -604,14 +635,12 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
 
   useEffect(() => {
     if (!map) return;
-    const visibility = visible ? "visible" : "none";
     // switched on: fetch now (the first load at start is the debounced one, not this)
     if (visible && wasVisible.current === false) refreshRef.current();
     wasVisible.current = visible;
     const apply = () => {
-      for (const id of ["owm-flow-casing", "owm-flow-line", "owm-events-line", "owm-events-icon"]) {
-        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility);
-      }
+      showSource(map, FLOW_SOURCE, visible && populated.current.has(FLOW_SOURCE));
+      showSource(map, EVENTS_SOURCE, visible && populated.current.has(EVENTS_SOURCE));
     };
     apply();
     map.on("style.load", apply);
