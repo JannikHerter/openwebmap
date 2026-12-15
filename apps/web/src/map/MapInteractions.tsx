@@ -15,6 +15,7 @@ import {
 import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
+import { POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
 import { occluded } from "./labelOcclusion.ts";
@@ -49,7 +50,7 @@ export const OVERLAY_LAYERS = [
   "owm-air-stations",
 ];
 
-const POINTER_LAYERS = ["pois", ...OVERLAY_LAYERS, ...TRANSIT_CLICK_LAYERS, "owm-nearby-dots"];
+const POINTER_LAYERS = [...POI_LAYERS, ...OVERLAY_LAYERS, ...TRANSIT_CLICK_LAYERS, "owm-nearby-dots"];
 
 /**
  * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
@@ -134,7 +135,7 @@ export function poiAt(
       [point.x - r, point.y - r],
       [point.x + r, point.y + r],
     ],
-    { layers: ["pois"].filter((l) => map.getLayer(l)) },
+    { layers: POI_LAYERS.filter((l) => map.getLayer(l)) },
   );
   let best: { name: string; lngLat: LngLat; kind?: string; named: boolean } | undefined;
   let bestD = Number.POSITIVE_INFINITY;
@@ -419,7 +420,7 @@ export function MapInteractions() {
       if (activePick.current || stateRef.current.measure) return;
       const layers = POINTER_LAYERS.filter((id) => map.getLayer(id));
       const hits = map.queryRenderedFeatures(point, { layers });
-      const clickable = hits.some((f) => f.layer.id !== "pois" || !occluded(f));
+      const clickable = hits.some((f) => !POI_LAYERS.includes(f.layer.id) || !occluded(f));
       const cursor = clickable ? "pointer" : "";
       if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
     };

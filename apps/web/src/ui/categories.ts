@@ -150,8 +150,9 @@ export const CATEGORIES: CategoryDef[] = [
     id: "doctors",
     label: "doctors",
     icon: "hospital",
-    kinds: ["doctors", "clinic"],
-    osmTags: ["amenity:doctors", "amenity:clinic"],
+    kinds: ["doctors", "clinic", "doctor"],
+    // healthcare=doctor without an amenity: a practice the basemap leaves out (EXTRA_POI_LAYER)
+    osmTags: ["amenity:doctors", "amenity:clinic", "healthcare:doctor"],
     searchOnly: true,
   },
   {

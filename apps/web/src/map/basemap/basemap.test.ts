@@ -16,7 +16,14 @@ import { buildStyle, SHIELD_TILES_SOURCE, type StyleOptions } from "../style.ts"
 import { COUNTRY_OUTLINES } from "./countries.ts";
 import { COUNTRY_BOXES } from "./country-boxes.ts";
 import { SHIELD_COLORS } from "./palette.ts";
-import { DETAIL_ICONS, POI_KINDS, poiFilter, poiIcon, poiSprites } from "./pois.ts";
+import {
+  DETAIL_ICONS,
+  EXTRA_POI_KINDS,
+  POI_KINDS,
+  poiFilter,
+  poiIcon,
+  poiSprites,
+} from "./pois.ts";
 import { shieldCountry, shieldProps } from "./shield-values.ts";
 import {
   SHIELD_CHAR_EM,
@@ -596,6 +603,23 @@ describe("which POIs are shown", () => {
   it("kinds without a category are not drawn", () => {
     expect(shown({ kind: "bench", name: "Bank" }, 18)).toBe(false);
     expect(shown({ kind: "something_new", name: "X" }, 18)).toBe(false);
+  });
+
+  it("the extra layer: offices and healthcare places, never before zoom 16", () => {
+    const extra = (properties: Props, zoom: number) =>
+      evaluate(poiFilter(EXTRA_POI_KINDS), properties, zoom);
+    const lawyer = { kind: "lawyer", name: "Kanzlei Schmitz" };
+    expect(extra(lawyer, 16.9)).toBe(false);
+    expect(extra(lawyer, 17)).toBe(true);
+    expect(extra({ kind: "doctor", name: "Dr. Weber" }, 16)).toBe(true);
+    // a university's office isn't the university (tier 1 in the basemap)
+    expect(extra({ kind: "university", name: "Prüfungsamt" }, 15.9)).toBe(false);
+    expect(shown({ kind: "university", name: "Universität zu Köln" }, 13)).toBe(true);
+    expect(extra({ kind: "forestry", name: "Forstamt" }, 18)).toBe(false);
+    // the office kinds aren't in the basemap's expressions: its tiles have none
+    expect(shown(lawyer, 18)).toBe(false);
+    const icon = evaluate(poiIcon(EXTRA_POI_KINDS), { kind: "insurance" });
+    expect(icon).toBe("poi:services:temaki:briefcase_shield");
   });
 
   it("details pick their own icon: a church's religion, a restaurant's cuisine", () => {

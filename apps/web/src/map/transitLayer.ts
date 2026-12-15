@@ -1,4 +1,5 @@
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
+import { POI_LAYERS } from "./basemap/pois.ts";
 
 /**
  * The "Public transport" map layer: train, S-Bahn, U-Bahn, tram and bus lines from OSM route
@@ -68,9 +69,9 @@ const TRANSIT_POIS = [
   "aerodrome",
 ];
 
-/** The basemap's POI layer on the transit map: stations and stops, the rest from zoom 17. */
+/** The POI layers on the transit map: stations and stops, the rest from zoom 17. */
 export function transitPois(layer: LayerSpecification): LayerSpecification {
-  if (layer.id !== "pois" || layer.type !== "symbol") return layer;
+  if (!POI_LAYERS.includes(layer.id) || layer.type !== "symbol") return layer;
   const filter = [
     "all",
     layer.filter ?? true,

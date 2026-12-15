@@ -175,6 +175,9 @@ private const val INDOOR_HIT_LAYER = "owm-indoor-hit"
 /** Dims the map under the indoor layers off the ground floor (web: INDOOR_DIM_LAYER). */
 private const val INDOOR_DIM_LAYER = "owm-indoor-dim"
 private const val POI_LAYER = "pois"
+/** The offices and healthcare places the basemap leaves out (web: basemap/pois.ts EXTRA_POI_LAYER). */
+private const val EXTRA_POI_LAYER = "pois_extra"
+private val POI_LAYERS = arrayOf(POI_LAYER, EXTRA_POI_LAYER)
 
 /** The indoor maps begin here (the style's minzoom of their layers). */
 const val INDOOR_MIN_ZOOM = 17.0
@@ -456,7 +459,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             addOverlays(loaded)
             // (as MapLibre gives it back: its converter reads a `match` label list as a call, and
             // writes the same array again; fine for the string labels our style has)
-            poisFilter = (loaded.getLayer(POI_LAYER) as? SymbolLayer)?.filter
+            poisFilters = POI_LAYERS.associateWith { (loaded.getLayer(it) as? SymbolLayer)?.filter }
             poisFiltered = false
             syncIndoor(loaded)
             syncRadar(loaded)
@@ -490,9 +493,9 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     private var indoorPicking = false
     /** The basemap POIs of shops on other floors (core `otherFloorPois`), as JSON; "" for none. */
     private var indoorHidden = ""
-    /** The POI layer's filter as the style came (the public transport map's included). */
-    private var poisFilter: Expression? = null
-    /** The POI layer's filter is ours now (the style's own until there is something to hide). */
+    /** The POI layers' filters as the style came (the public transport map's included). */
+    private var poisFilters: Map<String, Expression?> = emptyMap()
+    /** The POI layers' filters are ours now (the style's own until there is something to hide). */
     private var poisFiltered = false
     /** Named rooms of the tiles loaded since a building came into view, by name, level, shape. */
     private val seenRooms = LinkedHashMap<String, IndoorFeature>()
@@ -578,10 +581,12 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // below or above the street, the street map recedes
         val dimmed = indoorPicking && indoorLevel?.toDoubleOrNull()?.let { it != 0.0 } == true
         style.getLayer(INDOOR_DIM_LAYER)?.setProperties(visibility(if (dimmed) Property.VISIBLE else Property.NONE))
-        val pois = style.getLayer(POI_LAYER) as? SymbolLayer
-        if (pois != null && (indoorHidden.isNotEmpty() || poisFiltered)) {
-            val base = poisFilter ?: literal(true)
-            pois.setFilter(if (indoorHidden.isEmpty()) base else Expression.all(base, Expression.not(Expression.raw(indoorHidden))))
+        if (indoorHidden.isNotEmpty() || poisFiltered) {
+            for (id in POI_LAYERS) {
+                val pois = style.getLayer(id) as? SymbolLayer ?: continue
+                val base = poisFilters[id] ?: literal(true)
+                pois.setFilter(if (indoorHidden.isEmpty()) base else Expression.all(base, Expression.not(Expression.raw(indoorHidden))))
+            }
             poisFiltered = indoorHidden.isNotEmpty()
         }
         val level = indoorLevel ?: return
@@ -1586,7 +1591,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             map.queryRenderedFeatures(box, LAYER_AIR).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Air(it) }
         }
         if (streetTiles != null && map.queryRenderedFeatures(box, LAYER_STREET_HIT, LAYER_STREET_PICTURES).isNotEmpty()) return MapTap.StreetPhoto
-        for (f in map.queryRenderedFeatures(box, "pois")) {
+        for (f in map.queryRenderedFeatures(box, *POI_LAYERS)) {
             val at = f.geometry() as? Point ?: continue
             val name = poiLabel(f.properties(), labelLanguage) ?: continue
             return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"))

@@ -549,6 +549,29 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
   await expect(card.getByRole("link").first()).toBeVisible();
 });
 
+test("offices and healthcare places from our own tiles open their card like the basemap's POIs", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.goto("/#map=18/50.9375/6.9450"); // Köln, Ehrenstraße: offices and practices
+  await mapIdle(page);
+  const target = await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const f = map
+      .queryRenderedFeatures({ layers: ["pois_extra"] })
+      .find((x) => x.properties.name && x.geometry.type === "Point");
+    if (f?.geometry.type !== "Point") return null;
+    const p = map.project(f.geometry.coordinates as [number, number]);
+    return { x: p.x, y: p.y, name: String(f.properties.name) };
+  });
+  // an overlay archive built before the extra POIs has no `pois` layer
+  test.skip(target === null, "no office or healthcare label in view (overlays without pois?)");
+  if (!target) return;
+  await page.mouse.click(target.x, target.y);
+  await expect(page.getByRole("article", { name: target.name })).toBeVisible();
+});
+
 test("a map label the index doesn't know asks for its photos as soon as the search has answered, and at once when saved", async ({
   page,
   devBuild,

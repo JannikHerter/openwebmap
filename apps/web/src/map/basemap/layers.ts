@@ -20,6 +20,8 @@ export interface BasemapOptions {
   shields: LayerSpecification[];
   /** Label language (en, de, nl, fr). */
   lang: string;
+  /** The source of the extra POI layer (pois.ts EXTRA_POI_LAYER); none without it. */
+  extraPoiSource?: string;
 }
 
 /** The label of a feature: its name in the app's language, else its own name. */
@@ -868,6 +870,8 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       },
       paint: { "text-color": p.label.subplace, ...halo },
     },
+    // below the basemap's POIs: those are placed first
+    ...(o.extraPoiSource ? [poiLayer(o.extraPoiSource, p, dark, text, true)] : []),
     poiLayer(source, p, dark, text),
     ...o.shields,
     {

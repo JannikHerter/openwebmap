@@ -34,7 +34,7 @@ enum class Category(
     BUTCHER(listOf("shop:butcher"), searchOnly = true),
     BAKERY(listOf("shop:bakery"), searchOnly = true),
     HAIRDRESSER(listOf("shop:hairdresser"), searchOnly = true),
-    DOCTORS(listOf("amenity:doctors", "amenity:clinic"), searchOnly = true),
+    DOCTORS(listOf("amenity:doctors", "amenity:clinic", "healthcare:doctor"), searchOnly = true),
     BANK(listOf("amenity:bank"), searchOnly = true),
     MUSEUM(listOf("tourism:museum", "tourism:gallery"), searchOnly = true, ranked = true),
     BAR(listOf("amenity:bar", "amenity:pub", "amenity:biergarten"), searchOnly = true, ranked = true),

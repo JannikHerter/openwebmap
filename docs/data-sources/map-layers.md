@@ -1,4 +1,4 @@
-# Our own map layers (hiking, cycling, junctions, indoor, place outlines, public transport)
+# Our own map layers (hiking, cycling, junctions, indoor, extra POIs, place outlines, public transport)
 
 `scripts/data/build-overlays.sh` builds `data/tiles/overlays.pmtiles` from the region's OSM
 extract (`data/valhalla/region.osm.pbf`) in the `infra/datatools` image (osmium, GDAL,
@@ -10,6 +10,7 @@ basemap. Licence: © OpenStreetMap contributors, ODbL.
 | `routes` | Route relations `route=hiking/foot/bicycle/mtb` as multilinestrings with `name`, `ref`, `network`, `osmc:symbol`, `colour` | by network: international/national from z5–6, regional from z8, local from z10 (`overlay-zooms.ts`) |
 | `indoor` | `indoor=room/corridor/area/level` polygons and lines with `name`, `ref`, `level` | z15, overzoomed beyond |
 | `junctions` | Numbered junctions of the cycling and walking node networks (fietsknooppunten, wandelknooppunten, Knotenpunkte): nodes with `rcn_ref` / `rwn_ref`, as points with `network` (`cycling`/`hiking`) and `ref` | z11–15 |
+| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
 
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
@@ -37,7 +38,10 @@ walking route, which usually but not always follows the signposted network link.
 - `region.osm.pbf` joins four country extracts, so objects on the borders are in it twice:
   the build sorts and merges the filtered file first (`osmium sort` + `osmium merge`), and
   GDAL runs with `OSM_USE_CUSTOM_INDEXING=NO`.
-- The web app shows them as the "Hiking routes", "Cycling routes" and "Indoor maps" layers.
+- The web app shows them as the "Hiking routes", "Cycling routes" and "Indoor maps" layers,
+  and the extra POIs always (so it always loads this archive; its tiles are small, under 1 kB
+  in Köln besides the POIs). The Android app reads them from the server only: its offline
+  maps have the basemap's POIs.
   A click on a route shows its name and network; the indoor layer adds a floor picker
   that lists the levels in view (`level` values such as `0;1` or `-1` are split).
 - Traffic lights on a route come from the routing graph (Valhalla's `traffic_signal` on

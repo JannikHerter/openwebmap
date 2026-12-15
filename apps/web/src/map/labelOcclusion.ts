@@ -1,8 +1,8 @@
 import type { GeoJSONFeature, MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { inPolygon } from "../lib/geo.ts";
-import { OCCLUDED_STATE } from "./basemap/pois.ts";
+import { OCCLUDED_STATE, POI_LAYERS } from "./basemap/pois.ts";
 import { polygonsOf, representativePoint } from "./buildings3d.ts";
-import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER } from "./style.ts";
+import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, OVERLAY_SOURCE } from "./style.ts";
 
 /**
  * MapLibre draws every label above the 3D buildings: a café behind a church tower shows its
@@ -233,7 +233,7 @@ export function trackLabelOcclusion(map: MapLibreMap): (changed: boolean) => voi
   const set = (f: MapGeoJSONFeature, hidden: boolean) => {
     if (occluded(f) === hidden) return;
     map.setFeatureState(
-      { source: BASEMAP_SOURCE, sourceLayer: "pois", id: f.id as string | number },
+      { source: f.source, sourceLayer: f.sourceLayer, id: f.id as string | number },
       { [OCCLUDED_STATE]: hidden },
     );
     if (hidden) anyHidden = true;
@@ -246,17 +246,22 @@ export function trackLabelOcclusion(map: MapLibreMap): (changed: boolean) => voi
       map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== "visible";
     // on 3D terrain the buildings stand on slopes, and the line from the camera here assumes
     // level ground: the labels stay drawn as MapLibre draws them
-    if (flat || map.getTerrain() || !map.getLayer("pois")) {
-      if (anyHidden) map.removeFeatureState({ source: BASEMAP_SOURCE, sourceLayer: "pois" });
+    const layers = POI_LAYERS.filter((l) => map.getLayer(l));
+    if (flat || map.getTerrain() || !layers.length) {
+      if (anyHidden)
+        for (const source of [BASEMAP_SOURCE, OVERLAY_SOURCE])
+          if (map.getSource(source)) map.removeFeatureState({ source, sourceLayer: "pois" });
       anyHidden = false;
       return;
     }
     const frame = cameraFrame(map);
-    const seen = new Set<string | number>();
+    // ids are unique per source: the basemap's and our extra POIs' can be the same number
+    const seen = new Set<string>();
     const pois: { f: MapGeoJSONFeature; anchor: Point }[] = [];
-    for (const f of map.queryRenderedFeatures({ layers: ["pois"] })) {
-      if (f.id === undefined || f.geometry.type !== "Point" || seen.has(f.id)) continue;
-      seen.add(f.id);
+    for (const f of map.queryRenderedFeatures({ layers })) {
+      const key = `${f.source}:${f.id}`;
+      if (f.id === undefined || f.geometry.type !== "Point" || seen.has(key)) continue;
+      seen.add(key);
       pois.push({ f, anchor: f.geometry.coordinates as Point });
     }
     const blocks = (anchor: Point) => (building: Hit, height: number) => {
@@ -303,7 +308,8 @@ export function trackLabelOcclusion(map: MapLibreMap): (changed: boolean) => voi
   for (const event of ["movestart", "resize", "styledata", "remove"] as const)
     map.on(event, invalidate);
   map.on("sourcedata", (event) => {
-    if (event.sourceId === BASEMAP_SOURCE && event.tile) invalidate();
+    if ((event.sourceId === BASEMAP_SOURCE || event.sourceId === OVERLAY_SOURCE) && event.tile)
+      invalidate();
   });
   // Check only after the outlines are known. If they changed, first let MapLibre
   // repaint the flattened buildings so a point query sees the new heights.
