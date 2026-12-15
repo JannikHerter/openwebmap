@@ -6,9 +6,11 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -177,16 +179,24 @@ describe("remote-build.sh, SEARCH_ON=serve", () => {
 
   it("waits for a transit data job before the import", async () => {
     mkdirSync(join(serveData(), "transit"), { recursive: true });
-    const lock = join(serveData(), "transit/.lock");
-    // a transit import holding the lock for 3 s
-    const holder = execFile("flock", [lock, "sleep", "3"]);
-    await new Promise((r) => setTimeout(r, 300));
-    const started = Date.now();
-    const r = await remoteBuild({}, ["search"]);
-    holder.kill();
+    const lock = openSync(join(serveData(), "transit/.lock"), "w");
+    let search: ReturnType<typeof remoteBuild> | undefined;
+    try {
+      // flock locks the shared file description, so we keep the lock until we close it.
+      execFileSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
+      search = remoteBuild({}, ["search"]);
+      await expect
+        .poll(() => read(join(serveData(), "jobs/search.log")), { timeout: 20_000 })
+        .toContain("waiting for a transit data job");
+      expect(calls()).not.toContain("download-addresses.sh");
+    } finally {
+      closeSync(lock);
+      // Even on assertion failure, let the job finish before afterEach removes its files.
+      await search;
+    }
+    const r = await search;
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain("waiting for a transit data job");
-    expect(Date.now() - started).toBeGreaterThan(2000);
+    expect(build("index.next")).toBe("new");
   });
 
   it("refuses to build when the served geocoder can't add the registers", async () => {
