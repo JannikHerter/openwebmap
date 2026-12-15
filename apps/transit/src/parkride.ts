@@ -153,6 +153,18 @@ export async function parkRideSide(
     }),
   );
   if (!best.size) return undefined;
+  // Several departures often use the same car park and platform. Share only the street
+  // routes within this plan (one signal), never the departures' times or stop details.
+  const routes = new Map<string, ReturnType<Valhalla["route"]>>();
+  const route: Valhalla["route"] = (a, b, costing) => {
+    const key = `${costing}|${a.lat},${a.lon}|${b.lat},${b.lon}`;
+    let pending = routes.get(key);
+    if (!pending) {
+      pending = deps.valhalla.route(a, b, costing, signal);
+      routes.set(key, pending);
+    }
+    return pending;
+  };
   return {
     offsets: [...best].map(
       ([stopId, c]): PlanOffset => ({ stopId, duration: ceilMinutes(c.totalS), mode: "CAR" }),
@@ -161,7 +173,7 @@ export async function parkRideSide(
       if (leg.mode !== "CAR") return undefined;
       const chain = leg.to.stopId ? best.get(leg.to.stopId) : undefined;
       if (!chain) return undefined;
-      return parkRideLegs(deps.valhalla, from, chain, leg, signal);
+      return parkRideLegs(route, from, chain, leg);
     },
   };
 }
@@ -171,15 +183,14 @@ export async function parkRideSide(
  * MOTIS' leg ends (the ride leaves then).
  */
 async function parkRideLegs(
-  valhalla: Valhalla,
+  route: Valhalla["route"],
   from: LatLon,
   c: Chain,
   leg: MotisLeg,
-  signal?: AbortSignal,
 ): Promise<MotisLeg[]> {
   const [drive, walk] = await Promise.all([
-    valhalla.route(from, c.carPark, "auto", signal),
-    valhalla.route(c.carPark, leg.to, "pedestrian", signal),
+    route(from, c.carPark, "auto"),
+    route(c.carPark, leg.to, "pedestrian"),
   ]);
   const shape = (
     a: LatLon,

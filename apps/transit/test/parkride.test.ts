@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
-import { type CarPark, CarParks, PARK_S } from "../src/parkride.ts";
+import { type CarPark, CarParks, PARK_S, parkRideSide } from "../src/parkride.ts";
 import { plan, withoutPointlessDrives } from "../src/plan.ts";
 import { createApp } from "../src/server.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
@@ -127,6 +127,30 @@ describe("park and ride", () => {
     expect(Date.parse(walk.startTime) - Date.parse(drive.endTime)).toBe(PARK_S * 1000);
     // the trip starts with the drive
     expect(res.itineraries[0]?.startTime).toBe(drive.startTime);
+  });
+
+  it("shares the same drive and walk between departures of one plan, keeping their times", async () => {
+    const { P, deps } = setup();
+    const side = await parkRideSide(deps, O, 1800);
+    if (!side) throw new Error("no park and ride");
+    const leg = answer("CAR")(side.offsets, [{ stopId: "end", mode: "WALK", duration: 60 }])
+      .itineraries[0]?.legs[0];
+    if (!leg) throw new Error("no departure");
+    const station = { ...leg.to, ...offset(P, 0, 300) };
+    const earlier = { ...leg, to: station };
+    const later = { ...earlier, endTime: iso(Date.parse(earlier.endTime) + 600_000) };
+    const [a, b] = await Promise.all([side.legsFor(earlier), side.legsFor(later)]);
+    const routes = () => deps.valhalla.calls.filter((call) => call.startsWith("route "));
+    expect(routes()).toEqual(["route auto", "route pedestrian"]);
+    expect(a?.[1]?.endTime).toBe(earlier.endTime);
+    expect(b?.[1]?.endTime).toBe(later.endTime);
+    expect(a?.[0]?.startTime).not.toBe(b?.[0]?.startTime);
+    // A different physical platform can share a stop id. Only the drive is the same.
+    await side.legsFor({ ...later, to: { ...station, ...offset(station, 10, 0) } });
+    expect(routes()).toEqual(["route auto", "route pedestrian", "route pedestrian"]);
+    const next = await parkRideSide(deps, O, 1800);
+    await next?.legsFor(earlier);
+    expect(routes()).toHaveLength(5);
   });
 
   it("is asked only with CAR at the start", async () => {
