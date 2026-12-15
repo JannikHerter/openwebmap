@@ -1,5 +1,6 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
-import { expect, type Page, test } from "./fixtures.ts";
+import { REQUEST_TIMEOUT_MS } from "../src/lib/http.ts";
+import { expect, type Page, retryRateLimit, test } from "./fixtures.ts";
 
 /**
  * The features from the feature-gap round of 2026-11-27: French, theme, links from other apps,
@@ -260,6 +261,18 @@ test("a bike trip by junction numbers", async ({ page }) => {
 });
 
 test("a place card shows the weather forecast", async ({ page }) => {
+  // Two full runs can use up every lookup for longer than the card's 15 s request timeout.
+  // Wait out 429s before opening the card. Each GET still has the app's deadline, and only
+  // the card's exact GET gets the live response.
+  const url = "/api/places/v1/forecast?lat=50.9410&lon=6.9580";
+  const response = await retryRateLimit(
+    () => page.request.get(url, { timeout: REQUEST_TIMEOUT_MS }),
+    30_000,
+  );
+  await expect(response).toBeOK();
+  await page.route(url, (route) =>
+    route.request().method() === "GET" ? route.fulfill({ response }) : route.fallback(),
+  );
   await page.goto("/?place=6.958,50.941&name=K%C3%B6lner%20Dom&osm=w4532022");
   const forecast = page.locator(".place-card .forecast");
   await expect(forecast).toContainText("Weather", { timeout: 20_000 });

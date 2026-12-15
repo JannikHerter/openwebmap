@@ -1,4 +1,4 @@
-import { test as base, type Page, type Route } from "@playwright/test";
+import { type APIResponse, test as base, type Page, type Route } from "@playwright/test";
 
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
@@ -135,18 +135,24 @@ const TRAFFIC_API = "/api/traffic/v1/";
  * a full run in the other slot used up the traffic service's limit, and the flow lines and the
  * sources panel stayed empty ("Live traffic can't be loaded right now"). Now that costs them
  * time, not the answer. Writes (`POST /v1/reviews`) go through untouched.
- *
+ */
+async function withoutRateLimit(route: Route): Promise<void> {
+  if (route.request().method() !== "GET") return route.fallback();
+  const response = await retryRateLimit(() => route.fetch(), 12_000);
+  return route.fulfill({ response });
+}
+
+/**
  * Asked every 250 ms: a refused request costs the service nothing (the limiter only counts
  * the ones it lets through), and whoever asks first after the bucket has refilled gets the
  * answer. Asked once a second, a test lost that race again and again to a run in the other
  * slot that asked as often, and the sources panel's still had no answer after 12 s.
  */
-async function withoutRateLimit(route: Route): Promise<void> {
-  if (route.request().method() !== "GET") return route.fallback();
-  const deadline = Date.now() + 12_000;
+export async function retryRateLimit(get: () => Promise<APIResponse>, timeoutMs: number) {
+  const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const response = await route.fetch();
-    if (response.status() !== 429 || Date.now() > deadline) return route.fulfill({ response });
+    const response = await get();
+    if (response.status() !== 429 || Date.now() > deadline) return response;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
