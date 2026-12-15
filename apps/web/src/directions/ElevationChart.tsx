@@ -75,9 +75,8 @@ export function ElevationChart({ route }: { route: Route }) {
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const d = ((e.clientX - rect.left) / rect.width) * geometry.total;
-    // samples are evenly spaced: nearest index directly
-    const step = (profile.distancesM[1] ?? 30) - (profile.distancesM[0] ?? 0) || 30;
-    setHover(Math.max(0, Math.min(profile.heightsM.length - 1, Math.round(d / step))));
+    // The last interval of each leg can be shorter. Switch samples at their midpoint.
+    setHover(profile.distancesM.findIndex((x, i, xs) => d < (x + (xs[i + 1] ?? Infinity)) / 2));
   };
 
   const hx = hover !== undefined ? geometry.x(profile.distancesM[hover] ?? 0) : undefined;

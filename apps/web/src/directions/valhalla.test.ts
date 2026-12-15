@@ -226,6 +226,36 @@ describe("climb with smoothing on a long flat route", () => {
   });
 });
 
+describe("fetchRoutes: elevation distances", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("ends partial intervals at the stop and at the route card's total distance", async () => {
+    const leg = {
+      shape: "",
+      maneuvers: [],
+      elevation_interval: 30,
+      elevation: [20, 21, 20],
+      summary: { length: 0.035 },
+    };
+    // Leg lengths and the trip total can round independently to the nearest metre.
+    const trip = {
+      legs: [leg, leg],
+      summary: { length: 0.069, time: 50 },
+    };
+    vi.stubGlobal("fetch", async () => Response.json({ trip }));
+    const [route] = await fetchRoutes(
+      [
+        [13.4, 52.52],
+        [13.4005, 52.52],
+        [13.401, 52.52],
+      ],
+      "pedestrian",
+      DEFAULT_ROUTE_OPTIONS,
+    );
+    expect(route?.elevation?.distancesM).toEqual([0, 30, 35, 35, 65, route?.lengthM]);
+  });
+});
+
 describe("fetchRoutes: our own alternatives", () => {
   afterEach(() => vi.unstubAllGlobals());
   const geisingen: [number, number] = [9.402225, 48.234986];
