@@ -75,6 +75,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
@@ -1331,6 +1332,56 @@ class AppFlowTest {
         waitForText("S 12")
         waitForTag("placePhotos")
         waitForTag("placeForecast")
+    }
+
+    @Test
+    fun streetPhotoHintsLeaveTheReachableAreaClear() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+
+        fun togglePhotos() {
+            compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+            compose.onNodeWithTag("layerStreetPhotos").performScrollTo().performClick()
+            Espresso.pressBack()
+        }
+        togglePhotos()
+        val hint = app.getString(R.string.streetPhotosHint)
+        val zoom = app.getString(R.string.streetPhotosZoomIn)
+        waitForText(hint)
+
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        compose.onNodeWithTag("reachChip").performScrollTo().performClick()
+        waitForTag("reachPanel")
+        compose.onNodeWithTag("reach-WALK").performClick()
+        compose.onNodeWithTag("reach-30").performClick()
+        waitForText(app.getString(R.string.reachTitle, 30))
+        compose.waitUntil(10_000) { vm.ui.value.reach?.load == org.openwebmap.app.ui.Load.DONE }
+        assertTrue(vm.prefs.value.layers.streetPhotos)
+        compose.onNodeWithText(hint).assertDoesNotExist()
+        compose.onNodeWithText(zoom).assertDoesNotExist()
+
+        pressBack()
+        waitForTag("placePanel")
+        pressBack()
+        waitForText(hint)
+        compose.onNodeWithTag("dismissStreetHint").performClick()
+        compose.onNodeWithText(hint).assertDoesNotExist()
+        assertTrue(vm.prefs.value.layers.streetPhotos)
+
+        // Zooming out must not bring the other instruction back. Switching on again can.
+        scenario!!.onActivity { vm.zoomBy(-10.0) }
+        compose.waitUntil(15_000) { vm.prefs.value.camera?.third?.let { it < STREET_TILES_MIN_ZOOM } == true }
+        compose.onNodeWithText(zoom).assertDoesNotExist()
+        togglePhotos()
+        togglePhotos()
+        waitForText(zoom)
+        compose.onNodeWithTag("dismissStreetHint").performClick()
+        compose.onNodeWithText(zoom).assertDoesNotExist()
+        assertTrue(vm.prefs.value.layers.streetPhotos)
     }
 
     @Test
