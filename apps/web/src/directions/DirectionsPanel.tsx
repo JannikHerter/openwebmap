@@ -521,10 +521,11 @@ function StickySummary({ children }: { children: ReactNode }) {
 function OptimizeStops() {
   const state = useAppState();
   const { waypoints, mode, options } = state;
+  const basedOn = waypoints.length >= 4 ? tripKey(state) : "";
   const dispatch = useDispatch();
   const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the trip changes
-  useEffect(() => setStatus("idle"), [waypoints, mode]);
+  useEffect(() => setStatus("idle"), [basedOn]);
   if (
     mode === "transit" ||
     invalidTruck(mode, options) ||
@@ -535,7 +536,6 @@ function OptimizeStops() {
   const places = waypoints as Place[];
   const run = () => {
     setStatus("busy");
-    const basedOn = tripKey(state);
     optimizeStopOrder(
       places.map((p) => p.lngLat),
       mode,
@@ -543,10 +543,8 @@ function OptimizeStops() {
     )
       .then((order) => {
         setStatus("idle");
-        const reordered = order.map((i) => places[i] ?? null);
         // dropped by the reducer if the stops were changed meanwhile
-        if (order.some((i, n) => i !== n))
-          dispatch({ type: "setWaypoints", waypoints: reordered, basedOn });
+        if (order.some((i, n) => i !== n)) dispatch({ type: "reorderWaypoints", order, basedOn });
       })
       .catch(() => setStatus("failed"));
   };

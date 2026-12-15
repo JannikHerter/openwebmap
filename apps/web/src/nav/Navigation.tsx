@@ -413,7 +413,7 @@ export function Navigation() {
   // how many of the trip's stops are reached on this route (`stopsReached`): what "stop
   // reached" is said for and what a reroute leaves out
   // (of this route's line: a new route is a new count, the same one with more details is not)
-  const reached = useRef<{ shape: unknown; n: number }>({ shape: undefined, n: 0 });
+  const reached = useRef<{ shape: unknown; n: number; fix?: Fix }>({ shape: undefined, n: 0 });
   // the route is one asked from where the car was (a reroute), not the planned trip's
   const rerouted = useRef(false);
   /** The car has been on the planned route since navigation started. */
@@ -615,6 +615,9 @@ export function Navigation() {
     let before: number | undefined;
     if (route) {
       if (reached.current.shape !== route.shape) reached.current = { shape: route.shape, n: 0 };
+      // An address arriving for a pin can change the waypoints between GPS fixes.
+      if (reached.current.fix === fix) return;
+      reached.current.fix = fix;
       before = reached.current.n;
       reached.current.n = stopsReached(
         stops,

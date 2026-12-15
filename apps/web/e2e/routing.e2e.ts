@@ -14,6 +14,7 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
         release = resolve;
       });
       const requests: string[] = [];
+      const starts: number[] = [];
       let bikeOffline = false;
       const send = window.fetch;
       window.fetch = async (input, init) => {
@@ -29,6 +30,7 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
         if (input === "/api/route/route") {
           const body = JSON.parse(String(init?.body));
           if (body.exclude_locations) return Response.json({ error_code: 442 }, { status: 400 });
+          if (body.alternates) starts.push(body.locations[0].lon);
           requests.push(body.alternates ? "main" : body.costing);
           if (body.costing === "bicycle" && bikeOffline) throw new TypeError("offline");
           if (body.costing === "pedestrian") await wait;
@@ -61,6 +63,7 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
       };
       return {
         requests,
+        starts,
         release,
         setOffline: (offline: boolean) => {
           bikeOffline = offline;
@@ -79,7 +82,7 @@ async function chooseStart(page: Page, baseline?: string, passReports = false) {
   return pending;
 }
 
-test("a dropped pin routes before its address arrives and keeps a new edit", async ({ page }) => {
+async function routeToPin(page: Page) {
   await page.goto("/?dir=9.402225,48.234986;&names=Geisingen|&mode=auto#map=12/48.49/9.21");
   await expect(page.locator(".marker.start")).toBeAttached();
   const pending = await recordRoutes(page);
@@ -103,6 +106,11 @@ test("a dropped pin routes before its address arrives and keeps a new edit", asy
   const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   await page.mouse.click(width * 0.7, height * 0.28);
   await expect(page.locator(".route-summary")).toBeVisible();
+  return { pending, release };
+}
+
+test("a dropped pin routes before its address arrives and keeps a new edit", async ({ page }) => {
+  const { pending, release } = await routeToPin(page);
   const marker = await page.locator(".marker.end").elementHandle();
   const input = page.getByRole("combobox", { name: "Destination" });
   await input.fill("Another");
@@ -116,6 +124,35 @@ test("a dropped pin routes before its address arrives and keeps a new edit", asy
   expect(
     await pending.evaluate(({ requests }) => requests.filter((r) => r === "main")),
   ).toHaveLength(1);
+});
+
+test("a late pin name does not count as another GPS fix toward a reroute", async ({ page }) => {
+  const { pending, release } = await routeToPin(page);
+  await pending.evaluate(({ release }) => release());
+  // Start off the planned route. A different speed lets us see each position arrive.
+  const gps = await page.evaluateHandle(() => {
+    let send: (speed: number) => void;
+    navigator.geolocation.watchPosition = (fix) => {
+      send = (speed) =>
+        fix({
+          timestamp: Date.now(),
+          coords: { latitude: 48.2, longitude: 9.33 + speed / 100000, speed, accuracy: 2 },
+        } as GeolocationPosition);
+      send(10);
+      return 1;
+    };
+    return (speed: number) => send(speed);
+  });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const speed = page.locator(".speedometer");
+  await expect(speed).toContainText("36");
+  release();
+  await expect(page).toHaveURL(/Named(?:\+|%20)stop/);
+  await gps.evaluate((send) => send(20));
+  await expect(speed).toContainText("72");
+  await gps.evaluate((send) => send(30));
+  // The new route starts from the third fix, never the second one.
+  await expect.poll(() => pending.evaluate(({ starts }) => starts[1])).toBeCloseTo(9.3303, 5);
 });
 
 test("the selected route starts first and late labels don't repeat its map matching", async ({

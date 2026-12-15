@@ -212,6 +212,14 @@ function holdRange(offset: number) {
 describe("preparing a view", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("reads tiles in browsers without AbortSignal.any", async () => {
+    serveArchive();
+    vi.stubGlobal("AbortSignal", {});
+    const archive = pmtilesArchive("https://x.org/embed.pmtiles");
+    const tile = await archive.getZxy(1, 1, 0, new AbortController().signal);
+    expect(tile?.data).toEqual(new Uint8Array([42]).buffer);
+  });
+
   it("only fetches the directory in bounds and shares it with the real tile at max zoom", async () => {
     const reads = serveArchive();
     const url = "https://x.org/shared.pmtiles";

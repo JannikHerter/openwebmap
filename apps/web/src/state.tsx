@@ -200,12 +200,9 @@ export type Action =
   | { type: "addWaypoint" }
   | { type: "removeWaypoint"; index: number }
   | { type: "swapWaypoints" }
-  /**
-   * Replace all waypoints at once (e.g. after optimising the stop order). `basedOn`: the
-   * `tripKey` the result was computed for; when the trip has changed since (a newer
-   * reorder, another mode), the late result is dropped.
-   */
-  | { type: "setWaypoints"; waypoints: Array<Place | null>; basedOn?: string }
+  | { type: "setWaypoints"; waypoints: Array<Place | null> }
+  /** Apply a drag or optimised order to the same trip, including any newly named pins. */
+  | { type: "reorderWaypoints"; order: number[]; basedOn: string }
   /** Follow an imported GPX track between its two ends instead of routing freely. */
   | { type: "setTrack"; track: LngLat[]; waypoints: Place[]; basedOn?: string }
   | { type: "clearTrack" }
@@ -584,8 +581,13 @@ export function reducer(state: AppState, action: Action): AppState {
     case "swapWaypoints":
       return withWaypoints(state, [...state.waypoints].reverse());
     case "setWaypoints":
-      if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       return withWaypoints(state, action.waypoints);
+    case "reorderWaypoints":
+      if (action.basedOn !== tripKey(state)) return state;
+      return withWaypoints(
+        state,
+        action.order.map((i) => state.waypoints[i] ?? null),
+      );
     case "setTrack": {
       if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       const { picking: _picking, ...rest } = clearRoutes(state);

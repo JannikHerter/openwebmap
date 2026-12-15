@@ -322,6 +322,23 @@ describe("reducer", () => {
     expect(reducer(ready, { type: "restore", snapshot: snapshotOf(driving) }).routes).toEqual([]);
   });
 
+  it("keeps a pin address that arrived while its stops were being reordered", () => {
+    const pin = { ...place(7), isPin: true };
+    const before = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), pin, place(8), place(9)],
+    };
+    const named = { ...pin, name: "Bonn" };
+    const trip = reducer(before, { type: "nameWaypoint", pin, place: named });
+    const moved = reducer(trip, {
+      type: "reorderWaypoints",
+      order: [0, 2, 1, 3],
+      basedOn: tripKey(before),
+    });
+    expect(moved.waypoints[2]).toBe(named);
+  });
+
   it("drops a late result computed for a trip that has changed since", () => {
     const before = { ...initialState, waypoints: [place(6), place(7), place(8), place(9)] };
     const basedOn = tripKey(before);
@@ -330,14 +347,14 @@ describe("reducer", () => {
       waypoints: [place(7), place(6), place(8), place(9)],
     });
     const late = reducer(moved, {
-      type: "setWaypoints",
-      waypoints: [place(6), place(8), place(7), place(9)],
+      type: "reorderWaypoints",
+      order: [0, 2, 1, 3],
       basedOn,
     });
     expect(late).toBe(moved);
     const onTime = reducer(before, {
-      type: "setWaypoints",
-      waypoints: [place(6), place(8), place(7), place(9)],
+      type: "reorderWaypoints",
+      order: [0, 2, 1, 3],
       basedOn,
     });
     expect(onTime.waypoints.map((w) => w?.name)).toEqual(["p6", "p8", "p7", "p9"]);
@@ -345,8 +362,8 @@ describe("reducer", () => {
     const added = reducer(before, { type: "addWaypoint" });
     expect(added.waypoints).toHaveLength(5);
     const lateAfterAdd = reducer(added, {
-      type: "setWaypoints",
-      waypoints: [place(6), place(8), place(7), place(9)],
+      type: "reorderWaypoints",
+      order: [0, 2, 1, 3],
       basedOn,
     });
     expect(lateAfterAdd.waypoints).toHaveLength(5);

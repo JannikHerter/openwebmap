@@ -129,17 +129,18 @@ class IndexCache implements Cache {
     signal?.throwIfAborted();
     const cache = this.cache;
     const share = offset === 0 ? undefined : new AbortController();
+    const release = () => share?.abort();
+    signal?.addEventListener("abort", release, { once: true });
     try {
-      return await load(
-        cache,
-        share && signal ? AbortSignal.any([share.signal, signal]) : share?.signal,
-      );
+      return await load(cache, share?.signal);
     } catch (error) {
-      share?.abort();
+      release();
       // Headers have no abort signal. A failed header or a new archive needs a new index.
       if (this.cache === cache && (offset === 0 || error instanceof EtagMismatch))
         this.cache = new SharedPromiseCache();
       throw error;
+    } finally {
+      signal?.removeEventListener("abort", release);
     }
   }
 
