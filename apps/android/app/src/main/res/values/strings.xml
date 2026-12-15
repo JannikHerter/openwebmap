@@ -1,12 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="about">About</string>
-    <string name="aboutData">Map data © OpenStreetMap contributors (ODbL). Map tiles and style: Protomaps. Routing: Valhalla.</string>
+    <string name="aboutLicence">OpenWebMap is free software licensed under the AGPL-3.0.</string>
+    <string name="aboutSource">Source code on GitHub</string>
+    <string name="aboutPrivacyTitle">Privacy</string>
+    <string name="aboutPrivacy">OpenWebMap requires no account and does not track you. Saved places and recent destinations stay on this device. The app uses only the server set above for maps, search and routing.</string>
+    <string name="aboutMapTitle">Maps and routing</string>
+    <string-array name="aboutData">
+        <item>Map data © OpenStreetMap contributors (ODbL)</item>
+        <item>Map tiles by Protomaps</item>
+        <item>Map style by OpenWebMap</item>
+        <item>Routing by Valhalla</item>
+    </string-array>
+    <string name="aboutImageryTitle">Aerial and satellite imagery</string>
+    <string name="attrAerial">Aerial imagery from national and state mapping agencies</string>
+    <string name="attrImagery">Satellite imagery – European Union, contains modified Copernicus Sentinel data (%1$d)</string>
+    <string name="attrImagerySources">Imagery sources and licences</string>
+    <string name="aboutTraffic">Road authorities publish live traffic information as open data.</string>
+    <string-array name="aboutTrafficSources">
+        <item>Germany – Autobahn GmbH, MobiData BW, Polizei Hamburg and the City of Hamburg</item>
+        <item>Netherlands – NDW</item>
+        <item>Luxembourg – CITA</item>
+        <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
+    </string-array>
+    <string name="aboutAddressesTitle">House numbers in search</string>
+    <string name="aboutAddressesIntro">Where OpenStreetMap lacks house numbers, OpenWebMap converts data from official address registers and adds the missing numbers to the search index.</string>
     <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
-    <string name="aboutAddresses" tools:ignore="TypographyDashes">House numbers in search also come from the official address registers, converted and added where OpenStreetMap has none: ACT Luxembourg (CC0); Flemish, Walloon and Brussels-Capital Region via FPS BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (all dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0); © Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0); ©swisstopo. Datasets and licences: legal notice.</string>
-    <string name="aboutLicence">Free software under the AGPL-3.0. Source code: github.com/JannikHerter/openwebmap</string>
-    <string name="aboutPrivacy">No account, no tracking. Saved places and recent destinations stay on this device. The app only talks to the server set above.</string>
-    <string name="aboutTraffic">Live traffic comes from public open-data feeds of the road authorities: Autobahn GmbH, MobiData BW, Polizei Hamburg and the City of Hamburg (Germany), NDW (Netherlands), CITA (Luxembourg), Verkeerscentrum, Meten-in-Vlaanderen and GIPOD (Flanders).</string>
+    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
+        <item>ACT Luxembourg (CC0)</item>
+        <item>Flemish Region, Walloon Region and Brussels-Capital Region via FPS BOSA, BeST (CC BY 4.0)</item>
+        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
+        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
+        <item>GeoSN (dl-de/by-2-0)</item>
+        <item>Geobasis NRW (dl-de/zero-2-0)</item>
+        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
+        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
+        <item>©swisstopo</item>
+    </string-array>
+    <string name="aboutAddressLicences">The legal notice lists the datasets and their licences.</string>
     <string name="addStop">Add stop</string>
     <string name="appName" translatable="false">OpenWebMap</string>
     <string name="arriveAtStop">Arrive at stop %1$s</string>
@@ -14,8 +45,6 @@
     <string name="arrived">You have arrived</string>
     <string name="arriveLabel">Arrive by…</string>
     <string name="atm">Cash machines</string>
-    <string name="attrImagery">Aerial imagery: national and state mapping agencies; satellite images: European Union, contains modified Copernicus Sentinel data</string>
-    <string name="attrImagerySources">The publishers and their licences: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Map data © OpenStreetMap contributors</string>
     <string name="avoidFerries">Avoid ferries</string>
     <string name="avoidHighways">Prefer to avoid motorways</string>

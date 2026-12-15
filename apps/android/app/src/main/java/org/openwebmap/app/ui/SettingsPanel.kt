@@ -131,22 +131,7 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         }
 
         HorizontalDivider(Modifier.padding(top = 12.dp))
-        Title(stringResource(R.string.about))
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text("OpenWebMap ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
-            for (line in listOf(
-                R.string.aboutData, R.string.aboutAddresses, R.string.attrImagery,
-                R.string.attrImagerySources, R.string.aboutTraffic, R.string.aboutPrivacy,
-                R.string.aboutLicence,
-            )) {
-                Text(
-                    stringResource(line),
-                    Modifier.padding(top = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        About()
         FlowRow(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             // the imprint and privacy policy of the server the app was built for (the publisher's,
             // also when the user has entered another server), in German or English

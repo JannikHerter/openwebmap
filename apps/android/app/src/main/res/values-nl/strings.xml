@@ -1,20 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="about">Over</string>
-    <string name="aboutData">Kaartgegevens © OpenStreetMap-bijdragers (ODbL). Kaarttegels en stijl: Protomaps. Routering: Valhalla.</string>
+    <string name="aboutLicence">OpenWebMap is vrije software onder de AGPL-3.0-licentie.</string>
+    <string name="aboutSource">Broncode op GitHub</string>
+    <string name="aboutPrivacyTitle">Privacy</string>
+    <string name="aboutPrivacy">Voor OpenWebMap heb je geen account nodig. De app volgt je niet. Opgeslagen plaatsen en recente bestemmingen blijven op dit apparaat. Voor kaarten, zoekopdrachten en routes gebruikt de app alleen de hierboven ingestelde server.</string>
+    <string name="aboutMapTitle">Kaarten en routes</string>
+    <string-array name="aboutData">
+        <item>Kaartgegevens © OpenStreetMap-bijdragers (ODbL)</item>
+        <item>Kaarttegels van Protomaps</item>
+        <item>Kaartstijl van OpenWebMap</item>
+        <item>Routeberekening met Valhalla</item>
+    </string-array>
+    <string name="aboutImageryTitle">Luchtfoto’s en satellietbeelden</string>
+    <string name="attrAerial">Luchtfoto’s van nationale en regionale karteringsdiensten</string>
+    <string name="attrImagery">Satellietbeeld – Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens (%1$d)</string>
+    <string name="attrImagerySources">Beeldbronnen en licenties</string>
+    <string name="aboutTraffic">Wegbeheerders publiceren actuele verkeersinformatie als open data.</string>
+    <string-array name="aboutTrafficSources">
+        <item>Duitsland – Autobahn GmbH, MobiData BW, Polizei Hamburg en de stad Hamburg</item>
+        <item>Nederland – NDW</item>
+        <item>Luxemburg – CITA</item>
+        <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
+    </string-array>
+    <string name="aboutAddressesTitle">Huisnummers in zoekresultaten</string>
+    <string name="aboutAddressesIntro">Waar huisnummers in OpenStreetMap ontbreken, zet OpenWebMap gegevens uit officiële adresregisters om en voegt de ontbrekende nummers toe aan de zoekindex.</string>
     <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
-    <string name="aboutAddresses" tools:ignore="TypographyDashes">Huisnummers in het zoeken komen ook uit de officiële adresregisters, omgezet en aangevuld waar OpenStreetMap er geen heeft: ACT Luxemburg (CC0); Vlaams, Waals en Brussels Hoofdstedelijk Gewest via FOD BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (alle dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0); © Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0); ©swisstopo. Datasets en licenties: colofon.</string>
-    <string name="aboutLicence">Vrije software onder de AGPL-3.0. Broncode: github.com/JannikHerter/openwebmap</string>
-    <string name="aboutPrivacy">Geen account, geen tracking. Opgeslagen plaatsen en recente bestemmingen blijven op dit apparaat. De app praat alleen met de server die hierboven is ingesteld.</string>
-    <string name="aboutTraffic">Het actuele verkeer komt uit open data van de wegbeheerders: Autobahn GmbH, MobiData BW, Polizei Hamburg en de stad Hamburg (Duitsland), NDW (Nederland), CITA (Luxemburg), Verkeerscentrum, Meten-in-Vlaanderen en GIPOD (Vlaanderen).</string>
+    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
+        <item>ACT Luxemburg (CC0)</item>
+        <item>Vlaams Gewest, Waals Gewest en Brussels Hoofdstedelijk Gewest via FOD BOSA, BeST (CC BY 4.0)</item>
+        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
+        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
+        <item>GeoSN (dl-de/by-2-0)</item>
+        <item>Geobasis NRW (dl-de/zero-2-0)</item>
+        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
+        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
+        <item>©swisstopo</item>
+    </string-array>
+    <string name="aboutAddressLicences">In het colofon vind je de datasets en de bijbehorende licenties.</string>
     <string name="addStop">Tussenstop toevoegen</string>
     <string name="arriveAtStop">Aankomst bij tussenstop %1$s</string>
     <string name="arriveBy">Aankomst voor %1$s</string>
     <string name="arrived">U bent aangekomen</string>
     <string name="arriveLabel">Aankomst voor…</string>
     <string name="atm">Pinautomaten</string>
-    <string name="attrImagery">Luchtfoto\'s: nationale en regionale karteringsdiensten; satellietbeelden: Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens</string>
-    <string name="attrImagerySources">De uitgevers en hun licenties: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Kaartgegevens © OpenStreetMap-bijdragers</string>
     <string name="avoidFerries">Veerboten vermijden</string>
     <string name="avoidHighways">Snelwegen zo veel mogelijk vermijden</string>
