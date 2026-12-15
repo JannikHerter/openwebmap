@@ -18,10 +18,11 @@
 # stdin from /dev/null. SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group. If
 # SIGTERM kills the command directly, it goes to the rest of the group too. In either case
 # the slot is held until the group has ended (at most 30 s more, OWM_HEAVY_GRACE).
-# If this script is killed outright (SIGKILL), the command gets SIGTERM (setpriv --pdeathsig),
-# but not what it started, and the slot is free at once: kill the job, not this script. Ctrl-Z
-# is ignored: stop a job with Ctrl-C. Started with `&` from a script, a command ignores
-# SIGINT, with or without this wrapper: stop it with SIGTERM.
+# After forking the job this script starts a guard in a separate process group. If a harness
+# kills the wrapper's group, the guard sends TERM to the job group and holds the slot as above.
+# SIGKILL of both holders (or just this script between the two forks) frees the slot at once.
+# Ctrl-Z is ignored. Started with `&` from a script, a command ignores SIGINT with or without
+# this wrapper. Stop it with SIGTERM.
 # A waiter that leaves without a slot (--timeout, or killed while it waits, as a coding agent's
 # harness does with a background command at its time limit) keeps its place in the queue for
 # 15 min (OWM_HEAVY_KEEP, seconds): a job started again from the same checkout in that time
@@ -250,14 +251,30 @@ command -v setpriv >/dev/null && pdeath=(setpriv --pdeathsig TERM --)
 pending=()
 trap 'pending+=(TERM)' TERM
 trap 'pending+=(INT)' INT
-# Only this job runs until wait returns. During CHLD, Bash's jobs table still distinguishes
+# The command is the first job. During CHLD, Bash's jobs table still distinguishes
 # a command killed by SIGTERM ("Terminated") from one that called exit 143 ("Exit 143").
 status_file="$dir/slot-$slot.status"
 trap 'LC_ALL=C jobs -l >"$status_file"' CHLD
 "${pdeath[@]}" "$@" {fd}>&- </dev/null &
 job=$!
 trap '' TSTP
-# job control only for that fork: with it on, `wait` would return at once for a job that is
+# A harness can kill the caller's whole group with SIGKILL when its shell exits.
+# setpriv then stops only the batch leader. This coprocess has its own group (set -m)
+# and another copy of the slot fd. Only the wrapper can write to its pipe: EOF means
+# the wrapper died before it could tell us how the job ended.
+coproc GUARD {
+  # A signal sent to the whole process tree mustn't end the guard before the job.
+  trap '' INT TERM
+  if ! TMOUT=0 read -r action; then
+    kill -TERM -- "-$job" 2>/dev/null
+  elif [[ $action == done ]]; then
+    exit 0
+  fi
+  end=$((SECONDS + ${OWM_HEAVY_GRACE:-30}))
+  while kill -0 -- "-$job" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
+}
+guard=$!
+# Job control only for those forks: with it on, `wait` would return at once for a job that is
 # stopped (SIGSTOP), and the loop below would spin
 set +m
 declare -A forwarded=()
@@ -268,12 +285,17 @@ forward() {
 trap 'forward TERM' TERM
 trap 'forward INT' INT
 for signal in "${pending[@]}"; do forward "$signal"; done
-while :; do
-  wait "$job"
-  rc=$?
-  # wait returns early (>128) when a trapped signal arrives: wait again for the job's own end
-  kill -0 "$job" 2>/dev/null || break
-done
+wait_for_exit() {
+  local status
+  while :; do
+    wait "$1"
+    status=$?
+    # wait returns early (>128) when a trapped signal arrives
+    kill -0 "$1" 2>/dev/null || return "$status"
+  done
+}
+wait_for_exit "$job"
+rc=$?
 trap - CHLD
 # If just the batch was killed, its children are still running and our TERM trap never ran.
 if [[ -z ${forwarded[TERM]:-} && $rc == 143 ]] && read -r _ pid state _ <"$status_file" &&
@@ -284,7 +306,9 @@ rm -f "$status_file"
 # After a signal, what the job started (Playwright's browsers, Gradle's workers) may still be
 # shutting down. Without one, a process left in the group is a daemon: it doesn't keep the slot.
 if ((${#forwarded[@]})); then
-  end=$((SECONDS + ${OWM_HEAVY_GRACE:-30}))
-  while kill -0 -- "-$job" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
-fi
+  echo wait
+else
+  echo done
+fi >&"${GUARD[1]}"
+wait_for_exit "$guard"
 exit "$rc"

@@ -432,12 +432,12 @@ trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
 
   // the job itself ends at once; its child (a browser, a Gradle worker) takes a while: here
   // until the test releases it, so that a slow machine can't end it before the test looks
-  it.each(["wrapper", "batch", "batch after SIGINT"] as const)(
+  it.each(["wrapper", "batch", "batch after SIGINT", "outer shell"] as const)(
     "keeps the slot through worker cleanup on SIGTERM to the %s",
     checkCleanup,
   );
 
-  async function checkCleanup(target: "wrapper" | "batch" | "batch after SIGINT") {
+  async function checkCleanup(target: "wrapper" | "batch" | "batch after SIGINT" | "outer shell") {
     const jobPid = join(dir, "job.pid");
     const ready = join(dir, "ready");
     const interrupted = join(dir, "interrupted");
@@ -450,14 +450,20 @@ trap 'touch ${stopping}; until [ -e ${releaseFile} ]; do sleep 0.1; done; touch 
 echo \\$\\$ > ${ready}
 while :; do sleep 0.1; done`;
     // The worker has its own log, so it can't keep tee (and the pipeline) alive by itself.
-    const pipeline =
+    const outer = target === "outer shell";
+    const shellArgs =
       target === "batch"
         ? ["-o", "pipefail", "-c", '"$@" 2>&1 | tee -a "$OWM_HEAVY_DIR/log"', "bash", SCRIPT]
         : [];
+    if (outer) {
+      const command =
+        '"$@" >"$OWM_HEAVY_DIR/log" 2>&1; rc=$?; tail "$OWM_HEAVY_DIR/log"; exit "$rc"';
+      shellArgs.push("-c", command, "bash", SCRIPT);
+    }
     const child = spawn(
-      target === "batch" ? "bash" : SCRIPT,
+      shellArgs.length ? "bash" : SCRIPT,
       [
-        ...pipeline,
+        ...shellArgs,
         "--slots",
         "1",
         "--",
@@ -465,7 +471,7 @@ while :; do sleep 0.1; done`;
         "-c",
         `echo $$ > ${jobPid}; sh -c "${cleanup}" > ${dir}/worker.log 2>&1; echo not reached`,
       ],
-      { env: env(), stdio: "ignore" },
+      { env: env(), stdio: "ignore", detached: outer },
     );
     const exited = exitOf(child);
     let cleaner = 0;
@@ -479,17 +485,26 @@ while :; do sleep 0.1; done`;
         child.kill("SIGINT");
         await waitForFile(interrupted);
       }
-      if (target === "wrapper") child.kill("SIGTERM");
+      if (target === "wrapper" || outer) child.kill("SIGTERM");
       else process.kill(job, "SIGTERM");
+      if (outer) {
+        // The harness reaps the shell, then kills the rest of its group (the wrapper).
+        // detached gives this shell its own group, separate from the test runner.
+        await exited;
+        expect(child.signalCode).toBe("SIGTERM");
+        process.kill(-Number(child.pid), "SIGKILL");
+      }
       // the job has ended, its child is still cleaning up
-      await waitUntil(() => existsSync(stopping) || child.exitCode !== null, "no shutdown");
       await waitUntil(() => !alive(job), "the job didn't end");
       const during = await run(["--slots", "1", "--timeout", "0", "--", "true"]);
       expect(during.code).toBe(75);
-      expect(existsSync(stopping)).toBe(true);
+      await waitForFile(stopping);
       expect(child.exitCode).toBe(null);
       writeFileSync(releaseFile, "");
-      expect(await exited).toBe(143);
+      if (outer) {
+        const after = await run(["--slots", "1", "--timeout", "5", "--", "true"]);
+        expect(after.code).toBe(0);
+      } else expect(await exited).toBe(143);
       expect(existsSync(marker)).toBe(true);
     } finally {
       child.kill("SIGKILL");
