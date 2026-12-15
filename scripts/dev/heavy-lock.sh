@@ -244,6 +244,11 @@ set -m
 trap - TSTP
 pdeath=()
 command -v setpriv >/dev/null && pdeath=(setpriv --pdeathsig TERM --)
+# The job can already be running before we even save $!. Catch signals before forking,
+# then switch to forwarding before checking what arrived during startup.
+pending=()
+trap 'pending+=(TERM)' TERM
+trap 'pending+=(INT)' INT
 "${pdeath[@]}" "$@" {fd}>&- </dev/null &
 job=$!
 trap '' TSTP
@@ -251,8 +256,13 @@ trap '' TSTP
 # stopped (SIGSTOP), and the loop below would spin
 set +m
 signalled=""
-trap 'signalled=1; kill -TERM -- "-$job" 2>/dev/null' TERM
-trap 'signalled=1; kill -INT -- "-$job" 2>/dev/null' INT
+forward() {
+  signalled=1
+  kill -s "$1" -- "-$job" 2>/dev/null
+}
+trap 'forward TERM' TERM
+trap 'forward INT' INT
+for signal in "${pending[@]}"; do forward "$signal"; done
 while :; do
   wait "$job"
   rc=$?
