@@ -73,6 +73,8 @@ import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.PaneLayout
 import org.openwebmap.app.ui.chooseLayout
@@ -1521,6 +1523,53 @@ class AppFlowTest {
         pressBack()
         compose.waitUntil(10_000) { shown("offlineBadge") == 1 }
         waitForText(app.getString(R.string.offlineNoMapHere))
+        saveMap("missing-region")
+        // Still offline and still outside any download, but the explanation gives the map back.
+        waitForOfflineBadge()
+        saveMap("offline-badge")
+
+        // With a connection, switching back to automatic clears the badge and resets the hint.
+        app.container.settings.update { it.copy(offline = false) }
+        compose.waitUntil(5_000) { shown("offlineBadge") == 0 }
+        app.container.settings.update { it.copy(offline = true) }
+        waitForText(app.getString(R.string.offlineNoMapHere))
+    }
+
+    @Test
+    fun losingDownloadedCoverageWithoutAConnectionExplainsTheGapBriefly() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        // As in OfflineMapChangesTest, only the downloaded files' sizes matter for coverage.
+        val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 5, 7, "20261128T130623Z")
+        val dir = File(app.cacheDir, "offline-coverage-test").apply { mkdirs() }
+        File(dir, "${region.files}.pmtiles").writeText("map!!")
+        File(dir, "${region.files}.routing.tar").writeText("routing")
+        File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, FakeHttp(InstrumentationRegistry.getInstrumentation().context), FakeLocation(COLOGNE),
+                onlineOverride = false, offlineDirOverride = dir,
+            ).also { it.askForNotifications = false }
+            app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
+        }
+        launch()
+        assertFalse(app.container.settings.prefs.value.offline)
+        waitForOfflineBadge()
+        app.container.offline.delete(region.id)
+        waitForText(app.getString(R.string.offlineNoMapHere))
+        waitForOfflineBadge()
+    }
+
+    private fun waitForOfflineBadge() {
+        val badge = app.getString(R.string.offlineBadge)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(badge).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(app.getString(R.string.offlineNoMapHere)).assertDoesNotExist()
+    }
+
+    private fun saveMap(name: String) {
+        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val image = compose.onNodeWithTag("root").captureToImage().asAndroidBitmap()
+        File(dir).mkdirs()
+        File(dir, "$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** The fold the window has right now, as the activity reads it. */
