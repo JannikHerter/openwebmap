@@ -47,7 +47,7 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
       if (!response.ok()) throw new Error(`devBuild: ${baseURL} answered ${response.status()}`);
       const html = await response.text();
       await request.dispose();
-      await use(html.includes("/@vite/client"));
+      await use(html.includes("/@vite/client") || html.includes('name="owm-e2e"'));
     },
     { scope: "worker" },
   ],
@@ -193,7 +193,9 @@ async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<v
         }
         // not the app's page (the embed, the production build) or the entry did not run. A dev
         // server that saw a file change since it started names it "/src/main.tsx?t=<time>".
-        return !document.querySelector('script[type="module"][src^="/src/main.tsx"]');
+        return !document.querySelector(
+          'script[type="module"][src^="/src/main.tsx"],meta[name="owm-e2e"]',
+        );
       });
       if (entryRan) return;
       if (attempt === 3)

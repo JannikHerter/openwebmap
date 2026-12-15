@@ -595,8 +595,10 @@ apps/android/scripts/core-test.sh app/src/test/java/org/openwebmap/app/core/nav 
 apps/android/scripts/core-test.sh                                # every core test that runs here
 ```
 
-The compile takes 20–30 s (all of core/ each time: it has no incremental build), the tests a
-second or two; run again for the same tests with no source changed, it only runs them. It
+A cold compile takes about 20–30 s on an idle machine. Worktrees of one clone share compiled
+jars in the common Git directory under `owm-cache/core-test`. The key includes the source
+files, compiler and libraries, options, script and Java version. JUnit always runs against
+the current checkout's resources. The script
 compiles the test packages the chosen tests are in and `testing/`. Files
 that import Android (Robolectric tests such as `OfflineSearchTest`) or the app's other
 packages (`ui`, `data`, …) are left out, and the script names them: those run only with
@@ -625,6 +627,17 @@ cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndro
 The first run downloads the system image into the SDK (3 GB for the phone, 5 GB for the tablet, unpacked). The report is in
 `app/build/reports/androidTests/managedDevice/`; in CI it is the run's `android-ui-<device>`
 artifact, with the pictures `CarMapSurfaceTest` takes of the car map.
+
+For a smaller local phone run `apps/android/scripts/light-avd.sh` from the repository root.
+It needs `ANDROID_HOME`, the SDK command-line tools and the API 30 Google APIs x86_64 image.
+It creates `OWM_Light_API_30` with a 720 × 1560 display at 300 dpi, two cores, 2 GiB,
+host GPU and Quick Boot snapshots. Existing profiles are left alone. In T3 use the Device
+panel to start it if free and shut it down when done. Use the usual wide device as well
+when testing responsive layouts.
+
+From a terminal, `apps/android/scripts/light-avd.sh emulator-5580` (choose a free even port)
+takes a heavy slot, starts the phone, runs the connected tests on that serial and shuts
+down its own process even if the tests fail. Append `live` for the local stack.
 
 On a device or emulator of your own:
 

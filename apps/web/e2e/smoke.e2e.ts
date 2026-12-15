@@ -729,7 +729,7 @@ test("a module dropped while the page loads doesn't leave a test on the boot scr
   // src/main.tsx imports it statically: without it the entry never runs
   let dropped = 0;
   await page.route(
-    (url) => url.pathname === "/src/App.tsx",
+    (url) => url.pathname === "/src/App.tsx" || /^\/assets\/main-.*\.js$/.test(url.pathname),
     (route) => (dropped++ === 0 ? route.abort("internetdisconnected") : route.continue()),
   );
   await page.goto("/");
@@ -780,12 +780,19 @@ test("a lazily loaded view dropped while the page loads: the app's reload and th
   });
   const fixtureAsked = new Promise<void>((resolve) => {
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/src/nav/Navigation.tsx") resolve();
+      if (
+        /^(?:\/src\/nav\/Navigation\.tsx|\/assets\/Navigation-.*\.js)$/.test(
+          new URL(request.url()).pathname,
+        )
+      )
+        resolve();
     });
   });
   let directions = 0;
   await page.route(
-    (url) => url.pathname === "/src/directions/DirectionsPanel.tsx",
+    (url) =>
+      url.pathname === "/src/directions/DirectionsPanel.tsx" ||
+      /^\/assets\/DirectionsPanel-.*\.js$/.test(url.pathname),
     async (route) => {
       if (directions++ > 0) return route.continue();
       await Promise.all([appAsked, fixtureAsked]);

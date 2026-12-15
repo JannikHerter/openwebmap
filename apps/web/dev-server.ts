@@ -15,9 +15,9 @@
  */
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Plugin } from "vite";
+import type { Plugin, PreviewServer, ViteDevServer } from "vite";
 
 export const MAIN_PORT = 5173;
 export const MAIN_PREVIEW_PORT = 4173;
@@ -65,30 +65,59 @@ export const devUrl = `http://localhost:${devPort}/`;
 export const CHECKOUT_PATH = "/__owm/checkout";
 
 export function checkoutEndpoint(): Plugin {
+  function identify(server: ViteDevServer | PreviewServer, bundle?: string) {
+    server.middlewares.use(CHECKOUT_PATH, (_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ root: checkoutRoot, bundle }));
+    });
+  }
   return {
     name: "owm-checkout-endpoint",
     apply: "serve",
+    configurePreviewServer(server) {
+      if (server.config.mode === "e2e") identify(server, basename(server.config.build.outDir));
+    },
     configureServer(server) {
-      server.middlewares.use(CHECKOUT_PATH, (_req, res) => {
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ root: checkoutRoot }));
+      identify(server);
+      // Only a server explicitly started for an agent. A connected HMR client
+      // (even a tab with no ongoing HTTP requests) still needs its server.
+      const seconds = Number(process.env.OWM_AGENT_IDLE_SECONDS);
+      if (!(seconds > 0)) return;
+      const timer = setTimeout(() => {
+        if (server.ws.clients.size > 0) timer.refresh();
+        else void server.close();
+      }, seconds * 1000);
+      server.httpServer?.once("close", () => clearTimeout(timer));
+      server.middlewares.use((_req, _res, next) => {
+        timer.refresh();
+        next();
       });
     },
   };
 }
 
 /** Throws unless the server at `url` is this checkout's dev server. */
-export async function assertOwnDevServer(url: string): Promise<void> {
+export async function assertOwnDevServer(
+  url: string,
+  expectedBundle?: () => string,
+): Promise<void> {
   let res: Response;
   try {
     res = await fetch(new URL(CHECKOUT_PATH, url), { signal: AbortSignal.timeout(5000) });
   } catch {
     throw new Error(`Nothing answers at ${url}: start the dev server (pnpm dev:web).`);
   }
-  let root: unknown;
-  if (res.ok && res.headers.get("content-type")?.startsWith("application/json"))
-    root = ((await res.json()) as { root?: unknown }).root;
-  if (root === checkoutRoot) return;
+  const { root, bundle } =
+    res.ok && res.headers.get("content-type")?.startsWith("application/json")
+      ? ((await res.json()) as { root?: unknown; bundle?: unknown })
+      : {};
+  if (root === checkoutRoot) {
+    if (bundle !== undefined && bundle !== expectedBundle?.())
+      throw new Error(
+        `${url} serves a different test bundle. Wait for that run or use another OWM_WEB_PORT.`,
+      );
+    return;
+  }
   throw new Error(
     typeof root === "string"
       ? `${url} is the dev server of ${root}, not of this checkout (${checkoutRoot}). ` +

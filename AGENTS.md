@@ -61,6 +61,7 @@ pnpm check              # lint + typecheck + unit tests — run before every com
 pnpm lint / pnpm fix    # Biome (lint + format)
 pnpm typecheck
 pnpm test               # Vitest (all workspaces)
+pnpm dev:web:agent      # interactive agent work only, closes after 10 idle minutes
 pnpm dev:web            # web app on http://localhost:5173, in a git worktree on its own port
                         # (needs the gateway on :8080)
 pnpm --filter @openwebmap/web dev-url   # this checkout's dev server URL
@@ -84,6 +85,7 @@ pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR)
 apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ unit tests in ~30 s without Gradle (inner loop only)
+apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
 (cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
@@ -144,6 +146,9 @@ build, update-region) only there: through the links they change what the Docker 
 
 - `pnpm check` must pass — run the full command, not only the tests (Biome catches things
   Vitest doesn't).
+- Linux worktrees share successful package checks and test bundles. Keep cross-package test
+  inputs in `scripts/dev/check.ts` current when adding one. Use `OWM_CACHE=0 pnpm check` to
+  diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
 - Web app changes: run the e2e tests (desktop + mobile). CI doesn't run them, so this machine
   does, one run at a time per slot: while you work and between review rounds, only the specs
   your change touches (`test:e2e e2e/<file>.e2e.ts [-g <name>]`); the whole suite once, on
@@ -165,7 +170,8 @@ build, update-region) only there: through the links they change what the Docker 
   `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
-- Web app: `pnpm dev:web` and open http://localhost:5173 (in a worktree: the URL `dev-url`
+- Run `test:e2e` directly. It starts and stops its own server inside the slot. For manual
+  agent work use `pnpm dev:web:agent`, close it when done, and open http://localhost:5173 (in a worktree: the URL `dev-url`
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 
 ## Merging
@@ -214,7 +220,9 @@ but its fix. Never `--admin` (docs/development.md#merging).
   script and one slot, and leave to CI what CI runs; `pnpm check`, Biome and single Vitest
   files need no slot. A job that ends with 75 (no slot within the hour) or is killed while
   waiting keeps its place for 15 min: start it again from the same checkout. Start
-  emulators with `-gpu host` and close the ones you started. Never `./gradlew --stop` or
+  emulators with `-gpu host` and close the ones you started. Prefer the smaller
+  `OWM_Light_API_30` for phone checks when free. In T3 open it via the Device panel and
+  use `device_close` with `shutdown: true` when done, including on failure. Never `./gradlew --stop` or
   `pkill java`/`gradle`: that kills other worktrees' builds; stop only your own daemon, by
   PID. Don't put big copies or build outputs in `/tmp` (it is RAM).
 - **Waiting**: no hand-written `until …; do sleep …; done` loops. Run a command that should

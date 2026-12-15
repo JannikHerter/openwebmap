@@ -2,18 +2,18 @@ import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 import { devUrl } from "./dev-server.ts";
 import { fullMapStorage } from "./scripts/full-map.ts";
+import { unbundled } from "./scripts/test-bundle.ts";
 
 /**
  * End-to-end smoke tests against a running stack (gateway + services, see docs/development.md).
- *   pnpm --filter @openwebmap/web test:e2e        this checkout's dev server (dev-server.ts:
+ *   pnpm --filter @openwebmap/web test:e2e        this checkout's server (dev-server.ts:
  *                                                  5173, in a worktree its own port; starts
- *                                                  Vite if needed, refuses another checkout's)
+ *                                                  a test bundle on Linux unless Vite is running)
  *   pnpm --filter @openwebmap/web test:e2e:prod   built app through the gateway on :8080
  *                                                  (run `pnpm --filter @openwebmap/web build` first)
  */
 const baseURL = process.env.OWM_BASE_URL ?? devUrl.replace(/\/$/, "");
 const devServer = !process.env.OWM_BASE_URL;
-
 // The map's WebGL on the GPU where there is one (docs/development.md#shared-machine):
 // SwiftShader, headless Chromium's default, renders it on the CPU, ~8 cores per browser
 // while the map moves. CI has no GPU. OWM_E2E_GPU=1/0 forces it on or off.
@@ -54,7 +54,12 @@ export default defineConfig({
   ],
   ...(devServer
     ? {
-        webServer: { command: "pnpm dev", url: devUrl, reuseExistingServer: true },
+        webServer: {
+          command: unbundled ? "pnpm dev" : "node scripts/e2e-server.ts",
+          url: devUrl,
+          reuseExistingServer: true,
+          timeout: 180_000,
+        },
         // after webServer has started (or found) the server: is it this checkout's?
         globalSetup: "./e2e/global-setup.ts",
       }

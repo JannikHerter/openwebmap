@@ -258,7 +258,9 @@ test("a mouse click on a place opens its card without badges or announcements", 
   page,
 }) => {
   await page.goto(BERLIN);
-  const dev = await page.evaluate(() => !!document.querySelector('script[src="/@vite/client"]'));
+  const dev = await page.evaluate(
+    () => !!document.querySelector('script[src="/@vite/client"],meta[name="owm-e2e"]'),
+  );
   test.skip(!dev, "needs window.__owmMap of the dev build");
   const point = await page.waitForFunction(
     () => {
