@@ -2265,6 +2265,8 @@ test("mobile: the place card's handle swipes the sheet down and up again", async
   isMobile,
 }) => {
   test.skip(!isMobile, "bottom sheet on phones only");
+  // Late place details (e.g. air quality) can move the handle between boundingBox and touchStart.
+  await page.route("**/api/places/v1/**", (route) => route.abort());
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
   const card = page.getByRole("article", { name: "Kölner Dom" });
   await expect(card).toBeVisible();
