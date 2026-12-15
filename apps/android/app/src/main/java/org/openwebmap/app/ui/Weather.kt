@@ -171,6 +171,7 @@ internal fun AirLegend(air: AirUi, onRetry: () -> Unit) {
         Modifier.widthIn(max = 340.dp).testTag("airLegend"),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shadowElevation = 2.dp,
     ) {
         val stations = air.stations
@@ -288,6 +289,7 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
         Modifier.widthIn(max = 340.dp).testTag("radarBar"),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shadowElevation = 2.dp,
     ) {
         val frames = radar.frames
