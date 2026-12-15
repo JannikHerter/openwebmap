@@ -217,6 +217,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onTap(tap: MapTap, at: LngLat) {
                 // measuring: every tap is a point, also on a label or a marker (web: MapInteractions)
                 if (vm.ui.value.measure != null) return vm.measureAdd(at)
+                // navigating: a tap anywhere else on the map (a place, a label too) closes a closure's card
+                if (nav != null && tap !is MapTap.Event) vm.closeNavEvent()
                 when (tap) {
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)

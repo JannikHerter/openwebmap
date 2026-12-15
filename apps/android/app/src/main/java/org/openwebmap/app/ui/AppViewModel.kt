@@ -1649,9 +1649,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onMapTapped(at: LngLat) {
         if (_ui.value.measure != null) return measureAdd(at)
-        // while navigating: a tap beside it closes a closure's card
-        if (nav.value != null) return closeNavEvent()
-        if (viewZoom < 9.0 || _ui.value.panel in ROUTE_PANELS) return
+        if (nav.value != null || viewZoom < 9.0 || _ui.value.panel in ROUTE_PANELS) return
         showPlace(pin(at), moveMap = false)
     }
 
