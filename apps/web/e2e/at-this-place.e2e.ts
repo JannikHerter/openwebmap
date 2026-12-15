@@ -1,3 +1,4 @@
+import { viewFromHash } from "../src/embed/params.ts";
 import { expect, test } from "./fixtures.ts";
 
 /**
@@ -35,7 +36,10 @@ const INSIDE = {
   },
 };
 
-test("a museum's card lists what's inside it, by floor, with the floor plan", async ({ page }) => {
+test("a museum's card lists what's inside it, by floor, with the floor plan", async ({
+  page,
+  devBuild,
+}) => {
   let asked: URL | undefined;
   await page.route("**/api/search/inside?*", (route) => {
     asked = new URL(route.request().url());
@@ -69,22 +73,22 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem("owm:map-layers") ?? ""))
     .toContain('"indoor":true');
+  // Only the dev build exposes MapLibre. In production the URL gives the view after each move.
+  const view = async () => {
+    if (!devBuild) return viewFromHash(new URL(page.url()).hash);
+    return page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return { zoom: map.getZoom(), center: map.getCenter().toArray() };
+    });
+  };
+  await expect.poll(async () => (await view())?.zoom ?? 0).toBeGreaterThanOrEqual(17);
   await expect
-    .poll(() =>
-      page.evaluate(() =>
-        (window as unknown as { __owmMap: { getZoom(): number } }).__owmMap.getZoom(),
-      ),
-    )
-    .toBeGreaterThanOrEqual(17);
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const c = (
-          window as unknown as { __owmMap: { getCenter(): { lng: number; lat: number } } }
-        ).__owmMap.getCenter();
-        return Math.abs(c.lng - 4.8845) < 0.0001 && Math.abs(c.lat - 52.3602) < 0.0001;
-      }),
-    )
+    .poll(async () => {
+      const center = (await view())?.center;
+      return (
+        center && Math.abs(center[0] - 4.8845) < 0.0001 && Math.abs(center[1] - 52.3602) < 0.0001
+      );
+    })
     .toBe(true);
 
   // a place in the list opens its own card
