@@ -405,18 +405,9 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   );
   // a place that links to nothing: the nearby search right away, alongside Panoramax
   const earlyNearby = linked ? undefined : nearbyFiles();
-  const [item, panoramax, taggedPictures] = await Promise.all([
-    (async () => {
-      // without a wikidata tag: the item of the article the wikipedia tag names
-      const id =
-        wikidataTag ?? (tagSummary ? wikipediaSummaryItem((await tagSummary) ?? {}) : undefined);
-      if (!id) return undefined;
-      const [json, depicts] = await Promise.all([
-        attempt(() => fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${id}.json`)),
-        depictsOf(id),
-      ]);
-      return { id, json, depicts };
-    })(),
+  // Street photos come last in the gallery. Only explicitly tagged pictures affect which
+  // Commons files we look up, so the street search can run alongside the metadata requests.
+  const streetPhotos =
     hasPosition && !q.brief
       ? attempt(() => {
           const d = 0.0007;
@@ -425,22 +416,26 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
             .join(",");
           return fetchJson(`https://api.panoramax.xyz/api/search?bbox=${bbox}&limit=40`);
         })
-      : undefined,
-    panoramaxIds.length
-      ? attempt(() =>
-          fetchJson(`https://api.panoramax.xyz/api/search?ids=${panoramaxIds.join(",")}`),
-        )
-      : undefined,
-  ]);
+      : undefined;
+  const taggedPhotos = panoramaxIds.length
+    ? attempt(() => fetchJson(`https://api.panoramax.xyz/api/search?ids=${panoramaxIds.join(",")}`))
+    : undefined;
 
-  const wikidataId = item?.id;
+  // Without a Wikidata tag, use the item named by the tagged Wikipedia article.
+  const wikidataId =
+    wikidataTag ?? (tagSummary ? wikipediaSummaryItem((await tagSummary) ?? {}) : undefined);
+  // Only the item is needed to choose the article and guide. The Commons search for
+  // extra photos can take seconds, so join it later, before the next Commons request.
+  const entity = wikidataId
+    ? attempt(() =>
+        fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${wikidataId}.json`),
+      )
+    : undefined;
+  const extraPhotos = wikidataId ? depictsOf(wikidataId) : undefined;
+  const item = await entity;
   let located = false;
-  if (item?.json) {
-    const wd = parseWikidata(
-      item.json as Parameters<typeof parseWikidata>[0],
-      q.lang,
-      tagArticle?.lang,
-    );
+  if (item) {
+    const wd = parseWikidata(item as Parameters<typeof parseWikidata>[0], q.lang, tagArticle?.lang);
     addFiles(wd.images, "wikidata");
     // the item is this place: it has coordinates, and they are near it (a chain's item
     // has none, or its head office's; a place's are within ~200 m of the OSM object)
@@ -472,13 +467,14 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
     }
     if (better && !otherItem) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
-    const found = parseWikidataContact(
-      item.json as Parameters<typeof parseWikidataContact>[0],
-      q.lang,
-    );
+    const found = parseWikidataContact(item as Parameters<typeof parseWikidataContact>[0], q.lang);
     // only the place's own item: a wikidata tag naming the brand gives the head office's
     if (located && (found.address || found.phone))
-      contact = { ...found, source: "Wikidata", url: `https://www.wikidata.org/wiki/${item.id}` };
+      contact = {
+        ...found,
+        source: "Wikidata",
+        url: `https://www.wikidata.org/wiki/${wikidataId}`,
+      };
   }
 
   const article = wikipedia;
@@ -495,6 +491,14 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
         ? tagSummary
         : summaryOf(article)
       : undefined;
+  const guideArticle = q.brief ? undefined : wikivoyage;
+  const guidePromise = guideArticle
+    ? attempt(() =>
+        fetchJson(
+          `https://${guideArticle.lang}.wikivoyage.org/api/rest_v1/page/summary/${encodeURIComponent(guideArticle.title.replaceAll(" ", "_"))}`,
+        ),
+      )
+    : undefined;
   // the tagged article, when another one was picked: its extract and lead image if that one
   // has none (an English article without a picture, a summary that timed out)
   const tagFallback = !sameArticle && tagArticle && tagSummary ? tagSummary : undefined;
@@ -506,6 +510,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
       if (image) addFiles([image], "article");
     }
 
+  const depicts = await extraPhotos;
   // A Commons category (e.g. "Category:Früh (brewery)") only without any picture of its own:
   // a category's first files are arbitrary (the Rijksmuseum's: its logo, collection prints).
   // After the lead image, in case Commons drops that one (a panorama, a missing file)
@@ -531,13 +536,11 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
 
   // more of the item's own photos: after its P18, which its editors chose. Only of a place
   // (a store tagged with its chain's item would get the photos of the branch next door)
-  if (item?.depicts && located)
-    addFiles(
-      parseCommonsSearch(item.depicts as Parameters<typeof parseCommonsSearch>[0]),
-      "depicts",
-    );
+  if (depicts && located)
+    addFiles(parseCommonsSearch(depicts as Parameters<typeof parseCommonsSearch>[0]), "depicts");
 
   // Still nothing: a file taken nearby that names the place in its title
+  const taggedPictures = await taggedPhotos;
   const tagPictures = taggedPictures
     ? parsePanoramaxTagged(
         taggedPictures as Parameters<typeof parsePanoramaxTagged>[0],
@@ -557,8 +560,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   }
 
   const uniqueFiles = [...new Map(files.map((f) => [fileKey(f), f])).values()].slice(0, MAX_FILES);
-  const guideArticle = q.brief ? undefined : wikivoyage;
-  const [imageinfo, summary, guide] = await Promise.all([
+  const [imageinfo, summary, guide, panoramax] = await Promise.all([
     uniqueFiles.length
       ? attempt(() =>
           fetchJson(
@@ -574,13 +576,8 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
         )
       : undefined,
     summaryPromise,
-    guideArticle
-      ? attempt(() =>
-          fetchJson(
-            `https://${guideArticle.lang}.wikivoyage.org/api/rest_v1/page/summary/${encodeURIComponent(guideArticle.title.replaceAll(" ", "_"))}`,
-          ),
-        )
-      : undefined,
+    guidePromise,
+    streetPhotos,
   ]);
 
   const commons = imageinfo
