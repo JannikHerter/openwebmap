@@ -520,9 +520,11 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
       waypoints[action.index] = action.place;
-      const { picking: _picking, ...rest } = state;
+      const { picking, ...rest } = state;
+      // A GPS fix can arrive while a different stop is being picked on the map.
+      const keepPicker = action.place?.isMyLocation && picking !== action.index;
       return {
-        ...clearRoutes(rest),
+        ...clearRoutes(keepPicker ? state : rest),
         view: state.view === "navigating" ? "navigating" : "directions",
         waypoints,
       };
