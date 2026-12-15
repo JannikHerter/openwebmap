@@ -132,17 +132,19 @@ class RoutePreviewScreenTest : CarTest() {
         idle(1000)
         val template = screen.template()
         assertNull(template.actionStrip)
-        val stops = http.requests.count { it.startsWith("GET /api/places/v1/charging/along") }
-        assertTrue(stops >= 1)
-        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { "Charging stops: $stops" in it.toString() && "of charging:" in it.toString() } })
-        // the chargers by name, on the second line
-        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { it.toString().startsWith("Charger ") } })
-        // and on the map, before the destination (numbered there as on the phone)
-        assertEquals(List(stops) { "charge" } + "destination", renderer.markers.map { it.second })
+        for (row in template.itemList!!.rows) {
+            // Both short charges take the minimum five minutes. The host formats the total.
+            val duration = row.title!!.spans.map { it.carSpan }.filterIsInstance<DurationSpan>().single()
+            assertEquals(402L + 10 * 60, duration.durationSeconds)
+            assertEquals("Charging stops: 2 (≈ 10 min)", row.texts.single().toString())
+        }
+        // The named stops remain on the map and in the trip.
+        assertEquals(listOf("charge", "charge", "destination"), renderer.markers.map { it.second })
+        assertTrue(renderer.markers.dropLast(1).all { it.first.name.startsWith("Charger ") })
         template.navigateAction!!.click()
         idle()
         val trip = container.navigation.state.value!!
-        assertEquals(2 + stops, trip.waypoints.size)
+        assertEquals(4, trip.waypoints.size)
         assertTrue(trip.waypoints.drop(1).dropLast(1).all { it.category == "amenity=charging_station" })
         assertEquals(RUDOLFPLATZ, trip.waypoints.last())
     }
@@ -188,7 +190,7 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
-    fun `the chargers are named also on a route with a traffic delay, which moves to the first line`() {
+    fun `a traffic delay follows the charging summary without adding a station list`() {
         container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
         http.chargersAlong = true
         http.usualTimeS = 60.0
@@ -196,9 +198,7 @@ class RoutePreviewScreenTest : CarTest() {
         screen.template().actionStrip!!.actions.single().click()
         idle(1000)
         val row = screen.template().itemList!!.rows[0]
-        assertEquals(2, row.texts.size)
-        assertTrue(row.texts[0].toString().contains("min slower"))
-        assertTrue(row.texts[1].toString().startsWith("Charger "))
+        assertEquals("Charging stops: 2 (≈ 10 min) · 6 min slower due to traffic", row.texts.single().toString())
     }
 
     @Test

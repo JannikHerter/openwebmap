@@ -303,42 +303,38 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     }
 
     private fun row(route: Route, index: Int, s: State.Ready): Row {
-        val row = Row.Builder().setTitle(durationAndDistance(route.timeS, route.lengthM))
-        val delayS = route.trafficDelayS
-        // the chargers it stops at, in order (web: EvStops.tsx's list): the second line, unless
-        // a closure at this hour or a route computed on the phone needs it (then last on the first)
-        val chargerNames = s.chargers.takeIf { it.isNotEmpty() }?.joinToString(" · ") { it.place.name }
-        val namesBelow = chargerNames != null && !route.timeRestricted && !route.onPhone
+        // A station list can push Start off a small display. Keep the stops on the map and
+        // show their combined time in the trip total, with one short summary underneath.
+        val chargingS = if (s.chargers.isEmpty()) 0.0 else {
+            val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
+            chargingMinutes(alongRoute(route, s.chargers), total, s.options.evRangeKm * 1000 * EV_USABLE).sum() * 60.0
+        }
+        val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM))
+        val delay = route.trafficDelayS?.let { carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString()) }
         val notes = buildList {
-            // the delay makes way for the chargers' names on the second line
-            if (namesBelow && delayS != null) add(carContext.getString(R.string.trafficDelay, Math.round(delayS / 60).toString()))
             // computed on the phone, and closed at this hour (which takes the second line):
             // both said, this one first (a line is cut at its end: long road names go)
             if (route.timeRestricted && route.onPhone) add(carContext.getString(R.string.routeOnPhone))
             // the battery before the roads (the line is cut at its end): how many stops and about
             // how long they take to charge, that the range falls short, or why no chargers came
             if (s.chargers.isNotEmpty()) {
-                val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
-                val minutes = chargingMinutes(alongRoute(route, s.chargers), total, s.options.evRangeKm * 1000 * EV_USABLE).sum()
-                add(carContext.getString(R.string.evStopsN, s.chargers.size.toString()))
-                // how long the charging takes, and the trip with it (web: EvStops.tsx's total)
-                add(carContext.getString(R.string.evTotal, formatDuration(minutes * 60.0, container.strings), formatDuration(route.timeS + minutes * 60.0, container.strings)))
+                val count = carContext.getString(R.string.evStopsN, s.chargers.size.toString())
+                add("$count (≈ ${formatDuration(chargingS, container.strings)})")
             }
             if (needsCharging(route, s)) add(carContext.getString(s.note.takeIf { s.noteFor === route } ?: R.string.evNeedsCharging))
-            if (route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
+            if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
+            if (s.chargers.isNotEmpty() && delay != null) add(delay)
             if (isEmpty() && index == 0) add(carContext.getString(R.string.fastest))
-            if (chargerNames != null && !namesBelow) add(chargerNames)
         }
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())
         // a row takes two lines of text: that the road is closed at this hour matters more
         // than the delay
-        if (namesBelow && chargerNames != null) row.addText(chargerNames.forCar(140))
-        else if (route.timeRestricted) row.addText(carContext.getString(R.string.routeTimeRestricted).forCar(140))
+        if (route.timeRestricted) row.addText(carContext.getString(R.string.routeTimeRestricted).forCar(140))
         // computed on the phone: no jams and no closures in it
         else if (route.onPhone) row.addText(carContext.getString(R.string.routeOnPhone).forCar(140))
-        else if (delayS != null) row.addText(carContext.getString(R.string.trafficDelay, Math.round(delayS / 60).toString()))
+        else if (s.chargers.isEmpty() && delay != null) row.addText(delay)
         return row.build()
     }
 }
