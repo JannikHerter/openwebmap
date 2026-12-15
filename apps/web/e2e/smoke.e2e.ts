@@ -344,12 +344,15 @@ test("the route stays in the URL while navigating", async ({ page }) => {
 
 test("the way driven is drawn in grey up to the car, and goes when navigation ends", async ({
   page,
+  devBuild,
 }) => {
   await page.goto(
     "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
   );
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
   await expect(page.locator(".navigation")).toBeVisible();
+  const car = page.locator(".nav-position");
+  await expect(car).toBeInViewport({ timeout: 20_000 });
   const lines = () =>
     page.evaluate(async () => {
       const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
@@ -368,25 +371,34 @@ test("the way driven is drawn in grey up to the car, and goes when navigation en
         start: route?.geometry.coordinates[0],
       };
     });
-  // the simulated car moves on: the grey line starts at the route's start and grows
-  await expect
-    .poll(async () => (await lines()).traveled?.length ?? 0, { timeout: 20_000 })
-    .toBeGreaterThan(3);
-  const { traveled, start } = await lines();
-  expect(traveled?.[0]).toEqual(start);
-  // drawn above the route and its traffic colours
-  const order = await page.evaluate(() => {
-    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
-    const ids = map?.getStyle().layers.map((l) => l.id) ?? [];
-    return ["owm-route", "owm-route-traffic", "owm-route-traveled"].map((id) => ids.indexOf(id));
-  });
-  expect(order[0]).toBeGreaterThanOrEqual(0);
-  expect(order[0]).toBeLessThan(order[1] ?? -1);
-  expect(order[1]).toBeLessThan(order[2] ?? -1);
+  if (devBuild) {
+    // the simulated car moves on: the grey line starts at the route's start and grows
+    await expect
+      .poll(async () => (await lines()).traveled?.length ?? 0, { timeout: 20_000 })
+      .toBeGreaterThan(3);
+    const { traveled, start } = await lines();
+    expect(traveled?.[0]).toEqual(start);
+    // drawn above the route and its traffic colours
+    const order = await page.evaluate(() => {
+      const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+      const ids = map?.getStyle().layers.map((l) => l.id) ?? [];
+      return ["owm-route", "owm-route-traffic", "owm-route-traveled"].map((id) => ids.indexOf(id));
+    });
+    expect(order[0]).toBeGreaterThanOrEqual(0);
+    expect(order[0]).toBeLessThan(order[1] ?? -1);
+    expect(order[1]).toBeLessThan(order[2] ?? -1);
+  } else {
+    // Production has no window.__owmMap. The distance to the next turn changes as the car moves.
+    const distance = page.locator(".nav-distance");
+    await expect(distance).toBeVisible();
+    const initial = await distance.textContent();
+    await expect(distance).not.toHaveText(initial ?? "", { timeout: 20_000 });
+  }
 
   await page.goBack();
   await expect(page.locator(".navigation")).toBeHidden();
-  await expect.poll(async () => (await lines()).traveled).toBeUndefined();
+  await expect(car).not.toBeAttached();
+  if (devBuild) await expect.poll(async () => (await lines()).traveled).toBeUndefined();
 });
 
 test("navigation reroutes after leaving the route (?simulate=offroute)", async ({ page }) => {
