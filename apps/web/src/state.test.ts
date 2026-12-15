@@ -161,6 +161,44 @@ describe("reducer", () => {
     expect(s.waypoints[1]?.name).toBe("p7");
   });
 
+  it("removing the stop being chosen on the map cancels the pick, even at the end", () => {
+    const waypoints = [place(6), place(7), place(8)];
+    for (const index of [1, 2]) {
+      const next = reducer(
+        { ...initialState, waypoints, picking: index },
+        { type: "removeWaypoint", index },
+      );
+      expect(next.picking).toBeUndefined();
+      expect(next.waypoints).toEqual(waypoints.filter((_, i) => i !== index));
+    }
+  });
+
+  it("choosing on the map follows the same row when a stop is inserted or removed", () => {
+    const waypoints = [place(6), place(7), place(8)];
+    const before = { ...initialState, waypoints, picking: 2 };
+    const added = reducer(before, { type: "addWaypoint" });
+    expect(added.waypoints).toEqual([place(6), place(7), null, place(8)]);
+    expect(added.picking).toBe(3);
+    expect(reducer(added, { type: "removeWaypoint", index: 0 }).picking).toBe(2);
+    // Removing a row ahead of a via mustn't leave its picker on the destination.
+    const via = { ...before, picking: 1 };
+    expect(reducer(via, { type: "removeWaypoint", index: 0 }).picking).toBe(0);
+    expect(reducer(via, { type: "removeWaypoint", index: 2 }).picking).toBe(1);
+    expect(reducer(via, { type: "addWaypoint" }).picking).toBe(1);
+  });
+
+  it("a replacement trip drops the old stop's map picker", () => {
+    const before = { ...initialState, waypoints: [place(6), place(7), place(8)], picking: 2 };
+    const waypoints = [place(1), place(2)];
+    const track = waypoints.map((w) => w.lngLat);
+    expect(reducer(before, { type: "setTrack", track, waypoints }).picking).toBeUndefined();
+    expect(reducer(before, { type: "openDirections" }).picking).toBeUndefined();
+    expect(
+      reducer(before, { type: "planTour", waypoints, outing: { approach: "car" }, leave: 5 })
+        .picking,
+    ).toBeUndefined();
+  });
+
   it("a new stop order asks for a new route and ends choosing on the map", () => {
     const s = reducer(
       {
