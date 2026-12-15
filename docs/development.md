@@ -44,7 +44,9 @@ pnpm infra:up
 # 4. Traffic service on the host (writes into data/valhalla/traffic.tar)
 pnpm dev:traffic
 
-# 4b. Places service (photos/descriptions for place cards, aerial imagery tiles)
+# 4b. Places service (photos/descriptions for place cards, aerial imagery tiles). Its
+#     "Report a problem" notes go to OSM's dev API (master.apis.dev.openstreetmap.org), here
+#     and in the Docker stack: never the live one unless PLACES_OSM_API says so (ADR 0006)
 pnpm dev:places
 
 # 4c. Public transport (optional): GTFS feeds (~1.1–1.3 GB) + MOTIS import (~1 min, see

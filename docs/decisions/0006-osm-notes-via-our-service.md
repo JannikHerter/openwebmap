@@ -33,8 +33,13 @@ Option 2: `POST /api/places/v1/notes` in `apps/places` creates an anonymous note
   with the place name and ends with `#OpenWebMap`, so mappers know where notes come from.
 - **The UI says plainly** that the note is published anonymously on OSM, and asks people
   not to include personal data.
-- `PLACES_OSM_API` points at the OSM dev API (`master.apis.dev.openstreetmap.org`) for
-  testing. e2e tests intercept the request and never create real notes.
+- `PLACES_OSM_API` is the OSM API notes go to. It defaults to the dev API
+  (`https://master.apis.dev.openstreetmap.org`), in the places service and in
+  `infra/docker-compose.yml`, so a note sent from a dev server, the local stack or a debug
+  Android app against it never becomes a real, public one. Deployments get the live API
+  (`https://api.openstreetmap.org`) from `infra/compose.images.yml`; a box that builds its
+  own images sets it in `infra/.env`. e2e tests intercept the request and never create
+  notes at all.
 
 ## Consequences
 - If OSM starts rejecting or limiting our server, add option 3 (OAuth 2 PKCE, e.g.
