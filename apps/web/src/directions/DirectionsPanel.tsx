@@ -183,7 +183,6 @@ const SPEED_LABEL = {
 function SpeedField({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const dispatch = useDispatch();
   const [draft, setDraft] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState(false);
   const { min, max } = SPEED_RANGE[mode];
   const id = useId();
   return (
@@ -197,26 +196,22 @@ function SpeedField({ mode, options }: { mode: StreetMode; options: RouteOptions
           max={max}
           step="any"
           placeholder={t("speedAuto")}
-          aria-invalid={invalid}
           aria-describedby={id}
           value={draft ?? routeSpeed(mode, options) ?? ""}
           onChange={({ currentTarget: field }) => {
             setDraft(field.value);
-            setInvalid(!field.validity.valid);
             if (!field.validity.valid) return;
             const speeds = { ...options.speeds };
             if (field.value === "") delete speeds[mode];
             else speeds[mode] = field.valueAsNumber;
             dispatch({ type: "setOptions", options: { speeds } });
           }}
-          onBlur={() => {
-            setDraft(null);
-            setInvalid(false);
-          }}
+          onBlur={() => setDraft(null)}
         />
       </label>
-      <div id={id} className={invalid ? "status error" : "muted"}>
-        {invalid ? t("truckRange", { min, max }) : mode === "auto" ? t("motorwaySpeedHint") : null}
+      <div id={id} className="muted">
+        {min}–{max}
+        {mode === "auto" ? ` · ${t("motorwaySpeedHint")}` : null}
       </div>
     </div>
   );
@@ -720,6 +715,8 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
         : [
             points,
             costingOptions(tab, options, when.time === undefined),
+            // Motorway speed adjusts the time after routing, outside costingOptions.
+            tab === "auto" ? routeSpeed(tab, options) : null,
             // A full driving route may include a detour around a planned closure.
             tab === "auto" && when.time !== undefined ? [when, options.avoidPlanned] : null,
           ],

@@ -218,6 +218,8 @@ data class Route(
     val plannedImpossible: Boolean = false,
     /** Part of the route's schedule couldn't be looked up: closures there may be missing. */
     val plannedIncomplete: Boolean = false,
+    /** Don't compare times if a stretch could not be timed at the personal speed. */
+    val speedIncomplete: Boolean = false,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?

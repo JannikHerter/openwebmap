@@ -682,6 +682,14 @@ describe("personal route speeds", () => {
   afterEach(() => vi.unstubAllGlobals());
   const options = { ...DEFAULT_ROUTE_OPTIONS, speeds: { auto: 180, bicycle: 20, pedestrian: 5 } };
 
+  const road = {
+    length: 1,
+    use: "road",
+    road_class: "motorway",
+    speed_limit: "unlimited",
+    speeds_non_faded: { no_flow: 100 },
+  };
+
   it("overrides the bike profile's speed and the walking pace, keeping wheelchair and eco defaults", () => {
     expect(costingOptions("bicycle", { ...options, bikeType: "ebike" }, true)).toMatchObject({
       bicycle: { cycling_speed: 20, use_hills: 0.8 },
@@ -698,13 +706,6 @@ describe("personal route speeds", () => {
   });
 
   it("retimes only unrestricted motorway stretches and keeps measured traffic and turn costs", async () => {
-    const road = {
-      length: 1,
-      use: "road",
-      road_class: "motorway",
-      speed_limit: "unlimited",
-      speeds_non_faded: { no_flow: 100 },
-    };
     const edges = [
       road,
       { ...road, speed_limit: 100 },
@@ -722,7 +723,7 @@ describe("personal route speeds", () => {
           summary: { has_highway: true, length: 6, time },
           legs: [
             {
-              shape: "????",
+              shape: "??okhB?",
               maneuvers: [
                 { length: 2, time: 75, begin_shape_index: 0, end_shape_index: 1 },
                 { length: 4, time: time - 75, begin_shape_index: 1, end_shape_index: 1 },
@@ -759,4 +760,57 @@ describe("personal route speeds", () => {
       expect(unchanged?.timeS).toBe(255);
     }
   });
+  it.each(["live", "baseline"])(
+    "recovers error 443 and skips delay for a partial %s match",
+    async (partial) => {
+      const shape = encodePolyline(
+        [
+          [0, 0],
+          [0, 1],
+          [0, 2],
+        ],
+        6,
+      );
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        if (url.endsWith("/route"))
+          return Response.json({
+            trip: {
+              summary: { has_highway: true, length: 222, time: 8000 },
+              legs: [
+                {
+                  shape,
+                  maneuvers:
+                    body.directions_type === "none"
+                      ? undefined
+                      : [
+                          { length: 111, time: 4000 },
+                          { length: 111, time: 4000 },
+                        ],
+                },
+              ],
+            },
+          });
+        const first = body.encoded_polyline.startsWith("??");
+        if (!first && body.shape_match === "walk_or_snap")
+          return Response.json({ error_code: 443 }, { status: 400 });
+        const length = first && Boolean(body.date_time) === (partial === "live") ? 20 : 111;
+        return Response.json({ edges: [{ ...road, length }] });
+      });
+      const [route] = await fetchRoutes(
+        [
+          [0, 0],
+          [0, 2],
+        ],
+        "auto",
+        options,
+      );
+      expect(Boolean(route?.speedIncomplete)).toBe(partial === "live");
+      expect(route?.baselineTimeS).toBeUndefined();
+      expect(route?.maneuvers.map((m) => m.timeS)).toEqual([
+        partial === "live" ? 4000 : 2224,
+        2224,
+      ]);
+    },
+  );
 });

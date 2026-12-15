@@ -56,8 +56,6 @@ export function chunkShape(
   maxM = CHUNK_M,
   /** Shape indices a chunk must end at (the stops: a turnaround matched as one confuses the match). */
   breaks: number[] = [],
-  /** edge_walk needs the original vertices, with no points added for map matching. */
-  exact = false,
 ): Array<{ start: number; points: LngLat[] }> {
   const cum = cumulative(shape);
   const chunks: Array<{ start: number; points: LngLat[] }> = [];
@@ -67,8 +65,7 @@ export function chunkShape(
     const limit = (cum[start] ?? 0) + maxM;
     const stop = Math.min(...breaks.filter((b) => b > start), shape.length - 1);
     while (end < stop && (cum[end + 1] ?? 0) <= limit) end++;
-    const points = shape.slice(start, end + 1);
-    chunks.push({ start, points: exact ? points : densify(points, MAX_GAP_M) });
+    chunks.push({ start, points: densify(shape.slice(start, end + 1), MAX_GAP_M) });
     start = end;
   }
   return chunks;

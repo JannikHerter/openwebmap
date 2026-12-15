@@ -1,15 +1,17 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
+import { lineLength } from "../lib/geo.ts";
 import { chunkShape, post } from "./routeDetails.ts";
 
 interface Edge {
   length: number;
-  road_class: string;
-  use: string;
+  road_class?: string;
+  use?: string;
   speed_limit?: number | string;
   speeds_non_faded?: { no_flow?: number; current_flow?: number };
 }
 
 export interface TimedTrip {
+  speedIncomplete?: boolean;
   summary: { time: number; has_highway?: boolean };
   legs: { shape: string; maneuvers?: { length: number; time: number }[] }[];
 }
@@ -29,12 +31,12 @@ export async function adjustMotorwayTime(
   if (!trip.summary.has_highway) return;
   for (const leg of trip.legs) {
     const parts = await Promise.all(
-      chunkShape(decodePolyline(leg.shape, 6), undefined, [], true).map(async ({ points }) => {
+      chunkShape(decodePolyline(leg.shape, 6)).map(async ({ points }) => {
         const trace = await post<{ edges: Edge[] }>(
           "trace_attributes",
           {
             encoded_polyline: encodePolyline(points, 6),
-            shape_match: "edge_walk",
+            shape_match: "walk_or_snap",
             costing: "auto",
             ...(live && { date_time: { type: 0 } }),
             filters: {
@@ -53,17 +55,21 @@ export async function adjustMotorwayTime(
           if (signal?.aborted) throw err;
           return undefined;
         });
-        return trace?.edges;
+        // A broken match can return only the first stretch. Keep the router's time
+        // there and advance by the requested distance so later chunks still line up.
+        const km = lineLength(points) / 1000;
+        const edges = trace?.edges ?? [];
+        const matched = edges.reduce((sum, e) => sum + e.length, 0);
+        if (edges.length && Math.abs(matched - km) <= Math.max(0.01, km * 0.01)) return edges;
+        trip.speedIncomplete = true;
+        return [{ length: km }];
       }),
     );
-    // No exact match: keep the original leg. Edge lengths and maneuver lengths are
-    // both in km. Use the midpoint to tolerate rounding at a turn and chunk boundaries.
-    if (parts.some((part) => !part)) continue;
+    // Edge and maneuver lengths are in km. Use the midpoint to tolerate rounding at turns.
     let along = 0;
     let i = 0;
     let end = leg.maneuvers?.[0]?.length ?? 0;
     for (const edge of parts.flat()) {
-      if (!edge) continue;
       along += edge.length;
       const normal = edge.speeds_non_faded?.no_flow;
       if (

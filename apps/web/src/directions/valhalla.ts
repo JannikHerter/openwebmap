@@ -162,6 +162,8 @@ export interface Route {
   timeS: number;
   /** Duration without live traffic, if it could be computed. */
   baselineTimeS?: number;
+  /** A stretch could not be timed at the personal speed. Don't compare for traffic or rerouting. */
+  speedIncomplete?: boolean;
   /** Shape of the best route *without* live traffic (to tell which closures we avoid). */
   baselineShape?: LngLat[];
   hasToll: boolean;
@@ -223,6 +225,7 @@ interface SignElement {
 }
 
 interface ValhallaTrip {
+  speedIncomplete?: boolean;
   legs: Array<{
     shape: string;
     /** Omitted with directions_type: "none". */
@@ -344,7 +347,12 @@ function appendLeg(shape: LngLat[], encoded: string) {
 function routeSummary(trip: ValhallaTrip) {
   const shape: LngLat[] = [];
   for (const leg of trip.legs) appendLeg(shape, leg.shape);
-  return { shape, lengthM: trip.summary.length * 1000, timeS: trip.summary.time };
+  return {
+    shape,
+    lengthM: trip.summary.length * 1000,
+    timeS: trip.summary.time,
+    speedIncomplete: trip.speedIncomplete,
+  };
 }
 
 function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
@@ -410,6 +418,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
     maneuvers,
     lengthM: trip.summary.length * 1000,
     timeS: trip.summary.time,
+    ...(trip.speedIncomplete && { speedIncomplete: true }),
     hasToll: !!trip.summary.has_toll,
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
@@ -946,7 +955,11 @@ export async function fetchRoutes(
     return labelled.map((route, i) => {
       // the baseline may take another road; only the best routes' total times are compared
       if (i > 0 || !base) return route;
-      return { ...route, baselineTimeS: base.timeS, baselineShape: base.shape };
+      return {
+        ...route,
+        baselineShape: base.shape,
+        ...(!route.speedIncomplete && !base.speedIncomplete && { baselineTimeS: base.timeS }),
+      };
     });
   };
   // not for a route that only exists outside the time restrictions, nor when planned closures

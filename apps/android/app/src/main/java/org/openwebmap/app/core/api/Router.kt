@@ -99,7 +99,11 @@ internal data class VSummary(
 )
 
 @Serializable
-internal data class VTrip(val legs: List<VLeg> = emptyList(), val summary: VSummary = VSummary())
+internal data class VTrip(
+    val legs: List<VLeg> = emptyList(),
+    val summary: VSummary = VSummary(),
+    @kotlinx.serialization.Transient val speedIncomplete: Boolean = false,
+)
 
 @Serializable
 internal data class VAlternate(val trip: VTrip? = null)
@@ -204,6 +208,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         maneuvers = maneuvers,
         lengthM = trip.summary.length * 1000,
         timeS = trip.summary.time,
+        speedIncomplete = trip.speedIncomplete,
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
@@ -858,7 +863,7 @@ class Router(
         }.awaitAll()
         // "slower than usual" compares two answers of one router: not the server's time with
         // the phone's (another graph, no traffic), whichever of the two fell back to it
-        val baselineTime = baseline.await()?.takeIf { !it.local && !live.local }?.trip?.summary?.time
+        val baselineTime = baseline.await()?.takeIf { !it.local && !live.local }?.trip?.takeUnless { it.speedIncomplete }?.summary?.time
         trips.mapIndexed { i, trip ->
             val route = toRoute(trip, "r$i", mode, costing, arriveAtStop)
             val along = vias[i]?.takeIf { it.via.isNotEmpty() }
@@ -866,7 +871,7 @@ class Router(
                 via = along?.via ?: route.via,
                 roads = along?.roads ?: route.roads,
                 // the baseline may take another road; only the best route's total is compared
-                baselineTimeS = if (i == 0) baselineTime else null,
+                baselineTimeS = if (i == 0 && !trip.speedIncomplete) baselineTime else null,
                 timeRestricted = live.ignoredTime,
                 onPhone = live.local,
                 departAt = plannedCar?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
@@ -1164,14 +1169,16 @@ class Router(
     private suspend fun adjustMotorwayTime(trip: VTrip, speed: Double, live: Boolean): VTrip {
         if (!trip.summary.has_highway) return trip
         var time = trip.summary.time
+        var incomplete = false
         val legs = trip.legs.map { leg ->
+            val chunks = chunkShape(decodePolyline(leg.shape, 6))
             val parts = coroutineScope {
-                chunkShape(decodePolyline(leg.shape, 6), exact = true).map { points ->
+                chunks.map { points ->
                     async {
                         try {
                             trace("trace_attributes", buildJsonObject {
                                 put("encoded_polyline", encodePolyline(points, 6))
-                                put("shape_match", "edge_walk")
+                                put("shape_match", "walk_or_snap")
                                 put("costing", "auto")
                                 if (live) putJsonObject("date_time") { put("type", 0) }
                                 filters("edge.length", "edge.road_class", "edge.use", "edge.speed_limit", "edge.speeds_non_faded")
@@ -1182,14 +1189,21 @@ class Router(
                     }
                 }.awaitAll()
             }
-            // No exact match: leave this leg as routed. Use each edge's midpoint in km
-            // to tolerate rounding at a turn. Traffic comparisons have no maneuvers.
-            if (parts.any { it == null }) return@map leg
+            // Skip just the missing stretch, advancing by its length so later chunks
+            // still line up. A broken match can return only the first stretch.
+            val edges = parts.flatMapIndexed { index, part ->
+                val km = lineLength(chunks[index]) / 1000
+                if (!part.isNullOrEmpty() && abs(part.sumOf { it.length ?: 0.0 } - km) <= maxOf(0.01, km * 0.01)) part
+                else {
+                    incomplete = true
+                    listOf(VEdge(length = km))
+                }
+            }
             val turns = leg.maneuvers.toMutableList()
             var along = 0.0
             var i = 0
             var end = turns.firstOrNull()?.length ?: 0.0
-            for (edge in parts.filterNotNull().flatten()) {
+            for (edge in edges) {
                 val km = edge.length ?: continue
                 along += km
                 val normal = edge.speeds_non_faded?.no_flow ?: continue
@@ -1204,7 +1218,7 @@ class Router(
             }
             leg.copy(maneuvers = turns)
         }
-        return trip.copy(legs = legs, summary = trip.summary.copy(time = time))
+        return trip.copy(legs = legs, summary = trip.summary.copy(time = time), speedIncomplete = incomplete)
     }
 
     private fun liveTrace(points: List<LngLat>, costing: String, vararg attributes: String) = buildJsonObject {
@@ -1445,7 +1459,7 @@ class Router(
             val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
             total += if (speed == null) time else {
                 val trip = lenientJson.decodeFromString<VResponse>(res.body).trip ?: return null
-                adjustMotorwayTime(trip, speed, live = true).summary.time
+                adjustMotorwayTime(trip, speed, live = true).takeUnless { it.speedIncomplete }?.summary?.time ?: return null
             }
         }
         return total

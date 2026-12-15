@@ -805,11 +805,8 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest
       } = state;
       // Back restores the trip, but our personal speeds apply to every trip.
-      const options = {
-        ...DEFAULT_ROUTE_OPTIONS,
-        ...action.snapshot.options,
-        speeds: rest.options.speeds,
-      };
+      const speeds = (state.beforeTour?.options ?? state.options).speeds;
+      const options = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds };
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
@@ -828,7 +825,8 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.brand) next.brand = action.snapshot.brand;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
-      if (action.snapshot.beforeTour) next.beforeTour = action.snapshot.beforeTour;
+      const tour = action.snapshot.beforeTour;
+      if (tour) next.beforeTour = { ...tour, options: { ...tour.options, speeds } };
       // Going back across a change such as EV range won't trigger a new request.
       // Compare the same inputs as RouteController, including incomplete stop rows.
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);

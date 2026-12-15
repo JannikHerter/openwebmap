@@ -1035,7 +1035,7 @@ class NavigationSession(
                 // no way round (or the bridge is beside our road): faster by the times, if at all.
                 // Not by the phone's own router's times (the server gave no answer): it knows
                 // no traffic, so its way only looks faster than ours with the jams of now
-                remainingS != null && !candidate.onPhone -> worthSwitching(remainingS, remainingShape, candidate.timeS, candidate.shape, chosenGapS)
+                remainingS != null && !candidate.onPhone && !candidate.speedIncomplete -> worthSwitching(remainingS, remainingShape, candidate.timeS, candidate.shape, chosenGapS)
                 else -> null
             }
             if (saving == null) continue

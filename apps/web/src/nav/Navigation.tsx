@@ -829,7 +829,7 @@ export function Navigation() {
           )
             saving = Number.POSITIVE_INFINITY;
           // no way round (or the bridge is beside our road): faster by the times, if at all
-          else if (remainingS !== undefined)
+          else if (remainingS !== undefined && !candidate.speedIncomplete)
             saving = worthSwitching({
               remainingS,
               remainingShape,

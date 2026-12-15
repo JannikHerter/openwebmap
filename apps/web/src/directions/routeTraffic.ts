@@ -145,6 +145,7 @@ export async function fetchLiveTimeS(
     if (data?.alternates?.length) return undefined;
     const speed = routeSpeed("auto", options);
     if (speed && data?.trip) await adjustMotorwayTime(data.trip, speed, true, signal);
+    if (data?.trip?.speedIncomplete) return undefined;
     const time = data?.trip?.summary?.time;
     if (typeof time !== "number") return undefined;
     total += time;
