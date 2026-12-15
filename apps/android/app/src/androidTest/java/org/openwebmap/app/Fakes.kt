@@ -181,7 +181,7 @@ class FakeHttp(private val context: Context) : Http {
     }
 }
 
-/** A phone that stands still at one spot, with location access; `null`: one without a fix. */
+/** A phone with location access; `null`: one without a fix. */
 class FakeLocation(at: LngLat?) : LocationProvider {
     private val fix = at?.let { Fix(it, speedMps = 0.0, accuracyM = 5.0) }
     private val flow = MutableSharedFlow<Fix>(replay = 1).apply { fix?.let { tryEmit(it) } }
@@ -189,5 +189,9 @@ class FakeLocation(at: LngLat?) : LocationProvider {
     override val hasPermission = true
     override val isEnabled = true
     override fun onPermissionChanged() = Unit
-    override fun lastKnown(): Fix? = fix
+    override fun lastKnown(): Fix? = flow.replayCache.lastOrNull()
+
+    suspend fun moveTo(at: LngLat, elapsedMs: Long? = null) {
+        flow.emit(Fix(at, speedMps = 0.0, accuracyM = 5.0, elapsedMs = elapsedMs))
+    }
 }

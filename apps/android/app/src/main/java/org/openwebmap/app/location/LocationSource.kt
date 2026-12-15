@@ -71,6 +71,16 @@ suspend fun LocationProvider.awaitRecentFix(timeoutMs: Long): Fix? =
     recentFix() ?: withTimeoutOrNull(timeoutMs) { fixes.first { it.ageMs() <= ROUTE_START_MAX_AGE_MS } }
 
 /**
+ * A manual refresh asks where the device is now. Even a recent fix replayed by the map can
+ * be several hundred metres behind a moving car (web: RefreshRoute.tsx, maximumAge 0).
+ */
+suspend fun LocationProvider.awaitFreshFix(): Fix? {
+    if (!hasPermission || !isEnabled) return null
+    val since = SystemClock.elapsedRealtime()
+    return withTimeoutOrNull(10_000) { fixes.first { (it.elapsedMs ?: since) >= since } }
+}
+
+/**
  * The device's position from the platform's own location service: no Google Play Services
  * (the app stays free of them, and works on phones without them).
  */

@@ -248,6 +248,7 @@
     <string name="stopsBetweenOne">1 stop</string>
     <string name="supermarket">Supermarkets</string>
     <string name="swap">Swap start and destination</string>
+    <string name="refreshRoute">Refresh route</string>
     <string name="reverseTrip">Reverse the trip</string>
     <string name="accent">Accent colour</string>
     <string name="accentGreen">Green</string>
