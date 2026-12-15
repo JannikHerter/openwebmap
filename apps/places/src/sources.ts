@@ -404,14 +404,16 @@ export function parseWikipediaSummary(json: {
   content_urls?: { desktop?: { page?: string } };
 }): { text: string; url?: string } | undefined {
   if (!json.extract || json.type === "disambiguation") return undefined;
-  // keep it short: first two sentences, max ~320 characters
-  const sentences = json.extract.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [json.extract];
-  let text = "";
-  for (const s of sentences) {
-    if ((text + s).length > 320 && text) break;
-    text += s;
+  // Take one continuous prefix. Matching sentence bodies can skip everything before
+  // an internal full stop (e.g. "Mit täglich 329.000" became "000").
+  let end: number | undefined;
+  for (const match of json.extract.matchAll(/[.!?](?:\s|$)/g)) {
+    const next = match.index + match[0].length;
+    if (next > 320 && end) break;
+    end = next;
   }
-  const result: { text: string; url?: string } = { text: text.trim() };
+  const text = json.extract.slice(0, end).trim();
+  const result: { text: string; url?: string } = { text };
   const url = json.content_urls?.desktop?.page;
   if (url) result.url = url;
   return result;

@@ -2,8 +2,8 @@
 """Adds Wikipedia's short texts to a region search index (ADR 0014).
 
 For each place of the region file with a `wikipedia` or `wikidata` tag: the first sentences of
-its Wikipedia article (as the places service shows them online: at most two sentences, about
-320 characters) in the country's language and in English, with the article's title for the
+its Wikipedia article (as the places service shows them online: about 320 characters)
+in the country's language and in English, with the article's title for the
 link. They go into the file's `wiki` table (document id → zlib of {"de": {"t": text, "p":
 title}, …}), where the app's offline place card reads them.
 
@@ -35,20 +35,19 @@ DELAY_S = float(os.environ.get("WIKI_DELAY_S", "0.5"))
 LANGUAGES = {"de": ["de"], "at": ["de"], "ch": ["de", "fr"], "nl": ["nl"], "be": ["nl", "fr"], "lu": ["fr", "de"], "fr": ["fr"]}
 WIKIDATA_BATCH = 50
 EXTRACT_BATCH = 20  # the API's limit for intros
-SENTENCE = re.compile(r"[^.!?]+[.!?]+(\s|$)")
+SENTENCE_END = re.compile(r"[.!?](?:\s|$)")
 QID = re.compile(r"^Q[1-9][0-9]{0,11}$")
 WIKIPEDIA_TAG = re.compile(r"^([a-z-]{2,12}):(.+)$")
 
 
 def short(extract: str) -> str:
-    """apps/places/src/sources.ts parseWikipediaSummary: two sentences, max ~320 characters."""
-    sentences = [m.group(0) for m in SENTENCE.finditer(extract)] or [extract]
-    text = ""
-    for s in sentences:
-        if len(text + s) > 320 and text:
+    """Keep the same continuous prefix as apps/places/src/sources.ts parseWikipediaSummary."""
+    end = None
+    for match in SENTENCE_END.finditer(extract):
+        if match.end() > 320 and end:
             break
-        text += s
-    return text.strip()
+        end = match.end()
+    return extract[:end].strip()
 
 
 last_request = 0.0
