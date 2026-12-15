@@ -25,4 +25,12 @@ const outDir = cached(join(cacheDir(), "web-bundle"), bundleKey, (dir) => {
     { stdio: "inherit", env: { ...process.env, NODE_ENV: "development" } },
   );
 });
-await preview({ mode: "e2e", build: { outDir }, preview: { port: devPort, strictPort: true } });
+const server = await preview({
+  mode: "e2e",
+  build: { outDir },
+  preview: { port: devPort, strictPort: true },
+});
+// Playwright starts this server in a separate process group. If the runner dies
+// without teardown, its stdin pipe closes. Read it so Node delivers the end event.
+process.stdin.once("end", () => void server.close());
+process.stdin.resume();
