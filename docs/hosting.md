@@ -696,12 +696,14 @@ before, and the check would alert at 07:00), with two backups at 05:35 and 06:05
 starts schedules late under load, and sometimes not at all: on 2026-12-11 and 2026-12-12 it
 started none of the six, though the workflow was active on the default branch, and one at
 21:53 UTC that matches no cron (no incident on githubstatus.com; others report the same
-since 2026-01: community discussion 185355). So the box starts the workflow itself at the
+since 2026-01: community discussion 185355). From 2026-12-12 to 2026-12-14 it started all
+of them, but 14 to 20 hours late (19:51 to 01:24 UTC), so the monitor alerted every morning.
+So the box starts the workflow itself at the
 same times: `owm-transit-dispatch.timer` runs `scripts/data/dispatch-transit-import.sh`,
 which asks GitHub's API for a `workflow_dispatch` run on `main` with `if_due` (setup step 6).
 Every scheduled or dispatched run's first job (`due`) asks GitHub's API whether a run
-uploaded since 05:00 UTC (`scripts/data/transit-uploaded-since.sh`, by the step "Upload to the
-box") and imports only if none did; one at a time (the workflow's concurrency group), so a
+uploaded since the last 05:00 UTC (`scripts/data/transit-uploaded-since.sh`, by the step "Upload to the
+box"; a run after midnight UTC asks about the day before's) and imports only if none did; one at a time (the workflow's concurrency group), so a
 later run asks once the run before it has finished. Two runs started at the same time (the
 box's and a schedule) thus upload once. GitHub also turns schedules off in a public
 repository after 60 days without activity (the box's dispatch doesn't depend on them); the

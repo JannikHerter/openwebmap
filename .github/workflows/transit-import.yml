@@ -18,7 +18,8 @@ on:
     # after OpenOV's nightly timetable (published ~04:30 UTC), and after 05:00: the box's
     # monitor (cron 0 5 * * *) counts a run before 05:00 for the day before. GitHub starts
     # schedules late under load, and sometimes not at all: on 2026-12-11 and 2026-12-12 it
-    # started none of these (and one at 21:53 UTC). So the box starts the workflow too, at the
+    # started none of these (and one at 21:53 UTC), on 2026-12-12 to 2026-12-14 all of them
+    # 14 to 20 hours late (19:51 to 01:24 UTC). So the box starts the workflow too, at the
     # same times (owm-transit-dispatch.timer: scripts/data/dispatch-transit-import.sh, with
     # if_due). Every run but the first imports only if no run uploaded since 05:00 (the job
     # "due"). GitHub also turns schedules off in a public repository after 60 days without
@@ -84,8 +85,12 @@ jobs:
             exit 0
           fi
           rc=0
+          # the monitor's day starts at the last 05:00 UTC: a schedule GitHub starts after
+          # midnight (late by up to 20 h, 2026-12-12 to 2026-12-14) belongs to the day before,
+          # and today's 05:00 hasn't come yet
+          day="$(date -u -d '5 hours ago' +%F)"
           # (bounded: a hung API call must leave time for the fallback below)
-          timeout 120 scripts/data/transit-uploaded-since.sh "$(date -u +%F)T05:00:00Z" || rc=$?
+          timeout 120 scripts/data/transit-uploaded-since.sh "${day}T05:00:00Z" || rc=$?
           case $rc in
             0) echo "::notice::today's upload is done: nothing to do"; echo "run=false" >>"$GITHUB_OUTPUT" ;;
             1) echo "run=true" >>"$GITHUB_OUTPUT" ;;
