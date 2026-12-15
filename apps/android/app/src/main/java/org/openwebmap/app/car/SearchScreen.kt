@@ -94,6 +94,8 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
     override fun onGetTemplate(): Template {
         val template = SearchTemplate.Builder(callback)
             .setHeaderAction(Action.BACK)
+            // The host can rebuild the search box when loading or results replace the list.
+            .setInitialSearchText(query)
             .setSearchHint(carContext.getString(R.string.searchPlaceholder))
             .setShowKeyboardByDefault(true)
         when (val s = state) {

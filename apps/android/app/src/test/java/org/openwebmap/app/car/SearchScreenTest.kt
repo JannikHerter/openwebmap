@@ -29,10 +29,15 @@ class SearchScreenTest : CarTest() {
         // still typing: nothing asked yet
         assertTrue(http.requests.isEmpty())
         idle(60)
-        assertTrue(screen.template().isLoading)
+        val loading = screen.template()
+        assertTrue(loading.isLoading)
+        assertEquals("Rudolf", loading.initialSearchText)
+        assertTrue(loading.isShowKeyboardByDefault)
         idle(1_500)
         val template = screen.template()
         assertFalse(template.isLoading)
+        assertEquals("Rudolf", template.initialSearchText)
+        assertTrue(template.isShowKeyboardByDefault)
         val rows = template.itemList!!.rows
         assertEquals("Rudolfplatz", rows.first().title.toString())
         assertTrue(rows.size <= 6)
@@ -66,6 +71,7 @@ class SearchScreenTest : CarTest() {
         idle(1_500)
         assertFalse(screen.template().itemList!!.items.isEmpty())
         screen.type("")
+        assertEquals("", screen.template().initialSearchText)
         assertNull(screen.template().itemList)
         assertFalse(screen.template().isLoading)
     }
