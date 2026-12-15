@@ -326,6 +326,8 @@
     <string name="transitShort">ÖPNV</string>
     <string name="tripDate">Datum: %1$s</string>
     <string name="tripRunning">Es läuft eine Navigation. Beenden Sie sie, um etwas anderes zu öffnen.</string>
+    <string name="openNextTrip">Navigation beenden und neue Route öffnen?</string>
+    <string name="endAndOpen">Beenden und öffnen</string>
     <string name="tryAgain">Erneut versuchen</string>
     <string name="unmute">Sprachansagen einschalten</string>
     <string name="viaRoads">über</string>

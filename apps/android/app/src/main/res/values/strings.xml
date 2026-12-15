@@ -327,6 +327,8 @@
     <string name="transitShort">Transit</string>
     <string name="tripDate">Date: %1$s</string>
     <string name="tripRunning">A trip is running. End it to open something else.</string>
+    <string name="openNextTrip">End this trip and open the new route?</string>
+    <string name="endAndOpen">End and open</string>
     <string name="tryAgain">Try again</string>
     <string name="unmute">Unmute voice guidance</string>
     <string name="viaRoads">via</string>

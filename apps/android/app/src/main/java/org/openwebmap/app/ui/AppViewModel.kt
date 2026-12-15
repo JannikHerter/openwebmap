@@ -445,6 +445,8 @@ data class UiState(
     val following: Boolean = false,
     /** While navigating: the camera follows the trip (false after the user moved the map). */
     val navFollowing: Boolean = true,
+    /** Directions opened after arrival, waiting for permission to end the trip on screen. */
+    val nextTrip: Incoming.Directions? = null,
     /** The sheet is folded down to its title, to see more map (phones). */
     val collapsed: Boolean = false,
     /** Maps and routes come from the phone: offline mode is on, or there is no connection. */
@@ -3769,6 +3771,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- other apps ---------------------------------------------------------------------------
 
+    init {
+        // The car screen can end navigation while the phone is asking.
+        viewModelScope.launch {
+            nav.map { it?.arrived == true }.distinctUntilChanged().collect { arrived ->
+                if (!arrived) dismissNextTrip()
+            }
+        }
+    }
+
+    fun dismissNextTrip() {
+        _ui.update { it.copy(nextTrip = null) }
+    }
+
+    fun openNextTrip(trip: Incoming.Directions) {
+        if (nav.value?.arrived != true || _ui.value.nextTrip != trip) return
+        stopNavigation()
+        openTrip(trip)
+    }
+
     /** A `geo:` link, a navigation link or shared text from another app. */
     fun onIncoming(incoming: Incoming) {
         if (incoming is Incoming.Import) {
@@ -3781,7 +3802,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             watchLive(incoming.link)
             return
         }
-        if (nav.value != null) {
+        val current = nav.value
+        if (current?.arrived == true && incoming is Incoming.Directions) {
+            _ui.update { it.copy(nextTrip = incoming) }
+            return
+        }
+        if (current != null) {
             // not silently nothing: the trip on the screen is why the link doesn't open
             _notices.trySend(Notice.TRIP_RUNNING)
             return
