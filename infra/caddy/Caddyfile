@@ -137,13 +137,14 @@ http://:8080 {$OWM_SITE} {
 	#   v6/trip        one trip's stops     v6/map/stops   stops in a map section
 	# Plans go through the transit service (apps/transit): it computes the walks and shared
 	# vehicles to and from the stops with Valhalla and gives them to MOTIS (same API).
+	# Departure boards go through it too, to remove duplicate DELFI trains for both clients.
 	# GET only: offsets in a POST body would let a client skip our limits (with
 	# TRANSIT_PLAN_UPSTREAM=motis:8080 they would reach MOTIS)
-	@plan {
-		path /api/transit/v6/plan
+	@planOrBoard {
+		path /api/transit/v6/plan /api/transit/v6/stoptimes
 		method GET HEAD
 	}
-	handle @plan {
+	handle @planOrBoard {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {
 			# who the client is, for the per-client limits: set here, whatever the client sent
@@ -163,7 +164,7 @@ http://:8080 {$OWM_SITE} {
 			header_up X-Client-IP {client_ip}
 		}
 	}
-	@transit path /api/transit/v6/stoptimes /api/transit/v6/trip /api/transit/v6/map/stops /api/transit/v1/health
+	@transit path /api/transit/v6/trip /api/transit/v6/map/stops /api/transit/v1/health
 	handle @transit {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_UPSTREAM} {

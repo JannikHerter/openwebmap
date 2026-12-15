@@ -17,7 +17,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
                     │  /api/places  ──► places svc   (media, reviews, imagery, radar, EV, fuel, air, live)│
                     │  /api/transit/v6/plan ──► transit svc (walks, sharing: Valhalla) ──► MOTIS 2        │
-                    │  /api/transit ──► MOTIS 2       (public transport: departures, trips, stops)       │
+                    │  /api/transit/v6/stoptimes ──► transit svc (departure boards) ──► MOTIS 2         │
+                    │  /api/transit ──► MOTIS 2       (public transport: trips, stops)                   │
                     └───────────────────────────────────────────────────────────────────────────────────┘
                                                          ▲            │ writes live speeds (pwrite)
                                                          │ trace_     ▼
@@ -257,6 +258,7 @@ the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets 
 [ADR 0012](decisions/0012-transit-street-legs-via-valhalla.md) and
 [data-sources/transit.md](data-sources/transit.md#streets).
 
+- `src/departures.ts` removes duplicate DELFI trains from station boards for web and Android.
 - `src/plan.ts`: the plan endpoint (parameters, offsets, MOTIS call, legs back in).
 - `src/access.ts`, `src/tree.ts`: walking trees, placing stops on them, paths.
 - `src/rental.ts`: walk → vehicle → ride → return → walk, start side, destination side,
