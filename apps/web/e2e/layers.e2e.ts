@@ -202,6 +202,39 @@ test("phones start with the attribution collapsed, the (i) button opens it", asy
   await expect(page.locator(".maplibregl-ctrl-scale")).toBeHidden();
 });
 
+test("the map detects software rendering on its own canvas and still permits full detail", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // The test suite normally forces full detail on every device.
+    localStorage.removeItem("owm:map-detail");
+    // Only the real map reports software rendering. A throwaway probe reports hardware.
+    const original = WebGL2RenderingContext.prototype.getParameter;
+    WebGL2RenderingContext.prototype.getParameter = function (key) {
+      if (key === this.RENDERER || key === 0x9246 /* UNMASKED_RENDERER_WEBGL */)
+        return this.canvas instanceof HTMLCanvasElement && this.canvas.isConnected
+          ? "SwiftShader"
+          : "NVIDIA";
+      return original.call(this, key);
+    };
+  });
+  await page.goto("/#map=12/50.9413/6.9583");
+  await mapReady(page);
+  const detail = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return {
+        lite: map.getPaintProperty("water", "fill-antialias") === false,
+        ratio: map.getPixelRatio(),
+      };
+    });
+  expect(await detail()).toEqual({ lite: true, ratio: 1 });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("radio", { name: /^Full/ }).check();
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  await expect.poll(detail).toEqual({ lite: false, ratio });
+});
+
 test("the light map detail applies at once and is remembered", async ({ page }) => {
   const antialias = () =>
     page.evaluate(() =>
@@ -515,10 +548,13 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", async 
   // one NDW segment in central Amsterdam, 32 km/h of 50 at free flow: the test is about the
   // popup, not about what the live feed measures right now
   await page.addInitScript(() => localStorage.setItem("owm:language", '"nl"'));
-  const line: Array<[number, number]> = [
-    [4.884, 52.373],
-    [4.896, 52.373],
-  ];
+  // A detailed shape reused on the next speed refresh. Exercise the partial update
+  // through MapLibre's workers and hit testing, not just the source's in-memory data.
+  const line: Array<[number, number]> = Array.from({ length: 25 }, (_, i) => [
+    4.884 + i * 0.0005,
+    52.373,
+  ]);
+  let speed = 46;
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/flow/shapes",
     (route) =>
@@ -537,7 +573,7 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", async 
       route.fulfill({
         json: {
           epoch: "e2e",
-          speeds: [[1, 32, 50, 2]],
+          speeds: [[1, speed, 50, speed === 46 ? 0 : 2]],
           measuredAt: { "ndw-speed": new Date().toISOString() },
         },
       }),
@@ -550,6 +586,19 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", async 
   await expect
     .poll(() => sourceDataCount(page, "owm-flow"), { timeout: 15_000 })
     .toBeGreaterThan(0);
+  await mapIdle(page);
+  const drawnSpeed = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return map.queryRenderedFeatures({ layers: ["owm-flow-line"] })[0]?.properties.speedKph;
+    });
+  await expect.poll(drawnSpeed).toBe(46);
+  speed = 32;
+  await page.clock.setFixedTime(new Date(Date.now() + 90_000));
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(drawnSpeed).toBe(32);
   await mapIdle(page);
   // a point of the line without a label or POI icon on it (a click there opens the place),
   // on screen and not under a panel: the middle of the line's width, in whole pixels (the
@@ -577,8 +626,13 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", async 
     return null;
   });
   expect(at).not.toBeNull();
-  const box = await page.locator(".maplibregl-canvas").boundingBox();
-  await page.mouse.click((box?.x ?? 0) + (at?.x ?? 0), (box?.y ?? 0) + (at?.y ?? 0));
+  const canvas = page.locator(".maplibregl-canvas");
+  const box = await canvas.boundingBox();
+  const x = (box?.x ?? 0) + (at?.x ?? 0);
+  const y = (box?.y ?? 0) + (at?.y ?? 0);
+  await page.mouse.move(x, y);
+  await expect(canvas).toHaveCSS("cursor", "pointer");
+  await page.mouse.click(x, y);
   await expect(page.locator(".traffic-popup strong")).toHaveText("32 km/u");
   await expect(page.locator(".traffic-popup .muted")).toHaveText(
     "≈ 50 km/u bij vrije doorstroming",
@@ -639,7 +693,7 @@ async function mockTrafficEvent(
 /** Waits until the mocked event is drawn on the map and the map stands still. */
 async function eventDrawn(page: Page) {
   await expect
-    .poll(() => sourceDataCount(page, "owm-event-points"), { timeout: 15_000 })
+    .poll(() => sourceDataCount(page, "owm-events"), { timeout: 15_000 })
     .toBeGreaterThan(0);
   await mapIdle(page);
 }
@@ -697,9 +751,7 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
   );
 });
 
-test("a traffic report shows when the flow lines can't be loaded, which the map says", async ({
-  page,
-}) => {
+test("a traffic report shows before flow lines arrive and stays if they fail", async ({ page }) => {
   // a closure is worth showing on its own: the flow lines failing took it off the map with them
   await mockTrafficEvent(
     page,
@@ -717,11 +769,45 @@ test("a traffic report shows when the flow lines can't be loaded, which the map 
     },
     { flowDown: true },
   );
-  await page.goto("/#map=13/52.3730/4.8900");
-  await eventDrawn(page);
+  // Hold the failing response until we can see the closure. The reports used to wait
+  // for both requests for flow data, even when the reports had arrived long before.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
+    async (route) => {
+      await held;
+      await route.fallback();
+    },
+  );
+  try {
+    await page.goto("/#map=13/52.3730/4.8900");
+    await eventDrawn(page);
+  } finally {
+    release();
+  }
   await expect(
     page.getByRole("status").filter({ hasText: "Live traffic can't be loaded" }),
   ).toBeVisible();
+  const drawn = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return {
+        marker: map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0]?.geometry.type,
+        line: map.queryRenderedFeatures({ layers: ["owm-events-line"] })[0]?.geometry.type,
+        flow: map.getLayoutProperty("owm-flow-line", "visibility"),
+      };
+    });
+  await expect.poll(drawn).toEqual({ marker: "Point", line: "LineString", flow: "none" });
+  // A later successful, empty response must retire both features.
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/events",
+    (route) => route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
+  );
+  await page.locator(".traffic-alert button").click();
+  await expect.poll(drawn).toEqual({ marker: undefined, line: undefined, flow: "none" });
 });
 
 test("on a phone, popups stay on the screen and above the map buttons", async ({

@@ -1,12 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import { direction, language, loadLanguage } from "./lib/i18n.ts";
+import { direction, language, languageReady } from "./lib/i18n.ts";
 import { loadAllViews } from "./lib/lazy.ts";
 import { takeShare } from "./lib/shareTarget.ts";
 import { isDark } from "./lib/theme.ts";
 import { stateFromUrl } from "./lib/url.ts";
 import { loadGl } from "./map/gl.ts";
+import { prepareInitialView } from "./map/MapView.tsx";
 import { type AppState, AppStateProvider, restoredTrack } from "./state.tsx";
 
 /** A GPX track this tab followed before a reload (used only if the trip still matches it). */
@@ -40,10 +41,12 @@ if (import.meta.env.DEV) {
 // a share from another app becomes the address read below (or the page reloads with it)
 const reloading = takeShare();
 
-// the UI language's dictionary (its own small file, English is in the bundle) before the first
-// render: `t` answers in English until then
-if (!reloading)
-  void loadLanguage().then(() =>
+if (!reloading) {
+  // Start the map index alongside the dictionary. Fetching it during evaluation of the
+  // large app module makes Chromium parse that module again before showing search.
+  prepareInitialView();
+  // Wait for the dictionary before the first render. Until then `t` answers in English.
+  void languageReady.then(() =>
     createRoot(root).render(
       <StrictMode>
         <AppStateProvider initial={withTrack(stateFromUrl(window.location.search))}>
@@ -52,3 +55,4 @@ if (!reloading)
       </StrictMode>,
     ),
   );
+}

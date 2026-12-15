@@ -1,6 +1,13 @@
 import { EtagMismatch } from "pmtiles";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RangeSource, rangeUrl, SharedTiles, type TileData } from "./pmtiles.ts";
+import {
+  pmtilesArchive,
+  prepareDirectory,
+  RangeSource,
+  rangeUrl,
+  SharedTiles,
+  type TileData,
+} from "./pmtiles.ts";
 
 const tile = (...bytes: number[]): TileData => ({ data: new Uint8Array(bytes) });
 
@@ -96,10 +103,45 @@ describe("SharedTiles", () => {
     void shared.get("some", new AbortController().signal);
     expect(calls).toHaveLength(6);
   });
+
+  it("a late reply cannot put a tile from a previous archive back in the cache", async () => {
+    const { calls, load } = controlledLoader();
+    const shared = new SharedTiles(load, 1000);
+    const get = () => shared.get("k", new AbortController().signal);
+    const old = get();
+    shared.clear();
+    const fresh = get();
+    expect(calls).toHaveLength(2);
+    calls[1]?.resolve(tile(2));
+    await fresh;
+    calls[0]?.resolve(tile(1));
+    await old;
+    expect(await get()).toEqual(tile(2));
+  });
 });
 
 describe("RangeSource", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("uses a directory inside the header read, while respecting the range and the version", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(new Uint8Array([0, 1, 2, 3]), {
+          status: 206,
+          headers: { etag: '"build"' },
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const source = new RangeSource("https://x.org/a.pmtiles");
+    const header = await source.getBytes(0, 4);
+    const directory = await source.getBytes(1, 3, undefined, header.etag);
+    expect(new Uint8Array(directory.data)).toEqual(new Uint8Array([1, 2, 3]));
+    await expect(source.getBytes(1, 3, AbortSignal.abort(), header.etag)).rejects.toThrow(/abort/i);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await source.getBytes(1, 4, undefined, header.etag);
+    await expect(source.getBytes(1, 3, undefined, '"other"')).rejects.toBeInstanceOf(EtagMismatch);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
 
   it("says so when the archive changed under it, and reloads past the browser cache", async () => {
     const fetches: RequestInit[] = [];
@@ -116,6 +158,173 @@ describe("RangeSource", () => {
     expect(changes).toBe(1);
     await source.getBytes(0, 4);
     expect(fetches.map((f) => f.cache)).toEqual(["default", "reload"]);
+  });
+});
+
+/** Uncompressed PMTiles v3 with a single tile (1/1/0, id 4) and its directory past the header read. */
+function serveArchive(
+  beforeRead?: (start: number, init: RequestInit) => Promise<Response | undefined> | undefined,
+) {
+  const bytes = new Uint8Array(16390);
+  const header = new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode("PMTiles\x03"));
+  header.setUint32(8, 127, true); // root directory
+  header.setUint32(16, 5, true);
+  header.setUint32(40, 16384, true); // leaf directory
+  header.setUint32(48, 5, true);
+  header.setUint32(56, 16389, true); // tile
+  bytes.set([1, 1, 1, 1, 1], 97); // no compression, MVT, minzoom = maxzoom = 1
+  header.setInt32(110, 150000000, true); // east 15°
+  header.setInt32(114, 600000000, true); // north 60°
+  bytes.set([1, 4, 0, 5, 1], 127); // one directory at offset 0, length 5
+  bytes.set([1, 4, 1, 1, 1], 16384); // one tile at offset 0, length 1
+  bytes[16389] = 42;
+  const reads: number[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const range = new Headers(init.headers).get("range") ?? "";
+    const [start = 0, end = 0] = range.slice("bytes=".length).split("-").map(Number);
+    reads.push(start);
+    const response = await beforeRead?.(start, init);
+    return response ?? new Response(bytes.slice(start, end + 1), { status: 206 });
+  });
+  return reads;
+}
+
+/** Hold one range request open until an on-demand tile has joined it. */
+function holdRange(offset: number) {
+  let release!: (response?: Response) => void;
+  let started!: (init: RequestInit) => void;
+  const ready = new Promise<RequestInit>((resolve) => {
+    started = resolve;
+  });
+  let held = false;
+  const reads = serveArchive((start, init) => {
+    if (start !== offset || held) return;
+    held = true;
+    started(init);
+    return new Promise((resolve) => {
+      release = resolve;
+    });
+  });
+  return { reads, ready, finish: (response?: Response) => release(response) };
+}
+
+describe("preparing a view", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads tiles in browsers without AbortSignal.any", async () => {
+    serveArchive();
+    vi.stubGlobal("AbortSignal", {});
+    const archive = pmtilesArchive("https://x.org/embed.pmtiles");
+    const tile = await archive.getZxy(1, 1, 0, new AbortController().signal);
+    expect(tile?.data).toEqual(new Uint8Array([42]).buffer);
+  });
+
+  it("only fetches the directory in bounds and shares it with the real tile at max zoom", async () => {
+    const reads = serveArchive();
+    const url = "https://x.org/shared.pmtiles";
+    await prepareDirectory(url, [-6, 50], 1);
+    await prepareDirectory(url, [6, 50], 0);
+    expect(reads).toEqual([0]);
+    await prepareDirectory(url, [6, 50], 4);
+    expect(reads).toEqual([0, 16384]);
+    const tile = await pmtilesArchive(url).getZxy(1, 1, 0);
+    expect(tile?.data).toEqual(new Uint8Array([42]).buffer);
+    expect(reads).toEqual([0, 16384, 16389]);
+  });
+
+  it.each([0, 16384])(
+    "a tile that joins a failed early read at offset %i still loads",
+    async (offset) => {
+      const { reads, ready, finish } = holdRange(offset);
+      const url = `https://x.org/retry-${offset}.pmtiles`;
+      const preparing = prepareDirectory(url, [6, 50], 1);
+      await ready;
+      const archive = pmtilesArchive(url);
+      const calls = vi.spyOn(archive.cache, "getDirectory").mock.calls;
+      const requested = archive.getZxy(1, 1, 0);
+      if (offset > 0)
+        await vi.waitFor(() => expect(calls.some(([, n]) => n === offset)).toBe(true));
+      finish(new Response(null, { status: 503 }));
+      await preparing;
+      expect((await requested)?.data).toEqual(new Uint8Array([42]).buffer);
+      expect(reads.filter((start) => start === offset)).toHaveLength(2);
+    },
+  );
+
+  it.each([0, 16384])(
+    "can prepare the next view after a tile's own index read at offset %i failed",
+    async (offset) => {
+      const { reads, ready, finish } = holdRange(offset);
+      const url = `https://x.org/later-${offset}.pmtiles`;
+      const archive = pmtilesArchive(url);
+      const tile = () => archive.getZxy(1, 1, 0);
+      const first = Promise.all([
+        expect(tile()).rejects.toThrow("HTTP 503"),
+        expect(tile()).rejects.toThrow("HTTP 503"),
+      ]);
+      await ready;
+      finish(new Response(null, { status: 503 }));
+      await first;
+      expect(reads.filter((start) => start === offset)).toHaveLength(1);
+      await prepareDirectory(url, [6, 50], 1);
+      expect(reads.filter((start) => start === offset)).toHaveLength(2);
+      expect((await tile())?.data).toEqual(new Uint8Array([42]).buffer);
+      expect(reads.filter((start) => start === 16384)).toHaveLength(offset === 0 ? 1 : 2);
+    },
+  );
+
+  it("aborting a tile leaves the shared directory request for the next tile", async () => {
+    const { reads, ready, finish } = holdRange(16384);
+    const url = "https://x.org/aborted.pmtiles";
+    const preparing = prepareDirectory(url, [6, 50], 1);
+    const request = await ready;
+    const archive = pmtilesArchive(url);
+    const calls = vi.spyOn(archive.cache, "getDirectory").mock.calls;
+    const first = new AbortController();
+    const cancelled = archive.getZxy(1, 1, 0, first.signal);
+    const wanted = archive.getZxy(1, 1, 0);
+    await vi.waitFor(() => expect(calls.filter(([, n]) => n === 16384)).toHaveLength(2));
+    first.abort();
+    expect(request.signal?.aborted).toBe(false);
+    finish();
+    await expect(cancelled).rejects.toThrow(/abort/i);
+    await preparing;
+    expect((await wanted)?.data).toEqual(new Uint8Array([42]).buffer);
+    expect(reads).toEqual([0, 16384, 16389]);
+  });
+
+  it("reopens the archive if its ETag changes during an early read", async () => {
+    const reads = serveArchive();
+    const serve = fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const result = await serve(url, init);
+      result.headers.set("etag", reads.length === 1 ? '"old"' : '"new"');
+      return result;
+    });
+    const url = "https://x.org/replaced.pmtiles";
+    await prepareDirectory(url, [6, 50], 1);
+    expect(reads).toEqual([0, 16384]);
+    const archive = pmtilesArchive(url);
+    expect((await archive.getZxy(1, 1, 0))?.data).toEqual(new Uint8Array([42]).buffer);
+    expect((await archive.getHeader()).etag).toBe('"new"');
+    expect(reads).toEqual([0, 16384, 0, 16384, 16389]);
+  });
+
+  it("skips invalid positions and data-saving or offline sessions", async () => {
+    const reads = serveArchive();
+    const url = "https://x.org/skipped.pmtiles";
+    await prepareDirectory(url, [6, NaN], 1);
+    await prepareDirectory(url, [180, 90], 1);
+    await prepareDirectory(url, [6, 50], Infinity);
+    await prepareDirectory(url, [6, 50], -1);
+    vi.stubGlobal("navigator", { connection: { saveData: true } });
+    await prepareDirectory(url, [6, 50], 1);
+    vi.stubGlobal("navigator", { onLine: false });
+    await prepareDirectory(url, [6, 50], 1);
+    expect(reads).toHaveLength(0);
+    // The usual read still reaches the service worker for an offline area.
+    expect((await pmtilesArchive(url).getZxy(1, 1, 0))?.data).toEqual(new Uint8Array([42]).buffer);
   });
 });
 

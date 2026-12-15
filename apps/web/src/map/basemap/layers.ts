@@ -8,7 +8,6 @@
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
 import type { Palette } from "./palette.ts";
 import { poiLayer } from "./pois.ts";
-import { shieldLayers } from "./shields.ts";
 
 type E = ExpressionSpecification;
 type F = FilterSpecification;
@@ -17,6 +16,8 @@ export interface BasemapOptions {
   source: string;
   palette: Palette;
   dark: boolean;
+  /** Road number shields: from tiles on the web, from expressions on Android. */
+  shields: LayerSpecification[];
   /** Label language (en, de, nl, fr). */
   lang: string;
 }
@@ -868,7 +869,7 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       paint: { "text-color": p.label.subplace, ...halo },
     },
     poiLayer(source, p, dark, text),
-    ...shieldLayers(source),
+    ...o.shields,
     {
       id: "places_subplace",
       type: "symbol",

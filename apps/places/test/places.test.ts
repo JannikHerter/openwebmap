@@ -481,6 +481,39 @@ describe("image proxy", () => {
 });
 
 describe("getMedia", () => {
+  it("requests image metadata while the place's street photos are still loading", async () => {
+    const events: string[] = [];
+    const media = await getMedia(
+      {
+        lat: FRUEH[1],
+        lon: FRUEH[0],
+        image: "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+        lang: "de",
+      },
+      {
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        fetchJson: async (url) => {
+          if (url.includes("panoramax.xyz/api/search?bbox=")) {
+            events.push("street");
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            events.push("street done");
+            return fixture("panoramax-search.json");
+          }
+          if (url.includes("prop=imageinfo")) {
+            events.push("metadata");
+            return fixture("commons-imageinfo.json");
+          }
+          throw new Error(`unexpected ${url}`);
+        },
+      },
+    );
+    expect(events).toEqual(["street", "metadata", "street done"]);
+    expect(media.photos[0]?.via).toBe("osm");
+    expect(media.photos.at(-1)?.source).toBe("Panoramax");
+  });
+
   it("combines Commons, Wikipedia and Panoramax into proxied photos + description", async () => {
     const responses: Record<string, string> = {
       "wikidata.org": "wikidata-entity.json",
@@ -866,6 +899,34 @@ describe("getMedia", () => {
     wikidata: "Q4877504",
     wikipedia: "nl:Beaulieu, Kasteel Doorwerth",
   };
+
+  it("starts the article and travel guide while Commons still looks for extra photos", async () => {
+    const started: string[] = [];
+    const result = await getMedia(
+      { wikidata: beaulieuQuery.wikidata, lang: "nl", lat: 51.97, lon: 5.81 },
+      deps(async (url) => {
+        if (url.includes("wikidata.org")) return beaulieu;
+        if (url.includes("panoramax.xyz")) return { features: [] };
+        if (url.includes("list=search")) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          started.push("photos done");
+          return { query: { search: [] } };
+        }
+        if (url.includes("wikipedia.org")) {
+          started.push("article");
+          return page("nl", "Beaulieu", "Beaulieu was een restaurant.");
+        }
+        if (url.includes("wikivoyage.org")) {
+          started.push("guide");
+          return page("nl", "Doorwerth", "Doorwerth is een dorp.");
+        }
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    expect(started.at(-1)).toBe("photos done");
+    expect(result.description?.text).toBe("Beaulieu was een restaurant.");
+    expect(result.travel?.text).toBe("Doorwerth is een dorp.");
+  });
 
   it("keeps the tagged article's lead photo when the picked one has none", async () => {
     const fetched: string[] = [];

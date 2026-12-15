@@ -208,20 +208,10 @@ export function AirQualityLayer() {
         .setDOMContent(stationPopup(station))
         .addTo(map);
     };
-    const pointer = () => {
-      map.getCanvas().style.cursor = "pointer";
-    };
-    const unpointer = () => {
-      map.getCanvas().style.cursor = "";
-    };
     map.on("click", AIR_LAYER, onClick);
-    map.on("mouseenter", AIR_LAYER, pointer);
-    map.on("mouseleave", AIR_LAYER, unpointer);
     return () => {
       popup.remove();
       map.off("click", AIR_LAYER, onClick);
-      map.off("mouseenter", AIR_LAYER, pointer);
-      map.off("mouseleave", AIR_LAYER, unpointer);
     };
   }, [map, on]);
 

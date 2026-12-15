@@ -1,6 +1,6 @@
 import { type LezFeature, type LezProperties, lezActive } from "@openwebmap/shared";
 import type { Vehicle } from "../directions/valhalla.ts";
-import { inPolygon, type LngLat } from "../lib/geo.ts";
+import { bboxOf, inPolygon, type LngLat } from "../lib/geo.ts";
 
 /** Low-emission zones (built by scripts/data/download.sh lez), loaded once when needed. */
 let zones: Promise<LezFeature[]> | undefined;
@@ -41,6 +41,8 @@ export function zonesOnRoute(
   day = new Date().toISOString().slice(0, 10),
   maneuvers: Array<{ beginShapeIndex: number; endShapeIndex: number; highway?: boolean }> = [],
 ): LezProperties[] {
+  if (!shape.length || !all.length) return [];
+  const [west, south, east, north] = bboxOf(shape);
   const motorway = new Uint8Array(shape.length);
   for (const m of maneuvers)
     if (m.highway)
@@ -63,15 +65,18 @@ export function zonesOnRoute(
     });
   const hits: Array<{ index: number; p: LezProperties }> = [];
   for (const c of candidates) {
+    // Most cities are far from this route. Skip those without scanning its points.
+    const [w, s, e, n] = c.bbox;
+    if (w > east || e < west || s > north || n < south) continue;
     const sticker = c.z.properties.sticker !== undefined;
     const index = shape.findIndex(
-      ([x, y], i) =>
+      (p, i) =>
         !(sticker && motorway[i]) &&
-        x >= c.bbox[0] &&
-        x <= c.bbox[2] &&
-        y >= c.bbox[1] &&
-        y <= c.bbox[3] &&
-        c.polys.some((rings) => inPolygon([x, y], rings)),
+        p[0] >= w &&
+        p[0] <= e &&
+        p[1] >= s &&
+        p[1] <= n &&
+        c.polys.some((rings) => inPolygon(p, rings)),
     );
     if (index >= 0) hits.push({ index, p: c.z.properties });
   }

@@ -9,6 +9,78 @@ test("map loads and shows the search box", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("the map downloads alongside the app and slow map code doesn't hold up search", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(devBuild, "the production build splits the app and map into bundles");
+  let releaseApp = () => {};
+  const app = new Promise<void>((resolve) => {
+    releaseApp = resolve;
+  });
+  let releaseMap = () => {};
+  const map = new Promise<void>((resolve) => {
+    releaseMap = resolve;
+  });
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+  let mapRequested = false;
+  let dictionaryRequested = false;
+  let cardRequested = false;
+  page.on("request", (request) => {
+    if (/\/assets\/de-.*\.js$/.test(request.url())) dictionaryRequested = true;
+    if (/\/assets\/PlaceCard-.*\.js$/.test(request.url())) cardRequested = true;
+  });
+  await page.route(/\/assets\/main-.*\.js$/, async (route) => {
+    await app;
+    await route.continue();
+  });
+  await page.route(/\/assets\/maplibre-.*\.js$/, async (route) => {
+    mapRequested = true;
+    await map;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await expect.poll(() => mapRequested && dictionaryRequested).toBe(true);
+  releaseApp();
+  const search = page.getByRole("combobox", { name: "Orte und Adressen suchen" });
+  await search.focus();
+  await expect.poll(() => cardRequested).toBe(true);
+  await search.fill("Amsterdam");
+  await expect(page.getByRole("option").filter({ hasText: "Amsterdam" }).first()).toBeVisible();
+  await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
+  releaseMap();
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await expect(search).toHaveValue("Amsterdam");
+});
+
+test("a shared place looks up its details while the card downloads", async ({ page, devBuild }) => {
+  test.skip(devBuild, "the dev build loads all views up front");
+  let release = () => {};
+  const card = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let cardRequested = false;
+  await page.route(/\/assets\/PlaceCard-.*\.js$/, async (route) => {
+    cardRequested = true;
+    await card;
+    await route.continue();
+  });
+  let lookupFailed = false;
+  await page.route("**/api/search/api?*", async (route) => {
+    await route.fulfill({ status: 503 });
+    lookupFailed = true;
+  });
+  await page.goto("/?place=4.384989,50.947976&name=Lintbos&osm=w5", { waitUntil: "commit" });
+  try {
+    await expect.poll(() => cardRequested && lookupFailed).toBe(true);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("article", { name: /Lintbos/ })).toContainText(
+    "Address and opening hours can't be loaded right now.",
+  );
+});
+
 test("search finds a city", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Amsterdam");
@@ -146,6 +218,30 @@ test("a failing search does not cover the category chips", async ({ page }) => {
   // must be clickable while the error is shown (no overlay on top of the chips)
   await page.getByRole("button", { name: "Restaurants" }).click({ timeout: 5_000 });
   await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
+});
+
+test("mobile: the place sheet lets the map finish zooming to the search result", async ({
+  page,
+  isMobile,
+  devBuild,
+}) => {
+  test.skip(!isMobile || !devBuild, "needs a phone and the dev build's map");
+  // Start far away. The sheet grows while the pin is still well outside the view.
+  await page.goto("/#map=12/52.52/13.405");
+  await mapIdle(page);
+  await page.getByRole("combobox").fill("9F469V5P+X3");
+  await page.getByRole("option").filter({ hasText: "Plus code" }).first().click();
+  const pin = page.locator(".marker.pin");
+  await expect(pin).toBeAttached();
+  await mapIdle(page);
+  await expect(page).toHaveURL(/#map=16\//);
+  await expect
+    .poll(async () => {
+      const marker = await pin.boundingBox();
+      const sheet = await page.locator(".panel").boundingBox();
+      return !!marker && !!sheet && marker.y > 0 && marker.y + marker.height < sheet.y;
+    })
+    .toBe(true);
 });
 
 test("mobile: a long route fits above the bottom sheet (Flensburg → Konstanz)", async ({

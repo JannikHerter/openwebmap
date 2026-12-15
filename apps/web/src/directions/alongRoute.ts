@@ -1,4 +1,4 @@
-import { cumulative, type LngLat, pointAlong, snapToLine } from "../lib/geo.ts";
+import { cumulative, type LngLat, pointAlong, snapToLine, snapWithin } from "../lib/geo.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 
 /**
@@ -31,13 +31,15 @@ export function samplePoints(shape: LngLat[]): { points: LngLat[]; radiusKm: num
 
 /** Keeps places near the line, deduplicated, in route order. */
 export function alongTheLine(shape: LngLat[], places: Place[], maxOffM = MAX_OFF_ROUTE_M) {
+  if (!places.length) return [];
+  const near = snapWithin(shape, maxOffM);
   const seen = new Set<string>();
   const out: AlongPlace[] = [];
   for (const p of places) {
     if (seen.has(p.id)) continue;
     seen.add(p.id);
-    const snap = snapToLine(shape, p.lngLat);
-    if (!snap || snap.distanceM > maxOffM) continue;
+    const snap = near(p.lngLat);
+    if (!snap) continue;
     out.push({ ...p, alongM: snap.alongM, offRouteM: snap.distanceM });
   }
   return out.sort((a, b) => a.alongM - b.alongM);

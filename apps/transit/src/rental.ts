@@ -998,8 +998,17 @@ export class RentalPlanner {
         });
       }),
     );
-    await this.ridesAllowed(bySystem, q.signal);
-    const chains = [...bySystem.values()].sort((a, b) => a.totalS - b.totalS).slice(0, 3);
+    // A direct ride needs a street route to check for no-ride zones. Only three
+    // choices are shown. Check those together, then fill any gaps in time order.
+    const candidates = [...bySystem.values()].sort((a, b) => a.totalS - b.totalS);
+    const chains: Chain[] = [];
+    while (candidates.length && chains.length < 3) {
+      const next = candidates.splice(0, 3 - chains.length);
+      const allowed = await Promise.all(
+        next.map(async (c) => this.rideAllowed(c.pickup, await c.ride.shape(q.signal))),
+      );
+      chains.push(...next.filter((_, i) => allowed[i]));
+    }
     return Promise.all(
       chains.map(async (c) => {
         const startMs = q.arriveBy ? q.time.getTime() - c.totalS * 1000 : q.time.getTime();

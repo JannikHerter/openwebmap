@@ -1,5 +1,6 @@
+import { latest, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
-import { oneLanguage, withLandmark, withOneLanguage } from "./wording.ts";
+import { LANDMARK_FILTER, oneLanguage, withLandmark, withOneLanguage } from "./wording.ts";
 
 describe("oneLanguage", () => {
   it("keeps the part of a Brussels street name in the UI language", () => {
@@ -34,6 +35,17 @@ describe("withDistance", () => {
 });
 
 describe("withLandmark", () => {
+  it("uses a valid tile filter for landmarks", () => {
+    expect(
+      validateStyleMin.filter({
+        key: "querySourceFeatures.filter",
+        value: LANDMARK_FILTER,
+        style: { version: 8, sources: {}, layers: [] },
+        styleSpec: latest,
+      }),
+    ).toEqual([]);
+  });
+
   it("puts the landmark after the turn it belongs to", () => {
     expect(withLandmark("Bear right. Then Turn right.", "Istanbul", "en")).toBe(
       "Bear right. Near Istanbul. Then turn right.",

@@ -96,14 +96,15 @@ export function RoadBreakdownChart({
   hikeDifficulty?: number;
 }) {
   const [data, setData] = useState<RoadBreakdown | undefined>();
+  const { shape, costing, maneuvers } = route;
   useEffect(() => {
     setData(undefined);
     const controller = new AbortController();
-    fetchRoadBreakdown(route, controller.signal, hikeDifficulty)
+    fetchRoadBreakdown({ shape, costing, maneuvers }, controller.signal, hikeDifficulty)
       .then(setData)
       .catch(() => {});
     return () => controller.abort();
-  }, [route, hikeDifficulty]);
+  }, [shape, costing, maneuvers, hikeDifficulty]);
   useRouteSignals(route, data?.signals);
   if (!data) return null;
   const motorised = isMotorised(route.costing);
@@ -194,5 +195,5 @@ function useRouteSignals(route: Route, signals: number[] | undefined) {
       if (map.getLayer(SIGNALS_SOURCE)) map.removeLayer(SIGNALS_SOURCE);
       if (map.getSource(SIGNALS_SOURCE)) map.removeSource(SIGNALS_SOURCE);
     };
-  }, [map, route, signals]);
+  }, [map, route.shape, route.costing, signals]);
 }

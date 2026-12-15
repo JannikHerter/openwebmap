@@ -1,5 +1,16 @@
 import type { AddProtocolAction } from "maplibre-gl";
-import { EtagMismatch, PMTiles, Protocol, type RangeResponse, type Source } from "pmtiles";
+import {
+  type Cache,
+  EtagMismatch,
+  findTile,
+  type Header,
+  PMTiles,
+  Protocol,
+  type RangeResponse,
+  SharedPromiseCache,
+  type Source,
+  zxyToTileId,
+} from "pmtiles";
 
 /**
  * How the map reads its PMTiles archives (basemap, terrain, overlays …): one protocol for
@@ -39,6 +50,8 @@ export function rangeUrl(url: string, offset: number, length: number): string {
 export class RangeSource implements Source {
   private readonly url: string;
   private readonly onChange: () => void;
+  /** The header read (16 KiB) often contains the first leaf directory in full. */
+  private prefix?: RangeResponse;
   /** The archive changed under us (another ETag): past the browser cache from now on. */
   private mustReload = false;
 
@@ -57,6 +70,11 @@ export class RangeSource implements Source {
     signal?: AbortSignal,
     etag?: string,
   ): Promise<RangeResponse> {
+    const prefix = this.prefix;
+    if (offset > 0 && prefix && etag === prefix.etag && offset + length <= prefix.data.byteLength) {
+      signal?.throwIfAborted();
+      return { ...prefix, data: prefix.data.slice(offset, offset + length) };
+    }
     const range = `bytes=${offset}-${offset + length - 1}`;
     const response = await fetch(rangeUrl(this.url, offset, length), {
       headers: { range },
@@ -67,6 +85,7 @@ export class RangeSource implements Source {
     if (tag?.startsWith("W/")) tag = null;
     if (response.status === 416 || (etag && tag && tag !== etag)) {
       this.mustReload = true;
+      this.prefix = undefined;
       this.onChange();
       throw new EtagMismatch(`the archive changed: ETag ${tag}, expected ${etag}`);
     }
@@ -76,7 +95,7 @@ export class RangeSource implements Source {
     if (response.status === 200 && !(size <= length)) {
       throw new Error("the tile server doesn't answer range requests");
     }
-    return {
+    const result = {
       data: await response.arrayBuffer(),
       ...(tag ? { etag: tag } : {}),
       ...(response.headers.get("cache-control")
@@ -86,6 +105,79 @@ export class RangeSource implements Source {
         ? { expires: response.headers.get("expires") as string }
         : {}),
     };
+    if (offset === 0) this.prefix = result;
+    return result;
+  }
+}
+
+/**
+ * PMTiles keeps rejected promises too. If a tile catches up with an early read, let it
+ * use the result on success, and make its own request on failure. Waiting outside the
+ * shared cache also keeps an aborted tile from cancelling a directory another tile needs.
+ */
+class IndexCache implements Cache {
+  private cache = new SharedPromiseCache();
+  private preparing = new Map<number, Promise<unknown>>();
+
+  // Every directory caller owns a share of the request, including calls with no
+  // abort signal. Release that share on failure so a later view can try again.
+  private async read<T>(
+    offset: number,
+    load: (cache: Cache, signal?: AbortSignal) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    signal?.throwIfAborted();
+    const cache = this.cache;
+    const share = offset === 0 ? undefined : new AbortController();
+    const release = () => share?.abort();
+    signal?.addEventListener("abort", release, { once: true });
+    try {
+      return await load(cache, share?.signal);
+    } catch (error) {
+      release();
+      // Headers have no abort signal. A failed header or a new archive needs a new index.
+      if (this.cache === cache && (offset === 0 || error instanceof EtagMismatch))
+        this.cache = new SharedPromiseCache();
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", release);
+    }
+  }
+
+  async prepare<T>(offset: number, load: (cache: Cache, signal?: AbortSignal) => Promise<T>) {
+    const pending = this.read(offset, load).catch(() => undefined);
+    this.preparing.set(offset, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.preparing.get(offset) === pending) this.preparing.delete(offset);
+    }
+  }
+
+  async getHeader(source: Source) {
+    const pending = this.preparing.get(0);
+    if (pending) await pending;
+    return this.read(0, (index) => index.getHeader(source));
+  }
+
+  async getDirectory(
+    source: Source,
+    offset: number,
+    length: number,
+    h: Header,
+    signal?: AbortSignal,
+  ) {
+    const pending = this.preparing.get(offset);
+    if (pending) await pending;
+    return this.read(
+      offset,
+      (index, caller) => index.getDirectory(source, offset, length, h, caller),
+      signal,
+    );
+  }
+
+  invalidate(source: Source) {
+    return this.cache.invalidate(source);
   }
 }
 
@@ -94,9 +186,47 @@ export function pmtilesArchive(url: string): PMTiles {
   const existing = pmtilesProtocol.get(url);
   if (existing) return existing;
   // a new build of the archive (an open tab during a deploy): no tiles of the old one
-  const archive = new PMTiles(new RangeSource(url, () => tiles.clear()));
+  const archive = new PMTiles(new RangeSource(url, () => tiles.clear()), new IndexCache());
   pmtilesProtocol.add(archive);
   return archive;
+}
+
+/**
+ * Read the basemap's index for the centre of a view before MapLibre asks for its tiles.
+ * The header contains the root directory. A city at the next zoom usually needs just
+ * one more directory (~9 kB), otherwise a round trip in front of every tile in the view.
+ * Use the archive's own cache so a request in flight is shared with the tiles too.
+ */
+export async function prepareDirectory(url: string, [lon, lat]: [number, number], zoom: number) {
+  if (
+    navigator.onLine === false ||
+    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ||
+    ![lon, lat, zoom].every(Number.isFinite) ||
+    Math.abs(lon) >= 180 ||
+    Math.abs(lat) > 85.05112878 ||
+    zoom < 0
+  )
+    return;
+  const { source, cache } = pmtilesArchive(url);
+  if (!(cache instanceof IndexCache)) return;
+  const h = await cache.prepare(0, (index) => index.getHeader(source));
+  if (!h || lon < h.minLon || lon > h.maxLon || lat < h.minLat || lat > h.maxLat) return;
+  const z = Math.min(h.maxZoom, Math.floor(zoom));
+  if (z < h.minZoom || z > 26) return;
+  const n = 2 ** z;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const y = Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n);
+  if (x >= n || y < 0 || y >= n) return;
+  const root = await cache.prepare(h.rootDirectoryOffset, (index, signal) =>
+    index.getDirectory(source, h.rootDirectoryOffset, h.rootDirectoryLength, h, signal),
+  );
+  if (!root) return;
+  const entry = findTile(root, zxyToTileId(z, x, y));
+  if (entry?.runLength !== 0) return;
+  const offset = h.leafDirectoryOffset + entry.offset;
+  await cache.prepare(offset, (index, signal) =>
+    index.getDirectory(source, offset, entry.length, h, signal),
+  );
 }
 
 export interface TileData {
@@ -145,8 +275,10 @@ export class SharedTiles {
       const controller = new AbortController();
       const promise = this.load(key, controller.signal).then(
         (tile) => {
-          if (this.pending.get(key)?.promise === promise) this.pending.delete(key);
-          this.remember(key, tile);
+          if (this.pending.get(key)?.promise === promise) {
+            this.pending.delete(key);
+            this.remember(key, tile);
+          }
           return tile;
         },
         (err: unknown) => {
@@ -164,8 +296,8 @@ export class SharedTiles {
     return new Promise<TileData>((resolve, reject) => {
       const onAbort = () => {
         shared.waiting -= 1;
-        if (shared.waiting === 0 && this.pending.get(key) === shared) {
-          this.pending.delete(key);
+        if (shared.waiting === 0) {
+          if (this.pending.get(key) === shared) this.pending.delete(key);
           shared.controller.abort();
         }
         reject(abortError());
@@ -185,6 +317,8 @@ export class SharedTiles {
   }
 
   clear() {
+    // Let existing callers finish, but a late reply from the old build must not be reused.
+    this.pending.clear();
     this.recent.clear();
     this.bytes = 0;
   }

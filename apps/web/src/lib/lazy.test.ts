@@ -1,16 +1,13 @@
-import { createElement, Suspense } from "react";
+import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { lazyNamed } from "./lazy.ts";
 
 const Hello = ({ name }: { name: string }) => createElement("b", null, `hello ${name}`);
-const inSuspense = (view: ReturnType<typeof createElement>) =>
-  renderToString(createElement(Suspense, { fallback: "waiting" }, view));
-
 describe("lazyNamed", () => {
-  it("suspends on first use when nothing loaded it yet", () => {
+  it("renders the empty fallback without suspending while its code is missing", () => {
     const View = lazyNamed(async () => ({ Hello }), "Hello");
-    expect(inSuspense(createElement(View, { name: "a" }))).toContain("waiting");
+    expect(renderToString(createElement(View, { name: "a" }))).toBe("");
   });
 
   it("renders directly once preloaded, without a fallback", async () => {
@@ -19,11 +16,10 @@ describe("lazyNamed", () => {
       loads++;
       return { Hello };
     }, "Hello");
+    await Promise.all([View.preload(), View.preload()]);
     await View.preload();
-    await View.preload();
-    const html = inSuspense(createElement(View, { name: "b" }));
+    const html = renderToString(createElement(View, { name: "b" }));
     expect(html).toContain("hello b");
-    expect(html).not.toContain("waiting");
     expect(loads).toBe(1);
   });
 
@@ -36,6 +32,6 @@ describe("lazyNamed", () => {
     await expect(View.preload()).resolves.toBeUndefined();
     fail = false;
     await View.preload();
-    expect(inSuspense(createElement(View, { name: "c" }))).toContain("hello c");
+    expect(renderToString(createElement(View, { name: "c" }))).toContain("hello c");
   });
 });

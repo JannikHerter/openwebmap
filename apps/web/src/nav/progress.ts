@@ -44,6 +44,8 @@ export function snapAhead(
    * on the way back beyond the stop. The Android app's `snapAhead` does the same.
    */
   turnsAlongM: Array<number | undefined> = [],
+  /** Distances already measured along this shape, reused between position fixes. */
+  cum?: number[],
 ): Snap | undefined {
   if (lastAlongM === undefined) return snapToLine(shape, p);
   // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
@@ -74,8 +76,14 @@ export function snapAhead(
   const ky = R * rad;
   let best: Snap | undefined;
   let bestScore = Number.POSITIVE_INFINITY;
-  let along = 0;
-  for (let i = 0; i < shape.length - 1; i++) {
+  const fromM = lastAlongM - SNAP_BACK_M;
+  const toM = Math.min(lastAlongM + SNAP_AHEAD_M, untilM);
+  // Only project segments in the window. Keep one extra metre before it because a
+  // zero-length segment uses a denominator of 1 in the boundary test below.
+  let start = 0;
+  if (cum) while ((cum[start + 1] ?? Infinity) < fromM - 1) start++;
+  let along = cum?.[start] ?? 0;
+  for (let i = start; i < shape.length - 1 && along <= toM; i++) {
     const a = shape[i] as LngLat;
     const b = shape[i + 1] as LngLat;
     const ax = (a[0] - p[0]) * kx;
@@ -89,8 +97,8 @@ export function snapAhead(
     // route it would put a stop kilometres off)
     const segM = distanceM(a, b);
     // only the part of the segment inside the window along the route
-    const lo = Math.max(0, (lastAlongM - SNAP_BACK_M - along) / (segM || 1));
-    const hi = Math.min(1, (Math.min(lastAlongM + SNAP_AHEAD_M, untilM) - along) / (segM || 1));
+    const lo = Math.max(0, (fromM - along) / (segM || 1));
+    const hi = Math.min(1, (toM - along) / (segM || 1));
     if (lo <= hi) {
       const tt = len2 === 0 ? lo : Math.max(lo, Math.min(hi, -(ax * dx + ay * dy) / len2));
       const px = ax + dx * tt;
@@ -174,7 +182,10 @@ export function passedStops(
  * each leg but the last (its arrival step). Undefined when the route is not one of these
  * stops (a route of a reroute, asked with fewer of them).
  */
-export function stopsAlong(route: Route, stops: number): number[] | undefined {
+export function stopsAlong(
+  route: Pick<Route, "shape" | "maneuvers">,
+  stops: number,
+): number[] | undefined {
   const ends = route.maneuvers
     .filter((m) => m.stop !== undefined)
     .sort((a, b) => (a.stop ?? 0) - (b.stop ?? 0));
@@ -227,7 +238,7 @@ function leadingRun(indices: number[]): number {
 
 /** Where along the route each intermediate stop is: by the router's leg ends, else on the line. */
 export function stopPositions(
-  route: Route,
+  route: Pick<Route, "shape" | "maneuvers">,
   waypoints: Array<Place | null>,
 ): Array<number | undefined> {
   const legs = stopsAlong(route, waypoints.length - 2);
@@ -245,7 +256,7 @@ export function stopPositions(
  * stays reached. Close is at most half the way from the stop before. As the Android app's.
  */
 export function stopsReached(
-  route: Route,
+  along: Array<number | undefined>,
   waypoints: Array<Place | null>,
   reached: number,
   onRouteAlongM: number | undefined,
@@ -255,7 +266,6 @@ export function stopsReached(
 ): number {
   const stops = waypoints.length - 2;
   if (stops <= 0) return 0;
-  const along = stopPositions(route, waypoints);
   let n = reached;
   if (onRouteAlongM !== undefined) {
     const known = along.flatMap(
@@ -325,7 +335,7 @@ export function rerouteWaypoints(
  * from the distance: what is left of the current maneuver plus all later ones.
  */
 export function remainingTime(
-  route: Route,
+  route: Pick<Route, "maneuvers" | "timeS">,
   nextIndex: number,
   distanceToNextM: number,
   remainingM: number,

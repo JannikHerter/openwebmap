@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
@@ -27,7 +27,7 @@ import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
-import type { Place } from "./search/photon.ts";
+import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
 import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
@@ -61,13 +61,8 @@ const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDia
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
- * Keeps URL and browser history in sync with the app state: a new history entry per
- * "page" (place, directions, category, …) so the back button works inside the app, the URL
- * stays shareable, and back/forward restore the exact view from history.state.
- */
-/**
  * Fetches the views most visits open soon (a place's card, directions) once the map has drawn
- * and the browser is idle, so the first search pick or map click doesn't wait for their code.
+ * and the browser is idle. If someone starts searching sooner, SearchBar gets a head start.
  */
 function PreloadViews() {
   const map = useMap();
@@ -90,6 +85,11 @@ function PreloadViews() {
   return null;
 }
 
+/**
+ * Keeps URL and browser history in sync with the app state: a new history entry per
+ * "page" (place, directions, category, …) so the back button works inside the app, the URL
+ * stays shareable, and back/forward restore the exact view from history.state.
+ */
 function UrlSync() {
   const state = useAppState();
   const dispatch = useDispatch();
@@ -186,6 +186,9 @@ function SearchBar() {
         // Toggling a category changes the selection within the same history entry.
         choiceKey={`${pageKey(state)}:${state.categories.join(",")}`}
         initialQuery={initialQuery}
+        onFocusChange={(focused) => {
+          if (focused) void PlaceCard.preload();
+        }}
         placeholder={t("searchPlaceholder")}
         // all saved places, by list: on phones this is the way to reach them
         suggestions={[
@@ -199,6 +202,8 @@ function SearchBar() {
               className="icon-button"
               aria-label={t("settings")}
               title={t("settings")}
+              onPointerEnter={SettingsPanel.preload}
+              onFocus={SettingsPanel.preload}
               onClick={() => dispatch({ type: "showSettings" })}
             >
               <Icon name="settings" />
@@ -232,6 +237,8 @@ function SearchBar() {
             className="icon-button accent"
             aria-label={t("directions")}
             title={t("directions")}
+            onPointerEnter={DirectionsPanel.preload}
+            onFocus={DirectionsPanel.preload}
             onClick={() =>
               dispatch({
                 type: "openDirections",
@@ -329,6 +336,35 @@ function SearchChips() {
   );
 }
 
+/** On a shared link or reload, look up the details while the card's code downloads. */
+function PlaceView({ place }: { place: Place }) {
+  const dispatch = useDispatch();
+  const [lookupFailed, setLookupFailed] = useState(false);
+  useEffect(() => {
+    setLookupFailed(false);
+    if (place.tags || !place.osm || place.isPin) return;
+    const controller = new AbortController();
+    lookupPlace(place, controller.signal)
+      .then((full) => {
+        if (full)
+          dispatch({
+            type: "enrichPlace",
+            place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
+          });
+        // not found: no tags to wait for (PlaceMedia)
+        else dispatch({ type: "lookedUp", id: place.id });
+      })
+      .catch((err: unknown) => {
+        if ((err as Error).name === "AbortError") return;
+        setLookupFailed(true);
+        dispatch({ type: "lookedUp", id: place.id });
+      });
+    return () => controller.abort();
+  }, [place, dispatch]);
+
+  return <PlaceCard place={place} lookupFailed={lookupFailed} />;
+}
+
 /**
  * `expanded`: the panel (on phones the bottom sheet) is open. App holds it: a street photo
  * viewer over the map closes it, wherever it was opened.
@@ -378,9 +414,7 @@ function Panel({
         </header>
         <div className="panel-body" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
           <ErrorBoundary inline>
-            <Suspense fallback={null}>
-              <DirectionsPanel />
-            </Suspense>
+            <DirectionsPanel />
           </ErrorBoundary>
         </div>
       </main>
@@ -389,7 +423,7 @@ function Panel({
 
   const body =
     view === "place" && place ? (
-      <PlaceCard place={place} />
+      <PlaceView place={place} />
     ) : view === "reach" ? (
       <ReachPanel />
     ) : view === "hikes" ? (
@@ -418,7 +452,7 @@ function Panel({
       <div className="panel-body">
         {/* a new key per view: after a failed view the next one gets a fresh boundary */}
         <ErrorBoundary inline key={view}>
-          <Suspense fallback={null}>{body}</Suspense>
+          {body}
         </ErrorBoundary>
       </div>
     </main>
@@ -479,11 +513,9 @@ export function App() {
           <MapKeyboard />
           <MapControls />
           <ErrorBoundary>
-            <Suspense fallback={null}>
-              {measure ? <MeasureTool /> : null}
-              {report ? <ReportDialog /> : null}
-              {view === "navigating" ? <Navigation /> : null}
-            </Suspense>
+            {measure ? <MeasureTool /> : null}
+            {report ? <ReportDialog /> : null}
+            {view === "navigating" ? <Navigation /> : null}
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
@@ -494,9 +526,10 @@ export function App() {
           <RoutePopups />
           <LiveViewer />
           <TransferImport />
+          {/* Start the requested trip before the panel asks for times for the other modes. */}
+          <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}
           <Panel expanded={expanded} setExpanded={setExpanded} />
-          <RouteController />
           <UrlSync />
           <PreloadViews />
         </SheetExpanded.Provider>

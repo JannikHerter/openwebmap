@@ -14,16 +14,17 @@ function rule(z: LezProperties): string {
 /** "This route passes through Umweltzone Köln — green sticker required". */
 export function RouteZones({ route, vehicle }: { route: Route; vehicle: Vehicle }) {
   const [zones, setZones] = useState<LezProperties[]>([]);
+  const { shape, maneuvers } = route;
   useEffect(() => {
     let cancelled = false;
     setZones([]);
     loadZones().then((all) => {
-      if (!cancelled) setZones(zonesOnRoute(route.shape, all, vehicle, undefined, route.maneuvers));
+      if (!cancelled) setZones(zonesOnRoute(shape, all, vehicle, undefined, maneuvers));
     });
     return () => {
       cancelled = true;
     };
-  }, [route, vehicle]);
+  }, [shape, maneuvers, vehicle]);
   if (!zones.length) return null;
   return (
     <ul className="route-zones" aria-label={t("lowEmissionZones")}>

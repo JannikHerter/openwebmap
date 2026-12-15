@@ -1,9 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { tripKey, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { moveItem } from "./order.ts";
 
@@ -21,7 +21,8 @@ interface Drag {
  * order (mouse, touch or pen); on the keyboard the handle moves its stop with ↑ and ↓.
  */
 export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
-  const { waypoints, mode, picking } = useAppState();
+  const state = useAppState();
+  const { waypoints, mode, picking } = state;
   const dispatch = useDispatch();
   const [saved] = useStored<Place[]>("saved", []);
   const [recent] = useStored<Place[]>("recent", []);
@@ -90,10 +91,22 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
     list.current?.querySelectorAll<HTMLElement>(".waypoint-grip")[index]?.focus();
   });
 
+  // The chosen place closes its list and blurs its field. Send the next keystroke to
+  // the first empty field as soon as the new stops are drawn. A location fix can arrive
+  // after the user has focused another control, in which case leave focus there.
+  const advance = useRef(false);
+  useLayoutEffect(() => {
+    if (!advance.current) return;
+    advance.current = false;
+    if (document.activeElement !== document.body || waypoints.every(Boolean)) return;
+    list.current?.querySelector<HTMLInputElement>(".place-input input:placeholder-shown")?.focus();
+  }, [waypoints]);
+
   const move = (from: number, to: number) => {
     if (from === to || to < 0 || to >= waypoints.length) return false;
     invalidateRows((i) => i >= Math.min(from, to) && i <= Math.max(from, to));
-    dispatch({ type: "setWaypoints", waypoints: moveItem(waypoints, from, to) });
+    const order = moveItem([...waypoints.keys()], from, to);
+    dispatch({ type: "reorderWaypoints", order, basedOn: tripKey(state) });
     const name =
       waypoints[from]?.name ??
       (from === 0 ? t("from") : from === waypoints.length - 1 ? t("to") : t("via"));
@@ -303,15 +316,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               // the first field still to fill in (keyboard users land there)
               autoFocus={i === waypoints.findIndex((w) => !w)}
               onChange={(place) => {
+                advance.current = !!place;
                 dispatch({ type: "setWaypoint", index: i, place });
-                // Stops and focus can change while waiting for GPS or the list to close.
-                if (!place) return;
-                setTimeout(() => {
-                  if (document.activeElement !== document.body) return;
-                  list.current
-                    ?.querySelector<HTMLInputElement>(".place-input input:placeholder-shown")
-                    ?.focus();
-                }, 200);
               }}
               trailing={
                 <button

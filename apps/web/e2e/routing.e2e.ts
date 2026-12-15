@@ -1,0 +1,326 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
+import recorded from "../src/directions/fixtures/alternatives-geisingen-reutlingen.json" with {
+  type: "json",
+};
+import { expect, mapIdle, type Page, type Route, test } from "./fixtures.ts";
+
+function recordRoutes(page: Page, baseline?: string, passReports = false) {
+  // Hold back the walking time and the "via" label until the car route and its details
+  // are on screen. Record calls where they're issued, before the browser schedules them.
+  return page.evaluateHandle(
+    ({ trip, baseline, passReports }) => {
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const requests: string[] = [];
+      const starts: number[] = [];
+      let bikeOffline = false;
+      const send = window.fetch;
+      window.fetch = async (input, init) => {
+        if (typeof input === "string" && input.startsWith("/api/transit/v6/plan?")) {
+          requests.push("transit");
+          return Response.json({ itineraries: [], direct: [] });
+        }
+        if (typeof input === "string" && input.startsWith("/api/traffic/v1/events/along?")) {
+          requests.push("reports");
+          if (passReports) return send(input, init);
+          return Response.json({ type: "FeatureCollection", features: [] });
+        }
+        if (input === "/api/route/route") {
+          const body = JSON.parse(String(init?.body));
+          if (body.exclude_locations) return Response.json({ error_code: 442 }, { status: 400 });
+          if (body.alternates) starts.push(body.locations[0].lon);
+          requests.push(body.alternates ? "main" : body.costing);
+          if (body.costing === "bicycle" && bikeOffline) throw new TypeError("offline");
+          if (body.costing === "pedestrian") await wait;
+          if (body.costing !== "auto") return Response.json({ trip: { summary: { time: 600 } } });
+          if (baseline && !body.alternates) {
+            return Response.json({
+              trip: { ...trip, legs: [{ ...trip.legs[0], shape: baseline }] },
+            });
+          }
+          return Response.json({ trip });
+        }
+        if (input === "/api/route/trace_route") {
+          requests.push("lanes");
+          return Response.json({ matchings: [] });
+        }
+        if (input === "/api/route/trace_attributes") {
+          const attrs: string[] = JSON.parse(String(init?.body)).filters.attributes;
+          if (attrs.includes("edge.speed_limit")) {
+            requests.push("limits");
+            return Response.json({ edges: [{ speed_limit: 75, length: 38 }] });
+          }
+          if (attrs.includes("edge.names")) {
+            await wait;
+            return Response.json({ edges: [{ names: ["B 777"], length: 38 }] });
+          }
+          requests.push(attrs.includes("edge.speeds_non_faded") ? "traffic" : "breakdown");
+          return Response.json({ edges: [{ length: 38, road_class: "primary" }] });
+        }
+        return send(input, init);
+      };
+      return {
+        requests,
+        starts,
+        release,
+        setOffline: (offline: boolean) => {
+          bikeOffline = offline;
+        },
+      };
+    },
+    { trip: recorded.trip, baseline, passReports },
+  );
+}
+
+async function chooseStart(page: Page, baseline?: string, passReports = false) {
+  const pending = await recordRoutes(page, baseline, passReports);
+  await page.getByRole("combobox", { name: "Start", exact: true }).click();
+  await page.getByRole("option", { name: "Your location" }).click();
+  await expect(page.locator(".route-summary")).toBeVisible();
+  return pending;
+}
+
+test("a route from a shared place fits clear of the directions panel", async ({
+  page,
+  context,
+  devBuild,
+}) => {
+  await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
+  await page.goto("/?place=9.211414,48.491951&name=Reutlingen");
+  await expect(page.locator(".marker.pin")).toBeInViewport();
+  await page.getByRole("button", { name: "Directions", exact: true }).first().click();
+  const pending = await chooseStart(page);
+  await pending.evaluate(({ release }) => release());
+  if (devBuild) await mapIdle(page);
+  // A marker can be inside the viewport but underneath the directions sheet.
+  for (const selector of [".marker.start", ".marker.end"]) {
+    const marker = page.locator(selector);
+    await expect(marker).toBeInViewport({ ratio: 1 });
+    await marker.click({ trial: true, timeout: 10_000 });
+  }
+});
+
+async function routeToPin(page: Page) {
+  await page.goto("/?dir=9.402225,48.234986;&names=Geisingen|&mode=auto#map=12/48.49/9.21");
+  await expect(page.locator(".marker.start")).toBeAttached();
+  const pending = await recordRoutes(page);
+  let release!: () => void;
+  const address = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/search/reverse?*", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const coordinates = [Number(params.get("lon")), Number(params.get("lat"))];
+    await address;
+    await route.fulfill({
+      json: {
+        features: [
+          { properties: { name: "Named stop" }, geometry: { type: "Point", coordinates } },
+        ],
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Click on the map to choose" }).last().click();
+  const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  await page.mouse.click(width * 0.7, height * 0.28);
+  await expect(page.locator(".route-summary")).toBeVisible();
+  return { pending, release };
+}
+
+test("a dropped pin routes before its address arrives and keeps a new edit", async ({ page }) => {
+  const { pending, release } = await routeToPin(page);
+  const marker = await page.locator(".marker.end").elementHandle();
+  const input = page.getByRole("combobox", { name: "Destination" });
+  await input.fill("Another");
+  release();
+  await pending.evaluate(({ release }) => release());
+  await expect(page).toHaveURL(/Named(?:\+|%20)stop/);
+  await expect(input).toHaveValue("Another");
+  expect(await marker?.evaluate((m) => m.isConnected)).toBe(true);
+  await input.blur();
+  await expect(input).toHaveValue("Named stop");
+  expect(
+    await pending.evaluate(({ requests }) => requests.filter((r) => r === "main")),
+  ).toHaveLength(1);
+});
+
+test("a late pin name does not count as another GPS fix toward a reroute", async ({ page }) => {
+  const { pending, release } = await routeToPin(page);
+  await pending.evaluate(({ release }) => release());
+  // Start off the planned route. A different speed lets us see each position arrive.
+  const gps = await page.evaluateHandle(() => {
+    let send: (speed: number) => void;
+    navigator.geolocation.watchPosition = (fix) => {
+      send = (speed) =>
+        fix({
+          timestamp: Date.now(),
+          coords: { latitude: 48.2, longitude: 9.33 + speed / 100000, speed, accuracy: 2 },
+        } as GeolocationPosition);
+      send(10);
+      return 1;
+    };
+    return (speed: number) => send(speed);
+  });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const speed = page.locator(".speedometer");
+  await expect(speed).toContainText("36");
+  release();
+  await expect(page).toHaveURL(/Named(?:\+|%20)stop/);
+  await gps.evaluate((send) => send(20));
+  await expect(speed).toContainText("72");
+  await gps.evaluate((send) => send(30));
+  // The new route starts from the third fix, never the second one.
+  await expect.poll(() => pending.evaluate(({ starts }) => starts[1])).toBeCloseTo(9.3303, 5);
+});
+
+test("the selected route starts first and late labels don't repeat its map matching", async ({
+  page,
+  context,
+  devBuild,
+}) => {
+  await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
+  await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
+  if (devBuild) {
+    await mapIdle(page);
+    expect(
+      await page.evaluate(() => {
+        const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+        return ["owm-routes", "owm-transit"].filter((id) => map.getSource(id));
+      }),
+    ).toEqual([]);
+  }
+
+  const pending = await chooseStart(page);
+  await expect(page.locator(".breakdowns")).toBeVisible();
+  await expect(page.locator('[data-mode="bicycle"] .mode-time')).toHaveText("10 min");
+  const before = await pending.evaluate(({ requests }) => requests);
+  expect(before[0]).toBe("main");
+  expect(before).toEqual(expect.arrayContaining(["reports", "traffic", "breakdown", "transit"]));
+
+  await pending.evaluate(({ release }) => release());
+  await expect(page.locator(".route-summary-via")).toContainText("B777");
+  await expect(page.locator('[data-mode="pedestrian"] .mode-time')).toHaveText("10 min");
+  expect(await pending.evaluate(({ requests }) => requests)).toEqual(before);
+
+  // Only trips using the changed option should be looked up again. A new driving
+  // range changes charging suggestions only. Tolls and ferries affect different tabs.
+  const count = (kind: string) =>
+    pending.evaluate(({ requests }, k) => requests.filter((r) => r === k).length, kind);
+  await page.locator(".options-toggle").click();
+  await page.getByLabel("Electric car: range (km)").fill("300");
+  await expect(page).toHaveURL(/[?&]ev=300\b/);
+  expect(await pending.evaluate(({ requests }) => requests)).toEqual(before);
+  await page.getByLabel("Avoid tolls").check();
+  await expect.poll(() => count("main")).toBe(2);
+  for (const tab of ["bicycle", "pedestrian"]) expect(await count(tab)).toBe(1);
+  await pending.evaluate(({ setOffline }) => setOffline(true));
+  await page.getByLabel("Avoid ferries").check();
+  for (const tab of ["bicycle", "pedestrian"]) await expect.poll(() => count(tab)).toBe(2);
+  // With no train within a short walk, the original preview also tries a longer walk.
+  expect(await count("transit")).toBe(before.filter((r) => r === "transit").length);
+
+  // A transient failure must be recoverable without changing a route option.
+  const bike = page.locator('[data-mode="bicycle"] .mode-time');
+  await expect(bike).toHaveText("–");
+  await pending.evaluate(({ setOffline }) => setOffline(false));
+  await page.locator(".refresh-route").click();
+  await expect(bike).toHaveText("10 min");
+  expect(await count("bicycle")).toBe(3);
+  expect(await count("pedestrian")).toBe(2);
+});
+
+// A different comparison route should trigger a check for avoided closures.
+const baseline = encodePolyline(
+  [
+    [9.402225, 48.234986],
+    [9.26, 48.31],
+    [9.211414, 48.491951],
+  ],
+  6,
+);
+
+test("active reports arrive independently of a slow or failed comparison", async ({
+  page,
+  context,
+}) => {
+  await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
+  await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
+  const reports: Route[] = [];
+  await page.route("**/api/traffic/v1/events/along?*", (route) => {
+    reports.push(route);
+  });
+  const pending = await chooseStart(page, baseline, true);
+  await expect.poll(() => reports.length).toBe(1);
+  // A late "via" label brings in the comparison before the first reports arrive.
+  await pending.evaluate(({ release }) => release());
+  await expect.poll(() => reports.length).toBe(2);
+  const [active, comparison] = reports;
+  if (!active || !comparison) throw new Error("Missing report request");
+  expect(active.request().url()).not.toBe(comparison.request().url());
+  await active.fulfill({
+    json: {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "jam",
+          geometry: { type: "Point", coordinates: [9.402801, 48.23447] },
+          properties: {
+            id: "jam",
+            kind: "jam",
+            active: true,
+            title: "A slowdown",
+            description: [],
+          },
+        },
+      ],
+    },
+  });
+  const warnings = page.locator(".route-incidents");
+  await expect(warnings).toBeVisible();
+  await comparison.fulfill({ status: 503 });
+  await warnings.locator("summary").click();
+  await expect(warnings.getByText("A slowdown")).toBeVisible();
+  expect(
+    await pending.evaluate(({ requests }) => requests.filter((r) => r === "reports")),
+  ).toHaveLength(2);
+});
+
+test("the selected route starts navigation without repeating lookups or a spoken turn when the comparison arrives", async ({
+  page,
+  context,
+}) => {
+  await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
+  await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
+  const pending = await chooseStart(page, baseline);
+  // One GPS fix, 25 m before the first turn in the recorded trip.
+  await context.setGeolocation({ longitude: 9.402801, latitude: 48.23447, accuracy: 3 });
+  const spoken = await page.evaluateHandle(() => {
+    const said: string[] = [];
+    speechSynthesis.getVoices = () => [];
+    speechSynthesis.speak = (utterance) => {
+      said.push(utterance.text);
+    };
+    return said;
+  });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.locator(".speed-sign")).toHaveText("75");
+  await expect.poll(() => spoken.jsonValue()).toEqual([expect.stringContaining("Im Brünnle")]);
+  const calls = () =>
+    pending.evaluate(({ requests }) => ({
+      limits: requests.filter((r) => r === "limits").length,
+      lanes: requests.filter((r) => r === "lanes").length,
+      reports: requests.filter((r) => r === "reports").length,
+    }));
+  const before = await calls();
+  expect(before.lanes).toBeGreaterThan(0);
+  expect(before.limits).toBeGreaterThan(0);
+  await pending.evaluate(({ release }) => release());
+  // One extra query checks the comparison line. The selected route is still current.
+  await expect.poll(async () => (await calls()).reports).toBe(before.reports + 1);
+  expect(await calls()).toMatchObject({ limits: before.limits, lanes: before.lanes });
+  await expect(page.locator(".speed-sign")).toHaveText("75");
+  expect(await spoken.jsonValue()).toHaveLength(1);
+});

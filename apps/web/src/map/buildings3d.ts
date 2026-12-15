@@ -10,13 +10,17 @@ type Ring = Point[];
  * drawn — the outline usually carries the height of the tallest part (Kölner Dom: a 157 m
  * block over the whole cathedral). The tiles don't say which outlines have parts, so we find
  * them geometrically in the loaded tiles and mark them with feature-state `hasParts`, which
- * the extrusion layer draws flat.
+ * the extrusion layer draws flat. Yield periodically to share the work across frames.
  */
-function hideOutlinesWithParts(map: MapLibreMap): boolean {
+function* matchOutlines(map: MapLibreMap): Generator<void, Set<string | number>> {
+  const matches = new Set<string | number>();
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
+  yield;
   const parts: Point[] = [];
   const outlines: GeoJSONFeature[] = [];
+  let checked = 0;
   for (const f of features) {
+    if (++checked % 32 === 0) yield;
     if (f.properties.kind === "building_part") {
       const p = representativePoint(f);
       if (p) parts.push(p);
@@ -24,43 +28,76 @@ function hideOutlinesWithParts(map: MapLibreMap): boolean {
       outlines.push(f);
     }
   }
-  if (!parts.length) return false;
-  let changed = false;
+  if (!parts.length) return matches;
   const grid = indexPoints(parts);
   for (const outline of outlines) {
-    const polygons = polygonsOf(outline);
-    if (!containsAny(polygons, grid)) continue;
-    const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id: outline.id };
-    if (map.getFeatureState(target).hasParts) continue;
-    map.setFeatureState(target, { hasParts: true });
-    changed = true;
+    if (++checked % 32 === 0) yield;
+    const id = outline.id;
+    if (id !== undefined && !matches.has(id) && containsAny(polygonsOf(outline), grid)) {
+      matches.add(id);
+    }
   }
-  return changed;
+  return matches;
 }
 
 /**
- * Runs the matching when the map is at rest and new building tiles have arrived. Scanning all
- * loaded buildings takes tens of milliseconds, so it never runs during a movement.
- * `onChange` hears when outlines were flattened (what hides the labels behind them changed).
+ * Match the loaded tiles when the map is at rest. Yield between slices for the next input,
+ * and discard a partial scan on movement or a tile change. Only publish the finished set:
+ * each change affects the visibility of the labels behind these buildings.
  */
-export function trackBuildingParts(map: MapLibreMap, onChange?: () => void): void {
+export function trackBuildingParts(map: MapLibreMap, onIdle: (changed: boolean) => void): void {
   let stale = true;
-  let scheduled = false;
-  const idleSoon = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 0));
-  const scan = () => {
-    scheduled = false;
-    if (!stale || map.isMoving() || !map.getLayer(BUILDINGS_3D_LAYER)) return;
-    if (map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== "visible") return;
-    stale = false;
-    if (hideOutlinesWithParts(map)) onChange?.();
+  let cancelPending: (() => void) | undefined;
+  const visible = () =>
+    !!map.getLayer(BUILDINGS_3D_LAYER) &&
+    map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") === "visible";
+
+  const cancel = () => {
+    cancelPending?.();
+    cancelPending = undefined;
   };
+
+  map.on("movestart", cancel);
+  map.on("remove", cancel);
   map.on("sourcedata", (event) => {
-    if (event.sourceId === BASEMAP_SOURCE && event.tile) stale = true;
+    if (event.sourceId !== BASEMAP_SOURCE || !event.tile) return;
+    cancel();
+    stale = true;
   });
   map.on("idle", () => {
-    if (!stale || scheduled) return;
-    scheduled = true;
-    idleSoon(scan);
+    if (cancelPending) return;
+    if (!stale || !visible()) return onIdle(false);
+
+    const job = matchOutlines(map);
+    function slice() {
+      cancelPending = undefined;
+      if (map.isMoving()) return;
+      if (!visible()) return onIdle(false);
+      const until = performance.now() + 5;
+      let result = job.next();
+      while (!result.done && performance.now() < until) result = job.next();
+      if (!result.done) {
+        const timer = setTimeout(slice, 0);
+        cancelPending = () => clearTimeout(timer);
+        return;
+      }
+      stale = false;
+      let changed = false;
+      for (const id of result.value) {
+        const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id };
+        if (map.getFeatureState(target).hasParts) continue;
+        map.setFeatureState(target, { hasParts: true });
+        changed = true;
+      }
+      onIdle(changed);
+    }
+    if (window.requestIdleCallback) {
+      const idle = window.requestIdleCallback(slice, { timeout: 100 });
+      cancelPending = () => window.cancelIdleCallback(idle);
+    } else {
+      const timer = setTimeout(slice, 0);
+      cancelPending = () => clearTimeout(timer);
+    }
   });
 }
 

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
-import { TILT_3D, useMap } from "../map/MapView.tsx";
+import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { notePosition } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
@@ -25,6 +25,13 @@ export function MapControls() {
   const [layers] = useMapLayers();
   const closeLayers = useCallback(() => setLayersOpen(false), []);
 
+  const zoomBy = (step: 1 | -1) => {
+    if (!map) return;
+    prepareView(map.getCenter().toArray(), map.getZoom() + step);
+    if (step === 1) map.zoomIn();
+    else map.zoomOut();
+  };
+
   const toggle3d = () =>
     map?.easeTo({
       pitch: tilted ? 0 : VIEW_3D_PITCH,
@@ -34,18 +41,6 @@ export function MapControls() {
       ...(!tilted && layers.terrain && map.getZoom() < 10 ? { zoom: 10 } : {}),
       duration: 700,
     });
-
-  // a rotated map (two fingers, right-drag, Ctrl+drag) gets a compass: north up again on click
-  const [bearing, setBearing] = useState(0);
-  useEffect(() => {
-    if (!map) return;
-    const update = () => setBearing(map.getBearing());
-    update();
-    map.on("rotate", update);
-    return () => {
-      map.off("rotate", update);
-    };
-  }, [map]);
 
   useEffect(() => {
     if (!map) return;
@@ -93,25 +88,13 @@ export function MapControls() {
       >
         <Icon name="layers" />
       </button>
-      {Math.abs(bearing) > 0.5 ? (
-        <button
-          type="button"
-          className="map-button compass"
-          title={t("resetNorth")}
-          aria-label={t("resetNorth")}
-          onClick={() => map?.easeTo({ bearing: 0, duration: 400 })}
-        >
-          <span className="compass-needle" style={{ transform: `rotate(${-bearing}deg)` }}>
-            <Icon name="north" />
-          </span>
-        </button>
-      ) : null}
+      <Compass />
       <button
         type="button"
         className="map-button zoom"
         title={t("zoomIn")}
         aria-label={t("zoomIn")}
-        onClick={() => map?.zoomIn()}
+        onClick={() => zoomBy(1)}
       >
         <Icon name="plus" />
       </button>
@@ -120,7 +103,7 @@ export function MapControls() {
         className="map-button zoom"
         title={t("zoomOut")}
         aria-label={t("zoomOut")}
-        onClick={() => map?.zoomOut()}
+        onClick={() => zoomBy(-1)}
       >
         <Icon name="minus" />
       </button>
@@ -155,4 +138,32 @@ export function MapControls() {
       </button>
     </div>
   );
+}
+
+/** Only the compass needs to render on every frame of a turn during navigation. */
+function Compass() {
+  const map = useMap();
+  const [bearing, setBearing] = useState(0);
+  useEffect(() => {
+    if (!map) return;
+    const update = () => setBearing(map.getBearing());
+    update();
+    map.on("rotate", update);
+    return () => {
+      map.off("rotate", update);
+    };
+  }, [map]);
+  return Math.abs(bearing) > 0.5 ? (
+    <button
+      type="button"
+      className="map-button compass"
+      title={t("resetNorth")}
+      aria-label={t("resetNorth")}
+      onClick={() => map?.easeTo({ bearing: 0, duration: 400 })}
+    >
+      <span className="compass-needle" style={{ transform: `rotate(${-bearing}deg)` }}>
+        <Icon name="north" />
+      </span>
+    </button>
+  ) : null;
 }

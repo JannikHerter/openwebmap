@@ -1,13 +1,8 @@
-import { type ComponentProps, type ComponentType, createElement, lazy, useState } from "react";
+import { type ComponentProps, type ComponentType, createElement, useEffect, useState } from "react";
 
 const RELOADED = "owm:reloaded-for-chunk";
 
-/**
- * A component loaded on first use (its own bundle file), for views most visits never open.
- * After a deploy an open tab may ask for a file that no longer exists: reload once to get the
- * new page instead of showing a broken view.
- */
-// biome-ignore lint/suspicious/noExplicitAny: React's own `lazy` takes any props
+// biome-ignore lint/suspicious/noExplicitAny: any component's props
 type AnyComponent = ComponentType<any>;
 
 /** Every view's loader, in the dev build (main.tsx: the e2e tests load them all up front). */
@@ -17,52 +12,82 @@ export const loadAllViews = () => Promise.all(loaders.map((load) => load()));
 /** A lazily loaded view that can be fetched ahead of its first use. */
 export type LazyView<C extends AnyComponent> = ((
   props: ComponentProps<C>,
-) => ReturnType<typeof createElement>) & {
-  /** Fetches the view's code now, so its first render doesn't wait (or suspend). */
+) => ReturnType<typeof createElement> | null) & {
+  /** Fetch the code in advance on likely intent, sharing a pending import with first use. */
   preload: () => Promise<void>;
 };
 
+/** An old tab may ask for a file removed by a deploy. Try the new page once. */
+function reloadForChunk() {
+  let reloaded = true;
+  try {
+    reloaded = sessionStorage.getItem(RELOADED) !== null;
+    if (!reloaded) sessionStorage.setItem(RELOADED, "1");
+  } catch {
+    // storage blocked: don't risk a reload loop
+  }
+  if (!reloaded && navigator.onLine) window.location.reload();
+}
+
+/**
+ * Load a view on first use and render it as soon as its module arrives. These views all
+ * have an empty fallback. React 19's Suspense can hold that empty panel for 300 ms even
+ * with the module already in the browser cache.
+ */
 export function lazyNamed<M extends Record<K, AnyComponent>, K extends keyof M & string>(
   load: () => Promise<M>,
   name: K,
 ): LazyView<M[K]> {
   if (import.meta.env.DEV) loaders.push(load);
-  // Once the code is here the view renders directly. React's `lazy` suspends on its first
-  // render even then, and React 19 holds a revealed Suspense boundary back for 300 ms.
   let loaded: M[K] | undefined;
-  const Lazy = lazy<M[K]>(async () => {
-    try {
-      const module = await load();
-      loaded = module[name];
-      try {
-        sessionStorage.removeItem(RELOADED);
-      } catch {
-        // storage blocked: nothing to forget
-      }
-      return { default: module[name] };
-    } catch (err) {
-      let reloaded = true;
-      try {
-        reloaded = sessionStorage.getItem(RELOADED) !== null;
-        if (!reloaded) sessionStorage.setItem(RELOADED, "1");
-      } catch {
-        // storage blocked: don't risk a reload loop
-      }
-      if (!reloaded && navigator.onLine) window.location.reload();
-      throw err;
-    }
-  });
-  // Each instance keeps the type it started with: switching from `Lazy` to `loaded` would
-  // remount it (React may commit `Lazy` without calling `View` again once it resolves).
+  let loading: Promise<M[K]> | undefined;
+  const prepare = (): Promise<M[K]> => {
+    loading ??= load()
+      .then((module) => {
+        loaded = module[name];
+        return loaded;
+      })
+      .catch((error: unknown) => {
+        loading = undefined;
+        throw error;
+      });
+    return loading;
+  };
+  type State = { component: M[K] } | { error: unknown } | null;
   // biome-ignore lint/correctness/noComponentHookFactories: called once per view, at module level
   const View = (props: ComponentProps<M[K]>) => {
-    const [type] = useState(() => loaded ?? Lazy);
-    return createElement(type, props);
+    const [state, setState] = useState<State>(() => (loaded ? { component: loaded } : null));
+    useEffect(() => {
+      if (state) return;
+      let active = true;
+      prepare().then(
+        (component) => {
+          if (!active) return;
+          try {
+            sessionStorage.removeItem(RELOADED);
+          } catch {
+            // storage blocked: nothing to forget
+          }
+          setState({ component });
+        },
+        (error: unknown) => {
+          if (!active) return;
+          reloadForChunk();
+          setState({ error });
+        },
+      );
+      return () => {
+        active = false;
+      };
+    }, [state]);
+    if (!state) return null;
+    if ("error" in state) throw state.error;
+    return createElement(state.component, props);
   };
   View.preload = async () => {
     if (loaded) return;
     try {
-      loaded = (await load())[name];
+      await prepare();
     } catch {
       // offline or a new deploy: the first render tries again (and reloads if it must)
     }

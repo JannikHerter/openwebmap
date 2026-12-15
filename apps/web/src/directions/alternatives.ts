@@ -175,12 +175,11 @@ export function routeIndex(shape: LngLat[], metres: number[]) {
     const cx = Math.floor(px / CELL_M);
     const cy = Math.floor(py / CELL_M);
     let best: { distanceM: number; alongM: number } | undefined;
-    const seen = new Set<number>();
+    // A segment in several cells gives the same distance each time. Keeping the first
+    // match on ties also handles repeats, without allocating a Set for every sample.
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
         for (const i of cells.get(key(cx + dx, cy + dy)) ?? []) {
-          if (seen.has(i)) continue;
-          seen.add(i);
           const a = xy[i] as readonly [number, number];
           const b = xy[i + 1] as readonly [number, number];
           const vx = b[0] - a[0];
@@ -188,7 +187,10 @@ export function routeIndex(shape: LngLat[], metres: number[]) {
           const len2 = vx * vx + vy * vy;
           const t =
             len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / len2));
-          const d = Math.hypot(a[0] + vx * t - px, a[1] + vy * t - py);
+          const x = a[0] + vx * t - px;
+          const y = a[1] + vy * t - py;
+          if (Math.abs(x) > maxM || Math.abs(y) > maxM) continue;
+          const d = Math.hypot(x, y);
           if (d > maxM || (best && d >= best.distanceM)) continue;
           const m0 = metres[i] ?? 0;
           best = { distanceM: d, alongM: m0 + ((metres[i + 1] ?? m0) - m0) * t };

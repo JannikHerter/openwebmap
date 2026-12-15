@@ -1,5 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import {
+  memo,
   type ReactNode,
   useEffect,
   useId,
@@ -10,6 +11,7 @@ import {
 } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
@@ -44,7 +46,8 @@ import { RouteActions } from "./RouteActions.tsx";
 import { missedStop } from "./routeDetails.ts";
 import {
   type BikeType,
-  fetchModeDurations,
+  costingOptions,
+  fetchModeDuration,
   hasSteps,
   invalidTruck,
   optimizeStopOrder,
@@ -518,10 +521,11 @@ function StickySummary({ children }: { children: ReactNode }) {
 function OptimizeStops() {
   const state = useAppState();
   const { waypoints, mode, options } = state;
+  const basedOn = waypoints.length >= 4 ? tripKey(state) : "";
   const dispatch = useDispatch();
   const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the trip changes
-  useEffect(() => setStatus("idle"), [waypoints, mode]);
+  useEffect(() => setStatus("idle"), [basedOn]);
   if (
     mode === "transit" ||
     invalidTruck(mode, options) ||
@@ -532,7 +536,6 @@ function OptimizeStops() {
   const places = waypoints as Place[];
   const run = () => {
     setStatus("busy");
-    const basedOn = tripKey(state);
     optimizeStopOrder(
       places.map((p) => p.lngLat),
       mode,
@@ -540,10 +543,8 @@ function OptimizeStops() {
     )
       .then((order) => {
         setStatus("idle");
-        const reordered = order.map((i) => places[i] ?? null);
         // dropped by the reducer if the stops were changed meanwhile
-        if (order.some((i, n) => i !== n))
-          dispatch({ type: "setWaypoints", waypoints: reordered, basedOn });
+        if (order.some((i, n) => i !== n)) dispatch({ type: "reorderWaypoints", order, basedOn });
       })
       .catch(() => setStatus("failed"));
   };
@@ -632,64 +633,101 @@ function TrafficSummary({ route }: { route: Route }) {
   );
 }
 
-/** Travel time of every mode for the current waypoints (for the mode tabs). */
+interface Trip {
+  points?: LngLat[];
+  options: RouteOptions;
+  when: TransitTime;
+  mode: TravelMode;
+  currentS?: number;
+  attempt: number;
+}
+
+/**
+ * Each tab keeps its time while its own request is unchanged. For example, changing
+ * "avoid tolls" replans the drive but doesn't need another train, bike or walking route.
+ * Switching tabs uses the selected mode's full result, even if a preview was still loading.
+ */
+function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, attempt }: Trip) {
+  const selected = tab === mode;
+  const own = selected ? currentS : undefined;
+  const from = points?.[0];
+  const to = points?.at(-1);
+  const transit =
+    tab === "transit" && from && to
+      ? { from, to, ...when, quick: true, ...optionsQuery(options) }
+      : undefined;
+  const invalid = invalidTruck(tab, options);
+  const key =
+    points &&
+    !invalid &&
+    JSON.stringify(
+      tab === "transit"
+        ? transit
+        : [
+            points,
+            costingOptions(tab, options, when.time === undefined),
+            // A full driving route may include a detour around a planned closure.
+            tab === "auto" && when.time !== undefined ? [when, options.avoidPlanned] : null,
+          ],
+    );
+  const [answer, setAnswer] = useState<{ key: string; seconds: number | null; attempt: number }>();
+  // Refresh retries missing times too, without discarding successful previews.
+  const cached =
+    answer && answer.key === key && (answer.seconds !== null || answer.attempt === attempt)
+      ? answer.seconds
+      : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: key represents the request for this tab
+  useEffect(() => {
+    if (!points || !key) {
+      setAnswer(undefined);
+      return;
+    }
+    if (own !== undefined) {
+      if (own !== cached) setAnswer({ key, seconds: own, attempt });
+      return;
+    }
+    if (cached !== undefined) return;
+    setAnswer(undefined);
+    if (selected) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    let time: Promise<number | null>;
+    if (tab === "transit") {
+      if (!transit) return;
+      time = planTransit(transit, signal).then((plan) => shortest(plan.itineraries) ?? null);
+    } else {
+      time = fetchModeDuration(points, tab, options, signal, when);
+    }
+    time
+      .catch(() => null)
+      .then((seconds) => {
+        if (!signal.aborted) setAnswer({ key, seconds, attempt });
+      });
+    return () => controller.abort();
+  }, [key, selected, own, cached, attempt]);
+  return points && invalid && !selected ? null : (own ?? cached);
+}
+
 function useModeDurations(
-  waypoints: Array<Place | null>,
+  waypoints: Array<Place | null> | undefined,
   options: RouteOptions,
   when: TransitTime,
   mode: TravelMode,
-  /** The current mode's own result: not asked for a second time. */
   currentS: number | undefined,
-): Partial<Record<TravelMode, number | null>> {
-  const [times, setTimes] = useState<Partial<Record<TravelMode, number | null>>>({});
-  const points = waypoints.every(Boolean) ? waypoints.map((w) => (w as Place).lngLat) : undefined;
-  const key = JSON.stringify([points, options, when]);
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
-  // keep the current mode's time when switching to another mode
-  useEffect(() => {
-    if (currentS !== undefined) setTimes((prev) => ({ ...prev, [mode]: currentS }));
-  }, [mode, currentS]);
-  const currentRef = useRef(currentS);
-  currentRef.current = currentS;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures all inputs
-  useEffect(() => {
-    // the current mode's own time stays (the effect above may have set it in this commit)
-    const own = currentRef.current;
-    setTimes(own !== undefined ? { [modeRef.current]: own } : {});
-    if (!points || points.length < 2) return;
-    const controller = new AbortController();
-    const current = modeRef.current;
-    fetchModeDurations(points, options, controller.signal, when, current)
-      .then((d) => setTimes((prev) => ({ ...prev, ...d })))
-      .catch(() => {});
-    if (current === "transit") return () => controller.abort();
-    // public transport: duration of the next connection from start to destination
-    const from = points[0];
-    const to = points[points.length - 1];
-    if (from && to)
-      planTransit(
-        {
-          from,
-          to,
-          arriveBy: when.arriveBy,
-          quick: true,
-          ...(when.time !== undefined ? { time: when.time } : {}),
-          ...optionsQuery(options),
-        },
-        controller.signal,
-      )
-        .then((plan) => {
-          const quickest = shortest(plan.itineraries);
-          setTimes((prev) => ({ ...prev, transit: quickest ?? null }));
-        })
-        .catch((err: unknown) => {
-          if ((err as Error).name !== "AbortError")
-            setTimes((prev) => ({ ...prev, transit: null }));
-        });
-    return () => controller.abort();
-  }, [key]);
-  return times;
+  attempt = 0,
+) {
+  const points =
+    waypoints && waypoints.length >= 2 && waypoints.every(Boolean)
+      ? waypoints.map((w) => (w as Place).lngLat)
+      : undefined;
+  const trip = { points, options, when, mode, currentS, attempt };
+  return {
+    auto: useModeTime("auto", trip),
+    bicycle: useModeTime("bicycle", trip),
+    pedestrian: useModeTime("pedestrian", trip),
+    transit: useModeTime("transit", trip),
+  };
 }
 
 /** For a trip planned ahead: no live traffic, but the roadworks scheduled for that time. */
@@ -802,13 +840,21 @@ export function DirectionsPanel() {
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
   const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
+  const shape = route?.shape;
+  const warningPoints = useMemo(() => (shape ? samplesAlong(shape) : []), [shape]);
   const durations = useModeDurations(
-    waypoints,
+    following ? undefined : waypoints,
     options,
     transitTime,
     mode,
     // the quickest connection listed, not the next one (it may wait or go round)
-    mode === "transit" ? shortest(itineraries) : routes[0]?.timeS,
+    // During a refresh the old route can still start at the previous GPS position.
+    routeStatus !== "ready"
+      ? undefined
+      : mode === "transit"
+        ? shortest(itineraries)
+        : routes[0]?.timeS,
+    state.routeAttempt,
   );
   // a transit trip from or to a country without timetables of its own
   const uncovered =
@@ -1058,7 +1104,7 @@ export function DirectionsPanel() {
                   <span>{t("wheelchairSteps")}</span>
                 </p>
               ) : null}
-              <WeatherWarnings points={samplesAlong(route.shape)} />
+              <WeatherWarnings points={warningPoints} />
               {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
               {mode === "auto" && route.timeRestricted ? (
                 <p className="fact info">
@@ -1128,41 +1174,44 @@ export function DirectionsPanel() {
               }
             />
             <AlongRoute route={route} />
-            <ol className="maneuvers">
-              {route.maneuvers.map((m) => (
-                <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-                  <Icon name={maneuverIcon(m.type)} />
-                  <div>
-                    {/* Valhalla's language, English in an Arabic UI: its own direction */}
-                    <div>
-                      <bdi lang={speechLanguage}>
-                        {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
-                      </bdi>
-                    </div>
-                    {m.sign?.exitNumber || m.sign?.branch.length ? (
-                      <div className="maneuver-sign">
-                        {m.sign.exitNumber ? (
-                          <span className="exit-number">
-                            {t("exitNumber", { n: m.sign.exitNumber })}
-                          </span>
-                        ) : null}
-                        {m.sign.branch.map((b) => (
-                          <span key={b} className="road-shield">
-                            {b}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                    {m.lengthM > 0 ? (
-                      <div className="muted">{formatDistance(m.lengthM)}</div>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <Maneuvers maneuvers={route.maneuvers} />
           </div>
         </>
       ) : null}
     </section>
   );
 }
+
+// Road labels, traffic and mode times update separately. The instructions stay the same.
+const Maneuvers = memo(function Maneuvers({ maneuvers }: Pick<Route, "maneuvers">) {
+  return (
+    <ol className="maneuvers">
+      {maneuvers.map((m) => (
+        <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
+          <Icon name={maneuverIcon(m.type)} />
+          <div>
+            {/* Valhalla's language, English in an Arabic UI: its own direction */}
+            <div>
+              <bdi lang={speechLanguage}>
+                {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+              </bdi>
+            </div>
+            {m.sign?.exitNumber || m.sign?.branch.length ? (
+              <div className="maneuver-sign">
+                {m.sign.exitNumber ? (
+                  <span className="exit-number">{t("exitNumber", { n: m.sign.exitNumber })}</span>
+                ) : null}
+                {m.sign.branch.map((b) => (
+                  <span key={b} className="road-shield">
+                    {b}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {m.lengthM > 0 ? <div className="muted">{formatDistance(m.lengthM)}</div> : null}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+});

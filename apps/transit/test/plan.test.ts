@@ -190,6 +190,28 @@ describe("plan", () => {
     expect(valhalla.calls.filter((c) => c === "stepsOn")).toHaveLength(2);
   });
 
+  it("checks the first and last walks together, once for all departures", async () => {
+    const { itineraries } = motisAnswer(
+      [{ stopId: "a", duration: 300, mode: "WALK" }],
+      [{ stopId: "b", duration: 240, mode: "WALK" }],
+    );
+    for (const leg of itineraries[0]?.legs ?? []) leg.legGeometry.points = leg.to.name;
+    const stepsOn = vi.fn(async (line: string) => {
+      if (line === "A") await setImmediate();
+      return line === "END" ? undefined : [];
+    });
+    const checked = withoutSteps({ stepsOn, routeAvoiding: vi.fn() }, [
+      ...itineraries,
+      ...itineraries,
+    ]);
+    expect(stepsOn.mock.calls.map(([line]) => line)).toEqual(["A", "END"]);
+    for (const trip of await checked) {
+      expect(trip.legs[0]?.stepsUnchecked).toBeUndefined();
+      expect(trip.legs.at(-1)?.stepsUnchecked).toBe(true);
+    }
+    expect(stepsOn).toHaveBeenCalledTimes(2);
+  });
+
   it("walks round steps and escalators for wheelchairs, or says there is no way round", async () => {
     const walk = (points: string) => ({
       mode: "WALK",

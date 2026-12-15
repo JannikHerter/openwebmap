@@ -5,20 +5,12 @@ import type {
   StreetPictureResponse,
 } from "@openwebmap/shared";
 import type * as maplibregl from "maplibre-gl";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
+import { lazyNamed } from "../lib/lazy.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -28,7 +20,7 @@ import type { View } from "./SphereView.tsx";
 import { compassPoint, initialYaw, otherDates, type Way, walkTargets, wayToward } from "./walk.ts";
 
 /** WebGL viewer, loaded with the first 360° picture. */
-const SphereView = lazy(() => import("./SphereView.tsx"));
+const SphereView = lazyNamed(() => import("./SphereView.tsx"), "default");
 
 type Status = "loading" | "ready" | "none" | "error";
 
@@ -238,7 +230,11 @@ export function StreetViewer({
     request.current = controller;
     setStatus("loading");
     loadPicture(url, controller.signal)
-      .then((found) => {
+      .then(async (found) => {
+        // Keep the loading note until the viewer can request the photo on its first render.
+        // A flat picture needs no viewer code.
+        if (found?.panorama && !controller.signal.aborted) await SphereView.preload();
+        if (controller.signal.aborted) return;
         if (found) {
           setPicture(found);
           if (aim) setView({ yaw: initialYaw(found, aim), pitch: 0, fov: START_FOV });
@@ -247,7 +243,7 @@ export function StreetViewer({
         setStatus(found ? "ready" : aim ? "none" : "error");
       })
       .catch((err: Error) => {
-        if (err.name !== "AbortError") setStatus("error");
+        if (!controller.signal.aborted && err.name !== "AbortError") setStatus("error");
       });
   }, []);
 
@@ -338,17 +334,15 @@ export function StreetViewer({
       <div className="street-stage" aria-busy={status === "loading"}>
         {picture && status !== "none" ? (
           sphere ? (
-            <Suspense fallback={null}>
-              <SphereView
-                picture={picture}
-                view={view}
-                onView={setView}
-                label={alt}
-                onUnsupported={() => setNoWebGl(true)}
-                onError={() => setStatus("error")}
-                onKey={sphereKey}
-              />
-            </Suspense>
+            <SphereView
+              picture={picture}
+              view={view}
+              onView={setView}
+              label={alt}
+              onUnsupported={() => setNoWebGl(true)}
+              onError={() => setStatus("error")}
+              onKey={sphereKey}
+            />
           ) : picture.panorama ? (
             <FlatPanorama
               key={picture.id}

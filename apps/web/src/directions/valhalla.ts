@@ -1,11 +1,11 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
+import { bearingDeg, type LngLat, lineLength } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
-import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
+import { routeEventMatcher } from "../traffic/useRouteIncidents.ts";
 import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "./alternatives.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
@@ -196,7 +196,8 @@ interface SignElement {
 interface ValhallaTrip {
   legs: Array<{
     shape: string;
-    maneuvers: ValhallaManeuver[];
+    /** Omitted with directions_type: "none". */
+    maneuvers?: ValhallaManeuver[];
     elevation?: number[];
     elevation_interval?: number;
     summary?: { length: number };
@@ -304,14 +305,27 @@ function toElevation(trip: ValhallaTrip): ElevationProfile | undefined {
   return { distancesM, heightsM, ...climb(smoothHeights(heightsM), 5) };
 }
 
+/** Consecutive legs share their meeting point. */
+function appendLeg(shape: LngLat[], encoded: string) {
+  const points = decodePolyline(encoded, 6);
+  shape.push(...(shape.length ? points.slice(1) : points));
+}
+
+/** Comparisons and closure lookups use only the line and totals. */
+function routeSummary(trip: ValhallaTrip) {
+  const shape: LngLat[] = [];
+  for (const leg of trip.legs) appendLeg(shape, leg.shape);
+  return { shape, lengthM: trip.summary.length * 1000, timeS: trip.summary.time };
+}
+
 function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
-    const legShape = decodePolyline(leg.shape, 6);
-    shape.push(...(shape.length > 0 ? legShape.slice(1) : legShape));
+    appendLeg(shape, leg.shape);
+    if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
         type: m.type,
@@ -490,7 +504,7 @@ async function request(
   mode: StreetMode,
   options: RouteOptions,
   live: boolean,
-  alternates: number,
+  detail: "summary" | "single" | "alternates",
   signal?: AbortSignal,
   when?: TransitTime,
   exclude: ExcludedSpot[] = [],
@@ -521,12 +535,14 @@ async function request(
     costing,
     costing_options: costingOpts,
     directions_options: { units: "kilometers", language: speechLocale },
+    // Keep the exact path and time, skip generating and sending the turns.
+    ...(detail === "summary" ? { directions_type: "none" } : {}),
     ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
-    ...(waypoints.length === 2 && alternates > 0 ? { alternates } : {}),
+    ...(waypoints.length === 2 && detail === "alternates" ? { alternates: 2 } : {}),
     ...(mode === "auto" && timed ? { date_time: dateTime(when) } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
-    ...(mode !== "auto" && (alternates > 0 || extra.elevation)
+    ...(mode !== "auto" && (detail === "alternates" || extra.elevation)
       ? { elevation_interval: ELEVATION_INTERVAL_M }
       : {}),
   };
@@ -550,7 +566,7 @@ async function request(
       mode,
       options,
       live,
-      alternates,
+      detail,
       signal,
       when,
       exclude,
@@ -568,7 +584,7 @@ async function request(
       mode,
       options,
       live,
-      alternates,
+      detail,
       signal,
       when,
       exclude,
@@ -666,7 +682,7 @@ async function withoutSteps(
     const spots: ExcludedSpot[] = [];
     for (const leg of best.trip?.legs ?? []) {
       const shape = decodePolyline(leg.shape, 6);
-      for (const m of leg.maneuvers) {
+      for (const m of leg.maneuvers ?? []) {
         const at = STEPS.has(m.type) ? shape[m.begin_shape_index] : undefined;
         if (at) spots.push({ lon: at[0], lat: at[1] });
       }
@@ -679,7 +695,7 @@ async function withoutSteps(
       mode,
       options,
       true,
-      0,
+      "single",
       signal,
       when,
       avoided,
@@ -696,7 +712,7 @@ async function withoutSteps(
 }
 
 function tripHasSteps(trip: ValhallaTrip): boolean {
-  return trip.legs.some((leg) => leg.maneuvers.some((m) => STEPS.has(m.type)));
+  return trip.legs.some((leg) => leg.maneuvers?.some((m) => STEPS.has(m.type)));
 }
 
 /** Whether a route still has steps or escalators (no step-free way was found). */
@@ -720,11 +736,11 @@ async function closuresToAvoid(
   let incomplete = false;
   const closures = new Set<string>();
   for (let round = 0; round < 3 && spots.size < MAX_EXCLUDED; round++) {
-    const data = await request(waypoints, mode, options, false, 0, signal, when, [
+    const data = await request(waypoints, mode, options, false, "summary", signal, when, [
       ...spots.values(),
     ]).catch(() => undefined);
     if (!data?.trip) break;
-    const shape = toRoute(data.trip, "probe", costingFor(mode, options)).shape;
+    const { shape } = routeSummary(data.trip);
     // what is scheduled when the car is on the road: for "arrive by", the departure
     const at = when?.arriveBy ? time - data.trip.summary.time * 1000 : time;
     const events = await fetchPlannedAlong(shape, at, signal).catch((err: unknown) => {
@@ -733,10 +749,11 @@ async function closuresToAvoid(
       return undefined;
     });
     let added = 0;
+    const matches = routeEventMatcher(shape);
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
       if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
-      if (!eventOnRoute({ geometry: f.geometry }, shape)) continue;
+      if (!matches(f)) continue;
       const found = closureSpots({ geometry: f.geometry });
       for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
       if (found.length) {
@@ -768,9 +785,21 @@ export async function fetchLiveRoute(
   elevation = false,
 ): Promise<Route> {
   const planned = when?.time !== undefined;
-  const data = await request(waypoints, mode, options, !planned, 0, signal, when, [], true, true, {
-    elevation,
-  });
+  const data = await request(
+    waypoints,
+    mode,
+    options,
+    !planned,
+    "single",
+    signal,
+    when,
+    [],
+    true,
+    true,
+    {
+      elevation,
+    },
+  );
   if (!data.trip) throw new RoutingError("no route", true);
   const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options));
   // only found by ignoring the time of day: navigation never switches to such a route unasked
@@ -806,18 +835,19 @@ export async function fetchRoutes(
   // closures that can't be avoided (the only way in): the normal route, and say so
   let avoidFailed = false;
   const main = exclude.length
-    ? request(waypoints, mode, options, !planned, 0, signal, when, exclude).catch((err) => {
+    ? request(waypoints, mode, options, !planned, "single", signal, when, exclude).catch((err) => {
         if (!(err instanceof RoutingError) || !err.noRoute) throw err;
         avoidFailed = true;
-        return request(waypoints, mode, options, !planned, 2, signal, when);
+        return request(waypoints, mode, options, !planned, "alternates", signal, when);
       })
-    : request(waypoints, mode, options, !planned, 2, signal, when);
+    : request(waypoints, mode, options, !planned, "alternates", signal, when);
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
     mode === "auto" && !planned
-      ? request(waypoints, mode, options, false, 0, signal).catch(() => undefined)
+      ? request(waypoints, mode, options, false, "summary", signal).catch(() => undefined)
       : Promise.resolve(undefined);
   let live = await main;
+  signal?.throwIfAborted();
   if (mode === "pedestrian" && options.wheelchair)
     live = await withoutSteps(live, waypoints, mode, options, exclude, signal, when);
   const trips = [live.trip, ...(live.alternates ?? []).map((a) => a.trip)].filter(
@@ -855,10 +885,11 @@ export async function fetchRoutes(
       baselineRequest,
       Promise.all(routes.map((route, i) => withVia(route, usable[i]))),
     ]);
+    if (signal?.aborted) return routes;
     // an answer that can't be read is no baseline (it must not hold up the rest)
-    let baselineRoute: Route | undefined;
+    let baselineRoute: ReturnType<typeof routeSummary> | undefined;
     try {
-      baselineRoute = baseline?.trip ? toRoute(baseline.trip, "baseline", costing) : undefined;
+      baselineRoute = baseline?.trip ? routeSummary(baseline.trip) : undefined;
     } catch {
       baselineRoute = undefined;
     }
@@ -881,30 +912,40 @@ export async function fetchRoutes(
       ? moreAlternatives(routes, waypoints, mode, options, !planned, when, signal)
           .then((found) =>
             Promise.all(
-              found.map(({ trip }, i) =>
-                withVia(marked(toRoute(trip, `r${routes.length + i}`, costing)), trip),
+              found.map(({ trip, ...route }, i) =>
+                withVia(marked({ ...route, id: `r${routes.length + i}` }), trip),
               ),
             ),
           )
           .catch(() => [])
       : Promise.resolve([]);
+  const enriched = enrich().catch(() => routes);
   if (!onEnriched) {
-    const [enriched, extra] = await Promise.all([enrich().catch(() => routes), more]);
-    return distinctVia([...enriched, ...extra]);
+    const [labelled, extra] = await Promise.all([enriched, more]);
+    return distinctVia([...labelled, ...extra]);
   }
-  void enrich()
-    .catch(() => routes)
-    .then(async (enriched) => {
-      if (!signal?.aborted) onEnriched(distinctVia(enriched));
-      const extra = await more;
-      if (extra.length && !signal?.aborted) onEnriched(distinctVia([...enriched, ...extra]));
-    })
-    .catch(() => {});
+  // An accepted alternative is usable even if the primary route's labels or its
+  // comparison without traffic are still pending. Keep the same ids and order whichever
+  // finishes first so selecting an alternative while waiting keeps that choice.
+  let current = routes;
+  let additional: Route[] = [];
+  const publish = () => {
+    if (!signal?.aborted) onEnriched(distinctVia([...current, ...additional]));
+  };
+  void enriched.then((ready) => {
+    current = ready;
+    publish();
+  });
+  void more.then((found) => {
+    if (!found.length) return;
+    additional = found;
+    publish();
+  });
   return distinctVia(routes);
 }
 
 /** A route with a line, a length and a time to compare (a summary without them is none). */
-function readable(route: Route): boolean {
+function readable(route: Pick<Route, "shape" | "lengthM" | "timeS">): boolean {
   return (
     route.shape.length >= 2 &&
     Number.isFinite(route.lengthM) &&
@@ -928,7 +969,7 @@ async function moreAlternatives(
   live: boolean,
   when: TransitTime | undefined,
   signal?: AbortSignal,
-): Promise<Array<{ trip: ValhallaTrip }>> {
+): Promise<Array<Route & { trip: ValhallaTrip }>> {
   const best = listed[0];
   if (!best) return [];
   const wheelchair = mode === "pedestrian" && options.wheelchair;
@@ -937,7 +978,7 @@ async function moreAlternatives(
   if (wheelchair && hasSteps(best)) return [];
   // (no second try without the time: such an answer is no alternative now)
   const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
-    request(waypoints, mode, options, live, 0, signal, when, exclude, true, false, {
+    request(waypoints, mode, options, live, "single", signal, when, exclude, true, false, {
       elevation: true,
       ...(weights ? { weights } : {}),
     }).catch(() => undefined);
@@ -945,6 +986,9 @@ async function moreAlternatives(
     ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
     ...reweighed(mode).map((weights) => ask([], weights)),
   ]);
+  // Some probes may have finished just before the user changed the trip. Decoding
+  // and comparing those long shapes would block the request they actually want.
+  if (signal?.aborted) return [];
   const costing = costingFor(mode, options);
   const candidates = answers.flatMap((data) => {
     // only possible outside the time restrictions in force: no alternative now
@@ -959,7 +1003,7 @@ async function moreAlternatives(
       return [];
     }
   });
-  return pickAlternatives(listed, candidates, mode).map(({ trip }) => ({ trip }));
+  return pickAlternatives(listed, candidates, mode);
 }
 
 const REF = /^(A|B|E|N|L|K|S|St|R|M) ?\d+[a-z]?$/;
@@ -1068,39 +1112,26 @@ export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
   return COSTING_LIMIT_M[costingFor(mode, options)] ?? 1_500_000;
 }
 
-/**
- * Travel time per mode for the mode tabs ("Car 44 min · Bike 2 h 24 · Walk 8 h"). One light
- * request per mode, in parallel; a mode that can't be routed (limits, no path) is left out.
- */
-export async function fetchModeDurations(
+/** Travel time for one of the other mode tabs. The selected tab uses its full route. */
+export async function fetchModeDuration(
   waypoints: LngLat[],
+  mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
   when?: TransitTime,
-  /** A mode whose route is being fetched anyway. */
-  skip?: TravelMode,
-): Promise<Partial<Record<TravelMode, number | null>>> {
-  const modes = (["auto", "bicycle", "pedestrian"] as StreetMode[]).filter((m) => m !== skip);
-  const straight = waypoints.reduce(
-    (sum, p, i) => (i ? sum + distanceM(waypoints[i - 1] as LngLat, p) : 0),
-    0,
+): Promise<number | null> {
+  // Beyond the router's limit for this mode it answers 400 anyway.
+  if (lineLength(waypoints) > routeLimitM(mode, options)) return null;
+  const result = await request(
+    waypoints,
+    mode,
+    options,
+    when?.time === undefined,
+    "summary",
+    signal,
+    when,
   );
-  const times = await Promise.all(
-    modes.map((m) =>
-      // beyond the router's limit for this mode it answers 400 anyway: don't ask
-      straight > routeLimitM(m, options)
-        ? undefined
-        : request(waypoints, m, options, when?.time === undefined, 0, signal, when)
-            .then((r) => r.trip?.summary.time)
-            .catch(() => undefined),
-    ),
-  );
-  // null: no route in this mode (e.g. walking 300 km), so the tab can say so
-  const out: Partial<Record<TravelMode, number | null>> = {};
-  modes.forEach((m, i) => {
-    out[m] = times[i] ?? null;
-  });
-  return out;
+  return result.trip?.summary.time ?? null;
 }
 
 /**

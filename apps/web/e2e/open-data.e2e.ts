@@ -291,9 +291,13 @@ test("an electric car gets charging stops on a long drive, and can add them", as
 });
 
 test("an electric car's range can be typed in, and the route stays", async ({ page }) => {
+  const bodies = routeBodies(page);
+  const drives = () => bodies.filter((b) => b.costing === "auto" && b.alternates).length;
   await page.goto("/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=auto");
   const summary = page.locator(".route-summary").first();
   await expect(summary).toBeVisible({ timeout: 30_000 });
+  const original = drives();
+  expect(original).toBeGreaterThan(0);
   await page.locator(".options-toggle").click();
   const range = page.getByLabel("Electric car: range (km)");
   // "3" and "30" are no range yet: the field keeps them, and the route stays
@@ -307,6 +311,7 @@ test("an electric car's range can be typed in, and the route stays", async ({ pa
   await range.fill("");
   await expect(page).not.toHaveURL(/[?&]ev=/);
   await expect(summary).toBeVisible({ timeout: 30_000 });
+  expect(drives()).toBe(original);
 });
 
 test("fuel-saving routes cap the speed at 100 km/h", async ({ page }) => {

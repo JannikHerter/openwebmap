@@ -1,5 +1,5 @@
 /**
- * How fast the app feels: page load, panning, wheel zoom, a jump to an unseen area, search as
+ * How fast the app feels: page load, panning, wheel or pinch zoom, a jump to an unseen area, search as
  * you type, and a click on a place, timed in a real Chromium on the GPU. Works against any
  * build of the app, the production site included (it finds the map instance through React,
  * so it needs no `window.__owmMap`), and prints medians of several runs.
@@ -9,6 +9,8 @@
  *     so a machine busy with other work slows all of them alike
  *     --runs=3            repetitions per scenario (each in a place not seen before)
  *     --only=load,search  some scenarios: load, pan, zoom, jump, search, click
+ *     --only=button       one tap on Zoom in, from zoom 13 to 14
+ *     --only=route        opt in to a long drive with live traffic, Hamburg → Munich
  *     --rtt=40            adds this many ms to every request (CDP network emulation), for a
  *                         local server that answers in no time; off for a real site. Blocks
  *                         the service worker: its requests would escape the emulation
@@ -29,7 +31,14 @@ import { createHash, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { connect } from "node:tls";
-import { type Browser, type BrowserContext, chromium, devices, type Page } from "@playwright/test";
+import {
+  type Browser,
+  type BrowserContext,
+  chromium,
+  devices,
+  type Page,
+  type Request,
+} from "@playwright/test";
 
 const args = new Map(
   process.argv
@@ -151,11 +160,13 @@ function instrument() {
   document.addEventListener("keydown", () => bench.keys.push(performance.now()), true);
   const tick = (now: number) => {
     if (bench.frames) bench.frames.push(now);
+    // The animation timestamp can predate the work that put the input on screen by
+    // a whole long task. Time readiness when we observe it, frame gaps on the timeline.
     if (bench.firstCombobox === undefined && document.querySelector('[role="combobox"]'))
-      bench.firstCombobox = now;
+      bench.firstCombobox = performance.now();
     if (bench.firstIdle === undefined) {
       const map = bench.map() as { loaded(): boolean; areTilesLoaded(): boolean } | undefined;
-      if (map?.loaded() && map.areTilesLoaded()) bench.firstIdle = now;
+      if (map?.loaded() && map.areTilesLoaded()) bench.firstIdle = performance.now();
     }
     requestAnimationFrame(tick);
   };
@@ -265,34 +276,38 @@ async function untilIdle(page: Page, since: number, timeout = 30_000): Promise<n
 
 const now = (page: Page) => page.evaluate(() => performance.now());
 
-/**
- * Times the place card the next click opens, in the page from the click event to the frame
- * after the card is in the DOM (Playwright's own round trips would add ~100 ms of noise).
- * Resolves once the listener is in place; its result resolves to -1 if no card showed in 15 s.
- */
-async function cardAfterClick(page: Page): Promise<() => Promise<number>> {
-  await page.evaluate(() => {
-    const w = window as unknown as { __benchClick: number };
-    w.__benchClick = 0;
-    document.addEventListener("click", (e) => (w.__benchClick ||= e.timeStamp), {
-      capture: true,
-      once: true,
+type ClickTimer = { __benchClick: number; __benchVisible: Promise<number> };
+
+/** Start watching at the click itself. Its first frame can precede Playwright returning. */
+async function afterClick(
+  page: Page,
+  selector = 'article, [role="article"]',
+): Promise<() => Promise<number>> {
+  await page.evaluate((selector) => {
+    const w = window as unknown as ClickTimer;
+    w.__benchVisible = new Promise((resolve) => {
+      let frame = 0;
+      const timer = setTimeout(() => {
+        cancelAnimationFrame(frame);
+        resolve(-1);
+      }, 15_000);
+      const check = () => {
+        if (document.querySelector(selector)) {
+          clearTimeout(timer);
+          resolve(performance.now() - w.__benchClick);
+        } else frame = requestAnimationFrame(check);
+      };
+      document.addEventListener(
+        "click",
+        (e) => {
+          w.__benchClick = e.timeStamp;
+          frame = requestAnimationFrame(check);
+        },
+        { capture: true, once: true },
+      );
     });
-  });
-  return () =>
-    page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          const w = window as unknown as { __benchClick: number };
-          const check = () => {
-            if (w.__benchClick && document.querySelector('article, [role="article"]'))
-              return resolve(performance.now() - w.__benchClick);
-            requestAnimationFrame(check);
-          };
-          requestAnimationFrame(check);
-          setTimeout(() => resolve(-1), 15_000);
-        }),
-    );
+  }, selector);
+  return () => page.evaluate(() => (window as unknown as ClickTimer).__benchVisible);
 }
 
 async function mapReady(page: Page) {
@@ -381,7 +396,7 @@ async function benchLoad() {
   console.log("load: a fresh browser (cold), then a reload (warm cache, service worker)");
   for (let i = 0; i < runs; i++) {
     const city = nextCity();
-    for (const target of targets) {
+    for (const target of i % 2 ? targets.toReversed() : targets) {
       const { context, page } = await newPage();
       for (const kind of ["cold", "warm"] as const) {
         const url = `${target}/#map=15/${city.lat}/${city.lon}`;
@@ -447,13 +462,17 @@ async function eachRun(
   }
   for (let i = 0; i < runs; i++) {
     const city = nextCity();
-    for (const { target, page } of pages) await run(page, target, city, i);
+    for (const { target, page } of i % 2 ? pages.toReversed() : pages)
+      await run(page, target, city, i);
   }
   for (const { context } of pages) await context.close();
 }
 
 async function benchPan() {
-  console.log("pan: drag the map 700 px at zoom 15 in a city not seen before");
+  // Keep the entire gesture on screen. Dragging 700 px off a phone's edge can leave
+  // MapLibre waiting for the release, making every subsequent view time out.
+  const distance = mobile ? 200 : 700;
+  console.log(`pan: drag the map ${distance} px at zoom 15 in a city not seen before`);
   await eachRun(async (page, target, city) => {
     const vp = page.viewportSize() ?? { width: 1600, height: 1000 };
     {
@@ -461,36 +480,97 @@ async function benchPan() {
       await untilIdle(page, 0);
       const cx = vp.width * 0.6;
       const cy = vp.height / 2;
+      const touch = mobile ? await page.context().newCDPSession(page) : undefined;
       await startFrames(page);
       const t0 = await now(page);
-      await page.mouse.move(cx, cy);
-      await page.mouse.down();
+      if (touch) {
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x: cx, y: cy }],
+        });
+      } else {
+        await page.mouse.move(cx, cy);
+        await page.mouse.down();
+      }
       for (let s = 1; s <= 20; s++) {
-        await page.mouse.move(cx - s * 35, cy - s * 10);
+        const x = cx - (s * distance) / 20;
+        const y = cy - (s * distance) / 70;
+        if (touch)
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x, y }],
+          });
+        else await page.mouse.move(x, y);
         await page.waitForTimeout(16);
       }
-      await page.mouse.up();
+      if (touch)
+        await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      else await page.mouse.up();
       const released = await now(page);
       const settle = await untilIdle(page, released);
       const frames = await stopFrames(page);
       record(target, "pan", { ...frames, settleMs: settle, ...(await tileRequests(page, t0)) });
+      await touch?.detach();
     }
   });
 }
 
-async function benchZoom() {
-  console.log("zoom: ten wheel notches in at the middle, from zoom 13");
+async function benchZoom(kind: "zoom" | "button") {
+  console.log(
+    kind === "button"
+      ? "button: Zoom in once from zoom 13"
+      : mobile
+        ? "zoom: spread two fingers at the centre, from zoom 13"
+        : "zoom: ten wheel notches in at the middle, from zoom 13",
+  );
   await eachRun(async (page, target, city) => {
     const vp = page.viewportSize() ?? { width: 1600, height: 1000 };
     {
       await jumpTo(page, { center: [city.lon, city.lat], zoom: 13, pitch: 0, bearing: 0 });
       await untilIdle(page, 0);
-      await page.mouse.move(vp.width * 0.6, vp.height / 2);
+      const button = page.getByRole("button", { name: "Zoom in", exact: true });
+      const pinch =
+        kind === "zoom" && mobile ? await page.context().newCDPSession(page) : undefined;
+      if (kind === "button") await button.waitFor();
+      else if (!pinch) await page.mouse.move(vp.width * 0.6, vp.height / 2);
       await startFrames(page);
-      const t0 = await now(page);
-      for (let n = 0; n < 10; n++) {
-        await page.mouse.wheel(0, -120);
-        await page.waitForTimeout(40);
+      let t0: number;
+      if (kind === "button") {
+        // Count from activation, excluding Playwright's own wait for a stable button.
+        t0 = await button.evaluate((el: HTMLElement) => {
+          const start = performance.now();
+          el.click();
+          return start;
+        });
+      } else if (pinch) {
+        // A wheel in phone emulation moves less than one level, so no new tiles arrive.
+        const fingers = (span: number) => [
+          { id: 1, x: vp.width / 2 - span, y: vp.height / 2 },
+          { id: 2, x: vp.width / 2 + span, y: vp.height / 2 },
+        ];
+        t0 = await now(page);
+        await pinch.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: fingers(30),
+        });
+        for (let i = 1; i <= 20; i++) {
+          await pinch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: fingers(30 + 6 * i),
+          });
+          await page.waitForTimeout(16);
+        }
+        // Hold the final distance past MapLibre's 160 ms inertia window so every run
+        // ends at the same zoom, independent of the frame rate.
+        await page.waitForTimeout(175);
+        await pinch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await pinch.detach();
+      } else {
+        t0 = await now(page);
+        for (let n = 0; n < 10; n++) {
+          await page.mouse.wheel(0, -120);
+          await page.waitForTimeout(40);
+        }
       }
       const settle = await untilIdle(page, t0);
       const zoom = await page.evaluate(() =>
@@ -501,7 +581,7 @@ async function benchZoom() {
         ).getZoom(),
       );
       const frames = await stopFrames(page);
-      record(target, "zoom", {
+      record(target, kind, {
         ...frames,
         toSharpMs: settle,
         zoomTo: zoom * 100,
@@ -521,6 +601,76 @@ async function benchJump() {
       record(target, "jump", { toSharpMs: ms, ...(await tileRequests(page, t0)) });
     }
   });
+}
+
+/** A fresh trip in each run, so a preceding result can't supply the summary or the road line. */
+async function benchRoute() {
+  console.log("route: Your location (Hamburg) → Munich, driving");
+  for (let i = 0; i < runs; i++) {
+    for (const target of i % 2 ? targets.toReversed() : targets) {
+      const { context, page } = await newPage();
+      await context.grantPermissions(["geolocation"]);
+      await context.setGeolocation({ longitude: 9.9937, latitude: 53.5511 });
+      await page.goto(`${target}/?dir=;11.5755,48.1374&names=|Munich&mode=auto`);
+      await mapReady(page);
+      await untilIdle(page, 0);
+      await page.getByRole("combobox", { name: "Start", exact: true }).click();
+      const here = page.getByRole("option", { name: "Your location" });
+      await here.waitFor();
+      // Resource Timing can omit requests cancelled by a rerender. Count them when sent.
+      let routeCalls = 0;
+      const pending = new Set<Request>();
+      let drained: (() => void) | undefined;
+      let httpErrors = 0;
+      const isRoute = (url: string) => {
+        const path = new URL(url).pathname;
+        return path.startsWith("/api/route/") || path === "/api/traffic/v1/events/along";
+      };
+      page.on("request", (req) => {
+        if (!isRoute(req.url())) return;
+        routeCalls++;
+        pending.add(req);
+      });
+      // A cancellation after headers can leave Playwright's response.finished() pending.
+      const finish = (req: Request) => {
+        if (pending.delete(req) && !pending.size) drained?.();
+      };
+      page.on("requestfinished", finish);
+      page.on("requestfailed", finish);
+      page.on("response", (res) => {
+        if (isRoute(res.url()) && res.status() >= 400) {
+          httpErrors++;
+          console.warn(
+            `  ${label(target)} HTTP ${res.status()} for ${new URL(res.url()).pathname}`,
+          );
+        }
+      });
+      const summary = await afterClick(page, ".route-summary");
+      await startFrames(page);
+      await here.click();
+      const summaryMs = await summary();
+      if (summaryMs < 0) throw new Error(`No driving route at ${target}`);
+      const clicked = await page.evaluate(() => (window as unknown as ClickTimer).__benchClick);
+      const toSharpMs = await untilIdle(page, clicked);
+      // A late comparison can start another report lookup after the map is sharp.
+      // Let the page apply each batch of responses before counting the final calls.
+      do {
+        if (pending.size)
+          await new Promise<void>((done) => {
+            drained = done;
+          });
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+        );
+      } while (pending.size);
+      const frames = await stopFrames(page);
+      record(target, "route", { summaryMs, toSharpMs, routeCalls, httpErrors, ...frames });
+      await context.close();
+    }
+  }
 }
 
 async function benchSearch() {
@@ -558,7 +708,12 @@ async function benchSearch() {
           }),
         { pattern: query.expect.source, before },
       );
-      await page.keyboard.type(query.text, { delay: 110 });
+      // Playwright puts its delay before a non-US character and after an ASCII key.
+      // Keep the same cadence either side of the ö in Kölner Dom.
+      for (const char of query.text) {
+        await page.keyboard.type(char);
+        await page.waitForTimeout(110);
+      }
       const seen = await watcher;
       const keys = await page.evaluate(
         () => (window as unknown as { __bench: { keys: number[] } }).__bench.keys,
@@ -569,7 +724,7 @@ async function benchSearch() {
       // pick it: the place card, then the camera's flight and the map drawn there
       const option = page.getByRole("option").filter({ hasText: query.expect }).first();
       const clicked = await now(page);
-      const cardShown = await cardAfterClick(page);
+      const cardShown = await afterClick(page);
       await option.click();
       const card = await cardShown();
       const flown = await untilIdle(page, clicked);
@@ -590,8 +745,9 @@ async function benchClick() {
   await eachRun(async (page, target, city) => {
     {
       await jumpTo(page, { center: [city.lon, city.lat], zoom: 17.5, pitch: 0, bearing: 0 });
-      await untilIdle(page, 0);
-      const spot = await page.evaluate(() => {
+      // All tiles can be loaded a few frames before any labels have been placed.
+      // Wait for MapLibre's idle event before looking for a place to click.
+      const spot = await page.evaluate(async () => {
         const map = (window as unknown as { __bench: { map(): unknown } }).__bench.map() as {
           getLayer(id: string): unknown;
           queryRenderedFeatures(o: object): Array<{
@@ -600,8 +756,18 @@ async function benchClick() {
           }>;
           project(c: [number, number]): { x: number; y: number };
           getCanvas(): HTMLCanvasElement;
+          once(type: "idle", listener: () => void): void;
+          triggerRepaint(): void;
         };
         if (!map.getLayer("pois")) return undefined;
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("map never became idle")), 30_000);
+          map.once("idle", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          map.triggerRepaint();
+        });
         const rect = map.getCanvas().getBoundingClientRect();
         const pois = map
           .queryRenderedFeatures({ layers: ["pois"] })
@@ -624,7 +790,7 @@ async function benchClick() {
       }
       await startFrames(page);
       const clicked = await now(page);
-      const cardShown = await cardAfterClick(page);
+      const cardShown = await afterClick(page);
       await page.mouse.click(spot.x, spot.y);
       const card = await cardShown();
       // the card's photo, when the place has one
@@ -674,10 +840,12 @@ try {
   );
   if (want("load")) await benchLoad();
   if (want("pan")) await benchPan();
-  if (want("zoom")) await benchZoom();
+  if (want("zoom")) await benchZoom("zoom");
+  if (only?.includes("button")) await benchZoom("button");
   if (want("jump")) await benchJump();
   if (want("search")) await benchSearch();
   if (want("click")) await benchClick();
+  if (only?.includes("route")) await benchRoute();
 } finally {
   await browser.close();
 }

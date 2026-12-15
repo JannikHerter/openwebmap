@@ -121,21 +121,25 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
   // station twice. The planner and the estimate need the same distances.
   const points = useMemo(() => waypoints.filter((w) => w !== null), [waypoints]);
   const placed = useMemo(() => {
+    if (points.length <= 2) return [];
     const cum = cumulative(route.shape);
     const arrivals = new Map(route.maneuvers.map((m) => [m.stop, cum[m.beginShapeIndex]]));
     return points.slice(1, -1).map((place, i) => ({
       place,
       alongM: arrivals.get(i + 1) ?? alongOf(route.shape, cum, place.lngLat),
     }));
-  }, [points, route]);
+  }, [points, route.shape, route.maneuvers]);
 
+  // A dropped pin getting its address doesn't change where the car can charge.
+  const chargedAt = JSON.stringify(
+    placed.filter((s) => isChargingStation(s.place)).map((s) => s.alongM),
+  );
   useEffect(() => {
     setStops(undefined);
     setUnavailable(false);
     if (!needed) return;
     const controller = new AbortController();
-    const chargedAt = placed.filter((s) => isChargingStation(s.place)).map((s) => s.alongM);
-    planChargingStops(route.shape, rangeKm, controller.signal, chargedAt)
+    planChargingStops(route.shape, rangeKm, controller.signal, JSON.parse(chargedAt))
       .then((s) => setStops(s ?? null))
       .catch((err: unknown) => {
         if ((err as Error).name === "AbortError") return;
@@ -143,7 +147,7 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
         setStops(null);
       });
     return () => controller.abort();
-  }, [route, rangeKm, needed, placed]);
+  }, [route.shape, rangeKm, needed, chargedAt]);
 
   if (!needed) return <p className="muted ev-note">{t("evNoStop")}</p>;
   if (stops === undefined) return <p className="muted ev-note">{t("evPlanning")}</p>;

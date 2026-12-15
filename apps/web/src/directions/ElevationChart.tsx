@@ -20,7 +20,7 @@ export function ElevationChart({ route }: { route: Route }) {
   const map = useMap();
   const [hover, setHover] = useState<number | undefined>();
   const marker = useRef<maplibregl.Marker | null>(null);
-  const cum = useMemo(() => cumulative(route.shape), [route]);
+  const cum = useMemo(() => (profile ? cumulative(route.shape) : []), [route.shape, profile]);
 
   const geometry = useMemo(() => {
     if (!profile) return undefined;
@@ -61,7 +61,7 @@ export function ElevationChart({ route }: { route: Route }) {
       el.className = "marker elevation-marker";
       marker.current = new gl.Marker({ element: el }).setLngLat(point).addTo(map);
     } else marker.current.setLngLat(point);
-  }, [map, hover, profile, route, cum, geometry]);
+  }, [map, hover, profile, route.shape, cum, geometry]);
   useEffect(
     () => () => {
       marker.current?.remove();

@@ -58,7 +58,7 @@ export function congestionSpans(edges: TraceEdge[], shape: LngLat[]): Congestion
 
 /** The busy stretches of a car route now (empty when nothing is known or it all flows). */
 export async function fetchRouteTraffic(
-  route: Route,
+  route: Pick<Route, "shape" | "costing">,
   signal?: AbortSignal,
 ): Promise<CongestionSpan[]> {
   const parts = await Promise.all(

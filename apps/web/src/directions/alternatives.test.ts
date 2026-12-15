@@ -13,6 +13,7 @@ import {
   type RouteGeometry,
   rejection,
   reweighed,
+  routeIndex,
 } from "./alternatives.ts";
 import fixture from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
@@ -91,6 +92,21 @@ function fromTrip(trip: Trip): RouteGeometry {
     })),
   };
 }
+
+describe("routeIndex", () => {
+  it("keeps the first match on a road used twice and includes the cutoff", () => {
+    const nearest = routeIndex(
+      [
+        [0, 0],
+        [0.01, 0],
+        [0, 0],
+      ],
+      [0, 1000, 2000],
+    );
+    expect(nearest([0, 20 / LAT_M], 20)).toEqual({ distanceM: 20, alongM: 0 });
+    expect(nearest([0, 20.01 / LAT_M], 20)).toBeUndefined();
+  });
+});
 
 describe("progress", () => {
   it("spreads each maneuver's time over its length", () => {

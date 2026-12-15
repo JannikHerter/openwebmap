@@ -143,6 +143,31 @@ fn builds_and_answers_queries() {
     assert!(server::handle_search(&e, "q=").is_err());
 }
 
+/// A full global batch can miss a nearby match. A typo must still find it in the local cells.
+#[test]
+fn local_typo_match_beyond_the_global_limit() {
+    let dir = TempDir::new("local-typo");
+    let opts = options(&dir);
+    let mut dump: Vec<_> = FIXTURE.lines().take(2).map(str::to_owned).collect();
+    let local = crate::search::weights().k_global + 1;
+    for id in 1..=local {
+        let near = id == local;
+        let place = serde_json::json!({
+            "place_id": id, "object_type": "N", "object_id": id,
+            "osm_key": "tourism", "osm_value": "attraction", "categories": ["osm.tourism.attraction"],
+            "address_type": "house", "country_code": "de", "name": {"name": "Glockenturm"},
+            "importance": if near { 0.01 } else { 0.1 },
+            "centroid": if near { [6.958, 50.941] } else { [13.2 + id as f64 * 0.005, 52.52] },
+        });
+        // Photon writes the record type first (the parser only reads it from the prefix).
+        dump.push(format!(r#"{{"type":"Place","content":[{place}]}}"#));
+    }
+    build::build(dump.join("\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let p = first(&e, "q=glocknturm&lat=50.941&lon=6.958&zoom=15", false);
+    assert_eq!(p["osm_id"], local);
+}
+
 #[test]
 fn refuses_bad_input_and_existing_index() {
     let dir = TempDir::new("bad");

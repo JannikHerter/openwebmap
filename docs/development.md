@@ -399,9 +399,27 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 
 `pnpm --filter @openwebmap/web bench <url> [<url> …]` measures what a user waits for, in
 Chromium on the GPU: the first load (cold and warm: map drawn, long tasks, bytes), panning
-and wheel zooming (frame times, time until the view is sharp), a jump to another city,
+and zooming (frame times, time until the view is sharp), a jump to another city,
 typing a search (first suggestion, wait after the last key, card, map there) and a click on
 a POI (card, photo). It answers in medians per URL and writes the runs to `--out=<file>.json`.
+
+With `--mobile`, pan uses a 200 px touch drag that fits the phone screen. The desktop drag
+covers 700 px. The click scenario waits for labels to finish appearing before picking a place.
+
+To compare a single tap on Zoom in with a gesture, use `--only=button,zoom`. Both start
+at zoom 13. The button goes up one level. The desktop gesture sends ten wheel notches.
+On a phone, two fingers spread from 60 to 300 px apart and hold for 175 ms to stop at
+the same zoom on every run. `toSharpMs` includes the gesture and camera animation.
+Compare the same gesture across builds.
+
+For a long drive, add `route` to `--only` or run `--only=route`. It chooses “Your location”
+in Hamburg for a trip to Munich. `summaryMs` measures from that click to the route summary,
+`toSharpMs` through the map drawing the trip, and `routeCalls` counts requests issued for routing and
+reports along the route, including cancellations. Keep measuring frame times and requests through
+the response from the comparison route and any report lookup it starts. Check `httpErrors` for
+rate limits or service failures before comparing results.
+Matching reports along a long route can block the page after the summary appears. The trip
+uses live traffic, so compare both builds on the same local stack in one run.
 
 Compare builds, not dev servers (a dev build is several times slower), and give two or more
 URLs: the runs alternate between them, so a busy machine slows each one alike. Load times

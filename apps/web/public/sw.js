@@ -154,7 +154,6 @@ async function promotePage(response) {
 
 async function networkFirstPage(event) {
   const { request } = event;
-  const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
     // only the app's page is the app: not a JSON or GeoJSON file opened in a tab, nor the
@@ -164,29 +163,34 @@ async function networkFirstPage(event) {
     if (response.ok && html && app) event.waitUntil(promotePage(response.clone()).catch(() => {}));
     return response;
   } catch {
+    const cache = await caches.open(SHELL_CACHE);
     return (await cache.match("/")) ?? Response.error();
   }
 }
 
 /**
- * Map fonts and sprites: unversioned names, so the cached copy is served at once and refreshed
- * in the background (a changed sprite shows on the next load, not never).
+ * Save a copy in the background. A slow write or a full disk shouldn't hold up drawing
+ * a label or opening a panel. Only promotePage needs the whole release on disk first.
  */
+async function saveAsset(request, copy) {
+  try {
+    const cache = await caches.open(SHELL_CACHE);
+    await cache.put(request, copy);
+    await trim(cache);
+  } catch {
+    // Best effort. The next request can try again.
+  }
+}
+
+/** Map fonts have unversioned names. Serve the cached copy and refresh it for next time. */
 async function staleWhileRevalidate(event) {
   const { request } = event;
   const hit = await caches.match(request);
-  const refresh = fetch(request)
-    .then(async (response) => {
-      if (response.ok) {
-        const cache = await caches.open(SHELL_CACHE);
-        await cache.put(request, response.clone());
-        await trim(cache);
-      }
-      return response;
-    })
-    .catch(() => undefined);
-  // the refresh outlives the response: keep the worker alive for it
-  event.waitUntil(refresh);
+  const refresh = fetch(request).catch(() => undefined);
+  // Register the clone before handing the response body to the page.
+  event.waitUntil(
+    refresh.then((response) => (response?.ok ? saveAsset(request, response.clone()) : undefined)),
+  );
   if (hit) return hit;
   return (await refresh) ?? Response.error();
 }
@@ -198,12 +202,7 @@ async function cacheFirst(event) {
   const response = await fetch(request);
   // a missing bundle file answered with the page must not be kept as that file
   const html = (response.headers.get("content-type") ?? "").startsWith("text/html");
-  if (response.ok && !html) {
-    const cache = await caches.open(SHELL_CACHE);
-    await cache.put(request, response.clone());
-    // the response doesn't wait for the cleanup
-    event.waitUntil(trim(cache));
-  }
+  if (response.ok && !html) event.waitUntil(saveAsset(request, response.clone()));
   return response;
 }
 

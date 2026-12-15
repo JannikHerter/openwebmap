@@ -37,10 +37,10 @@ const NETWORK: Record<string, MessageKey> = {
  */
 export function RoutePopups() {
   const map = useMap();
-  const { view, measure, picking } = useAppState();
+  const { view, measure } = useAppState();
   const dispatch = useDispatch();
-  const stateRef = useRef({ view, measure, picking, dispatch });
-  stateRef.current = { view, measure, picking, dispatch };
+  const stateRef = useRef({ view, measure, dispatch });
+  stateRef.current = { view, measure, dispatch };
   useEffect(() => {
     if (!map) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(300) });
@@ -108,23 +108,10 @@ export function RoutePopups() {
       if (!seen.size) return;
       popup.setLngLat(e.lngLat).setDOMContent(list).addTo(map);
     };
-    // measuring or picking a point: the crosshair stays (MapInteractions)
-    const crosshair = () =>
-      Boolean(stateRef.current.measure) || stateRef.current.picking !== undefined;
-    const pointer = () => {
-      if (!crosshair()) map.getCanvas().style.cursor = "pointer";
-    };
-    const unpointer = () => {
-      if (!crosshair()) map.getCanvas().style.cursor = "";
-    };
     // one listener for all layers: a click on overlapping lines lists them in one popup
     map.on("click", LAYERS, onClick);
-    map.on("mouseenter", LAYERS, pointer);
-    map.on("mouseleave", LAYERS, unpointer);
     return () => {
       map.off("click", LAYERS, onClick);
-      map.off("mouseenter", LAYERS, pointer);
-      map.off("mouseleave", LAYERS, unpointer);
       popup.remove();
     };
   }, [map]);

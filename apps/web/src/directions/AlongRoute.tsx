@@ -19,11 +19,12 @@ const BY_MODE: Record<StreetMode, CategoryId[]> = {
   pedestrian: ["cafe", "restaurant", "supermarket", "pharmacy"],
 };
 
-function useAlongLayer(places: AlongPlace[]) {
+function useAlongLayer(places: AlongPlace[] | undefined) {
   const map = useMap();
   const dispatch = useDispatch();
+  const visible = !!places?.length;
   useEffect(() => {
-    if (!map) return;
+    if (!map || !visible) return;
     if (!map.getSource(SOURCE)) {
       map.addSource(SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
@@ -59,10 +60,10 @@ function useAlongLayer(places: AlongPlace[]) {
         if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(SOURCE)) map.removeSource(SOURCE);
     };
-  }, [map]);
+  }, [map, visible]);
 
   useEffect(() => {
-    if (!map) return;
+    if (!map || !places?.length) return;
     (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData({
       type: "FeatureCollection",
       features: places.map((p) => ({
@@ -89,7 +90,7 @@ export function AlongRoute({ route }: { route: Route }) {
   const [category, setCategory] = useState<CategoryId | undefined>();
   const [places, setPlaces] = useState<AlongPlace[]>([]);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  useAlongLayer(category ? places : []);
+  useAlongLayer(category ? places : undefined);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: new route or mode = start over
   useEffect(() => {

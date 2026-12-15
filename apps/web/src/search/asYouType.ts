@@ -3,20 +3,40 @@ import { expandAbbreviations, type Place } from "./photon.ts";
 /**
  * Search as you type. The suggestions used to wait for a pause of 250 ms in typing: at an
  * ordinary pace (a key every ~110 ms) nothing showed until the whole name was typed. Now a
- * search goes out shortly after a key, and at least every `MAX_WAIT_MS` while keys keep
- * coming; its results stay on screen, narrowed to what still matches, until the next ones
- * arrive.
+ * search goes out on the key at a slower pace. Once keys come in a burst, searches are
+ * batched until typing stops. Results stay on screen, narrowed to what still matches,
+ * until the next ones arrive.
  */
 
-/** A search goes out this long after the last key … */
+/** In a burst, search this long after the last key … */
 export const DEBOUNCE_MS = 120;
 /** … or this long after the previous search, whichever comes first. */
 export const MAX_WAIT_MS = 300;
 
-/** How long to wait before searching for what is typed now (ms; `now` as performance.now()). */
-export function searchDelay(now: number, lastSent: number | undefined): number {
+/** How long to wait before searching for what is typed now (ms, as performance.now()). */
+export function searchDelay(now: number, lastSent: number | undefined, batching: boolean): number {
   if (lastSent === undefined) return 0;
+  // At most two keys per interval: waiting would still send one search per key.
+  // Once batching, keep the same cadence until a full interval passes without a search.
+  if (!batching && now - lastSent >= MAX_WAIT_MS / 2) return 0;
   return Math.max(0, Math.min(DEBOUNCE_MS, lastSent + MAX_WAIT_MS - now));
+}
+
+/** Enter can send a queued search early. Once sent, typing on leaves it in flight. */
+export function scheduleSearch(search: () => void, delay: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const sendNow = () => {
+    if (timer === undefined) return;
+    cancel();
+    search();
+  };
+  if (delay) timer = setTimeout(sendNow, delay);
+  else search();
+  return { sendNow, cancel };
 }
 
 const fold = (s: string) =>

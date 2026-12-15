@@ -22,6 +22,76 @@ async function tabToMap(page: Page, { badges = true } = {}) {
   return canvas;
 }
 
+test("typing straight after choosing a start goes into the destination", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "owm:recent",
+      JSON.stringify([{ id: "dom", name: "Kölner Dom", lngLat: [6.958, 50.941] }]),
+    );
+  });
+  await page.clock.install({ time: new Date("2026-03-10T12:00:00Z") });
+  await page.goto("/?dir=;&mode=auto");
+  const start = page.getByRole("combobox", { name: "Start", exact: true });
+  const destination = page.getByRole("combobox", { name: "Destination" });
+  await expect(start).toBeFocused();
+  await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
+  // A blur of Destination is still pending when choosing the recent place in Start.
+  await destination.focus();
+  await start.focus();
+  await page.keyboard.press("ArrowDown"); // Your location
+  await page.keyboard.press("ArrowDown"); // Kölner Dom
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("B");
+  await expect(start).toHaveValue("Kölner Dom");
+  await expect(destination).toHaveValue("B");
+  await page.clock.fastForward(250);
+  await expect(destination).toBeFocused();
+  await expect(destination).toHaveValue("B");
+});
+
+test("pasting, returning to cached suggestions and Enter skip the typing delay", async ({
+  page,
+}) => {
+  const queried: string[] = [];
+  await page.route("**/api/search/api?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const query = params.get("q") ?? "";
+    const local = params.has("lon") && params.get("lang") === "en";
+    if (local) queried.push(query);
+    const feature = {
+      geometry: { type: "Point", coordinates: [13.3777, 52.5163] },
+      properties: { name: query === "Be" ? "Berg" : "Berlin" },
+    };
+    return route.fulfill({ json: { features: local ? [feature] : [] } });
+  });
+  await page.route("**/api/search/brand?*", (route) => route.fulfill({ json: { features: [] } }));
+  await page.clock.install({ time: new Date("2026-03-10T12:00:00Z") });
+  await page.goto(BERLIN);
+  const box = page.getByRole("combobox", { name: "Search places and addresses" });
+  await box.focus();
+  // Hold the typing timer still while the browser gets the answers.
+  await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
+  const result = page.locator(".result-name");
+  await page.keyboard.type("Be");
+  await expect(result).toHaveText("Berg");
+  // Confirming a character with an input method must leave the field open.
+  await box.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(box).toBeFocused();
+  await page.keyboard.insertText("rl");
+  await expect(result).toHaveText("Berlin");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await expect(result).toHaveText("Berg");
+  expect(queried).toEqual(["Be", "Berl"]);
+  // "Berg" still matches "Ber". Enter must ask for "Ber" and use its own first result.
+  await page.keyboard.type("r");
+  await box.dispatchEvent("keydown", { key: "ArrowDown", isComposing: true });
+  await page.keyboard.press("Enter");
+  await expect.poll(() => queried).toEqual(["Be", "Berl", "Ber"]);
+  await page.clock.resume();
+  await expect(page.getByRole("article", { name: "Berlin" })).toBeVisible();
+});
+
 test("Escape dismisses suggestions without clearing a confirmed destination", async ({
   page,
   isMobile,
@@ -320,4 +390,40 @@ test("? lists the shortcuts and / goes to the search, from the map only", async 
   await page.keyboard.type("a?/");
   await expect(search).toHaveValue("a?/");
   await expect(dialog).toBeHidden();
+});
+
+test("returning to a pending search and pressing Enter uses the same answer", async ({ page }) => {
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requests = 0;
+  await page.route("**/api/search/api?*", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.has("lon") || params.get("lang") !== "en")
+      return route.fulfill({ json: { features: [] } });
+    const first = params.get("q") === "Ber";
+    if (first) {
+      requests++;
+      await waiting;
+    }
+    const feature = {
+      geometry: { type: "Point", coordinates: [13.3777, 52.5163] },
+      properties: { name: first ? "Berlin" : "Berg" },
+    };
+    return route.fulfill({ json: { features: [feature] } });
+  });
+  await page.route("**/api/search/brand?*", (route) => route.fulfill({ json: { features: [] } }));
+  await page.goto(BERLIN);
+  await expect(page.getByRole("application", { name: "Map" })).toBeVisible();
+  const box = page.getByRole("combobox", { name: "Search places and addresses" });
+  await box.fill("Ber");
+  await expect.poll(() => requests).toBe(1);
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".result-name")).toHaveText("Berg");
+  await page.keyboard.type("r");
+  await page.keyboard.press("Enter");
+  release();
+  await expect(page.getByRole("article", { name: "Berlin" })).toBeVisible();
+  expect(requests).toBe(1);
 });

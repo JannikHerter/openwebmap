@@ -44,11 +44,12 @@ import {
   canStillFollow,
   closuresAhead,
   eventsAhead,
+  positionEvents,
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
 import { useVoice } from "./voice.ts";
-import { LANDMARK_KINDS, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
+import { LANDMARK_FILTER, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
 /** Moved this far, the direction from where the car was says where it is going (not GPS jitter). */
@@ -84,6 +85,29 @@ interface Fix {
   accuracyM?: number;
 }
 
+/** Only these fields guide the drive. A later comparison route and road labels mustn't
+ * restart the camera, reset arrival or announce the same turn again. */
+type Guidance = Pick<
+  Route,
+  "id" | "shape" | "maneuvers" | "timeS" | "lengthM" | "costing" | "departAt"
+>;
+
+function useGuidance(selected: Route | undefined): Guidance | undefined {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: compare only the fields of Guidance
+  return useMemo(
+    () => selected,
+    [
+      selected?.id,
+      selected?.shape,
+      selected?.maneuvers,
+      selected?.timeS,
+      selected?.lengthM,
+      selected?.costing,
+      selected?.departAt,
+    ],
+  );
+}
+
 /** `voice`: see `useVoice`; `null` (only online voices) means silence. */
 function speak(
   text: string | undefined,
@@ -108,7 +132,7 @@ const LANDMARK_M = 40;
 
 function useLandmark(
   map: maplibregl.Map | null,
-  route: Route | undefined,
+  route: Guidance | undefined,
   nextIndex: number | undefined,
 ): string | undefined {
   const [name, setName] = useState<string>();
@@ -122,10 +146,15 @@ function useLandmark(
     const find = () => {
       if (!map.getSource(BASEMAP_SOURCE)) return;
       let best: { name: string; d: number } | undefined;
-      for (const f of map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "pois" })) {
-        const kind = String(f.properties.kind ?? "");
+      // Discard other kinds in the vector tiles, before making GeoJSON for each POI.
+      const features = map.querySourceFeatures(BASEMAP_SOURCE, {
+        sourceLayer: "pois",
+        filter: LANDMARK_FILTER,
+        validate: false, // constant filter, checked by wording.test.ts
+      });
+      for (const f of features) {
         const label = f.properties.name;
-        if (!LANDMARK_KINDS.has(kind) || typeof label !== "string" || !label) continue;
+        if (typeof label !== "string" || !label) continue;
         if (f.geometry.type !== "Point") continue;
         const d = distanceM(f.geometry.coordinates as LngLat, at);
         if (d <= LANDMARK_M && (!best || d < best.d)) best = { name: label, d };
@@ -148,7 +177,7 @@ function useLandmark(
  * reroute it follows the new route.
  */
 function useSimulatedPosition(
-  route: Route | undefined,
+  route: Guidance | undefined,
   enabled: boolean,
   offRoute: boolean,
   onFix: (fix: Fix) => void,
@@ -156,19 +185,21 @@ function useSimulatedPosition(
   const cb = useRef(onFix);
   cb.current = onFix;
   const detourDone = useRef(false);
+  // Comparison time and road names can arrive during the drive. Keep the same clock.
+  const { shape, lengthM, timeS } = route ?? {};
   useEffect(() => {
-    if (!enabled || !route) return;
-    const cum = cumulative(route.shape);
+    if (!enabled || !shape || lengthM === undefined || timeS === undefined) return;
+    const cum = cumulative(shape);
     const total = cum[cum.length - 1] ?? 0;
     const speedup = 4;
-    const avgSpeed = route.lengthM / Math.max(1, route.timeS);
+    const avgSpeed = lengthM / Math.max(1, timeS);
     let along = 0;
     let tick = 0;
     const detour = offRoute && !detourDone.current;
     const timer = setInterval(() => {
       tick++;
       along = Math.min(total, along + avgSpeed * speedup);
-      const { point } = pointAlong(route.shape, cum, along);
+      const { point } = pointAlong(shape, cum, along);
       if (detour && tick >= 6) {
         detourDone.current = true;
         // 150 m east of the route — well beyond the 50 m off-route threshold
@@ -180,7 +211,7 @@ function useSimulatedPosition(
       if (along >= total) clearInterval(timer);
     }, 1000);
     return () => clearInterval(timer);
-  }, [route, enabled, offRoute]);
+  }, [shape, lengthM, timeS, enabled, offRoute]);
 }
 
 /** Why there is no position: access refused, no signal, or none for a while. */
@@ -270,17 +301,21 @@ function useWakeLock() {
 }
 
 /** Speed limits + lanes for the route being navigated (motorised modes only). */
-function useRouteDetails(route: Route | undefined): RouteDetails | undefined {
+function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined {
   const [details, setDetails] = useState<RouteDetails | undefined>();
+  // A late route label or comparison time doesn't change the roads the router must match.
+  const { shape, costing, maneuvers } = route ?? {};
   useEffect(() => {
     setDetails(undefined);
-    if (!route || !isMotorised(route.costing)) return;
+    if (!shape || !maneuvers || !costing || !isMotorised(costing)) return;
     const controller = new AbortController();
-    fetchRouteDetails(route, controller.signal)
-      .then(setDetails)
+    fetchRouteDetails({ shape, costing, maneuvers }, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setDetails(result);
+      })
       .catch(() => {});
     return () => controller.abort();
-  }, [route]);
+  }, [shape, costing, maneuvers]);
   return details;
 }
 
@@ -334,7 +369,8 @@ export function Navigation() {
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
   const dispatch = useDispatch();
-  const route = routes[selectedRoute];
+  const selected = routes[selectedRoute];
+  const route = useGuidance(selected);
   const simulateParam = useMemo(
     () => new URLSearchParams(window.location.search).get("simulate"),
     [],
@@ -358,12 +394,13 @@ export function Navigation() {
   const [following, setFollowing] = useState(true);
   const spoken = useRef(new Set<string>());
   const marker = useRef<maplibregl.Marker | null>(null);
-  const cum = useMemo(() => (route ? cumulative(route.shape) : []), [route]);
+  const shape = route?.shape;
+  const cum = useMemo(() => (shape ? cumulative(shape) : []), [shape]);
   const total = cum[cum.length - 1] ?? 0;
   const details = useRouteDetails(route);
   const motorised = route ? isMotorised(route.costing) : false;
   const incidents = useRouteIncidents(
-    motorised ? route : undefined,
+    motorised ? selected : undefined,
     motorised ? INCIDENTS_REFRESH_MS : undefined,
   );
   /** Traffic reports announced already (kept across reroutes: the same jam once). */
@@ -376,7 +413,7 @@ export function Navigation() {
   // how many of the trip's stops are reached on this route (`stopsReached`): what "stop
   // reached" is said for and what a reroute leaves out
   // (of this route's line: a new route is a new count, the same one with more details is not)
-  const reached = useRef<{ shape: unknown; n: number }>({ shape: undefined, n: 0 });
+  const reached = useRef<{ shape: unknown; n: number; fix?: Fix }>({ shape: undefined, n: 0 });
   // the route is one asked from where the car was (a reroute), not the planned trip's
   const rerouted = useRef(false);
   /** The car has been on the planned route since navigation started. */
@@ -388,7 +425,7 @@ export function Navigation() {
   // the route on which the destination was reached: from then on it stays reached (as on
   // Android), with no more route work, so the walk to the door doesn't bring the turns back
   // (nor take away the question how it was)
-  const [arrivedOn, setArrivedOn] = useState<Route>();
+  const [arrivedOn, setArrivedOn] = useState<Guidance>();
 
   useWakeLock();
   const gps = useGeolocation(!simulate, setFix);
@@ -414,6 +451,10 @@ export function Navigation() {
     };
   }, [map]);
 
+  const stops = useMemo(
+    () => (route && waypoints.length > 2 ? stopPositions(route, waypoints) : []),
+    [route, waypoints],
+  );
   const progress = useMemo(() => {
     if (!route || !fix) return undefined;
     // the direction the car moves, from where it was (not GPS jitter)
@@ -441,7 +482,8 @@ export function Navigation() {
       OFF_ROUTE_M,
       moved.current.deg,
       // (the direction decides only near a stop, where the route may turn back)
-      waypoints.length > 2 ? stopPositions(route, waypoints) : [],
+      stops,
+      cum,
     );
     if (!snap) return undefined;
     if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong.current.m = snap.alongM;
@@ -466,7 +508,7 @@ export function Navigation() {
       remainingS,
       bearing: bearingDeg(a, b),
     };
-  }, [route, fix, cum, total, waypoints]);
+  }, [route, fix, cum, total, stops]);
 
   // camera + position marker
   useEffect(() => {
@@ -573,9 +615,12 @@ export function Navigation() {
     let before: number | undefined;
     if (route) {
       if (reached.current.shape !== route.shape) reached.current = { shape: route.shape, n: 0 };
+      // An address arriving for a pin can change the waypoints between GPS fixes.
+      if (reached.current.fix === fix) return;
+      reached.current.fix = fix;
       before = reached.current.n;
       reached.current.n = stopsReached(
-        route,
+        stops,
         waypoints,
         before,
         // (a fix as vague as the route is wide says nothing of either: 100 m of error can put
@@ -648,14 +693,17 @@ export function Navigation() {
         if ((fix.accuracyM ?? 0) < OFF_ROUTE_M) beenOnRoute.current = true;
       }
     }
-  }, [progress, fix, routeStatus, dispatch, muted, route, waypoints, arrivedOn]);
+  }, [progress, fix, routeStatus, dispatch, muted, route, waypoints, arrivedOn, stops]);
 
   // the traffic reports ahead on the route: the nearest is shown, each announced once when it
   // comes close (also the one after a jam we are in)
+  const reports = useMemo(
+    () => (shape ? positionEvents(incidents.onRoute, shape) : []),
+    [shape, incidents.onRoute],
+  );
   const allAhead = useMemo(
-    () =>
-      route && progress ? eventsAhead(incidents.onRoute, route.shape, progress.snap.alongM) : [],
-    [route, progress, incidents.onRoute],
+    () => (progress ? eventsAhead(reports, progress.snap.alongM) : []),
+    [reports, progress],
   );
   const shown = useMemo(() => (route ? shownAhead(allAhead, route.shape) : []), [route, allAhead]);
   const ahead = shown[0];
