@@ -96,7 +96,7 @@ export const CATEGORIES: CategoryDef[] = [
     label: "pharmacy",
     icon: "pharmacy",
     kinds: ["pharmacy", "chemist"],
-    osmTags: ["amenity:pharmacy", "shop:chemist"],
+    osmTags: ["amenity:pharmacy", "shop:chemist", "healthcare:pharmacy"],
   },
   {
     id: "hotel",
@@ -151,8 +151,9 @@ export const CATEGORIES: CategoryDef[] = [
     label: "doctors",
     icon: "hospital",
     kinds: ["doctors", "clinic", "doctor"],
-    // healthcare=doctor without an amenity: a practice the basemap leaves out (EXTRA_POI_LAYER)
-    osmTags: ["amenity:doctors", "amenity:clinic", "healthcare:doctor"],
+    // healthcare=* without an amenity: places the basemap leaves out (EXTRA_POI_LAYER). The
+    // category hides its kinds on the map, so the search must find them too
+    osmTags: ["amenity:doctors", "amenity:clinic", "healthcare:doctor", "healthcare:clinic"],
     searchOnly: true,
   },
   {

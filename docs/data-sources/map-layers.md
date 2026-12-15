@@ -39,9 +39,10 @@ walking route, which usually but not always follows the signposted network link.
   the build sorts and merges the filtered file first (`osmium sort` + `osmium merge`), and
   GDAL runs with `OSM_USE_CUSTOM_INDEXING=NO`.
 - The web app shows them as the "Hiking routes", "Cycling routes" and "Indoor maps" layers,
-  and the extra POIs always (so it always loads this archive; its tiles are small, under 1 kB
-  in Köln besides the POIs). The Android app reads them from the server only: its offline
-  maps have the basemap's POIs.
+  and the extra POIs always, from zoom 16 (so it always loads this archive there; in central
+  Köln its zoom-15 tiles are 2.6 kB on average and at most 10 kB with the POIs, the
+  basemap's 6–45 kB; the POIs add about 11 MB to the archive's 630 MB, 2026-12). The Android
+  app reads them from the server only: its offline maps have the basemap's POIs.
   A click on a route shows its name and network; the indoor layer adds a floor picker
   that lists the levels in view (`level` values such as `0;1` or `-1` are split).
 - Traffic lights on a route come from the routing graph (Valhalla's `traffic_signal` on

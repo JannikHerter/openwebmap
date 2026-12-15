@@ -48,24 +48,28 @@ function kindOf(tags: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
-/** The centre of an outer ring (area-weighted), and its area (for picking the largest). */
+/**
+ * The centre of an outer ring (area-weighted), and its area (for picking the largest).
+ * Computed relative to the first corner: with whole degrees the cross products of a small
+ * building cancel out, and its centre lands hundreds of metres away.
+ */
 function ringCentre(ring: Position[]): { at: Position; area: number } | undefined {
+  const [ox = 0, oy = 0] = ring[0] ?? [];
+  if (!ring[0]) return undefined;
   let a = 0;
   let x = 0;
   let y = 0;
   for (let i = 0; i + 1 < ring.length; i++) {
     const [x0 = 0, y0 = 0] = ring[i] ?? [];
     const [x1 = 0, y1 = 0] = ring[i + 1] ?? [];
-    const cross = x0 * y1 - x1 * y0;
+    const [ax, ay, bx, by] = [x0 - ox, y0 - oy, x1 - ox, y1 - oy];
+    const cross = ax * by - bx * ay;
     a += cross;
-    x += (x0 + x1) * cross;
-    y += (y0 + y1) * cross;
+    x += (ax + bx) * cross;
+    y += (ay + by) * cross;
   }
-  if (a === 0) {
-    const first = ring[0];
-    return first ? { at: [first[0] ?? 0, first[1] ?? 0], area: 0 } : undefined;
-  }
-  return { at: [x / (3 * a), y / (3 * a)], area: Math.abs(a / 2) };
+  if (a === 0) return { at: [ox, oy], area: 0 };
+  return { at: [ox + x / (3 * a), oy + y / (3 * a)], area: Math.abs(a / 2) };
 }
 
 /** A point for the object: itself, or the centre of its largest polygon. */

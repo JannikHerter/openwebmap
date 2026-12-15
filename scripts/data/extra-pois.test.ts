@@ -73,4 +73,23 @@ describe("extraPoi", () => {
     expect(poi?.id).toBe(422);
     expect(poi?.geometry.coordinates).toEqual([7.105, 50.105]);
   });
+
+  it("keeps a tiny room where it is (whole degrees cancel out: it landed 1 km away)", () => {
+    // OSM way 1192927336, a room of about 1 m² in Karlsruhe
+    const ring = [
+      [8.4481687, 48.993581],
+      [8.4481697, 48.993573],
+      [8.44818, 48.9935793],
+      [8.4481804, 48.9935806],
+      [8.4481697, 48.9935826],
+      [8.4481687, 48.993581],
+    ];
+    const poi = extraPoi({
+      geometry: { type: "MultiPolygon", coordinates: [[ring]] },
+      properties: { "@type": "way", "@id": 1192927336, office: "it", name: "103 (Hub)" },
+    });
+    const [x = 0, y = 0] = poi?.geometry.coordinates ?? [];
+    expect(Math.abs(x - 8.448175)).toBeLessThan(0.00001);
+    expect(Math.abs(y - 48.993578)).toBeLessThan(0.00001);
+  });
 });
