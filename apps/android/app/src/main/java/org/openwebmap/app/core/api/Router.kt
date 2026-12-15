@@ -331,10 +331,16 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                         put("weight", options.truckWeightT.coerceIn(2.0, 60.0))
                     }
                 }
-                TravelMode.BIKE -> bike(options.bikeType)
+                TravelMode.BIKE -> {
+                    bike(options.bikeType)
+                    options.routeSpeed(mode)?.let { put("cycling_speed", it) }
+                }
                 TravelMode.WALK -> when {
                     options.wheelchair -> put("type", "wheelchair")
-                    options.walkType == WalkType.HIKE -> hiking(options.hikeDifficulty)
+                    else -> {
+                        if (options.walkType == WalkType.HIKE) hiking(options.hikeDifficulty)
+                        options.routeSpeed(mode)?.let { put("walking_speed", it) }
+                    }
                 }
             }
         }
@@ -416,6 +422,8 @@ internal data class VEdge(
     val speeds_non_faded: VSpeeds? = null,
     /** km/h, or "unlimited" */
     val speed_limit: JsonElement? = null,
+    val use: String? = null,
+    val road_class: String? = null,
 )
 
 @Serializable
@@ -751,7 +759,13 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
-        return if (res.local) data.copy(local = true) else data
+        val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
+        if (speed == null) return if (res.local) data.copy(local = true) else data
+        return data.copy(
+            local = res.local,
+            trip = adjustMotorwayTime(data.trip, speed, live),
+            alternates = data.alternates?.map { VAlternate(it.trip?.let { t -> adjustMotorwayTime(t, speed, live) }) },
+        )
     }
 
     /**
@@ -1143,6 +1157,56 @@ class Router(
         return RoadsAlong(pickVia(byName, total), roads)
     }
 
+    /**
+     * Web: motorway.ts. top_speed can only cap the router's speed. Replace just the
+     * driving seconds on unrestricted motorways, leaving turns and live traffic intact.
+     */
+    private suspend fun adjustMotorwayTime(trip: VTrip, speed: Double, live: Boolean): VTrip {
+        if (!trip.summary.has_highway) return trip
+        var time = trip.summary.time
+        val legs = trip.legs.map { leg ->
+            val parts = coroutineScope {
+                chunkShape(decodePolyline(leg.shape, 6), exact = true).map { points ->
+                    async {
+                        try {
+                            trace("trace_attributes", buildJsonObject {
+                                put("encoded_polyline", encodePolyline(points, 6))
+                                put("shape_match", "edge_walk")
+                                put("costing", "auto")
+                                if (live) putJsonObject("date_time") { put("type", 0) }
+                                filters("edge.length", "edge.road_class", "edge.use", "edge.speed_limit", "edge.speeds_non_faded")
+                            })?.edges
+                        } catch (_: ApiException) {
+                            null
+                        }
+                    }
+                }.awaitAll()
+            }
+            // No exact match: leave this leg as routed. Use each edge's midpoint in km
+            // to tolerate rounding at a turn. Traffic comparisons have no maneuvers.
+            if (parts.any { it == null }) return@map leg
+            val turns = leg.maneuvers.toMutableList()
+            var along = 0.0
+            var i = 0
+            var end = turns.firstOrNull()?.length ?: 0.0
+            for (edge in parts.filterNotNull().flatten()) {
+                val km = edge.length ?: continue
+                along += km
+                val normal = edge.speeds_non_faded?.no_flow ?: continue
+                if (edge.road_class != "motorway" || edge.use != "road" || (edge.speed_limit as? JsonPrimitive)?.content != "unlimited" ||
+                    normal <= 0 || (live && edge.speeds_non_faded.current_flow != null)
+                ) continue
+                while (i < turns.lastIndex && end < along - km / 2) end += turns[++i].length
+                val turn = turns.getOrNull(i)
+                val delta = (km * 3600 * (1 / speed - 1 / normal)).coerceAtLeast(-(turn?.time ?: time))
+                if (turn != null) turns[i] = turn.copy(time = turn.time + delta)
+                time += delta
+            }
+            leg.copy(maneuvers = turns)
+        }
+        return trip.copy(legs = legs, summary = trip.summary.copy(time = time))
+    }
+
     private fun liveTrace(points: List<LngLat>, costing: String, vararg attributes: String) = buildJsonObject {
         put("encoded_polyline", encodePolyline(points, 6))
         put("shape_match", "walk_or_snap")
@@ -1212,7 +1276,8 @@ class Router(
         val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         val trip = data?.trip
         if (!res.ok || trip == null) throw RoutingException(data?.error ?: "track: HTTP ${res.status}", noRoute = res.status == 400)
-        return toRoute(trip, "track", mode, costing, arriveAtStop)
+        val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
+        return toRoute(if (speed == null) trip else adjustMotorwayTime(trip, speed, false), "track", mode, costing, arriveAtStop)
     }
 
     /** The area reachable from `at` within `minutes` (web: isochrone.ts `fetchIsochrone`). */
@@ -1376,7 +1441,12 @@ class Router(
             } catch (_: ApiException) {
                 return null
             }
-            total += (if (!res.ok || res.local) null else tripTime(res.body)) ?: return null
+            val time = (if (!res.ok || res.local) null else tripTime(res.body)) ?: return null
+            val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
+            total += if (speed == null) time else {
+                val trip = lenientJson.decodeFromString<VResponse>(res.body).trip ?: return null
+                adjustMotorwayTime(trip, speed, live = true).summary.time
+            }
         }
         return total
     }

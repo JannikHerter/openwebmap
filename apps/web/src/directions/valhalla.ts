@@ -9,6 +9,7 @@ import { routeEventMatcher } from "../traffic/useRouteIncidents.ts";
 import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "./alternatives.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
+import { adjustMotorwayTime } from "./motorway.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -62,6 +63,27 @@ export interface RouteOptions {
   evRangeKm: number;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
   eco: boolean;
+  /** Personal speeds in km/h, kept on this device (never part of shared links). */
+  speeds: Partial<Record<StreetMode, number>>;
+}
+
+export const SPEED_RANGE = {
+  auto: { min: 60, max: 250 },
+  bicycle: { min: 5, max: 60 },
+  pedestrian: { min: 1, max: 25 },
+};
+
+export function speedApplies(mode: StreetMode, o: RouteOptions): boolean {
+  if (mode === "auto") return o.vehicle === "car" && !o.eco;
+  return mode !== "pedestrian" || !o.wheelchair;
+}
+
+export function routeSpeed(mode: StreetMode, o: RouteOptions): number | undefined {
+  const speed = o.speeds?.[mode];
+  const { min, max } = SPEED_RANGE[mode];
+  return speedApplies(mode, o) && typeof speed === "number" && speed >= min && speed <= max
+    ? speed
+    : undefined;
 }
 
 /** The ranges shared by the web and Android trip links. */
@@ -99,6 +121,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   parkRide: false,
   evRangeKm: 0,
   eco: false,
+  speeds: {},
 };
 
 /** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
@@ -449,9 +472,19 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
     }
     return { [costing]: vehicle };
   }
-  if (mode === "bicycle") return { bicycle: { use_ferry: ferry, ...(BIKE[o.bikeType] ?? {}) } };
+  const speed = routeSpeed(mode, o);
+  if (mode === "bicycle")
+    return {
+      bicycle: { use_ferry: ferry, ...BIKE[o.bikeType], ...(speed && { cycling_speed: speed }) },
+    };
   if (o.wheelchair) return { pedestrian: { use_ferry: ferry, type: "wheelchair" } };
-  return { pedestrian: { use_ferry: ferry, ...(o.walkType === "hike" ? hiking(o) : {}) } };
+  return {
+    pedestrian: {
+      use_ferry: ferry,
+      ...(speed && { walking_speed: speed }),
+      ...(o.walkType === "hike" ? hiking(o) : {}),
+    },
+  };
 }
 
 /**
@@ -610,6 +643,14 @@ async function request(
       data.error_code === 154,
     );
   }
+  const speed = mode === "auto" && routeSpeed(mode, options);
+  if (speed) {
+    await Promise.all(
+      [data.trip, ...(data.alternates ?? []).map((a) => a.trip)].map((trip) =>
+        adjustMotorwayTime(trip, speed, live, signal),
+      ),
+    );
+  }
   return data;
 }
 
@@ -640,6 +681,8 @@ export async function fetchTrackRoute(
   if (!res.ok || !data.trip) {
     throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);
   }
+  const speed = mode === "auto" && routeSpeed(mode, options);
+  if (speed) await adjustMotorwayTime(data.trip, speed, false, signal);
   return toRoute(data.trip, "track", costingFor(mode, options));
 }
 

@@ -1070,6 +1070,24 @@ class AppFlowTest {
     }
 
     @Test
+    fun aPersonalWalkingSpeedIsSavedAndSentToTheRouter() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("mode-WALK").performClick()
+        compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
+        waitForTag("routeSpeed")
+        compose.onNodeWithTag("routeSpeed").performScrollTo().performClick()
+        compose.onNodeWithTag("numberField").performTextReplacement("5")
+        compose.onNodeWithTag("numberOk").performClick()
+        compose.waitUntil(10_000) { fakeHttp().routeRequests.any { "\"walking_speed\":5" in it } }
+        assertEquals(5.0, app.container.settings.prefs.value.routing.routeSpeed(TravelMode.WALK))
+    }
+
+    @Test
     fun switchingFromAFuelSavingCarToAMopedKeepsTheMopedSpeed() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()

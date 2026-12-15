@@ -180,6 +180,8 @@ fun chunkShape(
     maxM: Double = 150_000.0,
     /** Shape indices a chunk must end at (the stops: a turnaround matched as one confuses the match). */
     breaks: List<Int> = emptyList(),
+    /** edge_walk needs the original vertices, with no points added for map matching. */
+    exact: Boolean = false,
 ): List<List<LngLat>> {
     val cum = cumulative(shape)
     val chunks = ArrayList<List<LngLat>>()
@@ -189,7 +191,8 @@ fun chunkShape(
         val limit = cum[start] + maxM
         val stop = breaks.filter { it > start }.minOrNull()?.coerceAtMost(shape.size - 1) ?: (shape.size - 1)
         while (end < stop && cum[end + 1] <= limit) end++
-        chunks.add(densify(shape.subList(start, end + 1), MAX_GAP_M))
+        val points = shape.subList(start, end + 1)
+        chunks.add(if (exact) points else densify(points, MAX_GAP_M))
         start = end
     }
     return chunks

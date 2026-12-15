@@ -419,6 +419,11 @@
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
     <string name="wheelchairStepsShort">This route has steps or an escalator</string>
+    <string name="motorwaySpeed">Speed on unrestricted motorways (km/h)</string>
+    <string name="cyclingSpeed">Cycling speed (km/h)</string>
+    <string name="walkingSpeed">Walking speed (km/h)</string>
+    <string name="speedAuto">Automatic</string>
+    <string name="motorwaySpeedHint">Only adjusts the estimated time. Measured traffic takes priority.</string>
     <string name="ecoRoute">Fuel-saving (at most 100 km/h)</string>
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>

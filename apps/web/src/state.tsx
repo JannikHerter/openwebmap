@@ -804,13 +804,19 @@ export function reducer(state: AppState, action: Action): AppState {
         beforeTour: _beforeTour,
         ...rest
       } = state;
+      // Back restores the trip, but our personal speeds apply to every trip.
+      const options = {
+        ...DEFAULT_ROUTE_OPTIONS,
+        ...action.snapshot.options,
+        speeds: rest.options.speeds,
+      };
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
         fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
         waypoints: action.snapshot.waypoints,
         mode: action.snapshot.mode,
-        options: { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options },
+        options,
         reachMinutes: action.snapshot.reachMinutes ?? rest.reachMinutes,
         transitTime: action.snapshot.transitTime ?? initialState.transitTime,
       };

@@ -418,6 +418,11 @@
     <string name="hikeDifficultyParts">Difficulté (échelle CAS)</string>
     <string name="wheelchairSteps">Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.</string>
     <string name="wheelchairStepsShort">Cet itinéraire comporte des marches ou un escalator</string>
+    <string name="motorwaySpeed">Vitesse sur autoroute sans limitation (km/h)</string>
+    <string name="cyclingSpeed">Vitesse à vélo (km/h)</string>
+    <string name="walkingSpeed">Vitesse de marche (km/h)</string>
+    <string name="speedAuto">Automatique</string>
+    <string name="motorwaySpeedHint">Ajuste uniquement la durée estimée. Les données de circulation mesurées sont prioritaires.</string>
     <string name="ecoRoute">Économe en carburant (100 km/h au maximum)</string>
     <string name="truckHeight">Hauteur (m)</string>
     <string name="truckWeight">Poids (t)</string>

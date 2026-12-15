@@ -54,7 +54,10 @@ import {
   type Route,
   type RouteOptions,
   routeLimitM,
+  routeSpeed,
+  SPEED_RANGE,
   type StreetMode,
+  speedApplies,
   supportsEco,
   TRUCK_HEIGHT,
   TRUCK_WEIGHT,
@@ -171,6 +174,54 @@ function TruckField({
   );
 }
 
+const SPEED_LABEL = {
+  auto: "motorwaySpeed",
+  bicycle: "cyclingSpeed",
+  pedestrian: "walkingSpeed",
+} as const;
+
+function SpeedField({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
+  const dispatch = useDispatch();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const { min, max } = SPEED_RANGE[mode];
+  const id = useId();
+  return (
+    <div>
+      <label className="select-row">
+        {t(SPEED_LABEL[mode])}
+        <input
+          type="number"
+          inputMode="decimal"
+          min={min}
+          max={max}
+          step="any"
+          placeholder={t("speedAuto")}
+          aria-invalid={invalid}
+          aria-describedby={id}
+          value={draft ?? routeSpeed(mode, options) ?? ""}
+          onChange={({ currentTarget: field }) => {
+            setDraft(field.value);
+            setInvalid(!field.validity.valid);
+            if (!field.validity.valid) return;
+            const speeds = { ...options.speeds };
+            if (field.value === "") delete speeds[mode];
+            else speeds[mode] = field.valueAsNumber;
+            dispatch({ type: "setOptions", options: { speeds } });
+          }}
+          onBlur={() => {
+            setDraft(null);
+            setInvalid(false);
+          }}
+        />
+      </label>
+      <div id={id} className={invalid ? "status error" : "muted"}>
+        {invalid ? t("truckRange", { min, max }) : mode === "auto" ? t("motorwaySpeedHint") : null}
+      </div>
+    </div>
+  );
+}
+
 function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
@@ -274,6 +325,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           {t("wheelchairRoute")}
         </label>
       ) : null}
+      {speedApplies(mode, options) ? <SpeedField key={mode} mode={mode} options={options} /> : null}
       {avoid.map((key) => (
         <label key={key} className="check-row">
           <input
@@ -299,6 +351,7 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
       options.parkRide && !options.wheelchair,
     ].filter(Boolean).length;
   return [
+    routeSpeed(mode, options) !== undefined,
     ...avoidKeys(mode, options).map((key) => options[key]),
     mode === "auto" && supportsEco(options.vehicle) && options.eco,
     mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
