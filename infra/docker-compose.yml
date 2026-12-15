@@ -158,6 +158,10 @@ services:
       PLACES_CACHE_DIR: "/data/places-cache"
       PLACES_OFFLINE_DIR: "/srv/tiles/offline"
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
+      # where "Report a problem" notes go (ADR 0006): OSM's dev API, so that a test from this
+      # stack never creates a real, public note. compose.images.yml (deployments) sets the
+      # live API, https://api.openstreetmap.org
+      PLACES_OSM_API: "${PLACES_OSM_API:-https://master.apis.dev.openstreetmap.org}"
       # the ground height of a place, for its forecast station (packages/shared/src/terrain):
       # the terrain archive the map's hillshade uses (a directory mount, so that a terrain
       # update's new file is seen); Valhalla's /height only where it has no height

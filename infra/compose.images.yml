@@ -19,6 +19,9 @@ services:
     image: "${OWM_IMAGES}/valhalla:${OWM_VERSION}"
   places:
     image: "${OWM_IMAGES}/places:${OWM_VERSION}"
+    environment:
+      # notes go to the live OSM API here; docker-compose.yml sends them to the dev API
+      PLACES_OSM_API: "${PLACES_OSM_API:-https://api.openstreetmap.org}"
   transit:
     image: "${OWM_IMAGES}/transit:${OWM_VERSION}"
   gateway:

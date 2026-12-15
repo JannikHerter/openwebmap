@@ -493,7 +493,10 @@ on the box (which would compile Rust and bundle the app next to the running serv
   too. `remote-build.sh` leaves the loose tiles on the build host.
 
 Without a registry the old way still works: leave `compose.images.yml` out and compose
-builds the images on the box (`up -d --build`).
+builds the images on the box (`up -d --build`). Then also set
+`PLACES_OSM_API=https://api.openstreetmap.org` in `infra/.env`: without
+`compose.images.yml`, "Report a problem" notes go to OSM's dev API (ADR 0006), where no
+mapper sees them.
 
 ## Monitoring
 

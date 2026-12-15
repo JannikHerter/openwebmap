@@ -81,8 +81,12 @@ export const config = {
     geocoderUrl: env("PLACES_GEOCODER_URL", "http://localhost:2322"),
     publicOrigin: env("PLACES_PUBLIC_ORIGIN", ""),
   },
-  /** OSM API for "report a problem" notes (the dev API for testing: master.apis.dev.openstreetmap.org). */
-  osmApi: env("PLACES_OSM_API", "https://api.openstreetmap.org"),
+  /**
+   * OSM API for "report a problem" notes. The dev API unless set: a note from a dev server or
+   * the local stack is never a real, public one. Deployments set the live API
+   * (https://api.openstreetmap.org, infra/compose.images.yml; ADR 0006).
+   */
+  osmApi: env("PLACES_OSM_API", "https://master.apis.dev.openstreetmap.org"),
   // Wikimedia asks for a descriptive User-Agent with a way to contact the operator
   userAgent: env(
     "PLACES_USER_AGENT",
