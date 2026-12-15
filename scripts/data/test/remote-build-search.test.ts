@@ -3,7 +3,7 @@
 // host" is a temporary home directory on this machine), a stub docker (the geocoder that runs,
 // its image, the import's containers), a stub curl (the Photon dumps, the health check) and a
 // stub systemctl (the transit refresh timer).
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
@@ -113,9 +114,10 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 function remoteBuild(
   env: Record<string, string> = {},
   phases: string[] = ["search", "swap"],
+  onLine?: (line: string) => void,
 ): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
-    execFile(
+    const child = execFile(
       "bash",
       [join(SCRIPTS, "remote-build.sh"), "local", "serve-box", ...phases],
       {
@@ -136,6 +138,7 @@ function remoteBuild(
       (err, stdout, stderr) =>
         done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
     );
+    if (onLine && child.stdout) createInterface({ input: child.stdout }).on("line", onLine);
   });
 }
 
@@ -373,13 +376,15 @@ describe("remote-build.sh, SEARCH_ON=serve", () => {
     const jobs = join(serveData(), "jobs");
     mkdirSync(join(jobs, "search-scripts"), { recursive: true });
     writeFileSync(join(jobs, "search-scripts/in-use"), "");
-    // a job that runs for 2 s more, then ends well
-    const running = spawn("bash", ["-c", `sleep 2; echo 0 >${join(jobs, "search.exit")}`]);
-    writeFileSync(join(jobs, "search.pid"), String(running.pid));
-    writeFileSync(join(jobs, "search.log"), "");
-    const r = await remoteBuild({}, ["search"]);
+    // Keep a live PID through both checks. Finish only once the follower reads our log.
+    writeFileSync(join(jobs, "search.pid"), String(process.pid));
+    writeFileSync(join(jobs, "search.log"), "import in progress\n");
+    const r = await remoteBuild({}, ["search"], (line) => {
+      if (line === "import in progress") writeFileSync(join(jobs, "search.exit"), "0\n");
+    });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("still running there");
+    expect(r.out).toContain("import in progress");
     expect(existsSync(join(jobs, "search-scripts/in-use"))).toBe(true);
   });
 
