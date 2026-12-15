@@ -498,6 +498,8 @@ export function PlaceInput({
               if (stale) enterPending.current = true;
               else if (option) void choose(option);
             } else if (e.key === "Escape") {
+              // A search input can clear itself after blur, removing an unchanged waypoint.
+              if (text === value?.name) e.preventDefault();
               inputRef.current?.blur();
             }
           }}
