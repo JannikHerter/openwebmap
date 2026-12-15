@@ -100,7 +100,9 @@ function swap(
   });
 }
 
-describe("swap-staged.sh transit", () => {
+// Even with HEALTH_TIMEOUT=0, the swap's subprocesses can take over 5 s on a busy
+// machine. Give each test the same timeout as the scripts project in vitest.config.ts.
+describe("swap-staged.sh transit", { timeout: 60_000 }, () => {
   it("swaps a staged build in, restarts and checks it, and deletes the previous data", async () => {
     put("live", "old");
     put("live.local", "new");
