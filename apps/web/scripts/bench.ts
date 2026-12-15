@@ -153,11 +153,13 @@ function instrument() {
   document.addEventListener("keydown", () => bench.keys.push(performance.now()), true);
   const tick = (now: number) => {
     if (bench.frames) bench.frames.push(now);
+    // The animation timestamp can predate the work that put the input on screen by
+    // a whole long task. Time readiness when we observe it, frame gaps on the timeline.
     if (bench.firstCombobox === undefined && document.querySelector('[role="combobox"]'))
-      bench.firstCombobox = now;
+      bench.firstCombobox = performance.now();
     if (bench.firstIdle === undefined) {
       const map = bench.map() as { loaded(): boolean; areTilesLoaded(): boolean } | undefined;
-      if (map?.loaded() && map.areTilesLoaded()) bench.firstIdle = now;
+      if (map?.loaded() && map.areTilesLoaded()) bench.firstIdle = performance.now();
     }
     requestAnimationFrame(tick);
   };
