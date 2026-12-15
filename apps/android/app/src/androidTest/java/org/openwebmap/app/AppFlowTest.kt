@@ -25,6 +25,9 @@ import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.ui.Panel
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
@@ -274,7 +277,11 @@ class AppFlowTest {
      * (the camera's target sits in the middle of what the panels and buttons leave of the map,
      * not in the middle of the screen).
      */
-    private fun airDotOnScreen(spot: org.maplibre.android.geometry.LatLng, clearOf: androidx.compose.ui.geometry.Rect? = null): android.graphics.PointF {
+    private fun dotOnScreen(
+        spot: org.maplibre.android.geometry.LatLng,
+        layer: String = "owm-air-stations",
+        clearOf: androidx.compose.ui.geometry.Rect? = null,
+    ): android.graphics.PointF {
         val deadline = android.os.SystemClock.uptimeMillis() + 15_000
         while (true) {
             val found = java.util.concurrent.CompletableFuture<android.graphics.PointF?>()
@@ -286,7 +293,7 @@ class AppFlowTest {
                 val onScreen = IntArray(2).also(view::getLocationOnScreen)
                 view.getMapAsync { map ->
                     val p = map.projection.toScreenLocation(spot)
-                    val drawn = map.queryRenderedFeatures(p, "owm-air-stations").isNotEmpty()
+                    val drawn = map.queryRenderedFeatures(p, layer).isNotEmpty()
                     val at = android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1])
                     if (drawn && clearOf != null && clearOf.contains(Offset(at.x, at.y))) {
                         // under it: the map moved so that the dot is at a third of the view's width and height
@@ -298,7 +305,7 @@ class AppFlowTest {
                 }
             }
             found.get(5, java.util.concurrent.TimeUnit.SECONDS)?.let { return it }
-            check(android.os.SystemClock.uptimeMillis() < deadline) { "the station's dot was never drawn" }
+            check(android.os.SystemClock.uptimeMillis() < deadline) { "the dot of $layer was never drawn" }
             Thread.sleep(250)
         }
     }
@@ -400,6 +407,56 @@ class AppFlowTest {
         compose.onNodeWithTag("navStop").performClick()
         waitForTag("searchBar")
         assertNull(app.container.navigation.state.value)
+    }
+
+    @Test
+    fun aClosureTappedWhileNavigatingShowsItsCardOverTheMap() {
+        // a closure on the road ahead: 80 m along the recorded route (the answer to any route)
+        val route = runBlocking {
+            app.container.router.routes(listOf(COLOGNE, TRAM_STOP), TravelMode.CAR, RouteOptions()).first()
+        }
+        var along = 0.0
+        val ahead = route.shape.zipWithNext().first { (a, b) -> along += distanceM(a, b); along >= 80.0 }.second
+        fakeHttp().trafficEvents =
+            """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[${ahead.lon},${ahead.lat}]},""" +
+            """"properties":{"id":"test-closure","source":"autobahn","kind":"closure","title":"Road closed","road":"Trankgasse",""" +
+            """"description":["Bridge inspection, both directions"]}}]}"""
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("startButton").performClick()
+        waitForTag("navFooter")
+        val vm = vm()
+        compose.waitUntil(20_000) { vm.events.value.any { it.id == "test-closure" } }
+
+        // its dot on the map (moved out from under the turn's banner if it is there)
+        val spot = org.maplibre.android.geometry.LatLng(ahead.lat, ahead.lon)
+        val banner = compose.onNodeWithTag("navBanner").fetchSemanticsNode().boundsInWindow
+        tapScreen(dotOnScreen(spot, "owm-event-points", clearOf = banner))
+        waitForTag("navEventCard", 5_000)
+        // the report in full, loaded for the card
+        waitForText("Bridge inspection, both directions", 5_000)
+        // a card over the map: not a panel, which navigating doesn't show
+        assertFalse(Panel.EVENT in vm.ui.value.stack)
+        assertEquals(0, shown("eventPanel"))
+        assertNotNull(app.container.navigation.state.value)
+
+        // its × closes it
+        compose.onNodeWithTag("navEventClose").performClick()
+        compose.waitUntil(5_000) { shown("navEventCard") == 0 }
+
+        // and so does a tap on the map beside the dot
+        val dot = dotOnScreen(spot, "owm-event-points", clearOf = banner)
+        tapScreen(dot)
+        waitForTag("navEventCard", 5_000)
+        val card = compose.onNodeWithTag("navEventCard").fetchSemanticsNode().boundsInWindow
+        val beside = android.graphics.PointF(dot.x + 64 * app.resources.displayMetrics.density, dot.y)
+        assertFalse(card.contains(Offset(beside.x, beside.y)))
+        tapScreen(beside)
+        compose.waitUntil(5_000) { shown("navEventCard") == 0 }
+        assertNotNull(app.container.navigation.state.value)
     }
 
     @Test
@@ -1248,7 +1305,7 @@ class AppFlowTest {
         // (on a phone the legend sits over the middle of the map, as the radar's bar does: the
         // dot is moved clear of it first)
         val legend = compose.onNodeWithTag("airLegend").fetchSemanticsNode().boundsInWindow
-        tapScreen(airDotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576), clearOf = legend))
+        tapScreen(dotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576), clearOf = legend))
         waitForTag("airStation", 5_000)
         waitForText("Köln Turiner Straße")
         waitForText("NO2 32 µg/m³")

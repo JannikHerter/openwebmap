@@ -70,6 +70,14 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path == "/api/traffic/v1/events" -> trafficEvents ?: empty
+            // one of them in full (not the ones along a route: none, the routes stay as recorded)
+            path.startsWith("/api/traffic/v1/events/") && path != "/api/traffic/v1/events/along" -> {
+                val id = path.substringAfterLast('/')
+                val all = trafficEvents?.let { org.json.JSONObject(it).getJSONArray("features") }
+                (0 until (all?.length() ?: 0)).map { all!!.getJSONObject(it) }
+                    .firstOrNull { it.getJSONObject("properties").optString("id") == id }?.toString()
+                    ?: return HttpResponse(404, "")
+            }
             path.startsWith("/api/traffic/v1/events") -> empty
             path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
             path.startsWith("/api/places/v1/live/") ->

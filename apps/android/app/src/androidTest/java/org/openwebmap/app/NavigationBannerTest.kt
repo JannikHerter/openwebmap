@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,7 +26,10 @@ import org.junit.runner.RunWith
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.GpsProblem
@@ -36,6 +40,8 @@ import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.ArrivalRating
+import org.openwebmap.app.ui.Load
+import org.openwebmap.app.ui.NavEventCard
 import org.openwebmap.app.ui.NavigationOverlay
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.ui.PaneLayout
@@ -86,7 +92,7 @@ class NavigationBannerTest {
 
     private var state by mutableStateOf(driving)
 
-    private fun show(arrival: @Composable () -> Unit = {}) = compose.setContent {
+    private fun show(arrival: @Composable () -> Unit = {}, card: @Composable (Modifier) -> Unit = {}) = compose.setContent {
         OwmTheme(ThemeChoice.LIGHT) {
             Box(Modifier.fillMaxSize()) {
                 NavigationOverlay(
@@ -102,6 +108,7 @@ class NavigationBannerTest {
                     onTopHeight = {},
                     onBottomHeight = {},
                     arrival = arrival,
+                    card = card,
                 )
             }
         }
@@ -187,5 +194,43 @@ class NavigationBannerTest {
         assertEquals(true, turnedOff)
         assertEquals(0, shown("arrivalRating"))
         assertEquals(1, shown("navArrived"))
+    }
+
+    private fun closure(id: String) = TrafficEvent(
+        id = id,
+        source = "autobahn",
+        kind = TrafficEventKind.CLOSURE,
+        title = "Road closed",
+        description = listOf("Bridge inspection, both directions"),
+        geometry = EventGeometry.Point(COLOGNE),
+    )
+
+    @Test
+    fun aClosuresCardClosesByItselfUnlessTouched() {
+        var event by mutableStateOf<TrafficEvent?>(closure("a"))
+        show(card = { modifier ->
+            event?.let { NavEventCard(it, Load.DONE, container.strings, onClose = { event = null }, modifier = modifier) }
+        })
+        compose.onNodeWithText("Bridge inspection, both directions").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        // left alone: gone after ten seconds, so the driver need not reach for the ×
+        compose.mainClock.advanceTimeBy(9_000)
+        assertEquals(1, shown("navEventCard"))
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(0, shown("navEventCard"))
+        assertEquals(null, event)
+
+        // touched (to read on): it stays until closed
+        event = closure("b")
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("navEventCard").performTouchInput {
+            down(center)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(30_000)
+        assertEquals(1, shown("navEventCard"))
+        compose.onNodeWithTag("navEventClose").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(0, shown("navEventCard"))
     }
 }
