@@ -391,3 +391,39 @@ test("? lists the shortcuts and / goes to the search, from the map only", async 
   await expect(search).toHaveValue("a?/");
   await expect(dialog).toBeHidden();
 });
+
+test("returning to a pending search and pressing Enter uses the same answer", async ({ page }) => {
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requests = 0;
+  await page.route("**/api/search/api?*", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.has("lon") || params.get("lang") !== "en")
+      return route.fulfill({ json: { features: [] } });
+    const first = params.get("q") === "Ber";
+    if (first) {
+      requests++;
+      await waiting;
+    }
+    const feature = {
+      geometry: { type: "Point", coordinates: [13.3777, 52.5163] },
+      properties: { name: first ? "Berlin" : "Berg" },
+    };
+    return route.fulfill({ json: { features: [feature] } });
+  });
+  await page.route("**/api/search/brand?*", (route) => route.fulfill({ json: { features: [] } }));
+  await page.goto(BERLIN);
+  await expect(page.getByRole("application", { name: "Map" })).toBeVisible();
+  const box = page.getByRole("combobox", { name: "Search places and addresses" });
+  await box.fill("Ber");
+  await expect.poll(() => requests).toBe(1);
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".result-name")).toHaveText("Berg");
+  await page.keyboard.type("r");
+  await page.keyboard.press("Enter");
+  release();
+  await expect(page.getByRole("article", { name: "Berlin" })).toBeVisible();
+  expect(requests).toBe(1);
+});

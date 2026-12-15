@@ -99,8 +99,30 @@ function plusCodePlace(code: string, at: LngLat, town?: Place): Place {
   };
 }
 
-function cancelAll(searches: Set<AbortController>) {
-  for (const controller of searches) controller.abort();
+/** Keep the same request if typing returns to a query before its answer arrives. */
+function startSearch(
+  words: string,
+  brands: boolean,
+  where: string | undefined,
+  bias: ReturnType<typeof searchBias>,
+) {
+  const controller = new AbortController();
+  const options = { ...bias, signal: controller.signal };
+  const answer = Promise.all([
+    search(words, { ...options, brands }),
+    where
+      ? searchPlaces(where, { ...options, limit: 1 })
+          .then((found) => found[0])
+          .catch(() => undefined)
+      : undefined,
+  ]);
+  return { controller, answer };
+}
+
+type Searches = Map<string, ReturnType<typeof startSearch>>;
+
+function cancelAll(searches: Searches) {
+  for (const { controller } of searches.values()) controller.abort();
   searches.clear();
 }
 
@@ -189,7 +211,7 @@ export function PlaceInput({
   /** Searches sent and the latest one shown: answers that come in late don't replace newer. */
   const sent = useRef(0);
   const shown = useRef(0);
-  const pending = useRef(new Set<AbortController>());
+  const pending = useRef<Searches>(new Map());
   const textRef = useRef(text);
   textRef.current = text;
   useEffect(() => {
@@ -237,30 +259,24 @@ export function PlaceInput({
     }
     const scheduled = scheduleSearch(
       async () => {
-        if (!cached) lastSent.current = performance.now();
+        // A short plus code's town is a place, not a chain. Recheck the map bias
+        // and live sharing at dispatch, including when reusing an in-flight answer.
+        const bias = searchBias();
+        const locate = wantsIntent ? where : undefined;
+        const key = JSON.stringify([words, !town, locate, bias]);
+        const searches = pending.current;
+        let request = searches.get(key);
+        if (!request) {
+          if (!cached) lastSent.current = performance.now();
+          request = startSearch(words, !town, locate, bias);
+          searches.set(key, request);
+        }
         const id = ++sent.current;
-        const controller = new AbortController();
-        pending.current.add(controller);
         setStatus("loading");
         try {
-          // The view or live sharing may have changed during the delay.
-          const bias = searchBias();
-          // a short plus code's town is a place, not a chain; a chain's nearest stores in every
-          // field (a route to "IKEA"), its "All locations" row only where it can open (`onBrand`)
-          const [{ places: found, brand, stores: chainStores }, place] = await Promise.all([
-            search(words, {
-              ...bias,
-              signal: controller.signal,
-              brands: !town,
-            }),
-            where && wantsIntent
-              ? searchPlaces(where, { ...bias, limit: 1, signal: controller.signal })
-                  .then((found) => found[0])
-                  .catch(() => undefined)
-              : undefined,
-          ]);
+          const [{ places: found, brand, stores: chainStores }, place] = await request.answer;
           // a later search's results are on screen already
-          if (controller.signal.aborted || id < shown.current) return;
+          if (request.controller.signal.aborted || id < shown.current) return;
           shown.current = id;
           setLocated(place ? { query, place } : undefined);
           const first = town ? firstSettlement(found) : undefined;
@@ -281,7 +297,7 @@ export function PlaceInput({
           // Enter was pressed while these were on their way: it meant the first option, the
           // nearby list around the place it names when that was found ("pizza in Köln"), else
           // the chain's "All locations" row when there is one, else the first place
-          if (enterPending.current && query === textRef.current.trim()) {
+          if (enterPending.current && id === sent.current && query === textRef.current.trim()) {
             enterPending.current = false;
             const row = brand && !town ? brandRow(brand, query) : undefined;
             const first = row ?? places[0];
@@ -291,7 +307,7 @@ export function PlaceInput({
         } catch (err) {
           if ((err as Error).name !== "AbortError" && id === sent.current) setStatus("error");
         } finally {
-          pending.current.delete(controller);
+          if (searches.get(key) === request) searches.delete(key);
         }
       },
       cached ? 0 : delay,
