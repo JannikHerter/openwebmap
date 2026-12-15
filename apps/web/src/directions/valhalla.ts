@@ -281,17 +281,24 @@ function toElevation(trip: ValhallaTrip): ElevationProfile | undefined {
   const distancesM: number[] = [];
   const heightsM: number[] = [];
   let offset = 0;
-  for (const leg of trip.legs) {
+  const total = trip.summary.length * 1000;
+  for (const [index, leg] of trip.legs.entries()) {
     const interval = leg.elevation_interval ?? ELEVATION_INTERVAL_M;
     // -500 (or less) = no elevation data for that point
     if (!leg.elevation?.length || leg.elevation.some((h) => !(h > -400))) return undefined;
-    leg.elevation.forEach((h, i) => {
-      distancesM.push(offset + i * interval);
+    // The last sample is at the stop, often less than a full interval away. Use the
+    // trip total at the destination since individual leg lengths can round separately.
+    const end =
+      index === trip.legs.length - 1
+        ? total
+        : Math.min(total, offset + (leg.summary?.length ?? 0) * 1000);
+    leg.elevation.forEach((h, i, samples) => {
+      distancesM.push(i === samples.length - 1 ? end : Math.min(end, offset + i * interval));
       heightsM.push(h);
     });
-    offset += (leg.summary?.length ?? 0) * 1000;
+    offset = end;
   }
-  if (heightsM.length < 2) return undefined;
+  if (heightsM.length < 2 || total <= 0) return undefined;
   // DEM spikes (bridges over a valley read as the valley floor) and noise on flat land would
   // add up to "125 m climbing" between Amsterdam and Utrecht
   return { distancesM, heightsM, ...climb(smoothHeights(heightsM), 5) };
