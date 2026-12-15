@@ -48,7 +48,11 @@ const KWH_PER_KM = 0.2;
  * is often a short top-up. At the charger's power (capped at 150 kW: few cars charge faster
  * on average) and 85 % efficiency.
  */
-export function chargingMinutes(stops: ChargingStop[], totalM: number, usableM: number): number[] {
+export function chargingMinutes(
+  stops: { alongM: number; powerKw?: number }[],
+  totalM: number,
+  usableM: number,
+): (number | undefined)[] {
   let left = usableM;
   let at = 0;
   return stops.map((s, i) => {
@@ -58,6 +62,8 @@ export function chargingMinutes(stops: ChargingStop[], totalM: number, usableM: 
     const chargeM = Math.min(usableM - left, Math.max(0, next - left));
     left += chargeM;
     if (chargeM <= 0) return 0;
+    // The energy needed is known even at a manual stop without a charging rate.
+    if (!s.powerKw) return undefined;
     const kwh = (chargeM / 1000) * KWH_PER_KM;
     return Math.max(5, Math.round((kwh / (Math.min(s.powerKw, 150) * 0.85)) * 60));
   });

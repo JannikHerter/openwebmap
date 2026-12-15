@@ -35,6 +35,7 @@ import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
+import { EV_USABLE } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { maneuverIcon } from "./maneuvers.ts";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
@@ -821,6 +822,7 @@ export function DirectionsPanel() {
       ? { [mode]: routes[0].timeS }
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
+  const electric = mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0;
   // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
   // says when, so the summary leaves "Arrival" out
   const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
@@ -986,6 +988,9 @@ export function DirectionsPanel() {
                   ) : null}
                 </span>
               ) : null}
+              {electric && route.lengthM > options.evRangeKm * 1000 * EV_USABLE ? (
+                <span className="muted small">{t("evDrivingOnly")}</span>
+              ) : null}
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
                   {t("viaRoads", { roads: route.via.join(", ") })}
@@ -1032,14 +1037,9 @@ export function DirectionsPanel() {
             <div className="route-facts">
               {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
-                <EnergyLine
-                  route={route}
-                  electric={options.vehicle === "car" && options.evRangeKm > 0}
-                />
+                <EnergyLine route={route} electric={electric} />
               ) : null}
-              {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
-                <EvStops route={route} rangeKm={options.evRangeKm} />
-              ) : null}
+              {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
               {mode === "pedestrian" || mode === "bicycle" ? (
                 <MissedStop
                   route={route}

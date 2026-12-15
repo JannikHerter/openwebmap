@@ -270,6 +270,22 @@ test("an electric car gets charging stops on a long drive, and can add them", as
   await expect
     .poll(() => Math.max(...bodies.map((b) => (b.locations as unknown[] | undefined)?.length ?? 0)))
     .toBeGreaterThan(2);
+  await expect(stops).toContainText("cover the trip", { timeout: 30_000 });
+  await expect(stops.getByRole("button")).toHaveCount(0);
+  await expect(page.locator(".route-summary")).toContainText("Driving only");
+  const total = stops.locator(".ev-total");
+  await expect(total).toContainText(/driving .* charging\. Total with stops/);
+  const estimates = await stops.getByRole("listitem").allTextContents();
+  expect(estimates.length).toBeGreaterThan(0);
+  for (const estimate of estimates) expect(estimate).toMatch(/≈ \d+ min charging/);
+
+  await page.reload();
+  // Live routing can change the distances on reload. Each stop still has its own estimate.
+  await expect(stops.getByRole("listitem")).toHaveText(
+    estimates.map(() => /kW.*≈ \d+ min charging/),
+    { timeout: 30_000 },
+  );
+  await expect(total).toContainText(/driving .* charging\. Total with stops/);
 });
 
 test("an electric car's range can be typed in, and the route stays", async ({ page }) => {

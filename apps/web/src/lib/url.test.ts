@@ -158,6 +158,15 @@ describe("broken coordinates in links", () => {
 });
 
 describe("charging stops in shared links", () => {
+  it("keeps the power and credit with the right stop, leaving unknown rates out", () => {
+    const s = stateFromUrl(
+      "?dir=6,51;7,51;8,51;9,51;10,51&chg=1,2,3&chgKw=,bnetza:200,ndw:Infinity&ev=150",
+    );
+    expect(s.waypoints[1]?.charger).toBeUndefined();
+    expect(s.waypoints[2]?.charger).toEqual({ source: "bnetza", powerKw: 200 });
+    expect(s.waypoints[3]?.charger).toBeUndefined();
+  });
+
   it("keep being charging stations", async () => {
     const { stateFromUrl } = await import("./url.ts");
     const state = stateFromUrl(
