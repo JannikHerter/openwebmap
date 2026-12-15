@@ -1,6 +1,6 @@
 // scripts/data/swap-staged.sh, the transit parts (import-transit.sh swaps its builds with it):
 // run against a stub `docker compose` and a stub gateway in a temporary checkout.
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -249,12 +249,13 @@ describe("swap-staged.sh transit", () => {
   it("waits for another transit data job's lock", async () => {
     put("live", "old");
     put("live.next", "new");
-    const holder = spawn("flock", [join(T(), ".lock"), "sleep", "2"]);
-    await new Promise((r) => setTimeout(r, 300));
-    const r = await swap(["transit"]);
-    holder.kill();
+    const r = await swap(["transit"], {
+      BASH_ENV: resolve(import.meta.dirname, "fixtures/hold-transit-lock.sh"),
+      TEST_TRANSIT_LOCK: join(T(), ".lock"),
+    });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("waiting for another transit data job");
+    expect(r.out).toContain("test: acquired the lock on retry");
     expect(version("live")).toBe("new");
   });
 
