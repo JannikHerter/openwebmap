@@ -104,9 +104,12 @@ describe("withFloorPois", () => {
   it("finds its part inside a filter another part of the app wrapped around it", () => {
     const hide = ["!", ["in", ["get", "kind"], ["literal", ["restaurant"]]]];
     const category = ["all", withFloorPois(style, floorA as never), hide];
-    expect(withFloorPois(category, floorB as never)).toEqual(
-      withFloorPois(["all", style, hide], floorB as never),
-    );
+    expect(withFloorPois(category, floorB as never)).toEqual([
+      "all",
+      withFloorPois(style, floorB as never),
+      hide,
+    ]);
+    expect(withFloorPois(category, undefined)).toEqual(["all", style, hide]);
   });
 });
 

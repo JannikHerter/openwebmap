@@ -37,6 +37,7 @@ import { useStored } from "../lib/storage.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { withPart } from "../map/poiFilter.ts";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
@@ -958,18 +959,24 @@ export function CategoryPanel() {
     [map],
   );
 
-  // Hide the basemap's own POIs of the selected categories, so names aren't shown twice
+  // Hide the basemap's own POIs of the selected categories, so names aren't shown twice.
+  // Again after the map's look changed (it sets the style's filter); taken out of the
+  // filter there is then, not by putting back one from before (withPart).
   useEffect(() => {
     if (!map) return;
-    if (!map.getLayer("pois")) return;
-    const original = map.getFilter("pois");
     const kinds = defs.flatMap((d) => d.kinds);
-    if (kinds.length) {
-      const hide = ["!", ["in", ["get", "kind"], ["literal", kinds]]];
-      map.setFilter("pois", (original ? ["all", original, hide] : hide) as never);
-    }
+    if (!kinds.length) return;
+    const hide = ["!", ["in", ["get", "kind"], ["literal", kinds]]];
+    const set = (part: unknown) => {
+      if (map.getLayer("pois"))
+        map.setFilter("pois", (withPart(map.getFilter("pois"), "category", part) ?? null) as never);
+    };
+    const apply = () => set(hide);
+    apply();
+    map.on("styledata", apply);
     return () => {
-      if (map.getLayer("pois")) map.setFilter("pois", original ?? null);
+      map.off("styledata", apply);
+      set(undefined);
     };
   }, [map, defs]);
 
