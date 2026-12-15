@@ -12,6 +12,7 @@ import android.view.WindowManager
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.R
 import org.openwebmap.app.map.startMapLibre
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -52,6 +53,7 @@ class SurfaceMapRenderer(
     private var presentation: Presentation? = null
     private var mapView: MapView? = null
     private var controller: MapController? = null
+    private var notice: OfflineMapNotice? = null
 
     private var width = 0
     private var height = 0
@@ -95,6 +97,7 @@ class SurfaceMapRenderer(
             val view = MapView(window.context, MapLibreMapOptions.createFromAttributes(window.context).textureMode(true))
             mapView = view
             view.onCreate(null)
+            notice = OfflineMapNotice(view)
             window.setContentView(view)
             window.show()
             view.onStart()
@@ -107,8 +110,14 @@ class SurfaceMapRenderer(
                 (carContext.applicationContext as OwmApp).container.mapPois.add(created)
                 // no touches arrive here: the host sends scrolls and pinches, see below
                 map.uiSettings.setAllGesturesEnabled(false)
+                // Following fixes can keep the camera moving. Crossing the edge of a
+                // download need not change the file: it can still be the nearest one.
+                map.addOnCameraMoveListener { if (controller === created) updateNotice() }
                 map.addOnCameraIdleListener {
-                    if (controller === created) listener?.onViewChanged(created.visibleBounds, created.zoom)
+                    if (controller === created) {
+                        updateNotice()
+                        listener?.onViewChanged(created.visibleBounds, created.zoom)
+                    }
                 }
                 view.addOnDidBecomeIdleListener { if (controller === created) created.onMapIdle() }
                 listener?.onMapReady()
@@ -144,6 +153,7 @@ class SurfaceMapRenderer(
     private fun reportArea() {
         if (controller == null) return
         val area = stableArea?.takeUnless { it.isEmpty } ?: visibleArea?.takeUnless { it.isEmpty } ?: Rect(0, 0, width, height)
+        notice?.place(width, height, area)
         listener?.onAreaChanged(width, height, area)
     }
 
@@ -169,8 +179,19 @@ class SurfaceMapRenderer(
         listener?.onZoomedByUser(delta, focus)
     }
 
+    private fun updateNotice() {
+        val current = controller ?: return
+        val notice = notice ?: return
+        if (notice.bounds != null) notice.onCamera(current.center, current.zoom)
+    }
+
     override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?) {
-        controller?.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language, offlineMap)
+        val current = controller ?: return
+        val offline = (carContext.applicationContext as OwmApp).container.offline
+        val region = offlineMap?.let { path -> offline.installed.value.find { offline.mapFile(it).path == path } }
+        notice?.setRegion(region?.bounds, carContext.getString(R.string.carNoOfflineMap))
+        updateNotice()
+        current.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language, offlineMap)
     }
 
     override fun setRoutes(routes: List<Route>, selected: Int) {
@@ -226,6 +247,7 @@ class SurfaceMapRenderer(
             it.destroy()
         }
         controller = null
+        notice = null
         val view = mapView
         mapView = null
         view?.onPause()
