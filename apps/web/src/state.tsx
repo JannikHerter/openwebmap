@@ -724,8 +724,9 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, picking: action.index };
     case "startNavigation": {
       if (!state.routes.length) return state;
+      const { picking: _picking, ...rest } = state;
       const navigating = {
-        ...state,
+        ...rest,
         view: "navigating" as const,
         plannedWaypoints: state.waypoints,
       };
