@@ -403,6 +403,9 @@ and wheel zooming (frame times, time until the view is sharp), a jump to another
 typing a search (first suggestion, wait after the last key, card, map there) and a click on
 a POI (card, photo). It answers in medians per URL and writes the runs to `--out=<file>.json`.
 
+With `--mobile`, pan uses a 200 px touch drag that fits the phone screen. The desktop drag
+covers 700 px. The click scenario waits for labels to finish appearing before picking a place.
+
 To compare a single tap on Zoom in with a wheel gesture, use `--only=button,zoom`. Both
 start at zoom 13. The button goes up one level, the wheel scenario sends ten notches.
 `toSharpMs` includes the camera animation. Compare the same gesture across builds.

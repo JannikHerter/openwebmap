@@ -459,7 +459,10 @@ async function eachRun(
 }
 
 async function benchPan() {
-  console.log("pan: drag the map 700 px at zoom 15 in a city not seen before");
+  // Keep the entire gesture on screen. Dragging 700 px off a phone's edge can leave
+  // MapLibre waiting for the release, making every subsequent view time out.
+  const distance = mobile ? 200 : 700;
+  console.log(`pan: drag the map ${distance} px at zoom 15 in a city not seen before`);
   await eachRun(async (page, target, city) => {
     const vp = page.viewportSize() ?? { width: 1600, height: 1000 };
     {
@@ -467,19 +470,37 @@ async function benchPan() {
       await untilIdle(page, 0);
       const cx = vp.width * 0.6;
       const cy = vp.height / 2;
+      const touch = mobile ? await page.context().newCDPSession(page) : undefined;
       await startFrames(page);
       const t0 = await now(page);
-      await page.mouse.move(cx, cy);
-      await page.mouse.down();
+      if (touch) {
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x: cx, y: cy }],
+        });
+      } else {
+        await page.mouse.move(cx, cy);
+        await page.mouse.down();
+      }
       for (let s = 1; s <= 20; s++) {
-        await page.mouse.move(cx - s * 35, cy - s * 10);
+        const x = cx - (s * distance) / 20;
+        const y = cy - (s * distance) / 70;
+        if (touch)
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x, y }],
+          });
+        else await page.mouse.move(x, y);
         await page.waitForTimeout(16);
       }
-      await page.mouse.up();
+      if (touch)
+        await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      else await page.mouse.up();
       const released = await now(page);
       const settle = await untilIdle(page, released);
       const frames = await stopFrames(page);
       record(target, "pan", { ...frames, settleMs: settle, ...(await tileRequests(page, t0)) });
+      await touch?.detach();
     }
   });
 }
@@ -660,8 +681,9 @@ async function benchClick() {
   await eachRun(async (page, target, city) => {
     {
       await jumpTo(page, { center: [city.lon, city.lat], zoom: 17.5, pitch: 0, bearing: 0 });
-      await untilIdle(page, 0);
-      const spot = await page.evaluate(() => {
+      // All tiles can be loaded a few frames before any labels have been placed.
+      // Wait for MapLibre's idle event before looking for a place to click.
+      const spot = await page.evaluate(async () => {
         const map = (window as unknown as { __bench: { map(): unknown } }).__bench.map() as {
           getLayer(id: string): unknown;
           queryRenderedFeatures(o: object): Array<{
@@ -670,8 +692,18 @@ async function benchClick() {
           }>;
           project(c: [number, number]): { x: number; y: number };
           getCanvas(): HTMLCanvasElement;
+          once(type: "idle", listener: () => void): void;
+          triggerRepaint(): void;
         };
         if (!map.getLayer("pois")) return undefined;
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("map never became idle")), 30_000);
+          map.once("idle", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          map.triggerRepaint();
+        });
         const rect = map.getCanvas().getBoundingClientRect();
         const pois = map
           .queryRenderedFeatures({ layers: ["pois"] })
