@@ -160,6 +160,28 @@ class PerformanceBenchmark {
         }
     }
 
+    /**
+     * The animator and the native renderer finish separately. Under load an idle
+     * callback for the animation can arrive after the next move starts. Ask for
+     * a fresh fully rendered frame at the destination and let the UI process
+     * that frame's callbacks before starting the return timer.
+     */
+    private suspend fun finishMotion(view: MapView, map: MapLibreMap) {
+        frame()
+        val painted = CompletableDeferred<Unit>()
+        val listener = MapView.OnDidFinishRenderingFrameWithStatsListener { full, _ ->
+            if (full) painted.complete(Unit)
+        }
+        view.addOnDidFinishRenderingFrameListener(listener)
+        try {
+            map.triggerRepaint()
+            painted.await()
+        } finally {
+            view.removeOnDidFinishRenderingFrameListener(listener)
+        }
+        frame()
+    }
+
     private suspend fun motions(map: MapLibreMap, view: MapView) {
         fun camera(lon: Double, zoom: Double, tilt: Double = 0.0) = CameraUpdateFactory.newCameraPosition(
             CameraPosition.Builder().target(LatLng(COLOGNE.lat, lon)).zoom(zoom).tilt(tilt).bearing(0.0).build(),
@@ -191,10 +213,12 @@ class PerformanceBenchmark {
         }
 
         motion("pan", 6.91, 13.0)
+        finishMotion(view, map)
         val pan = System.nanoTime()
         settled(view) { map.moveCamera(camera(COLOGNE.lon, 13.0)) }
         report("pan.settle", ms(pan))
         motion("zoom", COLOGNE.lon, 16.8)
+        finishMotion(view, map)
         val zoom = System.nanoTime()
         settled(view) { map.moveCamera(camera(COLOGNE.lon, 13.0)) }
         report("zoom.settle", ms(zoom))
