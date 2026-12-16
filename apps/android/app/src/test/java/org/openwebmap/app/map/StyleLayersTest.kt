@@ -19,6 +19,26 @@ class StyleLayersTest {
     private fun sources(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("sources").jsonObject.keys
 
     @Test
+    fun `precomputed shields online and the same place in the layer order without their tiles`() {
+        val local = asset("local-shields")
+        val options = MapLayers(transit = true, cycling = true)
+        for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
+            val online = styleWithLayers(asset(name), options)
+            val offline = styleWithLayers(asset(name), options, local)
+            val before = ids(online)
+            val after = ids(offline)
+            assertTrue("owm-shields" in sources(online))
+            assertFalse("owm-shields" in sources(offline))
+            assertTrue("roads_shields_1" in before && "roads_shields_de" !in before)
+            assertTrue("roads_shields_1" !in after && "roads_shields_de" in after)
+            assertEquals(1, after.count { it == "backdrop-roads_shields" })
+            assertEquals(before.filterNot { "roads_shields" in it }, after.filterNot { "roads_shields" in it })
+            assertEquals(before.indexOf("roads_shields_3"), after.indexOf("roads_shields_de_3"))
+            assertEquals("asset://offline/fonts/{fontstack}/{range}.pbf", Json.parseToJsonElement(online).jsonObject.getValue("glyphs").jsonPrimitive.content)
+        }
+    }
+
+    @Test
     fun `without layers none of the optional ones nor their sources`() {
         val out = styleWithLayers(asset("light"), MapLayers())
         assertFalse(ids(out).any { it == "owm-hillshade" || it.startsWith("owm-indoor") || it.startsWith("owm-routes") || it.startsWith("owm-junctions") })

@@ -163,11 +163,12 @@ and gets no shield.
   (`backdrop-roads_shields`), without the outlines: every road there is outside our countries.
   For DE + NL + BE + LU the tiles are ~190 MB (z7–15, 777k tiles), about 14 CPU minutes and
   ~2.4 GB RAM with 8 threads (2026-12-10); the style is 131 kB instead of 671 kB.
-- **The Android app keeps the expressions** (`export-native-style.ts`, `shields:
-  "expressions"`, so its styles stay as they were): its offline regions are basemap extracts
-  (`build-offline.sh`) without the shields' tiles. Switching it means a shields extract per
-  region and a second file in the app's offline map; whether that pays off there isn't
-  measured.
+- **Android uses the same shield tiles online**. The four styles from
+  `export-native-style.ts` share a separate `local-shields.json` with the original
+  expressions. Downloaded regions only contain basemap extracts, so Android uses these
+  expressions to draw their shields. It also falls back to them on a server that cannot
+  serve the shield archive. Both the phone and Android Auto remember this per server
+  until the app process restarts. No extra download is needed for offline regions.
 
 ## Place names
 

@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.geo
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -156,22 +158,20 @@ private fun decompress(bytes: ByteArray, compression: Int): ByteArray = when (co
  * Tiles of one archive by z/x/y. Keeps the header and the directories it read (a few dozen kB
  * for the terrain); safe to use from several threads.
  */
-class PmTilesReader(private val maxDirectories: Int = 64, private val reader: RangeReader) {
+class PmTilesReader(maxDirectories: Int = 64, private val reader: RangeReader) {
     @Volatile private var header: PmTilesHeader? = null
-    private val directories = object : LinkedHashMap<Long, List<PmEntry>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<PmEntry>>?) = size > maxDirectories
-    }
+    private val headerLock = Mutex()
+    private val directories = TileCache<Long, List<PmEntry>>(maxDirectories)
 
-    suspend fun header(): PmTilesHeader =
+    suspend fun header(): PmTilesHeader = header ?: headerLock.withLock {
         header ?: parsePmHeader(reader.read(0, PM_HEADER_BYTES) ?: throw PmTilesException("no header")).also { header = it }
-
-    private suspend fun directory(h: PmTilesHeader, offset: Long, length: Long): List<PmEntry> {
-        synchronized(directories) { directories[offset] }?.let { return it }
-        val bytes = reader.read(offset, length.toInt()) ?: throw PmTilesException("no directory at $offset")
-        val entries = parsePmDirectory(decompress(bytes, h.internalCompression))
-        synchronized(directories) { directories[offset] = entries }
-        return entries
     }
+
+    private suspend fun directory(h: PmTilesHeader, offset: Long, length: Long): List<PmEntry> =
+        directories.get(offset) {
+            val bytes = reader.read(offset, length.toInt()) ?: throw PmTilesException("no directory at $offset")
+            parsePmDirectory(decompress(bytes, h.internalCompression))
+        }
 
     /** The tile's bytes (decompressed), or null where the archive has none. */
     suspend fun tile(z: Int, x: Int, y: Int): ByteArray? {

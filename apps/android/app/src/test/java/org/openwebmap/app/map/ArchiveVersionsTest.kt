@@ -113,6 +113,51 @@ class ArchiveVersionsTest {
     }
 
     @Test
+    fun `a missing or unusable shield archive switches only its server to local shields once`() {
+        val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = pool
+            createContext("/") { exchange ->
+                exchange.use {
+                    val code = when {
+                        it.requestURI.path.startsWith("/old/") -> 404
+                        it.requestURI.path.startsWith("/no-ranges/") -> 200
+                        else -> 206
+                    }
+                    if (code == 206) it.responseHeaders.add("Content-Range", "bytes 0-9/100")
+                    it.sendResponseHeaders(code, 10)
+                    val content = if (it.requestURI.path.startsWith("/new/")) "PMTiles\u0003ab" else "<!doctype "
+                    it.responseBody.write(content.toByteArray())
+                }
+            }
+            start()
+        }
+        server = http
+        val origin = "http://127.0.0.1:${http.address.port}"
+        val v = versions()
+        var changes = 0
+        v.onChange { changes++ }
+        val client = mapHttpClient({ origin }, v)
+        fun get(prefix: String) {
+            val url = "$origin/$prefix/tiles/shields.pmtiles"
+            val request = Request.Builder().url("$url?v=${v.token(url)}").header("Range", "bytes=0-9").build()
+            client.newCall(request).execute().use { assertEquals("PMTiles\u0003ab", it.body!!.string()) }
+        }
+
+        assertFalse(v.useLocalShields("$origin/old"))
+        repeat(2) { assertThrows(IOException::class.java) { get("old") } }
+        assertTrue(v.useLocalShields("$origin/old"))
+        assertEquals(1, changes)
+        assertThrows(IOException::class.java) { get("no-ranges") }
+        assertTrue(v.useLocalShields("$origin/no-ranges"))
+        assertThrows(IOException::class.java) { get("app-shell") }
+        assertTrue(v.useLocalShields("$origin/app-shell"))
+        get("new")
+        assertFalse(v.useLocalShields("$origin/new"))
+        assertEquals(3, changes)
+        assertEquals(0, v.generation)
+    }
+
+    @Test
     fun `the map's client refuses a range of a replaced archive, and takes it under the new token`() {
         var file = ByteArray(1000) { 1 }
         var etag = "\"build-1\""

@@ -43,6 +43,22 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
         }
     }
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val missingShields = HashSet<String>()
+
+    /**
+     * The web map's shield archive came after the basemap. Try it without waiting for a
+     * separate probe. If this server cannot supply it, both maps use their local expressions
+     * for the rest of the process. A change of server (including a path prefix) is independent.
+     */
+    internal fun useLocalShields(serverUrl: String): Boolean = synchronized(this) {
+        missingShields.isNotEmpty() && archiveKey(serverUrl + SHIELDS_PATH) in missingShields
+    }
+
+    internal fun shieldsUnavailable(url: HttpUrl) {
+        if (synchronized(this) { missingShields.add(archiveKey(url)) }) {
+            for (listener in listeners) listener()
+        }
+    }
 
     /** Counts the builds that replaced another one: part of a map's style key. */
     @Volatile var generation = 0
@@ -94,6 +110,8 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
     }
 
     companion object {
+        internal const val SHIELDS_PATH = "/tiles/shields.pmtiles"
+
         /** The archive's URL without its query: one entry per archive and server. */
         fun archiveKey(url: HttpUrl): String = url.newBuilder().query(null).fragment(null).build().toString()
 

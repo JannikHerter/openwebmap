@@ -1,5 +1,8 @@
 package org.openwebmap.app.core.geo
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -64,6 +67,20 @@ class PmTilesTest {
         assertEquals(1, reads.count { it.first == 0L })
         assertEquals(1, reads.count { it.first == archive.rootOffset })
         assertEquals(1, reads.count { it.first == archive.leafOffset })
+    }
+
+    @Test
+    fun `concurrent tile requests share the header and both directory reads`() = runTest {
+        val archive = Archive()
+        val offsets = mutableListOf<Long>()
+        val reader = PmTilesReader { offset, length ->
+            offsets += offset
+            delay(10)
+            archive.bytes.copyOfRange(offset.toInt(), (offset + length).toInt())
+        }
+        val results = List(8) { async { reader.tile(12, 2132, 1371) } }.awaitAll()
+        for (result in results) assertArrayEquals("deep".toByteArray(), result)
+        for (offset in listOf(0L, archive.rootOffset, archive.leafOffset)) assertEquals(1, offsets.count { it == offset })
     }
 
     @Test

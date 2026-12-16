@@ -55,7 +55,7 @@ fun onServer(url: okhttp3.HttpUrl, serverUrl: String): Boolean {
 }
 
 /**
- * The HTTP client for the map's tiles, fonts and sprites (MapLibre brings its own otherwise).
+ * The HTTP client for the map's tiles (MapLibre brings its own otherwise).
  * Like the API client it follows no redirects, and it refuses any address that is not on the
  * configured server: a redirect or a tampered style must not send the area someone looks at
  * to a third party (ADR 0004). An archive's range from another build than its URL names
@@ -69,8 +69,23 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
     .addInterceptor { chain ->
         val request = chain.request()
         if (!onServer(request.url, serverUrl())) throw IOException("map request outside the configured server")
-        val response = chain.proceed(request)
         val token = request.url.queryParameter(ARCHIVE_TOKEN)
+        val range = request.header("Range")
+        val shields = archives?.takeIf { token != null && range != null && request.url.encodedPath.endsWith(ArchiveVersions.SHIELDS_PATH) }
+        val shieldHeader = shields != null && range?.startsWith("bytes=0-") == true
+        val response = try {
+            chain.proceed(request)
+        } catch (e: IOException) {
+            // A cancelled prefetch while panning says nothing about the server. A failure
+            // reading the archive's header leaves no shields anywhere, so use the basemap's.
+            if (shieldHeader && !chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
+            throw e
+        }
+        if (shields != null && !response.isShieldRange(shieldHeader)) {
+            response.close()
+            if (!chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
+            throw IOException("the server did not supply a range of its road shield archive")
+        }
         if (archives != null && token != null && request.url.encodedPath.endsWith(".pmtiles") &&
             !archives.accepts(request.url, token, response.header("ETag"))
         ) {
@@ -80,6 +95,18 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
         response
     }
     .build()
+
+// A custom server can send an entire file or even a 206 range of its HTML app shell for
+// a missing archive. Check the PMTiles v3 signature once, without consuming the header.
+private fun Response.isShieldRange(header: Boolean): Boolean = when (code) {
+    304 -> true
+    206 -> !header || try {
+        peekBody(8).string() == "PMTiles\u0003"
+    } catch (_: IOException) {
+        false
+    }
+    else -> false
+}
 
 /** The query parameter that names an archive's build in the style (`basemap.pmtiles?v=…`). */
 const val ARCHIVE_TOKEN = "v"
@@ -96,6 +123,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         .followSslRedirects(false)
         .build()
 
+    // Photos, place cards and background refreshes can occupy all five slots for our one host.
+    // Search and directions get their own five, sharing the connections, timeouts and redirect rules.
+    private val foreground by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
+    }
+
     private fun url(path: String, query: List<Pair<String, String>>, base: String = baseUrl()): okhttp3.HttpUrl {
         if (base.isEmpty()) throw ApiException("no server set")
         val builder = "$base$path".toHttpUrlOrNull()?.newBuilder() ?: throw ApiException("bad server address")
@@ -103,14 +136,21 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         return builder.build()
     }
 
-    override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
-        execute(Request.Builder().url(url(path, query)).header("Accept", "application/json").build())
+    override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
+        val via = when (path) {
+            "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
+            "/api/transit/v6/plan" -> planClient
+            else -> client
+        }
+        return execute(Request.Builder().url(url(path, query)).header("Accept", "application/json").build(), via)
+    }
 
     override suspend fun postJson(path: String, body: String): HttpResponse =
         execute(
             Request.Builder().url(url(path, emptyList()))
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build(),
+            if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client,
         )
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
@@ -363,11 +403,11 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
      * on plans the server finds.
      */
     private val planClient by lazy {
-        client.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
+        foreground.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
     }
 
-    private suspend fun execute(request: Request): HttpResponse = suspendCancellableCoroutine { cont ->
-        val call = (if (request.url.encodedPath.endsWith("/api/transit/v6/plan")) planClient else client).newCall(request)
+    private suspend fun execute(request: Request, via: OkHttpClient = client): HttpResponse = suspendCancellableCoroutine { cont ->
+        val call = via.newCall(request)
 
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(

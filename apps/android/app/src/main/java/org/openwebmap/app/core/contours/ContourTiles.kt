@@ -4,6 +4,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.TileCache
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.floor
@@ -89,17 +90,12 @@ fun lngLatToTile(z: Int, at: LngLat): Pair<Int, Int> {
  * Contour tiles from a [DemSource]. Keeps the last decoded DEM tiles (a 512 px tile is 1 MB as
  * floats: fewer than the web app's 100) and the last contour tiles.
  */
-class ContourTiles(private val source: DemSource, private val demCacheSize: Int = 16, private val tileCacheSize: Int = 64) {
-    private val dems = lru<String, DemTile?>(demCacheSize)
-    private val tiles = lru<String, List<ContourLine>>(tileCacheSize)
+class ContourTiles(private val source: DemSource, demCacheSize: Int = 16, tileCacheSize: Int = 64) {
+    private val dems = TileCache<String, DemTile?>(demCacheSize)
+    private val tiles = TileCache<String, List<ContourLine>>(tileCacheSize)
 
-    private suspend fun dem(z: Int, x: Int, y: Int): DemTile? {
-        val key = "$z/$x/$y"
-        synchronized(dems) { if (dems.containsKey(key)) return dems[key] }
-        val tile = source.dem(z, x, y)
-        synchronized(dems) { dems[key] = tile }
-        return tile
-    }
+    private suspend fun dem(z: Int, x: Int, y: Int): DemTile? =
+        dems.get("$z/$x/$y") { source.dem(z, x, y) }
 
     /** The DEM of a contour tile: a quarter (or less) of a DEM tile below it (`fetchDem`). */
     private suspend fun heightTile(z: Int, x: Int, y: Int): HeightTile? {
@@ -111,11 +107,12 @@ class ContourTiles(private val source: DemSource, private val demCacheSize: Int 
     }
 
     /** The lines of tile z/x/y; none below zoom 11 or where there is no terrain. */
-    suspend fun lines(z: Int, x: Int, y: Int): List<ContourLine> {
+    suspend fun lines(z: Int, x: Int, y: Int): List<ContourLine> =
+        tiles.get("$z/$x/$y") { buildLines(z, x, y) }
+
+    private suspend fun buildLines(z: Int, x: Int, y: Int): List<ContourLine> {
         val levels = contourLevels(z)
         if (levels.isEmpty()) return emptyList()
-        val key = "$z/$x/$y"
-        synchronized(tiles) { tiles[key] }?.let { return it }
         val max = 1 shl z
         val neighbors = coroutineScope {
             (y - 1..y + 1).flatMap { iy ->
@@ -125,7 +122,7 @@ class ContourTiles(private val source: DemSource, private val demCacheSize: Int 
             }.awaitAll()
         }
         // (a neighbour missing at the archive's edge leaves a gap there instead of the whole tile)
-        var virtual = HeightTile.combineNeighbors(neighbors) ?: return emptyList<ContourLine>().also { synchronized(tiles) { tiles[key] = it } }
+        var virtual = HeightTile.combineNeighbors(neighbors) ?: return emptyList()
         if (virtual.width >= SUBSAMPLE_BELOW) {
             virtual = virtual.materialize(2)
         } else {
@@ -133,17 +130,11 @@ class ContourTiles(private val source: DemSource, private val demCacheSize: Int 
         }
         virtual = virtual.averagePixelCentersToGrid().materialize(1)
         val isolines = generateIsolines(levels[0], virtual, CONTOUR_EXTENT, 1)
-        val lines = isolines.flatMap { (ele, geoms) ->
+        return isolines.flatMap { (ele, geoms) ->
             val level = levels.indices.maxOf { i -> if (ele % levels[i] == 0.0) i else 0 }
             geoms.map { g ->
                 ContourLine(ele, level, List(g.size / 2) { i -> tilePointToLngLat(z, x, y, g[2 * i].toDouble(), g[2 * i + 1].toDouble()) })
             }
         }
-        synchronized(tiles) { tiles[key] = lines }
-        return lines
     }
-}
-
-private fun <K, V> lru(entries: Int) = object : LinkedHashMap<K, V>(16, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > entries
 }
