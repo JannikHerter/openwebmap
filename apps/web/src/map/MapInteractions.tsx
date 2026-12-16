@@ -278,6 +278,15 @@ export function MapInteractions() {
           close();
           dispatch({ type: "startMeasure", at: lngLat });
         }),
+        // (not while driving: the form would end the navigation)
+        ...(v === "navigating"
+          ? []
+          : [
+              menuButton(t("addPlaceMapMenu"), () => {
+                close();
+                dispatch({ type: "openAddPlace", lngLat });
+              }),
+            ]),
         menuButton(t("reportMapProblem"), () => {
           close();
           dispatch({ type: "openReport", lngLat });
@@ -298,6 +307,11 @@ export function MapInteractions() {
       const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
       if (stateRef.current.measure) {
         dispatch({ type: "measureAdd", at: lngLat });
+        return;
+      }
+      // "Add a missing place": a tap puts its pin there (on a shop's label too)
+      if (stateRef.current.view === "addPlace") {
+        dispatch({ type: "moveAddPlace", lngLat });
         return;
       }
       const pick = activePick.current;

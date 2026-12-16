@@ -389,6 +389,7 @@ export interface HistorySnapshot {
   outing?: AppState["outing"];
   /** A Tour's trip: the device's options to go back to (back there must not store its hike). */
   beforeTour?: AppState["beforeTour"];
+  addPlace?: AppState["addPlace"];
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
@@ -411,6 +412,11 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
   if (state.outing) snap.outing = state.outing;
   if (state.beforeTour) snap.beforeTour = state.beforeTour;
+  if (state.view === "addPlace" && state.addPlace) {
+    // a note on its way: back here later, its answer went to the page of then
+    const { sending: _sending, ...addPlace } = state.addPlace;
+    snap.addPlace = addPlace;
+  }
   return snap;
 }
 

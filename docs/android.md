@@ -244,7 +244,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   leaving it (`data/ReviewKeys.kt`), as an ES256 JWT of the same shape as the browser's; the
   places service checks it as it does the web app's. The card's footer reports a problem as an
   anonymous OpenStreetMap note through the places service (ADR 0006), opens the object in
-  OpenStreetMap's editor, and links to it. Directions show the warnings
+  OpenStreetMap's editor, and links to it. "Add a missing place" (a dropped pin's card, the end of the
+  search results) sends such a note with the place's name, kind and suggested tags
+  (`ui/AddPlaceUi.kt`, `core/text/MissingPlace.kt`, the web app's `ui/AddPlacePanel.tsx`); a
+  tap on the map moves its pin. Directions show the warnings
   along the route (60 points of it, as the web app's `samplesAlong`).
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
   image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or

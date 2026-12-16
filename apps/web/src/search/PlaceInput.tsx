@@ -60,6 +60,11 @@ interface Props {
   initialQuery?: string | undefined;
   /** The results list floats over the page, not cut off by a panel that scrolls. */
   floating?: boolean;
+  /**
+   * If set, the results end with "Can't find it? Add a missing place" (ui/AddPlacePanel.tsx),
+   * which hands over what was typed.
+   */
+  onAddMissing?: (query: string) => void;
 }
 
 const BRAND_PREFIX = "brand:";
@@ -156,6 +161,7 @@ export function PlaceInput({
   onBrand,
   initialQuery,
   floating,
+  onAddMissing,
 }: Props) {
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
@@ -192,6 +198,12 @@ export function PlaceInput({
     if (!value?.namedNear || previous?.lngLat !== value.lngLat || text === previous.name)
       setText(value?.name ?? "");
   }
+
+  // the row the arrow keys chose in sight, also "Add a missing place" after many results
+  useEffect(() => {
+    if (active >= 0)
+      document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [active, listId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the first query counts
   useEffect(() => {
@@ -405,6 +417,16 @@ export function PlaceInput({
           ...withOwnMatches(shownResults, shownStores, ownMatches),
         ],
   );
+  // "Can't find it?": the last option, after the results of a finished search
+  const addMissing =
+    onAddMissing && status === "idle" && text.trim().length >= 3 && text !== value?.name
+      ? () => {
+          // a kind of place ("Bäckerei", "pizza near me") is no name for it
+          onAddMissing(intent ? "" : text.trim());
+          inputRef.current?.blur();
+        }
+      : undefined;
+  const lastIndex = addMissing ? options.length : options.length - 1;
   const open =
     focused &&
     (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
@@ -571,11 +593,14 @@ export function PlaceInput({
             if (e.key === "ArrowDown") {
               e.preventDefault();
               picked.current = true;
-              setActive((i) => Math.min(options.length - 1, i + 1));
+              setActive((i) => Math.min(lastIndex, i + 1));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               picked.current = true;
               setActive((i) => Math.max(0, i - 1));
+            } else if (e.key === "Enter" && addMissing && active === options.length) {
+              e.preventDefault();
+              addMissing();
             } else if (e.key === "Enter") {
               const option = options[Math.max(active, 0)];
               const waiting = !fresh && text.trim().length >= 2;
@@ -666,6 +691,23 @@ export function PlaceInput({
           {status === "error" ? (
             <div className="result-status error" role="alert">
               {navigator.onLine ? t("searchError") : t("searchOffline")}
+            </div>
+          ) : null}
+          {/* also below results: the one searched for may not be among them */}
+          {addMissing ? (
+            <div
+              id={`${listId}-${options.length}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={active === options.length}
+              className={`result-add-place${active === options.length ? " active" : ""}`}
+              // keeps the field focused (its blur would close the list before the click)
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={addMissing}
+              onKeyDown={() => {}}
+            >
+              <Icon name="plus" size={18} />
+              {t("addPlaceMissing")}
             </div>
           ) : null}
         </div>

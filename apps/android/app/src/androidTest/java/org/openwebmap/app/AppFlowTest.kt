@@ -35,6 +35,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -87,6 +88,9 @@ import org.openwebmap.app.ui.PaneLayout
 import org.openwebmap.app.ui.chooseLayout
 import java.io.File
 import kotlin.math.abs
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The app's main journeys on a real device or emulator, with the server's answers from
@@ -1533,6 +1537,63 @@ class AppFlowTest {
         }
         Espresso.pressBack()
         compose.onNodeWithContentDescription(app.getString(R.string.layers)).assertIsDisplayed()
+    }
+
+    @Test
+    fun aMissingPlaceAddedAtAPinBecomesANoteWithSuggestedTags() {
+        org.junit.Assume.assumeFalse("the recorded answers: no note may reach OpenStreetMap", live)
+        launch()
+        val vm = vm()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapLongPress(LngLat(6.94, 50.94)) }
+        waitForText(app.getString(R.string.droppedPin))
+        compose.onNodeWithTag("addPlaceChip").performScrollTo().performClick()
+        waitForTag("addPlacePanel")
+        compose.onNodeWithTag("addPlaceSend").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("addPlaceName").performScrollTo().performTextInput("Physio Müller")
+        compose.onNodeWithTag("addPlaceKind").performScrollTo().performClick()
+        compose.onNodeWithTag("addPlaceKind:physiotherapist").performScrollTo().performClick()
+        compose.onNodeWithTag("addPlacePhone").performScrollTo().performTextInput("0221 123456")
+        // a tap on the map moves the pin, also on the map's places
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapTapped(LngLat(6.95, 50.941)) }
+        compose.waitUntil(5_000) { vm.ui.value.addPlace?.at == LngLat(6.95, 50.941) }
+        compose.onNodeWithTag("addPlaceSend").performScrollTo().assertIsEnabled().performClick()
+        waitForTag("addPlaceSent")
+        val note = kotlinx.serialization.json.Json.parseToJsonElement(fakeHttp().notes.single()).jsonObject
+        assertEquals(50.941, note.getValue("lat").jsonPrimitive.double, 1e-9)
+        assertEquals(6.95, note.getValue("lon").jsonPrimitive.double, 1e-9)
+        assertEquals(
+            listOf(
+                app.getString(R.string.addPlaceNoteTitle) + ": Physio Müller",
+                app.getString(R.string.addPlaceKind) + ": " + org.openwebmap.app.core.text.MISSING_KINDS.first { it.id == "physiotherapist" }.name(vm.strings.language),
+                "",
+                app.getString(R.string.addPlaceNoteTags) + ":",
+                "name=Physio Müller",
+                "healthcare=physiotherapist",
+                "phone=0221 123456",
+            ).joinToString("\n"),
+            note.getValue("text").jsonPrimitive.content,
+        )
+        // the pin stays where the note is
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapTapped(LngLat(6.96, 50.95)) }
+        assertEquals(LngLat(6.95, 50.941), vm.ui.value.addPlace?.at)
+        // kept on the phone with the note's link, and back to the pin's card
+        compose.onNodeWithTag("addPlaceSave").performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.any { it.note?.endsWith("/note/7") == true && it.place.lngLat == LngLat(6.95, 50.941) } }
+        compose.onNodeWithText(app.getString(R.string.close)).performScrollTo().performClick()
+        waitForTag("placePanel")
+        assertNull(vm.ui.value.addPlace)
+
+        // from a search: the pin is only where the map looks, nothing is sent before a tap put it
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.addMissingPlace("Bäckerei Schmitz") }
+        waitForTag("addPlacePanel")
+        compose.onNodeWithText(app.getString(R.string.addPlacePinFirst)).assertExists()
+        compose.onNodeWithTag("addPlaceKind").performScrollTo().performClick()
+        compose.onNodeWithTag("addPlaceKind:bakery").performScrollTo().performClick()
+        assertEquals("Bäckerei Schmitz", vm.ui.value.addPlace?.name)
+        compose.onNodeWithTag("addPlaceSend").performScrollTo().assertIsNotEnabled()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapTapped(LngLat(6.951, 50.942)) }
+        compose.onNodeWithTag("addPlaceSend").performScrollTo().assertIsEnabled()
+        assertEquals(1, fakeHttp().notes.size)
     }
 
     @Test

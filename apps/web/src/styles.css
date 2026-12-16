@@ -571,6 +571,18 @@ details[open] > summary:not(.plain)::after {
   color: var(--danger);
 }
 
+/* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
+.place-results > div.result-add-place {
+  align-items: center;
+  border-block-start: 1px solid var(--border);
+  color: var(--accent);
+}
+
+.place-results > div.result-add-place .icon {
+  margin-block-start: 0;
+  color: var(--accent);
+}
+
 .result-name {
   display: block;
   font-weight: 500;
@@ -4873,6 +4885,34 @@ body:has(.measure-bar) .offline-notice {
   flex-direction: column;
   gap: 6px;
   margin-top: 10px;
+}
+
+/* "Add a missing place" (ui/AddPlacePanel.tsx): a panel, the map beside it moves the pin */
+.add-place h2 {
+  font-size: 1.3em;
+  line-height: 1.25;
+  padding-top: 8px;
+  margin: 0 0 10px;
+}
+
+.add-place-pin {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+}
+
+.add-place-pin.unplaced {
+  font-weight: 600;
+}
+
+.add-place-pin .icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.add-place .report-actions {
+  margin-block: 12px;
 }
 
 .report-actions {

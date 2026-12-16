@@ -41,7 +41,7 @@ export function buildingAt(
 }
 
 /** The building itself in the search index, not a shop or flat in it. */
-const isBuilding = (p: Place) =>
+export const isBuilding = (p: Place) =>
   p.category === "place=house" || !!p.category?.startsWith("building=");
 
 /**

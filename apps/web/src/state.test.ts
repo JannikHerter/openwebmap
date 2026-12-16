@@ -15,6 +15,31 @@ import {
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
 describe("reducer", () => {
+  it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {
+    const at: [number, number] = [6.95, 50.94];
+    const first = reducer(initialState, { type: "openAddPlace", lngLat: at });
+    const form = first.addPlace?.form ?? 0;
+    const sending = reducer(first, { type: "addPlaceSending", form, sending: true });
+    expect(sending.addPlace?.sending).toBe(true);
+    // back there later: a form waiting for an answer that went to the page of then
+    expect(snapshotOf(sending).addPlace?.sending).toBeUndefined();
+    // closed while sending, another one opened: a new form
+    const second = reducer(reducer(sending, { type: "closeAddPlace" }), {
+      type: "openAddPlace",
+      lngLat: [6.96, 50.95],
+    });
+    expect(second.addPlace?.form).not.toBe(form);
+    const sent = { url: "https://www.openstreetmap.org/note/7", name: "A" };
+    expect(reducer(second, { type: "addPlaceSent", form, sent })).toBe(second);
+    expect(reducer(second, { type: "addPlaceSending", form, sending: false })).toBe(second);
+    // the pin stays while its note is on its way
+    const own = second.addPlace?.form ?? 0;
+    const busy = reducer(second, { type: "addPlaceSending", form: own, sending: true });
+    expect(reducer(busy, { type: "moveAddPlace", lngLat: at }).addPlace?.lngLat).toEqual([
+      6.96, 50.95,
+    ]);
+  });
+
   it("an Outing is for a walk or a ride, and its time leaves the walk's route alone", () => {
     const walk = { ...initialState, mode: "pedestrian" as const };
     const outing = reducer(walk, { type: "setOuting", outing: { approach: "transit" } });
