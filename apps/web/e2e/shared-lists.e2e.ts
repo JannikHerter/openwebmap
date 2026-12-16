@@ -81,8 +81,14 @@ test("a list is shared by link, shown on the map and saved as a copy", async ({
   await expect.poll(() => linkOf(page)).toContain("#list=");
   const withoutNotes = await linkOf(page);
   await dialog.getByRole("checkbox", { name: "Include my notes" }).check();
-  await expect.poll(() => linkOf(page)).not.toBe(withoutNotes);
-  const link = await linkOf(page);
+  // The dialog clears data-url while it compresses the list again. Keep the link we checked.
+  let link = "";
+  await expect
+    .poll(async () => {
+      link = await linkOf(page);
+      return link !== withoutNotes && /#list=.+/.test(link);
+    })
+    .toBe(true);
 
   // (a new page gets the project's settings: a phone in the "mobile" project)
   const other = await browser.newPage();
