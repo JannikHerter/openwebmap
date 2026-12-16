@@ -128,8 +128,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var bearing by remember { mutableStateOf(0.0) }
     var tilted by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
-    // how to use the street photos' layer, until a photo was opened from it (web: its hint)
-    var streetHintDone by rememberSaveable { mutableStateOf(false) }
+    // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
+    var showStreetHint by rememberSaveable { mutableStateOf(false) }
     // Explain a gap once, even when panning around outside the downloaded regions.
     val missingRegion = ui.offline && !ui.offlineCovered
     var coverageHintDone by rememberSaveable(missingRegion) { mutableStateOf(false) }
@@ -241,7 +241,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.Routes -> if (nav == null) tappedRoutes = tap
                     is MapTap.Air -> if (nav == null) tappedAir = vm.air.value.stations?.firstOrNull { it.id == tap.stationId }
                     MapTap.StreetPhoto -> {
-                        streetHintDone = true
+                        showStreetHint = false
                         vm.openStreetPhotos(at)
                     }
                     MapTap.Nothing -> vm.onMapTapped(at)
@@ -462,7 +462,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onTrafficSources = vm::openTrafficSources,
                     onBaseLayer = vm::setBaseLayer,
                     onRadar = vm::setRadar,
-                    onLayers = vm::setMapLayers,
+                    onLayers = { layers ->
+                        if (layers.streetPhotos != prefs.layers.streetPhotos) showStreetHint = layers.streetPhotos
+                        vm.setMapLayers(layers)
+                    },
                     tilted = tilted,
                     on3d = { controller?.toggle3d() },
                     indoorLevels = indoorLevels,
@@ -478,10 +481,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         // (the publishers' own lines: plain text, MapButtons links the licences in them)
                         is ImageryNote.Credit -> "${stringResource(R.string.imageryCredit)}: ${note.attributions.joinToString(" · ")}"
                     },
+                    streetHint = {
+                        // Leave the map clear for a place, directions or the area reachable from a place.
+                        if (showStreetHint && prefs.layers.streetPhotos && !ui.offline && ui.panel == Panel.HOME) {
+                            StreetPhotoHint(zoom < STREET_TILES_MIN_ZOOM) { showStreetHint = false }
+                        }
+                    },
                     offlineNote = when {
-                        // the street photos' lines start at zoom 10 (web: StreetPhotosLayer's hint)
-                        !ui.offline && prefs.layers.streetPhotos && zoom < STREET_TILES_MIN_ZOOM -> stringResource(R.string.streetPhotosZoomIn)
-                        !ui.offline && prefs.layers.streetPhotos && !streetHintDone -> stringResource(R.string.streetPhotosHint)
                         !ui.offline -> null
                         explainGap -> stringResource(R.string.offlineNoMapHere)
                         else -> stringResource(R.string.offlineBadge)
