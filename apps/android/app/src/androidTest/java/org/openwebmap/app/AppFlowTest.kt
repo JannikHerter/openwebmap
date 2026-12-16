@@ -2,6 +2,7 @@ package org.openwebmap.app
 
 import android.content.Intent
 import android.os.Build
+import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -68,6 +69,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.updateLayoutParams
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.core.app.ApplicationProvider
@@ -104,6 +106,7 @@ import org.openwebmap.app.ui.PaneLayout
 import org.openwebmap.app.ui.chooseLayout
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -469,6 +472,35 @@ class AppFlowTest {
         compose.onNodeWithTag("navStop").performClick()
         waitForTag("searchBar")
         assertNull(app.container.navigation.state.value)
+    }
+
+    @Test
+    fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
+        val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density
+        org.junit.Assume.assumeFalse("a hinge sets its own panel size", currentFold(dp)?.separating == true)
+        waitForTag("route-0")
+        compose.onNodeWithTag("startButton").performClick()
+        waitForTag("navFooter")
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.tilt > 0 } }
+
+        // Resize the same Compose view, keeping the insets and the driver's position fixed.
+        fun topPadding(heightDp: Int): Double {
+            scenario!!.onActivity { activity ->
+                val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                content.getChildAt(0).updateLayoutParams {
+                    width = (560 * dp).roundToInt()
+                    height = (heightDp * dp).roundToInt()
+                }
+            }
+            compose.waitForIdle()
+            val padding = onMap { map, _ -> map.cameraPosition.padding!! }
+            assertEquals(320.0 * dp, padding[0] + padding[2], 1.0)
+            return padding[1]
+        }
+
+        // Top padding takes 30% of the free height, so a 200 dp shorter window needs 60 dp less.
+        assertEquals(60.0 * dp, topPadding(460) - topPadding(260), 1.0)
     }
 
     @Test
