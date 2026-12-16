@@ -16,6 +16,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -223,8 +224,8 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
-            val navigating by remember(vm) { vm.nav.map { it != null }.distinctUntilChanged() }
-                .collectAsStateWithLifecycle(initialValue = vm.nav.value != null)
+            val nav = vm.nav.collectAsStateWithLifecycle()
+            val navigating by remember(nav) { derivedStateOf { nav.value != null } }
             val feature by remember { folds }.collectAsStateWithLifecycle(initialValue = null)
             // whenever another server is set (and at the start, like onStart)
             androidx.compose.runtime.LaunchedEffect(prefs.serverUrl) { checkLocalNetwork() }
