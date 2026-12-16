@@ -37,7 +37,14 @@ SELECT * FROM read_csv(getvariable('categories'), header = true, all_varchar = t
 CREATE TABLE candidates AS
 SELECT id, names.primary AS name, brand.wikidata AS brand_wikidata,
        bbox.xmin AS lon, bbox.ymin AS lat, taxonomy.hierarchy AS hierarchy, confidence,
-       websites[1] AS website, phones[1] AS phone, addresses[1] AS address,
+       websites[1] AS website,
+       -- German numbers with the country code twice, "+49 49 2203 92610" for 02203 92610
+       -- (a fifth of them, mostly Foursquare's and BrightQuery's); only Ostfriesland's area
+       -- codes start with 049, and there it stays
+       CASE WHEN addresses[1].country = 'DE' AND starts_with(phones[1], '+4949')
+             AND NOT (bbox.xmin BETWEEN 6.6 AND 8.4 AND bbox.ymin BETWEEN 52.7 AND 54.0)
+            THEN '+49' || phones[1][6:] ELSE phones[1] END AS phone,
+       addresses[1] AS address,
        sources[1].dataset AS dataset
 FROM read_parquet(getvariable('places'))
 WHERE bbox.xmin BETWEEN getvariable('bbox')[1] AND getvariable('bbox')[3]

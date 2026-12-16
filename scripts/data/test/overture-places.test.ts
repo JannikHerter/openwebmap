@@ -22,6 +22,7 @@ interface Fixture {
   brand?: string;
   dataset?: string;
   freeform?: string;
+  phone?: string;
 }
 
 const q = (s: string | undefined) => (s === undefined ? "NULL" : `'${s.replaceAll("'", "''")}'`);
@@ -33,7 +34,7 @@ const row = (p: Fixture) => `(
   {'primary': ${q(p.hierarchy.at(-1))}, 'hierarchy': [${p.hierarchy.map(q).join(", ")}]},
   ${p.confidence ?? 0.95},
   ['https://example.org/${p.id}'],
-  ['+49 221 1234'],
+  [${q(p.phone ?? "+49 221 1234")}],
   [{'freeform': ${q(p.freeform ?? "Hauptstraße 5")}, 'locality': 'Köln', 'postcode': '50667',
     'country': ${q(p.country ?? "DE")}}],
   [{'dataset': ${q(p.dataset ?? "meta")}}],
@@ -49,6 +50,8 @@ const PLACES: Fixture[] = [
     at: [6.958, 50.941],
     hierarchy: ["health_care", "dentist", "dental_clinic"],
     dataset: "BrightQuery",
+    // the country code twice, as Overture has a fifth of the German numbers
+    phone: "+4949221123456",
   },
   {
     id: "ov-pizza",
@@ -211,7 +214,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
       importance: 0,
       extra: {
         website: "https://example.org/ov-dentist",
-        phone: "+49 221 1234",
+        phone: "+49221123456",
         "overture:id": "ov-dentist",
         "overture:source": "BrightQuery",
       },

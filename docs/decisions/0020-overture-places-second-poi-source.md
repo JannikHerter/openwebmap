@@ -5,7 +5,7 @@ Status: proposed (2026-12-16)
 ## Context
 OSM in our region misses many small shops, doctors' practices and offices. In central Köln
 OSM has 8,036 named places, 427 of them health places; the Overture Maps Foundation's places
-theme has 4,522 more there that OSM lacks, 661 of them health places (practices in a shared
+theme has 4,467 more there that OSM lacks, 660 of them health places (practices in a shared
 medical centre, physiotherapists, dentists). People look for exactly these on a map.
 
 Overture's places are open (CDLA-Permissive-2.0; Foursquare's Apache-2.0, All the Places'

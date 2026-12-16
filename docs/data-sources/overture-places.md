@@ -1,7 +1,7 @@
 # Places from Overture Maps (shops, doctors, offices OSM lacks)
 
 OSM in our region misses many small shops, doctors' practices and offices: in central Köln
-OSM has 427 named health places, Overture knows 661 more. The map and search take them from
+OSM has 427 named health places, Overture knows 660 more. The map and search take them from
 the **Overture Maps Foundation**'s places theme, without the ones OSM has (ADR 0020).
 
 | | |
@@ -97,18 +97,18 @@ click on it opens a card from the map label (name, kind and the source's credit)
 
 | Source | Places of our kinds | Already in OSM | Overture's doubles | Added |
 |---|---:|---:|---:|---:|
-| Meta | 800,867 | 440,066 | 2,773 | 358,028 |
-| BrightQuery | 597,517 | 202,286 | 244 | 394,987 |
-| Microsoft | 264,572 | 101,267 | 657 | 162,648 |
-| Foursquare | 181,653 | 47,152 | 652 | 133,849 |
-| Uberall | 66,494 | 31,037 | 296 | 35,161 |
-| All the Places | 33,530 | 18,644 | 143 | 14,743 |
-| Krick, PinMeTo, DAC, OpenTravel | 7,333 | 3,440 | 4 | 3,889 |
-| **All** | **1,951,966** | **843,892** | **4,769** | **1,103,305** |
+| Meta | 800,867 | 441,226 | 2,760 | 356,881 |
+| BrightQuery | 597,517 | 203,294 | 244 | 393,979 |
+| Microsoft | 264,572 | 102,399 | 652 | 161,521 |
+| Foursquare | 181,653 | 48,083 | 649 | 132,921 |
+| Uberall | 66,494 | 31,090 | 296 | 35,108 |
+| All the Places | 33,530 | 18,671 | 141 | 14,718 |
+| Krick, PinMeTo, DAC, OpenTravel | 7,333 | 3,445 | 4 | 3,884 |
+| **All** | **1,951,966** | **848,208** | **4,746** | **1,099,012** |
 
 | Area | Named OSM places | Overture adds | of them health | shops | food | services |
 |---|---:|---:|---:|---:|---:|---:|
-| Köln centre (6.90,50.925–6.98,50.965) | 8,036 (427 health) | 4,522 | 661 | 1,268 | 881 | 1,208 |
+| Köln centre (6.90,50.925–6.98,50.965) | 8,036 (427 health) | 4,467 | 660 | 1,244 | 858 | 1,202 |
 | Köln-Porz (7.04,50.88–7.08,50.89) | 331 (46 health) | 127 | 27 | 33 | 16 | 38 |
 
 Sizes: `overlays.pmtiles` +TODO MB; the search index (DE + NL + BE + LU) 5.7 → 6.3 GB,
@@ -133,6 +133,11 @@ p50 13.6 → 17.6 ms, p99 94 → 127 ms.
   "Report a problem" leaves an OSM note saying so (`(Overture Maps place, not in OSM: <id>)`),
   for a mapper to add the place, or to map it as closed (`disused:shop=*`), which drops it
   at the next build.
+- A fifth of the German phone numbers have the country code twice ("+49 49 2203 92610" for
+  02203 92610; half of Foursquare's): the build drops the second one, except where
+  Ostfriesland's 049 area codes make it ambiguous (~5,700 numbers keep it). Other
+  countries' numbers are left as they are (their doubled-looking ones, +31 31…, +41 41 …,
+  are real area codes).
 - Fixes in OSM win: once OSM has the place, the next build leaves Overture's out.
 - The Android app's offline maps don't have them (they are cut from the basemap only), its
   offline search does (cut from the search index).
