@@ -41,6 +41,38 @@ Option 2: `POST /api/places/v1/notes` in `apps/places` creates an anonymous note
   own images sets it in `infra/.env`. e2e tests intercept the request and never create
   notes at all.
 
+## "Add a missing place" (2026-12-15)
+Users miss shops and doctors that exist (central Köln, December 2026: Overture Maps has
+~9,900 confident places there without an OSM counterpart, next to OSM's ~7,850 named ones).
+The long-term fix is getting them into OSM, so the apps ask for them where people notice:
+"Can't find it? Add a missing place" at the end of the search results, "Add a place here" on
+a dropped pin's card, and "Add a missing place here" in the map's menu (web). A short form asks
+for the name, a kind from a list of common ones (shops, practices, food; "something else"
+needs a word on what it is), and optional opening hours, website, phone and a note; the
+pin is moved by tapping the map (or dragging it, web). It sends an ordinary note through the
+same endpoint and limits, its text in the user's language plus the tags it suggests, one per
+line, so a mapper can paste them into an editor:
+
+```
+Missing place: Physio Müller
+Kind of place: Physiotherapist
+Opening hours: Mo–Fr 8–18
+
+Suggested tags:
+name=Physio Müller
+healthcare=physiotherapist
+website=https://physio-mueller.de/
+phone=0221 123456
+```
+
+Opening hours stay words (what people type isn't `opening_hours` syntax). A website counts
+against the lower link limit. Afterwards the app says what happens next (a volunteer adds it,
+then our next monthly data update shows it) and offers to keep the place among the saved
+places with the note's link, as a reminder on the device (no new storage). Web:
+`ui/missingPlace.ts`, `ui/AddPlacePanel.tsx`; Android: `core/text/MissingPlace.kt`,
+`ui/AddPlaceUi.kt`. Follow-ups: adding the place directly with the user's OSM account
+(option 3), and "Is this place still here?" questions from Overture data.
+
 ## Consequences
 - If OSM starts rejecting or limiting our server, add option 3 (OAuth 2 PKCE, e.g.
   osm-auth) as "send with my OSM account", and keep anonymous notes for low volumes.

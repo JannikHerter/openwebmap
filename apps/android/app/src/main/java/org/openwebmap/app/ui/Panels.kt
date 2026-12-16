@@ -176,6 +176,7 @@ fun PanelContent(
         Panel.TIMELINE -> ui.timeline?.let { TimelinePanel(vm, it, prefs) }
         Panel.SHARED_LIST -> SharedListPanel(vm, saved)
         Panel.HIKES -> ui.hikes?.let { HikesPanel(vm, it) }
+        Panel.ADD_PLACE -> ui.addPlace?.let { AddPlacePanel(vm, it) }
     }
 }
 
@@ -433,6 +434,23 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                     )
                 }
+                // the one searched for may be missing from the map: easy to tell OpenStreetMap
+                // (also below results: it may not be among them; web: PlaceInput's last row)
+                if (ui.searchTarget == SearchTarget.EXPLORE && ui.searchLoad == Load.DONE && ui.query.trim().length >= 3) {
+                    item(key = "addMissing") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                                keyboard?.hide()
+                                // a kind of place ("Bäckerei", "pizza near me") is no name for it
+                                vm.addMissingPlace(if (intent != null) "" else ui.query)
+                            }.heightIn(min = 56.dp).padding(horizontal = 16.dp).testTag("addMissingPlace"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OwmIcon(R.drawable.ic_plus, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.addPlaceMissing), Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
             }
         }
     }
@@ -564,6 +582,16 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 leadingIcon = { OwmIcon(R.drawable.ic_timer, null, size = 18.dp) },
                 modifier = Modifier.testTag("reachChip"),
             )
+            // a spot or a house without a place: the one the user looks for may be missing (web:
+            // PlaceCard's "Add a place here")
+            if (place.isPin || place.category == "place=house" || place.category?.startsWith("building=") == true) {
+                AssistChip(
+                    onClick = { vm.openAddPlace(place.lngLat) },
+                    label = { Text(stringResource(R.string.addPlaceHere)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_plus, null, size = 18.dp) },
+                    modifier = Modifier.testTag("addPlaceChip"),
+                )
+            }
             if (place.isPin) {
                 AssistChip(
                     onClick = { vm.directionsFrom(place) },

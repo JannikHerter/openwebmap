@@ -18,7 +18,7 @@ import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
 import { IndoorLevels } from "./map/IndoorLevels.tsx";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
-import { MapFailure, MapView, useMap } from "./map/MapView.tsx";
+import { currentView, MapFailure, MapView, useMap } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { RoutePopups } from "./map/RoutePopups.tsx";
@@ -58,6 +58,7 @@ const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "Traf
 const SettingsPanel = lazyNamed(() => import("./ui/SettingsPanel.tsx"), "SettingsPanel");
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
+const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
@@ -224,7 +225,9 @@ function SearchBar() {
                     ? dispatch({ type: "backFromArea" })
                     : view === "reach" && place
                       ? dispatch({ type: "showPlace", place })
-                      : dispatch({ type: view === "place" ? "closePlace" : "home" })
+                      : view === "addPlace"
+                        ? dispatch({ type: "closeAddPlace" })
+                        : dispatch({ type: view === "place" ? "closePlace" : "home" })
               }
             >
               <Icon name="back" />
@@ -284,6 +287,10 @@ function SearchBar() {
             brand,
             ...(view === "place" && place ? { anchor: place } : {}),
           })
+        }
+        // the pin starts where the map looks: the user puts it on the place before sending
+        onAddMissing={(name) =>
+          dispatch({ type: "openAddPlace", lngLat: currentView().center, name, placed: false })
         }
       />
     </div>
@@ -434,6 +441,8 @@ function Panel({
       <TrafficPanel />
     ) : view === "settings" ? (
       <SettingsPanel />
+    ) : view === "addPlace" ? (
+      <AddPlacePanel />
     ) : (
       <HomePanel />
     );

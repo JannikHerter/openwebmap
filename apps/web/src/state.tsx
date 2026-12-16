@@ -49,6 +49,7 @@ export type View =
   | "settings"
   | "reach"
   | "hikes"
+  | "addPlace"
   | "navigating";
 
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "too-far" | "error";
@@ -138,6 +139,10 @@ export interface AppState {
   measure?: Array<[number, number]>;
   /** "Report a problem" dialog open for this spot. */
   report?: Report;
+  /** "Add a missing place" (view "addPlace"). */
+  addPlace?: AddPlace;
+  /** How many of its forms were opened: each one's `form`, never used twice. */
+  addPlaceForms?: number;
   /**
    * An Outing (GLOSSARY.md) around the trip, which is its Tour (on foot or by bike): how the
    * Approach and the Return go and where they start. Its time is `transitTime`.
@@ -221,6 +226,12 @@ export type Action =
   | { type: "stopMeasure" }
   | ({ type: "openReport" } & Report)
   | { type: "closeReport" }
+  | { type: "openAddPlace"; lngLat: LngLat; name?: string; placed?: boolean }
+  | { type: "moveAddPlace"; lngLat: LngLat }
+  | { type: "addPlaceSending"; form: number; sending: boolean }
+  | { type: "addPlaceSent"; form: number; sent: NonNullable<AddPlace["sent"]> }
+  /** Back from "Add a missing place": to the card it came from, else the map. */
+  | { type: "closeAddPlace" }
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
   | { type: "setOptions"; options: Partial<RouteOptions> }
@@ -409,6 +420,7 @@ function home(state: AppState): AppState {
     picking: _picking,
     brand: _brand,
     nearbyIntent: _intent,
+    addPlace: _addPlace,
     ...rest
   } = state;
   return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
@@ -418,6 +430,30 @@ function home(state: AppState): AppState {
 function afterTour(state: AppState): AppState {
   const { beforeTour, ...rest } = state;
   return beforeTour ? { ...rest, ...beforeTour } : state;
+}
+
+/** The form of "Add a missing place" (ui/AddPlacePanel.tsx). */
+export interface AddPlace {
+  /** Its pin: map taps and dragging move it, until the note is sent (the note's place). */
+  lngLat: LngLat;
+  /**
+   * Whether the user put the pin there. From a search it starts at the map's centre, which
+   * isn't where the place is: the note waits until a tap or drag placed it.
+   */
+  placed: boolean;
+  /** The name searched for, if it came from a search. */
+  name?: string;
+  /** The view it was opened from, which Cancel and Close go back to. */
+  from: View;
+  /**
+   * Which form this is (`AppState.addPlaceForms`): a new one starts empty (its panel's key),
+   * and the answer to an earlier one's note isn't this one's.
+   */
+  form: number;
+  /** The note is on its way: the pin stays where it was sent from. */
+  sending?: boolean;
+  /** The note it became, and what "Save" keeps of the form. */
+  sent?: { url: string; name: string; category?: string };
 }
 
 export function reducer(state: AppState, action: Action): AppState {
@@ -644,6 +680,45 @@ export function reducer(state: AppState, action: Action): AppState {
       const { report: _report, ...rest } = state;
       return rest;
     }
+    case "openAddPlace": {
+      // (map taps put the pin, not measuring points)
+      const { measure: _measure, ...rest } = state;
+      return {
+        ...rest,
+        view: "addPlace",
+        addPlace: {
+          lngLat: action.lngLat,
+          placed: action.placed ?? true,
+          ...(action.name ? { name: action.name } : {}),
+          from: state.view === "addPlace" ? (state.addPlace?.from ?? "home") : state.view,
+          form: (state.addPlaceForms ?? 0) + 1,
+        },
+        addPlaceForms: (state.addPlaceForms ?? 0) + 1,
+      };
+    }
+    case "moveAddPlace":
+      return state.addPlace && !state.addPlace.sent && !state.addPlace.sending
+        ? { ...state, addPlace: { ...state.addPlace, lngLat: action.lngLat, placed: true } }
+        : state;
+    // (the answer for a form closed meanwhile isn't another one's)
+    case "addPlaceSending": {
+      if (state.addPlace?.form !== action.form) return state;
+      const { sending: _sending, ...addPlace } = state.addPlace;
+      return { ...state, addPlace: action.sending ? { ...addPlace, sending: true } : addPlace };
+    }
+    case "addPlaceSent": {
+      if (state.addPlace?.form !== action.form) return state;
+      const { sending: _sending, ...addPlace } = state.addPlace;
+      return { ...state, addPlace: { ...addPlace, sent: action.sent } };
+    }
+    case "closeAddPlace": {
+      // back to where it was opened (directions keep their routes)
+      const { addPlace, ...rest } = state;
+      const from = addPlace?.from ?? "home";
+      if (from === "home" || ((from === "place" || from === "reach") && !rest.place))
+        return home(rest);
+      return { ...rest, view: from };
+    }
     case "stopMeasure": {
       const { measure: _measure, ...rest } = state;
       return rest;
@@ -805,6 +880,7 @@ export function reducer(state: AppState, action: Action): AppState {
         lookedUp: _lookedUp,
         outing: _outing,
         beforeTour: _beforeTour,
+        addPlace: _addPlace,
         ...rest
       } = state;
       // Back restores the trip, but our personal speeds apply to every trip.
@@ -830,6 +906,9 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
       const tour = action.snapshot.beforeTour;
       if (tour) next.beforeTour = { ...tour, options: { ...tour.options, speeds } };
+      if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
+      // (a page of the form whose pin is gone: the map)
+      else if (next.view === "addPlace") next.view = "home";
       // Going back across a change such as EV range won't trigger a new request.
       // Compare the same inputs as RouteController, including incomplete stop rows.
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);

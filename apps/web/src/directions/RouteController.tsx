@@ -27,9 +27,13 @@ export function RouteController() {
   useEffect(() => rememberTrack(state.track), [state.track]);
   const dispatch = useDispatch();
   // Inspecting a place along the route keeps the trip active. Fetching it again on Back
-  // would replace the user's chosen alternative with the first route.
+  // would replace the user's chosen alternative with the first route. The same under
+  // "Add a missing place" opened from such a view.
+  const shown = view === "addPlace" ? (state.addPlace?.from ?? "home") : view;
   const active =
-    view === "directions" || view === "navigating" || (view === "place" && !!state.fromAlongRoute);
+    shown === "directions" ||
+    shown === "navigating" ||
+    (shown === "place" && !!state.fromAlongRoute);
   const complete =
     waypoints.length >= 2 && !waypoints.includes(null) && !invalidTruck(mode, options);
   const key = routeRequestKey(state);
