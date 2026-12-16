@@ -97,21 +97,26 @@ click on it opens a card from the map label (name, kind and the source's credit)
 
 | Source | Places of our kinds | Already in OSM | Overture's doubles | Added |
 |---|---:|---:|---:|---:|
-| Meta | 800,867 | 441,226 | 2,760 | 356,881 |
-| BrightQuery | 597,517 | 203,294 | 244 | 393,979 |
-| Microsoft | 264,572 | 102,399 | 652 | 161,521 |
-| Foursquare | 181,653 | 48,083 | 649 | 132,921 |
-| Uberall | 66,494 | 31,090 | 296 | 35,108 |
-| All the Places | 33,530 | 18,671 | 141 | 14,718 |
-| Krick, PinMeTo, DAC, OpenTravel | 7,333 | 3,445 | 4 | 3,884 |
-| **All** | **1,951,966** | **848,208** | **4,746** | **1,099,012** |
+| Meta | 800,867 | 441,366 | 2,760 | 356,741 |
+| BrightQuery | 597,517 | 203,326 | 244 | 393,947 |
+| Microsoft | 264,572 | 102,469 | 655 | 161,448 |
+| Foursquare | 181,653 | 48,101 | 651 | 132,901 |
+| Uberall | 66,494 | 31,127 | 298 | 35,069 |
+| All the Places | 33,530 | 18,675 | 141 | 14,714 |
+| Krick, PinMeTo, DAC, OpenTravel | 7,333 | 3,446 | 4 | 3,883 |
+| **All** | **1,951,966** | **848,510** | **4,753** | **1,098,703** |
+
+(The areas below are from the run before names in capitals were folded, which took out 309
+places in all.)
 
 | Area | Named OSM places | Overture adds | of them health | shops | food | services |
 |---|---:|---:|---:|---:|---:|---:|
 | Köln centre (6.90,50.925–6.98,50.965) | 8,036 (427 health) | 4,467 | 660 | 1,244 | 858 | 1,202 |
 | Köln-Porz (7.04,50.88–7.08,50.89) | 331 (46 health) | 127 | 27 | 33 | 16 | 38 |
 
-Sizes: `overlays.pmtiles` 629 → 693 MB (+64 MB, +10 %, the same OSM extract); the search
+Sizes: `overlays.pmtiles` 629 → 693 MB (+64 MB, +10 %, the same OSM extract); `pois.pmtiles`,
+the `pois` layer alone for the Android app's offline regions, 13.5 → 82.9 MB, its cut for
+Nordrhein-Westfalen 2.5 → 15.8 MB (that region's map is 673 MB, its routing tiles 1.7 GB); the search
 index (DE + NL + BE + LU) 5.7 → 6.3 GB, 6.97 M → 7.93 M documents, its build ~29 → ~33 min and its peak memory 3.14 → 3.45 GB.
 
 **Search quality** (`apps/geocoder/eval`, holdout set, 3,177 queries, the index with and

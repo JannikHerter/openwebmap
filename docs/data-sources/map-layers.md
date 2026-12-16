@@ -16,8 +16,9 @@ Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
 
 **Extra POIs offline.** The same build writes the `pois` layer alone into
-`data/tiles/pois.pmtiles` (13.5 MB for the seven countries): `build-offline.sh` cuts each
-offline region's `<id>.<build>.pois.pmtiles` from it (2.5 MB for Nordrhein-Westfalen; a cut of
+`data/tiles/pois.pmtiles` (82.9 MB for the seven countries, 13.5 MB of it OSM's, the rest the
+Overture places, docs/data-sources/overture-places.md): `build-offline.sh` cuts each
+offline region's `<id>.<build>.pois.pmtiles` from it (15.8 MB for Nordrhein-Westfalen, 2.5 MB without Overture; a cut of
 the whole overlays would be 114 MB, mostly routes and indoor maps the app switches off
 offline). The monthly update pushes it with the overlays ([android.md](../android.md#offline)).
 

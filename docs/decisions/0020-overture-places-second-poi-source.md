@@ -40,7 +40,8 @@ Options looked at:
 
 ## Consequences
 - ~1.1 M more places in the seven countries; the search index grows ~10 % (+0.6 GB for four
-  countries), the overlays archive by ~64 MB (+10 %); the build ~6 min. Search answers a nearby
+  countries), the overlays archive by ~64 MB (+10 %), and the Android app's offline POIs with
+  them (Nordrhein-Westfalen 2.5 → 15.8 MB, next to a 673 MB map); the build ~6 min. Search answers a nearby
   "pharmacy" with an Overture one when it is nearer than OSM's. Search latency grew more
   than the index (p50 +29 %, p99 +35 % for +14 % documents): worth a look if it matters.
 - Map and search stay in step on one machine (`update-region.sh` waits for the places);
