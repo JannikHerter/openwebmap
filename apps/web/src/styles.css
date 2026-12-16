@@ -3595,7 +3595,7 @@ details[open] > summary:not(.plain)::after {
 @media (max-width: 767px) {
   .radar-bar {
     inset-inline-start: 8px;
-    inset-inline-end: 64px;
+    inset-inline-end: var(--controls-space);
     width: auto;
     transform: none;
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
@@ -5522,10 +5522,21 @@ body:has(.measure-bar) .offline-notice {
 /* phone on its side: instruction and trip bar side by side in the left half, the map with
    the position on the right (stacked, they covered almost all of a 360 px tall screen) */
 @media (max-height: 480px) and (orientation: landscape) {
-  /* The trip bar can wrap to two rows. The instructions sit beside the controls. */
+  /* The trip bar can wrap to two rows. The instructions sit beside the controls.
+     The legends need room for the second column even below the sidebar breakpoint. */
+  .view-navigating .radar-bar {
+    --controls-space: 114px;
+    --panel-width: min(46vw, 420px);
+    overflow-wrap: anywhere;
+  }
   .view-navigating .map-controls {
     bottom: 134px;
     max-height: calc(100dvh - 134px - 12px);
+  }
+  @media (width > 767px) and (height < 338px) {
+    .view-navigating .radar-bar {
+      --controls-space: 214px;
+    }
   }
   @media (width > 767px) {
     .view-navigating .layers-panel {

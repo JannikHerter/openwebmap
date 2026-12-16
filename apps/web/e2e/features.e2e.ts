@@ -2506,9 +2506,13 @@ test("short windows keep the map buttons clear of the categories", async ({ page
 });
 
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ air: true })),
+  );
   await page.goto(COLOGNE_DUESSELDORF.replace("?", "?simulate=1&"));
   await page.locator(".start-button").click({ timeout: 20_000 });
   await expect(page.locator(".navigation")).toBeVisible();
+  await expect(page.locator(".air-legend")).toBeVisible();
   for (const width of [684, 512]) {
     await page.setViewportSize({ width, height: 384 });
     await checkMapButtons(page, 7);
