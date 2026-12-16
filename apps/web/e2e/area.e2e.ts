@@ -1,5 +1,5 @@
 import type { TrafficSummaryResponse, WarningsResponse } from "@openwebmap/shared";
-import { expect, type Page, type Request, test } from "./fixtures.ts";
+import { expect, jumpTo, type Page, type Request, test } from "./fixtures.ts";
 
 /**
  * The start screen's area card: the town in view (real reverse geocoding), the weather and
@@ -14,7 +14,6 @@ test.beforeEach(({ devBuild }) => {
 interface DevMap {
   loaded(): boolean;
   getZoom(): number;
-  jumpTo(o: { center: [number, number]; zoom: number }): void;
 }
 
 const summary = (over: Partial<TrafficSummaryResponse> = {}): TrafficSummaryResponse => ({
@@ -188,22 +187,13 @@ test("asks once per area: panning within a town reuses the name", async ({ page 
     [9.476, 48.155],
     [9.471, 48.152],
   ] as const) {
-    await page.evaluate(
-      ([x, y]) =>
-        (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: [x, y], zoom: 12 }),
-      [lon, lat] as [number, number],
-    );
+    await jumpTo(page, { center: [lon, lat], zoom: 12 });
     // past the settle delay; on a slow machine a late settle only makes this check weaker
     await page.waitForTimeout(1000);
   }
   expect(reverse).toHaveLength(1);
   // the next town is a new cell: one more question, and the card follows
-  await page.evaluate(() =>
-    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
-      center: [9.7255, 48.2836],
-      zoom: 12,
-    }),
-  );
+  await jumpTo(page, { center: [9.7255, 48.2836], zoom: 12 });
   await expect(page.locator(".area-name")).toHaveText("Ehingen (Donau)", { timeout: 20_000 });
   expect(reverse).toHaveLength(2);
 });
@@ -225,12 +215,7 @@ test("a failed name lookup hides the card instead of showing the last town", asy
   await mapReady(page);
   await expect(page.locator(".area-name")).toHaveText("Riedlingen", { timeout: 20_000 });
   down = true;
-  await page.evaluate(() =>
-    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
-      center: [9.7255, 48.2836],
-      zoom: 12,
-    }),
-  );
+  await jumpTo(page, { center: [9.7255, 48.2836], zoom: 12 });
   await expect(page.locator(".area-card")).toHaveCount(0);
 });
 
@@ -270,12 +255,6 @@ async function twoTowns(page: Page, slow: "forecast" | "name") {
   };
 }
 
-const moveMap = (page: Page, center: [number, number], zoom = 12) =>
-  page.evaluate(
-    ([c, z]) => (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: c, zoom: z }),
-    [center, zoom] as const,
-  );
-
 test("while a new place's weather loads, the last place's is not shown under its name", async ({
   page,
 }) => {
@@ -288,23 +267,23 @@ test("while a new place's weather loads, the last place's is not shown under its
   await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
   await expect(card.locator(".area-weather")).toContainText("-3°");
   // both names known from here on: the card names a place as soon as the map settles there
-  await moveMap(page, SCHWERIN);
+  expect(await jumpTo(page, { center: SCHWERIN, zoom: 12 })).toBeUndefined();
   await expect(card.locator(".area-name")).toHaveText("Schwerin", { timeout: 20_000 });
   await expect(card.locator(".area-weather")).toContainText("7°");
-  await moveMap(page, HAMBURG);
+  await jumpTo(page, { center: HAMBURG, zoom: 12 });
   await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
   await expect(card.locator(".area-weather")).toContainText("-3°");
 
   // a pan within the town keeps its weather while the next forecast loads: no gap in the card
   hold();
   let request = asked();
-  await moveMap(page, [HAMBURG[0] + 0.015, HAMBURG[1]]);
+  await jumpTo(page, { center: [HAMBURG[0] + 0.015, HAMBURG[1]], zoom: 12 });
   await request;
   await expect(card.locator(".area-weather")).toContainText("-3°");
 
   // another town: its name at once (known), but not Hamburg's weather under it
   request = asked();
-  await moveMap(page, SCHWERIN);
+  await jumpTo(page, { center: SCHWERIN, zoom: 12 });
   await request;
   await expect(card.locator(".area-name")).toHaveText("Schwerin");
   await expect(card.locator(".area-weather")).toHaveCount(0);
@@ -327,7 +306,7 @@ test("while a far place's name loads, the last place's doesn't stand over its we
   // a pan within the town, to a part not named yet: the card stays while that name loads
   hold();
   let request = asked();
-  await moveMap(page, [HAMBURG[0] + 0.02, HAMBURG[1]]);
+  await jumpTo(page, { center: [HAMBURG[0] + 0.02, HAMBURG[1]], zoom: 12 });
   await request;
   await expect(card.locator(".area-name")).toHaveText("Hamburg");
   await expect(card.locator(".area-weather")).toContainText("-3°");
@@ -339,7 +318,7 @@ test("while a far place's name loads, the last place's doesn't stand over its we
   const weather = page.waitForResponse(
     (r) => r.url().includes("/api/places/v1/forecast?") && east(r.request()),
   );
-  await moveMap(page, SCHWERIN);
+  await jumpTo(page, { center: SCHWERIN, zoom: 12 });
   await Promise.all([request, weather]);
   await expect(card).toHaveCount(0);
   release();
@@ -356,25 +335,12 @@ test("a state's name without a district's warning, no card for a whole country",
   await expect(page.locator(".area-name")).toHaveText("Riedlingen", { timeout: 20_000 });
   await expect(page.locator(".area-warning")).toBeVisible();
   // zoom 9 names the state: the warning at the centre is for a district, not for all of it
-  await page.evaluate(() =>
-    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
-      center: [9.4737, 48.1547],
-      zoom: 9,
-    }),
-  );
+  await jumpTo(page, { center: [9.4737, 48.1547], zoom: 9 });
   await expect(page.locator(".area-name")).toHaveText("Baden-Württemberg", { timeout: 20_000 });
   await expect(page.locator(".area-warning")).toHaveCount(0);
-  await page.evaluate(() =>
-    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: [8.6, 51.3], zoom: 6 }),
-  );
+  await jumpTo(page, { center: [8.6, 51.3], zoom: 6 });
   await expect(page.locator(".area-card")).toHaveCount(0);
 });
-
-const jumpTo = (page: Page, center: [number, number], zoom = 12) =>
-  page.evaluate(
-    ([c, z]) => (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({ center: c, zoom: z }),
-    [center, zoom] as const,
-  );
 
 test("while a new place's traffic loads, the last place's is not shown under its name", async ({
   page,
@@ -417,23 +383,23 @@ test("while a new place's traffic loads, the last place's is not shown under its
   await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
   await expect(card.locator(".area-traffic")).toContainText("1 jam · 2 closures");
   // both names known from here on: the card names a place as soon as the map settles there
-  await jumpTo(page, SCHWERIN);
+  await jumpTo(page, { center: SCHWERIN, zoom: 12 });
   await expect(card.locator(".area-name")).toHaveText("Schwerin", { timeout: 20_000 });
   await expect(card.locator(".area-traffic")).toContainText("1 accident");
-  await jumpTo(page, HAMBURG);
+  await jumpTo(page, { center: HAMBURG, zoom: 12 });
   await expect(card.locator(".area-name")).toHaveText("Hamburg", { timeout: 20_000 });
   await expect(card.locator(".area-traffic")).toContainText("1 jam · 2 closures");
 
   // a pan within the town keeps its row while the new counts load: the card doesn't jump
   hold();
   let request = asked();
-  await jumpTo(page, [HAMBURG[0] + 0.03, HAMBURG[1]]);
+  await jumpTo(page, { center: [HAMBURG[0] + 0.03, HAMBURG[1]], zoom: 12 });
   await request;
   await expect(card.locator(".area-traffic")).toContainText("1 jam · 2 closures");
 
   // another town: its name at once (known), but not Hamburg's traffic under it
   request = asked();
-  await jumpTo(page, SCHWERIN);
+  await jumpTo(page, { center: SCHWERIN, zoom: 12 });
   await request;
   await expect(card.locator(".area-name")).toHaveText("Schwerin");
   await expect(card.locator(".area-traffic")).toHaveCount(0);
@@ -446,7 +412,7 @@ test("while a new place's traffic loads, the last place's is not shown under its
   await expect(reports.getByRole("button")).toHaveCount(1);
   hold();
   request = asked();
-  await jumpTo(page, HAMBURG);
+  await jumpTo(page, { center: HAMBURG, zoom: 12 });
   await request;
   await expect(reports.getByRole("button")).toHaveCount(0);
   release();

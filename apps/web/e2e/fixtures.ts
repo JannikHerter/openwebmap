@@ -229,6 +229,14 @@ async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<v
   }
 }
 
+// MapLibre returns the map from jumpTo. Keep it in the browser: serializing it for
+// Playwright can stall the very requests that a move is meant to trigger.
+export function jumpTo(page: Page, options: import("maplibre-gl").JumpToOptions): Promise<void> {
+  return page.evaluate((camera) => {
+    (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap.jumpTo(camera);
+  }, options);
+}
+
 /**
  * Waits until the dev build's map has nothing left to do: style and tiles loaded, labels
  * placed, no camera movement, no fading (MapLibre's `idle`, after a repaint so that a map

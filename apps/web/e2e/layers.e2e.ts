@@ -1,5 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { expect, mapIdle, type Page, test } from "./fixtures.ts";
+import { expect, jumpTo, mapIdle, type Page, test } from "./fixtures.ts";
 
 /** Map layers: aerial imagery (places service proxy), terrain, contours, persistence. */
 
@@ -11,7 +11,6 @@ type DevMap = {
   getLayoutProperty: (id: string, p: string) => unknown;
   getTerrain: () => { source: string } | null;
   getPitch: () => number;
-  jumpTo: (o: { center: [number, number]; zoom: number }) => void;
   isSourceLoaded: (id: string) => boolean;
   querySourceFeatures: (id: string, o: { sourceLayer: string }) => unknown[];
 };
@@ -74,12 +73,7 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
   const koeln = page.waitForResponse(
     (r) => imageryTile.test(r.url()) && r.headers()["x-imagery-source"] === "de-nw",
   );
-  await page.evaluate(() =>
-    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
-      center: [6.9583, 50.9413],
-      zoom: 16,
-    }),
-  );
+  await jumpTo(page, { center: [6.9583, 50.9413], zoom: 16 });
   const tile = await koeln;
   expect(tile.status()).toBe(200);
   expect(tile.headers()["content-type"]).toMatch(/^image\//);
@@ -518,9 +512,7 @@ test("tilted, the POIs behind 3D buildings hide; on their own building they stay
   expect(tilted.hidden).toBeLessThan(tilted.count * 0.8);
   expect(tilted.church).toBe(false);
   // flat again: nothing hides
-  await page.evaluate(() =>
-    (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap.jumpTo({ pitch: 0 }),
-  );
+  await jumpTo(page, { pitch: 0 });
   await expect.poll(async () => (await pois()).hidden, { timeout: 15_000 }).toBe(0);
 });
 
