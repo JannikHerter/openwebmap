@@ -49,6 +49,9 @@ class NoteTextTest {
         val note = noteText("N".repeat(120), "x".repeat(NOTE_MAX), "1b7f0a4e-5c3d-4f21-9a8b-6c2d1e0f3a47")
         assertEquals(1000, note.length)
         assertTrue(note, Regex("^N+…: x{900}\n\\(Overture Maps place, not in OSM: 1b7f0a4e-").containsMatchIn(note))
+        // no room left for a name at all (an id as long as a link may give): none
+        val longId = "a".repeat(64)
+        assertEquals("${"x".repeat(NOTE_MAX)}\n(Overture Maps place, not in OSM: $longId)", noteText("N", "x".repeat(NOTE_MAX), longId))
     }
 
     @Test

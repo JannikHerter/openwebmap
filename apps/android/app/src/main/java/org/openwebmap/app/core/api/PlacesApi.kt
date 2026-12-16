@@ -528,7 +528,8 @@ fun noteText(name: String?, text: String, overture: String? = null): String {
     if (name == null) return body + suffix
     // the dialog takes NOTE_MAX characters: a long name gives way, so that the note fits the server's
     val room = NOTE_LIMIT - body.length - suffix.length - 2
-    val shown = if (name.length > room) name.take(maxOf(0, room - 1)) + "…" else name
+    if (room < 1) return body + suffix
+    val shown = if (name.length > room) name.take(room - 1) + "…" else name
     return "$shown: $body$suffix"
 }
 

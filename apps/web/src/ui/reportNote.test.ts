@@ -63,6 +63,11 @@ describe("reportNoteText", () => {
     );
     expect(note).toHaveLength(1000);
     expect(note).toMatch(/^N+…: x{900}\n\(Overture Maps place, not in OSM: 1b7f0a4e-/);
+    // no room left for a name at all (an id as long as a link may give): none
+    const longId = "a".repeat(64);
+    expect(reportNoteText({ lngLat: [7.05, 50.88], name: "N", overture: longId }, text, "-")).toBe(
+      `${text}\n(Overture Maps place, not in OSM: ${longId})`,
+    );
   });
 
   it("names the tag and the object for a menu link", () => {

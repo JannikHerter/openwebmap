@@ -110,5 +110,6 @@ fi
 mv "$WORK/out/places.jsonl" "$OUT/search/places.jsonl"
 mv "$WORK/out/places.geojsonl" "$WORK/out/stats.csv" "$OUT/"
 rm -rf "$WORK"
-column -s, -t <"$OUT/stats.csv"
+# (the places are out already: a host without column only prints the table plainer)
+column -s, -t <"$OUT/stats.csv" || cat "$OUT/stats.csv"
 log "$added Overture places OSM doesn't have: $OUT"

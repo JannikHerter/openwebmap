@@ -41,8 +41,8 @@ export function reportNoteText(report: Report, input: string, menuNote: string):
   if (!report.name) return text + suffix;
   // the dialog takes 900 characters: a long name gives way, so that the note fits the server's
   const room = NOTE_LIMIT - text.length - suffix.length - 2;
-  const name =
-    report.name.length > room ? `${report.name.slice(0, Math.max(0, room - 1))}…` : report.name;
+  if (room < 1) return text + suffix;
+  const name = report.name.length > room ? `${report.name.slice(0, room - 1)}…` : report.name;
   return `${name}: ${text}${suffix}`;
 }
 
