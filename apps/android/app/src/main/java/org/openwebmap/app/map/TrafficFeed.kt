@@ -3,6 +3,7 @@ package org.openwebmap.app.map
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,10 +58,10 @@ class TrafficFeed(
         if (on) refresh(force = true) else clear()
     }
 
-    /** Another server, or one that can be reached now: everything asked for anew. */
-    fun reset() {
+    /** Ask again from scratch. Only a retry on the same server can keep what is shown. */
+    fun reset(serverChanged: Boolean) {
         shapes = null
-        key = null
+        if (serverChanged) clear() else key = null
         refresh(force = true)
     }
 
@@ -85,22 +86,27 @@ class TrafficFeed(
         job = scope.launch {
             // a moving map asks once it rests
             if (!force) delay(300)
-            try {
-                _events.value = if (zoom >= 9) traffic.events(grid, zoom) else emptyList()
+            val events = try {
+                if (zoom >= 9) traffic.events(grid, zoom) else emptyList()
             } catch (_: ApiException) {
+                null
             }
-            try {
-                var known = shapes?.takeIf { it.first == key }?.second
-                if (known == null) known = traffic.flowShapes(grid, zoom).also { shapes = key to it }
-                var joined = traffic.flow(grid, zoom, known)
-                if (joined == null) {
-                    // the service restarted or got new measuring sites: fresh shapes, once
-                    known = traffic.flowShapes(grid, zoom).also { shapes = key to it }
-                    joined = traffic.flow(grid, zoom, known)
-                }
-                if (joined != null) _flow.value = joined
+            ensureActive()
+            if (events != null) _events.value = events
+
+            suspend fun loadShapes() = traffic.flowShapes(grid, zoom).also {
+                ensureActive()
+                shapes = key to it
+            }
+            val joined = try {
+                val known = shapes?.takeIf { it.first == key }?.second ?: loadShapes()
+                // the service restarted or got new measuring sites: fresh shapes, once
+                traffic.flow(grid, zoom, known) ?: traffic.flow(grid, zoom, loadShapes())
             } catch (_: ApiException) {
+                null
             }
+            ensureActive()
+            if (joined != null) _flow.value = joined
             loadedAt = nowMs()
         }
     }

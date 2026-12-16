@@ -15,6 +15,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
@@ -1033,6 +1035,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             UiState(
                 following = it.following, offline = it.offline, offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
                 offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
+                trafficCountries = it.trafficCountries,
             )
         }
     }
@@ -1316,6 +1319,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // ended meanwhile, or no connection
                 null
             }
+            ensureActive()
             val load = if (full != null) Load.DONE else Load.ERROR
             _ui.update {
                 when {
@@ -2362,26 +2366,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks for the traffic feeds' state (the panel does, every 30 s while it is open). */
     suspend fun refreshTrafficSources() {
+        val generation = trafficServerGeneration
         val sources = c.traffic.sources()
-        if (sources != null) knownTrafficCountries = trafficCountries(sources)
-        _ui.update { if (sources != null) it.copy(trafficSources = sources, trafficSourcesFailed = false, trafficCountries = knownTrafficCountries) else it.copy(trafficSourcesFailed = true) }
+        if (generation != trafficServerGeneration) return
+        _ui.update {
+            if (sources == null) it.copy(trafficSourcesFailed = true)
+            else it.copy(trafficSources = sources, trafficSourcesFailed = false, trafficCountries = trafficCountries(sources))
+        }
     }
 
-    /** Kept here too: the screen's state starts afresh (a link opened), what the feeds cover doesn't. */
-    private var knownTrafficCountries: Set<String>? = null
-    private var trafficCountriesJob: kotlinx.coroutines.Job? = null
+    // Both the panel and directions can still be waiting for an answer when the server changes.
+    private var trafficServerGeneration = 0
+    private var trafficCountriesJob: Job? = null
+
+    init {
+        // Another activity can change the shared server while this map is in the background.
+        viewModelScope.launch {
+            prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect {
+                trafficServerGeneration++
+                trafficCountriesJob?.cancel()
+                eventJob?.cancel()
+                incidentsJob?.cancel()
+                _ui.update {
+                    it.copy(
+                        trafficCountries = null, trafficSources = null, trafficSourcesFailed = false,
+                        stack = it.stack - Panel.EVENT, event = null, eventLoad = Load.IDLE,
+                        navEvent = null, navEventLoad = Load.IDLE,
+                        // A planned route still on screen hasn't been checked on this server.
+                        incidents = emptyList(), planned = emptyList(), plannedFailed = it.route?.departAt != null,
+                    )
+                }
+                trafficFeed.reset(serverChanged = true)
+            }
+        }
+    }
 
     /** Which countries' live traffic is known, asked once (web: DirectionsPanel `useTrafficCountries`); asked again after a failure. */
     fun loadTrafficCountries() {
-        if (_ui.value.trafficCountries != null) return
-        knownTrafficCountries?.let { known ->
-            _ui.update { it.copy(trafficCountries = known) }
-            return
-        }
-        if (trafficCountriesJob?.isActive == true) return
+        if (_ui.value.trafficCountries != null || trafficCountriesJob?.isActive == true) return
+        val generation = trafficServerGeneration
         trafficCountriesJob = viewModelScope.launch {
             val known = trafficCountries(c.traffic.sources() ?: return@launch)
-            knownTrafficCountries = known
+            if (generation != trafficServerGeneration) return@launch
             _ui.update { it.copy(trafficCountries = known) }
         }
     }
@@ -3764,6 +3790,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: ApiException) {
                     null
                 }
+                ensureActive()
                 _ui.update { if (it.route === route) it.copy(planned = found.orEmpty(), plannedFailed = found == null) else it }
             }
             return
@@ -3771,6 +3798,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         incidentsJob = viewModelScope.launch {
             try {
                 val found = c.traffic.eventsOnRoute(route.shape)
+                ensureActive()
                 _ui.update { if (it.route === route) it.copy(incidents = found) else it }
             } catch (_: ApiException) {
                 // no list rather than a wrong "none"
@@ -3839,10 +3867,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setServerUrl(text: String): Boolean {
         // a refused address is shown at the field (ServerField)
         val url = normalizeServerUrl(text) ?: return false
+        val sameServer = url == c.settings.serverUrl
         c.settings.update { it.copy(serverUrl = url) }
         // (thumbnail paths are signed by the server that gave them)
         rowMediaCache.clear()
-        trafficFeed.reset()
+        if (sameServer) trafficFeed.reset(serverChanged = false)
         syncRadar()
         syncAir()
         _notices.trySend(Notice.SERVER_SAVED)
@@ -3856,7 +3885,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Access to the local network was just granted: what failed before can load now. */
     fun onServerReachable() {
-        trafficFeed.reset()
+        trafficFeed.reset(serverChanged = false)
         if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
     }
 
