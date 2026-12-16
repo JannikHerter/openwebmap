@@ -78,6 +78,21 @@ class PlaceWeatherTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `two taps with the same rounded label id use the forecast for the second tap`() {
+        vm.onLabelTapped("Rudolfplatz", stop.copy(lon = 6.9399510))
+        idle()
+        val id = vm.ui.value.place?.id
+        requests(1, 1, 1)
+        vm.onLabelTapped("Rudolfplatz", stop)
+        idle()
+        assertEquals(id, vm.ui.value.place?.id)
+        requests(2, 2, 1)
+        resolve()
+        finishWeather()
+        requests(2, 2, 1)
+    }
+
+    @Test
     fun `closing the resolved card cancels weather still in flight for its label`() {
         vm.onPoiTapped("Tram Rudolfplatz", stop.copy(lon = 6.9399482))
         idle()

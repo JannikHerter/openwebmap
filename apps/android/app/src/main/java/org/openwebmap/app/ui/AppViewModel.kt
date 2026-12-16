@@ -12,6 +12,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -986,8 +987,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             showPlace(near)
             return true
         }
-        // back from one of a category's places: all of them in view again
-        if (left == Panel.PLACE && _ui.value.panel == Panel.CATEGORY) {
+        // Back from one of a category's places. If the list is about to fit
+        // its final rows, let that be the only camera move.
+        if (left == Panel.PLACE && _ui.value.panel == Panel.CATEGORY && pendingFeed?.fitAtGesture != userGestures) {
             val now = _ui.value
             val center = now.near?.lngLat
             if (now.categoryPlaces.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(now.categoryPlaces.take(12).map { it.lngLat } + listOfNotNull(center))))
@@ -1507,6 +1509,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var extrasJob: Job? = null
     private var placeServer: String? = null
+    private var placePoint: LngLat? = null
     private var weatherJob: Job? = null
     private var placeAirJob: Job? = null
 
@@ -1516,6 +1519,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         weatherJob?.cancel()
         placeAirJob?.cancel()
         placeServer = null
+        placePoint = null
     }
 
     /**
@@ -1526,10 +1530,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null) {
         val previous = _ui.value.placeExtras
         val server = c.settings.serverUrl
-        if (previous.id == place.id && server == placeServer) return
+        // Label ids round to five decimals. Two taps with the same id can
+        // still be on opposite sides of a four-decimal forecast boundary.
+        val sameId = previous.id == place.id
+        if (sameId && server == placeServer && placePoint == place.lngLat) return
         extrasJob?.cancel()
-        val from = resolvedFrom?.takeIf { it.id == previous.id && server == placeServer }?.lngLat
+        val from = placePoint?.takeIf { server == placeServer && (sameId || previous.id == resolvedFrom?.id) }
         placeServer = server
+        placePoint = place.lngLat
         val sameWeather = from != null && c.placeInfo.sameWeatherPoint(from, place.lngLat)
         val sameAir = from != null && c.placeInfo.sameAirPoint(from, place.lngLat)
         if (!sameWeather) weatherJob?.cancel()
@@ -1907,6 +1915,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Where the list looks (kept for adding or removing a category: the same spot). */
     private var categoryCenter: Pair<LngLat, Double>? = null
 
+    /** A card opened from the first rows can use the area response once it arrives. */
+    private class CategoryFeed(val places: List<Place>, val fitAtGesture: Int?, val job: Job)
+    private var pendingFeed: CategoryFeed? = null
+
     /**
      * The place a list was about before "Search this area", and its categories: Back returns to
      * that list. (A second search of the area keeps it: Back skips the areas in between, where
@@ -1969,13 +1981,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val (answer, feedRadiusKm) = c.computeForUi {
                     nearbyPlaces(categories, center, radiusKm, state.nearbyAsk, openOnly, now)
                 }
-                val found = if (feedRadiusKm == null) answer.places else {
+                val found = if (feedRadiusKm == null) answer.places else coroutineScope {
                     // Let people use the geocoder's results while the feeds look
                     // for additional stations. Fit only the finished list.
-                    if (answer.places.isNotEmpty()) _ui.update {
-                        it.copy(categoryPlaces = answer.places, categoryFromPhone = false, categoryAt = center)
+                    val feed = CategoryFeed(answer.places, gesturesBefore.takeIf { fit }, coroutineContext.job)
+                    pendingFeed = feed
+                    try {
+                        if (answer.places.isNotEmpty()) _ui.update {
+                            it.copy(categoryPlaces = answer.places, categoryFromPhone = false, categoryAt = center)
+                        }
+                        c.computeForUi { withFeedPlaces(categories, answer.places, center, feedRadiusKm) }
+                    } finally {
+                        if (pendingFeed === feed) pendingFeed = null
                     }
-                    c.computeForUi { withFeedPlaces(categories, answer.places, center, feedRadiusKm) }
                 }
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
@@ -2250,6 +2268,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * ChargingInfo.tsx, ParkingInfo.tsx, FuelInfo.tsx.
      */
     suspend fun refreshLive(place: Place) {
+        val feed = pendingFeed
+        if (feed != null && place in feed.places) {
+            // Only wait for the covering box, never for the list's ratings.
+            feed.job.join()
+            if (_ui.value.placeExtras.id != place.id) return
+        }
         fun publish(live: PlaceLive) = _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
         val live = when {
             isChargingStation(place) -> try {
@@ -3882,18 +3906,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // ask again from
         val start = s.from
             ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = routesFrom ?: route.shape.first(), isMyLocation = true)
-        // Release the preview's requests before navigation asks for lanes and traffic.
-        stopPreview()
+        // Keep the link's route options before clearing the preview. Its requests
+        // can stop now, and ending guidance from the car or notification won't
+        // bring back a panel waiting for those cancelled requests.
+        val options = routing
+        home()
         c.places.update { it.copy(recent = withRecent(it.recent, to)) }
         c.navigation.start(
             route = route,
             waypoints = listOf(start) + s.via + to,
-            options = routing,
+            options = options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.firstOrNull()?.timeS?.takeIf { s.selectedRoute > 0 },
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
         )
-        _ui.update { it.copy(navFollowing = true) }
     }
 
     fun stopNavigation() {

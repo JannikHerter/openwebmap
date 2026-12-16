@@ -478,6 +478,11 @@ class AppFlowTest {
             waitForTag("navBanner")
             compose.waitUntil(10_000) { http.labelsCancelled.isCompleted }
             assertNotNull(app.container.navigation.state.value)
+            // The notification and Android Auto can stop the trip without
+            // going through the phone's Stop button.
+            scenario!!.onActivity { app.container.navigation.stop() }
+            assertEquals(Panel.HOME, vm.ui.value.panel)
+            assertTrue(vm.ui.value.routes.isEmpty())
         } finally {
             labels.complete(Unit)
             http.labelsHeld = null

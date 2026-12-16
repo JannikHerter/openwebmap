@@ -54,6 +54,59 @@ class NearbyFeedTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `a station opened before prices arrive waits for the area response`() {
+        val gate = openList()
+        val place = vm.ui.value.categoryPlaces.first()
+        vm.showPlace(place)
+        val prices = vm.viewModelScope.launch { vm.refreshLive(place) }
+        idle()
+        assertTrue(prices.isActive)
+        assertEquals(1, http.to(feed).size)
+        gate.complete(Unit)
+        idle()
+        assertTrue(prices.isCompleted && !prices.isCancelled)
+        assertEquals(1, http.to(feed).size)
+        assertTrue(vm.ui.value.placeExtras.live != null)
+    }
+
+    @Test
+    fun `back to the provisional list fits only once when stations arrive`() {
+        val gate = openList()
+        vm.showPlace(vm.ui.value.categoryPlaces.first())
+        idle()
+        moves.clear() // The selected place may have its own bounds.
+        vm.back()
+        idle()
+        assertEquals(Panel.CATEGORY, vm.ui.value.panel)
+        assertFalse(moves.any { it is CameraCommand.Fit })
+        gate.complete(Unit)
+        idle()
+        assertEquals(1, moves.count { it is CameraCommand.Fit })
+        // Once the list is complete, Back must fit it immediately.
+        vm.showPlace(vm.ui.value.categoryPlaces.first())
+        idle()
+        moves.clear()
+        vm.back()
+        idle()
+        assertEquals(1, moves.count { it is CameraCommand.Fit })
+    }
+
+    @Test
+    fun `back still fits when a gesture cancelled the automatic fit`() {
+        val gate = openList()
+        vm.onMapMovedByUser()
+        vm.showPlace(vm.ui.value.categoryPlaces.first())
+        idle()
+        moves.clear()
+        vm.back()
+        idle()
+        assertEquals(1, moves.count { it is CameraCommand.Fit })
+        gate.complete(Unit)
+        idle()
+        assertEquals(1, moves.count { it is CameraCommand.Fit })
+    }
+
+    @Test
     fun `a late feed does not move the map away from the place just opened`() {
         val gate = openList()
         val place = vm.ui.value.categoryPlaces.first()
