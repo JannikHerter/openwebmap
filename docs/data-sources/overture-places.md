@@ -111,8 +111,8 @@ click on it opens a card from the map label (name, kind and the source's credit)
 | Köln centre (6.90,50.925–6.98,50.965) | 8,036 (427 health) | 4,467 | 660 | 1,244 | 858 | 1,202 |
 | Köln-Porz (7.04,50.88–7.08,50.89) | 331 (46 health) | 127 | 27 | 33 | 16 | 38 |
 
-Sizes: `overlays.pmtiles` +TODO MB; the search index (DE + NL + BE + LU) 5.7 → 6.3 GB,
-6.97 M → 7.93 M documents, its build ~29 → ~33 min and its peak memory 3.14 → 3.45 GB.
+Sizes: `overlays.pmtiles` 629 → 693 MB (+64 MB, +10 %, the same OSM extract); the search
+index (DE + NL + BE + LU) 5.7 → 6.3 GB, 6.97 M → 7.93 M documents, its build ~29 → ~33 min and its peak memory 3.14 → 3.45 GB.
 
 **Search quality** (`apps/geocoder/eval`, holdout set, 3,177 queries, the index with and
 without the places; no ranking code changed): everything equal except prefix_3 R@5
