@@ -1,10 +1,16 @@
 package org.openwebmap.app.core.api
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.ok
 
 /** Port of the web app's lez/lez.test.ts, plus reading the server's file. */
 class LezTest {
@@ -58,5 +64,49 @@ class LezTest {
         assertEquals("green", zones[0].sticker)
         assertEquals(1, zones[0].polygons.size)
         assertEquals(emptyList<LezZone>(), parseLez("not json"))
+    }
+
+    private val http = FakeHttp()
+    private var server = "https://a.example"
+    private val lez = LezZones(http) { server }
+    private val noZones = ok("""{"type":"FeatureCollection","features":[]}""")
+    private fun onRoute(name: String) = ok("""{"type":"FeatureCollection","features":[
+        {"type":"Feature","properties":{"name":"$name"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}]}""")
+
+    private suspend fun warnings() = zonesOnRoute(route, lez.all(), Vehicle.CAR, "2026-11-20").map { it.name }
+
+    @Test
+    fun `the same car route uses the new gateway's zones after an origin or path change`() = runTest {
+        http.on("/tiles/lez.geojson") {
+            when (it.server ?: server) {
+                "https://a.example" -> onRoute("Centre")
+                "https://b.example" -> noZones
+                "https://b.example/maps" -> onRoute("North")
+                else -> error("unexpected gateway")
+            }
+        }
+        assertEquals(listOf("Centre"), warnings())
+        assertEquals(listOf("Centre"), warnings())
+        server = "https://b.example"
+        assertEquals(emptyList<String>(), warnings())
+        assertEquals(emptyList<String>(), warnings())
+        server = "https://b.example/maps"
+        assertEquals(listOf("North"), warnings())
+        assertEquals(listOf("https://a.example", "https://b.example", "https://b.example/maps"), http.requests.map { it.server })
+    }
+
+    @Test
+    fun `a late reply from the previous gateway cannot supply a warning or fill the new cache`() = runTest {
+        val reply = CompletableDeferred<HttpResponse>()
+        http.on("/tiles/lez.geojson") { if ((it.server ?: server) == "https://a.example") reply.await() else onRoute("North") }
+        val old = async(start = CoroutineStart.UNDISPATCHED) { warnings() }
+        server = "https://b.example"
+        val current = async(start = CoroutineStart.UNDISPATCHED) { warnings() }
+        reply.complete(onRoute("Centre"))
+
+        assertEquals(emptyList<String>(), old.await())
+        assertEquals(listOf("North"), current.await())
+        assertEquals(listOf("North"), warnings())
+        assertEquals(2, http.requests.size)
     }
 }
