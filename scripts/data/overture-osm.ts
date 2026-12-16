@@ -19,10 +19,11 @@ export interface OsmPlace {
 const text = (v: unknown): string | undefined =>
   typeof v === "string" && v.trim() ? v.trim() : undefined;
 
-/** The object as a point with its names, or undefined without a point or a name. */
+/** The object as a point with its names, or undefined without a point or a name. A closed
+ *  shop's name often moves to `disused:name` or `old_name`: Overture's copy of it is that one. */
 export function osmPlace(f: Input): OsmPlace | undefined {
   const tags = f.properties ?? {};
-  const name = text(tags.name);
+  const name = text(tags.name) ?? text(tags["disused:name"]) ?? text(tags.old_name);
   const brand = text(tags.brand);
   const at = pointOf(f.geometry);
   if ((!name && !brand) || !at) return undefined;

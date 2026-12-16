@@ -64,4 +64,14 @@ describe("osmPlace", () => {
     ).toBeUndefined();
     expect(osmPlace({ geometry: null, properties: { name: "A" } })).toBeUndefined();
   });
+
+  it("takes a closed shop's old name", () => {
+    const at = { type: "Point", coordinates: [7, 50] };
+    expect(
+      osmPlace({ geometry: at, properties: { "disused:shop": "bakery", "disused:name": "Back" } }),
+    ).toMatchObject({ name: "Back" });
+    expect(osmPlace({ geometry: at, properties: { old_name: "Alt", name: "Neu" } })?.name).toBe(
+      "Neu",
+    );
+  });
 });

@@ -15,7 +15,8 @@
 #
 # Env: OVERTURE_RELEASE (default: the latest on S3, e.g. 2026-11-18.0), OVERTURE_PLACES (the
 #      place files, a parquet glob; default the release's on S3), OVERTURE_MEMORY (DuckDB's
-#      limit, default 4GB), OWM_DATA (another data folder).
+#      limit, default 4GB), OVERTURE_ALLOW_SHRINK=1 (take a result with < 80 % of the last
+#      one's places), OWM_DATA (another data folder).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
@@ -61,11 +62,13 @@ docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -w /data/overture-build "$IMAGE" "$@"
 }
-# (disused:*: a closed shop OSM still knows of isn't Overture's open one either)
+# (disused:*: a closed shop OSM still knows of isn't Overture's open one either; its name is
+# often disused:name or old_name by then)
 run osmium tags-filter /data/valhalla/region.osm.pbf nwr/shop nwr/amenity nwr/office \
   nwr/healthcare nwr/craft nwr/tourism nwr/leisure nwr/club nwr/disused:shop \
   nwr/disused:amenity -o pois.osm.pbf --overwrite
-run osmium tags-filter pois.osm.pbf nwr/name nwr/brand -o named.osm.pbf --overwrite
+run osmium tags-filter pois.osm.pbf nwr/name nwr/brand nwr/disused:name nwr/old_name \
+  -o named.osm.pbf --overwrite
 run osmium export named.osm.pbf -f geojsonseq --geometry-types=point,polygon \
   -o named.geojsonseq --overwrite
 node "$ROOT/scripts/data/overture-osm.ts" <"$WORK/named.geojsonseq" >"$WORK/osm-places.jsonl"

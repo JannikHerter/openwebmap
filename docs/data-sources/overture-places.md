@@ -56,18 +56,21 @@ What we checked (2026-12), with the texts it rests on:
 2. **Category → OSM tag** (`scripts/data/overture-categories.ts`, ~230 rows): the deepest
    category of a place's taxonomy that the table lists, as `key=value` (and a cuisine for
    the icon). Hospitals are dropped (too important for a guess), and so are holiday flats,
-   ATMs, delivery services; categories that aren't listed (factories, trades that come to
-   you, schools, churches, transport, parks: OSM has them, or they are no place to go to)
-   too. Every value is a POI kind the map draws in its extra layer (test).
+   ATMs, delivery services; places none of whose categories is listed (factories, trades
+   that come to you, schools, churches, transport, parks: OSM has them, or they are no
+   place to go to) too. Only the sources whose licence we checked are taken (a list in
+   `overture-places.sql`): a new one is left out, with a warning in the log, until it is
+   added there. Every value is a POI kind the map draws in its extra layer (test).
 3. **Leaving out what OSM has**: OSM's named shops, amenities, offices, health places,
    crafts, tourism, leisure and clubs (also `disused:shop`/`disused:amenity`: a shop OSM
-   knows is closed isn't open in Overture either), as points (`overture-osm.ts`). An
+   knows is closed isn't open in Overture either; its name is often `disused:name` or
+   `old_name` by then), as points (`overture-osm.ts`). An
    Overture place is OSM's if one of them is within 200 m and has the same brand
    (`brand:wikidata`), a name ≥ 0.9 alike (Jaro-Winkler on folded names), or within 150 m a
    name that contains the other or shares a rare word (one in ≤ 300 names of the region,
    not "praxis", "gmbh", "restaurant" …: "Physiotherapie Schwaderlapp" is OSM's "Praxis
    Schwaderlapp"), or within 30 m any word. Then Overture's own doubles (the same name within
-   50 m, from two of its sources): the surer one stays.
+   50 m, mostly one place from two of its sources): the surer one stays.
 4. **Out**: `data/overture/places.geojsonl` (points: `kind`, `kind_detail`, `name`, `overture`
    = the source; id = a hash × 10 + 4, which no OSM point of the layer has) and
    `data/overture/search/places.jsonl` (Photon dump lines without an OSM id: the tag, name,
@@ -116,7 +119,8 @@ without the places; no ranking code changed): everything equal except prefix_3 R
 43.5 → 42.5, prefix_60pct R@1 64.0 → 63.0, name_city R@1 96.4 → 96.0, category_near R@1
 100 → 94.1 (R@5 99.8), all R@1 77.4 → 76.9. Each of the 18 queries that changed is an
 Overture place answering first where the set expects an OSM one, because its ground truth
-knows only OSM: 13 "hotel/pharmacy … near here" where an Overture place of that kind is
+knows only OSM (so after a ranking change, compare with Photon on an index built without them,
+`GEOCODER_OVERTURE=`, as Photon's dump is): 13 "hotel/pharmacy … near here" where an Overture place of that kind is
 nearer (a hotel 47 m away before OSM's at 87 m, which stays second), a branch of the same
 chain nearer the bias point, a brewery called "Goedendag" for "Goedendag". Latency: /api
 p50 13.6 → 17.6 ms, p99 94 → 127 ms.

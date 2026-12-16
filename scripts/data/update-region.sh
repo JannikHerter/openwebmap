@@ -5,8 +5,8 @@
 #      parallel (network)
 #   2. then, in parallel:
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
-#        - the Overture places OSM lacks (~5 min, build-overture.sh): the search import and
-#          our own tiles wait for it
+#        - the Overture places OSM lacks (~5 min, ≤ 4 GB, build-overture.sh): the search
+#          import and our own tiles wait for it (it runs while routing builds)
 #        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
 #        - search index import          (download-addresses.sh, then import-geocoder.sh:
 #                                        ~25 min, ≤ 6 GB; or Photon's
@@ -98,13 +98,8 @@ if has download; then
 fi
 # the Overture places OSM lacks, from the fresh extract (~5 min): search and our own tiles
 # take them, so that a place on the map is found too. A failed build (Overture's S3 down, a
-# changed schema) doesn't fail the update: the last places stay, and its log says so
-# shellcheck disable=SC2329 # called by step
-overture() {
-  "$ROOT/scripts/data/build-overture.sh" ||
-    echo "WARNING: build-overture.sh failed (see above): search and tiles take the last Overture places, if any" >&2
-}
-has overture && run_bg overture overture
+# changed schema) doesn't fail the update: the last places stay, and the summary says STALE
+has overture && run_bg overture "$ROOT/scripts/data/build-overture.sh"
 # waits_for <step>: until the step (if it runs at all) has ended, well or not
 waits_for() { while has "$1" && [[ ! -f "$LOGS/.$1.result" ]]; do sleep 5; done; }
 # the address registers first (house numbers OSM lacks): one that fails keeps its previous
@@ -158,8 +153,10 @@ for f in "$LOGS"/.*.result; do
   name=$(basename "$f" .result)
   name=${name#.}
   read -r secs code <"$f"
-  printf '  %-16s %3d min  %s\n' "$name" $((secs / 60)) "$([[ $code == 0 ]] && echo ok || echo FAILED)"
-  [[ $code == 0 ]] || failed=1
+  if [[ $code == 0 ]]; then result=ok
+  elif [[ $name == overture ]]; then result="STALE (failed: search and tiles kept the last places)"
+  else result=FAILED failed=1; fi
+  printf '  %-16s %3d min  %s\n' "$name" $((secs / 60)) "$result"
   rm -f "$f"
 done
 exit $failed

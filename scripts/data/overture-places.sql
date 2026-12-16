@@ -23,6 +23,13 @@ CREATE TABLE generic AS SELECT unnest(string_split(
   || 'kapsalon coiffure kosmetik studio center centre zentrum inh inhaber zum zur med dent prof',
   ' ')) AS w;
 
+-- the sources whose licence we checked (docs/data-sources/overture-places.md#licence):
+-- CDLA-Permissive-2.0, Foursquare Apache-2.0, AllThePlaces CC0 (the place card names it:
+-- overture.ts, Overture.kt). A new source's places are left out, with a warning, until its
+-- licence is checked and it is listed here.
+CREATE TABLE licensed AS SELECT unnest(['meta', 'BrightQuery', 'Microsoft', 'Foursquare',
+  'Uberall', 'AllThePlaces', 'Krick', 'PinMeTo', 'DAC', 'OpenTravel']) AS dataset;
+
 CREATE TABLE categories AS
 SELECT * FROM read_csv(getvariable('categories'), header = true, all_varchar = true);
 
@@ -53,7 +60,7 @@ WITH levels AS (
 SELECT c.*, p.key, p.value, nullif(p.detail, '') AS detail, norm(c.name) AS folded,
        words(c.name) AS name_words
 FROM candidates c JOIN picked p USING (id)
-WHERE p.key IS NOT NULL AND p.key <> '';
+WHERE p.key IS NOT NULL AND p.key <> '' AND c.dataset IN (SELECT dataset FROM licensed);
 
 CREATE TABLE osm AS
 SELECT row_number() OVER () AS id, lon, lat, brand_wikidata,
@@ -72,10 +79,11 @@ CREATE MACRO kept_words(tbl) AS TABLE
   SELECT id, list(w) FILTER (WHERE n <= 300) AS rare, list(w) AS plain
   FROM (SELECT id, unnest(name_words) AS w FROM query_table(tbl)) JOIN word_counts USING (w)
   WHERE w NOT IN (SELECT w FROM generic) GROUP BY id;
--- a grid of ~220 × 210 m cells; each Overture place is compared with the OSM places in its cell
--- and the eight around it
+-- a grid of cells at least 200 m across (0.0033° of longitude is 210 m at 55° N, the region's
+-- north end); each Overture place is compared with the OSM places in its cell and the eight
+-- around it
 CREATE MACRO cell_y(lat) AS floor(lat / 0.002)::INT;
-CREATE MACRO cell_x(lon) AS floor(lon / 0.003)::INT;
+CREATE MACRO cell_x(lon) AS floor(lon / 0.0033)::INT;
 CREATE TABLE ov_cells AS
 SELECT o.id, o.folded, o.brand_wikidata, o.lon, o.lat, w.rare, w.plain,
        cell_y(o.lat) + dy AS cy, cell_x(o.lon) + dx AS cx
@@ -152,11 +160,22 @@ COPY (
   FROM new_places ORDER BY id
 ) TO (getvariable('out') || '/places.jsonl') (FORMAT json);
 
--- counts for the log (and docs/data-sources/overture-places.md)
+-- counts for the log (and docs/data-sources/overture-places.md); a source not listed above
+-- with none added
 COPY (
   SELECT dataset, count(*) AS candidates,
          count(*) FILTER (WHERE id IN (SELECT id FROM duplicates)) AS in_osm,
          count(*) FILTER (WHERE id IN (SELECT id FROM doubles)) AS doubles,
          count(*) FILTER (WHERE id IN (SELECT id FROM new_places)) AS added
-  FROM ov GROUP BY ALL ORDER BY candidates DESC
+  FROM ov GROUP BY ALL
+  UNION ALL
+  SELECT dataset, count(*), 0, 0, 0 FROM candidates
+  WHERE dataset NOT IN (SELECT dataset FROM licensed) GROUP BY ALL
+  ORDER BY candidates DESC
 ) TO (getvariable('out') || '/stats.csv') (HEADER);
+.mode list
+.headers off
+SELECT 'WARNING: left out the places of sources whose licence is unchecked: '
+       || string_agg(DISTINCT coalesce(dataset, '(none)'), ', ')
+FROM candidates WHERE dataset IS NULL OR dataset NOT IN (SELECT dataset FROM licensed)
+HAVING count(*) > 0;

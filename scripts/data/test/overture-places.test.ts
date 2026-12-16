@@ -100,6 +100,14 @@ const PLACES: Fixture[] = [
     hierarchy: ["health_care", "hospital"],
   },
   { id: "ov-factory", name: "Fabrik GmbH", at: [6.965, 50.949], hierarchy: ["manufacturer"] },
+  // a source whose licence we haven't checked
+  {
+    id: "ov-unknown",
+    name: "Bäckerei Neuland",
+    at: [6.966, 50.951],
+    hierarchy: ["bakery"],
+    dataset: "NewSource",
+  },
   // Overture's own double: the surer one stays
   {
     id: "ov-double-a",
@@ -124,6 +132,7 @@ const OSM = [
 ];
 
 let dir = "";
+let warnings = "";
 const out = () => join(dir, "out");
 const lines = (file: string) =>
   readFileSync(join(out(), file), "utf8")
@@ -150,8 +159,9 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
       "SET VARIABLE bbox = [2.5, 45.8, 17.2, 55.1];",
       `SET VARIABLE out = '${out()}';`,
     ].join("\n");
-    execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+    warnings = execFileSync(DUCKDB, ["-no-agent", "-bail"], {
       input: `${vars}\n${readFileSync(SQL, "utf8")}`,
+      encoding: "utf8",
     });
   });
   afterAll(() => {
@@ -210,10 +220,17 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     expect(pizza.content[0].extra.cuisine).toBe("pizza");
   });
 
+  it("leaves out a source whose licence isn't checked, and says so", () => {
+    expect(warnings.trim()).toBe(
+      "WARNING: left out the places of sources whose licence is unchecked: NewSource",
+    );
+  });
+
   it("counts per source", () => {
     const csv = readFileSync(join(out(), "stats.csv"), "utf8").trim().split("\n");
     expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added");
     expect(csv).toContain("meta,6,3,1,2");
     expect(csv).toContain("BrightQuery,1,0,0,1");
+    expect(csv).toContain("NewSource,1,0,0,0");
   });
 });

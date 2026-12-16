@@ -41,7 +41,8 @@ Options looked at:
 ## Consequences
 - ~1.1 M more places in the seven countries; the search index grows ~10 % (+0.6 GB for four
   countries), the overlays archive by tens of MB; the build ~6 min. Search answers a nearby
-  "pharmacy" with an Overture one when it is nearer than OSM's.
+  "pharmacy" with an Overture one when it is nearer than OSM's. Search latency grew more
+  than the index (p50 +29 %, p99 +35 % for +14 % documents): worth a look if it matters.
 - Map and search stay in step on one machine (`update-region.sh` waits for the places);
   with `remote-build.sh` the serve host's search takes the month before's places.
 - OSM stays the source that wins: everything OSM has is shown from OSM, and a fix in OSM

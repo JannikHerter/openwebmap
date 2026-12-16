@@ -4,9 +4,10 @@
  * a more specific icon). The value is the POI kind (apps/web/src/map/basemap/pois.ts), and it
  * goes into the search index as the place's tag. A place takes the deepest category of its
  * taxonomy hierarchy that is listed here; `null` drops it (a hospital is too important to take
- * from a guess, a holiday flat isn't a place to go to). Categories that aren't listed are left
- * out: factories, trades that come to your home, schools, churches, transport, parks: OSM
- * covers those well, or they aren't worth a map (docs/data-sources/overture-places.md).
+ * from a guess, a holiday flat isn't a place to go to). A place none of whose categories
+ * is listed is left out (factories, trades that come to your home, schools, churches,
+ * transport, parks: OSM covers those well, or they aren't worth a map); an unlisted
+ * category under a listed one takes its parent's (`dental_clinic` → `dentist`) (docs/data-sources/overture-places.md).
  *
  * `node scripts/data/overture-categories.ts` prints the table as CSV for overture-places.sql.
  */
