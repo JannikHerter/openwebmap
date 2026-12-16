@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -370,6 +371,19 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         LaunchedEffect(nav == null) { if (nav == null) vm.closeNavEvent() }
         val currentNav = nav
         if (currentNav != null) {
+            if (currentNav.arrived) ui.nextTrip?.let { trip ->
+                AlertDialog(
+                    onDismissRequest = vm::dismissNextTrip,
+                    title = { Text(stringResource(R.string.openNextTrip)) },
+                    text = { Text(trip.stops.last()?.name.orEmpty(), maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                    confirmButton = {
+                        TextButton({ vm.openNextTrip(trip) }) { Text(stringResource(R.string.endAndOpen)) }
+                    },
+                    dismissButton = {
+                        TextButton(vm::dismissNextTrip) { Text(stringResource(R.string.cancel)) }
+                    },
+                )
+            }
             NavigationOverlay(
                 state = currentNav,
                 following = ui.navFollowing,

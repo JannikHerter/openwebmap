@@ -506,6 +506,46 @@ class AppFlowTest {
     }
 
     @Test
+    fun directionsLinkAfterArrivalNeedsConfirmation() {
+        app.container.settings.update { it.copy(simulate = true) }
+        val first = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&names=Dom%7CRudolfplatz&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(first)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        compose.onNodeWithTag("startButton").performClick()
+        fun openNextRoute() {
+            val link = "https://openwebmap.org/?dir=6.0919%2C50.7679%3B5.7055%2C50.8501&names=Aachen+Hbf%7CMaastricht&mode=auto"
+            scenario!!.onActivity { activity ->
+                // ActivityScenario only tracks lifecycle events matching the original launch intent.
+                val original = activity.intent
+                val next = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(activity, MainActivity::class.java)
+                InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(activity, next)
+                activity.intent = original
+            }
+        }
+
+        waitForTag("navBanner")
+        openNextRoute()
+        waitForText(app.getString(R.string.tripRunning))
+        waitForTag("navArrived", timeoutMs = 90_000)
+
+        openNextRoute()
+        waitForText("Maastricht")
+        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+        compose.onNodeWithText(app.getString(R.string.endAndOpen)).assertDoesNotExist()
+        compose.onNodeWithTag("navArrived").assertIsDisplayed()
+        assertTrue(app.container.navigation.state.value!!.arrived)
+
+        openNextRoute()
+        waitForText("Maastricht")
+        compose.onNodeWithText(app.getString(R.string.endAndOpen)).performClick()
+        waitForTag("route-0")
+        assertNull(app.container.navigation.state.value)
+        compose.onNodeWithTag("fromField").assertTextEquals("Aachen Hbf")
+        compose.onNodeWithTag("toField").assertTextEquals("Maastricht")
+        compose.onNodeWithTag("startButton").assertIsDisplayed()
+    }
+
+    @Test
     fun turningTheDeviceAndRecreatingTheActivityKeepTheRoute() {
         launch()
         searchAndChoose("Rudolfplatz")

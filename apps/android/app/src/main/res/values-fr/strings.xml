@@ -326,6 +326,8 @@
     <string name="transitShort">Transports</string>
     <string name="tripDate">Date : %1$s</string>
     <string name="tripRunning">Une navigation est en cours. Terminez-la pour ouvrir autre chose.</string>
+    <string name="openNextTrip">Terminer la navigation et ouvrir le nouvel itinéraire ?</string>
+    <string name="endAndOpen">Terminer et ouvrir</string>
     <string name="tryAgain">Réessayer</string>
     <string name="unmute">Activer le guidage vocal</string>
     <string name="viaRoads">par</string>
