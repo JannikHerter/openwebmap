@@ -17,6 +17,12 @@ export type TravelMode = StreetMode | "transit";
 
 /** Vehicle for the "car" tab (motorised modes share live traffic). */
 export type Vehicle = "car" | "motorcycle" | "scooter" | "truck";
+
+/** Setting top_speed to 100 would raise the moped's default of 45 km/h. */
+export function supportsEco(vehicle: Vehicle): boolean {
+  return vehicle === "car" || vehicle === "motorcycle";
+}
+
 /** Bike profile; mapped to Valhalla's bicycle_type + cycling_speed. */
 export type BikeType = "city" | "road" | "mountain" | "ebike";
 
@@ -435,7 +441,7 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
         : ["freeflow", "constrained", "predicted"],
     };
     // fuel-saving: Valhalla plans (and times) the trip at no more than 100 km/h
-    if (o.eco && o.vehicle !== "truck") vehicle.top_speed = 100;
+    if (o.eco && supportsEco(o.vehicle)) vehicle.top_speed = 100;
     if (o.vehicle === "truck") {
       if (invalidTruck(mode, o)) throw new RangeError("Invalid truck dimensions");
       vehicle.height = o.truckHeightM;

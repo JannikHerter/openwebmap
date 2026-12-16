@@ -222,7 +222,7 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   if (mode === "transit" && options.parkRide) p.set("pr", "1");
   if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
     p.set("ev", String(options.evRangeKm));
-  if (mode === "auto" && options.eco) p.set("eco", "1");
+  if (mode === "auto" && options.vehicle !== "scooter" && options.eco) p.set("eco", "1");
   if (avoid.length) p.set("avoid", avoid.join(","));
   return p;
 }
@@ -248,7 +248,7 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     }
     const ev = Number(params.get("ev"));
     out.evRangeKm = Number.isFinite(ev) && ev >= 50 && ev <= 1000 ? ev : 0;
-    out.eco = params.get("eco") === "1";
+    out.eco = out.vehicle !== "scooter" && params.get("eco") === "1";
   }
   if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
   if (mode === "pedestrian" || mode === "transit") out.wheelchair = params.get("wc") === "1";

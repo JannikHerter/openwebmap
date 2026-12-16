@@ -333,7 +333,7 @@ private fun activeOptions(prefs: Prefs): Int {
         return listOf(prefs.wheelchair, prefs.regionalOnly, o.bikeOnBoard, o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair).count { it }
     }
     return when (prefs.mode) {
-        TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle != Vehicle.TRUCK && o.eco)
+        TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle.supportsEco && o.eco)
         TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
         TravelMode.WALK -> listOf(prefs.wheelchair, !prefs.wheelchair && o.walkType == WalkType.HIKE)
     }.count { it } + (if (o.avoidFerries) 1 else 0)
@@ -590,8 +590,8 @@ private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE }
 
 /**
  * The options of the tab (web: DirectionsPanel.tsx `RouteOptionsForm`): the vehicle and what
- * it avoids by car (a truck with its height and weight, fuel-saving for the others), the kind
- * of bike, a route for a wheelchair on foot; ferries for all.
+ * it avoids by car (truck height and weight, fuel-saving for cars and motorcycles), the kind
+ * of bike, a route for a wheelchair on foot and ferries for all.
  */
 @Composable
 private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
@@ -622,7 +622,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                         leadingIcon = { OwmIcon(R.drawable.ic_charging, null, size = 16.dp) },
                     )
                 }
-                if (o.vehicle != Vehicle.TRUCK) {
+                if (o.vehicle.supportsEco) {
                     FilterChip(
                         o.eco,
                         { vm.setOptions(o.copy(eco = !o.eco)) },

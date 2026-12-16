@@ -19,6 +19,13 @@ import java.time.Instant
 /** Port of the trip parts of the web app's lib/url.test.ts, both ways (the phone makes and reads the links). */
 class TripLinkTest {
     @Test
+    fun `moped links ignore the old fuel-saving flag and leave it out when shared`() {
+        val scooter = RouteOptions(vehicle = Vehicle.SCOOTER, eco = true)
+        assertEquals(listOf("veh" to "scooter"), routeOptionParams(scooter, "auto"))
+        assertFalse(routeOptionsFrom(mapOf("veh" to "scooter", "eco" to "1"), "auto", scooter).eco)
+    }
+
+    @Test
     fun `restores mode=transit with a departure or arrival time`() {
         val trip = directionsLinkIn(
             "https://owm.example/?dir=6.9583,50.9430;6.7942,51.2199&names=K%C3%B6ln%20Hbf|D%C3%BCsseldorf%20Hbf&mode=transit&at=2026-11-23T07:30:00.000Z&arrive=1",

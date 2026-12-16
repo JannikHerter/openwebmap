@@ -1070,6 +1070,27 @@ class AppFlowTest {
     }
 
     @Test
+    fun switchingFromAFuelSavingCarToAMopedKeepsTheMopedSpeed() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
+        waitForTag("optionsCard")
+        // The bike and walk tabs ask for their times too, so the last request can be theirs.
+        val requests = fakeHttp().routeRequests
+        scrollToInSheet("eco").performClick()
+        compose.waitUntil(10_000) { requests.any { "\"top_speed\":100" in it } }
+        scrollToInSheet("vehicle").performClick()
+        compose.onNodeWithTag("vehicle-SCOOTER").performClick()
+        compose.waitUntil(10_000) { requests.any { "motor_scooter" in it } }
+        assertFalse(requests.first { "motor_scooter" in it }.contains("top_speed"))
+        assertEquals(0, shown("eco"))
+    }
+
+    @Test
     fun aHikeAsksForMountainPathsUpToItsLimit() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
