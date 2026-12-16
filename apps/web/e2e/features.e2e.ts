@@ -1133,6 +1133,69 @@ test("report a problem sends an OSM note through our service (intercepted)", asy
   await expect(dialog).toBeHidden();
 });
 
+test("a place from Overture Maps names its source and licence, and its note says it isn't in OSM", async ({
+  page,
+}) => {
+  // as the search index has it (scripts/data/build-overture.sh): no OSM id, the source as a tag
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [7.0612, 50.8853] },
+            properties: {
+              osm_key: "amenity",
+              osm_value: "dentist",
+              type: "house",
+              name: "Zahnarztpraxis Testmann",
+              street: "Kaiserstraße 11",
+              postcode: "51145",
+              city: "Köln",
+              countrycode: "DE",
+              extra: { "overture:id": "08f1fa0b4a1c2d3e", "overture:source": "Foursquare" },
+            },
+          },
+        ],
+      },
+    }),
+  );
+  const sent: Array<{ text: string }> = [];
+  await page.route("**/api/places/v1/notes", async (route) => {
+    sent.push(JSON.parse(route.request().postData() ?? "{}"));
+    await route.fulfill({ json: { id: 1, url: "https://www.openstreetmap.org/note/1" } });
+  });
+  await page.goto("/#map=14/50.8853/7.0612");
+  await page
+    .getByRole("combobox", { name: "Search places and addresses" })
+    .fill("Zahnarztpraxis Testmann");
+  await page.getByRole("option").filter({ hasText: "Zahnarztpraxis Testmann" }).first().click();
+  const card = page.getByRole("article", { name: "Zahnarztpraxis Testmann" });
+  const source = card.locator(".place-source");
+  await expect(source).toHaveText(
+    "Not in OpenStreetMap yet. Data: Overture Maps Foundation · Foursquare (Apache-2.0)",
+  );
+  await expect(source.getByRole("link", { name: "Apache-2.0" })).toHaveAttribute(
+    "href",
+    "https://www.apache.org/licenses/LICENSE-2.0",
+  );
+  // nothing in OSM to edit
+  await expect(card.getByRole("link", { name: "Improve this place on OpenStreetMap" })).toHaveCount(
+    0,
+  );
+  await card.getByRole("button", { name: "Report a problem" }).click();
+  const dialog = page.getByRole("dialog", { name: "Report a problem" });
+  await dialog
+    .getByLabel("What is wrong or missing here?")
+    .fill("The practice moved away in 2025.");
+  await dialog.getByRole("button", { name: "Send to OpenStreetMap" }).click();
+  await expect(dialog.getByRole("status")).toHaveText(/Thank you/);
+  expect(sent[0]?.text).toBe(
+    "Zahnarztpraxis Testmann: The practice moved away in 2025.\n(Overture Maps place, not in OSM: 08f1fa0b4a1c2d3e)",
+  );
+});
+
 /** A restaurant as the search service returns it, with these OSM tags. */
 function restaurantFeature(id: number, extra: Record<string, string>) {
   return {
