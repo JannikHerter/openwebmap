@@ -748,7 +748,10 @@ test("natural-language search: modifiers become filters, words OSM can't answer 
   const terrace = page.getByRole("button", { name: "Outdoor seating", pressed: true });
   await expect(terrace).toBeVisible();
   await expect(page.locator(".intent-note")).toContainText("Prices aren't in OpenStreetMap");
-  // a filter can be switched off again
+  // The mobile sheet grows when results arrive, moving the button mid-click.
+  await expect(page.locator(".category").getByText("Searching…", { exact: true })).toBeHidden({
+    timeout: 20_000,
+  });
   await terrace.click();
   await expect(page.getByRole("button", { name: "Outdoor seating", pressed: false })).toBeVisible();
 });
