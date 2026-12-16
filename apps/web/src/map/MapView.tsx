@@ -261,7 +261,7 @@ function reserveConnections() {
  * first source reports its attribution and only collapses it on the first drag.
  */
 function collapseAttributionOnPhones(map: MapLibreMap) {
-  if (window.innerWidth >= 768) return;
+  if (!isMobile()) return;
   const attribution = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
   if (!attribution) return;
   const observer = new MutationObserver(() => {
