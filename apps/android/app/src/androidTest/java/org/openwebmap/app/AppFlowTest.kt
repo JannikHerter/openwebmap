@@ -563,14 +563,20 @@ class AppFlowTest {
         val dot = dotOnScreen(spot, "owm-event-points", clearOf = banner)
         tapScreen(dot)
         waitForTag("navEventCard", 5_000)
+        // The brief card grows up over the map as the details arrive. Measure the
+        // actual gap after that update and after the double-tap window has closed.
+        compose.waitUntil(5_000) { vm.ui.value.navEventLoad == org.openwebmap.app.ui.Load.DONE }
+        Thread.sleep(android.view.ViewConfiguration.getDoubleTapTimeout() + 200L)
         val card = compose.onNodeWithTag("navEventCard").fetchSemanticsNode().boundsInWindow
-        // toward the middle of the screen (a dot near the edge of a narrow phone: not off the
-        // map), and further than a double tap's reach, after its time: a click, not a zoom
+        val turn = compose.onNodeWithTag("navBanner").fetchSemanticsNode().boundsInWindow
+        // Toward the middle so the tap stays on even a narrow phone. On a side
+        // layout the dot can be beside both panels already.
         val metrics = app.resources.displayMetrics
         val step = 120 * metrics.density * (if (dot.x < metrics.widthPixels / 2f) 1 else -1)
-        val beside = android.graphics.PointF(dot.x + step, dot.y)
+        val y = if (turn.bottom < card.top) (turn.bottom + card.top) / 2f else dot.y
+        val beside = android.graphics.PointF(dot.x + step, y)
         assertFalse(card.contains(Offset(beside.x, beside.y)))
-        Thread.sleep(android.view.ViewConfiguration.getDoubleTapTimeout() + 200L)
+        assertFalse(turn.contains(Offset(beside.x, beside.y)))
         tapScreen(beside)
         compose.waitUntil(5_000) { shown("navEventCard") == 0 }
         assertNotNull(app.container.navigation.state.value)
