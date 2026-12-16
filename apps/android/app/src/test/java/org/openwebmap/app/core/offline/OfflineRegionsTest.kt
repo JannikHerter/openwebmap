@@ -96,6 +96,12 @@ class OfflineRegionsTest {
         val rebuilt = withSearch.copy(built = "20261205T100000Z")
         assertEquals(rebuilt.bytes, withSearch.updateBytes(rebuilt))
         assertEquals(rebuilt.mapBytes + rebuilt.routingBytes + rebuilt.searchBytes, withSearch.updateBytes(rebuilt))
+        // stored without its extra POIs (by an app before them, or the file got lost): the same
+        // build with them is an update of just that file, and with the index both
+        assertTrue(koeln.updatedBy(koeln.copy(poisBytes = 3)))
+        assertEquals(3L, koeln.updateBytes(koeln.copy(poisBytes = 3)))
+        assertEquals(33L, koeln.updateBytes(koeln.copy(poisBytes = 3, searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT)))
+        assertFalse(koeln.copy(poisBytes = 3).updatedBy(koeln.copy(poisBytes = 3)))
         // the app says why search is missing: also when the server added an index of a newer
         // format to the build on the phone
         assertTrue(newer.searchNeedsApp(null))

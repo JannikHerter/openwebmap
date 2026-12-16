@@ -1562,7 +1562,9 @@ class AppFlowTest {
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
         val clinic = LngLat(6.8680965, 50.8856937)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            vm.showPlace(org.openwebmap.app.core.model.Place(id = "clinic", name = "Fachklinik", lngLat = clinic))
+            // a point's box: the map zooms to 16, where our POI layer starts (a place alone stops at 15)
+            val box = listOf(clinic.lon, clinic.lat, clinic.lon, clinic.lat)
+            vm.showPlace(org.openwebmap.app.core.model.Place(id = "clinic", name = "Fachklinik", lngLat = clinic, bbox = box))
         }
         val turn = LngLat(clinic.lon + 0.0002, clinic.lat)
         var pois = emptyList<org.openwebmap.app.core.nav.MapPoi>()

@@ -72,20 +72,22 @@ data class OfflineRegion(
     fun searchNeedsApp(offered: List<OfflineRegion>?): Boolean = searchTooNew ||
         (!searchReadable && offered?.any { it.id == id && it.built == built && it.searchTooNew } == true)
 
-    /** The server's build `offered` of this region on the phone is worth downloading: newer, or with a search index this one lacks. */
+    /**
+     * The server's build `offered` of this region on the phone is worth downloading: newer, or
+     * with a search index or extra POIs this one lacks (an app before them stored the build
+     * without them).
+     */
     fun updatedBy(offered: OfflineRegion): Boolean =
-        offered.id == id && (offered.built != built || (offered.searchReadable && !searchReadable))
+        offered.id == id && (offered.built != built || updateBytes(offered) > 0)
 
     /**
-     * What updating to `offered` downloads: all of a new build, of the same build only its search
-     * index (the map and routing files of a build are the same ones, and the download keeps those
-     * on the phone).
+     * What updating to `offered` downloads: all of a new build, of the same build only the search
+     * index and extra POIs it lacks (the map and routing files of a build are the same ones, and
+     * the download keeps those on the phone).
      */
-    fun updateBytes(offered: OfflineRegion): Long = when {
-        offered.built != built -> offered.bytes
-        offered.searchReadable && !searchReadable -> offered.searchBytes
-        else -> 0
-    }
+    fun updateBytes(offered: OfflineRegion): Long = if (offered.built != built) offered.bytes else
+        (if (offered.searchReadable && !searchReadable) offered.searchBytes else 0) +
+            (if (poisBytes == 0L) offered.poisBytes else 0)
 
     /** What the phone downloads of it. */
     val bytes: Long get() = mapBytes + poisBytes + routingBytes + (if (searchReadable) searchBytes else 0)
