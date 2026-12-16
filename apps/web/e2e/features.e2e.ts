@@ -2506,6 +2506,8 @@ test("short windows keep the map buttons clear of the categories", async ({ page
 });
 
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {
+  // Start on a phone so the map credits are collapsed, leaving room for both zoom buttons.
+  await page.setViewportSize({ width: 684, height: 384 });
   await page.addInitScript(() =>
     localStorage.setItem("owm:map-layers", JSON.stringify({ air: true })),
   );
