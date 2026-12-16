@@ -13,12 +13,30 @@ function routeBodies(page: Page): Array<Record<string, unknown>> {
   return bodies;
 }
 
-test("navigation shows the speed limit and the current speed", async ({ page }) => {
+test("navigation shows the speed limit and the current speed", async ({ page, isMobile }) => {
+  if (isMobile) {
+    await page.setViewportSize({ width: 338, height: 750 });
+    // The warning waits for both requests, even when the events request fails.
+    await page.route(
+      (url) =>
+        url.pathname === "/api/traffic/v1/events" ||
+        url.pathname.startsWith("/api/traffic/v1/flow/"),
+      (route) => route.fulfill({ status: 503 }),
+    );
+  }
   await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=1&")}`);
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
   await expect(page.locator(".navigation .speed-sign")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".navigation .speed-sign")).toHaveText(/^\d+$/);
   await expect(page.locator(".navigation .speedometer")).toContainText("km/h");
+  if (isMobile) {
+    // The sign used to cover the last line of the traffic warning on narrow phones.
+    const alert = page.locator(".traffic-alert");
+    await expect(alert).toContainText("Live traffic can't be loaded");
+    const bottom = await alert.evaluate((el) => el.getBoundingClientRect().bottom);
+    const top = await page.locator(".nav-speed").evaluate((el) => el.getBoundingClientRect().top);
+    expect(bottom).toBeLessThanOrEqual(top);
+  }
 });
 
 test("short landscape screens keep the turn, next turn and speed in view", async ({ page }) => {
