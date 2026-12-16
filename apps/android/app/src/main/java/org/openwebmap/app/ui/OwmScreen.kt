@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
@@ -66,9 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -437,6 +441,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             // pinned under the panel's content (directions: the chosen route and "Start")
             val footer: (@Composable () -> Unit)? =
                 if (hasDirectionsFooter(ui, prefs)) ({ DirectionsFooter(vm, ui, prefs) }) else null
+            val home = layout == PaneLayout.Sheet && ui.panel == Panel.HOME
+            val homeRoom = with(density) { (windowHeightPx - topBarHeightPx - insetBottomPx).toDp() }
             val buttons: @Composable (Modifier) -> Unit = { modifier ->
                 // Give the user time to read it on the map after switching offline in Settings.
                 val explainGap = missingRegion && !coverageHintDone && ui.panel != Panel.OFFLINE && ui.panel != Panel.SETTINGS
@@ -453,6 +459,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     bearing = bearing,
                     following = ui.following,
                     showZoom = layout != PaneLayout.Sheet,
+                    availableHeight = when {
+                        home -> homeRoom - 24.dp
+                        layout is PaneLayout.Side -> windowHeight - insets.calculateTopPadding() - insets.calculateBottomPadding() - 32.dp
+                        else -> null
+                    },
                     // the layers: a menu at the button beside a side panel, a sheet kept in the
                     // lower half in tabletop, a sheet from below on the phone
                     layersMaxHeight = when (layout) {
@@ -513,19 +524,37 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         // (the last place while it slides away: no flash of the home bar)
                         var near by remember { mutableStateOf(ui.place) }
                         if (ui.panel == Panel.PLACE) near = ui.place else if (ui.panel == Panel.HOME) near = null
-                        HomeTopBar(vm, saved, ui.offlineOffer, near, Modifier.onSizeChanged { topBarHeightPx = it.height })
+                        // Even a download offer or live banner must leave one row of map buttons.
+                        val bar = Modifier.onSizeChanged { topBarHeightPx = it.height }
+                        val limit = (windowHeight - insets.calculateBottomPadding() - 72.dp).coerceAtLeast(0.dp)
+                        HomeTopBar(vm, saved, ui.offlineOffer, near, if (home) bar.heightIn(max = limit).verticalScroll(rememberScrollState()) else bar)
                     }
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        if (!fullScreen) {
-                            // a high sheet pushes them up under the status bar: then they go
-                            // (faded), as the sheet covers most of the map anyway
-                            val limit = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 8.dp.toPx() }
+                    val top = if (fullScreen || home) 0.dp else insets.calculateTopPadding()
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = top)) {
+                        if (home) {
+                            buttons(
+                                Modifier.align(Alignment.End)
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                                    .heightIn(max = homeRoom.coerceAtLeast(72.dp)).padding(12.dp),
+                            )
+                        } else if (!fullScreen) {
+                            // Measure the sheet first. Even invisible controls used to take 184 dp
+                            // away from it, leaving the directions footer outside a short window.
+                            // Keep their natural height to fade them out above a high sheet.
+                            val reserve = if (ui.panel == Panel.PLACE) topBarHeightPx - insetTopPx else with(density) { 8.dp.roundToPx() }
                             var hidden by remember { mutableStateOf(false) }
                             val shown by animateFloatAsState(if (hidden) 0f else 1f, label = "mapButtons")
                             Box(
-                                Modifier.align(Alignment.End)
-                                    .onGloballyPositioned { hidden = it.positionInWindow().y < limit }
-                                    .graphicsLayer { alpha = shown }
+                                Modifier.align(Alignment.End).weight(1f, fill = false)
+                                    .layout { measurable, bounds ->
+                                        val child = measurable.measure(bounds.copy(maxHeight = Constraints.Infinity))
+                                        val height = minOf(child.height, bounds.maxHeight)
+                                        layout(child.width, height) {
+                                            hidden = child.height + reserve > bounds.maxHeight
+                                            // Once faded out, leave touches to the underlying map.
+                                            if (shown > 0f) child.placeWithLayer(0, height - child.height) { alpha = shown }
+                                        }
+                                    }
                                     .then(if (hidden) Modifier.clearAndSetSemantics {}.consumeTouches() else Modifier),
                             ) { buttons(Modifier.padding(12.dp)) }
                         }
@@ -550,9 +579,6 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                     content = panel,
                                 )
                             }
-                        } else {
-                            // keeps the map buttons above the system's navigation bar
-                            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
                         }
                     }
                 }
@@ -567,7 +593,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                             footer?.invoke()
                         }
                     }
-                    buttons(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
+                    buttons(Modifier.align(Alignment.BottomEnd).padding(start = layout.mapStartDp.dp).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
                 }
                 is PaneLayout.Tabletop -> {
                     Box(Modifier.fillMaxWidth().height(layout.mapBottomDp.dp)) {

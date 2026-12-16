@@ -14,11 +14,17 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.Locales
+import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -420,6 +426,138 @@ class AppFlowTest {
         val screen = compose.onNodeWithTag("root").captureToImage().asAndroidBitmap()
         File(dir).mkdirs()
         File(dir, "$name.png").outputStream().use { screen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Resize just this activity's map, with a status bar and three-button navigation. */
+    private fun resizeMap(width: Int, height: Int, fontScale: Float = 1f) {
+        val vm = vm()
+        scenario!!.onActivity { activity ->
+            activity.setContent {
+                val size = DeviceConfigurationOverride.ForcedSize(DpSize(width.dp, height.dp))
+                DeviceConfigurationOverride(size then DeviceConfigurationOverride.FontScale(fontScale)) {
+                    val density = LocalDensity.current
+                    val bars = with(density) {
+                        WindowInsetsCompat.Builder()
+                            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24.dp.roundToPx(), 0, 0))
+                            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48.dp.roundToPx()))
+                            .build()
+                    }
+                    DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(bars)) {
+                        // The inset override creates a new Android view with its own density.
+                        CompositionLocalProvider(LocalDensity provides density) {
+                            OwmTheme(ThemeChoice.LIGHT) { OwmScreen(vm, fold = null, requestLocation = {}) }
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val root = compose.onNodeWithTag("root").fetchSemanticsNode()
+        val density = root.layoutInfo.density
+        assertEquals(width.toFloat(), root.size.width / density.density, 1f)
+        assertEquals(height.toFloat(), root.size.height / density.density, 1f)
+        assertEquals(fontScale, density.fontScale, 0.01f)
+    }
+
+    @Test
+    fun shortHomeKeepsMapButtonsBelowShortcutsEvenWithLayers() {
+        launch()
+        val layers = compose.onNodeWithContentDescription(app.getString(R.string.layers))
+        val credits = compose.onNodeWithTag("mapCredits")
+        val locate = compose.onNodeWithTag("locate")
+        fun checkControls(name: String) {
+            val root = compose.onNodeWithTag("root").fetchSemanticsNode()
+            val dp = root.layoutInfo.density.density
+            val chips = compose.onNodeWithText(app.getString(R.string.directions)).fetchSemanticsNode().boundsInRoot
+            val buttons = listOf(credits, layers, locate).map {
+                val bounds = it.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+                assertTrue("$name: clipped button $bounds", bounds.width >= 48 * dp - 1 && bounds.height >= 48 * dp - 1)
+                assertTrue("$name: button over shortcuts or navigation", bounds.top >= chips.bottom && bounds.bottom <= root.boundsInRoot.bottom - 48 * dp + 1)
+                bounds
+            }
+            assertTrue(buttons.zipWithNext().none { (a, b) -> a.overlaps(b) })
+            saveScreen(name)
+        }
+        resizeMap(568, 320)
+        checkControls("home-568x320")
+        resizeMap(500, 280)
+        checkControls("home-500x280")
+        resizeMap(500, 264)
+        checkControls("home-500x264")
+        layers.performClick()
+        compose.onNodeWithTag("layerRadar").performScrollTo().performClick()
+        Espresso.pressBack()
+        waitForTag("radarBar")
+        compose.onNodeWithTag("radarBar").assertIsDisplayed()
+        checkControls("home-500x264-radar")
+        credits.performClick()
+        waitForText(app.getString(R.string.mapCredits))
+        Espresso.pressBack()
+        locate.performClick()
+        assertTrue(vm().ui.value.following)
+
+        layers.performClick()
+        compose.onNodeWithTag("layerAir").performScrollTo().performClick()
+        Espresso.pressBack()
+        waitForTag("airLegend")
+        for ((width, height) in listOf(800 to 360, 640 to 390)) {
+            resizeMap(width, height)
+            for (tag in listOf("airLegend", "radarBar")) compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            checkControls("home-${width}x$height-layers")
+        }
+        layers.performClick()
+        compose.onNodeWithTag("layerAir").performScrollTo().performClick()
+        compose.onNodeWithTag("layerRadar").performScrollTo().performClick()
+        Espresso.pressBack()
+        compose.onNodeWithTag("airLegend").assertDoesNotExist()
+        compose.onNodeWithTag("radarBar").assertDoesNotExist()
+    }
+
+    @Test
+    fun largeLegendsStayClearOfThePlacePanel() {
+        app.container.settings.update { it.copy(radar = true, layers = it.layers.copy(air = true)) }
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.onMapLongPress(COLOGNE) }
+        waitForTag("placePanel")
+        resizeMap(600, 960, fontScale = 1.5f)
+        val panel = compose.onNodeWithTag("panel").fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("airLegend", "radarBar")) {
+            val legend = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertFalse("$tag covers the panel", legend.overlaps(panel))
+        }
+        saveScreen("place-600x960")
+        resizeMap(320, 560, fontScale = 1.5f)
+        compose.onNodeWithTag("locate").assertDoesNotExist()
+        scrollToInSheet("directionsButton").assertIsDisplayed().performClick()
+        waitForTag("directionsPanel")
+    }
+
+    @Test
+    fun hiddenMapButtonsLeaveTheDirectionsFooterReachable() {
+        app.container.settings.update { it.copy(simulate = true) }
+        val link = "https://openwebmap.org/?dir=13.3777,52.51627;13.428,52.509&names=Brandenburg%20Gate%7COstbahnhof&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("startButton")
+        fun checkFooter(name: String) {
+            val root = compose.onNodeWithTag("root").fetchSemanticsNode()
+            val dp = root.layoutInfo.density.density
+            compose.onNodeWithTag("locate").assertDoesNotExist()
+            for (tag in listOf("startButton", "stepsButton")) {
+                val bounds = compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+                assertTrue("$name: $tag cut off", bounds.height >= 48 * dp - 1 && bounds.bottom <= root.boundsInRoot.bottom - 48 * dp + 1)
+            }
+            saveScreen(name)
+        }
+        resizeMap(800, 360)
+        checkFooter("route-800x360")
+        resizeMap(568, 320, fontScale = 1.5f)
+        checkFooter("route-568x320")
+        compose.onNodeWithTag("stepsButton").performClick()
+        waitForTag("steps")
+        pressBack()
+        compose.onNodeWithTag("startButton").performClick()
+        waitForTag("navBanner")
     }
 
     @Test
