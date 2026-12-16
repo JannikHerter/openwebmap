@@ -10,7 +10,13 @@ import {
   useState,
 } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
-import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import {
+  formatDateTime,
+  formatDistance,
+  formatDuration,
+  formatManeuverDistance,
+  formatTime,
+} from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
@@ -1219,7 +1225,9 @@ const Maneuvers = memo(function Maneuvers({ maneuvers }: Pick<Route, "maneuvers"
                 ))}
               </div>
             ) : null}
-            {m.lengthM > 0 ? <div className="muted">{formatDistance(m.lengthM)}</div> : null}
+            {m.lengthM > 0 ? (
+              <div className="muted">{formatManeuverDistance(m.lengthM)}</div>
+            ) : null}
           </div>
         </li>
       ))}
