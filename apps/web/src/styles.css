@@ -4931,6 +4931,7 @@ body:has(.measure-bar) .offline-notice {
 
 .embed-custom {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-top: 8px;
 }
