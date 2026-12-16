@@ -285,7 +285,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("root")) {
-        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold)
+        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = navigating)
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val windowHeight = maxHeight
         val windowWidthPx = constraints.maxWidth

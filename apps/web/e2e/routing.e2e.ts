@@ -180,7 +180,6 @@ test("the selected route starts first and late labels don't repeat its map match
   context,
   devBuild,
 }) => {
-  await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
   await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
   if (devBuild) {
     await mapIdle(page);
@@ -192,6 +191,10 @@ test("the selected route starts first and late labels don't repeat its map match
     ).toEqual([]);
   }
 
+  // Chromium keeps the timestamp from setGeolocation. Give each GPS lookup a fresh
+  // fix so a slow run doesn't cross routePosition's ten-second age limit.
+  const start = { longitude: 9.402225, latitude: 48.234986 };
+  await context.setGeolocation(start);
   const pending = await chooseStart(page);
   await expect(page.locator(".breakdowns")).toBeVisible();
   await expect(page.locator('[data-mode="bicycle"] .mode-time')).toHaveText("10 min");
@@ -225,6 +228,7 @@ test("the selected route starts first and late labels don't repeat its map match
   const bike = page.locator('[data-mode="bicycle"] .mode-time');
   await expect(bike).toHaveText("–");
   await pending.evaluate(({ setOffline }) => setOffline(false));
+  await context.setGeolocation(start);
   await page.locator(".refresh-route").click();
   await expect(bike).toHaveText("10 min");
   expect(await count("bicycle")).toBe(3);
