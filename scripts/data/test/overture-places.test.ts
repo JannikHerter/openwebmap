@@ -41,7 +41,7 @@ const row = (p: Fixture) => `(
   ${q(p.status ?? "open")}
 )`;
 
-// Köln, around the cathedral
+// Köln, around the cathedral (and one in Leer)
 const PLACES: Fixture[] = [
   // only Overture knows it
   {
@@ -56,8 +56,10 @@ const PLACES: Fixture[] = [
   {
     id: "ov-pizza",
     name: "Pizzeria Bella",
-    at: [6.96, 50.943],
+    // in Leer, whose area code 0491 makes "+49 491 …" look the same: it stays
+    at: [7.45, 53.23],
     hierarchy: ["food_and_drink", "restaurant", "pizza_restaurant"],
+    phone: "+49491123456",
   },
   // OSM has them: the same name a bit differently, the same chain, a rare word in common
   { id: "ov-same", name: "Café Reichard", at: [6.9571, 50.9411], hierarchy: ["cafe"] },
@@ -221,6 +223,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     });
     const pizza = lines("places.jsonl").find((l) => l.content[0].name.name === "Pizzeria Bella");
     expect(pizza.content[0].extra.cuisine).toBe("pizza");
+    expect(pizza.content[0].extra.phone).toBe("+49491123456");
   });
 
   it("leaves out a source whose licence isn't checked, and says so", () => {
