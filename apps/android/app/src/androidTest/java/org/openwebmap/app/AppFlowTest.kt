@@ -56,6 +56,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.espresso.Espresso
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -486,16 +488,29 @@ class AppFlowTest {
         }
     }
 
-    @Test
-    fun directionsThenASimulatedDriveToArrival() {
-        app.container.settings.update { it.copy(simulate = true) }
-        launch()
+    private fun startGuidanceFromSearch() {
         searchAndChoose("Rudolfplatz")
         waitForTag("directionsButton")
         compose.onNodeWithTag("directionsButton").performClick()
         waitForTag("route-0")
-        // in the footer pinned below the panel: always shown, no scrolling
-        compose.onNodeWithTag("startButton").performClick()
+        // The route can be ready before Android finishes dismissing the keyboard.
+        // Compose's idle wait doesn't cover that animation of the pinned footer.
+        lateinit var root: android.view.View
+        scenario!!.onActivity { root = it.window.decorView }
+        compose.waitUntil(20_000) {
+            compose.runOnUiThread {
+                ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
+        }
+        compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.runOnIdle { assertNotNull("Start should begin guidance", app.container.navigation.state.value) }
+    }
+
+    @Test
+    fun directionsThenASimulatedDriveToArrival() {
+        app.container.settings.update { it.copy(simulate = true) }
+        launch()
+        startGuidanceFromSearch()
 
         waitForTag("navBanner")
         waitForTag("navInstruction")
@@ -523,11 +538,7 @@ class AppFlowTest {
             """"properties":{"id":"test-closure","source":"autobahn","kind":"closure","title":"Road closed","road":"Trankgasse",""" +
             """"description":["Bridge inspection, both directions"]}}]}"""
         launch()
-        searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
-        waitForTag("route-0")
-        compose.onNodeWithTag("startButton").performClick()
+        startGuidanceFromSearch()
         waitForTag("navFooter")
         val vm = vm()
         compose.waitUntil(20_000) { vm.events.value.any { it.id == "test-closure" } }

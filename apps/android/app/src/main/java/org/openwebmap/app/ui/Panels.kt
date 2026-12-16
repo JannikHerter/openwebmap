@@ -315,6 +315,12 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    // Let the keyboard start sliding out before composing the place or route.
+    // Otherwise it can still be moving the next panel's bottom buttons.
+    fun choose(place: Place) {
+        keyboard?.hide()
+        vm.choose(place)
+    }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Column {
         Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -375,11 +381,11 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 val labelled = saved.saved.sortedBy { it.label?.ordinal ?: 9 }
                 if (labelled.isNotEmpty()) item { SectionTitle(stringResource(R.string.savedPlaces)) }
                 items(labelled.take(6), key = { "saved-${it.place.id}" }) { s ->
-                    PlaceRow(s.place, savedIcon(s.label), onClick = { vm.choose(s.place) })
+                    PlaceRow(s.place, savedIcon(s.label), onClick = { choose(s.place) })
                 }
                 if (saved.recent.isNotEmpty()) item { SectionTitle(stringResource(R.string.recent)) }
                 items(saved.recent, key = { "recent-${it.id}" }) { place ->
-                    PlaceRow(place, R.drawable.ic_history, onClick = { vm.choose(place) })
+                    PlaceRow(place, R.drawable.ic_history, onClick = { choose(place) })
                 }
             } else {
                 // a word for a kind of place ("Metzger", "Apotheke"), or a question for one ("pizza
@@ -429,7 +435,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     PlaceRow(
                         place,
                         placeIcon(place),
-                        onClick = { vm.choose(place) },
+                        onClick = { choose(place) },
                         // (from the place searched around, if it was)
                         trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                     )
