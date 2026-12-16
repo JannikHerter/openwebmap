@@ -685,6 +685,8 @@ class AppFlowTest {
         pressBack()
         waitForTag("searchBar")
         assertEquals(0, compose.onAllNodesWithTag("placePanel").fetchSemanticsNodes().size)
+        // Returning from categories around the place should reveal the first home shortcut.
+        compose.onNodeWithText(app.getString(R.string.directions)).assertIsDisplayed()
     }
 
     /** A single row on the map or the place card, all shortcuts wrapped in the wide home panel. */

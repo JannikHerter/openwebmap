@@ -238,12 +238,13 @@ fun ShortcutChips(
     }
     if (scroll) {
         // A phone shows only a few of the shortcuts. Compose their icons and labels
-        // as they come into view. The side panel below wraps and shows them all.
+        // as they come into view. Keep the scroll position by index so inserting
+        // Directions before the categories on Back keeps the start of the row visible.
         LazyRow(
             modifier.testTag("shortcutRow"),
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) { items(chips, key = { it.label }) { MapChip(it, onMap) } }
+        ) { items(chips) { MapChip(it, onMap) } }
     } else {
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(

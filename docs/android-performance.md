@@ -8,6 +8,15 @@ how long a live server or a mobile network will take.
 
 ## Compare two builds
 
+Both builds need the same benchmark code and fixtures. If the original revision
+predates the harness, apply only the test changes to a clean copy of that revision.
+Copy `PerformanceBenchmark.kt`, `NavigationBenchmark.kt`, `OfflineSearchBenchmark.kt`,
+`RouteReplay.kt` and `Fakes.kt` from the candidate's `androidTest` sources. Include the
+`androidTest` asset registration in `app/build.gradle.kts` and the three scripts
+`light-avd.sh`, `connected-test.sh` and `compare-performance.ts`. Check that the
+recorded responses in `app/src/test/resources` match in both builds. Verify that
+`git diff --exit-code HEAD -- apps/android/app/src/main` is clean on the original.
+
 Run the following at the repository root on the first revision, then repeat on the
 other revision with a different log name. Use the same emulator, graphics driver, data
 and thermal conditions. Stop other heavy work while measuring.
@@ -70,12 +79,13 @@ the camera it lets the render thread and the UI process outstanding callbacks,
 then asks MapLibre to repaint and waits for idle. This prevents a delayed idle
 notification from the previous view from ending the timer. Direct moves have no
 programmed animation duration. Both return to tiles already
-seen during that round. A blank map, missing road shields,
-wrong offline results or wrong route alternatives fail the test. For search, place
-details and the first route the timer stops at the next display tick after the view
-model has the data. This includes the app's debounce, processing and the UI tests'
+seen during that round. At zoom 13 the test checks for visible roads and road
+shields. It also checks offline results and route alternatives. Search, place
+details and the first route call the view model directly. The timer stops at the
+next display tick after the view model has the data. This includes the app's
+debounce, processing and the UI tests'
 simulated latency (30 ms for search, 300 ms for the first route). It does not measure
-the final pixels of a panel animation. The place fixture supplies no photo bytes.
+touch input, the keyboard or panel rendering. The place fixture supplies no photo bytes.
 Traffic timing ends when events and speeds are available, before drawing them.
 The routing fixture always returns the same full trip, including for a mode estimate
 that only asks for the summary. The replay therefore cannot measure the smaller reply
@@ -91,8 +101,8 @@ router gives the same travel times with and without turn instructions.
 For a larger offline search check, use a downloaded region and the same query file
 in both builds. [OfflineSearchBenchmark](../apps/android/app/src/androidTest/java/org/openwebmap/app/OfflineSearchBenchmark.kt)
 shows how to copy them to the debug app's private directory, including on devices
-that block writes to `Android/data`. This separate test reports percentiles for
-each prefix as you type. Check that the counts and the SHA-256 of all ordered
+that block writes to `Android/data`. This separate test reports percentiles across
+the prefixes typed and separately across reverse lookups. Check that the counts and the SHA-256 of all ordered
 responses match before comparing times. Hashing runs outside the timers.
 
 ## Investigate a slow operation
