@@ -248,6 +248,7 @@
     <string name="stopsBetweenOne">1 arrêt</string>
     <string name="supermarket">Supermarchés</string>
     <string name="swap">Inverser départ et destination</string>
+    <string name="refreshRoute">Actualiser l’itinéraire</string>
     <string name="reverseTrip">Inverser le trajet</string>
     <string name="accent">Couleur d\'accent</string>
     <string name="accentGreen">Vert</string>

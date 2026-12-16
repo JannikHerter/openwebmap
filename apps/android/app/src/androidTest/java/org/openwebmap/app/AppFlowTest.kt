@@ -961,6 +961,48 @@ class AppFlowTest {
     }
 
     @Test
+    fun refreshUsesANewPositionAndKeepsTheRestOfTheTrip() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        val trip = "http://localhost:8080/?dir=;6.95,50.94;6.9399,50.9362&names=|Neumarkt|Rudolfplatz" +
+            "&mode=auto&avoid=tolls&at=2030-07-12T08:30:00Z&arrive=1"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        fun carTrip() = fakeHttp().routeRequests.last { "\"date_time\"" in it }
+        val original = carTrip()
+        assertTrue("6.9583" in original && "\"use_tolls\":0.0" in original && "\"type\":2" in original)
+        val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
+        refresh.assertIsDisplayed()
+        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { dir ->
+            File(dir).mkdirs()
+            val panel = compose.onNodeWithTag("directionsPanel").captureToImage().asAndroidBitmap()
+            File(dir, "refresh-route.png").outputStream().use { panel.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+
+        // Even a fix young enough to start a trip predates the tap. Wait for the next one.
+        val phone = app.container.location as FakeLocation
+        runBlocking { phone.moveTo(COLOGNE, android.os.SystemClock.elapsedRealtime() - 5_000) }
+        refresh.performClick()
+        waitForTag("routesReloading")
+        refresh.assertIsNotEnabled()
+        assertEquals(1, shown("route-0"))
+        runBlocking { phone.moveTo(LngLat(6.9531, COLOGNE.lat)) }
+        compose.waitUntil(10_000) { shown("routesReloading") == 0 }
+        assertEquals(original.replace("6.9583", "6.9531"), carTrip())
+        val model = vm()
+        assertNull(model.ui.value.from)
+
+        // Reversing makes "Your location" the destination. It still moves on refresh.
+        compose.onNodeWithTag("reverseTrip").performClick()
+        waitForTag("route-0")
+        val reversed = carTrip()
+        assertTrue("6.9531" in reversed)
+        runBlocking { phone.moveTo(LngLat(6.9512, COLOGNE.lat)) }
+        refresh.performClick()
+        compose.waitUntil(10_000) { model.ui.value.to?.lngLat?.lon == 6.9512 && shown("routesReloading") == 0 }
+        assertEquals(reversed.replace("6.9531", "6.9512"), carTrip())
+    }
+
+    @Test
     fun changingARouteOptionKeepsTheRoutesOnTheScreenUntilTheNewOnesAreThere() {
         org.junit.Assume.assumeFalse("needs the slow fake router", live)
         launch()

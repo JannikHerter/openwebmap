@@ -174,6 +174,14 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
     }
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
+            if (ui.to != null) {
+                IconButton(
+                    onClick = { vm.loadRoutes(keepShown = true, refreshLocation = true) },
+                    enabled = ui.routeLoad != RouteLoad.LOCATING && ui.routeLoad != RouteLoad.LOADING,
+                ) {
+                    OwmIcon(R.drawable.ic_refresh, stringResource(R.string.refreshRoute))
+                }
+            }
             // with stops the list has handles where the swap button was: reversing the whole trip
             // (endpoints and the order of the stops) stays one tap, up here
             // (public transport hides the stops: the list's own swap button is back there)
