@@ -405,6 +405,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 features.map { f ->
                     TileBuilding(f.id()?.toLongOrNull(), f.getStringProperty("kind") == "building_part", polygonsOf(f.geometry()))
                 },
+                Point::longitude,
+                Point::latitude,
             )
             mainHandler.post {
                 if (scan != partsScan || this.style !== style || styleLoading || !style.isFullyLoaded || ids == flatOutlines) return@post
@@ -420,13 +422,10 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         }
     }
 
-    private fun polygonsOf(g: Geometry?): List<List<List<LngLat>>> {
-        fun rings(r: List<List<Point>>) = r.map { ring -> ring.map { LngLat(it.longitude(), it.latitude()) } }
-        return when (g) {
-            is Polygon -> listOf(rings(g.coordinates()))
-            is MultiPolygon -> g.coordinates().map(::rings)
-            else -> emptyList()
-        }
+    private fun polygonsOf(g: Geometry?): List<List<List<Point>>> = when (g) {
+        is Polygon -> listOf(g.coordinates())
+        is MultiPolygon -> g.coordinates()
+        else -> emptyList()
     }
 
     /**

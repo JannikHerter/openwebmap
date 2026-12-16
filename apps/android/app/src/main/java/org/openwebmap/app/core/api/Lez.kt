@@ -47,14 +47,20 @@ fun relevantFor(z: LezZone, vehicle: Vehicle): Boolean {
 }
 
 /** Even-odd rule over all rings (web: geo.ts `inPolygon`). */
-fun inPolygon(p: LngLat, rings: List<List<LngLat>>): Boolean {
+fun inPolygon(p: LngLat, rings: List<List<LngLat>>): Boolean =
+    inPolygon(p, rings, LngLat::lon, LngLat::lat)
+
+/** Read MapLibre points directly too, without copying each vertex into a LngLat. */
+internal inline fun <P> inPolygon(p: LngLat, rings: List<List<P>>, lon: (P) -> Double, lat: (P) -> Double): Boolean {
     var inside = false
     for (ring in rings) {
         var j = ring.size - 1
         for (i in ring.indices) {
             val a = ring[i]
             val b = ring[j]
-            if ((a.lat > p.lat) != (b.lat > p.lat) && p.lon < (b.lon - a.lon) * (p.lat - a.lat) / (b.lat - a.lat) + a.lon) inside = !inside
+            val ay = lat(a)
+            val by = lat(b)
+            if ((ay > p.lat) != (by > p.lat) && p.lon < (lon(b) - lon(a)) * (p.lat - ay) / (by - ay) + lon(a)) inside = !inside
             j = i
         }
     }
