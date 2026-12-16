@@ -155,13 +155,19 @@ async function withoutRateLimit(route: Route): Promise<void> {
  * the ones it lets through), and whoever asks first after the bucket has refilled gets the
  * answer. Asked once a second, a test lost that race again and again to a run in the other
  * slot that asked as often, and the sources panel's still had no answer after 12 s.
+ * A test waiting out a service restart can also retry a 502, once a second.
  */
-export async function retryRateLimit(get: () => Promise<APIResponse>, timeoutMs: number) {
+export async function retryRateLimit(
+  get: () => Promise<APIResponse>,
+  timeoutMs: number,
+  { retryBadGateway = false } = {},
+) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const response = await get();
-    if (response.status() !== 429 || Date.now() > deadline) return response;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    const restarting = retryBadGateway && response.status() === 502;
+    if ((!restarting && response.status() !== 429) || Date.now() > deadline) return response;
+    await new Promise((resolve) => setTimeout(resolve, restarting ? 1000 : 250));
   }
 }
 
