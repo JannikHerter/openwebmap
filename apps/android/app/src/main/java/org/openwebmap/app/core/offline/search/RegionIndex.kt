@@ -125,22 +125,29 @@ private val json = Json { ignoreUnknownKeys = true }
 
 internal fun inflate(z: ByteArray): ByteArray = inflate(z, 0)
 
-private fun inflate(z: ByteArray, offset: Int): ByteArray {
-    // Most lists of matches are tiny, even once unpacked.
-    val buf = ByteArray((z.size * 4).coerceIn(1024, 64 * 1024))
-    val out = ByteArrayOutputStream(z.size * 4)
-    inflateInto(z, offset, buf) { n -> out.write(buf, 0, n) }
-    return out.toByteArray()
+private fun inflate(
+    z: ByteArray,
+    offset: Int,
+    buf: ByteArray = ByteArray((z.size * 4).coerceIn(1024, 64 * 1024)),
+): ByteArray {
+    // Most blocks fit in one pass. Only larger ones need an intermediate stream.
+    var out: ByteArrayOutputStream? = null
+    inflateInto(z, offset, buf) { n, done ->
+        if (out == null && done) return buf.copyOf(n)
+        val stream = out ?: ByteArrayOutputStream(buf.size).also { out = it }
+        stream.write(buf, 0, n)
+    }
+    return out?.toByteArray() ?: ByteArray(0)
 }
 
-private inline fun inflateInto(z: ByteArray, offset: Int, buf: ByteArray, write: (Int) -> Unit) {
+private inline fun inflateInto(z: ByteArray, offset: Int, buf: ByteArray, write: (Int, Boolean) -> Unit) {
     val inf = Inflater()
     try {
         inf.setInput(z, offset, z.size - offset)
         while (!inf.finished()) {
             val n = inf.inflate(buf)
             if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
-            write(n)
+            write(n, inf.finished())
         }
         // cut off: the stream (and its checksum) never ended
         if (!inf.finished()) throw java.util.zip.DataFormatException("zlib stream cut off")
@@ -174,7 +181,13 @@ internal class Varints(val b: ByteArray, var at: Int = 0) {
         val v = next()
         return (v ushr 1) xor -(v and 1)
     }
-    fun bytes(n: Int): ByteArray = b.copyOfRange(at, at + n).also { at += n }
+    fun text(n: Int): String = String(b, at, n, Charsets.UTF_8).also { at += n }
+
+    /** Skip the value while enforcing the same 64-bit limit as next(). */
+    fun skip() {
+        repeat(9) { if (b[at++] >= 0) return }
+        if (b[at++].toInt() !in 0..1) throw DamagedIndexException("search index: a number of more than 64 bits")
+    }
 }
 
 /**
@@ -296,7 +309,7 @@ class RegionIndex(private val db: IndexDb) {
             recs = ByteBuffer.allocateDirect(docs * REC_SIZE).order(ByteOrder.LITTLE_ENDIAN)
             // Write directly to the final buffer. Real regions can have millions of records.
             val buf = ByteArray(recs.capacity().coerceIn(1, 64 * 1024))
-            for (z in recBlobs) inflateInto(z, 0, buf) { n -> recs.put(buf, 0, n) }
+            for (z in recBlobs) inflateInto(z, 0, buf) { n, _ -> recs.put(buf, 0, n) }
             if (recs.position() != docs * REC_SIZE) error("${recs.position() / REC_SIZE} records for $docs documents")
             tiles = IntArray(docs)
         } catch (e: Exception) {
@@ -330,10 +343,14 @@ class RegionIndex(private val db: IndexDb) {
     /** A block of streets' house numbers: where each street's begin (-1: none). */
     private class HnBlock(val bytes: ByteArray, val starts: IntArray)
 
-    private val docBlocks = Lru<Int, DocBlock>(64)
+    // Shared only by the two synchronized block readers. Cached blocks own their bytes.
+    private val blockBuffer by lazy { ByteArray(64 * 1024) }
+    // Nearby cells often need different streets from the same blocks. Keep more
+    // of the compact blocks and fewer streets expanded into objects and strings.
+    private val docBlocks = Lru<Int, DocBlock>(128)
     private val docCache = Lru<Int, DocInfo>(4096)
-    private val hnBlocks = Lru<Int, HnBlock>(64)
-    private val hnCache = Lru<Int, Array<Hn>>(1024)
+    private val hnBlocks = Lru<Int, HnBlock>(128)
+    private val hnCache = Lru<Int, Array<Hn>>(512)
     private val partCache = HashMap<Int, Map<String, String>?>()
     private val pcCache = HashMap<Int, String?>()
 
@@ -346,7 +363,7 @@ class RegionIndex(private val db: IndexDb) {
             // every document has its line in its block: one missing is damage, not "no place"
             val z = db.query("SELECT z FROM doc WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
                 ?: throw DamagedIndexException("search index: no block $b")
-            val bytes = inflate(z)
+            val bytes = inflate(z, 0, blockBuffer)
             val starts = IntList(docBlock + 1)
             starts.add(0)
             for (i in bytes.indices) if (bytes[i] == '\n'.code.toByte()) starts.add(i + 1)
@@ -385,7 +402,7 @@ class RegionIndex(private val db: IndexDb) {
         val b = street / docBlock
         val block = hnBlocks[b] ?: run {
             val z = db.query("SELECT z FROM hn WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
-            (if (z == null) HnBlock(ByteArray(0), IntArray(0)) else structure("house numbers") { indexHnBlock(inflate(z)) }).also { hnBlocks[b] = it }
+            (if (z == null) HnBlock(ByteArray(0), IntArray(0)) else structure("house numbers") { indexHnBlock(inflate(z, 0, blockBuffer)) }).also { hnBlocks[b] = it }
         }
         val at = block.starts.getOrNull(street % docBlock) ?: -1
         val out = if (at < 0) emptyArray() else structure("house numbers") { decodeStreet(street, Varints(block.bytes, at)) }
@@ -407,18 +424,18 @@ class RegionIndex(private val db: IndexDb) {
             repeat(r.int()) {
                 val len = r.int() // the number's text
                 r.at += len
-                r.next()
-                r.next()
+                r.skip()
+                r.skip()
                 val flags = r.b[r.at++].toInt()
                 // a flag this app doesn't know: data it can't skip
                 if (flags and HN_KNOWN.inv() != 0) throw DamagedIndexException("house number flags $flags")
-                if (flags and HN_PC != 0) r.next()
-                if (flags and HN_PLACE != 0) r.next()
+                if (flags and HN_PC != 0) r.skip()
+                if (flags and HN_PLACE != 0) r.skip()
                 if (flags and HN_PARTS != 0) {
-                    r.next()
-                    r.next()
+                    r.skip()
+                    r.skip()
                 }
-                if (flags and HN_OSM != 0) r.next()
+                if (flags and HN_OSM != 0) r.skip()
             }
         }
         return HnBlock(bytes, starts)
@@ -434,7 +451,7 @@ class RegionIndex(private val db: IndexDb) {
         var dist = 0
         var osm = 0L
         return Array(count) {
-            val text = r.bytes(r.int()).decodeToString()
+            val text = r.text(r.int())
             lon += r.zigzag()
             lat += r.zigzag()
             val flags = r.b[r.at++].toInt()
