@@ -5,6 +5,7 @@ import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.firstSegment
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -15,7 +16,6 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /* Where the driver is on the route. A port of the web app's nav/progress.ts. */
 
@@ -75,19 +75,21 @@ fun snapAhead(
      * to the stop), not on the way back beyond the stop.
      */
     turnsAlongM: List<Double?> = emptyList(),
+    /** Cumulative distances already measured when this route was started. */
+    metres: DoubleArray? = null,
 ): Snap? {
     if (lastAlongM == null) return snapToLine(shape, p)
     // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
     // between it and the stop before it, or the start; see `behind`)
     var prev = 0.0
-    val known = turnsAlongM.filterNotNull()
-    val open = known.map { t ->
+    val known = if (turnsAlongM.isEmpty()) emptyList() else turnsAlongM.filterNotNull()
+    // Of two stops close together, the later one whose reach the car is in.
+    var at = -1
+    known.forEachIndexed { index, t ->
         val before = min(STOP_REACHED_M, max(0.0, (t - prev) / 2))
         prev = t
-        lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M
+        if (lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M) at = index
     }
-    // (of two stops close together, the later one whose reach the car is in)
-    val at = open.lastIndexOf(true)
     val near = at >= 0
     // … and then only up to the next stop ahead: the way back beyond a later stop on the same
     // road is no turn at this one (that stop would be passed unvisited)
@@ -102,31 +104,44 @@ fun snapAhead(
     val ky = R * RAD
     var best: Snap? = null
     var bestScore = Double.POSITIVE_INFINITY
-    var along = 0.0
-    for (i in 0 until shape.size - 1) {
+    val cum = metres ?: cumulative(shape)
+    val fromM = lastAlongM - SNAP_BACK_M
+    val toM = min(lastAlongM + SNAP_AHEAD_M, untilM)
+    // Skip the route outside the window. Include one extra metre at its start because a
+    // duplicate vertex uses a divisor of 1 m below. Ties still go to the first segment.
+    for (i in firstSegment(cum, fromM - 1) until shape.lastIndex) {
+        val along = cum[i]
+        if (along > toM) break
         val a = shape[i]
         val b = shape[i + 1]
         val ax = (a.lon - p.lon) * kx
         val ay = (a.lat - p.lat) * ky
-        val dx = (b.lon - p.lon) * kx - ax
-        val dy = (b.lat - p.lat) * ky - ay
+        val bx = (b.lon - p.lon) * kx
+        val by = (b.lat - p.lat) * ky
+        // All the penalties below are positive. Even without them a segment this
+        // far from the fix cannot beat the current best.
+        val radius = bestScore + 1e-6
+        if ((ax > radius && bx > radius) || (ax < -radius && bx < -radius) ||
+            (ay > radius && by > radius) || (ay < -radius && by < -radius)
+        ) continue
+        val dx = bx - ax
+        val dy = by - ay
         val len2 = dx * dx + dy * dy
-        val segLen = sqrt(len2)
         // along the route in the same metres as the stops and turns (`cumulative`): the flat
         // projection around the fix is only for the nearest point and its distance (on a long
         // route it would put a stop kilometres off)
         val segM = distanceM(a, b)
         val div = if (segM == 0.0) 1.0 else segM
         // only the part of the segment inside the window along the route
-        val lo = max(0.0, (lastAlongM - SNAP_BACK_M - along) / div)
-        val hi = min(1.0, (min(lastAlongM + SNAP_AHEAD_M, untilM) - along) / div)
+        val lo = max(0.0, (fromM - along) / div)
+        val hi = min(1.0, (toM - along) / div)
         if (lo <= hi) {
             val t = if (len2 == 0.0) lo else max(lo, min(hi, -(ax * dx + ay * dy) / len2))
             val px = ax + dx * t
             val py = ay + dy * t
             val d = hypot(px, py)
             val alongM = along + segM * t
-            val against = heading != null && segLen > 0 && angleDiff(heading, (atan2(dx, dy) / RAD + 360) % 360) > AGAINST_DEG
+            val against = heading != null && len2 > 0 && angleDiff(heading, (atan2(dx, dy) / RAD + 360) % 360) > AGAINST_DEG
             val score = d + (if (alongM >= lastAlongM) (alongM - lastAlongM) * ALONG_WEIGHT else (lastAlongM - alongM) * backWeight) +
                 (if (against) AGAINST_M else 0.0)
             if (score < bestScore) {
@@ -134,7 +149,6 @@ fun snapAhead(
                 best = Snap(i, LngLat(p.lon + px / kx, p.lat + py / ky), d, alongM)
             }
         }
-        along += segM
     }
     if (best != null && best.distanceM <= maxDistanceM) return best
     // nothing near in the window: the whole line, but near a stop not beyond the next one's
@@ -251,14 +265,15 @@ fun stopsReached(
      * progress: being close to a stop counts only from shortly before it.
      */
     onRouteM: Double? = onRouteAlongM,
+    /** Stop positions on the original trip stay fixed until a new route is taken. */
+    positions: List<Double?> = if (waypoints.size > 2) stopPositions(route, waypoints) else emptyList(),
 ): Int {
     val stops = waypoints.size - 2
     if (stops <= 0) return 0
-    val along = stopPositions(route, waypoints)
     var n = reached
-    if (onRouteAlongM != null) n = max(n, leadingRun(behind(along, onRouteAlongM, STOP_REACHED_M)))
+    if (onRouteAlongM != null) n = max(n, leadingRun(behind(positions, onRouteAlongM, STOP_REACHED_M)))
     while (n < stops && at != null) {
-        val ahead = along.getOrNull(n)
+        val ahead = positions.getOrNull(n)
         if (onRouteM != null && ahead != null && ahead - onRouteM > STOP_APPROACH_M) break
         val next = waypoints[n + 1].lngLat
         // (from the trip's start too: a shop 35 m from it is not reached before the car moves;

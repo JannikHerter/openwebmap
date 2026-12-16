@@ -6,7 +6,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
-import org.openwebmap.app.core.api.readsAsRoute
+import org.openwebmap.app.core.api.validatedRoute
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -56,7 +56,11 @@ class RoutingHttp(
     /** The routing tiles the phone can answer this request from, the smallest region's first. */
     private fun tilesFor(path: String, body: String): List<File> {
         if (!path.startsWith("/api/route/")) return emptyList()
-        return regionsFor(regions(), requestPoints(body)).mapNotNull(tilesOf)
+        // A trace embeds the whole route. No need to parse it and decode thousands of
+        // points just to discover there is no region on this phone.
+        val installed = regions()
+        if (installed.isEmpty()) return emptyList()
+        return regionsFor(installed, requestPoints(body)).mapNotNull(tilesOf)
     }
 
     /**
@@ -83,17 +87,18 @@ class RoutingHttp(
      * page or some JSON a box in between made up (an answer the app could do nothing with
      * must not stand in the way of the phone's own).
      */
-    private fun fromRouter(path: String, answer: HttpResponse): Boolean {
-        if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return false
-        if (!answer.ok) return ROUTER_ERROR.containsMatchIn(answer.body)
-        return when (path.substringAfterLast('/')) {
-            "route" -> readsAsRoute(answer.body)
+    private fun fromRouter(path: String, answer: HttpResponse): HttpResponse? {
+        if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return null
+        if (!answer.ok) return answer.takeIf { ROUTER_ERROR.containsMatchIn(answer.body) }
+        val valid = when (path.substringAfterLast('/')) {
+            "route" -> return validatedRoute(answer)
             // (read as the route reader reads them: the trip's summary time, the top-level edges)
             "trace_route" -> top(answer.body)?.get("trip")?.let { it as? JsonObject }?.get("summary")?.let { it as? JsonObject }
                 ?.get("time")?.let { it as? JsonPrimitive }?.takeIf { !it.isString }?.content?.toDoubleOrNull() != null
             "trace_attributes" -> top(answer.body)?.get("edges") is JsonArray
             else -> true
         }
+        return answer.takeIf { valid }
     }
 
     /** The server's answer if it gives one in time and it is a router's; null otherwise. */
@@ -103,10 +108,17 @@ class RoutingHttp(
         } catch (_: ApiException) {
             null
         }
-        return answer?.takeIf { fromRouter(path, it) }
+        return answer?.let { fromRouter(path, it) }
     }
 
-    override suspend fun postJsonToServer(path: String, body: String): HttpResponse = online.postJson(path, body)
+    override suspend fun postJsonToServer(path: String, body: String): HttpResponse {
+        // The time without traffic can only be compared with the server's own route.
+        // Don't send the request when the phone is routing, or queue it on the phone.
+        if ((offlineFirst() || nowMs() < (serverDownUntil["${serverOf()} $path"] ?: 0L)) && tilesFor(path, body).isNotEmpty()) {
+            throw ApiException("routing on the phone")
+        }
+        return online.postJson(path, body)
+    }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {
         // no region for it: the server's answer, or its failure, whatever it is

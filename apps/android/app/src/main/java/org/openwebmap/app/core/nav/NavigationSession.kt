@@ -19,6 +19,7 @@ import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.snapAhead
 import org.openwebmap.app.core.api.speedLimitAt
 import org.openwebmap.app.core.api.stopShapeIndices
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
@@ -34,7 +35,6 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
-import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
@@ -369,9 +369,10 @@ class NavigationSession(
     private var movedFrom: LngLat? = null
     private var movedDeg: Double? = null
     private var cum = DoubleArray(0)
+    private var stops: List<Double?> = emptyList()
     private var speedLimits: List<SpeedLimitSpan>? = null
     private var laneMap: Map<Int, List<Lane>>? = null
-    private var onRoute: List<TrafficEvent> = emptyList()
+    private var onRoute: List<PlacedEvent> = emptyList()
     private var allAhead: List<EventAhead> = emptyList()
 
     // per trip
@@ -417,7 +418,7 @@ class NavigationSession(
             launch { watchGps() }
             if (simulation != null) launch { simulate(simulation) }
         }
-        beginRoute(route)
+        beginRoute(route, waypoints)
     }
 
     fun stop() {
@@ -452,7 +453,7 @@ class NavigationSession(
         voice.speak(text, interrupt)
     }
 
-    private fun beginRoute(route: Route) {
+    private fun beginRoute(route: Route, waypoints: List<Place>) {
         spoken.clear()
         landmarkKey = null
         offRouteCount = 0
@@ -464,6 +465,7 @@ class NavigationSession(
         movedFrom = null
         movedDeg = null
         cum = cumulative(route.shape)
+        stops = if (waypoints.size > 2) stopPositions(route, waypoints) else emptyList()
         speedLimits = null
         laneMap = null
         onRoute = emptyList()
@@ -489,6 +491,7 @@ class NavigationSession(
                 }
             }
             launch {
+                val line = LineIndex(route.shape, cum)
                 while (true) {
                     if (!trafficKnown()) {
                         // offline: what was known of the traffic before is not of now
@@ -499,8 +502,8 @@ class NavigationSession(
                     }
                     // a failed lookup keeps the last answer
                     try {
-                        val found = traffic.eventsOnRoute(route.shape)
-                        if (trafficKnown()) onRoute = found
+                        val found = traffic.eventsOnRoute(line)
+                        if (trafficKnown() && _state.value?.route === route) onRoute = placeEvents(found, line)
                     } catch (_: ApiException) {
                     }
                     try {
@@ -545,7 +548,7 @@ class NavigationSession(
             onRoute = emptyList()
             if (s.congestion.isNotEmpty()) s = s.copy(congestion = emptyList())
         }
-        allAhead = progress?.let { eventsAhead(onRoute, route.shape, it.snap.alongM) } ?: emptyList()
+        allAhead = progress?.let { eventsAhead(onRoute, it.snap.alongM) } ?: emptyList()
         val shown = shownAhead(allAhead, route.shape)
         // Guidance belongs to the road the car is on: beside the route, and while a new one
         // is asked for, the progress is only the nearest spot on a road it may not be on.
@@ -579,6 +582,7 @@ class NavigationSession(
             // on a stretch of the route (also while a new one is asked): close to a stop counts
             // only shortly before it along the route, not from an earlier stretch passing by
             onRouteM = progress.snap.alongM.takeIf { progress.onRoute },
+            positions = stops,
         )
 
         if (reachedStops > reachedBefore && s.chargingMinutesLeft > 0) {
@@ -754,11 +758,11 @@ class NavigationSession(
             movedDeg = if (from != null && movedM!! <= JUMP_M) bearingDeg(from, fix.lngLat) else null
             movedFrom = fix.lngLat
         }
-        val trip = plannedWaypoints ?: _state.value?.waypoints.orEmpty()
         val snap = snapAhead(
             route.shape, fix.lngLat, lastAlong, OFF_ROUTE_M, heading(fix) ?: movedDeg,
             // (the direction decides only near a stop, where the route may turn back)
-            turnsAlongM = if (trip.size > 2) stopPositions(route, trip) else emptyList(),
+            turnsAlongM = stops,
+            metres = cum,
         ) ?: return null
         if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
@@ -906,7 +910,7 @@ class NavigationSession(
         val carAlongM = s.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
         val stopAlongM = alongM?.takeIf { measuredOn === s.route } ?: snapAhead(s.route.shape, carAlongM, stop.lngLat) ?: return false
         // before the first stop still ahead that the route reaches later (trip: here, those stops, the destination)
-        val later = stopPositions(s.route, s.waypoints).drop(reachedAsked).indexOfFirst { it != null && it > stopAlongM }
+        val later = stops.drop(reachedAsked).indexOfFirst { it != null && it > stopAlongM }
         val index = if (later >= 0) later + 1 else trip.size - 1
         val waypoints = trip.toMutableList().apply { add(index, stop) }
         val route = try {
@@ -941,7 +945,7 @@ class NavigationSession(
             speedLimit = null,
             congestion = emptyList(),
         )
-        beginRoute(route)
+        beginRoute(route, waypoints)
         // where we are on the new route, without waiting for the next fix
         s.fix?.let { fix ->
             val progress = progressAt(route, fix)

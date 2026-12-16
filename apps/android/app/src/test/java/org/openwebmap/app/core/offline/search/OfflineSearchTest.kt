@@ -176,7 +176,7 @@ class OfflineSearchTest {
 
     @Test
     fun `the strings one edit away`() {
-        val near = oneEditAway("ab", "abc".codePoints().toArray())
+        val near = oneEditAway("ab") { "abc".codePoints().toArray() }
         // itself, left out, swapped, changed, put in
         for (w in listOf("ab", "a", "b", "ba", "bb", "cb", "aa", "ac", "aab", "cab", "abb", "abc", "acb")) assertTrue(w, w in near)
         assertFalse("abcd" in near)

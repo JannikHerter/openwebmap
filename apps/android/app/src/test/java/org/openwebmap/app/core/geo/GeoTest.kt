@@ -73,6 +73,35 @@ class GeoTest {
     }
 
     @Test
+    fun `the route index agrees with the full scan including ties and the distance limit`() {
+        // A bend and a stretch driven both ways. Test vertices, points between, duplicate
+        // vertices and the gaps between groups of segments in the index.
+        val outward = List(87) { i -> LngLat(7.0 + i * 0.0007, 51.0 + (i % 19) * 0.0003) }
+        val line = outward + outward.asReversed()
+        val index = LineIndex(line)
+        for (vertex in outward) {
+            for (p in listOf(vertex, vertex.copy(lon = vertex.lon + 0.0002, lat = vertex.lat - 0.0001))) {
+                val snap = snapToLine(line, p)!!
+                assertEquals(snap, index.near(p, snap.distanceM))
+                assertEquals(snap, index.near(p, 1500.0))
+                if (snap.distanceM > 0) assertNull(index.near(p, snap.distanceM / 2))
+            }
+        }
+        assertNull(LineIndex(emptyList()).near(dom, 100.0))
+        assertNull(LineIndex(listOf(dom)).near(dom, 100.0))
+    }
+
+    @Test
+    fun `the endpoint of a segment belongs to the first one reaching it even at duplicate vertices`() {
+        val line = listOf(corner[0], corner[1], corner[1], corner[1], corner[2])
+        val cum = cumulative(line)
+        assertEquals(0, pointAlong(line, cum, cum[1]).index)
+        assertEquals(3, pointAlong(line, cum, cum[1] + 0.01).index)
+        assertEquals(3, pointAlong(line, cum, cum.last()).index)
+        assertEquals(3, pointAlong(line, cum, cum.last() + 1).index)
+    }
+
+    @Test
     fun `sums the distance up to each vertex`() {
         val cum = cumulative(corner)
         assertEquals(3, cum.size)

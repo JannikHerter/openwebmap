@@ -9,7 +9,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.Geocoder
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.offline.search.GeocoderAnswer
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
@@ -67,6 +69,18 @@ class SearchHttpTest {
         assertEquals(400, answer().status)
         assertEquals(emptyList<String>(), asked)
         assertFalse(search.answersOnPhone())
+    }
+
+    @Test
+    fun `the validated answer belongs to this request, also for a reverse lookup`() = runTest {
+        http.on("/api/search/api") { r -> ok(SERVER.replace("from the server", r.param("q").orEmpty())) }
+        http.on("/api/search/reverse") { ok(SERVER.replace("from the server", "the pin")) }
+        val geocoder = Geocoder(search) { "de" }
+        assertEquals("first", geocoder.searchPlaces("first").single().name)
+        assertEquals("second", geocoder.searchPlaces("second").single().name)
+        assertEquals("the pin", geocoder.reverse(LngLat(9.05, 48.52))?.name)
+        assertEquals(3, http.requests.size)
+        assertTrue(asked.isEmpty())
     }
 
     @Test

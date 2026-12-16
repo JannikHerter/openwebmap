@@ -94,12 +94,17 @@ private val MARKS = Regex("\\p{Mn}+")
 private val SPACES = Regex("\\s+")
 private val DASHES = Regex("[-–]")
 
-fun normalizeQuery(text: String): String =
-    Normalizer.normalize(text.lowercase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFD)
+fun normalizeQuery(text: String): String = normalizeLower(text.lowercase(Locale.ROOT))
+
+private fun normalizeLower(text: String): String {
+    // Most input tokens (and most entries in the dictionary) already have this form.
+    if (text.all { it in 'a'..'z' || it in '0'..'9' }) return text
+    return Normalizer.normalize(text.replace("ß", "ss"), Normalizer.Form.NFD)
         .replace(MARKS, "")
         .replace(DASHES, " ")
         .replace(SPACES, " ")
         .trim()
+}
 
 /** Normalized phrase → meaning; the first meaning wins (specific lists before generic ones). */
 private val PHRASES: Map<String, Meaning> = LinkedHashMap<String, Meaning>().apply {
@@ -117,8 +122,17 @@ private val PHRASES: Map<String, Meaning> = LinkedHashMap<String, Meaning>().app
     add(STOP_WORDS, Meaning.Stop)
 }
 
-/** Words of the longest phrase ("bij mij in de buurt"). */
-private val MAX_WORDS = PHRASES.keys.maxOf { it.split(' ').size }
+/** First word → maximum phrase length. A single word needs no joining. */
+private val PHRASE_LENGTHS: Map<String, Int> = buildMap {
+    for (phrase in PHRASES.keys) {
+        if (' ' !in phrase) continue
+        val first = phrase.substringBefore(' ')
+        put(first, maxOf(get(first) ?: 1, 1 + phrase.count { it == ' ' }))
+    }
+}
+
+/** Prefix completion starts at three characters. Keep the dictionary's precedence within each group. */
+private val COMPLETIONS = PHRASES.entries.groupBy { it.key.take(3) }
 
 private val STEMS: List<Pair<String, Meaning>> =
     FILTER_STEMS.map { (s, id) -> s to Meaning.Filt(id) } + CUISINE_STEMS.map { (s, id) -> s to Meaning.Cuis(id) }
@@ -134,8 +148,10 @@ private val EDGES = Regex("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$")
 /** Words of the query with their place in it, so parts of it can be cut out as typed. */
 private fun tokenize(query: String): List<Token> =
     WORD.findAll(query).mapNotNull { m ->
-        val norm = normalizeQuery(m.value).replace(EDGES, "")
-        if (norm.isEmpty()) null else Token(norm, m.value.lowercase(Locale.ROOT), m.range.first, m.range.last + 1)
+        val raw = m.value.lowercase(Locale.ROOT)
+        val text = normalizeLower(raw)
+        val norm = if (text.isNotEmpty() && text.first().isLetterOrDigit() && text.last().isLetterOrDigit()) text else text.replace(EDGES, "")
+        if (norm.isEmpty()) null else Token(norm, raw, m.range.first, m.range.last + 1)
     }.toList()
 
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
@@ -143,8 +159,9 @@ private fun scan(tokens: List<Token>): List<Item> {
     val items = mutableListOf<Item>()
     var i = 0
     outer@ while (i < tokens.size) {
-        for (len in minOf(MAX_WORDS, tokens.size - i) downTo 1) {
-            val key = tokens.subList(i, i + len).joinToString(" ") { it.norm }
+        val word = tokens[i].norm
+        for (len in minOf(PHRASE_LENGTHS[word] ?: 1, tokens.size - i) downTo 1) {
+            val key = if (len == 1) word else tokens.subList(i, i + len).joinToString(" ") { it.norm }
             // the French "à" is a place's preposition ("pizza à Lyon"), the English "a" an article
             // ("café with a view"): the same once normalized
             val meaning = if (key == "a" && tokens[i].raw != "à") Meaning.Stop else PHRASES[key]
@@ -154,7 +171,6 @@ private fun scan(tokens: List<Token>): List<Item> {
                 continue@outer
             }
         }
-        val word = tokens[i].norm
         val stem = STEMS.firstOrNull { word.startsWith(it.first) }
         items += Item(i, i + 1, stem?.second)
         i++
@@ -175,9 +191,9 @@ private fun complete(tokens: List<Token>, items: List<Item>): List<Item> {
         if (firstItem < 0) continue
         // after "in", "bei" … it is a place being typed ("laadpaal bij het station")
         if (items.subList(0, firstItem).any { it.meaning is Meaning.Loc }) break
-        val tail = tokens.subList(from, tokens.size).joinToString(" ") { it.norm }
+        val tail = if (n == 1) tokens[from].norm else tokens.subList(from, tokens.size).joinToString(" ") { it.norm }
         if (tail.length < 3) continue
-        for ((key, meaning) in PHRASES) {
+        for ((key, meaning) in COMPLETIONS[tail.take(3)].orEmpty()) {
             if (key.length <= tail.length || !key.startsWith(tail)) continue
             if (meaning is Meaning.Stop || meaning is Meaning.Loc) continue
             if ((meaning is Meaning.Cat || meaning is Meaning.Cuis) && tail.length < 5) continue

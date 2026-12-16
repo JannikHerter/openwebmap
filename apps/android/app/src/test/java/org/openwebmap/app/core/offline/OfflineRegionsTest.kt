@@ -10,8 +10,12 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.Router
+import org.openwebmap.app.core.api.ValidatedRouteResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
@@ -201,7 +205,9 @@ class OfflineRegionsTest {
     @Test
     fun `with a connection the server answers`() = runTest {
         http.on("/api/route/route") { ok("""$serverRoute""") }
-        assertEquals("""$serverRoute""", routing.postJson("/api/route/route", request).body)
+        val response = routing.postJson("/api/route/route", request)
+        assertEquals("""$serverRoute""", response.body)
+        assertEquals(dom, (response as ValidatedRouteResponse).decoded.trip!!.legs.single().points.first())
         assertEquals(emptyList<String>(), asked)
         assertFalse(routing.postJson("/api/route/route", request).local)
         // "no route" is an answer too: not one to ask the phone about
@@ -414,6 +420,26 @@ class OfflineRegionsTest {
         // the next route: the server's, its router being fine
         assertFalse(routing.postJson("/api/route/route", request).local)
         assertEquals(1, http.to("/api/route/route").size)
+    }
+
+    @Test
+    fun `the phone computes an offline route only once, without requesting a traffic comparison`() = runTest {
+        val engine = RoutingHttp(
+            http,
+            regions = { listOf(koeln) },
+            tilesOf = { tiles },
+            engine = { _, path, _ ->
+                asked += path
+                ok(if (path.endsWith("/route")) serverRoute else """{"edges":[]}""")
+            },
+            offlineFirst = { true },
+        )
+        val route = Router(engine, { "en" }) { "" }
+            .routes(listOf(dom, LngLat(6.94, 50.936)), TravelMode.CAR, RouteOptions()).single()
+        assertTrue(route.onPhone)
+        assertNull(route.baselineTimeS)
+        assertEquals(1, asked.count { it == "/api/route/route" })
+        assertTrue(http.requests.isEmpty())
     }
 
     @Test

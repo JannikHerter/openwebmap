@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.nav
 
 import org.openwebmap.app.core.api.eventOnRoute
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.snapToLine
@@ -30,13 +31,18 @@ data class EventAhead(
     val aheadM: Double,
 )
 
-/** Where on the route an event starts (its first point that lies on the route). */
-private fun startAlong(event: TrafficEvent, shape: List<LngLat>): Double? {
-    for (p in event.geometry.points) {
-        val snap = snapToLine(shape, p)
-        if (snap != null && snap.distanceM <= 40) return snap.alongM
+/** Fixed between traffic updates, even when the driver passes an event or turns back. */
+internal class PlacedEvent(val event: TrafficEvent, val startM: Double, val endM: Double)
+
+internal fun placeEvents(events: List<TrafficEvent>, line: LineIndex): List<PlacedEvent> {
+    if (events.isEmpty()) return emptyList()
+    return events.mapNotNull { event ->
+        // The first point on the route and, only when on it, the last point of the report.
+        val start = event.geometry.points.firstNotNullOfOrNull { line.near(it, 40.0) } ?: return@mapNotNull null
+        val last = (event.geometry as? EventGeometry.Line)?.coordinates?.lastOrNull()
+        val end = last?.let { line.near(it, 40.0) }
+        PlacedEvent(event, start.alongM, max(start.alongM, end?.alongM ?: start.alongM))
     }
-    return null
 }
 
 /**
@@ -44,18 +50,16 @@ private fun startAlong(event: TrafficEvent, shape: List<LngLat>): Double? {
  * begun behind the position (we are in the jam) counts as 0 m ahead until we have passed its
  * end.
  */
-fun eventsAhead(events: List<TrafficEvent>, shape: List<LngLat>, alongM: Double): List<EventAhead> {
+fun eventsAhead(events: List<TrafficEvent>, shape: List<LngLat>, alongM: Double): List<EventAhead> =
+    eventsAhead(placeEvents(events, LineIndex(shape)), alongM)
+
+internal fun eventsAhead(events: List<PlacedEvent>, alongM: Double): List<EventAhead> {
+    if (events.isEmpty()) return emptyList()
     val out = ArrayList<EventAhead>()
-    for (event in events) {
-        val start = startAlong(event, shape) ?: continue
-        var end = start
-        (event.geometry as? EventGeometry.Line)?.coordinates?.lastOrNull()?.let { last ->
-            val snap = snapToLine(shape, last)
-            if (snap != null && snap.distanceM <= 40) end = max(start, snap.alongM)
-        }
-        if (end < alongM) continue
-        val aheadM = max(0.0, start - alongM)
-        if (aheadM <= AHEAD_MAX_M) out += EventAhead(event, aheadM)
+    for (placed in events) {
+        if (placed.endM < alongM) continue
+        val aheadM = max(0.0, placed.startM - alongM)
+        if (aheadM <= AHEAD_MAX_M) out += EventAhead(placed.event, aheadM)
     }
     return out.sortedBy { it.aheadM }
 }
@@ -87,7 +91,8 @@ private fun sample(line: List<LngLat>, stepM: Double): List<LngLat> {
 fun overlapShare(candidate: List<LngLat>, other: List<LngLat>): Double {
     if (candidate.size < 2 || other.size < 2) return 0.0
     val points = sample(candidate, 200.0)
-    val near = points.count { p -> snapToLine(other, p)?.let { it.distanceM <= 30 } ?: false }
+    val line = LineIndex(other)
+    val near = points.count { p -> line.near(p, 30.0) != null }
     return near.toDouble() / points.size
 }
 
@@ -138,6 +143,7 @@ fun canStillFollow(candidate: List<LngLat>, current: List<LngLat>, at: LngLat, l
     if (here.distanceM > SAME_ROAD_M) return false
     // how far along the driven route the shared stretch has got: it may only go on
     var reached = (snapToLine(current, at) ?: return false).alongM
+    val driven = LineIndex(current)
     val until = here.alongM + leadM
     var along = 0.0
     for (i in 1 until candidate.size) {
@@ -152,8 +158,8 @@ fun canStillFollow(candidate: List<LngLat>, current: List<LngLat>, at: LngLat, l
             val pointAlong = along + length * t
             if (pointAlong <= here.alongM) continue
             val p = LngLat(a.lon + (b.lon - a.lon) * t, a.lat + (b.lat - a.lat) * t)
-            val onCurrent = snapToLine(current, p) ?: return false
-            if (onCurrent.distanceM > SAME_ROAD_M || onCurrent.alongM < reached - ONWARDS_SLACK_M) return false
+            val onCurrent = driven.near(p, SAME_ROAD_M) ?: return false
+            if (onCurrent.alongM < reached - ONWARDS_SLACK_M) return false
             reached = max(reached, onCurrent.alongM)
             if (pointAlong >= until) return true
         }
@@ -192,11 +198,11 @@ fun avoidsClosures(
     currentShape: List<LngLat>,
     uncertainOk: Boolean = true,
 ): Boolean {
+    val candidate by lazy(LazyThreadSafetyMode.NONE) { LineIndex(candidateShape) }
     fun passes(c: TrafficEvent): Boolean {
-        val g = c.geometry as? EventGeometry.Point ?: return eventOnRoute(c.geometry, candidateShape)
+        val g = c.geometry as? EventGeometry.Point ?: return eventOnRoute(c.geometry, candidate)
         val spot = snapToLine(currentShape, g.at)?.point ?: return false
-        val pass = snapToLine(candidateShape, spot)
-        return pass != null && pass.distanceM <= SAME_SPOT_M
+        return candidate.near(spot, SAME_SPOT_M) != null
     }
     val certain = closures.filterNot { uncertainPoint(it, currentShape) }
     // the closures surely on our road must all be gone round; an uncertain one beside it must

@@ -15,6 +15,7 @@ import org.openwebmap.app.core.model.PlaceAddr
 import org.openwebmap.app.core.model.isCarCharger
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -57,6 +58,13 @@ internal data class PhotonFeature(val geometry: PhotonGeometry, val properties: 
 @Serializable
 internal data class PhotonResponse(val features: List<PhotonFeature> = emptyList())
 
+/** When a region is available for fallback, SearchHttp has already decoded the server's reply. */
+internal class CheckedSearchResponse(response: HttpResponse, val data: PhotonResponse) :
+    HttpResponse(response.status, response.body, response.local)
+
+private fun HttpResponse.searchData(): PhotonResponse =
+    if (this is CheckedSearchResponse) data else lenientJson.decodeFromString<PhotonResponse>(body)
+
 internal val lenientJson = Json {
     ignoreUnknownKeys = true
     isLenient = true
@@ -69,8 +77,10 @@ private val OSM_TYPES = mapOf("N" to "node", "W" to "way", "R" to "relation")
 /** Languages the search index was built with (scripts/data/import-geocoder.sh). */
 val SEARCH_LANGUAGES = setOf("de", "nl", "en", "fr")
 
+private val OSM_SEPARATOR = Regex("\\s*;\\s*")
+
 /** OSM's list values as text: "Bahnhofsgarage;Konzerthausgarage" → "Bahnhofsgarage / Konzerthausgarage". */
-fun tidyName(name: String): String = name.replace(Regex("\\s*;\\s*"), " / ").trim()
+fun tidyName(name: String): String = (if (';' in name) name.replace(OSM_SEPARATOR, " / ") else name).trim()
 
 /**
  * A place (not an address or a street) whose address has no house number: the street is the
@@ -80,22 +90,37 @@ fun tidyName(name: String): String = name.replace(Regex("\\s*;\\s*"), " / ").tri
  */
 internal fun isNearStreet(p: PhotonProperties): Boolean = p.type == "house" && p.street != null && p.housenumber == null
 
+// Many rows share a country. Only retain names for two-letter codes and the app's four languages.
+private val countryNames = ConcurrentHashMap<Pair<String, String>, String>()
+
+private fun countryName(code: String, language: String): String {
+    fun localized() = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.forLanguageTag(language))
+    return if (language in SEARCH_LANGUAGES) countryNames.computeIfAbsent(code to language) { localized() } else localized()
+}
+
+private fun joined(a: String?, b: String?): String = when {
+    a == null -> b.orEmpty()
+    b == null -> a
+    else -> "$a $b"
+}
+
 internal fun formatAddress(p: PhotonProperties, language: String, nearStreet: (String) -> String = { "near $it" }): String {
-    val street = if (isNearStreet(p)) nearStreet(p.street!!) else listOfNotNull(p.street, p.housenumber).joinToString(" ")
-    val city = listOfNotNull(p.postcode, p.city ?: p.locality ?: p.district).joinToString(" ")
-    val parts = mutableListOf<String?>(street, city)
+    val parts = ArrayList<String>(5)
+    fun add(part: String?) {
+        if (!part.isNullOrEmpty() && part != p.name && part !in parts) parts += part
+    }
+    add(if (isNearStreet(p)) nearStreet(p.street!!) else joined(p.street, p.housenumber))
+    add(joined(p.postcode, p.city ?: p.locality ?: p.district))
     if (p.city == null && p.street == null) {
-        parts += p.county
-        parts += p.state
+        add(p.county)
+        add(p.state)
     }
     // the own-language query answers "Deutschland" in an English UI
     // (a country code that is none, "Germany": the answer's own country name)
     val code = p.countrycode?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' || c in 'a'..'z' } }?.uppercase(Locale.ROOT)
-    val country = code
-        ?.let { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.forLanguageTag(language)) }
-        ?.takeIf { it.isNotEmpty() && it != code }
-    parts += country ?: p.country
-    return parts.filterNotNull().filter { it.isNotEmpty() && it != p.name }.distinct().joinToString(", ")
+    val country = code?.let { countryName(it, language) }?.takeIf { it.isNotEmpty() && it != code }
+    add(country ?: p.country)
+    return parts.joinToString(", ")
 }
 
 internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (String) -> String = { "near $it" }): Place? {
@@ -104,7 +129,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
     val lat = f.geometry.coordinates.getOrNull(1) ?: return null
     val name = tidyName(
         p.name
-            ?: listOfNotNull(p.street, p.housenumber).joinToString(" ").ifEmpty { null }
+            ?: joined(p.street, p.housenumber).ifEmpty { null }
             ?: p.city ?: p.country ?: "?",
     )
     val osmType = p.osm_type?.let { OSM_TYPES[it] }
@@ -137,8 +162,11 @@ fun firstSettlement(places: List<Place>): Place? = places.firstOrNull { it.kind 
 
 private val DIACRITICS = Regex("[\\u0300-\\u036f]")
 
-internal fun normalize(s: String): String =
-    DIACRITICS.replace(Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFKD), "")
+internal fun normalize(s: String): String {
+    val lower = s.lowercase(Locale.ROOT)
+    if (lower.all { it.code < 128 }) return lower
+    return DIACRITICS.replace(Normalizer.normalize(lower, Normalizer.Form.NFKD), "")
+}
 
 /** `q` as whole word(s) in `text` (both normalized): "kolner zoo" has "zoo", "zoobrucke" not. */
 private fun wholeWord(text: String, q: String): Boolean {
@@ -172,14 +200,21 @@ private val BESIDE_PLACES = setOf(
     "amenity=bicycle_parking", "amenity=parking", "amenity=parking_entrance", "highway=bus_stop",
 )
 
+private val HBF = Regex("\\bHbf\\b\\.?", RegexOption.IGNORE_CASE)
+private val BHF = Regex("\\b(Bhf|Bf)\\b\\.?", RegexOption.IGNORE_CASE)
+private val CS = Regex("\\bCS\\b")
+private val SPACES = Regex("\\s+")
+private val ABOUT_PARKING = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE)
+private val STARTS_WITH_NUMBER = Regex("^-?\\d")
+
 /**
  * How people write station names → how OSM names them: "Köln Hbf" is "Köln Hauptbahnhof",
  * "Utrecht CS" is "Utrecht Centraal". The geocoder doesn't know these abbreviations.
  */
 fun expandAbbreviations(query: String): String = query
-    .replace(Regex("\\bHbf\\b\\.?", RegexOption.IGNORE_CASE), "Hauptbahnhof")
-    .replace(Regex("\\b(Bhf|Bf)\\b\\.?", RegexOption.IGNORE_CASE), "Bahnhof")
-    .replace(Regex("\\bCS\\b"), "Centraal")
+    .replace(HBF, "Hauptbahnhof")
+    .replace(BHF, "Bahnhof")
+    .replace(CS, "Centraal")
 
 /** The map view: results within `radiusKm` of `center` count as near. */
 data class SearchView(val center: LngLat, val radiusKm: Double)
@@ -187,19 +222,19 @@ data class SearchView(val center: LngLat, val radiusKm: Double)
 /** Nearest stores of a chain among the suggestions (web: `BRAND_STORES`). */
 private const val BRAND_STORES = 4
 
+private val BRAND_PUNCTUATION = Regex("['’`´.]")
+private val BRAND_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
+
 /** Words of a brand or query as the geocoder keys them: "McDonald's" = "mcdonalds". */
 fun brandWords(s: String): List<String> =
-    normalize(s).replace(Regex("['’`´.]"), "").split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+    normalize(s).replace(BRAND_PUNCTUATION, "").split(BRAND_SEPARATOR).filter { it.isNotEmpty() }
 
 /** Places whose `brand` begins with the query's words: "aldi" → Aldi Süd and Aldi Nord. */
-private fun brandMatcher(q: String): (Place) -> Boolean {
-    val words = brandWords(q)
-    return { p ->
-        val brand = p.tags["brand"]
-        brand != null && words.isNotEmpty() && brand.split(";").any { b ->
-            val bw = brandWords(b)
-            words.withIndex().all { (i, w) -> bw.getOrNull(i) == w }
-        }
+private fun matchesBrand(p: Place, words: List<String>): Boolean {
+    val brand = p.tags["brand"] ?: return false
+    return words.isNotEmpty() && brand.split(";").any { b ->
+        val bw = brandWords(b)
+        words.withIndex().all { (i, w) -> bw.getOrNull(i) == w }
     }
 }
 
@@ -296,33 +331,41 @@ fun mergeResults(
     brand: List<Place> = emptyList(),
 ): List<Place> {
     val q = normalize(query.trim())
+    // The local, global and native answers overlap. A translated name can differ even for the same id.
+    val names = HashMap<String, String>()
+    fun name(p: Place) = names.getOrPut(p.name) { normalize(p.name) }
     val lead = listOfNotNull(global.firstOrNull()?.takeIf { it.kind in MAJOR_KINDS })
-    val exact = global.filter { it.kind in MAJOR_KINDS && normalize(it.name) == q }.take(2)
+    val exact = global.filter { it.kind in MAJOR_KINDS && name(it) == q }.take(2)
     val others = global
         .filter { it.kind in SETTLEMENT_KINDS && it !in exact && it !in lead }
         .take(1)
     fun isStreet(p: Place) = p.category?.startsWith("highway=") ?: false
     // every typed word as a whole word, in any order ("Munich airport" → "Munich
     // International Airport"), in the name as shown or in its own language
-    val words = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val nativeName = native.associate { it.id to normalize(it.name) }
+    val words = q.split(SPACES).filter { it.isNotEmpty() }
+    val nativeName = native.associate { it.id to name(it) }
+    fun allWords(n: String) = words.all { wholeWord(n, it) }
     fun hasWord(p: Place) = q.length >= 2 &&
-        listOf(normalize(p.name), nativeName[p.id] ?: "").any { name -> words.all { wholeWord(name, it) } }
+        (allWords(name(p)) || nativeName[p.id]?.let(::allWords) == true)
     fun wellKnown(p: Place) = p.tags["wikidata"] != null && !isStreet(p)
     fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     // parts of a station (platforms, entrances, the railway "site") come after the station
-    val aboutParking = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE).containsMatchIn(q)
+    val aboutParking = ABOUT_PARKING.containsMatchIn(q)
     // a chain's name on what stands beside its stores (the IKEA tower, the bus stop, its car
     // park and land use): left out ("ikea parkplatz" is no chain and still finds the car park).
     // Everything else with the word stays, after the stores: "Wolf Apotheke", "Bäckerei Müller".
     val storeClasses = brand.map { it.category }.toSet()
-    val chainWords = brandWords(q)
+    val chainWords = if (brand.isEmpty()) emptyList() else brandWords(q)
     fun notAStore(p: Place) =
         brand.isNotEmpty() && hasWord(p) && p.tags["brand"] == null && p.category !in storeClasses &&
             besideStore(p, chainWords)
     fun part(p: Place) =
         if (p.category in PART_OF_STATION || (!aboutParking && p.category in BESIDE_PLACES)) 1 else 0
-    fun score(p: Place) = (if (hasWord(p)) 2 else 0) + (if (hasWord(p) && wellKnown(p)) 1 else 0)
+    fun score(p: Place) = when {
+        !hasWord(p) -> 0
+        wellKnown(p) -> 3
+        else -> 2
+    }
     val ranked = biased
         .mapIndexed { i, p -> Triple(p, i, score(p) - part(p) * 2) }
         .sortedWith(
@@ -335,25 +378,24 @@ fun mergeResults(
     // the geocoder's own best unbiased guess, when it is a well-known place: it matches every
     // language's name
     val top = global.firstOrNull()?.takeIf { wellKnown(it) && free(it) }
-    val exactFar = global.firstOrNull { normalize(it.name) == q && wellKnown(it) && free(it) }
-    val nearWord = biased.filter { hasWord(it) && !isStreet(it) && near(it) }
+    val exactFar = global.firstOrNull { name(it) == q && wellKnown(it) && free(it) }
+    val nearWord = biased.any { hasWord(it) && !isStreet(it) && near(it) }
     // the well-known place named exactly so in its own language, as the UI names it if we can
-    val nativeHit = native.firstOrNull { normalize(it.name) == q && wellKnown(it) }
+    val nativeHit = native.firstOrNull { name(it) == q && wellKnown(it) }
     val shown = nativeHit?.let { hit -> (global + biased).firstOrNull { it.id == hit.id } }
     val nativeLandmark = (shown ?: nativeHit)?.takeIf { free(it) }
     val strong = nativeLandmark ?: top
     val landmark = when {
         // in the view anyway, or nothing near the view has that word: what the user means
-        strong != null && ((view != null && near(strong)) || nearWord.isEmpty()) -> strong
-        exactFar != null && nearWord.isEmpty() -> exactFar
+        strong != null && ((view != null && near(strong)) || !nearWord) -> strong
+        exactFar != null && !nearWord -> exactFar
         else -> null
     }
     val fallback = if (landmark != null) null else nativeLandmark ?: exactFar
     // a chain: its nearest stores instead of the stores the text search found (a store with a
     // Wikidata entry is no landmark here)
     // the chain's other places stay: ING's cash machines near by, when its stores are its offices
-    val isOfBrand = brandMatcher(q)
-    fun ofBrand(p: Place?) = p != null && brand.isNotEmpty() && p.category in storeClasses && isOfBrand(p)
+    fun ofBrand(p: Place?) = p != null && brand.isNotEmpty() && p.category in storeClasses && matchesBrand(p, chainWords)
     val chain = if (brand.isNotEmpty()) brand.take(BRAND_STORES) + ranked.filterNot { ofBrand(it) || notAStore(it) } else ranked
     val first = landmark?.takeUnless(::ofBrand)
     val after = fallback?.takeUnless(::ofBrand)
@@ -366,9 +408,9 @@ fun mergeResults(
     // beside the station it named stays itself
     val stations = (global + biased + native).filter { it.category in STATION }
     fun asStation(p: Place): Place =
-        if (p.category in STATION || !OF_STATION.containsMatchIn(p.category ?: "")) p
+        if (stations.isEmpty() || p.category in STATION || !OF_STATION.containsMatchIn(p.category ?: "")) p
         else stations.firstOrNull {
-            normalize(it.name) == normalize(p.name) && distanceM(it.lngLat, p.lngLat) < 500
+            name(it) == name(p) && distanceM(it.lngLat, p.lngLat) < 500
         } ?: p
     // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary
     val seen = HashSet<String>()
@@ -379,7 +421,7 @@ fun mergeResults(
     // not on the way to one ("ber" to Berlin, "bon" to Bonn, not Bonaire's airport)
     val code = queryAsAirportCode(query)
     val aName = code != null && query.trim() != code &&
-        (biased + global + native).any { (it.kind in SETTLEMENT_KINDS || wellKnown(it)) && normalize(it.name).startsWith(q) }
+        (biased + global + native).any { (it.kind in SETTLEMENT_KINDS || wellKnown(it)) && name(it).startsWith(q) }
     fun byCode(p: Place) =
         code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
     // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
@@ -389,8 +431,9 @@ fun mergeResults(
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
     val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
-    for (p in order.map(::asStation)) {
-        val looks = "${normalize(p.name)}|${p.address ?: ""}"
+    for (candidate in order) {
+        val p = asStation(candidate)
+        val looks = "${name(p)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id
         seen += looks
@@ -416,7 +459,7 @@ private val HOUSE_NUMBER_QUERY = Regex("^(.*\\D)\\s+(\\d+\\s?[a-z]?)\\s*(?:,.*)?
  */
 private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Boolean): List<Place> {
     val m = HOUSE_NUMBER_QUERY.find(query.trim()) ?: return places
-    val target = normalize("${m.groupValues[1].trim()} ${m.groupValues[2].replace(Regex("\\s+"), "")}")
+    val target = normalize("${m.groupValues[1].trim()} ${m.groupValues[2].replace(SPACES, "")}")
     fun at(p: Place) = normalize(p.name) == target ||
         normalize((p.address ?: "").substringBefore(",")) == target
     fun rank(p: Place) =
@@ -457,7 +500,7 @@ class Geocoder(
         val res = via.get(path, params)
         if (!res.ok) throw ApiException("search failed: HTTP ${res.status}")
         val data = try {
-            lenientJson.decodeFromString<PhotonResponse>(res.body)
+            res.searchData()
         } catch (e: IllegalArgumentException) {
             throw ApiException("search: unreadable answer", e)
         }
@@ -625,7 +668,7 @@ class Geocoder(
         )
         if (!res.ok) return null
         val language = language()
-        return runCatching { lenientJson.decodeFromString<PhotonResponse>(res.body) }.getOrNull()
+        return runCatching { res.searchData() }.getOrNull()
             ?.features?.firstOrNull()?.let { placeFromPhoton(it, language, nearStreet) }
     }
 
@@ -659,33 +702,33 @@ class Geocoder(
         extra: List<String> = emptyList(),
     ): Found {
         val chunks = osmTags.distinct().chunked(MAX_OSM_TAGS).ifEmpty { listOf(emptyList()) }
-        // (at the same time, as the web app)
-        val answers = coroutineScope {
-            chunks.map { tags ->
-                async {
-                    val params = listOf(
-                        "lon" to "%.6f".format(Locale.ROOT, center.lon),
-                        "lat" to "%.6f".format(Locale.ROOT, center.lat),
-                        "radius" to radiusKm.toString(),
-                        "limit" to limit.toString(),
-                        "lang" to lang,
-                    ) + tags.map { "osm_tag" to it } + extra.map { "osm_extra" to it }
-                    search(params, "/api/search/reverse")
-                }
-            }.awaitAll()
+        val base = listOf(
+            "lon" to "%.6f".format(Locale.ROOT, center.lon),
+            "lat" to "%.6f".format(Locale.ROOT, center.lat),
+            "radius" to radiusKm.toString(),
+            "limit" to limit.toString(),
+            "lang" to lang,
+        )
+        suspend fun ask(tags: List<String>): Found {
+            val params = base + tags.map { "osm_tag" to it } + extra.map { "osm_extra" to it }
+            return search(params, "/api/search/reverse")
+        }
+        // Most categories fit in one request. Only launch parallel jobs for the others.
+        val answers = if (chunks.size == 1) listOf(ask(chunks.first())) else coroutineScope {
+            chunks.map { tags -> async { ask(tags) } }.awaitAll()
         }
         // one place once (the index has an object under each of its tags; two questions may both
         // find it; a list's rows are keyed by it): the first kept, knowing its other tags (a
         // museum's chip finds the attraction), as the web app
         val byId = LinkedHashMap<String, Place>()
-        for (p in answers.flatMap { it.places }) {
+        for (answer in answers) for (p in answer.places) {
             val kept = byId[p.id]
             if (kept == null) byId[p.id] = p
             else if (p.category != null && p.category != kept.category && p.category !in kept.otherCategories) byId[p.id] = kept.copy(otherCategories = kept.otherCategories + p.category)
         }
         val unique = byId.values.toList()
         val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
-        return Found(places.filter { it.name.isNotEmpty() && !Regex("^-?\\d").containsMatchIn(it.name) }, answers.any { it.fromPhone })
+        return Found(places.filter { it.name.isNotEmpty() && !STARTS_WITH_NUMBER.containsMatchIn(it.name) }, answers.any { it.fromPhone })
     }
 
     /**

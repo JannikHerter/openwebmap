@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -76,6 +77,45 @@ class RouterTest {
     }
 
     // ---- routes ----
+
+    @Test
+    fun `the trip can be driven before its usual time and road labels come back`() = runTest {
+        val answers = ArrayList<String>()
+        http.on("/api/route/route") { request ->
+            if (!request.live) {
+                delay(200)
+                answers += "usual time"
+            }
+            ok(fixture("route/koeln-car.json"))
+        }
+        http.on("/api/route/trace_attributes") {
+            delay(100)
+            answers += "road names"
+            ok(fixture("trace/koeln-car-names.json"))
+        }
+        lateinit var ready: Route
+        val final = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()) {
+            answers += "routes"
+            ready = it.single()
+        }.single()
+        assertEquals(listOf("routes", "road names", "usual time"), answers)
+        assertNull(ready.baselineTimeS)
+        assertEquals(11, ready.maneuvers.size)
+        assertEquals(listOf("Innere Kanalstraße", "K4"), ready.via)
+        assertSame(ready.shape, final.shape)
+        assertSame(ready.maneuvers, final.maneuvers)
+        assertEquals(listOf("B55a", "L100"), final.via)
+        assertEquals(ready.timeS, final.baselineTimeS!!, 0.0)
+    }
+
+    @Test
+    fun `no extra data keeps the published route list and its offline flag`() = runTest {
+        http.on("/api/route/route") { HttpResponse(200, fixture("route/koeln-car.json"), local = true) }
+        var first: List<Route>? = null
+        val routes = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()) { first = it }
+        assertSame(first, routes)
+        assertTrue(routes.single().onPhone)
+    }
 
     @Test
     fun `a car trip is asked with live traffic and alternatives, and once more without live traffic`() = runTest {

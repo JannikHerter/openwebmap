@@ -160,21 +160,35 @@ class RouteIndex(shape: List<LngLat>, private val metres: DoubleArray) {
         val py = p.lat * KY
         val cx = floor(px / CELL_M).toLong()
         val cy = floor(py / CELL_M).toLong()
-        var best: OnRoute? = null
-        val seen = HashSet<Int>()
+        var bestDistance = Double.POSITIVE_INFINITY
+        var bestAlong = 0.0
+        val radius = maxM + 1e-6 // keep the exact boundary check below, even with rounding
+        val west = px - radius
+        val east = px + radius
+        val south = py - radius
+        val north = py + radius
         for (dx in -1L..1L) for (dy in -1L..1L) {
-            for (i in cells[key(cx + dx, cy + dy)].orEmpty()) {
-                if (!seen.add(i)) continue
+            val cell = cells[key(cx + dx, cy + dy)] ?: continue
+            for (k in cell.indices) {
+                val i = cell[k]
+                // Most segments of a neighbouring cell are outside the 20 m search.
+                // A segment in two cells can be tested twice. The strict improvement
+                // below keeps the first hit without a set of boxed indices per sample.
+                if ((xs[i] < west && xs[i + 1] < west) || (xs[i] > east && xs[i + 1] > east) ||
+                    (ys[i] < south && ys[i + 1] < south) || (ys[i] > north && ys[i + 1] > north)
+                ) continue
                 val vx = xs[i + 1] - xs[i]
                 val vy = ys[i + 1] - ys[i]
                 val len2 = vx * vx + vy * vy
                 val t = if (len2 == 0.0) 0.0 else (((px - xs[i]) * vx + (py - ys[i]) * vy) / len2).coerceIn(0.0, 1.0)
                 val d = hypot(xs[i] + vx * t - px, ys[i] + vy * t - py)
-                if (d > maxM || (best != null && d >= best.distanceM)) continue
-                best = OnRoute(d, metres[i] + (metres[i + 1] - metres[i]) * t)
+                if (d > maxM || d >= bestDistance) continue
+                bestDistance = d
+                bestAlong = metres[i] + (metres[i + 1] - metres[i]) * t
+                if (d == 0.0) return OnRoute(d, bestAlong)
             }
         }
-        return best
+        return if (bestDistance.isFinite()) OnRoute(bestDistance, bestAlong) else null
     }
 }
 
@@ -186,7 +200,7 @@ private class Sample(val p: LngLat, val alongM: Double)
  * has its corners there, and its ramps' direction in their middle), in order.
  */
 private fun samples(shape: List<LngLat>, metres: DoubleArray, stepM: Double): List<Sample> {
-    val out = ArrayList<Sample>()
+    val out = ArrayList<Sample>(shape.size * 2)
     val total = metres.lastOrNull() ?: 0.0
     var i = 0
     var at = 0.0
@@ -207,7 +221,8 @@ private fun samples(shape: List<LngLat>, metres: DoubleArray, stepM: Double): Li
         }
         out += Sample(b, metres[k])
     }
-    return out.sortedBy { it.alongM }
+    out.sortBy { it.alongM }
+    return out
 }
 
 /** A stretch where a route leaves another and comes back to it. */
@@ -239,7 +254,8 @@ class Prepared(val route: Route) {
     private val line = timeline(route)
     val metres: DoubleArray get() = line.metres
     val seconds: DoubleArray get() = line.seconds
-    val index = RouteIndex(route.shape, line.metres)
+    // A rejected candidate is never used as the route to look up other points on.
+    val index by lazy { RouteIndex(route.shape, line.metres) }
 }
 
 /** Sample spacing (besides the shape's own points): below MIN_RUN_M. */
@@ -257,12 +273,15 @@ private const val JOIN_M = 30.0
  */
 private const val SAME_WAY_DEG = 10.0
 
-/** The direction of a route `at` metres along it (over 20 m). */
-private fun headingAt(route: Prepared, at: Double): Double = bearingDeg(pointAt(route, at - 10), pointAt(route, at + 10))
-
-/** Whether two directions are the same, within SAME_WAY_DEG. */
-private fun sameWay(a: Double, b: Double): Boolean {
-    val d = abs(a - b) % 360
+/** Whether the headings over 20 m are the same, within SAME_WAY_DEG. */
+private fun sameWay(a: Prepared, atA: Double, b: Prepared, atB: Double): Boolean {
+    val a0 = pointAt(a, atA - 10)
+    val a1 = pointAt(a, atA + 10)
+    val b0 = pointAt(b, atB - 10)
+    val b1 = pointAt(b, atB + 10)
+    // On the same road, the shapes often share the very same edges.
+    if (a0 == b0 && a1 == b1) return true
+    val d = abs(bearingDeg(a0, a1) - bearingDeg(b0, b1)) % 360
     return min(d, 360 - d) <= SAME_WAY_DEG
 }
 
@@ -290,14 +309,16 @@ private fun pointAt(route: Prepared, at: Double): LngLat {
  */
 fun compare(candidate: Prepared, other: Prepared): Comparison {
     val total = candidate.metres.lastOrNull() ?: 0.0
+    val index = other.index
     /**
      * Where the candidate `at` metres along it is on `other`: close to it and going the same
      * way (not across it at a bridge or a shallow angle, not back along it).
      */
-    fun onOther(p: LngLat, at: Double) = other.index.nearest(p)?.takeIf {
-        sameWay(headingAt(candidate, at), headingAt(other, it.alongM))
+    fun onOther(p: LngLat, at: Double) = index.nearest(p)?.takeIf {
+        sameWay(candidate, at, other, it.alongM)
     }
-    val points = samples(candidate.route.shape, candidate.metres, STEP_M).map { s -> s to onOther(s.p, s.alongM) }
+    val points = samples(candidate.route.shape, candidate.metres, STEP_M)
+    val shared = BooleanArray(points.size) { i -> onOther(points[i].p, points[i].alongM) != null }
     val otherTotal = other.metres.lastOrNull() ?: 0.0
 
     /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */
@@ -324,17 +345,17 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
     val pieces = ArrayList<List<Pair<Pair<Double, Double>, Pair<Double, Double>>>>()
     var i = 0
     while (i < points.size) {
-        if (points[i].second != null) {
+        if (shared[i]) {
             i++
             continue
         }
         var j = i
-        while (j + 1 < points.size && points[j + 1].second == null) j++
+        while (j + 1 < points.size && !shared[j + 1]) j++
         val before = points.getOrNull(i - 1)
         val after = points.getOrNull(j + 1)
         // both routes start and end at the same place: off at an end = parting from the end
-        val from = if (before != null) edge(before.first.alongM, points[i].first.alongM) else 0.0 to 0.0
-        val to = if (after != null) edge(after.first.alongM, points[j].first.alongM) else total to otherTotal
+        val from = if (before != null) edge(before.alongM, points[i].alongM) else 0.0 to 0.0
+        val to = if (after != null) edge(after.alongM, points[j].alongM) else total to otherTotal
         val last = stretches.lastOrNull()
         // back on `other` for a few metres only (the tip of a shallow loop, where the direction
         // over 20 m evens out): one stretch, but each piece is checked too: a genuine rejoin

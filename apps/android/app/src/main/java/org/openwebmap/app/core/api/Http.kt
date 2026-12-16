@@ -59,7 +59,8 @@ interface FileDownloads {
     suspend fun downloadPacked(path: String, to: java.io.File, bytes: Long, packedBytes: Long, server: String? = null, onProgress: (Long) -> Unit): Boolean
 }
 
-class HttpResponse(
+/** A fallback that validated the body can carry its decoded result on this same response. */
+open class HttpResponse(
     val status: Int,
     val body: String,
     /** Answered by this phone's own router (`RoutingHttp`), not by the server: no live traffic in it. */

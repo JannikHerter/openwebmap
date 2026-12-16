@@ -123,12 +123,15 @@ class Hn(
 
 private val json = Json { ignoreUnknownKeys = true }
 
-internal fun inflate(z: ByteArray): ByteArray {
+internal fun inflate(z: ByteArray): ByteArray = inflate(z, 0)
+
+private fun inflate(z: ByteArray, offset: Int): ByteArray {
     val inf = Inflater()
     try {
-        inf.setInput(z)
+        inf.setInput(z, offset, z.size - offset)
         val out = ByteArrayOutputStream(z.size * 4)
-        val buf = ByteArray(64 * 1024)
+        // Most lists of matches are tiny, even once unpacked.
+        val buf = ByteArray((z.size * 4).coerceIn(1024, 64 * 1024))
         while (!inf.finished()) {
             val n = inf.inflate(buf)
             if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
@@ -195,8 +198,7 @@ private fun decodePostingsOf(p: ByteArray, out: IntList, limit: Int) {
     if (p.isEmpty()) return
     val kind = p[0].toInt()
     if (kind != 0 && kind != 1) throw DamagedIndexException("search index: postings of kind $kind")
-    val body = p.copyOfRange(1, p.size)
-    val r = Varints(if (kind == 1) inflate(body) else body)
+    val r = if (kind == 1) Varints(inflate(p, 1)) else Varints(p, 1)
     var prev = 0
     var first = true
     while (r.hasMore()) {
@@ -700,9 +702,9 @@ class WordList(private val bytes: ByteArray) {
     }
 
     /** The first id whose word is not below `key` (with `prefix`: whose word is above all words starting with it). */
-    private fun bound(key: ByteArray, prefix: Boolean, above: Boolean): Int {
-        var lo = 0
-        var hi = size
+    private fun bound(key: ByteArray, prefix: Boolean, above: Boolean, from: Int = 0, to: Int = size): Int {
+        var lo = from
+        var hi = to
         while (lo < hi) {
             val mid = (lo + hi) ushr 1
             val c = compare(mid, key, prefix)
@@ -721,32 +723,33 @@ class WordList(private val bytes: ByteArray) {
     /** The ids of the words that start with `prefix` (consecutive: the list is sorted). */
     fun startingWith(prefix: String): IntRange {
         val key = prefix.toByteArray(Charsets.UTF_8)
-        return bound(key, prefix = true, above = false) until bound(key, prefix = true, above = true)
+        val first = bound(key, prefix = true, above = false)
+        // Most substitutions tried by the typo search find no matching words.
+        if (first == size || compare(first, key, true) != 0) return IntRange.EMPTY
+        return first until bound(key, prefix = true, above = true, from = first + 1)
     }
 
-    /** The characters (code points) of all words, ascending; read once. */
-    val alphabet: IntArray by lazy {
-        val seen = java.util.BitSet()
-        var i = 0
-        while (i < bytes.size) {
-            val b = bytes[i].toInt() and 0xff
-            if (b < 0x80) {
-                if (b != '\n'.code) seen.set(b)
-                i++
-                continue
-            }
-            // a multi-byte character: decoded with its continuation bytes
-            val len = when {
-                b >= 0xf0 -> 4
-                b >= 0xe0 -> 3
-                else -> 2
-            }
-            val end = minOf(i + len, bytes.size)
-            val s = String(bytes, i, end - i, Charsets.UTF_8)
-            if (s.isNotEmpty()) seen.set(s.codePointAt(0))
-            i = end
+    private val initials by lazy { nextLetters("") }
+
+    /** The code points that actually follow this prefix in a name word. */
+    internal fun lettersAfter(prefix: String): IntArray = if (prefix.isEmpty()) initials else nextLetters(prefix)
+
+    private fun nextLetters(prefix: String): IntArray {
+        val range = startingWith(prefix)
+        if (range.isEmpty()) return IntArray(0)
+        val out = IntList()
+        var i = range.first
+        while (i <= range.last) {
+            val word = get(i) ?: break
+            i++
+            if (word.length <= prefix.length) continue
+            val c = word.codePointAt(prefix.length)
+            out.add(c)
+            // All the words with this next letter are consecutive in the list. Skip the group.
+            val key = word.substring(0, prefix.length + Character.charCount(c)).toByteArray(Charsets.UTF_8)
+            i = bound(key, prefix = true, above = true, from = i, to = range.last + 1)
         }
-        seen.stream().toArray()
+        return out.toArray()
     }
 }
 

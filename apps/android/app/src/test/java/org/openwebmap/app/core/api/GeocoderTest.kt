@@ -522,6 +522,17 @@ class GeocoderTest {
     }
 
     @Test
+    fun `country labels follow language switches and unknown codes keep this result's own text`() {
+        val street = PhotonProperties(street = "Domkloster", housenumber = "4", countrycode = "de")
+        assertEquals("Domkloster 4, Germany", formatAddress(street, "en"))
+        assertEquals("Domkloster 4, Deutschland", formatAddress(street, "de"))
+        assertEquals("Domkloster 4, Germany", formatAddress(street, "en"))
+        val unknown = PhotonProperties(countrycode = "QZ", country = "Atlantis")
+        assertEquals("Atlantis", formatAddress(unknown, "en"))
+        assertEquals("Other", formatAddress(unknown.copy(country = "Other"), "en"))
+    }
+
+    @Test
     fun `names the country in the UI language, whatever language the geocoder answered in`() {
         // asked in German: "Niederlande", "Nordholland"
         val amsterdam = features("search/amsterdam-de.json").first()
