@@ -46,6 +46,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
+import org.openwebmap.app.ui.RouteLoad
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
@@ -89,6 +90,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -1514,10 +1516,12 @@ class AppFlowTest {
         compose.waitUntil(10_000) { lastTripAsked()?.split("\"lon\"")?.size?.minus(1) == 2 }
     }
 
-    /** The last route asked for, not one of the alternatives asked after it (a spot excluded, with its own "lon"). */
-    private fun lastTripAsked(): String? = fakeHttp().routeRequests.lastOrNull { "exclude_locations" !in it }
+    /** Ignore duration estimates and alternative probes with extra coordinates. */
+    private fun tripsAsked() = fakeHttp().routeRequests.filter {
+        "exclude_locations" !in it && "\"directions_type\":\"none\"" !in it
+    }
 
-    private fun tripsAsked(): Int = fakeHttp().routeRequests.count { "exclude_locations" !in it }
+    private fun lastTripAsked(): String? = tripsAsked().lastOrNull()
 
     @Test
     fun aDestinationPinMovedOnTheMapIsWhereTheRouteGoes() {
@@ -1532,12 +1536,20 @@ class AppFlowTest {
         val to = vm.ui.value.to!!
         assertTrue(vm.canDragWaypoints())
         // what a long press and a drag on the destination's pin hand over
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.moveWaypoint(to.id, "destination", LngLat(6.9612, 50.9411)) }
-        compose.waitUntil(10_000) { fakeHttp().routeRequests.lastOrNull()?.contains("6.9612") == true }
-        assertEquals(LngLat(6.9612, 50.9411), vm.ui.value.to?.lngLat)
-        // a pin that is not the trip's moves nothing
+        val moved = LngLat(6.9612, 50.9411)
+        scenario!!.onActivity { assertTrue(vm.moveWaypoint(to.id, "destination", moved)) }
+        compose.waitUntil(10_000) {
+            lastTripAsked()?.contains("6.9612") == true && vm.ui.value.routeLoad == RouteLoad.READY
+        }
+        // The other mode tabs can still be sending their requests. Check the planner
+        // synchronously so those estimates cannot look like another move.
         val asked = tripsAsked()
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.moveWaypoint("elsewhere", "start", LngLat(6.9, 50.9)) }
+        scenario!!.onActivity {
+            val planned = vm.ui.value
+            assertEquals(moved, planned.to?.lngLat)
+            assertFalse(vm.moveWaypoint("elsewhere", "start", LngLat(6.9, 50.9)))
+            assertSame(planned, vm.ui.value)
+        }
         assertEquals(asked, tripsAsked())
     }
 
