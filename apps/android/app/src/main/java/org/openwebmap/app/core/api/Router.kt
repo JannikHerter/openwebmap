@@ -798,8 +798,8 @@ class Router(
         if (speed == null) return if (res.local) data.copy(local = true) else data
         return data.copy(
             local = res.local,
-            trip = adjustMotorwayTime(data.trip, speed, live),
-            alternates = data.alternates?.map { VAlternate(it.trip?.let { t -> adjustMotorwayTime(t, speed, live) }) },
+            trip = adjustMotorwayTime(data.trip, speed, live, serverOnly = !res.local),
+            alternates = data.alternates?.map { VAlternate(it.trip?.let { t -> adjustMotorwayTime(t, speed, live, serverOnly = !res.local) }) },
         )
     }
 
@@ -1133,21 +1133,25 @@ class Router(
         return order
     }
 
-    private suspend fun trace(path: String, body: JsonObject): VTrace? =
-        traceBody(path, body)?.let { runCatching { lenientJson.decodeFromString<VTrace>(it) }.getOrNull() }
+    private suspend fun trace(path: String, body: JsonObject, serverOnly: Boolean = false): VTrace? =
+        traceBody(path, body, serverOnly)?.let { runCatching { lenientJson.decodeFromString<VTrace>(it) }.getOrNull() }
 
     /** The answer of a trace_* request over a route's shape (null: not matched). */
-    private suspend fun traceBody(path: String, body: JsonObject): String? {
-        var res = http.postJson("/api/route/$path", body.toString())
+    private suspend fun traceBody(path: String, body: JsonObject, serverOnly: Boolean = false): String? {
+        val url = "/api/route/$path"
+        suspend fun send(payload: JsonObject) =
+            if (serverOnly) http.postJsonToServer(url, payload.toString()) else http.postJson(url, payload.toString())
+
+        var res = send(body)
         // `walk_or_snap` falls back to map matching inside Valhalla; if even that fails, try
         // plain map matching once more (the shape is a route, so it always lies on roads)
         if (res.status == 400 && (body["shape_match"] as? JsonPrimitive)?.content == "walk_or_snap") {
             val code = runCatching { lenientJson.decodeFromString<VResponse>(res.body).error_code }.getOrNull()
             if (code == EDGE_WALK_FAILED) {
-                res = http.postJson("/api/route/$path", JsonObject(body + ("shape_match" to JsonPrimitive("map_snap"))).toString())
+                res = send(JsonObject(body + ("shape_match" to JsonPrimitive("map_snap"))))
             }
         }
-        return if (res.ok) res.body else null
+        return if (res.ok && (!serverOnly || !res.local)) res.body else null
     }
 
     private fun JsonObjectBuilder.filters(vararg attributes: String) {
@@ -1200,8 +1204,10 @@ class Router(
     /**
      * Web: motorway.ts. top_speed can only cap the router's speed. Replace just the
      * driving seconds on unrestricted motorways, leaving turns and live traffic intact.
+     * For a server trip, matching on the phone could miss live speeds and queue work
+     * ahead of a real offline route. Keep both matching attempts on the server.
      */
-    private suspend fun adjustMotorwayTime(trip: VTrip, speed: Double, live: Boolean): VTrip {
+    private suspend fun adjustMotorwayTime(trip: VTrip, speed: Double, live: Boolean, serverOnly: Boolean): VTrip {
         if (!trip.summary.has_highway) return trip
         var time = trip.summary.time
         var incomplete = false
@@ -1217,7 +1223,7 @@ class Router(
                                 put("costing", "auto")
                                 if (live) putJsonObject("date_time") { put("type", 0) }
                                 filters("edge.length", "edge.road_class", "edge.use", "edge.speed_limit", "edge.speeds_non_faded")
-                            })?.edges
+                            }, serverOnly)?.edges
                         } catch (_: ApiException) {
                             null
                         }
@@ -1327,7 +1333,8 @@ class Router(
         val trip = data?.trip
         if (!res.ok || trip == null) throw RoutingException(data?.error ?: "track: HTTP ${res.status}", noRoute = res.status == 400)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
-        return toRoute(if (speed == null) trip else adjustMotorwayTime(trip, speed, false), "track", mode, costing, arriveAtStop)
+        val timed = if (speed == null) trip else adjustMotorwayTime(trip, speed, live = false, serverOnly = !res.local)
+        return toRoute(timed, "track", mode, costing, arriveAtStop)
     }
 
     /** The area reachable from `at` within `minutes` (web: isochrone.ts `fetchIsochrone`). */
@@ -1487,7 +1494,7 @@ class Router(
                 put("directions_type", "none")
             }
             val res = try {
-                http.postJson("/api/route/trace_route", body.toString())
+                http.postJsonToServer("/api/route/trace_route", body.toString())
             } catch (_: ApiException) {
                 return null
             }
@@ -1495,7 +1502,7 @@ class Router(
             val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
             total += if (speed == null) time else {
                 val trip = lenientJson.decodeFromString<VResponse>(res.body).trip ?: return null
-                adjustMotorwayTime(trip, speed, live = true).takeUnless { it.speedIncomplete }?.summary?.time ?: return null
+                adjustMotorwayTime(trip, speed, live = true, serverOnly = true).takeUnless { it.speedIncomplete }?.summary?.time ?: return null
             }
         }
         return total

@@ -13,6 +13,7 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.ValidatedRouteResponse
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
@@ -457,6 +458,45 @@ class OfflineRegionsTest {
             assertTrue(routing.postJson(path, request) is ValidatedRouteResponse)
             assertTrue(asked.isEmpty())
         }
+    }
+
+    @Test
+    fun `a failed motorway speed match cannot mix graphs or queue a comparison on the phone`() = runTest {
+        val end = LngLat(6.94, 50.936)
+        val km = distanceM(dom, end) / 1000
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        val router = Router(routing, { "en" }) { "" }
+        http.on("/api/route/route") { ok(serverRoute.replace("\"summary\":{", "\"summary\":{\"has_highway\":true,")) }
+        val path = "/api/route/trace_attributes"
+        for (retry in listOf(false, true)) {
+            var attempts = 0
+            http.on(path) {
+                val body = it.body.orEmpty()
+                if ("edge.road_class" !in body || "date_time" in body) return@on ok("""{"edges":[{"length":$km}]}""")
+                attempts++
+                if (retry && "walk_or_snap" in body) HttpResponse(400, """{"error_code":443}""")
+                else HttpResponse(503, "")
+            }
+            val route = router.routes(listOf(dom, end), TravelMode.CAR, options).single()
+            assertEquals(if (retry) 2 else 1, attempts)
+            assertFalse(route.speedIncomplete)
+            assertNull(route.baselineTimeS)
+            // A failed comparison must not make the next real match skip the server.
+            assertFalse(routing.postJson(path, """{"encoded_polyline":"$line"}""").local)
+            assertTrue(asked.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a live ETA that only the server can give never queues behind offline routing`() = runTest {
+        val path = "/api/route/trace_route"
+        val shape = listOf(dom, LngLat(6.94, 50.936))
+        val router = Router(routing, { "en" }) { "" }
+        http.on(path) { HttpResponse(503, "") }
+        assertNull(router.liveTimeS(shape, TravelMode.CAR, RouteOptions()))
+        http.on(path) { ok(serverRoute) }
+        assertEquals(10.0, router.liveTimeS(shape, TravelMode.CAR, RouteOptions()))
+        assertTrue(asked.isEmpty())
     }
 
     @Test
