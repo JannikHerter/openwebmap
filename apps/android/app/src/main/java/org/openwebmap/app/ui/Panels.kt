@@ -250,9 +250,8 @@ fun PlaceRow(
             Text(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             place.address?.let { address ->
                 val language = LocalConfiguration.current.locales[0]
-                val country = Locale.getDefault().country
                 Text(
-                    remember(address, language, country) { shortAddress(address, language, country) },
+                    remember(address, language) { shortAddress(address, language, language.country) },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
@@ -507,7 +506,7 @@ private fun PlacePanel(
         Column(Modifier.padding(horizontal = 16.dp)) {
             // the place's own address, else its Wikidata item's, else "near" the nearest street
             // (web: place/address.ts); long-pressed, it can be selected and copied
-            val country = Locale.getDefault().country
+            val country = LocalConfiguration.current.locales[0].country
             val address = remember(place, contact, language, locale, country) {
                 cardAddress(place, contact, language)?.let {
                     shortAddress(it.text, locale, country) + (it.source?.let { s -> " · ${s.name}" } ?: "")

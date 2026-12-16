@@ -38,7 +38,7 @@ fun displayPhone(value: String, country: String): String =
  * An address as it is read in its own country: without the country's name when it is the
  * device's ("Kaiserstraße, 72764 Reutlingen", not "…, Deutschland"); abroad it stays.
  */
-fun shortAddress(address: String, language: Locale, deviceCountry: String = Locale.getDefault().country): String {
+fun shortAddress(address: String, language: Locale, deviceCountry: String): String {
     if (deviceCountry.isEmpty()) return address
     val own = Locale("", deviceCountry).getDisplayCountry(language)
     val suffix = ", $own"
