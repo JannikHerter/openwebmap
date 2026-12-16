@@ -40,6 +40,7 @@
     <string name="aboutAddressLicences">The legal notice lists the datasets and their licences.</string>
     <string name="aboutOvertureTitle">Places not in OpenStreetMap yet</string>
     <string name="aboutOvertureIntro">Where OpenStreetMap doesn\'t have a shop, doctor or office yet, OpenWebMap shows the place from Overture Maps. That selection, without the places OpenStreetMap has, is under the ODbL.</string>
+    <string name="aboutOvertureNotice">Foursquare’s notice</string>
     <string-array name="aboutOvertureSources" translatable="false">
         <item>Overture Maps Foundation (CDLA-Permissive-2.0)</item>
         <item>Foursquare (Apache-2.0)</item>

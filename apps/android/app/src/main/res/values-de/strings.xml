@@ -40,6 +40,7 @@
     <string name="aboutAddressLicences">Im Impressum finden Sie die Datensätze und ihre Lizenzen.</string>
     <string name="aboutOvertureTitle">Orte, die noch nicht in OpenStreetMap sind</string>
     <string name="aboutOvertureIntro">Wo OpenStreetMap ein Geschäft, eine Praxis oder ein Büro noch nicht hat, zeigt OpenWebMap den Ort aus Overture Maps. Diese Auswahl, ohne die Orte, die OpenStreetMap hat, steht unter der ODbL.</string>
+    <string name="aboutOvertureNotice">Hinweis von Foursquare</string>
     <string name="addStop">Stopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>

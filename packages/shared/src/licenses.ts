@@ -63,7 +63,8 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://www.apache.org/licenses/LICENSE-2.0" }),
   },
   {
-    re: /\bODbL(?: ?1\.0)?(?![\w.])/g,
+    // (a sentence may end after it: "under the ODbL.")
+    re: /\bODbL(?: ?1\.0)?(?!\w|\.\d)/g,
     url: (m) => ({ text: m[0], url: "https://opendatacommons.org/licenses/odbl/1-0/" }),
   },
   {

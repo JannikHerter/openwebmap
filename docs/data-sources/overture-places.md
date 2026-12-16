@@ -10,7 +10,7 @@ the **Overture Maps Foundation**'s places theme, without the ones OSM has (ADR 0
 | Data | the places theme, `s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/*` (GeoParquet, public, read anonymously; ~1 GB read for our region) |
 | Refresh | monthly releases (2026-11-18.0 at the time of writing); `build-overture.sh` takes the latest, once a month with the other data (`update-region.sh` step `overture`) |
 | Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel …), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
-| Attribution | map: "© OpenStreetMap, Overture Maps Foundation" (the overlays source); place card: "Overture Maps Foundation · <source> (<licence>)"; legal notice and the Android app's About: the sources, the licences, the Foursquare NOTICE (`apps/web/public/foursquare-places-notice.txt`) |
+| Attribution | map: "© OpenStreetMap, Overture Maps Foundation" (the overlays source); place card: "Overture Maps Foundation · <source> (<licence>)"; legal notice and the Android app's About: the sources, the licences, the Foursquare NOTICE (`apps/web/public/foursquare-places-notice.txt`; the app links it on GitHub) |
 
 ## Licence
 

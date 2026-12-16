@@ -40,6 +40,7 @@
     <string name="aboutAddressLicences">In het colofon vind je de datasets en de bijbehorende licenties.</string>
     <string name="aboutOvertureTitle">Plaatsen die nog niet in OpenStreetMap staan</string>
     <string name="aboutOvertureIntro">Waar OpenStreetMap een winkel, praktijk of kantoor nog niet heeft, toont OpenWebMap de plaats uit Overture Maps. Die selectie, zonder de plaatsen die OpenStreetMap al heeft, valt onder de ODbL.</string>
+    <string name="aboutOvertureNotice">Kennisgeving van Foursquare</string>
     <string name="addStop">Tussenstop toevoegen</string>
     <string name="arriveAtStop">Aankomst bij tussenstop %1$s</string>
     <string name="arriveBy">Aankomst voor %1$s</string>

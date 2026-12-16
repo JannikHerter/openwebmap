@@ -67,6 +67,10 @@ class LicensesTest {
         assertEquals(listOf("Apache License, Version 2.0" to apache), urls("Apache License, Version 2.0"))
         assertEquals(listOf("CDLA-Permissive-2.0" to "https://cdla.dev/permissive-2-0/"), urls("CDLA-Permissive-2.0"))
         assertEquals(listOf("ODbL 1.0" to "https://opendatacommons.org/licenses/odbl/1-0/"), urls("ODbL 1.0"))
+        assertEquals(
+            listOf(plain("That selection is under the "), lic("ODbL", "https://opendatacommons.org/licenses/odbl/1-0/"), plain(".")),
+            licenseParts("That selection is under the ODbL."),
+        )
         assertEquals(listOf(plain("Apache-2.01")), licenseParts("Apache-2.01"))
     }
 

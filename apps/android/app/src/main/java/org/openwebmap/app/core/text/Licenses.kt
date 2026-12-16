@@ -44,7 +44,8 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bApache[ -](?:License[ ,]+(?:Version )?)?2\.0\b""", I) to { m ->
         LicensePart.Licence(m.value, "https://www.apache.org/licenses/LICENSE-2.0")
     },
-    Regex("""\bODbL(?: ?1\.0)?(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://opendatacommons.org/licenses/odbl/1-0/") },
+    // (a sentence may end after it: "under the ODbL.")
+    Regex("""\bODbL(?: ?1\.0)?(?!\w|\.\d)""") to { m -> LicensePart.Licence(m.value, "https://opendatacommons.org/licenses/odbl/1-0/") },
     Regex("""\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])""", I) to { m ->
         LicensePart.Licence(m.value, "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0")
     },

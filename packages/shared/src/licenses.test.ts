@@ -76,6 +76,11 @@ describe("licenseParts", () => {
     expect(licenseUrl("CDLA-Permissive-2.0")).toBe("https://cdla.dev/permissive-2-0/");
     expect(licenseUrl("ODbL")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
     expect(licenseUrl("ODbL 1.0")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
+    expect(licenseParts("That selection is under the ODbL.")).toEqual([
+      "That selection is under the ",
+      { text: "ODbL", url: "https://opendatacommons.org/licenses/odbl/1-0/" },
+      ".",
+    ]);
     expect(licenseParts("Apache-2.01")).toEqual(["Apache-2.01"]);
   });
 
