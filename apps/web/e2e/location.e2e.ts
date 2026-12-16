@@ -28,9 +28,18 @@ test("guidance ignores coarse positions and follows real turns through arrival",
   context,
 }) => {
   await context.setGeolocation(coarse);
-  // A traffic alert can cover the accuracy label on a phone.
-  await page.route("**/api/traffic/v1/events?*", (route) => route.fulfill({ status: 503 }));
-  const response = page.waitForResponse((r) => r.url().endsWith("/api/route/route"));
+  // A traffic alert can cover the label on a phone. It waits for both events and flow.
+  await page.route(
+    (url) =>
+      url.pathname === "/api/traffic/v1/events" || url.pathname.startsWith("/api/traffic/v1/flow/"),
+    (route) => route.fulfill({ status: 503 }),
+  );
+  // The comparison without traffic can finish first. Its summary has no turns.
+  const response = page.waitForResponse((r) => {
+    if (!r.ok() || !r.url().endsWith("/api/route/route")) return false;
+    const body = r.request().postDataJSON();
+    return body.costing === "auto" && body.directions_type !== "none";
+  });
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
   const leg = (await (await response).json()).trip.legs[0];
   const shape = decodePolyline(leg.shape, 6);
