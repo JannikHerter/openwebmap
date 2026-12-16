@@ -1148,7 +1148,7 @@ test("a place from Overture Maps names its source and licence, and its note says
             properties: {
               osm_key: "amenity",
               osm_value: "dentist",
-              type: "house",
+              type: "other",
               name: "Zahnarztpraxis Testmann",
               street: "Kaiserstraße 11",
               postcode: "51145",

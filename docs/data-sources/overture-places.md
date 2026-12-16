@@ -141,12 +141,15 @@ p50 13.6 → 17.6 ms, p99 94 → 127 ms.
 - A place keeps its source and id wherever it travels: in a link (`ov=<source>&ovid=<id>`,
   also the URL of the open card), a shared list and an exported GeoJSON file
   (`"<source>/<id>"`). The apps take only a source the build checked (`OVERTURE_SOURCES`,
-  kept equal to the SQL's list by a test); anything else is a plain pin.
+  kept equal to the SQL's list by a test); anything else is a plain pin. A place tapped on
+  the map knows its source from the tiles but its id only from search (the tiles leave it out
+  for size): saved while search can't answer, it is kept by its coordinates, and two such
+  places in one house become one in a shared list.
 - A fifth of the German phone numbers have the country code twice ("+49 49 2203 92610" for
   02203 92610; half of Foursquare's): the build drops the second one, except where
   Ostfriesland's 049 area codes make it ambiguous (~5,700 numbers keep it). Other
   countries' numbers are left as they are (their doubled-looking ones, +31 31…, +41 41 …,
   are real area codes).
 - Fixes in OSM win: once OSM has the place, the next build leaves Overture's out.
-- The Android app's offline maps don't have them (they are cut from the basemap only), its
-  offline search does (cut from the search index).
+- The Android app's offline regions have them, on the map (the region's `pois.pmtiles`, cut
+  from the overlays' `pois` layer) and in search (cut from the search index).

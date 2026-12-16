@@ -24,7 +24,7 @@ class OvertureTest {
             PhotonFeature(
                 PhotonGeometry(listOf(7.0612, 50.8853)),
                 PhotonProperties(
-                    osm_key = "amenity", osm_value = "dentist", type = "house", name = "Mehring Michael Zahnarztpraxis",
+                    osm_key = "amenity", osm_value = "dentist", type = "other", name = "Mehring Michael Zahnarztpraxis",
                     street = "Kaiserstraße 11", postcode = "51145", city = "Köln", countrycode = "DE",
                     extra = mapOf("overture:id" to "08f1fa0b4a1c2d3e", "overture:source" to "BrightQuery"),
                 ),

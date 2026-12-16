@@ -5,13 +5,14 @@ import { overtureCredit, overtureSource, overtureTags } from "./overture.ts";
 
 describe("Overture places", () => {
   it("come from search by their Overture id", () => {
-    // the geocoder's answer for a place from build-overture.sh (Photon API), trimmed
+    // the geocoder's answer for a place from build-overture.sh (Photon API), trimmed: "other",
+    // as its lines have no rank_address (the street holds the house number)
     const place = placeFromPhoton({
       geometry: { coordinates: [7.0612, 50.8853] },
       properties: {
         osm_key: "amenity",
         osm_value: "dentist",
-        type: "house",
+        type: "other",
         name: "Mehring Michael Zahnarztpraxis",
         street: "Kaiserstraße 11",
         postcode: "51145",

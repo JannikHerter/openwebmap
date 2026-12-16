@@ -51,8 +51,10 @@ if (
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/light-avd.sh",
-    // the Overture categories are POI kinds of the map's
+    // the Overture categories are POI kinds of the map's, and the apps' sources the SQL's
     "apps/web/src/map/basemap/pois.ts",
+    "apps/web/src/place/overture.ts",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/place/Overture.kt",
     "apps/web/src/map/basemap/palette.ts",
   ];
   cached(

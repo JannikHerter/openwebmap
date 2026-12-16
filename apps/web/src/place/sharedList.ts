@@ -9,7 +9,8 @@ import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "./saved.ts"
  * has the link sees the list on the map and can save a copy. See
  * docs/research/2026-12-shared-lists.md for the comparison with a stored, encrypted list.
  *
- * The format is compact (a link of 50 places stays short enough for a QR code) and versioned:
+ * The format is compact (a link of 50 OSM places stays short enough for a QR code; Overture's,
+ * with their ids, about 30) and versioned:
  * `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm, category, address, note, overture], …]}` with
  * coordinates to 5 decimals (about 1 m) and empty strings for what a place doesn't have
  * (trailing ones left out). `overture` is a place from Overture Maps: "<source>/<id>" (overtureRef;
