@@ -296,7 +296,6 @@ test("a transit trip from a place along a drive fits above the directions sheet"
   context,
   devBuild,
 }) => {
-  await context.setGeolocation({ longitude: 6.9583, latitude: 50.943 });
   await page.route("**/api/transit/v6/plan?**", (route) => route.fulfill({ json: connections }));
   // A café by the destination of the recorded Köln → Düsseldorf connection.
   const cafe = {
@@ -322,6 +321,8 @@ test("a transit trip from a place along a drive fits above the directions sheet"
   await page.getByRole("button", { name: "Directions", exact: true }).first().click();
   await page.getByRole("tab", { name: /Transit/ }).click();
   await page.getByRole("combobox", { name: "Start", exact: true }).click();
+  // Chromium timestamps the fix when set. Opening the café can take longer than 10 seconds.
+  await context.setGeolocation({ longitude: 6.9583, latitude: 50.943 });
   await page.getByRole("option", { name: "Your location" }).click();
   await expect(page.locator(".itinerary-option").first()).toBeVisible();
   if (devBuild) await mapIdle(page);
