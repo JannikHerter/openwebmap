@@ -32,6 +32,7 @@ import org.openwebmap.app.core.offline.RouteEngine
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.offline.isBuildStamp
 import org.openwebmap.app.core.offline.isRegionId
+import org.openwebmap.app.core.offline.poisOf
 import org.openwebmap.app.core.offline.parseRegionList
 import org.openwebmap.app.core.offline.parseRegions
 import java.io.File
@@ -164,11 +165,14 @@ class OfflineStore(
     }
 
     fun mapFile(region: OfflineRegion) = File(dir, "${region.files}.pmtiles")
+    fun poisFile(region: OfflineRegion) = File(poisOf(mapFile(region).path))
     fun routingFile(region: OfflineRegion) = File(dir, "${region.files}.routing.tar")
     fun searchFile(region: OfflineRegion) = File(dir, "${region.files}.search.sqlite")
 
-    /** The files of a region on the phone (its search index only where it has one this app reads). */
-    private fun filesOf(region: OfflineRegion) = listOfNotNull(mapFile(region), routingFile(region), searchFile(region).takeIf { region.searchReadable })
+    /** The files of a region on the phone (its extra POIs and search index only where it has them). */
+    private fun filesOf(region: OfflineRegion) = listOfNotNull(
+        mapFile(region), poisFile(region).takeIf { region.poisBytes > 0 }, routingFile(region), searchFile(region).takeIf { region.searchReadable },
+    )
     private fun part(file: File) = File(file.path + ".part")
     private fun partsOf(id: String) = dir.listFiles()?.filter { it.name.startsWith("$id.") && it.name.endsWith(".part") }.orEmpty()
 
@@ -178,7 +182,7 @@ class OfflineStore(
      * continued with another server's bytes.
      */
     private fun serverFile(files: String) = File(dir, "$files.server")
-    private fun buildOfPart(part: File) = part.name.removeSuffix(".part").removeSuffix(".pmtiles").removeSuffix(".routing.tar").removeSuffix(".search.sqlite")
+    private fun buildOfPart(part: File) = part.name.removeSuffix(".part").removeSuffix(".pmtiles").removeSuffix(".pois").removeSuffix(".routing.tar").removeSuffix(".search.sqlite")
     private fun serverOfPart(part: File): String? = runCatching { serverFile(buildOfPart(part)).readText() }.getOrNull()
 
     /** Deletes parts (with the note of how far a packed one is), and the note of their server once no part of that build is left. */
@@ -199,6 +203,8 @@ class OfflineStore(
         // and "Update" brings it back
         return listed.filter { mapFile(it).length() == it.mapBytes && routingFile(it).length() == it.routingBytes }
             .map { if (!it.searchReadable || searchFile(it).length() == it.searchBytes) it else it.copy(searchBytes = 0) }
+            // (so do its extra POIs: the map works without them)
+            .map { if (it.poisBytes == 0L || poisFile(it).length() == it.poisBytes) it else it.copy(poisBytes = 0) }
     }
 
     /**
@@ -359,6 +365,7 @@ class OfflineStore(
             transfers.withLock {
                 val parts = listOfNotNull(
                     Piece("/tiles/offline/${region.files}.pmtiles", mapFile(region), region.mapBytes),
+                    Piece("/tiles/offline/${region.files}.pois.pmtiles", poisFile(region), region.poisBytes).takeIf { region.poisBytes > 0 },
                     // the routing tiles packed where the server has them so (unpacked on the
                     // way: the same file), else as they are
                     if (region.routingGzBytes > 0) Piece("/tiles/offline/${region.files}.routing.tar.gz", routingFile(region), region.routingBytes, region.routingGzBytes)
@@ -589,6 +596,7 @@ class OfflineStore(
 
     private fun deleteFiles(region: OfflineRegion) {
         mapFile(region).delete()
+        poisFile(region).delete()
         routingFile(region).delete()
         searchFile(region).delete()
     }

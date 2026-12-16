@@ -336,7 +336,7 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                     // "current" = live traffic written by the traffic service into Valhalla
                     putJsonArray("speed_types") { (if (live) LIVE_SPEEDS else LIVE_SPEEDS.dropLast(1)).forEach { add(it) } }
                     // fuel-saving: Valhalla plans (and times) the trip at no more than 100 km/h
-                    if (options.eco && options.vehicle != Vehicle.TRUCK) put("top_speed", 100)
+                    if (options.eco && options.vehicle.supportsEco) put("top_speed", 100)
                     if (options.vehicle == Vehicle.TRUCK) {
                         put("height", options.truckHeightM.coerceIn(1.5, 5.0))
                         put("weight", options.truckWeightT.coerceIn(2.0, 60.0))

@@ -119,6 +119,18 @@ describe("pickVia", () => {
   });
 });
 
+it("a remembered fuel-saving setting leaves the moped's 45 km/h profile alone", () => {
+  const eco = { ...DEFAULT_ROUTE_OPTIONS, eco: true };
+  expect(costingOptions("auto", { ...eco, vehicle: "scooter" }, true)).toEqual(
+    costingOptions("auto", { ...DEFAULT_ROUTE_OPTIONS, vehicle: "scooter" }, true),
+  );
+  expect(costingOptions("auto", eco, true)).toHaveProperty("auto.top_speed", 100);
+  expect(costingOptions("auto", { ...eco, vehicle: "motorcycle" }, true)).toHaveProperty(
+    "motorcycle.top_speed",
+    100,
+  );
+});
+
 describe("costingOptions on foot", () => {
   it("a hike allows mountain paths up to its SAC limit, a walk keeps Valhalla's default", () => {
     const hike = { ...DEFAULT_ROUTE_OPTIONS, walkType: "hike" as const, hikeDifficulty: 4 };

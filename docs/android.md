@@ -213,8 +213,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   open).
 - **Landmarks at turns** (`core/nav/Landmarks.kt`, the web app's `nav/wording.ts` and
   `useLandmark`): a named fuel station, church, supermarket … within 40 m of the next turn,
-  from the basemap's own POIs of the map on the screen (the phone's or the car's,
-  `map/MapPois.kt`), is shown under the instruction ("at Aral"), added to the car's step and
+  from the map's own POIs on the screen (the basemap's and our extra POIs, `pois_extra`: the
+  phone's or the car's map, `map/MapPois.kt`), is shown under the instruction ("at Aral"), added to the car's step and
   said after the turn prompt ("Near Aral."). Without a map drawn (no tiles loaded around the
   turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
@@ -613,8 +613,9 @@ It doesn't replace the full check: `./gradlew :app:lintDebug :app:testDebugUnitT
 tests above). CI's `android` job runs it on every PR; on the shared machine don't queue it
 yourself (docs/development.md#shared-machine).
 
-The device tests answer the server from recorded files, so they need no stack. One test,
-the basemap's landmark at a turn, needs the gateway's map tiles and runs only with `live`.
+The device tests answer the server from recorded files, so they need no stack. Two tests,
+the landmarks at a turn (the basemap's and ours), need the gateway's map tiles and run only
+with `live`.
 
 CI runs them on two emulators that Gradle creates, starts and shuts down itself (managed
 devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
@@ -862,7 +863,7 @@ or `adb -s <serial> emu geo fix <lon> <lat>` every few seconds, then open the da
 
 ## Offline
 
-A region is three files from the server, downloaded under Settings → Offline maps (or from the
+A region contains three or four files from the server, downloaded under Settings → Offline maps (or from the
 card the map shows, zoomed in on a place a region of the server covers that is not on the
 phone: "Herunterladen"; each region is offered in one run of the app only, the next start
 doesn't show it again, and closing it hides it at once) and kept in
@@ -874,6 +875,12 @@ the app's folder on the shared storage (Android removes them with the app):
   offline the app supplies the sprite and every glyph range of the style's three fonts
   (`assets/offline`, copied by `scripts/copy-offline-assets.sh`, ~6 MB in the app).
   A missing range can hold up all the labels of a map tile.
+- `<id>.<build>.pois.pmtiles`, the region's extra POIs (the offices and healthcare places the
+  basemap leaves out, the style's `pois_extra`; cut from `data/tiles/pois.pmtiles`, 2.5 MB for
+  Nordrhein-Westfalen), listed as `poisBytes`. Offline, the style's `owm-overlays` source reads
+  this file instead of the server's overlays (`MapController.setStyle`); its other layers
+  (routes, indoor maps) are off without a connection anyway. A build from before them has none:
+  the map draws without them.
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
@@ -895,9 +902,9 @@ The server builds them with `scripts/data/build-offline.sh` (regions in
 `/tiles/offline/` with the map. It cuts the search index with the geocoder's image (Docker)
 from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-wiki-texts.py`,
 cached in `data/offline-wiki/`; the first run for a large region takes hours,
-`OFFLINE_WIKI=0` leaves them out). The map and routing files are not copies but recipes
+`OFFLINE_WIKI=0` leaves them out). The map, POI and routing files are not copies but recipes
 ([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
-ranges of the basemap and of the archive Valhalla serves from (`valhalla_tiles.tar`, linked
+ranges of the basemap, of `pois.pmtiles` and of the archive Valhalla serves from (`valhalla_tiles.tar`, linked
 into `data/tiles/offline/.sources`) that make the file, and the places service assembles it
 when the gateway asks for it, byte for byte the file a cut would write, Range requests and all
 (`apps/places/src/offline-files.ts`). A region's map and routing files cost a few hundred kB

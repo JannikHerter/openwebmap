@@ -108,6 +108,7 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.nav.LANDMARK_KINDS
+import org.openwebmap.app.core.offline.poisOf
 import org.openwebmap.app.core.nav.MapPoi
 import org.maplibre.geojson.Polygon
 import org.openwebmap.app.core.api.LegKind
@@ -494,6 +495,11 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         if (offlineMap != null) {
             // The region's map comes from its file. The world overview stays with the server.
             json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
+            // Older regions predate the optional overlay of extra POIs.
+            val pois = poisOf(offlineMap)
+            if (java.io.File(pois).isFile) {
+                json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/overlays.pmtiles", "pmtiles://file://$pois")
+            }
         }
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
@@ -503,11 +509,18 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
     // ---- landmarks at turns (web: Navigation.tsx `useLandmark`) -------------------------------
 
-    /** The basemap's named POIs of a landmark kind within `radiusM` of `at`, of the tiles loaded. */
+    /**
+     * The named POIs of a landmark kind within `radiusM` of `at`, of the tiles loaded: the
+     * basemap's and ours (`pois_extra`: pharmacies and hospitals tagged only `healthcare=*`),
+     * both in a source layer called "pois".
+     */
     fun poisNear(at: LngLat, radiusM: Double): List<MapPoi> {
-        val source = style?.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return emptyList()
+        val loaded = style ?: return emptyList()
         val kinds = match(get("kind"), literal(false), *LANDMARK_KINDS.map { stop(it, true) }.toTypedArray())
-        return source.querySourceFeatures(arrayOf("pois"), kinds).mapNotNull { f ->
+        val features = listOf(SRC_BASEMAP, SRC_OVERLAYS).flatMap { id ->
+            loaded.getSourceAs<VectorSource>(id)?.querySourceFeatures(arrayOf("pois"), kinds).orEmpty()
+        }
+        return features.mapNotNull { f ->
             val p = f.geometry() as? Point ?: return@mapNotNull null
             val spot = LngLat(p.longitude(), p.latitude())
             if (distanceM(spot, at) > radiusM) return@mapNotNull null

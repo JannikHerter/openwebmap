@@ -177,7 +177,7 @@ def source(path, store_dir, kind):
     # link itself before Python 3.13 on Linux, and the places container can't follow that one
     path = os.path.realpath(path)
     st = os.stat(path)
-    ext = {"routing": ".tar", "map": ".pmtiles"}[kind]
+    ext = {"routing": ".tar", "map": ".pmtiles", "pois": ".pmtiles"}[kind]
     name = f"{kind}.{st.st_size:x}{st.st_mtime_ns:x}{ext}"
     link = os.path.join(store_dir, name)
     os.makedirs(store_dir, exist_ok=True)

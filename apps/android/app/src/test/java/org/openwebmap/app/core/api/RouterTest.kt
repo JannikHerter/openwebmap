@@ -593,6 +593,7 @@ class RouterTest {
     fun `fuel-saving plans at no more than 100 km per hour`() {
         assertEquals("100", costingOptions(TravelMode.CAR, RouteOptions(eco = true), live = true).at("auto", "top_speed").text)
         assertEquals("100", costingOptions(TravelMode.CAR, RouteOptions(eco = true, vehicle = Vehicle.MOTORCYCLE), live = true).at("motorcycle", "top_speed").text)
+        assertNull(costingOptions(TravelMode.CAR, RouteOptions(eco = true, vehicle = Vehicle.SCOOTER), live = true).at("motor_scooter", "top_speed"))
         assertNull(costingOptions(TravelMode.CAR, RouteOptions(), live = true).at("auto", "top_speed"))
     }
 

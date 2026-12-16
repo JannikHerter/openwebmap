@@ -1129,6 +1129,27 @@ class AppFlowTest {
     }
 
     @Test
+    fun switchingFromAFuelSavingCarToAMopedKeepsTheMopedSpeed() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
+        waitForTag("optionsCard")
+        // The bike and walk tabs ask for their times too, so the last request can be theirs.
+        val requests = fakeHttp().routeRequests
+        scrollToInSheet("eco").performClick()
+        compose.waitUntil(10_000) { requests.any { "\"top_speed\":100" in it } }
+        scrollToInSheet("vehicle").performClick()
+        compose.onNodeWithTag("vehicle-SCOOTER").performClick()
+        compose.waitUntil(10_000) { requests.any { "motor_scooter" in it } }
+        assertFalse(requests.first { "motor_scooter" in it }.contains("top_speed"))
+        assertEquals(0, shown("eco"))
+    }
+
+    @Test
     fun aHikeAsksForMountainPathsUpToItsLimit() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
@@ -1744,6 +1765,30 @@ class AppFlowTest {
             pois.any { it.name == "Aral" && it.kind == "fuel" }
         }
         assertNotNull(org.openwebmap.app.core.nav.nearestLandmark(pois, turn))
+    }
+
+    @Test
+    fun ourOwnPoisNameALandmarkAtATurnToo() {
+        // a clinic tagged only healthcare=hospital in Hürth: not in the basemap, in our overlays
+        // (scripts/data/extra-pois.ts); live, like the test above
+        org.junit.Assume.assumeTrue("needs the gateway's map tiles (live)", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val clinic = LngLat(6.8680965, 50.8856937)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // a point's box: the map zooms to 16, where our POI layer starts (a place alone stops at 15)
+            val box = listOf(clinic.lon, clinic.lat, clinic.lon, clinic.lat)
+            vm.showPlace(org.openwebmap.app.core.model.Place(id = "clinic", name = "Fachklinik", lngLat = clinic, bbox = box))
+        }
+        val turn = LngLat(clinic.lon + 0.0002, clinic.lat)
+        var pois = emptyList<org.openwebmap.app.core.nav.MapPoi>()
+        compose.waitUntil(30_000) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                pois = app.container.mapPois.poisNear(turn, org.openwebmap.app.core.nav.LANDMARK_M)
+            }
+            pois.any { it.name == "Fachklinik für Suchterkrankungen" && it.kind == "hospital" }
+        }
     }
 
     @Test

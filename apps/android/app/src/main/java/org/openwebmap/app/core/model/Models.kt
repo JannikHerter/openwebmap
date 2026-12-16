@@ -80,6 +80,10 @@ enum class Vehicle(val costing: String) {
     MOTORCYCLE("motorcycle"),
     SCOOTER("motor_scooter"),
     TRUCK("truck"),
+    ;
+
+    /** Setting top_speed to 100 would raise the moped's default of 45 km/h. */
+    val supportsEco: Boolean get() = this == CAR || this == MOTORCYCLE
 }
 
 /** The bike's kind, for Valhalla's `bicycle_type` and speed (web: valhalla.ts `BikeType`). */

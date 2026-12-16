@@ -101,6 +101,12 @@ class OfflineRegionsTest {
         val rebuilt = withSearch.copy(built = "20261205T100000Z")
         assertEquals(rebuilt.bytes, withSearch.updateBytes(rebuilt))
         assertEquals(rebuilt.mapBytes + rebuilt.routingBytes + rebuilt.searchBytes, withSearch.updateBytes(rebuilt))
+        // stored without its extra POIs (by an app before them, or the file got lost): the same
+        // build with them is an update of just that file, and with the index both
+        assertTrue(koeln.updatedBy(koeln.copy(poisBytes = 3)))
+        assertEquals(3L, koeln.updateBytes(koeln.copy(poisBytes = 3)))
+        assertEquals(33L, koeln.updateBytes(koeln.copy(poisBytes = 3, searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT)))
+        assertFalse(koeln.copy(poisBytes = 3).updatedBy(koeln.copy(poisBytes = 3)))
         // the app says why search is missing: also when the server added an index of a newer
         // format to the build on the phone
         assertTrue(newer.searchNeedsApp(null))
@@ -108,6 +114,16 @@ class OfflineRegionsTest {
         assertFalse(koeln.searchNeedsApp(listOf(koeln.copy(built = "20261205T100000Z", searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT + 1))))
         assertFalse(koeln.searchNeedsApp(listOf(koeln.copy(searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT))))
         assertFalse(withSearch.searchNeedsApp(list))
+    }
+
+    @Test
+    fun `a region's extra POIs are part of its download, in a file beside its map`() {
+        val list = parseRegions(
+            """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"poisBytes":3,"routingBytes":240,"built":"20261128T130623Z"}]}""",
+        )
+        assertEquals(3L, list.single().poisBytes)
+        assertEquals(12L + 3 + 240, list.single().bytes)
+        assertEquals("/files/koeln.20261128T130623Z.pois.pmtiles", poisOf("/files/koeln.20261128T130623Z.pmtiles"))
     }
 
     @Test
