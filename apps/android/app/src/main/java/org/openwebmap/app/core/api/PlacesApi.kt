@@ -457,7 +457,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     }
 
     /** Summaries already had, by place id: a list shown again doesn't ask again. */
-    private val summaries = java.util.concurrent.ConcurrentHashMap<String, Optional<ReviewSummary>>()
+    private val reviewsByPlace = ServerCache(http) { java.util.concurrent.ConcurrentHashMap<String, Optional<ReviewSummary>>() }
 
     /**
      * The open-review summaries of a result list, by place id (web: ratings.ts
@@ -465,18 +465,22 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
      * Places without reviews are left out; so are those the service couldn't answer for.
      */
     suspend fun reviewSummaries(places: List<Place>): Map<String, ReviewSummary> {
+        val cache = reviewsByPlace.current()
+        val summaries = cache.values
         val missing = places.filter { reviewable(it) && !summaries.containsKey(it.id) }.distinctBy { it.id }
         for (chunk in missing.chunked(50)) {
             val res = try {
-                http.postJsonToServer("/api/places/v1/reviews/summary", summaryBody(chunk))
+                http.postJsonToServer("/api/places/v1/reviews/summary", summaryBody(chunk), cache.server)
             } catch (_: ApiException) {
                 break
             }
+            if (cache !== reviewsByPlace.current()) return emptyMap()
             if (!res.ok) break
             val answer = runCatching { lenientJson.decodeFromString<ReviewSummariesResponse>(res.body) }.getOrNull() ?: break
             if (summaries.size > 2000) summaries.clear()
             chunk.forEachIndexed { i, p -> summaries[p.id] = Optional.ofNullable(answer.summaries.getOrNull(i)) }
         }
+        if (cache !== reviewsByPlace.current()) return emptyMap()
         return places.mapNotNull { p -> summaries[p.id]?.orElse(null)?.let { p.id to it } }.toMap()
     }
 

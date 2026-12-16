@@ -69,6 +69,7 @@ val JsonElement?.text: String? get() = (this as? JsonPrimitive)?.content
  * recorded. Rules added later win; a request no rule answers gets a 404, like an unknown path.
  */
 class FakeHttp : Http {
+    override var serverUrl = ""
     val requests = ArrayList<Request>()
 
     /** Called for every request as it is made (e.g. to note the virtual time). */
@@ -87,6 +88,12 @@ class FakeHttp : Http {
 
     override suspend fun postJson(path: String, body: String): HttpResponse =
         answer(Request("POST", path, emptyList(), body))
+
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse =
+        answer(Request("GET", path, query, null, server = server))
+
+    override suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse =
+        answer(Request("POST", path, emptyList(), body, server = server))
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse =
         answer(Request(method, path, emptyList(), body, bearer, server))

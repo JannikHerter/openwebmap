@@ -121,6 +121,14 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         return execute(builder.build())
     }
 
+    override val serverUrl: String get() = baseUrl()
+
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse =
+        execute(Request.Builder().url(url(path, query, server)).header("Accept", "application/json").build())
+
+    override suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse =
+        send("POST", path, body, server = server)
+
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? {
         val base = baseUrl()
         // a path of ours on the configured server, nothing a server's answer could turn elsewhere

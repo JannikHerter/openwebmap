@@ -89,7 +89,7 @@ private const val REUSE_MS = 60_000L
 class FuelApi(private val http: Http, private val nowMs: () -> Long = System::currentTimeMillis) {
     private class Recent(val box: BBox, val at: Long, val res: FuelResponse)
 
-    private val recent = ArrayList<Recent>()
+    private val areas = ServerCache(http) { ArrayList<Recent>() }
 
     /**
      * The stations with prices in a box and every country's caps; null when the service has no
@@ -98,17 +98,19 @@ class FuelApi(private val http: Http, private val nowMs: () -> Long = System::cu
     suspend fun inBox(box: BBox): FuelResponse? {
         // the list's area answers a card opened from it
         val now = nowMs()
+        val cache = areas.current()
+        val recent = cache.values
         val hit = synchronized(recent) {
             recent.firstOrNull { now - it.at < REUSE_MS && it.box.west <= box.west && it.box.south <= box.south && it.box.east >= box.east && it.box.north >= box.north }
         }
         if (hit != null) return hit.res.copy(stations = hit.res.stations.filter { box.contains(it.at) })
         val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.5f", it) }
         val res = try {
-            http.get("/api/places/v1/fuel", listOf("bbox" to bbox))
+            http.getFromServer("/api/places/v1/fuel", listOf("bbox" to bbox), cache.server)
         } catch (_: ApiException) {
             return null
         }
-        if (!res.ok) return null
+        if (!res.ok || cache !== areas.current()) return null
         val answer = runCatching { lenientJson.decodeFromString<FuelResponse>(res.body) }.getOrNull() ?: return null
         synchronized(recent) {
             recent.add(0, Recent(box, now, answer))

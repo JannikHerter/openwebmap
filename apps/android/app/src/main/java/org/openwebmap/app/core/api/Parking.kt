@@ -64,21 +64,23 @@ private const val TYPICAL_MS = 3_600_000L
 class ParkingApi(private val http: Http, private val nowMs: () -> Long = System::currentTimeMillis) {
     private class Recent(val box: BBox, val at: Long, val sites: List<ParkingSite>)
 
-    private val recent = ArrayList<Recent>()
-    private val typicals = HashMap<String, Pair<Long, ParkingTypical?>>()
+    private val areas = ServerCache(http) { ArrayList<Recent>() }
+    private val occupancy = ServerCache(http) { HashMap<String, Pair<Long, ParkingTypical?>>() }
 
     /** How full a car park usually is (web: parking.ts `fetchTypical`); null while it isn't known. */
     suspend fun typical(id: String): ParkingTypical? {
         val now = nowMs()
+        val cache = occupancy.current()
+        val typicals = cache.values
         synchronized(typicals) { typicals[id]?.takeIf { now - it.first < TYPICAL_MS } }?.let { return it.second }
         val res = try {
-            http.get("/api/places/v1/parking/typical", listOf("id" to id))
+            http.getFromServer("/api/places/v1/parking/typical", listOf("id" to id), cache.server)
         } catch (_: ApiException) {
             return null
         }
         // 404: not counted on enough days yet; remembered as well, for the hour. Other errors
         // (a 502 while the service restarts) are asked again next time.
-        if (!res.ok && res.status != 404) return null
+        if (cache !== occupancy.current() || (!res.ok && res.status != 404)) return null
         val typical = if (res.ok) runCatching { lenientJson.decodeFromString<ParkingTypical>(res.body) }.getOrNull()?.takeIf { it.week.size == 7 } else null
         synchronized(typicals) { typicals[id] = now to typical }
         return typical
@@ -88,17 +90,19 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
     suspend fun inBox(box: BBox): List<ParkingSite> {
         // the list's area answers the availability of its car parks and a card opened from it
         val now = nowMs()
+        val cache = areas.current()
+        val recent = cache.values
         val hit = synchronized(recent) {
             recent.firstOrNull { now - it.at < REUSE_MS && it.box.west <= box.west && it.box.south <= box.south && it.box.east >= box.east && it.box.north >= box.north }
         }
         if (hit != null) return hit.sites.filter { box.contains(it.at) }
         val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.5f", it) }
         val res = try {
-            http.get("/api/places/v1/parking", listOf("bbox" to bbox))
+            http.getFromServer("/api/places/v1/parking", listOf("bbox" to bbox), cache.server)
         } catch (_: ApiException) {
             return emptyList()
         }
-        if (!res.ok) return emptyList()
+        if (!res.ok || cache !== areas.current()) return emptyList()
         val sites = runCatching { lenientJson.decodeFromString<ParkingResponse>(res.body).sites }.getOrNull() ?: return emptyList()
         synchronized(recent) {
             recent.add(0, Recent(box, now, sites))
