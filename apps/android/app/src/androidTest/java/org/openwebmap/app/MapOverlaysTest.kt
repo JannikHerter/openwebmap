@@ -47,7 +47,7 @@ class MapOverlaysTest {
     }
 
     private fun MapController.drawn(id: String): Boolean {
-        val area = RectF(0f, 0f, map.width.toFloat(), map.height.toFloat())
+        val area = RectF(0f, 0f, map.width, map.height)
         return map.queryRenderedFeatures(area, id).isNotEmpty()
     }
 
@@ -80,7 +80,7 @@ class MapOverlaysTest {
         fun MapController.roadsAndSigns(lon: Double): Boolean {
             val style = map.style ?: return false
             if (!style.isFullyLoaded) return false
-            val area = RectF(0f, 0f, map.width.toFloat(), map.height.toFloat())
+            val area = RectF(0f, 0f, map.width, map.height)
             // A camera move can update the target before the first frame of the new area.
             val roads = map.queryRenderedFeatures(area, "roads_major", "roads_minor")
             if (roads.none { road ->

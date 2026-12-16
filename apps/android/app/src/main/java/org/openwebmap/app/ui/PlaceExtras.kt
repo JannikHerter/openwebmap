@@ -8,11 +8,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -21,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -125,13 +128,8 @@ internal fun WeekHours(hours: String) {
 @Composable
 internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String) {
     val context = LocalContext.current
-    if (media.photos.isNotEmpty()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placePhotos"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (photo in media.photos.take(6)) PhotoTile(vm, photo, name) { openPage(context, photo.sourceUrl) }
-        }
+    if (media.photos.isNotEmpty()) key(media.photos) {
+        PlacePhotos(media.photos, name) { vm.photo(it, 640)?.asImageBitmap() }
     }
     media.description?.let { about ->
         var open by remember(about.text) { mutableStateOf(false) }
@@ -179,10 +177,29 @@ private fun sourceName(vm: AppViewModel, text: PlaceDescription): String {
 private fun ComposeTextStyle.inLanguage(lang: String?): ComposeTextStyle =
     lang?.takeIf { it.isNotBlank() }?.let { runCatching { copy(localeList = LocaleList(it)) }.getOrNull() } ?: this
 
+/** Fetch and decode the visible photos first, leaving room for the rest of the card's requests. */
 @Composable
-private fun PhotoTile(vm: AppViewModel, photo: PlacePhoto, name: String, onClick: () -> Unit) {
+internal fun PlacePhotos(photos: List<PlacePhoto>, name: String, load: suspend (String) -> ImageBitmap?) {
+    val context = LocalContext.current
+    val shown = remember(photos) { photos.take(6) }
+    // Reserve room for the longest credit so scrolling sideways doesn't shift the card.
+    val lines = if (shown.any { it.kind == "street" || it.via == "nearby" }) 3 else 2
+    LazyRow(
+        Modifier.fillMaxWidth().testTag("placePhotos"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(shown.size) { i ->
+            val photo = shown[i]
+            PhotoTile(photo, name, lines, load) { openPage(context, photo.sourceUrl) }
+        }
+    }
+}
+
+@Composable
+private fun PhotoTile(photo: PlacePhoto, name: String, lines: Int, load: suspend (String) -> ImageBitmap?, onClick: () -> Unit) {
     val path = photo.smallUrl ?: photo.url
-    val image by produceState<ImageBitmap?>(null, path) { value = vm.photo(path, 640)?.asImageBitmap() }
+    val image by produceState<ImageBitmap?>(null, path) { value = load(path) }
     // its credit belongs to the photo (the licences ask for it): author, licence, where it is from
     val credit = listOfNotNull(photo.author?.take(40), photo.license?.take(24), photo.source.take(24).takeIf { it.isNotEmpty() }).joinToString(" · ")
     Column(Modifier.width(180.dp).clickable(role = Role.Button, onClick = onClick)) {
@@ -204,7 +221,8 @@ private fun PhotoTile(vm: AppViewModel, photo: PlacePhoto, name: String, onClick
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             // (with a label in front, three lines keep the licence on a 180 dp tile)
-            maxLines = if (label != null) 3 else 2,
+            minLines = lines,
+            maxLines = lines,
             overflow = TextOverflow.Ellipsis,
         )
     }
