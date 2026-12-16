@@ -491,18 +491,28 @@ class AppFlowTest {
     private fun startGuidanceFromSearch() {
         searchAndChoose("Rudolfplatz")
         waitForTag("directionsButton")
+        // On a freshly booted phone the input method may still be starting.
+        // Finish that interaction before opening a second panel over it.
+        Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("directionsButton").performClick()
         waitForTag("route-0")
-        // The route can be ready before Android finishes dismissing the keyboard.
-        // Compose's idle wait doesn't cover that animation of the pinned footer.
+        // Wait for the app window to own input again, then make one tap through
+        // the system. The IME's target visibility alone can change while the
+        // footer is still moving.
         lateinit var root: android.view.View
         scenario!!.onActivity { root = it.window.decorView }
         compose.waitUntil(20_000) {
             compose.runOnUiThread {
-                ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == false
+                root.hasWindowFocus() && ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == false
             }
         }
-        compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().performClick()
+        val button = compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+        val point = compose.runOnIdle {
+            val origin = IntArray(2).also(root::getLocationOnScreen)
+            val center = button.boundsInWindow.center
+            android.graphics.PointF(origin[0] + center.x, origin[1] + center.y)
+        }
+        tapScreen(point)
         compose.runOnIdle { assertNotNull("Start should begin guidance", app.container.navigation.state.value) }
     }
 
