@@ -7,6 +7,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -1563,18 +1564,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         placePoint = null
     }
 
+    // When search was answered on the phone, use Wikipedia from the region's
+    // index without waiting for an unavailable places service.
+    private suspend fun placeMedia(place: Place): PlaceMedia? =
+        if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place)
+        else c.placeInfo.media(place) ?: offlineMedia(place)
+
     /**
      * Photos, a description and the weather of a place card, each when it arrives. When a
      * label resolves, keep answers and in-flight requests whose coordinates still match.
      * Forecasts and warnings share a precision, air quality uses a finer one.
      */
-    private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null) {
+    private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null, pendingMedia: Deferred<PlaceMedia?>? = null) {
         val previous = _ui.value.placeExtras
         val server = c.settings.serverUrl
         // Label ids round to five decimals. Two taps with the same id can
         // still be on opposite sides of a four-decimal forecast boundary.
         val sameId = previous.id == place.id
-        if (sameId && server == placeServer && placePoint == place.lngLat) return
+        if (sameId && server == placeServer && placePoint == place.lngLat) {
+            pendingMedia?.cancel()
+            return
+        }
         extrasJob?.cancel()
         val from = placePoint?.takeIf { server == placeServer && (sameId || previous.id == resolvedFrom?.id) }
         placeServer = server
@@ -1618,12 +1628,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // The first one would cost the service a search that is thrown away (web:
                     // PlaceMedia.tsx); this job is cancelled when they come
                     if (place.tags.isEmpty() && (place.id.startsWith("poi:") || place.id.startsWith("label:"))) delay(PROVISIONAL_WAIT_MS)
-                    // without the places service (offline, or search answered by the phone: no
-                    // waiting for a server that isn't there): Wikipedia's text from the region's index
-                    val media = c.computeForUi {
-                        if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place) else c.placeInfo.media(place) ?: offlineMedia(place)
-                    }
-                    media?.let { m -> put { it.copy(media = m) } }
+                    val media = if (pendingMedia != null) pendingMedia.await() else c.computeForUi { placeMedia(place) }
+                    if (isActive && server == c.settings.serverUrl && media != null) put { it.copy(media = media) }
                 }
             }
             if (reviewable(place) && !c.offlineActive) launch {
@@ -1634,6 +1640,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 launch { c.computeForUi { runCatching { c.geocoder.inside(place) }.getOrNull() }?.let { i -> put { it.copy(inside = i) } } }
             }
         }
+        // Also cancel a request started on the index worker if this card closes
+        // before the UI coroutine has had a chance to start awaiting it.
+        if (pendingMedia != null) extrasJob?.invokeOnCompletion { pendingMedia.cancel() }
     }
 
     private val _indoorLevel = Channel<String>(capacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -1877,19 +1886,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val shown = Place(id = "label:%.5f,%.5f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at)
         // The name lookup below replaces the usual reverse lookup for this tap only.
         showPlace(shown, moveMap = false, lookupAddress = false)
-        placeJob?.cancel()
-        placeJob = viewModelScope.launch {
-            val found = try {
-                c.computeForUi { c.geocoder.searchPlaces(name, at, 10.0, 3) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return@launch
-            }
-            val town = found.firstOrNull { distanceM(it.lngLat, at) < 20_000 } ?: return@launch
-            if (_ui.value.place?.id != shown.id) return@launch
-            _ui.update { it.copy(place = town) }
-            loadPlaceExtras(town, shown)
+        resolveCard(shown, updateSaved = false) {
+            c.geocoder.searchPlaces(name, at, 10.0, 3).firstOrNull { distanceM(it.lngLat, at) < 20_000 }
         }
     }
 
@@ -1914,28 +1912,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val card = known ?: shown
         showPlace(card, moveMap = false)
+        resolveCard(card, updateSaved = true) {
+            // A nearby café is not the station that was tapped.
+            resolveTapped(name, shown, c.geocoder.searchPlaces(name, at, 17.0, 5))
+        }
+    }
+
+    /**
+     * The map and sheet can occupy the UI thread when a name lookup finishes. Start
+     * asking for the matching photos and description on the worker straight away.
+     * The card itself never has to wait for them.
+     */
+    private fun resolveCard(card: Place, updateSaved: Boolean, find: suspend () -> Place?) {
         placeJob?.cancel()
-        placeJob = viewModelScope.launch {
-            val near = try {
-                c.computeForUi { c.geocoder.searchPlaces(name, at, 17.0, 5) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return@launch
+        val server = c.settings.serverUrl
+        viewModelScope.launch {
+            placeJob = coroutineContext.job
+            c.computeForUi {
+                val match = try {
+                    find()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } ?: return@computeForUi
+                ensureActive()
+                if (server != c.settings.serverUrl || _ui.value.place?.id != card.id) return@computeForUi
+                val media = if (match.isPin || match.isMyLocation) null else async { placeMedia(match) }
+                withContext(Dispatchers.Main.immediate) {
+                    if (server != c.settings.serverUrl || _ui.value.place?.id != card.id) {
+                        media?.cancel()
+                        return@withContext
+                    }
+                    // The extras job now owns cancellation, including when the same
+                    // resolved card is opened again while its photos are in flight.
+                    placeJob = null
+                    // Saved while the index was asked: the bookmark follows the card.
+                    if (updateSaved) c.places.update { it.copy(saved = withResolved(it.saved, card.id, match)) }
+                    _ui.update { it.copy(place = match) }
+                    loadPlaceExtras(match, card, media)
+                }
             }
-            // the place of the index that the label names, close to where it was tapped: the
-            // same name first, then one that contains it. None: the card stays the tapped one
-            // (a nearby café is not the station that was tapped)
-            val match = resolveTapped(name, shown, near) ?: return@launch
-            if (_ui.value.place?.id != card.id) return@launch
-            // what the card had of the spot stays (the weather); the rest is asked for the
-            // place it turned out to be: its photos, and at a stop its departures
-            // saved while the search index was asked: the saved one becomes the place it is
-            // (its star stays filled, and saving again makes no second entry)
-            // (the card and the bookmark go to the same place, always)
-            c.places.update { it.copy(saved = withResolved(it.saved, card.id, match)) }
-            _ui.update { if (it.place?.id == card.id) it.copy(place = match) else it }
-            if (_ui.value.place?.id == match.id) loadPlaceExtras(match, card)
         }
     }
 
@@ -2560,6 +2577,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // replay the old query or reuse a thumbnail signed by the previous server.
                 closeSearch()
                 rowMediaCache.clear()
+                stopPlaceLoading()
                 modeTimesJob?.cancel()
                 // A pending request must not retry on the new server. Once a preview
                 // is usable we keep its geometry and stop just the outstanding work.
@@ -2570,6 +2588,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         routes = if (interrupted) emptyList() else it.routes,
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
+                        // Photo paths on a resolved card are signed by the old server too.
+                        placeExtras = PlaceExtras(),
                         query = "", results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE,
                         modeTimes = emptyMap(), modeTimesFor = null,
                         trafficCountries = null, trafficSources = null, trafficSourcesFailed = false,

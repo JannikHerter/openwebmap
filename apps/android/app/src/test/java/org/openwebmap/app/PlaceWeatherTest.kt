@@ -107,6 +107,73 @@ class PlaceWeatherTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `reopening the resolved card keeps its single pending media request`() {
+        val held = CompletableDeferred<Unit>()
+        val path = "/api/places/v1/media"
+        http.on(path) { held.await(); ok("""{"summary":"Tram stop"}""") }
+        vm.onPoiTapped("Tram Rudolfplatz", stop)
+        resolve()
+        val place = checkNotNull(vm.ui.value.place)
+        assertNotNull(place.osmId)
+        assertNull(vm.ui.value.placeExtras.media)
+        assertEquals(1, http.to(path).size)
+        vm.showPlace(place)
+        held.complete(Unit)
+        idle()
+        assertEquals("Tram stop", vm.ui.value.placeExtras.media?.summary)
+        assertEquals(1, http.to(path).size)
+    }
+
+    @Test
+    fun `back cancels a photo lookup already started by the index worker`() {
+        var cancelled = false
+        val held = CompletableDeferred<Unit>()
+        http.on("/api/places/v1/media") {
+            try {
+                held.await()
+            } finally {
+                cancelled = !held.isCompleted
+            }
+            ok("{}")
+        }
+        vm.onLabelTapped("Rudolfplatz", stop)
+        resolve()
+        vm.back()
+        idle()
+        assertTrue(cancelled)
+        assertNull(vm.ui.value.place)
+        assertNull(vm.ui.value.placeExtras.media)
+    }
+
+    @Test
+    fun `a server switch drops completed media without sending the card to the new server`() {
+        val path = "/api/places/v1/media"
+        http.on(path) { ok("""{"summary":"Tram stop"}""") }
+        vm.onPoiTapped("Tram Rudolfplatz", stop)
+        resolve()
+        val shown = checkNotNull(vm.ui.value.place)
+        assertEquals("Tram stop", vm.ui.value.placeExtras.media?.summary)
+        container.settings.update { it.copy(serverUrl = "https://other.invalid") }
+        idle()
+        assertEquals(shown, vm.ui.value.place)
+        assertNull(vm.ui.value.placeExtras.media)
+        assertEquals(1, http.to(path).size)
+    }
+
+    @Test
+    fun `a switch before the match never asks the new server for the old place`() {
+        vm.onPoiTapped("Tram Rudolfplatz", stop)
+        idle()
+        val shown = checkNotNull(vm.ui.value.place)
+        container.settings.update { it.copy(serverUrl = "https://other.invalid") }
+        idle()
+        search.complete(Unit)
+        idle()
+        assertEquals(shown, vm.ui.value.place)
+        assertTrue(http.to("/api/places/v1/media").isEmpty())
+    }
+
+    @Test
     fun `a reply from an old server cannot fill the card or prevent fresh weather for the same place`() {
         vm.onPoiTapped("Tram Rudolfplatz", stop)
         idle()
