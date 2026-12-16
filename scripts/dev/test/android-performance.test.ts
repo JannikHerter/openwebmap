@@ -46,6 +46,8 @@ it("pools full rounds in both orders, ignores warm-up and weights each area equa
   expect(stdout).toMatch(/loading.map\s+11.00\s+2.75/);
   // Loading takes a quarter as long. Pan takes half as long in the geometric mean.
   expect(stdout).toMatch(/Overall time\s+-29.3%/);
+  // Two of the six waits (map and place) cost a quarter as much. Frame gaps are separate.
+  expect(stdout).toMatch(/Sum of map-to-route waits\s+66.00\s+49.50\s+-25.0%/);
 });
 
 it("can isolate a cache hit and rejects incomplete, duplicate or invalid samples", () => {

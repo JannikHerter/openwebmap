@@ -72,9 +72,7 @@ const logs = files.map(timings);
 const before = medians(logs.filter((_, i) => i % 2 === 0));
 const after = medians(logs.filter((_, i) => i % 2 === 1));
 const change = (ratio: number) => `${((ratio - 1) * 100).toFixed(1)}%`;
-function compare(key: string) {
-  const a = before(key);
-  const b = after(key);
+function compare(key: string, a = before(key), b = after(key)) {
   console.log(
     key.padEnd(27),
     a.toFixed(2).padStart(9),
@@ -100,5 +98,17 @@ console.log(
   "Overall if repeat search tied".padEnd(47),
   change(overall / repeat ** weight).padStart(9),
 );
+// An illustration in milliseconds. Use each action once and leave out the
+// scripted animation time, frame gaps, repeat query and isolated CPU replays.
+const waits = [
+  "loading.map",
+  "pan.settle",
+  "zoom.settle",
+  "search.typed",
+  "loading.place",
+  "routing.first",
+];
+const total = (median: (key: string) => number) => waits.reduce((sum, key) => sum + median(key), 0);
+compare("Sum of map-to-route waits", total(before), total(after));
 console.log("Frame tails (not in score)");
 for (const name of diagnostics) compare(`diagnostic.${name}`);

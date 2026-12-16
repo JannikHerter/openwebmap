@@ -47,6 +47,12 @@ The second overall figure sets the repeat-search ratio to one to show how much
 the result depends on the in-memory cache. The separate p95 figures show the long
 gaps between frames.
 
+The **sum of map-to-route waits** gives another view in milliseconds. It adds the
+median delays for opening the map, settling after a pan and a zoom, typing a new
+query, opening a place and getting the first route. It excludes the programmed
+animations, time between actions and repeat searches. This sum illustrates the
+combined waits and has no weight in the six-area score.
+
 | Area | Timed work |
 | --- | --- |
 | Loading | Open the activity to a settled map with warm caches, load traffic for a new view, resolve a tapped tram stop with media and weather, open an offline SQLite index. |
