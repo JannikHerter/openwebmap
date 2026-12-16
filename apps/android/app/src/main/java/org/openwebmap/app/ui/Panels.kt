@@ -539,10 +539,10 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             }
         }
         // what these chips do, in words: they make the place "home" or "work"
-        Row(
+        FlowRow(
             Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.markAs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FilterChip(
