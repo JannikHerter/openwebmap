@@ -2,6 +2,7 @@ package org.openwebmap.app.core.api
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The texts of the notes we send to OpenStreetMap (web: ui/reportNote.test.ts). */
@@ -41,6 +42,13 @@ class NoteTextTest {
         )
         // a map label whose place search didn't find: no id
         assertEquals("Closed\n(Overture Maps place, not in OSM)", noteText(null, "Closed", ""))
+    }
+
+    @Test
+    fun `shortens a long name so that the note fits the server's 1000 characters`() {
+        val note = noteText("N".repeat(120), "x".repeat(NOTE_MAX), "1b7f0a4e-5c3d-4f21-9a8b-6c2d1e0f3a47")
+        assertEquals(1000, note.length)
+        assertTrue(note, Regex("^N+…: x{900}\n\\(Overture Maps place, not in OSM: 1b7f0a4e-").containsMatchIn(note))
     }
 
     @Test

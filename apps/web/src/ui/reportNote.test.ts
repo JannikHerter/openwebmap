@@ -53,6 +53,18 @@ describe("reportNoteText", () => {
     );
   });
 
+  it("shortens a long name so that the note fits the server's 1000 characters", () => {
+    const overture = "1b7f0a4e-5c3d-4f21-9a8b-6c2d1e0f3a47";
+    const text = "x".repeat(900);
+    const note = reportNoteText(
+      { lngLat: [7.05, 50.88], name: "N".repeat(120), overture },
+      text,
+      "-",
+    );
+    expect(note).toHaveLength(1000);
+    expect(note).toMatch(/^N+…: x{900}\n\(Overture Maps place, not in OSM: 1b7f0a4e-/);
+  });
+
   it("names the tag and the object for a menu link", () => {
     expect(
       reportNoteText(

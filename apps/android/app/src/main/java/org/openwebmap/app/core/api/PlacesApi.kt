@@ -523,10 +523,17 @@ sealed interface NoteResult {
  * know there's nothing in OSM to fix, only perhaps the place to add.
  */
 fun noteText(name: String?, text: String, overture: String? = null): String {
-    val note = if (name != null) "$name: ${text.trim()}" else text.trim()
-    if (overture == null) return note
-    return "$note\n(Overture Maps place, not in OSM${if (overture.isNotEmpty()) ": $overture" else ""})"
+    val body = text.trim()
+    val suffix = if (overture == null) "" else "\n(Overture Maps place, not in OSM${if (overture.isNotEmpty()) ": $overture" else ""})"
+    if (name == null) return body + suffix
+    // the dialog takes NOTE_MAX characters: a long name gives way, so that the note fits the server's
+    val room = NOTE_LIMIT - body.length - suffix.length - 2
+    val shown = if (name.length > room) name.take(maxOf(0, room - 1)) + "…" else name
+    return "$shown: $body$suffix"
 }
+
+/** The longest note the places service takes (apps/places/src/notes.ts). */
+private const val NOTE_LIMIT = 1000
 
 /** A menu link as typed or pasted: an http(s) address, else null (web: reportNote.ts). */
 fun parseMenuLink(input: String): String? {
