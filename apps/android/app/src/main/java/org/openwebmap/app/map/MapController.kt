@@ -490,7 +490,11 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      */
     fun poisNear(at: LngLat, radiusM: Double): List<MapPoi> {
         val loaded = style ?: return emptyList()
-        val kinds = match(get("kind"), literal(false), *LANDMARK_KINDS.map { stop(it, true) }.toTypedArray())
+        // not the places from Overture Maps (web: LANDMARK_FILTER): no mapper has seen them
+        val kinds = Expression.all(
+            match(get("kind"), literal(false), *LANDMARK_KINDS.map { stop(it, true) }.toTypedArray()),
+            Expression.not(Expression.has("overture")),
+        )
         val features = listOf(SRC_BASEMAP, SRC_OVERLAYS).flatMap { id ->
             loaded.getSourceAs<VectorSource>(id)?.querySourceFeatures(arrayOf("pois"), kinds).orEmpty()
         }

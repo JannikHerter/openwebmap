@@ -1,4 +1,4 @@
-import { latest, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { featureFilter, latest, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
 import { LANDMARK_FILTER, oneLanguage, withLandmark, withOneLanguage } from "./wording.ts";
 
@@ -44,6 +44,17 @@ describe("withLandmark", () => {
         styleSpec: latest,
       }),
     ).toEqual([]);
+  });
+
+  it("takes the map's pharmacies as landmarks, but not a place from Overture Maps", () => {
+    const filter = featureFilter(LANDMARK_FILTER, "querySourceFeatures.filter");
+    const pharmacy = (properties: Record<string, string>) =>
+      filter.filter({ zoom: 15 }, { type: 1, properties, geometry: [] } as never);
+    expect(pharmacy({ kind: "pharmacy", name: "Dom-Apotheke" })).toBe(true);
+    expect(pharmacy({ kind: "pharmacy", name: "Neue Apotheke", overture: "Foursquare" })).toBe(
+      false,
+    );
+    expect(pharmacy({ kind: "dentist", name: "Praxis" })).toBe(false);
   });
 
   it("puts the landmark after the turn it belongs to", () => {

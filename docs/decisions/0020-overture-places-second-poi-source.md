@@ -52,3 +52,6 @@ Options looked at:
 - Overture is not OSM: wrong listings reach the map without a mapper having seen them.
   The confidence threshold and the dedupe keep it small; the card says where a place comes
   from.
+- For the same reason spoken directions don't name an Overture place as the landmark at a
+  turn (web `LANDMARK_FILTER`, Android `MapController.poisNear`): a closed shop or one at the
+  house's address point would mislead at the moment it matters.
