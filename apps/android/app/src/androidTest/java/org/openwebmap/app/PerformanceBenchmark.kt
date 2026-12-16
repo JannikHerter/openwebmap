@@ -161,10 +161,8 @@ class PerformanceBenchmark {
     }
 
     /**
-     * The animator and the native renderer finish separately. Under load an idle
-     * callback for the animation can arrive after the next move starts. Ask for
-     * a fresh fully rendered frame at the destination and let the UI process
-     * that frame's callbacks before starting the return timer.
+     * The animator and the native renderer finish separately. Wait for a fully
+     * rendered frame at the end of the animation before timing the return.
      */
     private suspend fun finishMotion(view: MapView, map: MapLibreMap) {
         frame()
@@ -180,6 +178,21 @@ class PerformanceBenchmark {
             view.removeOnDidFinishRenderingFrameListener(listener)
         }
         frame()
+    }
+
+    /**
+     * Native idle callbacks carry no camera position. A callback for the view
+     * before the jump can still be in flight, even after a fully drawn frame.
+     * Pass through the render queue and the UI frame queue after changing the
+     * camera. Only then ask for a repaint and accept an idle notification.
+     */
+    private suspend fun jump(view: MapView, map: MapLibreMap, move: () -> Unit) {
+        move()
+        val drained = CompletableDeferred<Unit>()
+        view.queueEvent { drained.complete(Unit) }
+        drained.await()
+        frame()
+        settled(view) { map.triggerRepaint() }
     }
 
     private suspend fun motions(map: MapLibreMap, view: MapView) {
@@ -215,15 +228,15 @@ class PerformanceBenchmark {
         motion("pan", 6.91, 13.0)
         finishMotion(view, map)
         val pan = System.nanoTime()
-        settled(view) { map.moveCamera(camera(COLOGNE.lon, 13.0)) }
+        jump(view, map) { map.moveCamera(camera(COLOGNE.lon, 13.0)) }
         report("pan.settle", ms(pan))
         motion("zoom", COLOGNE.lon, 16.8)
         finishMotion(view, map)
         val zoom = System.nanoTime()
-        settled(view) { map.moveCamera(camera(COLOGNE.lon, 13.0)) }
+        jump(view, map) { map.moveCamera(camera(COLOGNE.lon, 13.0)) }
         report("zoom.settle", ms(zoom))
         checkMap(map, view)
-        settled(view) { map.moveCamera(camera(COLOGNE.lon, 16.8, 50.0)) }
+        jump(view, map) { map.moveCamera(camera(COLOGNE.lon, 16.8, 50.0)) }
         motion("navigation", 6.955, 16.8, 50.0)
     }
 

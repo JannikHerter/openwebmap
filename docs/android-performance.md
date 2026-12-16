@@ -65,9 +65,11 @@ combined waits and has no weight in the six-area score.
 The frame measurements use MapLibre's own callbacks during 1.2 s of camera motion.
 Only gaps between those callbacks count. A stall before the first frame or after
 the last frame will not show up in the frame times. After a pan or zoom the test
-waits for a fresh, fully rendered frame before timing the return. That keeps the
-previous animation's pending callbacks out of the next measurement.
-Direct moves have no programmed animation duration. Both return to tiles already
+waits for a fresh, fully rendered frame before timing the return. After moving
+the camera it lets the render thread and the UI process outstanding callbacks,
+then asks MapLibre to repaint and waits for idle. This prevents a delayed idle
+notification from the previous view from ending the timer. Direct moves have no
+programmed animation duration. Both return to tiles already
 seen during that round. A blank map, missing road shields,
 wrong offline results or wrong route alternatives fail the test. For search, place
 details and the first route the timer stops at the next display tick after the view
