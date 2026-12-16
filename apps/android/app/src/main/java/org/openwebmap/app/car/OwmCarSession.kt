@@ -86,7 +86,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         lifecycleScope.launch {
             // navigation had to take a road that is closed to cars at this hour: on every host,
             // also muted (the line beside the arrival needs a newer host)
-            container.navigation.state.map { it?.route?.takeIf { r -> r.timeRestricted } }.distinctUntilChanged().collect { route ->
+            env.drives.map { it?.route?.takeIf { r -> r.timeRestricted } }.distinctUntilChanged().collect { route ->
                 if (route != null) CarToast.makeText(carContext, R.string.routeTimeRestricted, CarToast.LENGTH_LONG).show()
             }
         }
@@ -105,10 +105,10 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
                 }
             },
         )
-        lifecycleScope.launch { container.navigation.state.collect(map::onNav) }
+        lifecycleScope.launch { env.drives.collect(map::onNav) }
         lifecycleScope.launch {
             // a trip started on the phone shows here as well; one started here says so itself
-            container.navigation.state.map { it != null }.distinctUntilChanged().collect { navigating ->
+            env.drives.map { it != null }.distinctUntilChanged().collect { navigating ->
                 if (navigating && rooted) env.showNavigation()
             }
         }
@@ -120,7 +120,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         // what the driver sees first is the last of these; the others are under it for "back"
         val screens = ArrayList<Screen>()
         screens += MainScreen(env)
-        if (container.navigation.state.value != null) screens += NavigationScreen(env)
+        if (env.drive != null) screens += NavigationScreen(env)
         target(intent)?.let { screens += RoutePreviewScreen(env, it) }
         val manager = carContext.getCarService(ScreenManager::class.java)
         screens.dropLast(1).forEach(manager::push)
@@ -134,7 +134,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         if (target == null) {
             // no destination: a tap on our turn in the car's rail. Back to the trip, if "back"
             // had left its screen.
-            if (env.container.navigation.state.value != null) env.showNavigation()
+            if (env.drive != null) env.showNavigation()
             return
         }
         val screens = carContext.getCarService(ScreenManager::class.java)

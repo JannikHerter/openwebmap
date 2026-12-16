@@ -64,7 +64,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     init {
         marker = NAVIGATION_MARKER
         lifecycleScope.launch {
-            navigation.state.collect { state ->
+            env.drives.collect { state ->
                 if (state == null) {
                     finish()
                 } else {
@@ -93,7 +93,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     override fun onGetTemplate(): Template {
         val template = NavigationTemplate.Builder().setBackgroundColor(BANNER).setMapActionStrip(mapActionStrip(env))
         // null only for the moment between the end of the trip and this screen leaving
-        val state = navigation.state.value ?: return template.setActionStrip(actions(null)).build()
+        val state = env.drive ?: return template.setActionStrip(actions(null)).build()
         template.setActionStrip(actions(state))
         val progress = state.progress
         val next = progress?.next
@@ -215,12 +215,12 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
             strip.addAction(
                 Action.Builder()
                     .setIcon(carContext.icon(if (state.muted) R.drawable.ic_volume_off else R.drawable.ic_volume))
-                    .setOnClickListener { navigation.setMuted(!(navigation.state.value?.muted ?: false)) }
+                    .setOnClickListener { env.drive?.let { navigation.setMuted(!it.muted) } }
                     .build(),
             )
         }
         strip.addAction(
-            Action.Builder().setTitle(carContext.getString(R.string.stopNavigation)).setOnClickListener(navigation::stop).build(),
+            Action.Builder().setTitle(carContext.getString(R.string.stopNavigation)).setOnClickListener { if (env.drive != null) navigation.stop() }.build(),
         )
         return strip.build()
     }

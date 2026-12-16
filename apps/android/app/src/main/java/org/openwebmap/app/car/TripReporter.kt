@@ -36,14 +36,14 @@ class TripReporter(private val env: CarEnv) {
                 // another app took over navigation, or the driver ended ours by voice
                 override fun onStopNavigation() {
                     // the library also says this when the car disconnects: no reason to end the trip
-                    if (detached) return
+                    if (detached || env.drive == null) return
                     started = false
                     navigation.stop()
                 }
 
                 override fun onAutoDriveEnabled() {
                     env.autoDrive = true
-                    val trip = navigation.state.value ?: return
+                    val trip = env.drive ?: return
                     // the trip under way goes on as a simulated one, from its start
                     if (!trip.simulated && !trip.arrived) {
                         navigation.start(
@@ -57,18 +57,18 @@ class TripReporter(private val env: CarEnv) {
         val scope = lifecycle.coroutineScope
         // Arrived counts as ended for the host (it may hand navigation to another app then);
         // our screen keeps showing the arrival until the driver closes it.
-        scope.launch { navigation.state.collect { sync(it != null && !it.arrived) } }
+        scope.launch { env.drives.collect { sync(it != null && !it.arrived) } }
         scope.launch {
             var sent: NavState? = null
             var sentAt = 0L
-            navigation.state.collect { emitted ->
+            env.drives.collect { emitted ->
                 if (emitted == null || emitted === sent) return@collect
                 // News goes out at once (another step, another route, arrived); the metres
                 // counting down no more than once a second: the cluster needs no more.
                 val wait = sentAt + 1_000 - SystemClock.elapsedRealtime()
                 if (wait > 0 && sent?.let { sameStep(it, emitted) } == true) delay(wait)
                 // the newest, which may be a later one than woke us
-                val state = navigation.state.value ?: return@collect
+                val state = env.drive ?: return@collect
                 sent = state
                 sentAt = SystemClock.elapsedRealtime()
                 update(state)
