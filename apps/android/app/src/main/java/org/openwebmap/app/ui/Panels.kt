@@ -308,13 +308,60 @@ private fun SectionTitle(text: String) {
     )
 }
 
+// Results, distances and the loading indicator can change independently of the editor.
+@Composable
+private fun SearchField(vm: AppViewModel, query: String, target: SearchTarget, near: Place?) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { vm.back() }, Modifier.padding(start = 4.dp)) { OwmIcon(R.drawable.ic_back, stringResource(R.string.back)) }
+        TextField(
+            value = query,
+            onValueChange = vm::onQueryChange,
+            modifier = Modifier.weight(1f).focusRequester(focus).testTag("searchField"),
+            placeholder = {
+                Text(
+                    when {
+                        target != SearchTarget.EXPLORE || near == null -> stringResource(
+                            when (target) {
+                                SearchTarget.EXPLORE -> R.string.searchPlaceholder
+                                SearchTarget.FROM -> R.string.fromPoint
+                                SearchTarget.TO -> R.string.to
+                                SearchTarget.VIA -> R.string.addStop
+                            },
+                        )
+                        near.isPin -> stringResource(R.string.searchNearPin)
+                        else -> stringResource(R.string.searchNear, near.name)
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
+                }
+            },
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+        )
+    }
+}
+
 @Composable
 private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?) {
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val intent = remember(ui.query, ui.searchTarget) {
         if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
     }
-    val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     // End the text input session before switching panels. Hiding only the
@@ -327,49 +374,8 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
         finishSearch()
         vm.choose(place)
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     Column {
-        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.back() }, Modifier.padding(start = 4.dp)) { OwmIcon(R.drawable.ic_back, stringResource(R.string.back)) }
-            TextField(
-                value = ui.query,
-                onValueChange = vm::onQueryChange,
-                modifier = Modifier.weight(1f).focusRequester(focus).testTag("searchField"),
-                placeholder = {
-                    val near = ui.near
-                    Text(
-                        when {
-                            ui.searchTarget != SearchTarget.EXPLORE || near == null -> stringResource(
-                                when (ui.searchTarget) {
-                                    SearchTarget.EXPLORE -> R.string.searchPlaceholder
-                                    SearchTarget.FROM -> R.string.fromPoint
-                                    SearchTarget.TO -> R.string.to
-                                    SearchTarget.VIA -> R.string.addStop
-                                },
-                            )
-                            near.isPin -> stringResource(R.string.searchNearPin)
-                            else -> stringResource(R.string.searchNear, near.name)
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                trailingIcon = {
-                    if (ui.query.isNotEmpty()) {
-                        IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
-                    }
-                },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-            )
-        }
+        SearchField(vm, ui.query, ui.searchTarget, ui.near)
         HorizontalDivider()
         LazyColumn(Modifier.fillMaxWidth().testTag("searchResults")) {
             if (ui.query.isBlank()) {

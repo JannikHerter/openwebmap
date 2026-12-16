@@ -56,6 +56,21 @@ interface AppStrings {
     fun measure(code: String): String?
 }
 
+// Search rows, navigation and Android Auto format many distances in the same locale.
+// NumberFormat is mutable. Keep just the last locale on each calling thread.
+private val distanceFormats = ThreadLocal<Pair<Locale, NumberFormat>>()
+
+private fun kilometreFormat(locale: Locale): NumberFormat {
+    val cached = distanceFormats.get()
+    if (cached != null && cached.first == locale) return cached.second
+    val format = NumberFormat.getNumberInstance(locale).apply {
+        maximumFractionDigits = 1
+        roundingMode = RoundingMode.HALF_UP
+    }
+    distanceFormats.set(locale to format)
+    return format
+}
+
 fun formatDistance(meters: Double, locale: Locale): String {
     // from 975 m on, "1 km" (not "1000 m")
     if (meters < 975) {
@@ -66,10 +81,7 @@ fun formatDistance(meters: Double, locale: Locale): String {
     val text = if (km < 10) {
         // halves go up, as in the web app (Intl.NumberFormat): 1250 m is "1.3 km", 9950 m "10 km".
         // From the decimal as written, not from the double behind it (1.65 is 1.6499…).
-        NumberFormat.getNumberInstance(locale).apply {
-            maximumFractionDigits = 1
-            roundingMode = RoundingMode.HALF_UP
-        }.format(BigDecimal.valueOf(km))
+        kilometreFormat(locale).format(BigDecimal.valueOf(km))
     } else {
         km.roundToInt().toString()
     }

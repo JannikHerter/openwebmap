@@ -97,8 +97,12 @@ private val DASHES = Regex("[-–]")
 fun normalizeQuery(text: String): String = normalizeLower(text.lowercase(Locale.ROOT))
 
 private fun normalizeLower(text: String): String {
-    // Most input tokens (and most entries in the dictionary) already have this form.
-    if (text.all { it in 'a'..'z' || it in '0'..'9' }) return text
+    // The dictionary is mostly printable ASCII, including multiword phrases. Skip
+    // Unicode normalization and three regex passes when only hyphens need changing.
+    if (text.all { it in ' '..'~' }) {
+        val plain = text.replace('-', ' ').trim()
+        if ("  " !in plain) return plain
+    }
     return Normalizer.normalize(text.replace("ß", "ss"), Normalizer.Form.NFD)
         .replace(MARKS, "")
         .replace(DASHES, " ")

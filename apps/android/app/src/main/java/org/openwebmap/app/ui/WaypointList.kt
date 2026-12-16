@@ -82,16 +82,23 @@ private data class Point(val kind: PointKind, val place: Place?, val stopIndex: 
  * reader's actions). With two, a button swaps them.
  */
 @Composable
-internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.app.data.Prefs) {
+internal fun WaypointList(
+    vm: AppViewModel,
+    start: Place?,
+    via: List<Place>,
+    destination: Place?,
+    transit: Boolean,
+    canSwap: Boolean,
+) {
     val points = buildList {
-        add(Point(PointKind.START, ui.from))
+        add(Point(PointKind.START, start))
         // a connection by train has no stops on the way: they wait for the other tabs
-        if (!prefs.transit) ui.via.forEachIndexed { i, stop -> add(Point(PointKind.STOP, stop, i)) }
-        add(Point(PointKind.DESTINATION, ui.to))
+        if (!transit) via.forEachIndexed { i, stop -> add(Point(PointKind.STOP, stop, i)) }
+        add(Point(PointKind.DESTINATION, destination))
     }
-    val reorderable = points.size >= 3 && ui.to != null
+    val reorderable = points.size >= 3 && destination != null
     // "my location" stays the start (a stop has to be a place): no handle, nothing goes above it
-    val first = if (ui.from == null) 1 else 0
+    val first = if (start == null) 1 else 0
     val density = LocalDensity.current
     val slotPx = with(density) { (FIELD_HEIGHT + ROW_GAP).toPx() }
     val haptics = LocalHapticFeedback.current
@@ -102,7 +109,7 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
     // where the dragged row would land; a slot it can't take (my location as a stop) keeps its own
     fun slot(d: Int, off: Float): Int {
         val t = (d + (off / slotPx).roundToInt()).coerceIn(first, points.lastIndex)
-        return if (t == d || reorderWaypoints(ui.from, ui.via, ui.to, d, t) != null) t else d
+        return if (t == d || reorderWaypoints(start, via, destination, d, t) != null) t else d
     }
     val target = dragging?.let { slot(it, offset) }
 
@@ -171,8 +178,8 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
                         reorderable = reorderable,
                         movable = i >= first,
                         // (not where "my location" would become a stop)
-                        canMoveUp = i > first && reorderWaypoints(ui.from, ui.via, ui.to, i, i - 1) != null,
-                        canMoveDown = i < points.lastIndex && reorderWaypoints(ui.from, ui.via, ui.to, i, i + 1) != null,
+                        canMoveUp = i > first && reorderWaypoints(start, via, destination, i, i - 1) != null,
+                        canMoveDown = i < points.lastIndex && reorderWaypoints(start, via, destination, i, i + 1) != null,
                         onPick = {
                             when (point.kind) {
                                 PointKind.START -> vm.openSearch(SearchTarget.FROM)
@@ -209,7 +216,7 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
             }
         }
         if (!reorderable) {
-            IconButton(onClick = vm::swap, enabled = vm.canSwap(), modifier = Modifier.testTag("swap")) {
+            IconButton(onClick = vm::swap, enabled = canSwap, modifier = Modifier.testTag("swap")) {
                 OwmIcon(R.drawable.ic_swap, stringResource(R.string.swap))
             }
         }

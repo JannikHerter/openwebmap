@@ -145,6 +145,9 @@ class WordingTest {
         assertEquals("1,5 km", formatDistance(1_500.0, Locale.forLanguageTag("nl-NL")))
         assertEquals("1,5 km", formatDistance(1_500.0, Locale.forLanguageTag("fr-FR")))
         assertEquals("1.5 km", formatDistance(1_500.0, Locale.forLanguageTag("en-US")))
+        // Switch back on the same thread, then reuse the formatter for a rounded half.
+        assertEquals("2 km", formatDistance(2_000.0, Locale.GERMANY))
+        assertEquals("1,7 km", formatDistance(1_650.0, Locale.GERMANY))
     }
 
     @Test

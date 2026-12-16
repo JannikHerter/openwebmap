@@ -31,7 +31,9 @@ fun trafficSummary(route: Route, covered: Set<String>?): TrafficSummary? {
     val delayMin = floor((route.timeS - baseline) / 60 + 0.5).toInt()
     if (delayMin >= 1) return TrafficSummary.Delay(delayMin)
     if (covered == null) return null
-    val step = max(1, route.shape.size / 40)
-    val uncovered = route.shape.withIndex().any { (i, p) -> i % step == 0 && countryAt(p) !in covered }
-    return if (uncovered) TrafficSummary.PartlyUnknown else TrafficSummary.NoDelay
+    val stride = max(1, route.shape.size / 40)
+    for (i in route.shape.indices step stride) {
+        if (countryAt(route.shape[i]) !in covered) return TrafficSummary.PartlyUnknown
+    }
+    return TrafficSummary.NoDelay
 }

@@ -65,6 +65,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,13 +74,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
@@ -174,6 +175,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         if (card != null) raiseSheet()
     }
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
+        val canSwap = vm.canSwap()
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
             if (ui.to != null) {
                 IconButton(
@@ -187,12 +189,12 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // (endpoints and the order of the stops) stays one tap, up here
             // (public transport hides the stops: the list's own swap button is back there)
             if (ui.via.isNotEmpty() && ui.to != null && !prefs.transit) {
-                IconButton(onClick = vm::swap, enabled = vm.canSwap(), modifier = Modifier.testTag("reverseTrip")) {
+                IconButton(onClick = vm::swap, enabled = canSwap, modifier = Modifier.testTag("reverseTrip")) {
                     OwmIcon(R.drawable.ic_swap, stringResource(R.string.reverseTrip))
                 }
             }
         }
-        WaypointList(vm, ui, prefs)
+        WaypointList(vm, ui.from, ui.via, ui.to, prefs.transit, canSwap)
         // (wraps when the two don't fit side by side: large text)
         FlowRow {
             if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {
@@ -974,18 +976,28 @@ private fun pickDate(context: Context, current: Long, onPicked: (Long) -> Unit) 
     }.show()
 }
 
+// Read the fade in the drawing layer so refreshing a route doesn't recompose its cards
+// or footer every frame. As with Modifier.alpha, only clip while the content is dimmed.
+private fun Modifier.routeDim(dim: State<Float>) = graphicsLayer {
+    alpha = dim.value
+    clip = alpha != 1f
+}
+
 @Composable
 private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: AppStrings, locale: Locale, enabled: Boolean) {
     // dimmed while they are being replaced: still there to read, not there to start
-    val dim by animateFloatAsState(if (enabled) 1f else 0.5f, label = "routesDim")
+    val dim = animateFloatAsState(if (enabled) 1f else 0.5f, label = "routesDim")
     // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
-    Column(Modifier.alpha(dim).animateContentSize()) {
+    Column(Modifier.routeDim(dim).animateContentSize()) {
         val fastest = fastestIndex(ui.routes.map { it.timeS })
         ui.routes.forEachIndexed { i, route ->
+            val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
+                trafficSummary(route, ui.trafficCountries)
+            }
             RouteCard(
                 route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, fastest = i == fastest, strings = strings,
-                locale = locale, enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries),
+                locale = locale, enabled = enabled, traffic = traffic,
                 arrives = !withOuting(ui, prefs),
             ) { vm.selectRoute(i) }
         }
@@ -1350,11 +1362,11 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         val strings = vm.strings
         val locale = Locale.forLanguageTag(strings.locale)
         val enabled = !reloading
-        val dim by animateFloatAsState(if (enabled) 1f else 0.5f, label = "footerDim")
+        val dim = animateFloatAsState(if (enabled) 1f else 0.5f, label = "footerDim")
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).alpha(dim)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).routeDim(dim)) {
                     // a trip planned ahead arrives after its own departure, not after now
                     val arrival = clockTime(context, (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong())
                     // one line, as the web app's: the time first, then how far and when it arrives

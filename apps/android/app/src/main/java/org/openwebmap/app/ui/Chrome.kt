@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -218,25 +219,29 @@ fun ShortcutChips(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val parked = if (near == null) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
-    val chips = remember(vm, context, resources, parked, saved.saved, near, withSearch) {
+    // When a map label resolves, keep the same chips but use the resolved place on a tap.
+    val currentNear by rememberUpdatedState(near)
+    val atHome = near == null
+    val parked = if (atHome) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
+    val homePlaces = if (atHome) saved.saved else emptyList()
+    val chips = remember(vm, context, resources, parked, homePlaces, atHome, withSearch) {
         buildList {
-            if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = near) })
-            if (near == null) add(Shortcut(R.drawable.ic_directions, R.string.directions) { vm.openDirections() })
+            if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
+            if (atHome) add(Shortcut(R.drawable.ic_directions, R.string.directions) { vm.openDirections() })
             if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
                 val since = resources.getString(R.string.parkedSince, clockTime(context, parked.atMs))
                 vm.showPlace(parkedPlace(parked, resources.getString(R.string.parkedCar), since))
             })
-            if (near == null) for (label in PlaceLabel.entries) {
-                val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue
+            if (atHome) for (label in PlaceLabel.entries) {
+                val place = homePlaces.firstOrNull { it.label == label }?.place ?: continue
                 val icon = if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work
                 val title = if (label == PlaceLabel.HOME) R.string.home else R.string.work
                 add(Shortcut(icon, title) { vm.directionsTo(place) })
             }
             for (category in Category.entries) {
-                if (!category.searchOnly) add(Shortcut(category.icon, category.label) { vm.openCategory(category, near) })
+                if (!category.searchOnly) add(Shortcut(category.icon, category.label) { vm.openCategory(category, currentNear) })
             }
-            if (near == null) add(Shortcut(R.drawable.ic_mountain, R.string.hikesAction, "hikesChip") { vm.showHikes() })
+            if (atHome) add(Shortcut(R.drawable.ic_mountain, R.string.hikesAction, "hikesChip") { vm.showHikes() })
         }
     }
     if (scroll) {

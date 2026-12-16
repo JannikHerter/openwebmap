@@ -55,6 +55,7 @@ import org.openwebmap.app.ui.RouteLoad
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
@@ -388,6 +389,24 @@ class AppFlowTest {
     private fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
     private fun fakeHttp() = app.container.http as FakeHttp
+
+    @Test
+    fun searchKeepsFocusWhenResultsArriveAndLetsYouClearTheField() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        compose.onNodeWithTag("searchBar").performClick()
+        waitForTag("searchField")
+        val field = compose.onNodeWithTag("searchField")
+        field.performTextInput("tram")
+        waitForText("Rudolfplatz")
+        field.assertIsFocused().assertTextContains("tram")
+        compose.onNodeWithContentDescription(app.getString(R.string.clearSearch)).performClick()
+        val state = vm().ui.value
+        assertEquals("", state.query)
+        assertTrue(state.results.isEmpty())
+        field.performTextInput("Tankstelle")
+        waitForTag("searchCategory")
+    }
 
     @Test
     fun searchOpensThePlaceCardAndThePlaceCanBeSaved() {
@@ -2401,6 +2420,13 @@ class AppFlowTest {
         assertEquals(1, shown("starFilled"))
         assertEquals(0, shown("starEmpty"))
         assertEquals(listOf(vm.ui.value.place?.id), app.container.places.places.value.saved.map { it.place.id })
+
+        // A shortcut first shown for the map label must now search around the resolved stop.
+        val resolved = checkNotNull(vm.ui.value.place)
+        assertNotNull(resolved.osmId)
+        tapShortcut(hasText(app.getString(R.string.fuel)))
+        waitForTag("categoryResults")
+        assertEquals(resolved, vm.ui.value.near)
     }
 
     @Test
