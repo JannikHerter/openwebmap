@@ -543,13 +543,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, o
         title = { Text(stringResource(R.string.mapCredits)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.aboutData))
-                if (satellite) {
-                    // the Copernicus source note ends attrImagery and wants the year
-                    Text("${stringResource(R.string.attrImagery)} (${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)})")
-                    Text(stringResource(R.string.attrImagerySources))
-                }
-                Text(stringResource(R.string.aboutTraffic))
+                MapCredits(satellite)
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
             }
