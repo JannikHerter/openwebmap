@@ -1,5 +1,5 @@
 import type { MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import { tidyName } from "../search/photon.ts";
@@ -231,15 +231,23 @@ export function MapKeyboard() {
   /** The summary after Tab focus, pending: a key's own answer cancels it (it'd talk over it). */
   const describeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  const liveRegion = useRef<HTMLDivElement>(null);
+  const repeatFrame = useRef(0);
   const announce = useCallback((text: string) => {
     clearTimeout(describeTimer.current);
+    cancelAnimationFrame(repeatFrame.current);
+    // A changed list belongs in the same render as its badges. Only a repeat needs a gap:
     // the same words again (pressing "i" twice) are only read if the region changes first
+    if (liveRegion.current?.textContent !== text) {
+      setAnnouncement(text);
+      return;
+    }
     setAnnouncement("");
-    requestAnimationFrame(() => setAnnouncement(text));
+    repeatFrame.current = requestAnimationFrame(() => setAnnouncement(text));
   }, []);
 
-  /** The numbered items as shown and announced: what a number key opens. */
-  const shown = useRef<MapItem[]>([]);
+  /** The last collection can be ahead of the badges while React is rendering. */
+  const latest = useRef<MapItem[]>([]);
 
   /**
    * Numbers the items in view again. `speak`: announce them (after a move). `changes`: announce
@@ -250,8 +258,8 @@ export function MapKeyboard() {
     (speak: boolean, changes = false) => {
       if (!map) return;
       const found = collect(map);
-      const renumbered = changes && numbering(found.items) !== numbering(shown.current);
-      shown.current = found.items;
+      const renumbered = changes && numbering(found.items) !== numbering(latest.current);
+      latest.current = found.items;
       setItems(found.items);
       setCentre(visibleCentre(map));
       if (speak || renumbered) announce(describeView({ ...found, zoom: map.getZoom() }));
@@ -325,16 +333,17 @@ export function MapKeyboard() {
       map.off("movestart", onMoveStart);
       map.off("idle", onIdle);
       clearTimeout(describeTimer.current);
+      cancelAnimationFrame(repeatFrame.current);
     };
   }, [map, refresh]);
 
-  // keys on the canvas (MapLibre handles arrows and +/−)
-  useEffect(() => {
+  // Switch the keys to new numbers when React commits the badges and announcement.
+  useLayoutEffect(() => {
     if (!map) return;
     const canvas = map.getCanvas();
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!activeRef.current) {
+      if (!active) {
         // focused by a click, then a key: from now on a keyboard user
         setActive(true);
         refresh(false);
@@ -351,9 +360,11 @@ export function MapKeyboard() {
       if (digit !== undefined) {
         // the numbers as shown and heard, where those things are now (the map may be moving,
         // or have moved without the badges being updated yet: they wait for idle)
-        const item = shown.current[digit - 1];
+        const item = (active ? items : latest.current)[digit - 1];
         const point = item?.lngLat ? map.project(item.lngLat) : item?.point;
         if (!item || !point || !inSight(map, point) || !opens(map, item, point)) {
+          // If the target disappeared, let the pending list announce the new numbers.
+          if (active && numbering(items) !== numbering(latest.current)) return;
           announce(t("a11yNoNumber", { n: digit }));
           return;
         }
@@ -398,7 +409,7 @@ export function MapKeyboard() {
     };
     canvas.addEventListener("keydown", onKey);
     return () => canvas.removeEventListener("keydown", onKey);
-  }, [map, refresh, announce]);
+  }, [map, refresh, announce, active, items]);
 
   // a card opened from the map by keyboard: focus goes to its heading (it loads lazily)
   // biome-ignore lint/correctness/useExhaustiveDependencies: also when another place replaces the card
@@ -508,6 +519,7 @@ export function MapKeyboard() {
       </p>
       {/* a polite live region, not role="status": the app's own status messages keep that */}
       <div
+        ref={liveRegion}
         aria-live="polite"
         aria-atomic="true"
         className="visually-hidden"
