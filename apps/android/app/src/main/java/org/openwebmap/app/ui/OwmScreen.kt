@@ -367,7 +367,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         CameraCommands(vm, controller)
 
         // the part of the map the panels leave free: the camera keeps its target in it
-        LaunchedEffect(controller, layout, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, navigating, ui.panel, insetTopPx, insetBottomPx) {
+        LaunchedEffect(
+            controller, layout, windowWidthPx, windowHeightPx, density.density, rtl,
+            sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, navigating, ui.panel, insetTopPx, insetBottomPx,
+        ) {
             val c = controller ?: return@LaunchedEffect
             val dp = density.density
             var left = 0
