@@ -1,0 +1,65 @@
+# Measuring Android performance
+
+Use a **test emulator**. The connected tests install the debug app and remove it and
+its data when done. The server on this machine needs the map archives and fonts for Köln.
+All searches, traffic and routes use the same checked-in responses on each run. These
+numbers measure the Android client under controlled conditions. They cannot tell you
+how long a live server or a mobile network will take.
+
+## Compare two builds
+
+Run the following at the repository root on the first revision, then repeat on the
+other revision with a different log name. Use the same emulator, graphics driver, data
+and thermal conditions. Stop other heavy work while measuring.
+
+```bash
+mkdir -p .bench
+OWM_BENCH_RUNS=9 apps/android/scripts/light-avd.sh emulator-5586 bench > .bench/before.log 2>&1
+# On the second revision
+OWM_BENCH_RUNS=9 apps/android/scripts/light-avd.sh emulator-5586 bench > .bench/after.log 2>&1
+node apps/android/scripts/compare-performance.ts .bench/before.log .bench/after.log
+```
+
+Choose a free even port for the emulator. With an already running test device use
+`apps/android/scripts/connected-test.sh <serial> bench` instead. Set `OWM_BENCH_PORT`
+if the local gateway listens on a port other than 8080. The output includes one
+unscored warm-up (round 0) and seven measured rounds by default. Check for a successful
+test and all rounds in each log. The comparison rejects missing measurements and
+duplicate entries.
+
+## What counts
+
+The comparison uses each metric's median across measured rounds, divides the new time
+by the old one, then takes a geometric mean within each row and across the six rows.
+Each row has the same weight. A result of −30% means the benchmark took 70% as long.
+The separate p95 figures show the long gaps between frames.
+
+| Area | Timed work |
+| --- | --- |
+| Loading | Open the activity to a settled map with warm caches, load traffic for a new view, resolve a tapped tram stop with media and weather, open an offline SQLite index. |
+| Pan | Mean spacing of rendered MapLibre frames while panning at zoom 13, then time from a direct camera move to map idle. |
+| Zoom | Mean frame spacing while zooming from 13 to 16.8, then time to settle on zooming directly back out. |
+| Search | From the last key in a burst to a result, repeat after clearing, and eight offline searches with a typo and an address plus a reverse lookup in Tübingen. |
+| Routing | First usable route from the cathedral to Rudolfplatz, and computing the extra alternatives from three recorded probes for Geisingen to Reutlingen. |
+| Navigation | Frame spacing with a 50° tilt, a session replay of 90 GPS fixes and two incidents on a 40 km drive, and a live reroute comparison. |
+
+The frame measurements use MapLibre's own callbacks during 1.2 s of camera motion.
+Direct moves have no programmed animation duration. A blank map, missing road shields,
+wrong offline results or wrong route alternatives fail the test. For search, place
+details and the first route the timer stops at the next display tick after the view
+model has the data. This includes the app's debounce, processing and the UI tests'
+simulated latency (30 ms for search, 300 ms for the first route). It does not measure
+the final pixels of a panel animation. The route and GPS replays exclude network time.
+
+## Investigate a slow operation
+
+```bash
+apps/android/scripts/core-test.sh --bench
+apps/android/scripts/core-test.sh --bench navigation search.typing
+```
+
+These host JVM timings use the compiler setup of the [core tests](android.md#core-tests-without-gradle).
+Each operation warms up for 2 s, then runs in 15 batches of at least 200 ms. The output
+gives the median milliseconds per operation, a result to compare for correctness and
+the individual samples. Use them to find expensive Kotlin work. Host timings do not
+enter the Android score.

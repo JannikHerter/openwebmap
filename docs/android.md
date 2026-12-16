@@ -581,6 +581,9 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
 a README, `app/src/androidTest/assets/fixtures`).
 
+For repeatable map frame timings, search, routing, loading and navigation replays, see
+[Measuring Android performance](android-performance.md).
+
 ### Core tests without Gradle
 
 A Gradle run is a heavy job: on the shared machine it waits for a slot

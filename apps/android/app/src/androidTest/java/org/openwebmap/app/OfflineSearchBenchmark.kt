@@ -3,6 +3,8 @@ package org.openwebmap.app
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
@@ -10,11 +12,51 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.Geocoder
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.offline.SearchEngine
+import org.openwebmap.app.core.offline.SearchHttp
 import org.openwebmap.app.core.offline.search.OfflineGeocoder
 import org.openwebmap.app.core.offline.search.OfflineSearch
 import org.openwebmap.app.core.offline.search.RegionIndex
+import org.openwebmap.app.core.timeline.PhoneOnly
 import org.openwebmap.app.data.OfflineSearchDb
 import java.io.File
+
+/** A fresh Tübingen index each round. The batch includes the first lookup, prefixes, a typo, an address and a pin. */
+internal suspend fun offlineSearchBench(report: (String, Double) -> Unit) {
+    val (opening, searches) = withContext(Dispatchers.Default) {
+        val test = InstrumentationRegistry.getInstrumentation()
+        val file = File.createTempFile("tuebingen-", ".sqlite", test.targetContext.cacheDir)
+        try {
+            test.context.assets.open("fixtures/offline/tuebingen-mitte.search.sqlite").use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+            val start = System.nanoTime()
+            OfflineSearchDb(file).use { db ->
+                val region = OfflineSearch(RegionIndex(db))
+                val opening = (System.nanoTime() - start) / 1e6
+                val engine = OfflineGeocoder { listOf(region) }
+                val http = SearchHttp(PhoneOnly, SearchEngine(engine::answer), hasIndex = { true }, offlineFirst = { true })
+                val search = Geocoder(http, http::answersOnPhone, PhoneOnly) { "de" }
+                val market = LngLat(9.0536, 48.5203)
+                val queries = listOf("St", "Stif", "Stiftsk", "Stiftskirche", "Stifskirche", "Mü", "Münz", "Münzgasse 32")
+                val begin = System.nanoTime()
+                val results = queries.map { search.find(it, market, zoom = 12.0) }
+                val pin = search.reverse(LngLat(9.0560, 48.5201))
+                val elapsed = (System.nanoTime() - begin) / 1e6
+                check(results.all { it.fromPhone && it.places.isNotEmpty() } && pin != null)
+                check(results.slice(2..4).all { it.places.first().id == "W29274390" })
+                check(results.last().places.first().addr?.housenumber == "32")
+                opening to elapsed
+            }
+        } finally {
+            file.delete()
+        }
+    }
+    report("loading.index", opening)
+    report("search.offline", searches)
+}
 
 /**
  * How fast the phone searches a real region (ADR 0014): replays queries letter by letter, as
