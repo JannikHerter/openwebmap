@@ -81,16 +81,26 @@ fun parseJunctions(text: String): List<Junction> = runCatching {
 }.getOrDefault(emptyList())
 
 /** The region's junctions of one network, loaded the first time they are needed (300–500 kB compressed). */
-class JunctionNetworks(private val http: Http) {
+class JunctionNetworks(private val http: Http, private val serverOf: () -> String) {
     private val lock = Mutex()
+    private var loadedFrom: String? = null
     private val loaded = HashMap<String, List<Junction>>()
 
-    /** Throws ApiException when the server has none to give (try again next time). */
+    /** Throws ApiException when the server changes or has none to give (try again next time). */
     suspend fun of(network: String): List<Junction> = lock.withLock {
+        val server = serverOf()
+        if (server != loadedFrom) {
+            loaded.clear()
+            loadedFrom = server
+        }
         loaded[network] ?: run {
-            val res = http.get("/tiles/junctions-$network.json")
+            val res = http.send("GET", "/tiles/junctions-$network.json", server = server)
             if (!res.ok) throw ApiException("junctions: HTTP ${res.status}")
-            parseJunctions(res.body).also { loaded[network] = it }
+            val junctions = parseJunctions(res.body)
+            // A late answer must not supply the next server's router with this server's points.
+            if (server != serverOf()) throw ApiException("junctions: server changed")
+            loaded[network] = junctions
+            junctions
         }
     }
 }
