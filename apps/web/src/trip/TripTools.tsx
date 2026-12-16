@@ -217,11 +217,11 @@ function FollowTrack() {
 
   return (
     <div className="trip-tool">
-      <h3>{t("trackFollow")}</h3>
+      <h3>{(following && state.track?.stageName) || t("trackFollow")}</h3>
       {following ? (
         <div className="trip-row">
           <span className="hint">
-            {t("trackActive")} {t("trackNotShared")}
+            {state.track?.stageName ? null : t("trackActive")} {t("trackNotShared")}
           </span>
           <button
             type="button"

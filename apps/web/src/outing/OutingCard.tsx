@@ -77,10 +77,12 @@ function LegLine({ leg, back }: { leg: OutingLeg; back?: boolean }) {
 /** The Outing's timeline: Approach, Tour, Return, the last Return home and the whole day. */
 function Timeline({
   plan,
+  route,
   approach,
   homeName,
 }: {
   plan: OutingPlan;
+  route: Route;
   approach: ApproachMode;
   homeName: string;
 }) {
@@ -104,12 +106,21 @@ function Timeline({
       <li>
         <span className="outing-time">{time(plan.tourStart)}</span>
         <div>
-          <strong>{t("outingTour")}</strong>
-          <div>
-            {t(plan.tourDin ? "outingTourDin" : "outingTourTime", {
-              duration: formatDuration(plan.tourS),
-            })}
-          </div>
+          {plan.tourDin ? (
+            <>
+              <strong>{t("outingTourDin", { duration: formatDuration(plan.tourS) })}</strong>
+              <div>{t("outingHikingPace")}</div>
+              <div className="muted">
+                {t("outingNavigation", { duration: formatDuration(route.timeS) })}
+              </div>
+              {route.hasFerry ? <div>{t("outingFerry")}</div> : null}
+            </>
+          ) : (
+            <>
+              <strong>{t("outingTour")}</strong>
+              <div>{t("outingTourTime", { duration: formatDuration(plan.tourS) })}</div>
+            </>
+          )}
           <div className="muted">{t("outingTourEnds", { time: time(plan.tourEnd) })}</div>
         </div>
       </li>
@@ -262,7 +273,7 @@ export function OutingCard({
         <p className="muted">{t("transitBikeNote")}</p>
       ) : null}
       {plan && status === "done" ? (
-        <Timeline plan={plan} approach={outing.approach} homeName={homeName} />
+        <Timeline plan={plan} route={route} approach={outing.approach} homeName={homeName} />
       ) : null}
     </section>
   );
