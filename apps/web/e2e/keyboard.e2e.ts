@@ -71,7 +71,7 @@ test("pasting, returning to cached suggestions and Enter skip the typing delay",
   await box.focus();
   // Hold the typing timer still while the browser gets the answers.
   await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
-  const result = page.locator(".result-name");
+  const result = page.getByRole("listbox").locator(".result-name");
   await page.keyboard.type("Be");
   await expect(result).toHaveText("Berg");
   // Confirming a character with an input method must leave the field open.
@@ -420,7 +420,7 @@ test("returning to a pending search and pressing Enter uses the same answer", as
   await box.fill("Ber");
   await expect.poll(() => requests).toBe(1);
   await page.keyboard.press("Backspace");
-  await expect(page.locator(".result-name")).toHaveText("Berg");
+  await expect(page.getByRole("listbox").locator(".result-name")).toHaveText("Berg");
   await page.keyboard.type("r");
   await page.keyboard.press("Enter");
   release();
