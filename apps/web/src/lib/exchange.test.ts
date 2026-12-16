@@ -20,6 +20,17 @@ describe("place export/import", () => {
     expect(parsePlaces(toGeoJSON(places))).toEqual(places);
   });
 
+  it("round-trips a place from Overture Maps through GeoJSON, with its source and id", () => {
+    const practice: Place = {
+      id: "overture:a1",
+      name: "Zahnarzt",
+      lngLat: [7.0612, 50.8853],
+      tags: { "overture:source": "Foursquare", "overture:id": "a1" },
+    };
+    expect(JSON.parse(toGeoJSON([practice])).features[0].properties.overture).toBe("Foursquare/a1");
+    expect(parsePlaces(toGeoJSON([practice]))).toEqual([practice]);
+  });
+
   it("round-trips names and coordinates through GPX (escaping markup)", () => {
     const gpx = toGPX(places);
     expect(gpx).toContain("&lt;Tom &amp; Jerry&gt;");

@@ -16,6 +16,9 @@ export interface PlaceLink {
   osm?: string;
   /** The OSM category the app shows the place as (`railway=station`). */
   cat?: string;
+  /** A place from Overture Maps: its source and id, passed on (the app checks the source). */
+  ov?: string;
+  ovid?: string;
 }
 
 /** Longer names are cut (the app's own names are far shorter). */
@@ -31,7 +34,18 @@ export function parsePlaceLink(query: URLSearchParams): PlaceLink | undefined {
   const name = (query.get("name") ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
   const osm = /^[nwr]\d{1,12}$/.exec(query.get("osm") ?? "")?.[0];
   const cat = /^[a-z0-9_:]{1,40}=[a-z0-9_;:-]{1,40}$/i.exec(query.get("cat") ?? "")?.[0];
-  return { lon, lat, ...(name ? { name } : {}), ...(osm ? { osm } : {}), ...(cat ? { cat } : {}) };
+  // (an OSM id wins, as in the app)
+  const ov = osm ? undefined : /^[A-Za-z][\w-]{0,31}$/.exec(query.get("ov") ?? "")?.[0];
+  const ovid = ov ? /^[\w-]{1,64}$/.exec(query.get("ovid") ?? "")?.[0] : undefined;
+  return {
+    lon,
+    lat,
+    ...(name ? { name } : {}),
+    ...(osm ? { osm } : {}),
+    ...(cat ? { cat } : {}),
+    ...(ov ? { ov } : {}),
+    ...(ovid ? { ovid } : {}),
+  };
 }
 
 /** What the geocoder's /reverse says about the spot (Photon's properties, the ones we use). */
@@ -90,11 +104,13 @@ const escapeHtml = (s: string) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string,
   );
 
-/** The link's own query again, in the app's order (place, name, osm). */
+/** The link's own query again, in the app's order (place, name, osm, ov, ovid, cat). */
 export function appQuery(link: PlaceLink): string {
   const q = new URLSearchParams({ place: `${link.lon.toFixed(6)},${link.lat.toFixed(6)}` });
   if (link.name) q.set("name", link.name);
   if (link.osm) q.set("osm", link.osm);
+  if (link.ov) q.set("ov", link.ov);
+  if (link.ovid) q.set("ovid", link.ovid);
   if (link.cat) q.set("cat", link.cat);
   // the app writes the comma as it is
   return q.toString().replaceAll("%2C", ",");

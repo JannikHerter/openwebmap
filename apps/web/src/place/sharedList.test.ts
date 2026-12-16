@@ -48,6 +48,38 @@ describe("shared lists", () => {
     ]);
   });
 
+  it("keep places from Overture Maps apart, with their source and id", () => {
+    // two practices of one house: the same coordinates
+    const practice = (id: string, name: string): SavedPlace => ({
+      id: `overture:${id}`,
+      name,
+      lngLat: [7.0612, 50.8853],
+      tags: { "overture:source": "Foursquare", "overture:id": id },
+    });
+    const json = encodeList({
+      name: "Ärzte",
+      places: [practice("a1", "Zahnarzt"), practice("b2", "Hausarzt")],
+    });
+    expect(decodeList(json)?.places).toEqual([
+      practice("a1", "Zahnarzt"),
+      practice("b2", "Hausarzt"),
+    ]);
+    // a source whose licence the build didn't check: a pin
+    const made = JSON.stringify({
+      v: 1,
+      n: "x",
+      p: [["X", 7, 50, "", "", "", "", "constructor/1"]],
+    });
+    expect(decodeList(made)?.places[0]).toEqual({
+      id: "pin:7.000000,50.000000",
+      name: "X",
+      lngLat: [7, 50],
+    });
+    // home stays out, also saved again as the place there
+    const atHome = { ...practice("c3", "Praxis im Haus"), lngLat: home.lngLat };
+    expect(shareablePlaces([atHome], false, [home, atHome])).toEqual([]);
+  });
+
   it("never share home or work, also not a copy of them saved under another id", () => {
     const homeAgain: SavedPlace = { ...home, id: "N7", label: undefined, list: "Köln" };
     expect(

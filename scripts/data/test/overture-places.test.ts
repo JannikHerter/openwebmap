@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { OVERTURE_SOURCES } from "../../../apps/web/src/place/overture.ts";
 import { categoriesCsv } from "../overture-categories.ts";
 
 const SQL = resolve(import.meta.dirname, "../overture-places.sql");
@@ -249,4 +250,20 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     expect(csv).toContain("BrightQuery,1,0,0,1");
     expect(csv).toContain("NewSource,1,0,0,0");
   });
+});
+
+it("checks the same sources as the apps, which take only these from links and files", () => {
+  const sql = readFileSync(SQL, "utf8");
+  const list = /CREATE TABLE licensed AS SELECT unnest\(\[([^\]]*)\]\)/.exec(sql)?.[1] ?? "";
+  const sources = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  expect(sources).toEqual(OVERTURE_SOURCES);
+  const kotlin = readFileSync(
+    resolve(
+      import.meta.dirname,
+      "../../../apps/android/app/src/main/java/org/openwebmap/app/core/place/Overture.kt",
+    ),
+    "utf8",
+  );
+  const android = /val OVERTURE_SOURCES = listOf\(([^)]*)\)/.exec(kotlin)?.[1] ?? "";
+  expect([...android.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(OVERTURE_SOURCES);
 });

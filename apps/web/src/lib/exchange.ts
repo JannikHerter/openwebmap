@@ -1,3 +1,4 @@
+import { OVERTURE_ID, overtureRef, overtureTagsFromRef } from "../place/overture.ts";
 import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import type { LngLat } from "./geo.ts";
@@ -23,6 +24,8 @@ export function toGeoJSON(places: SavedPlace[]): string {
           ...(p.address ? { address: p.address } : {}),
           ...(p.category ? { category: p.category } : {}),
           ...(p.osm ? { osm: osmId(p.osm) } : {}),
+          // a place from Overture Maps: "<source>/<id>"
+          ...(overtureRef(p) ? { overture: overtureRef(p) } : {}),
           ...(p.note ? { note: p.note } : {}),
           ...(p.list ? { list: p.list } : {}),
           ...(p.label ? { label: p.label } : {}),
@@ -79,7 +82,11 @@ function makePlace(
 ) {
   const clean = (name ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
   const place: SavedPlace = {
-    id: extra.osm ? osmId(extra.osm) : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`,
+    id: extra.osm
+      ? osmId(extra.osm)
+      : extra.tags?.[OVERTURE_ID]
+        ? `overture:${extra.tags[OVERTURE_ID]}`
+        : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`,
     name: clean || `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
     lngLat: [lon, lat],
     ...extra,
@@ -117,6 +124,9 @@ function fromGeoJSON(data: unknown): SavedPlace[] {
         type: osm[1] === "n" ? "node" : osm[1] === "w" ? "way" : "relation",
         id: Number(osm[2]),
       };
+    } else {
+      const tags = overtureTagsFromRef(props.overture);
+      if (tags) extra.tags = tags;
     }
     const name =
       typeof props.name === "string"

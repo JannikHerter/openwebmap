@@ -45,6 +45,13 @@ class OvertureTest {
     }
 
     @Test
+    fun `come from a link or a file only with a source whose licence the build checked`() {
+        assertEquals(mapOf("overture:source" to "Foursquare", "overture:id" to "a1"), overtureTags("Foursquare", "a1"))
+        assertEquals(mapOf("overture:source" to "meta"), overtureTags("meta", "a b"))
+        for (source in listOf("constructor", "NewSource", "", null)) assertNull(overtureTags(source, "a1"))
+    }
+
+    @Test
     fun `credit the source with its licence, linked`() {
         assertEquals("Overture Maps Foundation · Meta (CDLA-Permissive-2.0)", overtureCredit("meta"))
         assertEquals("Overture Maps Foundation · Foursquare (Apache-2.0)", overtureCredit("Foursquare"))

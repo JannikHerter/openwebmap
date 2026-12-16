@@ -133,6 +133,10 @@ p50 13.6 → 17.6 ms, p99 94 → 127 ms.
   "Report a problem" leaves an OSM note saying so (`(Overture Maps place, not in OSM: <id>)`),
   for a mapper to add the place, or to map it as closed (`disused:shop=*`), which drops it
   at the next build.
+- A place keeps its source and id wherever it travels: in a link (`ov=<source>&ovid=<id>`,
+  also the URL of the open card), a shared list and an exported GeoJSON file
+  (`"<source>/<id>"`). The apps take only a source the build checked (`OVERTURE_SOURCES`,
+  kept equal to the SQL's list by a test); anything else is a plain pin.
 - A fifth of the German phone numbers have the country code twice ("+49 49 2203 92610" for
   02203 92610; half of Foursquare's): the build drops the second one, except where
   Ostfriesland's 049 area codes make it ambiguous (~5,700 numbers keep it). Other

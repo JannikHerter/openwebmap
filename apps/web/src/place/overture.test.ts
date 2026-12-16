@@ -1,7 +1,7 @@
 import { licenseParts } from "@openwebmap/shared/licenses";
 import { describe, expect, it } from "vitest";
 import { placeFromPhoton } from "../search/photon.ts";
-import { overtureCredit, overtureSource } from "./overture.ts";
+import { overtureCredit, overtureSource, overtureTags } from "./overture.ts";
 
 describe("Overture places", () => {
   it("come from search by their Overture id", () => {
@@ -33,6 +33,16 @@ describe("Overture places", () => {
     expect(
       overtureSource({ ...at, osm: { type: "node", id: 1 }, tags: { "overture:source": "meta" } }),
     ).toBeUndefined();
+  });
+
+  it("come from a link or a file only with a source whose licence the build checked", () => {
+    expect(overtureTags("Foursquare", "a1")).toEqual({
+      "overture:source": "Foursquare",
+      "overture:id": "a1",
+    });
+    expect(overtureTags("meta", "a b")).toEqual({ "overture:source": "meta" });
+    for (const source of ["constructor", "__proto__", "NewSource", "", null])
+      expect(overtureTags(source, "a1")).toBeUndefined();
   });
 
   it("credit the source with its licence, linked", () => {

@@ -15,6 +15,10 @@ import org.openwebmap.app.core.model.MAX_NOTE
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.place.OVERTURE_ID
+import org.openwebmap.app.core.place.overtureId
+import org.openwebmap.app.core.place.overtureRef
+import org.openwebmap.app.core.place.overtureTagsFromRef
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -27,8 +31,9 @@ import kotlin.math.roundToLong
  * docs/research/2026-12-shared-lists.md.
  *
  * The format is compact and versioned: `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm,
- * category, address, note], …]}` with coordinates to 5 decimals (about 1 m) and empty strings
- * for what a place doesn't have (trailing ones left out).
+ * category, address, note, overture], …]}` with coordinates to 5 decimals (about 1 m) and empty
+ * strings for what a place doesn't have (trailing ones left out). `overture` is a place from
+ * Overture Maps: "<source>/<id>" (overtureRef; older readers leave it out).
  */
 
 const val LIST_PARAM = "list"
@@ -50,12 +55,17 @@ private fun round(v: Double) = (v * 1e5).roundToLong() / 1e5
 
 private fun fixed(d: Double, digits: Int) = "%.${digits}f".format(Locale.ROOT, d)
 
+private fun coordKey(p: Place) = "${round(p.lngLat.lon)},${round(p.lngLat.lat)}"
+
 /**
  * What makes two places the same one, whatever their ids: saved places have ids of different
- * forms (search: "W123", links: "w123"), and a pin's coordinates are shared to 5 decimals.
+ * forms (search: "W123", links: "w123"), a place from Overture Maps has its id (two practices
+ * of one house share coordinates), and a pin's coordinates are shared to 5 decimals.
  */
-fun placeKey(p: Place): String =
-    if (p.osmType != null && p.osmId != null) "${p.osmType}${p.osmId}" else "${round(p.lngLat.lon)},${round(p.lngLat.lat)}"
+fun placeKey(p: Place): String = when {
+    p.osmType != null && p.osmId != null -> "${p.osmType}${p.osmId}"
+    else -> overtureId(p)?.let { "overture:$it" } ?: coordKey(p)
+}
 
 /**
  * The places of a list as they are shared: never home or work (that's where someone lives),
@@ -64,8 +74,9 @@ fun placeKey(p: Place): String =
  * user added.
  */
 fun shareablePlaces(places: List<SavedPlace>, withNotes: Boolean, saved: List<SavedPlace> = places): List<SavedPlace> {
-    val homes = saved.filter { it.label != null }.map { placeKey(it.place) }.toSet()
-    return places.filter { it.label == null && placeKey(it.place) !in homes }.map { SavedPlace(it.place, note = it.note.takeIf { withNotes }) }
+    // (by coordinates too: a copy of home saved as a place there)
+    val homes = saved.filter { it.label != null }.flatMap { listOf(placeKey(it.place), coordKey(it.place)) }.toSet()
+    return places.filter { it.label == null && placeKey(it.place) !in homes && coordKey(it.place) !in homes }.map { SavedPlace(it.place, note = it.note.takeIf { withNotes }) }
 }
 
 fun encodeList(list: SharedList): String = buildJsonObject {
@@ -77,7 +88,7 @@ fun encodeList(list: SharedList): String = buildJsonObject {
             for (s in list.places) {
                 val p = s.place
                 val osm = OSM_LETTERS[p.osmType]?.let { letter -> p.osmId?.let { "$letter$it" } }.orEmpty()
-                val strings = mutableListOf(osm, p.category.orEmpty(), p.address.orEmpty(), s.note.orEmpty())
+                val strings = mutableListOf(osm, p.category.orEmpty(), p.address.orEmpty(), s.note.orEmpty(), overtureRef(p).orEmpty())
                 while (strings.isNotEmpty() && strings.last().isEmpty()) strings.removeAt(strings.size - 1)
                 add(
                     buildJsonArray {
@@ -114,7 +125,10 @@ fun decodeList(json: String): SharedList? {
         val lat = round(rawLat)
         val osm = (row.getOrNull(3) as? JsonPrimitive)?.takeIf { it.isString }?.content?.let(OSM_REF::matchEntire)
         // (the ids search gives: places saved from a shared list are like the others)
-        val id = osm?.value?.uppercase(Locale.ROOT) ?: "pin:${fixed(lon, 6)},${fixed(lat, 6)}"
+        val tags = if (osm != null) null else overtureTagsFromRef((row.getOrNull(7) as? JsonPrimitive)?.takeIf { it.isString }?.content)
+        val id = osm?.value?.uppercase(Locale.ROOT)
+            ?: tags?.get(OVERTURE_ID)?.let { "overture:$it" }
+            ?: "pin:${fixed(lon, 6)},${fixed(lat, 6)}"
         val placeName = text(row.getOrNull(0), 200).ifEmpty { "${fixed(lat, 5)}, ${fixed(lon, 5)}" }
         val category = text(row.getOrNull(4), 100).takeIf { '=' in it }
         val address = text(row.getOrNull(5), 300).ifEmpty { null }
@@ -126,6 +140,7 @@ fun decodeList(json: String): SharedList? {
             category = category,
             osmType = osm?.let { OSM_TYPES[it.groupValues[1]] },
             osmId = osm?.groupValues?.get(2)?.toLongOrNull(),
+            tags = tags.orEmpty(),
         )
         // the same place twice: once (as "already saved" sees it, placeKey)
         if (!keys.add(placeKey(place))) continue
