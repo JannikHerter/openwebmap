@@ -42,7 +42,7 @@ node apps/android/scripts/compare-performance.ts --rounds=9 \
 
 The comparison uses each metric's median across measured rounds, divides the new time
 by the old one, then takes a geometric mean within each row and across the six rows.
-Each row has the same weight. A result of −30% means the benchmark took 70% as long.
+Each row has the same weight. A result of −30% means the combined time ratio is 0.70.
 The second overall figure sets the repeat-search ratio to one to show how much
 the result depends on the in-memory cache. The separate p95 figures show the long
 gaps between frames.
@@ -55,22 +55,25 @@ combined waits and has no weight in the six-area score.
 
 | Area | Timed work |
 | --- | --- |
-| Loading | Open the activity to a settled map with warm caches, load traffic for a new view, resolve a tapped tram stop with media and weather, open an offline SQLite index. |
-| Pan | Mean spacing of rendered MapLibre frames while panning at zoom 13, then time from a direct camera move to map idle. |
-| Zoom | Mean frame spacing while zooming from 13 to 16.8, then time to settle on zooming directly back out. |
+| Loading | Open the activity to a settled map with warm caches, load traffic data for a new view, resolve a tapped tram stop with media metadata and a forecast, open an offline SQLite index. |
+| Pan | Mean spacing of rendered MapLibre frames while panning at zoom 13, then time to settle on returning directly to the starting view. |
+| Zoom | Mean frame spacing while zooming from 13 to 16.8, then time to settle on returning directly to the starting view at 13. |
 | Search | From the last key in a burst to a result, repeat after clearing, and eight offline searches with a typo and an address plus a reverse lookup in Tübingen. |
 | Routing | First usable route from the cathedral to Rudolfplatz, and computing the extra alternatives from three recorded probes for Geisingen to Reutlingen. |
-| Navigation | Frame spacing with a 50° tilt, a session replay of 90 GPS fixes and two incidents on a 40 km drive, and a live reroute comparison. |
+| Navigation | Frame spacing during a 50° tilted pan without guidance, processing 90 GPS fixes in the first 1.25 km of a 40 km route with two incidents, and deciding whether to switch between two recorded routes given a ten-minute delay. |
 
 The frame measurements use MapLibre's own callbacks during 1.2 s of camera motion.
 Only gaps between those callbacks count. A stall before the first frame or after
 the last frame will not show up in the frame times.
-Direct moves have no programmed animation duration. A blank map, missing road shields,
+Direct moves have no programmed animation duration. Both return to tiles already
+seen during that round. A blank map, missing road shields,
 wrong offline results or wrong route alternatives fail the test. For search, place
 details and the first route the timer stops at the next display tick after the view
 model has the data. This includes the app's debounce, processing and the UI tests'
 simulated latency (30 ms for search, 300 ms for the first route). It does not measure
-the final pixels of a panel animation. The route and GPS replays exclude network time.
+the final pixels of a panel animation. The place fixture supplies no photo bytes.
+Traffic timing ends when events and speeds are available, before drawing them.
+The route and GPS replays exclude network time.
 
 ## Investigate a slow operation
 
