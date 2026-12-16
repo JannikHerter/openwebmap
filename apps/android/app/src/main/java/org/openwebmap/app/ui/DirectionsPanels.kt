@@ -166,7 +166,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
     val reloading = keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)
     var card by rememberSaveable { mutableStateOf<DirectionsCard?>(null) }
     // The options and trip tools can have number fields of their own.
-    if (card == null) KeepMapAboveKeyboard()
+    if (card == null) DismissSearchKeyboard()
     // an opened card shows: the phone's sheet rises to it (at half height it would open below the edge)
     val raiseSheet = LocalRaiseSheet.current
     fun toggle(which: DirectionsCard) {

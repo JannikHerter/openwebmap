@@ -4,9 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.graphics.RectF
-import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -20,6 +19,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +40,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -61,12 +61,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.SoftwareKeyboardControllerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -111,19 +116,32 @@ import org.openwebmap.app.map.WaypointHit
 private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
 
 /**
- * A late request from search can reopen the keyboard over Start or the map, even
- * after Android has reported it hidden. Keep the window out of the input method
- * only while showing a route without an editor. Restore it before the next field
- * takes focus, including when opening the trip tools or changing a route option.
+ * The keyboard can reopen after search has gone, including when guidance changes
+ * the window's lock-screen visibility. Dismiss it directly on the focused window.
+ * An in-flight show can win over the first hide, so check the real insets again
+ * during that transition. Leaving the preview or opening an editor cancels this.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun KeepMapAboveKeyboard() {
-    val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window) {
-        val flag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
-        val added = window.attributes.flags and flag == 0
-        if (added) window.addFlags(flag)
-        onDispose { if (added) window.clearFlags(flag) }
+internal fun DismissSearchKeyboard() {
+    if (!LocalWindowInfo.current.isWindowFocused) return
+    val view = LocalView.current
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    val covered by remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }
+    if (!WindowInsets.isImeVisible && !covered) return
+    LaunchedEffect(view) {
+        val ime = WindowInsetsCompat.Type.ime()
+        val input = view.context.getSystemService(InputMethodManager::class.java) ?: return@LaunchedEffect
+        repeat(4) { attempt ->
+            if (attempt > 0) {
+                delay(150L * attempt)
+                val insets = ViewCompat.getRootWindowInsets(view) ?: return@LaunchedEffect
+                if (!insets.isVisible(ime) && insets.getInsets(ime).bottom == 0) return@LaunchedEffect
+            }
+            if (!view.hasWindowFocus()) return@LaunchedEffect
+            if (!input.hideSoftInputFromWindow(view.windowToken, 0)) SoftwareKeyboardControllerCompat(view).hide()
+        }
     }
 }
 
@@ -400,7 +418,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // a closure's card goes with the navigation it was opened in (also one Android Auto ended)
         LaunchedEffect(navigating) { if (!navigating) vm.closeNavEvent() }
         if (navigating) {
-            KeepMapAboveKeyboard()
+            DismissSearchKeyboard()
             TripOverlay(
                 nav, vm, ui, layout, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
                 onTopHeight = { navTopPx = it }, onBottomHeight = { navBottomPx = it },

@@ -295,10 +295,10 @@ class AppFlowTest {
     }
 
     // Text input through Compose alone also works when Android would reject the soft keyboard.
-    private fun assertKeyboardAllowed(allowed: Boolean) {
+    private fun assertKeyboardAllowed() {
         scenario!!.onActivity {
             val flags = it.window.attributes.flags
-            assertEquals("Can the window use the keyboard?", allowed, WindowManager.LayoutParams.mayUseInputMethod(flags))
+            assertTrue("The editor must be able to use the keyboard", WindowManager.LayoutParams.mayUseInputMethod(flags))
         }
     }
 
@@ -447,7 +447,7 @@ class AppFlowTest {
         saveScreen("empty-directions")
         compose.onNodeWithTag("toField").performClick()
         waitForTag("searchField")
-        assertKeyboardAllowed(true)
+        assertKeyboardAllowed()
         searchAndChoose("Rudolfplatz", fromHome = false)
         waitForTag("route-0")
         compose.onNodeWithTag("startButton").assertIsDisplayed()
@@ -534,9 +534,17 @@ class AppFlowTest {
         // footer is still moving.
         lateinit var root: android.view.View
         scenario!!.onActivity { root = it.window.decorView }
-        fun hasMapFocus() = compose.runOnUiThread { readyForTap(root) }
-        compose.waitUntil(20_000) { hasMapFocus() }
-        assertKeyboardAllowed(false)
+        fun waitForMapFocus(timeout: Long) {
+            var readySince: Long? = null
+            compose.waitUntil(timeout) {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (!compose.runOnUiThread { readyForTap(root) }) readySince = null
+                else if (readySince == null) readySince = now
+                // A single frame can fall between Android's hide and a late show.
+                readySince?.let { now - it >= 500 } == true
+            }
+        }
+        waitForMapFocus(20_000)
         val button = compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
         val point = compose.runOnIdle {
             val origin = IntArray(2).also(root::getLocationOnScreen)
@@ -548,8 +556,7 @@ class AppFlowTest {
         waitForTag("navFooter")
         // The window can get a second keyboard show request on entry to guidance.
         // No test action dismisses it. Both the footer and map must be available.
-        compose.waitUntil(5_000) { hasMapFocus() }
-        assertKeyboardAllowed(false)
+        waitForMapFocus(5_000)
     }
 
     @Test
@@ -569,7 +576,7 @@ class AppFlowTest {
         compose.onNodeWithTag("navStop").performClick()
         waitForTag("searchBar")
         assertNull(app.container.navigation.state.value)
-        assertKeyboardAllowed(true)
+        assertKeyboardAllowed()
     }
 
     @Test
@@ -1228,7 +1235,7 @@ class AppFlowTest {
         compose.onNodeWithTag("mode-WALK").performClick()
         compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
         waitForTag("routeSpeed")
-        assertKeyboardAllowed(true)
+        assertKeyboardAllowed()
         compose.onNodeWithTag("routeSpeed").performScrollTo().performClick()
         compose.onNodeWithTag("numberField").performTextReplacement("5")
         compose.onNodeWithTag("numberOk").performClick()
