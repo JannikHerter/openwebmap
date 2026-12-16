@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
+import { Features } from "lightningcss";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
@@ -194,6 +195,16 @@ export default defineConfig({
     checkoutEndpoint(),
     localTiles(process.env.OWM_TILES),
   ],
+  css: {
+    lightningcss: {
+      // Home and Work use :dir() on the first <bdi> of a saved address. The :lang()
+      // fallback sees the page's Arabic language even when the address is in English.
+      exclude: Features.DirSelector,
+      // Excluding :dir() alone also skips other selector transforms. Keep the usual
+      // es2022 handling of :lang() lists and rules grouped with :has().
+      include: Features.LangSelectorList,
+    },
+  },
   server: {
     // one port per checkout (dev-server.ts); taken by another server: fail instead of moving on
     port: devPort,
