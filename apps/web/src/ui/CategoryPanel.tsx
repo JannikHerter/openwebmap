@@ -35,6 +35,7 @@ import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
+import { POI_LAYERS } from "../map/basemap/pois.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { withPart } from "../map/poiFilter.ts";
@@ -951,7 +952,7 @@ export function CategoryPanel() {
     [map],
   );
 
-  // Hide the basemap's own POIs of the selected categories, so names aren't shown twice.
+  // Hide the map's own POIs (both layers) of the selected categories, so names aren't shown twice.
   // Again after the map's look changed (it sets the style's filter); taken out of the
   // filter there is then, not by putting back one from before (withPart).
   useEffect(() => {
@@ -960,8 +961,9 @@ export function CategoryPanel() {
     if (!kinds.length) return;
     const hide = ["!", ["in", ["get", "kind"], ["literal", kinds]]];
     const set = (part: unknown) => {
-      if (map.getLayer("pois"))
-        map.setFilter("pois", (withPart(map.getFilter("pois"), "category", part) ?? null) as never);
+      for (const l of POI_LAYERS)
+        if (map.getLayer(l))
+          map.setFilter(l, (withPart(map.getFilter(l), "category", part) ?? null) as never);
     };
     const apply = () => set(hide);
     apply();

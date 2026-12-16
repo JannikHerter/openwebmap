@@ -9,8 +9,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.openwebmap.app.core.model.MapLayers
 
-/** Sources only the optional layers use: left out with them (nothing is fetched for them). */
-private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-overlays", "owm-pt")
+/**
+ * Sources only the optional layers use: left out with them (nothing is fetched for them). Not
+ * `owm-overlays`: the extra POIs (`pois_extra`) are always drawn from it.
+ */
+private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-pt")
 
 /**
  * The exported style (all optional layers in, each tagged with its group, see the web app's

@@ -4,6 +4,8 @@
 #   indoor   rooms and corridors with their level (zoom 15+, overzoomed beyond)
 #   junctions  numbered junctions of the cycling and walking node networks (fietsknooppunten,
 #            wandelknooppunten, Knotenpunkte; OSM rcn_ref / rwn_ref), zoom 11–15
+#   pois     the named offices and healthcare places the basemap leaves out (extra-pois.ts),
+#            zoom 15, overzoomed beyond (the web app's `pois_extra` layer)
 # and data/tiles/junctions-{cycling,hiking}.json, the same junctions for planning a trip by
 # their numbers, and data/tiles/boundaries.pmtiles, the outlines of the admin boundaries
 # (countries to districts) that the web app draws around a selected place, and
@@ -18,7 +20,8 @@
 #                                          data/osm/admin-boundaries.osm.pbf: download.sh osm)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DATA="$ROOT/data"
+# OWM_DATA: another data folder (a test build of your own, with the inputs linked in)
+DATA="${OWM_DATA:-$ROOT/data}"
 OUT="$DATA/overlays"
 IMAGE="openwebmap/datatools:local"
 mkdir -p "$OUT" "$DATA/tiles"
@@ -37,7 +40,7 @@ run() {
 echo "==> filtering the OSM extract"
 run osmium tags-filter /data/valhalla/region.osm.pbf \
   r/route=hiking,foot,bicycle,mtb nwr/indoor=room,corridor,area,level n/rcn_ref n/rwn_ref \
-  -o filtered.raw.osm.pbf --overwrite
+  nwr/healthcare nwr/office -o filtered.raw.osm.pbf --overwrite
 # region.osm.pbf joins four country extracts: objects on the borders are in it twice
 run osmium sort filtered.raw.osm.pbf -o filtered.sorted.osm.pbf --overwrite
 run osmium merge filtered.sorted.osm.pbf -o filtered.osm.pbf --overwrite
@@ -62,6 +65,12 @@ run ogr2ogr -f GeoJSONSeq junctions.raw.geojsonl filtered.osm.pbf points \
 node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
   "$OUT/junctions.geojsonl" "$DATA/tiles"
 
+echo "==> extra POIs"
+run osmium tags-filter filtered.osm.pbf nwr/healthcare nwr/office -o pois.osm.pbf --overwrite
+run osmium export pois.osm.pbf -a type,id -f geojsonseq --geometry-types=point,polygon \
+  -o pois.raw.geojsonseq --overwrite
+node "$ROOT/scripts/data/extra-pois.ts" <"$OUT/pois.raw.geojsonseq" >"$OUT/pois.geojsonl"
+
 echo "==> car parks"
 run osmium tags-filter /data/valhalla/region.osm.pbf nwr/park_ride nwr/hiking=yes \
   -o carparks.osm.pbf --overwrite
@@ -84,7 +93,11 @@ run tippecanoe -o routes.mbtiles -l routes -Z5 -z15 --drop-densest-as-needed \
   --simplification=4 --force routes.geojsonl
 run tippecanoe -o indoor.mbtiles -l indoor -Z15 -z15 --force indoor.geojsonl
 run tippecanoe -o junctions.mbtiles -l junctions -Z11 -z15 -r1 --force junctions.geojsonl
-run tile-join -o overlays.mbtiles --force routes.mbtiles indoor.mbtiles junctions.mbtiles
+# every POI: a dense tile in a city centre has a few hundred
+run tippecanoe -o pois.mbtiles -l pois -Z15 -z15 -r1 --no-feature-limit --no-tile-size-limit \
+  --force pois.geojsonl
+run tile-join -o overlays.mbtiles --force routes.mbtiles indoor.mbtiles junctions.mbtiles \
+  pois.mbtiles
 "$DATA/bin/pmtiles" convert "$OUT/overlays.mbtiles" "$DATA/tiles/overlays.pmtiles.tmp"
 mv "$DATA/tiles/overlays.pmtiles.tmp" "$DATA/tiles/overlays.pmtiles"
 # an archive of its own: up to z13 and overzoomed beyond (in overlays.pmtiles it would have to

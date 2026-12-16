@@ -7,6 +7,7 @@ import { useAppState } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { isMobile, mapPadding } from "../ui/layout.ts";
 import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
+import { POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { occluded } from "./labelOcclusion.ts";
 import { OVERLAY_LAYERS, poiAt } from "./MapInteractions.tsx";
@@ -26,7 +27,6 @@ const INSTRUCTIONS_ID = "owm-map-instructions";
 /** How long after a key a card that opens takes focus (it loads lazily, on a slow phone too). */
 const FOCUS_CARD_MS = 5000;
 const EVENT_LAYER = "owm-events-icon";
-const POI_LAYER = "pois";
 const PLACE_LAYERS = ["places_subplace", "places_locality", "places_region", "places_country"];
 const NOT_STREETS = /label|casing|shield|oneway|rail|ferry|runway|taxiway|platform|pier/;
 
@@ -57,7 +57,7 @@ function visibleCentre(map: MapLibreMap): { x: number; y: number } | undefined {
 }
 
 function kindOf(layer: string): MapItemKind {
-  return layer === EVENT_LAYER ? "event" : layer === POI_LAYER ? "poi" : "place";
+  return layer === EVENT_LAYER ? "event" : POI_LAYERS.includes(layer) ? "poi" : "place";
 }
 
 function toItem(map: MapLibreMap, f: MapGeoJSONFeature): MapItem | undefined {
@@ -134,7 +134,7 @@ function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number })
 
 /** The things drawn in view (traffic reports, places, towns), numbered. */
 function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: string } {
-  const layers = [EVENT_LAYER, POI_LAYER, ...PLACE_LAYERS].filter((l) => map.getLayer(l));
+  const layers = [EVENT_LAYER, ...POI_LAYERS, ...PLACE_LAYERS].filter((l) => map.getLayer(l));
   const candidates = map
     .queryRenderedFeatures({ layers })
     .flatMap((f) => toItem(map, f) ?? [])

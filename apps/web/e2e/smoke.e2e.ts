@@ -1,3 +1,4 @@
+import { PMTiles } from "pmtiles";
 import { expect, type Locator, mapIdle, type Page, type Request, test } from "./fixtures.ts";
 
 test("map loads and shows the search box", async ({ page }) => {
@@ -547,6 +548,52 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
   // details come from the Photon match (extra tags)
   await expect(card.locator(".oh-state")).toBeVisible({ timeout: 10_000 });
   await expect(card.getByRole("link").first()).toBeVisible();
+});
+
+test("offices and healthcare places from our own tiles open their card like the basemap's POIs", async ({
+  page,
+  devBuild,
+  baseURL,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  // an overlay archive built before the extra POIs has no `pois` layer: nothing to test.
+  // Its metadata says so (MapLibre doesn't keep a PMTiles source's list of layers).
+  const archive = new PMTiles(new URL("/tiles/overlays.pmtiles", baseURL).href);
+  const metadata = (await archive.getMetadata()) as {
+    vector_layers?: { id: string }[];
+  };
+  expect(metadata.vector_layers).toBeDefined();
+  test.skip(
+    !metadata.vector_layers?.some((l) => l.id === "pois"),
+    "the overlay archive has no pois layer (build-overlays.sh)",
+  );
+  await page.goto("/#map=18/50.9500/6.9560"); // Köln, Eigelstein: practices and offices
+  await mapIdle(page);
+  const target = await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    // the one nearest the middle: the search box and the chips cover the map's top
+    const middle = map.project(map.getCenter());
+    const drawn = map
+      .queryRenderedFeatures({ layers: ["pois_extra"] })
+      .flatMap((f) =>
+        f.geometry.type === "Point" && f.properties.name
+          ? [
+              {
+                p: map.project(f.geometry.coordinates as [number, number]),
+                name: String(f.properties.name),
+              },
+            ]
+          : [],
+      )
+      .sort((a, b) => a.p.dist(middle) - b.p.dist(middle));
+    const f = drawn[0];
+    return f ? { x: f.p.x, y: f.p.y, name: f.name } : null;
+  });
+  // the archive has them: some must be drawn here
+  expect(target).not.toBeNull();
+  if (!target) return;
+  await page.mouse.click(target.x, target.y);
+  await expect(page.getByRole("article", { name: target.name })).toBeVisible();
 });
 
 test("a map label the index doesn't know asks for its photos as soon as the search has answered, and at once when saved", async ({

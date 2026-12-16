@@ -28,6 +28,12 @@ export interface PoiKind {
   icon: string | null;
   /** Worth showing without a name (toilets, drinking water, ATM, parking). */
   unnamed?: boolean;
+  /**
+   * Which POI layer has the kind: the basemap's (`pois`, the default), the extra one
+   * (EXTRA_POI_LAYER: a value of `healthcare=*` or `office=*`, scripts/data/extra-pois.ts) or
+   * both. A layer's expressions list only its kinds, which keeps the style small.
+   */
+  layer?: "extra" | "both";
 }
 
 const k = (category: PoiCategory, tier: Tier, icon: string | null, unnamed = false): PoiKind => ({
@@ -35,6 +41,17 @@ const k = (category: PoiCategory, tier: Tier, icon: string | null, unnamed = fal
   tier,
   icon,
   ...(unnamed ? { unnamed } : {}),
+});
+
+/** A kind of the extra POI layer only (PoiKind.layer). */
+const x = (category: PoiCategory, tier: Tier, icon: string | null): PoiKind => ({
+  ...k(category, tier, icon),
+  layer: "extra",
+});
+/** A kind both POI layers have (PoiKind.layer). */
+const b = (category: PoiCategory, tier: Tier, icon: string | null): PoiKind => ({
+  ...k(category, tier, icon),
+  layer: "both",
 });
 
 export const POI_KINDS: Record<string, PoiKind> = {
@@ -45,6 +62,7 @@ export const POI_KINDS: Record<string, PoiKind> = {
   bar: k("food", 3, "maki:bar"),
   pub: k("food", 3, "maki:beer"),
   biergarten: k("food", 3, "maki:beer"),
+  hookah_lounge: k("food", 4, "maki:bar"),
   ice_cream: k("food", 3, "maki:ice-cream"),
   food_court: k("food", 3, "maki:restaurant"),
   canteen: k("food", 4, "maki:restaurant"),
@@ -140,6 +158,19 @@ export const POI_KINDS: Record<string, PoiKind> = {
   erotic: k("shopping", 4, "maki:shop"),
   general: k("shopping", 4, "maki:shop"),
   retail: k("shopping", 4, "maki:shop"),
+  // the most-named kinds that weren't drawn (region, 2026-12)
+  farm: k("shopping", 4, "carto:shop/greengrocer"),
+  agrarian: k("shopping", 4, "maki:garden-centre"),
+  electrical: k("shopping", 4, "carto:shop/electronics"),
+  tiles: k("shopping", 4, "maki:shop"),
+  flooring: k("shopping", 4, "carto:shop/carpet"),
+  fireplace: k("shopping", 4, "maki:shop"),
+  window_blind: k("shopping", 4, "temaki:curtains"),
+  fishing: k("shopping", 4, "carto:shop/outdoor"),
+  caravan: k("shopping", 4, "carto:shop/car"),
+  rental: k("shopping", 4, "maki:shop"),
+  lottery: k("shopping", 4, "temaki:dice"),
+  pottery: k("shopping", 4, "temaki:vase"),
 
   // Services
   hairdresser: k("services", 4, "carto:shop/hairdresser"),
@@ -155,9 +186,9 @@ export const POI_KINDS: Record<string, PoiKind> = {
   money_transfer: k("services", 4, "temaki:money_hand"),
   pawnbroker: k("services", 4, "temaki:money_hand"),
   post_office: k("services", 3, "maki:post"),
-  travel_agency: k("services", 4, "carto:shop/travel_agency"),
+  travel_agency: b("services", 4, "carto:shop/travel_agency"),
   copyshop: k("services", 4, "carto:shop/copyshop"),
-  estate_agent: k("services", 4, "temaki:real_estate_agency"),
+  estate_agent: b("services", 4, "temaki:real_estate_agency"),
   funeral_directors: k("services", 4, "maki:cemetery"),
   locksmith: k("services", 4, "temaki:lock"),
   key_cutter: k("services", 4, "temaki:lock"),
@@ -170,7 +201,7 @@ export const POI_KINDS: Record<string, PoiKind> = {
   repair: k("services", 4, "temaki:tools"),
   pet_grooming: k("services", 4, "temaki:pet_grooming"),
   storage_rental: k("services", 4, "temaki:storage_rental"),
-  coworking_space: k("services", 4, "temaki:briefcase"),
+  coworking_space: b("services", 4, "temaki:briefcase"),
   bookmaker: k("services", 4, "carto:shop/bookmaker"),
   // crafts
   carpenter: k("services", 4, "temaki:toolbox"),
@@ -189,18 +220,85 @@ export const POI_KINDS: Record<string, PoiKind> = {
   goldsmith: k("services", 4, "maki:jewelry-store"),
   watchmaker: k("services", 4, "maki:watch"),
   craft: k("services", 4, "temaki:toolbox"),
+  builder: k("services", 4, "temaki:toolbox"),
+  tiler: k("services", 4, "temaki:toolbox"),
+  handicraft: k("services", 4, "temaki:toolbox"),
+  blacksmith: k("services", 4, "temaki:anvil"),
+  printer: k("services", 4, "carto:shop/copyshop"),
+  winery: k("services", 4, "maki:alcohol-shop"),
+  brewery: k("services", 4, "maki:beer"),
+  distillery: k("services", 4, "maki:alcohol-shop"),
+  caterer: k("services", 4, "maki:restaurant"),
+  funeral_hall: k("services", 4, "maki:cemetery"),
+  animal_boarding: k("services", 4, "maki:dog-park"),
+  animal_shelter: k("services", 4, "maki:dog-park"),
+  // offices: office=* (the extra POI layer, scripts/data/extra-pois.ts)
+  company: x("services", 4, "temaki:briefcase"),
+  insurance: x("services", 4, "temaki:briefcase_shield"),
+  health_insurance: x("services", 4, "temaki:briefcase_shield"),
+  lawyer: x("services", 4, "temaki:lawyer"),
+  notary: x("services", 4, "temaki:lawyer"),
+  tax_advisor: x("services", 4, "temaki:accounting"),
+  accountant: x("services", 4, "temaki:accounting"),
+  financial_advisor: x("services", 4, "temaki:accounting"),
+  financial: x("services", 4, "temaki:accounting"),
+  property_management: x("services", 4, "temaki:real_estate_agency"),
+  travel_agent: x("services", 4, "carto:shop/travel_agency"),
+  telecommunication: b("services", 4, "maki:mobile-phone"),
+  energy_supplier: x("services", 4, "temaki:bulb"),
+  moving_company: x("services", 4, "temaki:truck"),
+  logistics: x("services", 4, "temaki:truck"),
+  coworking: x("services", 4, "temaki:briefcase"),
+  it: x("services", 4, "temaki:briefcase"),
+  architect: x("services", 4, "temaki:briefcase"),
+  engineer: x("services", 4, "temaki:briefcase"),
+  surveyor: x("services", 4, "temaki:briefcase"),
+  consulting: x("services", 4, "temaki:briefcase"),
+  advertising_agency: x("services", 4, "temaki:briefcase"),
+  graphic_design: b("services", 4, "temaki:briefcase"),
+  construction_company: x("services", 4, "temaki:briefcase"),
+  security: x("services", 4, "temaki:briefcase"),
+  newspaper: x("services", 4, "temaki:briefcase"),
+  publisher: x("services", 4, "temaki:briefcase"),
+  translator: x("services", 4, "temaki:briefcase"),
+  association: x("services", 4, "temaki:briefcase"),
+  ngo: x("services", 4, "temaki:briefcase"),
+  foundation: x("services", 4, "temaki:briefcase"),
+  union: x("services", 4, "temaki:briefcase"),
+  political_party: x("services", 4, "temaki:briefcase"),
+  cooperative: x("services", 4, "temaki:briefcase"),
 
   // Health
-  hospital: k("health", 1, "maki:hospital"),
-  clinic: k("health", 3, "maki:doctor"),
+  hospital: b("health", 1, "maki:hospital"),
+  clinic: b("health", 3, "maki:doctor"),
   doctors: k("health", 3, "maki:doctor"),
-  pharmacy: k("health", 3, "maki:pharmacy"),
-  dentist: k("health", 4, "maki:dentist"),
+  pharmacy: b("health", 3, "maki:pharmacy"),
+  dentist: b("health", 4, "maki:dentist"),
   veterinary: k("health", 4, "maki:veterinary"),
-  physiotherapist: k("health", 4, "temaki:physiotherapist"),
+  physiotherapist: b("health", 4, "temaki:physiotherapist"),
   hearing_aids: k("health", 4, "temaki:hearing_aid"),
   medical_supply: k("health", 4, "carto:shop/medical_supply"),
   nursing_home: k("health", 4, "temaki:social_facility"),
+  // healthcare=* without an amenity (the extra POI layer, scripts/data/extra-pois.ts)
+  doctor: x("health", 3, "maki:doctor"),
+  physician: x("health", 3, "maki:doctor"),
+  centre: x("health", 3, "maki:doctor"),
+  psychotherapist: x("health", 4, "maki:doctor"),
+  alternative: x("health", 4, "maki:doctor"),
+  podiatrist: b("health", 4, "maki:doctor"),
+  podologist: x("health", 4, "maki:doctor"),
+  speech_therapist: x("health", 4, "maki:doctor"),
+  occupational_therapist: x("health", 4, "temaki:physiotherapist"),
+  therapist: x("health", 4, "temaki:physiotherapist"),
+  rehabilitation: x("health", 4, "temaki:physiotherapist"),
+  counselling: x("health", 4, "maki:doctor"),
+  midwife: x("health", 4, "maki:doctor"),
+  birthing_centre: x("health", 4, "maki:doctor"),
+  laboratory: x("health", 4, "maki:doctor"),
+  optometrist: x("health", 4, "maki:optician"),
+  audiologist: x("health", 4, "temaki:hearing_aid"),
+  blood_donation: x("health", 4, "maki:blood-bank"),
+  hospice: x("health", 4, "temaki:social_facility"),
 
   // Public & emergency
   fire_station: k("public", 2, "maki:fire-station"),
@@ -217,9 +315,16 @@ export const POI_KINDS: Record<string, PoiKind> = {
   toilets: k("public", 4, "maki:toilet", true),
   drinking_water: k("public", 4, "maki:drinking-water", true),
   recycling: k("public", 4, "maki:recycling"),
+  // offices of the state: office=* (the extra POI layer)
+  government: x("public", 3, "maki:town-hall"),
+  employment_agency: x("public", 3, "maki:town-hall"),
+  diplomatic: x("public", 3, "maki:embassy"),
+  chamber: x("public", 4, "maki:town-hall"),
+  religion: x("public", 4, "maki:place-of-worship"),
+  parish: x("public", 4, "maki:place-of-worship"),
 
   // Education
-  university: k("education", 1, "maki:college"),
+  university: b("education", 1, "maki:college"),
   college: k("education", 2, "maki:college"),
   school: k("education", 2, "maki:school"),
   library: k("education", 3, "maki:library"),
@@ -230,7 +335,10 @@ export const POI_KINDS: Record<string, PoiKind> = {
   driving_school: k("education", 4, "maki:car"),
   dancing_school: k("education", 4, "carto:leisure/dance"),
   prep_school: k("education", 4, "maki:school"),
-  research_institute: k("education", 4, "maki:college"),
+  research_institute: b("education", 4, "maki:college"),
+  // office=* (the extra POI layer)
+  educational_institution: x("education", 4, "maki:school"),
+  research: x("education", 4, "maki:college"),
 
   // Culture & sights
   attraction: k("culture", 2, "maki:attraction"),
@@ -261,6 +369,8 @@ export const POI_KINDS: Record<string, PoiKind> = {
   escape_game: k("culture", 4, "temaki:dice"),
   bowling_alley: k("culture", 3, "maki:bowling-alley"),
   dance: k("culture", 4, "carto:leisure/dance"),
+  studio: k("culture", 4, "maki:music"),
+  gambling: k("culture", 4, "temaki:dice"),
   zoo: k("culture", 1, "maki:zoo"),
   theme_park: k("culture", 1, "maki:amusement-park"),
   aquarium: k("culture", 2, "maki:aquarium"),
@@ -287,7 +397,7 @@ export const POI_KINDS: Record<string, PoiKind> = {
   motorcycle_repair: k("transport", 4, "carto:shop/motorcycle_repair"),
   bicycle_rental: k("transport", 4, "maki:bicycle-share"),
   boat_rental: k("transport", 4, "temaki:boat_rental"),
-  taxi: k("transport", 4, "maki:taxi"),
+  taxi: b("transport", 4, "maki:taxi"),
 
   // Nature & sport
   park: k("nature", 2, "maki:park"),
@@ -314,6 +424,8 @@ export const POI_KINDS: Record<string, PoiKind> = {
   ice_rink: k("nature", 3, "temaki:ice_skating"),
   horse_riding: k("nature", 4, "maki:horse-riding"),
   sauna: k("nature", 4, "carto:leisure/sauna"),
+  public_bath: k("nature", 4, "maki:swimming"),
+  indoor_play: k("nature", 4, "maki:playground"),
   dojo: k("nature", 4, "maki:pitch"),
   forest: k("nature", 2, null),
   nature_reserve: k("nature", 2, null),
@@ -394,53 +506,85 @@ export function poiSprites(): { id: string; category: PoiCategory; icon: string 
 const KIND: ExpressionSpecification = ["get", "kind"];
 const DETAIL: ExpressionSpecification = ["get", "kind_detail"];
 
-/** `["match", kind, k1, v1, …, fallback]` over the kinds, grouped by value. */
+/**
+ * The kinds of the extra POI layer, never before tier 3's zoom: a university's office
+ * (office=university) isn't the university, a hospital's (healthcare=hospital) can be a ward.
+ */
+export const EXTRA_POI_KINDS: Record<string, PoiKind> = Object.fromEntries(
+  Object.entries(POI_KINDS)
+    .filter(([, poi]) => poi.layer)
+    .map(([kind, poi]) => [kind, { ...poi, tier: Math.max(poi.tier, 3) as Tier }]),
+);
+/** The kinds of the basemap's POI layer. */
+export const BASEMAP_POI_KINDS: Record<string, PoiKind> = Object.fromEntries(
+  Object.entries(POI_KINDS).filter(([, poi]) => poi.layer !== "extra"),
+);
+
+type Kinds = Record<string, PoiKind>;
+
+/**
+ * `["match", kind, k1, v1, …, fallback]` over the kinds, grouped by value. Without a fallback
+ * the most common value is it, and its kinds aren't listed: for properties of the POIs the
+ * filter lets through only (poiFilter), which keeps the style small.
+ */
 function matchKind<T extends string | number>(
+  kinds: Kinds,
   value: (kind: string, poi: PoiKind) => T | undefined,
-  fallback: T,
+  fallback?: T,
 ): ExpressionSpecification {
   const groups = new Map<T, string[]>();
-  for (const [kind, poi] of Object.entries(POI_KINDS)) {
+  for (const [kind, poi] of Object.entries(kinds)) {
     const v = value(kind, poi);
     if (v === undefined) continue;
     groups.set(v, [...(groups.get(v) ?? []), kind]);
   }
-  const branches = [...groups].flatMap(([v, kinds]) => [kinds.length === 1 ? kinds[0] : kinds, v]);
+  if (fallback === undefined) {
+    const common = [...groups].sort((a, b) => b[1].length - a[1].length)[0];
+    if (!common) throw new Error("matchKind: no kinds");
+    fallback = common[0];
+    groups.delete(fallback);
+  }
+  // none (no unnamed kind in the extra layer's): a `match` needs a branch
+  if (!groups.size) return ["literal", fallback] as ExpressionSpecification;
+  const branches = [...groups].flatMap(([v, names]) => [names.length === 1 ? names[0] : names, v]);
   return ["match", KIND, ...branches, fallback] as unknown as ExpressionSpecification;
 }
 
 /** The zoom a POI appears from: its tier, and for unnamed ones UNNAMED_ZOOM. */
-export function poiMinZoom(): ExpressionSpecification {
+export function poiMinZoom(kinds: Kinds = BASEMAP_POI_KINDS): ExpressionSpecification {
   return [
     "case",
     ["has", "name"],
-    matchKind((_, poi) => TIER_ZOOM[poi.tier], 99),
+    matchKind(kinds, (_, poi) => TIER_ZOOM[poi.tier], 99),
     matchKind(
+      kinds,
       (_, poi) => (poi.unnamed ? Math.max(UNNAMED_ZOOM, TIER_ZOOM[poi.tier]) : undefined),
       99,
     ),
   ];
 }
 
-export function poiFilter(): FilterSpecification {
-  return [
-    "all",
-    ["in", KIND, ["literal", Object.keys(POI_KINDS)]],
-    [">=", ["zoom"], poiMinZoom()],
-  ] as FilterSpecification;
+/** Only the kinds listed, from their zoom: any other kind's zoom is 99 (poiMinZoom). */
+export function poiFilter(kinds: Kinds = BASEMAP_POI_KINDS): FilterSpecification {
+  return [">=", ["zoom"], poiMinZoom(kinds)] as FilterSpecification;
 }
 
 /** Sprite name per feature, with the detail icon where there is one. */
-export function poiIcon(): ExpressionSpecification {
+export function poiIcon(kinds: Kinds = BASEMAP_POI_KINDS): ExpressionSpecification {
+  // kinds of the same icon in one branch: many share one (offices, doctors)
+  const plainKinds = Object.fromEntries(
+    Object.entries(kinds).filter(([kind]) => !DETAIL_ICONS[kind]),
+  );
+  const plain = matchKind(
+    plainKinds,
+    (_, poi) => (poi.icon ? poiSprite(poi.category, poi.icon) : undefined),
+    "",
+  );
   const branches: unknown[] = [];
-  for (const [kind, poi] of Object.entries(POI_KINDS)) {
-    if (!poi.icon) continue;
-    const plain = poiSprite(poi.category, poi.icon);
+  for (const [kind, poi] of Object.entries(kinds)) {
     const details = DETAIL_ICONS[kind];
-    if (!details) {
-      branches.push(kind, plain);
-      continue;
-    }
+    if (!poi.icon || !details) continue;
+    const plain = poiSprite(poi.category, poi.icon);
     const byIcon = new Map<string, string[]>();
     for (const [detail, icon] of Object.entries(details))
       byIcon.set(icon, [...(byIcon.get(icon) ?? []), detail]);
@@ -450,17 +594,18 @@ export function poiIcon(): ExpressionSpecification {
     ]);
     branches.push(kind, ["match", ["coalesce", DETAIL, ""], ...inner, plain]);
   }
-  return ["match", KIND, ...branches, ""] as unknown as ExpressionSpecification;
+  if (!branches.length) return plain;
+  return ["match", KIND, ...branches, plain] as unknown as ExpressionSpecification;
 }
 
-export function poiColor(dark: boolean): ExpressionSpecification {
+export function poiColor(dark: boolean, kinds: Kinds = BASEMAP_POI_KINDS): ExpressionSpecification {
   const colors = POI_COLORS[dark ? "dark" : "light"];
-  return matchKind((_, poi) => colors[poi.category], colors.services);
+  return matchKind(kinds, (_, poi) => colors[poi.category]);
 }
 
 /** Lower is placed first: tier, then named before unnamed. */
-export function poiSortKey(): ExpressionSpecification {
-  return ["+", matchKind((_, poi) => poi.tier * 10, 50), ["case", ["has", "name"], 0, 5]];
+export function poiSortKey(kinds: Kinds = BASEMAP_POI_KINDS): ExpressionSpecification {
+  return ["+", matchKind(kinds, (_, poi) => poi.tier * 10), ["case", ["has", "name"], 0, 5]];
 }
 
 /**
@@ -475,27 +620,40 @@ const unlessOccluded: ExpressionSpecification = [
   1,
 ];
 
+/** The basemap's POI layer: the app looks POIs up by its id (map clicks, category search). */
+export const POI_LAYER = "pois";
 /**
- * The POI layer. One layer (`pois`), because the app looks POIs up by that id (map clicks,
- * category search, navigation).
+ * The offices and healthcare places the basemap leaves out (scripts/data/extra-pois.ts), from
+ * our own tiles (overlays.pmtiles, layer `pois`): drawn like the `pois` layer, right below it,
+ * so the basemap's POIs are placed first where two collide.
+ */
+export const EXTRA_POI_LAYER = "pois_extra";
+/** Every layer of POIs, for clicks, the keyboard, filters and 3D occlusion. */
+export const POI_LAYERS = [POI_LAYER, EXTRA_POI_LAYER];
+
+/**
+ * A POI layer: the basemap's (`pois`), or with `extraSource` the extra one (EXTRA_POI_LAYER,
+ * only its kinds: EXTRA_POI_KINDS).
  */
 export function poiLayer(
   source: string,
   palette: Palette,
   dark: boolean,
   name: ExpressionSpecification,
+  extra = false,
 ): LayerSpecification {
+  const kinds = extra ? EXTRA_POI_KINDS : BASEMAP_POI_KINDS;
   return {
-    id: "pois",
+    id: extra ? EXTRA_POI_LAYER : POI_LAYER,
     type: "symbol",
     source,
     "source-layer": "pois",
     // no POI before its tier's zoom: below this the tiles aren't even searched
-    minzoom: Math.min(...Object.values(TIER_ZOOM)),
-    filter: poiFilter(),
+    minzoom: Math.min(...Object.values(kinds).map((poi) => TIER_ZOOM[poi.tier])),
+    filter: poiFilter(kinds),
     layout: {
-      "symbol-sort-key": poiSortKey(),
-      "icon-image": poiIcon(),
+      "symbol-sort-key": poiSortKey(kinds),
+      "icon-image": poiIcon(kinds),
       "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.85, 17, 1],
       "icon-padding": 1,
       "text-field": ["coalesce", name, ""],
@@ -504,12 +662,12 @@ export function poiLayer(
       "text-max-width": 8,
       "text-variable-anchor": ["left", "right", "top", "bottom"],
       // labels without an icon sit on the point itself
-      "text-radial-offset": matchKind((_, poi) => (poi.icon ? undefined : 0), 1.05),
+      "text-radial-offset": matchKind(kinds, (_, poi) => (poi.icon ? undefined : 0), 1.05),
       "text-justify": "auto",
       "text-optional": true,
     },
     paint: {
-      "text-color": poiColor(dark),
+      "text-color": poiColor(dark, kinds),
       "text-halo-color": palette.label.halo,
       "text-halo-width": 1.4,
       "text-opacity": unlessOccluded,

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { useSheetHeight } from "../ui/layout.ts";
+import { POI_LAYERS } from "./basemap/pois.ts";
 import {
   farFrom,
   freeBoxes,
@@ -18,7 +19,6 @@ import { useMap } from "./MapView.tsx";
 import { INDOOR_DIM_LAYER, INDOOR_HIT_LAYER, INDOOR_LAYERS, OVERLAY_SOURCE } from "./style.ts";
 
 const MIN_ZOOM = 17;
-const POI_LAYER = "pois";
 
 /** Features on `level`, including those tagged with a list ("0;1"). */
 function onLevel(level: string): ExpressionSpecification {
@@ -181,9 +181,11 @@ export function IndoorLevels() {
     if (!map) return;
     const extra = hidden ? (JSON.parse(hidden) as ExpressionSpecification) : undefined;
     const apply = () => {
-      if (!map.getLayer(POI_LAYER)) return;
-      const next = withFloorPois(map.getFilter(POI_LAYER) ?? undefined, extra);
-      map.setFilter(POI_LAYER, (next ?? null) as FilterSpecification | null);
+      for (const layer of POI_LAYERS) {
+        if (!map.getLayer(layer)) continue;
+        const next = withFloorPois(map.getFilter(layer) ?? undefined, extra);
+        map.setFilter(layer, (next ?? null) as FilterSpecification | null);
+      }
     };
     apply();
     map.on("styledata", apply);

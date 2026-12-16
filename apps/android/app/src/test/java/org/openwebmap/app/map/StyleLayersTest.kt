@@ -22,9 +22,11 @@ class StyleLayersTest {
     fun `without layers none of the optional ones nor their sources`() {
         val out = styleWithLayers(asset("light"), MapLayers())
         assertFalse(ids(out).any { it == "owm-hillshade" || it.startsWith("owm-indoor") || it.startsWith("owm-routes") || it.startsWith("owm-junctions") })
-        assertFalse("owm-dem" in sources(out) || "owm-overlays" in sources(out) || "owm-pt" in sources(out))
+        assertFalse("owm-dem" in sources(out) || "owm-pt" in sources(out))
         assertFalse(ids(out).any { it.startsWith("owm-pt-") })
         assertTrue("protomaps" in sources(out))
+        // the offices and healthcare places the basemap leaves out come from our overlays
+        assertTrue("pois_extra" in ids(out) && "owm-overlays" in sources(out))
     }
 
     @Test
@@ -45,8 +47,8 @@ class StyleLayersTest {
         assertFalse(styleWithLayers(asset("satellite"), MapLayers()).contains("/history/"))
     }
 
-    private fun poiFilter(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("layers").jsonArray
-        .first { it.jsonObject.getValue("id").jsonPrimitive.content == "pois" }.jsonObject["filter"].toString()
+    private fun poiFilter(json: String, layer: String = "pois") = Json.parseToJsonElement(json).jsonObject.getValue("layers").jsonArray
+        .first { it.jsonObject.getValue("id").jsonPrimitive.content == layer }.jsonObject["filter"].toString()
 
     @Test
     fun `public transport with its layers and source, and only transit POIs below zoom 17`() {
@@ -57,5 +59,6 @@ class StyleLayersTest {
         val below17 = """[">=",["zoom"],17]"""
         assertFalse(poiFilter(plain).contains(below17))
         assertTrue(poiFilter(out).contains(poiFilter(plain)) && poiFilter(out).contains(below17))
+        assertTrue(poiFilter(out, "pois_extra").contains(below17))
     }
 }

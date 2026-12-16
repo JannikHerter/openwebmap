@@ -10,6 +10,7 @@ import { CAMERA_BOUNDS, REGION_BOUNDS } from "../config.ts";
 import { language, t } from "../lib/i18n.ts";
 import { basemapLayers } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
+import { POI_LAYERS } from "./basemap/pois.ts";
 import { shieldLayers, shieldTileLayerId, shieldTileLayers } from "./basemap/shields.ts";
 import { SPRITE_VERSION } from "./basemap/sprite-version.ts";
 import { TRANSIT_SOURCE, transitLayers, transitPois } from "./transitLayer.ts";
@@ -486,7 +487,7 @@ function forSatellite(layer: LayerSpecification): LayerSpecification | undefined
     // one-way arrows are icons without text
     if (id.startsWith("roads_shields") || id === "roads_oneway") return layer;
     // labels: white on a dark halo; POIs keep their colours
-    const own = id === "pois";
+    const own = POI_LAYERS.includes(id);
     return {
       ...layer,
       paint: {
@@ -573,6 +574,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     dark,
     lang,
     shields,
+    extraPoiSource: OVERLAY_SOURCE,
   });
   const ground: LayerSpecification[] = [];
   if (satellite) {
@@ -601,6 +603,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       dark: true,
       lang,
       shields,
+      extraPoiSource: OVERLAY_SOURCE,
     });
     const over = new Map(looks.flatMap((l) => forSatellite(l) ?? []).map((l) => [l.id, l]));
     // the ground under the imagery ends where it begins: drawn over, it only costs time
@@ -663,13 +666,13 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     aboveLabels.push(...above);
     baseLayers = baseLayers.map(transitPois);
   }
-  if (hiking || cycling || indoor)
-    sources[OVERLAY_SOURCE] = {
-      type: "vector",
-      url: `pmtiles://${origin}/tiles/overlays.pmtiles`,
-      attribution:
-        '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-    };
+  // always: the extra POIs come from there too (basemap/pois.ts EXTRA_POI_LAYER)
+  sources[OVERLAY_SOURCE] = {
+    type: "vector",
+    url: `pmtiles://${origin}/tiles/overlays.pmtiles`,
+    attribution:
+      '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+  };
   if (indoor) overlays.push(...indoorLayers(flavorDark));
   if (hiking) overlays.push(...routeLayers("hiking", flavorDark));
   if (cycling) overlays.push(...routeLayers("cycling", flavorDark));

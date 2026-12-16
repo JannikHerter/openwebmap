@@ -25,10 +25,24 @@ version can rename kinds and layers: check this style against it before raising
 
 ## POIs
 
-Each kind in `POI_KINDS` (271 of them) has a **POI category**, which sets the circle and label
+Each kind in `POI_KINDS` (361 of them) has a **POI category**, which sets the circle and label
 colour, and a **tier**, which sets the zoom it appears from. A kind that isn't listed is not
 drawn (benches, street lamps, trees …). The `pois` layer keeps its id: the app looks POIs up by
-it (map clicks, category search, navigation; Android `MapController`).
+it (map clicks, category search, navigation; Android `MapController`), and by `pois_extra`'s
+(`POI_LAYERS`).
+
+**Two POI layers.** The basemap leaves out what is tagged only `healthcare=*` or `office=*`:
+physiotherapists, psychotherapists, lawyers, insurance agents, tax advisors, government offices
+and the Jobcenter (in central Köln 30 % of the health places and nearly all offices; 212,000
+named places in the region, 2026-12). `scripts/data/extra-pois.ts` makes points of them for
+`overlays.pmtiles` (layer `pois`, [map-layers.md](data-sources/map-layers.md)), drawn by
+`pois_extra`: the same look, right below `pois` so the basemap's POIs are placed first.
+- A kind says which layer has it (`layer`: the basemap's by default, `"extra"`, `"both"`), and
+  each layer's expressions list only its kinds: the style stays within its size budget
+  (`basemap.test.ts`). The extra layer starts at tier 3 at the earliest: a university's office
+  (`office=university`) isn't the university.
+- Kinds that come only from the extra layer have their own block in `POI_KINDS`; most offices
+  share the briefcase icon.
 
 | Tier | From zoom | Examples                                                         |
 | ---- | --------- | ---------------------------------------------------------------- |

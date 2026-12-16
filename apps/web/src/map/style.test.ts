@@ -1,5 +1,6 @@
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { EXTRA_POI_LAYER, POI_LAYER } from "./basemap/pois.ts";
 import {
   BUILDINGS_3D_LAYER,
   buildStyle,
@@ -10,6 +11,7 @@ import {
   IMAGERY_LAYER,
   IMAGERY_SOURCE,
   LABELS_START_LAYER,
+  OVERLAY_SOURCE,
   type StyleOptions,
   TERRAIN_SOURCE,
 } from "./style.ts";
@@ -26,13 +28,31 @@ const index = (s: StyleSpecification, id: string) => ids(s).indexOf(id);
 describe("buildStyle", () => {
   it("plain map: no imagery, terrain or contours", () => {
     const style = buildStyle(base);
-    // the regional basemap, its road shields, and the world overview as a backdrop beyond
-    // the region
-    expect(Object.keys(style.sources)).toEqual(["protomaps", "protomaps-world", "owm-shields"]);
+    // the regional basemap, the world overview as a backdrop beyond the region, our overlays
+    // (the extra POIs) and the road shields
+    expect(Object.keys(style.sources)).toEqual([
+      "protomaps",
+      "protomaps-world",
+      "owm-overlays",
+      "owm-shields",
+    ]);
     expect(ids(style).slice(0, 3)).toEqual(["background", "backdrop-earth", "backdrop-landcover"]);
     expect(style.terrain).toBeUndefined();
     expect(ids(style)).toContain("buildings");
     expect(index(style, BUILDINGS_3D_LAYER)).toBeLessThan(index(style, LABELS_START_LAYER));
+  });
+
+  it("the extra POIs: from our overlays, right below the basemap's, in every look", () => {
+    for (const options of [
+      base,
+      { ...base, base: "satellite" as const },
+      { ...base, transit: true },
+    ]) {
+      const style = buildStyle(options);
+      const extra = style.layers.find((l) => l.id === EXTRA_POI_LAYER);
+      expect(extra && "source" in extra && extra.source).toBe(OVERLAY_SOURCE);
+      expect(index(style, EXTRA_POI_LAYER)).toBe(index(style, POI_LAYER) - 1);
+    }
   });
 
   it("satellite: imagery from our own origin under roads and labels, no area fills", () => {

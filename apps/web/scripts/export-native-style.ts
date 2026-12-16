@@ -19,6 +19,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import { POI_LAYERS } from "../src/map/basemap/pois.ts";
 import { buildStyle, HILLSHADE_LAYER, type StyleOptions } from "../src/map/style.ts";
 
 /** Replaced by the app with the server it talks to. */
@@ -61,12 +62,12 @@ function withOptionalLayers(options: StyleOptions): StyleSpecification {
       if (!before) return { ...layer, metadata: { "owm:layer": groupOf(layer.id) } };
       if (JSON.stringify(before) === JSON.stringify(layer)) return layer;
       // public transport shows only the transit POIs below zoom 17 (transitPois): the plain
-      // layer, with that filter for the app to swap in
+      // POI layers, with that filter for the app to swap in
       const { filter, ...rest } = layer as LayerSpecification & { filter?: unknown };
       const { filter: _plainFilter, ...plainRest } = before as LayerSpecification & {
         filter?: unknown;
       };
-      if (layer.id !== "pois" || JSON.stringify(rest) !== JSON.stringify(plainRest))
+      if (!POI_LAYERS.includes(layer.id) || JSON.stringify(rest) !== JSON.stringify(plainRest))
         throw new Error(`a map layer changes the basemap's layer ${layer.id}: not in the app`);
       return { ...before, metadata: { "owm:transit-filter": filter } } as LayerSpecification;
     }),
