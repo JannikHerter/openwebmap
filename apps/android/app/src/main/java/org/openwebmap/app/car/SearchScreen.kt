@@ -37,7 +37,16 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
     private var state: State = State.Idle
     private var query = ""
     private var job: Job? = null
-    private val suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
+    private var suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
+
+    init {
+        onServerChanged(env.container) {
+            job?.cancel()
+            suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
+            // Keep the text so a host echo is ignored. Only a new edit or submit searches again.
+            show(State.Idle)
+        }
+    }
 
     private val callback = object : SearchTemplate.SearchCallback {
         override fun onSearchTextChanged(searchText: String) = search(searchText, typing = true)
@@ -69,8 +78,9 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
             return
         }
         val c = env.container
+        val server = c.settings.serverUrl
         fun key() = SuggestionKey(
-            next, env.currentFix()?.lngLat, SEARCH_ZOOM, c.strings.language, c.settings.serverUrl,
+            next, env.currentFix()?.lngLat, SEARCH_ZOOM, c.strings.language, server,
             min(8, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)),
         )
         if (typing) suggestions.cached(next) {
@@ -85,7 +95,7 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
             val request = key()
             show(
                 try {
-                    val result = c.computeForUi { c.geocoder.find(town ?: next, request.center, SEARCH_ZOOM, request.limit) }
+                    val result = c.computeForServer(request.server) { c.geocoder.find(town ?: next, request.center, SEARCH_ZOOM, request.limit) }
                     val found = result.places.take(request.limit)
                     val places = if (plus == null || town == null) found
                     else listOfNotNull(firstSettlement(found)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { pinPlace(it, "${plus.code} ${t.name}") } })
@@ -124,7 +134,9 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
                 for (place in s.places) {
                     val row = Row.Builder()
                         .setTitle(place.name.forCar().ifEmpty { "?" })
-                        .setOnClickListener { screenManager.push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place))) }
+                        .setOnClickListener {
+                            if (state === s) screenManager.push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place)))
+                        }
                     place.address?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
                     list.addItem(row.build())
                 }

@@ -15,6 +15,8 @@ import androidx.car.app.testing.TestCarContext
 import androidx.car.app.testing.TestScreenManager
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -283,6 +285,7 @@ abstract class CarTest {
     protected lateinit var carContext: TestCarContext
     protected lateinit var renderer: RecordingRenderer
     protected lateinit var env: CarEnv
+    protected open val compute: CoroutineDispatcher get() = Dispatchers.Main.immediate
 
     /** What a coroutine died of: it would otherwise only be printed, and the test pass. */
     private val crashes = ArrayList<Throwable>()
@@ -301,7 +304,7 @@ abstract class CarTest {
         http = FakeHttp()
         location = FakeLocation()
         // connected, as a car with a phone usually is (Robolectric reports no network)
-        container = AppContainer(app, http, location, onlineOverride = true, compute = kotlinx.coroutines.Dispatchers.Main.immediate)
+        container = AppContainer(app, http, location, onlineOverride = true, compute = compute)
         app.containerOverride = container
         // the voice is the phone's business; a test has no speech engine to wait for
         container.settings.update { it.copy(voiceMuted = true) }

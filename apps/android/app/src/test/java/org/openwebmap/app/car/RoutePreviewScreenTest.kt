@@ -69,6 +69,30 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `switching servers removes an early preview and retry resolves the spoken destination again`() {
+        container.settings.update { it.copy(serverUrl = "https://first.example") }
+        renderer.ready()
+        val screen = show(RoutePreviewScreen(env, Target.Query("Rudolfplatz Köln")))
+        // Finding the destination and getting the line take 30 ms each. Labels are pending.
+        idle(70)
+        assertTrue(screen.template().isLoading)
+        assertTrue(renderer.routes.isNotEmpty())
+        val count = http.requests.size
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        idle(500)
+        assertEquals("Routing is not available right now.", screen.problem())
+        assertTrue(renderer.routes.isEmpty())
+        assertTrue(renderer.markers.isEmpty())
+        assertEquals(count, http.requests.size)
+
+        screen.template().navigateAction!!.click()
+        idle(500)
+        assertTrue(http.requests.drop(count).first().startsWith("GET /api/search/api "))
+        assertEquals("Start", screen.template().navigateAction!!.title.toString())
+        assertTrue(renderer.routes.isNotEmpty())
+    }
+
+    @Test
     fun `routes with time, distance and their roads, drawn on the map`() {
         val screen = preview()
         val template = screen.template()

@@ -1444,9 +1444,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // ("Café am Markt", "pizza in Köln") as typed: it may be a name. A chain ("IKEA"): its
                 // nearest stores first (the "all locations" list is the web's so far); a short plus
                 // code's town is a place, not a chain
-                val found = c.computeForUi {
+                val found = c.computeForServer(request.server) {
                     val parsed = parseQuery(query)
                     val text = town ?: if (parsed.intent?.location != null) query else parsed.searchText
+                    c.ensureServer(request.server)
                     c.geocoder.find(text, request.center, request.zoom, brands = town == null)
                 }
                 val places = if (plus == null || town == null) found.places
@@ -2038,6 +2039,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var areaFrom: Pair<Place, List<Category>>? = null
 
+    /** A search answered entirely on the phone still describes this area after a server change. */
+    private fun UiState.withoutServerList(): UiState {
+        if (Panel.CATEGORY !in stack || categories.isEmpty() || (categoryLoad == Load.DONE && categoryFromPhone)) return this
+        return copy(
+            categoryLoad = Load.ERROR, categoryPlaces = emptyList(), categoryFromPhone = false,
+            categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(),
+            categoryAt = null, searchNeedsRegion = false,
+        )
+    }
+
     /** Adds a category to the list or takes it out (web: `toggleCategory`); none: "choose one". */
     fun toggleCategory(category: Category) {
         val s = _ui.value
@@ -2082,6 +2093,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadCategory(categories: List<Category>, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
         categoryJob?.cancel()
         val gesturesBefore = userGestures
+        val server = c.settings.serverUrl
         categoryJob = viewModelScope.launch {
             try {
                 // about the view, at least a walk and at most the geocoder's 25 km (around a
@@ -2090,7 +2102,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val state = _ui.value
                 val openOnly = state.openOnly
                 val now = placeNow()
-                val (answer, feedRadiusKm) = c.computeForUi {
+                val (answer, feedRadiusKm) = c.computeForServer(server) {
                     nearbyPlaces(categories, center, radiusKm, state.nearbyAsk, openOnly, now)
                 }
                 val found = if (feedRadiusKm == null) answer.places else coroutineScope {
@@ -2102,7 +2114,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         if (answer.places.isNotEmpty()) _ui.update {
                             it.copy(categoryPlaces = answer.places, categoryFromPhone = false, categoryAt = center)
                         }
-                        c.computeForUi { withFeedPlaces(categories, answer.places, center, feedRadiusKm) }
+                        c.computeForServer(server) { withFeedPlaces(categories, answer.places, center, feedRadiusKm) }
                     } finally {
                         if (pendingFeed === feed) pendingFeed = null
                     }
@@ -2384,7 +2396,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (feed != null && place in feed.places) {
             // Only wait for the covering box, never for the list's ratings.
             feed.job.join()
-            if (_ui.value.placeExtras.id != place.id) return
+            // join also returns when another activity changed the server and
+            // cancelled this feed. Don't follow it with a new request there.
+            if (feed.job.isCancelled || _ui.value.placeExtras.id != place.id) return
         }
         fun publish(live: PlaceLive) = _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
         val live = when {
@@ -2578,14 +2592,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 closeSearch()
                 rowMediaCache.clear()
                 stopPlaceLoading()
+                // A provisional station can already be open under Settings. The
+                // old feed mustn't finish the list and send its ratings request
+                // to the new server. Back should wait for an explicit retry.
+                categoryJob?.cancel()
+                areaFrom = null
+                categoryChargingOkAt = 0L
                 modeTimesJob?.cancel()
                 // A pending request must not retry on the new server. Once a preview
                 // is usable we keep its geometry and stop just the outstanding work.
                 val stage = _ui.value.routeLoad
-                val interrupted = roadRequest?.isActive == true && (stage == RouteLoad.LOADING || stage == RouteLoad.LOCATING)
+                // A worker can already have seen the new address and stopped.
+                val interrupted = roadRequest != null && roadRequest === routeJob && (stage == RouteLoad.LOADING || stage == RouteLoad.LOCATING)
                 roadRequest?.cancel()
                 _ui.update {
-                    it.copy(
+                    it.withoutServerList().copy(
                         routes = if (interrupted) emptyList() else it.routes,
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
                         // Photo paths on a resolved card are signed by the old server too.
@@ -3729,6 +3750,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (key == _ui.value.modeTimesFor) return
         modeTimesJob?.cancel()
         _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = key) }
+        val server = c.settings.serverUrl
         modeTimesJob = viewModelScope.launch {
             // The phone's routing engine can only serve one trip at a time. Never put
             // an estimate for another tab ahead of the selected route in its queue.
@@ -3737,7 +3759,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else yield()
             launch {
                 val skip = TravelMode.entries.firstOrNull { it.name == current }
-                val times = c.computeForUi {
+                val times = c.computeForServer(server) {
                     c.router.modeDurations(points, options, skip, s.tripTime?.let { PlannedTime(it, s.arriveBy) })
                 }
                 // A tab selected meanwhile may already have the actual trip time.
@@ -3747,7 +3769,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // the quickest connection of the next half hour
                 val quickest = try {
                     val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
-                    c.computeForUi { quickestS(c.transit.plan(query)) }
+                    c.computeForServer(server) { quickestS(c.transit.plan(query)) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -3880,6 +3902,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false) {
         val s = _ui.value
         val destination = s.to ?: return
+        val server = c.settings.serverUrl
         routeJob?.cancel()
         incidentsJob?.cancel()
         warningsJob?.cancel()
@@ -3939,6 +3962,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val currentMode = if (transit) TRANSIT_TAB else mode.name
             val waypoints = listOf(start) + s.via.map { it.lngLat } + to.lngLat
+            if (!transit) c.ensureServer(server)
             loadModeTimes(waypoints, s, currentMode, options)
             if (transit) {
                 loadTransit(start, to, s)
@@ -3959,14 +3983,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val planned = s.tripTime?.takeIf { mode == TravelMode.CAR }?.let { PlannedTime(it, s.arriveBy) }
                 val track = s.activeTrack
                 if (track != null) {
-                    val route = c.computeForUi { c.router.trackRoute(track, mode, options) }
+                    val route = c.computeForServer(server) { c.router.trackRoute(track, mode, options) }
                     showRoutes(listOf(route), bboxOf(route.shape))
                     return@launch
                 }
-                val routes = c.computeForUi {
+                val routes = c.computeForServer(server) {
                     c.router.routes(waypoints, mode, options, planned, onReady = { ready ->
                         val bounds = bboxOf(ready.first().shape)
-                        withContext(Dispatchers.Main.immediate) { showRoutes(ready, bounds) }
+                        withContext(Dispatchers.Main.immediate) {
+                            c.ensureServer(server)
+                            showRoutes(ready, bounds)
+                        }
+                        c.ensureServer(server)
                     })
                 }
                 // Only the road labels and comparison with usual traffic can have changed.
@@ -3979,7 +4007,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Android Auto can start a different trip over this preview. Keep its completed
                 // details for when the driver returns, but skip new requests during guidance.
                 if (nav.value != null) return@launch
-                val more = c.computeForUi { c.router.moreAlternatives(routes, waypoints, options, planned) }
+                val more = c.computeForServer(server) { c.router.moreAlternatives(routes, waypoints, options, planned) }
                 if (more.isNotEmpty() && nav.value == null && generation == trafficServerGeneration) {
                     _ui.update { if (it.routes === routes) it.copy(routes = routes + more) else it }
                 }

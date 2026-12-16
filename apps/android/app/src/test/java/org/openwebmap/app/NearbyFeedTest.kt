@@ -18,6 +18,7 @@ import java.io.File
 
 class NearbyFeedTest : ViewModelTestBase() {
     private val feed = "/api/places/v1/fuel"
+    private val ratings = "/api/places/v1/reviews/summary"
     private val moves = mutableListOf<CameraCommand>()
 
     private fun openList(): CompletableDeferred<Unit> {
@@ -67,6 +68,68 @@ class NearbyFeedTest : ViewModelTestBase() {
         assertTrue(prices.isCompleted && !prices.isCancelled)
         assertEquals(1, http.to(feed).size)
         assertTrue(vm.ui.value.placeExtras.live != null)
+    }
+
+    @Test
+    fun `changing servers cancels the provisional list and the waiting station without sending their lookups`() {
+        val gate = openList()
+        val station = vm.ui.value.categoryPlaces.first()
+        vm.showPlace(station)
+        val prices = vm.viewModelScope.launch { vm.refreshLive(station) }
+        idle()
+        assertTrue(prices.isActive)
+        vm.openSettings()
+        val searches = http.to("/api/search/reverse").size
+        assertTrue(vm.setServerUrl("https://second.example"))
+        idle()
+        gate.complete(Unit)
+        idle()
+        assertTrue(prices.isCompleted)
+        assertEquals(1, http.to(feed).size)
+        assertTrue(http.to(ratings).isEmpty())
+        assertTrue(vm.back())
+        assertTrue(vm.back())
+        idle()
+        val list = vm.ui.value
+        assertEquals(Panel.CATEGORY, list.panel)
+        assertEquals(Load.ERROR, list.categoryLoad)
+        assertTrue(list.categoryPlaces.isEmpty())
+        assertTrue(list.categoryFuel.isEmpty())
+        assertEquals(searches, http.to("/api/search/reverse").size)
+
+        vm.retryCategory()
+        idle()
+        assertEquals(Load.DONE, vm.ui.value.categoryLoad)
+        assertEquals(5, vm.ui.value.categoryPlaces.size)
+        assertEquals(2, http.to(feed).size)
+        assertEquals(1, http.to(ratings).size)
+    }
+
+    @Test
+    fun `a server change in another activity also removes finished online rows and their prices`() {
+        openList().complete(Unit)
+        idle()
+        assertTrue(vm.ui.value.categoryFuel.isNotEmpty())
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        idle()
+        assertEquals(Load.ERROR, vm.ui.value.categoryLoad)
+        assertTrue(vm.ui.value.categoryPlaces.isEmpty())
+        assertTrue(vm.ui.value.categoryFuel.isEmpty())
+        assertEquals(1, http.to(feed).size)
+    }
+
+    @Test
+    fun `saving the same server leaves an in-flight list and its rating request intact`() {
+        container.settings.update { it.copy(serverUrl = "https://first.example") }
+        idle()
+        val gate = openList()
+        assertTrue(vm.setServerUrl("https://FIRST.example/"))
+        gate.complete(Unit)
+        idle()
+        assertEquals(Load.DONE, vm.ui.value.categoryLoad)
+        assertEquals(5, vm.ui.value.categoryPlaces.size)
+        assertEquals(1, http.to(ratings).size)
+        assertEquals(1, http.to(feed).size)
     }
 
     @Test

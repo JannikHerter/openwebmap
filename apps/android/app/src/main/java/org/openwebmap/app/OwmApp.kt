@@ -3,6 +3,7 @@ package org.openwebmap.app
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -83,6 +84,21 @@ class AppContainer(
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         throw e
+    }
+
+    internal suspend fun ensureServer(server: String) {
+        currentCoroutineContext().ensureActive()
+        if (server != settings.serverUrl) throw CancellationException("Request belongs to a previous server")
+    }
+
+    /** A worker can start or finish before the UI observes a change of server and cancels its job. */
+    internal suspend fun <T> computeForServer(server: String, work: suspend () -> T): T {
+        val result = computeForUi {
+            ensureServer(server)
+            work()
+        }
+        ensureServer(server)
+        return result
     }
 
     /**

@@ -25,6 +25,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
@@ -76,7 +77,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val routes: List<Route>,
             val options: RouteOptions,
             val from: LngLat,
-            val chargers: List<ChargingStop> = emptyList(),
+            val chargers: List<ChargingStop>,
+            val server: String,
             val note: Int? = null,
             val noteFor: Route? = null,
             val final: Boolean = true,
@@ -96,6 +98,14 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 override fun onDestroy(owner: LifecycleOwner) = env.map.clearPreview()
             },
         )
+        onServerChanged(container) {
+            job?.cancel()
+            env.map.clearPreview()
+            // Retry a spoken query from scratch, without reusing the old server's match.
+            destination = (target as? Target.Known)?.place
+            state = State.Failed(Problem.ERROR)
+            invalidate()
+        }
         load()
     }
 
@@ -103,21 +113,24 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         job?.cancel()
         state = State.Loading
         selected = 0
+        val server = container.settings.serverUrl
         job = lifecycleScope.launch {
-            state = find()
+            val result = find(server)
+            container.ensureServer(server)
+            state = result
             invalidate()
         }
         invalidate()
     }
 
-    private suspend fun find(): State {
+    private suspend fun find(server: String): State {
         val location = container.location
         // switched off in the system settings: no use waiting for a position
         val here = if (!location.hasPermission || !location.isEnabled) null
         else location.awaitRecentFix(20_000)?.lngLat
         if (here == null) return State.Failed(Problem.NO_POSITION)
         val to = destination ?: try {
-            container.computeForUi {
+            container.computeForServer(server) {
                 container.geocoder.searchPlaces((target as Target.Query).text, here, 12.0, 1).firstOrNull()
             }
         } catch (e: CancellationException) {
@@ -128,21 +141,27 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         destination = to
         // the router has no roads beyond the region: say so rather than "too far" (as the phone does)
         if (!REGION_BOUNDS.contains(here) || !REGION_BOUNDS.contains(to.lngLat)) return State.Failed(Problem.OUTSIDE_REGION)
-        return routesTo(here, emptyList(), to, container.settings.prefs.value.routing)
+        return routesTo(here, emptyList(), to, container.settings.prefs.value.routing, server)
     }
 
-    private suspend fun routesTo(here: LngLat, chargers: List<ChargingStop>, to: Place, options: RouteOptions): State {
+    private suspend fun routesTo(here: LngLat, chargers: List<ChargingStop>, to: Place, options: RouteOptions, server: String): State {
         return try {
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
             val waypoints = listOf(here) + chargers.map { it.location.at } + to.lngLat
             val stops = chargers.map { it.place }
-            val routes = container.computeForUi {
+            val routes = container.computeForServer(server) {
                 // Draw the route while its labels are on the way. Only send the host a single
                 // completed list, as adding rows later costs another step of the driver's task.
                 val found = container.router.routes(waypoints, TravelMode.CAR, options, onReady = { ready ->
-                    withContext(Dispatchers.Main.immediate) { env.map.showPreview(ready.take(limit), 0, to, stops) }
+                    withContext(Dispatchers.Main.immediate) {
+                        container.ensureServer(server)
+                        env.map.showPreview(ready.take(limit), 0, to, stops)
+                    }
+                    // Back on the worker, before the router asks for the road names.
+                    container.ensureServer(server)
                 })
                 val more = if (found.size < limit) {
+                    container.ensureServer(server)
                     container.router.moreAlternatives(found, waypoints, options, withinMs = MORE_ALTERNATIVES_WAIT_MS)
                 } else {
                     emptyList()
@@ -151,7 +170,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             }
             if (routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
             env.map.showPreview(routes, 0, to, stops)
-            State.Ready(routes, options, here, chargers)
+            State.Ready(routes, options, here, chargers, server)
         } catch (e: RoutingException) {
             State.Failed(
                 when {
@@ -210,10 +229,12 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         job?.cancel()
         state = State.Loading
         job = lifecycleScope.launch {
+            container.ensureServer(s.server)
             val on = alongRoute(route, s.chargers)
             // nothing changes but the note: the route chosen stays the one Start drives
             // a server that can't be reached now says so, and the action stays to try again
             fun failed(note: Int, final: Boolean = true) {
+                if (!isActive || container.settings.serverUrl != s.server) return
                 selected = kept
                 state = s.copy(note = note, noteFor = route, final = final)
                 invalidate()
@@ -228,7 +249,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 null
             }
             if (added.isNullOrEmpty() || on.size + added.size > MAX_STOPS) return@launch failed(R.string.evNoCharger)
-            when (val next = routesTo(s.from, (on + added).sortedBy { it.alongM }, to, s.options)) {
+            when (val next = routesTo(s.from, (on + added).sortedBy { it.alongM }, to, s.options, s.server)) {
                 // no way through those chargers: the routes without them stay (as on the phone)
                 // a server that can't be reached is not a missing charger
                 is State.Failed -> if (next.problem == Problem.ERROR) failed(R.string.routeError, final = false) else failed(R.string.evNoCharger)
