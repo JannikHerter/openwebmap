@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +109,20 @@ import org.openwebmap.app.map.WaypointHit
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
 private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
+
+/**
+ * On a cold start the keyboard can finish opening after the search field has gone.
+ * Dismiss it when it actually appears so the map and Start button stay in place.
+ * Only use this on screens without an editor, while the app window has focus.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun DismissSearchKeyboard() {
+    if (WindowInsets.isImeVisible && LocalWindowInfo.current.isWindowFocused) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(keyboard) { keyboard?.hide() }
+    }
+}
 
 /**
  * The whole app: the map behind everything, and the panel placed for the window (a sheet on
@@ -380,13 +395,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // a closure's card goes with the navigation it was opened in (also one Android Auto ended)
         LaunchedEffect(navigating) { if (!navigating) vm.closeNavEvent() }
         if (navigating) {
-            // Guidance has no editor. A late keyboard show after leaving search
-            // can otherwise resize the map and move a report out from under a tap.
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            if (WindowInsets.isImeVisible) {
-                val keyboard = LocalSoftwareKeyboardController.current
-                LaunchedEffect(keyboard) { keyboard?.hide() }
-            }
+            DismissSearchKeyboard()
             TripOverlay(
                 nav, vm, ui, layout, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
                 onTopHeight = { navTopPx = it }, onBottomHeight = { navBottomPx = it },
