@@ -154,6 +154,38 @@ test("directions from a shared link show a route with live traffic info", async 
   await expect(page.locator(".traffic-summary")).toBeVisible({ timeout: 15_000 });
 });
 
+test("sharing an alternative explains how to send the selected path", async ({ page }) => {
+  await page.goto(
+    "/?dir=13.413636,52.521981;13.369661,52.524945&names=Alexanderplatz|Berlin+Hauptbahnhof&mode=pedestrian",
+  );
+  const routes = page.locator(".route-option");
+  const hint = page.getByText("The link and QR code don’t save this alternative.");
+  await expect(routes.nth(1)).toBeVisible({ timeout: 20_000 });
+  await expect(hint).toBeHidden();
+
+  await routes.last().click();
+  await expect(hint).toBeVisible();
+  for (const name of ["Share", "Send to phone"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveAccessibleDescription(
+      /recalculated from your stops.*GPX file/,
+    );
+  }
+  await routes.first().click();
+  await expect(hint).toBeHidden();
+});
+
+test("sharing an alternative from Your location explains what GPX discloses", async ({ page }) => {
+  await page.goto("/?dir=;13.369661,52.524945&names=|Berlin+Hauptbahnhof&mode=pedestrian");
+  await page.getByRole("combobox", { name: "Start" }).click();
+  await page.getByRole("option", { name: /Your location/ }).click();
+  await page.locator(".route-option").nth(1).click({ timeout: 20_000 });
+  await expect(
+    page.getByRole("button", { name: "Share", exact: true }),
+  ).toHaveAccessibleDescription(
+    /leave your location blank.*GPX file includes this path and your precise location/,
+  );
+});
+
 test("a car trip lists the alternative Valhalla drops", async ({ page }) => {
   // Valhalla gives one route (B 312 over the Honauer Steige); ours adds the Holzelfinger Steige
   // (L 387), which shares ~80 % of it (directions/alternatives.ts)
@@ -892,6 +924,26 @@ test("a module dropped while the page loads doesn't leave a test on the boot scr
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
 });
 
+const navigationModule = (url: URL) =>
+  /^(?:\/src\/nav\/Navigation\.tsx|\/assets\/Navigation-.*\.js)$/.test(url.pathname);
+
+test("a live link still reaches the relay after a dropped module forces a retry", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "only the dev build preloads every view in e2e/fixtures.ts");
+  let requests = 0;
+  await page.route(navigationModule, (route) =>
+    requests++ === 0 ? route.abort("internetdisconnected") : route.continue(),
+  );
+  // Only a viewer that read the key gets as far as the relay. Without it the link is invalid.
+  await page.route("**/api/places/v1/live/*", (route) => route.fulfill({ status: 404 }));
+  await page.goto(`/?live=e2eMissingLive01#k=${"A".repeat(43)}`);
+  expect(requests).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".live-banner")).toContainText("Sharing has ended");
+  expect(page.url()).not.toContain("k=");
+});
+
 test("a lazily loaded view dropped while the page loads: the app's reload and the test's don't clash", async ({
   page,
   devBuild,
@@ -935,12 +987,7 @@ test("a lazily loaded view dropped while the page loads: the app's reload and th
   });
   const fixtureAsked = new Promise<void>((resolve) => {
     page.on("request", (request) => {
-      if (
-        /^(?:\/src\/nav\/Navigation\.tsx|\/assets\/Navigation-.*\.js)$/.test(
-          new URL(request.url()).pathname,
-        )
-      )
-        resolve();
+      if (navigationModule(new URL(request.url()))) resolve();
     });
   });
   let directions = 0;

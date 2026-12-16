@@ -1,20 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="about">Über</string>
-    <string name="aboutData">Kartendaten © OpenStreetMap-Mitwirkende (ODbL). Kartenkacheln und Stil: Protomaps. Routing: Valhalla.</string>
+    <string name="aboutLicence">OpenWebMap ist freie Software unter der Lizenz AGPL-3.0.</string>
+    <string name="aboutSource">Quellcode auf GitHub</string>
+    <string name="aboutPrivacyTitle">Datenschutz</string>
+    <string name="aboutPrivacy">Sie können OpenWebMap ohne Konto nutzen. Die App zeichnet Ihr Nutzungsverhalten nicht auf. Gespeicherte Orte und letzte Ziele bleiben auf diesem Gerät. Für Karten, Suche und Routen nutzt die App ausschließlich den oben eingestellten Server.</string>
+    <string name="aboutMapTitle">Karte und Routen</string>
+    <string-array name="aboutData">
+        <item>Kartendaten © OpenStreetMap-Mitwirkende (ODbL)</item>
+        <item>Kartenkacheln von Protomaps</item>
+        <item>Kartenstil von OpenWebMap</item>
+        <item>Routenberechnung mit Valhalla</item>
+    </string-array>
+    <string name="aboutImageryTitle">Luft- und Satellitenbilder</string>
+    <string name="attrAerial">Luftbilder der staatlichen Vermessungsverwaltungen</string>
+    <string name="attrImagery">Satellitenbild – Europäische Union, enthält veränderte Copernicus-Sentinel-Daten (%1$d)</string>
+    <string name="attrImagerySources">Bildquellen und Lizenzen</string>
+    <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
+    <string-array name="aboutTrafficSources">
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg und Freie und Hansestadt Hamburg</item>
+        <item>Niederlande – NDW</item>
+        <item>Luxemburg – CITA</item>
+        <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
+    </string-array>
+    <string name="aboutAddressesTitle">Hausnummern in der Suche</string>
+    <string name="aboutAddressesIntro">OpenWebMap bereitet Daten aus amtlichen Adressverzeichnissen für die Suche auf. Damit ergänzt die App Hausnummern, die in OpenStreetMap fehlen.</string>
     <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
-    <string name="aboutAddresses" tools:ignore="TypographyDashes">Hausnummern in der Suche stammen auch aus den amtlichen Adressverzeichnissen, umgewandelt und ergänzt, wo OpenStreetMap keine hat: ACT Luxemburg (CC0); Flämische, Wallonische Region und Region Brüssel-Hauptstadt über FÖD BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (alle dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0); © Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0); ©swisstopo. Datensätze und Lizenzen: Impressum.</string>
-    <string name="aboutLicence">Freie Software unter der AGPL-3.0. Quellcode: github.com/JannikHerter/openwebmap</string>
-    <string name="aboutPrivacy">Kein Konto, kein Tracking. Gespeicherte Orte und letzte Ziele bleiben auf diesem Gerät. Die App spricht nur mit dem oben eingestellten Server.</string>
-    <string name="aboutTraffic">Die Verkehrslage stammt aus öffentlichen Open-Data-Diensten der Straßenbehörden: Autobahn GmbH, MobiData BW, Polizei Hamburg und Freie und Hansestadt Hamburg (Deutschland), NDW (Niederlande), CITA (Luxemburg), Verkeerscentrum, Meten-in-Vlaanderen und GIPOD (Flandern).</string>
+    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
+        <item>ACT Luxemburg (CC0)</item>
+        <item>Flämische Region, Wallonische Region und Region Brüssel-Hauptstadt über FÖD BOSA, BeST (CC BY 4.0)</item>
+        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
+        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
+        <item>GeoSN (dl-de/by-2-0)</item>
+        <item>Geobasis NRW (dl-de/zero-2-0)</item>
+        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
+        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
+        <item>©swisstopo</item>
+    </string-array>
+    <string name="aboutAddressLicences">Im Impressum finden Sie die Datensätze und ihre Lizenzen.</string>
     <string name="addStop">Stopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>
     <string name="arrived">Sie haben Ihr Ziel erreicht</string>
     <string name="arriveLabel">Ankunft bis…</string>
     <string name="atm">Geldautomaten</string>
-    <string name="attrImagery">Luftbilder: staatliche Vermessungsverwaltungen; Satellitenbilder: Europäische Union, enthält veränderte Copernicus-Sentinel-Daten</string>
-    <string name="attrImagerySources">Die Herausgeber und ihre Lizenzen: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Kartendaten © OpenStreetMap-Mitwirkende</string>
     <string name="avoidFerries">Fähren vermeiden</string>
     <string name="avoidHighways">Autobahnen möglichst meiden</string>
@@ -248,6 +277,7 @@
     <string name="stopsBetweenOne">1 Halt</string>
     <string name="supermarket">Supermärkte</string>
     <string name="swap">Start und Ziel tauschen</string>
+    <string name="refreshRoute">Route aktualisieren</string>
     <string name="reverseTrip">Fahrt umkehren</string>
     <string name="accent">Akzentfarbe</string>
     <string name="accentGreen">Grün</string>
@@ -296,6 +326,8 @@
     <string name="transitShort">ÖPNV</string>
     <string name="tripDate">Datum: %1$s</string>
     <string name="tripRunning">Es läuft eine Navigation. Beenden Sie sie, um etwas anderes zu öffnen.</string>
+    <string name="openNextTrip">Navigation beenden und neue Route öffnen?</string>
+    <string name="endAndOpen">Beenden und öffnen</string>
     <string name="tryAgain">Erneut versuchen</string>
     <string name="unmute">Sprachansagen einschalten</string>
     <string name="viaRoads">über</string>

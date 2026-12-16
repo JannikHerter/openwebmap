@@ -281,6 +281,7 @@ fun MapButtons(
     onBaseLayer: (BaseLayer) -> Unit,
     /** Said on the map while it is drawn from the phone (or can't be: no region here). */
     offlineNote: String? = null,
+    streetHint: @Composable () -> Unit = {},
     onRadar: (Boolean) -> Unit = {},
     /** The rain radar's time bar, while the radar is on. */
     radarBar: @Composable () -> Unit = {},
@@ -308,6 +309,7 @@ fun MapButtons(
         if (prefs.layers.air) airLegend()
         if (prefs.radar) radarBar()
         if (indoorLevels.size >= 2 && indoorLevel != null) IndoorLevelPicker(indoorLevels, indoorLevel, onIndoorLevel)
+        streetHint()
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
         if (offlineNote != null) note = offlineNote
@@ -374,6 +376,28 @@ fun MapButtons(
             modifier = Modifier.testTag("locate").semantics { if (following) stateDescription = followingLabel },
             tint = if (following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+@Composable
+internal fun StreetPhotoHint(zoomedOut: Boolean, onDismiss: () -> Unit) {
+    Surface(
+        Modifier.widthIn(max = 240.dp),
+        shape = LabelShape,
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        shadowElevation = 2.dp,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (zoomedOut) R.string.streetPhotosZoomIn else R.string.streetPhotosHint),
+                Modifier.weight(1f).padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            IconButton(onClick = onDismiss, Modifier.testTag("dismissStreetHint")) {
+                OwmIcon(R.drawable.ic_close, stringResource(R.string.close))
+            }
+        }
     }
 }
 
@@ -543,13 +567,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, o
         title = { Text(stringResource(R.string.mapCredits)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.aboutData))
-                if (satellite) {
-                    // the Copernicus source note ends attrImagery and wants the year
-                    Text("${stringResource(R.string.attrImagery)} (${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)})")
-                    Text(stringResource(R.string.attrImagerySources))
-                }
-                Text(stringResource(R.string.aboutTraffic))
+                MapCredits(satellite)
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
             }

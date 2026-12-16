@@ -193,8 +193,8 @@ describe("heavy-lock.sh", () => {
     function start(name: string, cwd: string, timeout = "30", extra: Record<string, string> = {}) {
       const child = spawn(
         SCRIPT,
-        ["--slots", "1", "--timeout", timeout, "--", "bash", "-c", `echo ${name} >> ../order`],
-        { cwd, env: env(extra), stdio: ["ignore", "ignore", "pipe"] },
+        ["--timeout", timeout, "--", "bash", "-c", `echo ${name} >> ../order`],
+        { cwd, env: env({ OWM_HEAVY_SLOTS: "1", ...extra }), stdio: ["pipe", "ignore", "pipe"] },
       );
       let err = "";
       child.stderr?.on("data", (d) => (err += d));
@@ -230,6 +230,48 @@ describe("heavy-lock.sh", () => {
       expect(order()).toEqual(["a2", "b"]);
       expect(readdirSync(join(dir, "kept"))).toEqual([]);
     });
+
+    it.each([1, 2])(
+      "keeps its place after --timeout during another waiter’s poll (%i slots)",
+      async (slots) => {
+        const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
+        const { a, b } = checkouts();
+        // Stop each waiter at its first slot probe, leaving ticket locks alone.
+        // With --timeout 0 each gets exactly one attempt, so we can give b the first try.
+        const hook = join(dir, "pause.sh");
+        writeFileSync(
+          hook,
+          `
+            flock() {
+              if [[ ! -e probing && $2 == "$OWM_HEAVY_DIR/slot-1.lock" ]]; then
+                touch probing
+                read -rt 20 || exit 1
+              fi
+              command flock "$@"
+            }
+          `,
+        );
+        try {
+          expect(await start("a1", a, "0").exited).toBe(75);
+          const pause = { BASH_ENV: hook, OWM_HEAVY_SLOTS: String(slots) };
+          const other = start("b", b, "0", pause);
+          await waitForFile(join(b, "probing"));
+          const again = start("a2", a, "0", pause);
+          await waitForFile(join(a, "probing"));
+          expect(tickets().sort()[0]).toMatch(new RegExp(`-${again.child.pid}$`));
+          await holder.release();
+          other.child.stdin.end("\n");
+          const result = await other.exited;
+          again.child.stdin.end("\n");
+          expect(await again.exited).toBe(0);
+          // b must yield the only slot, but may run if a2 still has a free slot.
+          expect(order()).toEqual(slots === 1 ? ["a2"] : ["b", "a2"]);
+          expect(result).toBe(slots === 1 ? 75 : 0);
+        } finally {
+          await holder.release();
+        }
+      },
+    );
 
     // a coding agent's harness may kill a background command outright at its time limit
     it("keeps its place after it was killed while waiting", async () => {

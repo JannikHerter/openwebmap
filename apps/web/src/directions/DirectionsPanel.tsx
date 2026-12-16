@@ -1069,6 +1069,12 @@ export function DirectionsPanel() {
               <span>{t("start")}</span>
             </button>
           </StickySummary>
+          {following && state.track?.stageName && mode === "pedestrian" ? (
+            <div>
+              <strong>{state.track.stageName}</strong>
+              <p className="hint">{t("hikesStopToStop")}</p>
+            </div>
+          ) : null}
           {state.outing && (mode === "pedestrian" || mode === "bicycle") ? (
             <OutingCard
               outing={state.outing}
@@ -1079,7 +1085,11 @@ export function DirectionsPanel() {
             />
           ) : null}
           <div className="route-details">
-            <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
+            <RouteActions
+              route={route}
+              alternative={selectedRoute !== 0}
+              waypoints={waypoints.filter((w): w is Place => !!w)}
+            />
             <div className="route-facts">
               {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
               {mode === "auto" && options.vehicle !== "truck" ? (

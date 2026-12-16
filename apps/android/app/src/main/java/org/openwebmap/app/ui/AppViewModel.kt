@@ -227,6 +227,7 @@ import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.location.anyFix
+import org.openwebmap.app.location.awaitFreshFix
 import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.location.recentFix
 import org.openwebmap.app.location.SteadyPosition
@@ -448,6 +449,8 @@ data class UiState(
     val following: Boolean = false,
     /** While navigating: the camera follows the trip (false after the user moved the map). */
     val navFollowing: Boolean = true,
+    /** Directions opened after arrival, waiting for permission to end the trip on screen. */
+    val nextTrip: Incoming.Directions? = null,
     /** The sheet is folded down to its title, to see more map (phones). */
     val collapsed: Boolean = false,
     /** Maps and routes come from the phone: offline mode is on, or there is no connection. */
@@ -3637,9 +3640,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * panel holds. `keepShown`: the routes on the screen stay there, dimmed, until the new
      * ones arrive (a changed option must not empty the panel for a moment).
      */
-    fun loadRoutes(keepShown: Boolean = false) {
+    fun loadRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false) {
         val s = _ui.value
-        val to = s.to ?: return
+        val destination = s.to ?: return
         routeJob?.cancel()
         incidentsJob?.cancel()
         warningsJob?.cancel()
@@ -3659,7 +3662,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val mode = prefs.value.mode
         val options = routing
         routeJob = viewModelScope.launch {
-            val start = s.from?.lngLat ?: run {
+            // "Your location" is a null start, or a place after swapping the ends or planning
+            // a loop. Refresh both ends from one fix. Without one, reuse this trip's position.
+            val here = if (refreshLocation && (s.from == null || s.from.isMyLocation || destination.isMyLocation)) {
+                _ui.update { it.copy(routeLoad = RouteLoad.LOCATING) }
+                c.location.awaitFreshFix()?.lngLat
+            } else null
+            val to = if (here != null && destination.isMyLocation) destination.copy(lngLat = here) else destination
+            val from = if (here != null && s.from?.isMyLocation == true) s.from.copy(lngLat = here) else s.from
+            if (from != s.from || to != destination) _ui.update { it.copy(from = from, to = to) }
+            val previous = if (refreshLocation && s.routeLoad == RouteLoad.READY) {
+                if (transit) transitFrom else routesFrom
+            } else null
+            val start = from?.lngLat ?: here ?: previous ?: run {
                 if (!c.location.hasPermission) null
                 else if (!c.location.isEnabled) {
                     // switched off in the system settings: no use waiting a minute for a position
@@ -3873,6 +3888,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- other apps ---------------------------------------------------------------------------
 
+    init {
+        // The car screen can end navigation while the phone is asking.
+        viewModelScope.launch {
+            nav.map { it?.arrived == true }.distinctUntilChanged().collect { arrived ->
+                if (!arrived) dismissNextTrip()
+            }
+        }
+    }
+
+    fun dismissNextTrip() {
+        _ui.update { it.copy(nextTrip = null) }
+    }
+
+    fun openNextTrip(trip: Incoming.Directions) {
+        if (nav.value?.arrived != true || _ui.value.nextTrip != trip) return
+        stopNavigation()
+        openTrip(trip)
+    }
+
     /** A `geo:` link, a navigation link or shared text from another app. */
     fun onIncoming(incoming: Incoming) {
         if (incoming is Incoming.Import) {
@@ -3885,7 +3919,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             watchLive(incoming.link)
             return
         }
-        if (nav.value != null) {
+        val current = nav.value
+        if (current?.arrived == true && incoming is Incoming.Directions) {
+            _ui.update { it.copy(nextTrip = incoming) }
+            return
+        }
+        if (current != null) {
             // not silently nothing: the trip on the screen is why the link doesn't open
             _notices.trySend(Notice.TRIP_RUNNING)
             return

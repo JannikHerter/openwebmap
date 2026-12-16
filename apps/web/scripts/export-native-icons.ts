@@ -21,6 +21,7 @@ const ICONS: Record<string, string> = {
   bike: "bike",
   walk: "footprints",
   swap: "arrow-down-up",
+  refresh: "rotate-cw",
   plus: "plus",
   minus: "minus",
   locate: "locate-fixed",

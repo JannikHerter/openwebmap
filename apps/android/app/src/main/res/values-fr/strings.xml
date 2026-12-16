@@ -1,20 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="about">À propos</string>
-    <string name="aboutData">Données cartographiques © les contributeurs d\'OpenStreetMap (ODbL). Tuiles et style : Protomaps. Itinéraires : Valhalla.</string>
+    <string name="aboutLicence">OpenWebMap est un logiciel libre sous licence AGPL-3.0.</string>
+    <string name="aboutSource">Code source sur GitHub</string>
+    <string name="aboutPrivacyTitle">Confidentialité</string>
+    <string name="aboutPrivacy">OpenWebMap ne nécessite aucun compte et ne suit pas votre activité. Les lieux enregistrés et les destinations récentes restent sur cet appareil. Pour les cartes, les recherches et les itinéraires, l’application utilise uniquement le serveur indiqué ci-dessus.</string>
+    <string name="aboutMapTitle">Cartes et itinéraires</string>
+    <string-array name="aboutData">
+        <item>Données cartographiques © contributeurs d’OpenStreetMap (ODbL)</item>
+        <item>Tuiles cartographiques de Protomaps</item>
+        <item>Style cartographique d’OpenWebMap</item>
+        <item>Calcul des itinéraires avec Valhalla</item>
+    </string-array>
+    <string name="aboutImageryTitle">Photos aériennes et images satellites</string>
+    <string name="attrAerial">Photos aériennes des instituts géographiques nationaux et régionaux</string>
+    <string name="attrImagery">Image satellite – Union européenne, contient des données Copernicus Sentinel modifiées (%1$d)</string>
+    <string name="attrImagerySources">Sources des images et licences</string>
+    <string name="aboutTraffic">Les gestionnaires routiers publient les informations de trafic en temps réel sous forme de données ouvertes.</string>
+    <string-array name="aboutTrafficSources">
+        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg et la ville de Hambourg</item>
+        <item>Pays-Bas – NDW</item>
+        <item>Luxembourg – CITA</item>
+        <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
+    </string-array>
+    <string name="aboutAddressesTitle">Numéros de maison dans la recherche</string>
+    <string name="aboutAddressesIntro">Lorsque des numéros de maison manquent dans OpenStreetMap, OpenWebMap convertit les données des registres officiels d’adresses et ajoute les numéros manquants à l’index de recherche.</string>
     <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
-    <string name="aboutAddresses" tools:ignore="TypographyDashes">Les numéros de maison de la recherche viennent aussi des registres officiels d\'adresses, convertis et ajoutés là où OpenStreetMap n\'en a pas : ACT Luxembourg (CC0) ; Régions flamande, wallonne et de Bruxelles-Capitale via SPF BOSA, BeST (CC BY 4.0) ; Datenquelle: LGL, www.lgl-bw.de ; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet] ; GeoSN (tous dl-de/by-2-0, govdata.de/dl-de/by-2-0) ; Geobasis NRW ; Geoportal Berlin (dl-de/zero-2-0) ; © Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0) ; ©swisstopo. Jeux de données et licences : mentions légales.</string>
-    <string name="aboutLicence">Logiciel libre sous licence AGPL-3.0. Code source : github.com/JannikHerter/openwebmap</string>
-    <string name="aboutPrivacy">Pas de compte, pas de pistage. Les lieux enregistrés et les destinations récentes restent sur cet appareil. L\'application ne communique qu\'avec le serveur indiqué ci-dessus.</string>
-    <string name="aboutTraffic">Le trafic en direct provient des données ouvertes des gestionnaires routiers : Autobahn GmbH, MobiData BW, Polizei Hamburg et la ville de Hambourg (Allemagne), NDW (Pays-Bas), CITA (Luxembourg), Verkeerscentrum, Meten-in-Vlaanderen et GIPOD (Flandre).</string>
+    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
+        <item>ACT Luxembourg (CC0)</item>
+        <item>Région flamande, Région wallonne et Région de Bruxelles-Capitale via le SPF BOSA, BeST (CC BY 4.0)</item>
+        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
+        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
+        <item>GeoSN (dl-de/by-2-0)</item>
+        <item>Geobasis NRW (dl-de/zero-2-0)</item>
+        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
+        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
+        <item>©swisstopo</item>
+    </string-array>
+    <string name="aboutAddressLicences">Les mentions légales répertorient les jeux de données et leurs licences.</string>
     <string name="addStop">Ajouter une étape</string>
     <string name="arriveAtStop">Arrivée à l\'étape %1$s</string>
     <string name="arriveBy">Arrivée avant %1$s</string>
     <string name="arrived">Vous êtes arrivé</string>
     <string name="arriveLabel">Arrivée avant…</string>
     <string name="atm">Distributeurs</string>
-    <string name="attrImagery">Photos aériennes : instituts géographiques nationaux et régionaux ; images satellite : Union européenne, contient des données Copernicus Sentinel modifiées</string>
-    <string name="attrImagerySources">Les éditeurs et leurs licences : github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="attribution">Données cartographiques © contributeurs OpenStreetMap</string>
     <string name="avoidFerries">Éviter les ferries</string>
     <string name="avoidHighways">Éviter si possible les autoroutes</string>
@@ -248,6 +277,7 @@
     <string name="stopsBetweenOne">1 arrêt</string>
     <string name="supermarket">Supermarchés</string>
     <string name="swap">Inverser départ et destination</string>
+    <string name="refreshRoute">Actualiser l’itinéraire</string>
     <string name="reverseTrip">Inverser le trajet</string>
     <string name="accent">Couleur d\'accent</string>
     <string name="accentGreen">Vert</string>
@@ -296,6 +326,8 @@
     <string name="transitShort">Transports</string>
     <string name="tripDate">Date : %1$s</string>
     <string name="tripRunning">Une navigation est en cours. Terminez-la pour ouvrir autre chose.</string>
+    <string name="openNextTrip">Terminer la navigation et ouvrir le nouvel itinéraire ?</string>
+    <string name="endAndOpen">Terminer et ouvrir</string>
     <string name="tryAgain">Réessayer</string>
     <string name="unmute">Activer le guidage vocal</string>
     <string name="viaRoads">par</string>

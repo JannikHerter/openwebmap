@@ -812,7 +812,9 @@ test("an outing by public transport plans the way there and back", async ({ page
   const card = page.locator(".outing-card");
   await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
   await expect(card).toContainText("from Hannover");
-  await expect(card).toContainText("hiking time, climbs included");
+  await expect(card).toContainText("4 km/h on level ground");
+  const navigation = await page.locator(".route-summary-main strong").textContent();
+  await expect(card).toContainText(`Navigation estimates ${navigation} for the same route`);
   await expect(card.locator(".leg-chips").first()).toBeVisible();
   await expect(card).toContainText("Last connection home leaves at");
   // the walk starts when the Approach arrives on Saturday: no "arrive" counted from now
@@ -929,6 +931,7 @@ test("hikes by train and bus: a Stage of a waymarked route becomes a hike with a
   const panel = page.getByRole("region", { name: "Hikes by train and bus" });
   const option = panel.locator(".design-tour-option");
   await expect(option).toContainText("Bonn Hbf → Königswinter", { timeout: 30_000 });
+  await expect(panel).toContainText("exclude the walks to and from the stops");
   // the trip there of 1–2 h by default, a Stage of 3–6 h
   expect(asked[0]?.searchParams.get("mintravel")).toBe("3600");
   expect(asked[0]?.searchParams.get("max")).toBe("21600");
@@ -945,7 +948,13 @@ test("hikes by train and bus: a Stage of a waymarked route becomes a hike with a
   const body = (await traced).postDataJSON() as { shape: unknown[]; elevation_interval?: number };
   expect(body.shape.length).toBeGreaterThan(2);
   expect(body.elevation_interval).toBeGreaterThan(0);
-  await expect(page.locator(".route-summary").first()).toBeVisible({ timeout: 45_000 });
+  const summary = page.locator(".route-summary");
+  await expect(summary).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText(stage.route.name)).toBeVisible();
+  await expect(page.getByText(/may differ from the marked trail/)).toBeVisible();
+  await page.locator(".route-toolbar").getByText("Trip tools").click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByText(stage.route.name)).toHaveCount(0);
 });
 
 test("hikes by train and bus: a Stage without heights shows no climb, not 0 m", async ({

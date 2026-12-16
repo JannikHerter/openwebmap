@@ -192,6 +192,7 @@ export function HikesPanel() {
       {status === "unavailable" ? <p className="status error">{t("hikesUnavailable")}</p> : null}
       {status === "unknown" ? <p className="status">{t("hikesRouteUnknown")}</p> : null}
       {status === "done" && !stages.length ? <p className="status">{t("hikesNone")}</p> : null}
+      {stages.length ? <p className="hint">{t("hikesTrailOnly")}</p> : null}
       {stages.length ? (
         <ol className="design-tour-list">
           {stages.map((s, i) => (

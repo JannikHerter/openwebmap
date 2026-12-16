@@ -64,6 +64,12 @@ export interface Report {
   kind?: "menu";
 }
 
+/** A Stage carries its trail name with its geometry. Imported tracks have no trail name. */
+export interface FollowedTrack {
+  points: LngLat[];
+  stageName?: string;
+}
+
 export interface AppState {
   view: View;
   place?: Place;
@@ -110,8 +116,8 @@ export interface AppState {
    * faster way it had already looked up): the router isn't asked again for them.
    */
   takenRoute?: string;
-  /** Imported GPX track to follow; see `activeTrack`. */
-  track?: LngLat[];
+  /** Track to follow while its ends match the trip (see `activeTrack`). */
+  track?: FollowedTrack;
   selectedRoute: number;
   routeStatus: RouteStatus;
   /** Index of the waypoint the next map click will set. */
@@ -188,7 +194,7 @@ export type Action =
       waypoints: Place[];
       outing: OutingSettings;
       leave: number;
-      track?: LngLat[];
+      track?: FollowedTrack;
     }
   | { type: "showHikes"; route?: { id: string; name: string }; at?: LngLat }
   | { type: "setWaypoint"; index: number; place: Place | null }
@@ -277,21 +283,27 @@ export const initialState: AppState = {
 
 const TRACK_KEY = "owm:track";
 
-/** A followed GPX track survives a reload of the tab (it's too long for the URL). */
-export function restoredTrack(): LngLat[] | undefined {
+/** A followed track survives a reload of the tab (it's too long for the URL). */
+export function restoredTrack(): FollowedTrack | undefined {
   try {
-    const raw = JSON.parse(sessionStorage.getItem(TRACK_KEY) ?? "null") as unknown;
-    if (!Array.isArray(raw) || raw.length < 2) return undefined;
-    const ok = raw.every(
+    const raw = JSON.parse(sessionStorage.getItem(TRACK_KEY) ?? "null") as
+      | { points?: unknown; stageName?: unknown }
+      | unknown[]
+      | null;
+    // Older tabs stored the points alone.
+    const { points, stageName } = Array.isArray(raw) ? { points: raw } : (raw ?? {});
+    if (!Array.isArray(points) || points.length < 2) return undefined;
+    const ok = points.every(
       (p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number"),
     );
-    return ok ? (raw as LngLat[]) : undefined;
+    if (!ok) return undefined;
+    return { points, ...(typeof stageName === "string" ? { stageName } : {}) };
   } catch {
     return undefined;
   }
 }
 
-export function rememberTrack(track: LngLat[] | undefined): void {
+export function rememberTrack(track: FollowedTrack | undefined): void {
   try {
     if (track) sessionStorage.setItem(TRACK_KEY, JSON.stringify(track));
     else sessionStorage.removeItem(TRACK_KEY);
@@ -313,9 +325,10 @@ export function isLoop(waypoints: Array<Place | null>): boolean {
   );
 }
 
-/** The GPX track, as long as the trip still runs between its two ends. */
+/** The track, as long as the trip still runs between its two ends. */
 export function activeTrack(state: AppState): LngLat[] | undefined {
-  const { track, waypoints } = state;
+  const track = state.track?.points;
+  const { waypoints } = state;
   if (!track || waypoints.length !== 2) return undefined;
   // On reload the directions URL has six decimals, but the stored track keeps full precision.
   const same = (stop: LngLat | undefined, end: LngLat | undefined) =>
@@ -595,7 +608,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "directions",
         waypoints: action.waypoints,
-        track: action.track,
+        track: { points: action.track },
       };
     }
     case "clearTrack": {

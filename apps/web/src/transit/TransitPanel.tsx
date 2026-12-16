@@ -249,6 +249,21 @@ function firstTransit(it: TransitItinerary): TransitLeg | undefined {
   return it.legs.find((l) => l.kind === "transit");
 }
 
+/** The service checks the first and last walks, even ones too short for LegChips. */
+function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
+  return itinerary.legs.map((leg, i) => {
+    if (!leg.steps && !leg.stepsUnchecked) return null;
+    return (
+      <span className="leg-alert" key={leg.start}>
+        <Icon name="warning" size={14} />
+        {leg.steps
+          ? t(i === 0 ? "stepsToFirstStop" : "stepsFromLastStop")
+          : t(i === 0 ? "uncheckedToFirstStop" : "uncheckedFromLastStop")}
+      </span>
+    );
+  });
+}
+
 function ItineraryOption({
   itinerary,
   everyMin,
@@ -275,6 +290,7 @@ function ItineraryOption({
       </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
+      <WalkWarnings itinerary={itinerary} />
       {first ? (
         <span className="itinerary-meta muted">
           {t("transitFromStop", { time: formatTime(new Date(first.start)), stop: first.from.name })}
@@ -689,6 +705,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
                 {" · "}
                 {formatTime(new Date(selected.start))} – {formatTime(new Date(selected.end))}
               </span>
+              <WalkWarnings itinerary={selected} />
             </div>
           </div>
           {fare ? (

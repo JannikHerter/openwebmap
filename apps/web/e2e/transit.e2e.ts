@@ -58,6 +58,46 @@ test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with l
   await expect.poll(drawn).toEqual([false, false]);
 });
 
+test("wheelchair walks warn on each connection before selection, even for short walks", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  const plan = structuredClone(connections);
+  const lastWalk = plan.itineraries[0]?.legs.at(-1);
+  const firstWalk = plan.itineraries[1]?.legs[0];
+  if (!lastWalk || !firstWalk) throw new Error("Missing walks in the Köln fixture");
+  Object.assign(lastWalk, { steps: true, duration: 45, distance: 50 });
+  Object.assign(firstWalk, { stepsUnchecked: true });
+  await page.route("**/api/transit/v6/plan?*", (route) => route.fulfill({ json: plan }));
+  await page.goto(`${KOELN_DUESSELDORF}&wc=1`);
+
+  const choices = page.locator(".itinerary-option");
+  await expect(choices).toHaveCount(3);
+  const steps = "Steps or escalator from the last stop";
+  const unchecked = "Couldn’t check for steps to the first stop";
+  await expect(choices.nth(0)).toHaveAccessibleName(
+    /line RB 48.*Steps or escalator from the last stop/,
+  );
+  await expect(choices.nth(0).getByText(steps)).toBeVisible();
+  await expect(choices.nth(1)).toHaveAccessibleName(new RegExp(unchecked));
+  await expect(choices.nth(1).getByText(unchecked)).toBeVisible();
+  await expect(choices.nth(2).locator(".leg-alert")).toHaveCount(0);
+  expect(
+    await choices.evaluateAll((rows) => rows.every((r) => r.scrollWidth <= r.clientWidth)),
+  ).toBe(true);
+
+  await choices.nth(0).click();
+  const summary = page.locator(".transit-results .route-summary");
+  await expect(summary).toContainText(steps);
+  await expect(page.locator(".legs .walk-leg").last()).toHaveText(/50 m\nThis walk has steps/, {
+    useInnerText: true,
+  });
+  await choices.nth(1).click();
+  await expect(summary).toContainText(unchecked);
+  await expect(summary).not.toContainText(steps);
+});
+
 test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ page }) => {
   await page.goto(AMSTERDAM_UTRECHT);
   const first = page.locator(".itinerary-option").first();
@@ -177,7 +217,7 @@ test("park and ride asks for a drive at the start only, not in a wheelchair", as
   ).toBe(false);
   // in a wheelchair the option goes away and the plans don't drive
   const wc = plans.length;
-  await page.getByLabel("Wheelchair: step-free walks").check();
+  await page.getByLabel("Wheelchair – prefer step-free walks").check();
   await expect(page.getByLabel("Drive to a P+R car park")).toHaveCount(0);
   await expect.poll(() => plans.length).toBeGreaterThan(wc);
   expect(plans.slice(wc).filter(drives)).toEqual([]);

@@ -48,9 +48,10 @@ describe("hikes", () => {
       ["stop:b", "Roth"],
     ]);
     // the stops at both ends of the track: the trip follows it (state.ts activeTrack)
-    expect(trip.track[0]).toEqual([6.7, 50.3]);
-    expect(trip.track[1]).toEqual([6.701, 50.301]);
-    expect(trip.track.at(-1)).toEqual([6.6, 50.2]);
-    expect(trip.track).toHaveLength(5);
+    expect(trip.track.stageName).toBe("Eifelsteig");
+    expect(trip.track.points[0]).toEqual([6.7, 50.3]);
+    expect(trip.track.points[1]).toEqual([6.701, 50.301]);
+    expect(trip.track.points.at(-1)).toEqual([6.6, 50.2]);
+    expect(trip.track.points).toHaveLength(5);
   });
 });

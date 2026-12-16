@@ -3148,6 +3148,12 @@ details[open] > summary:not(.plain)::after {
   margin: 14px -4px 0;
 }
 
+.route-actions > .fact {
+  grid-column: 1 / -1;
+  margin-inline: 4px;
+  font-size: 0.9em;
+}
+
 .tile-button {
   display: flex;
   flex-direction: column;
@@ -5123,8 +5129,17 @@ body:has(.measure-bar) .offline-notice {
   font-weight: 600;
 }
 .itinerary-option .leg-chips,
+.itinerary-option .leg-alert,
 .itinerary-option .itinerary-meta {
   grid-column: 1 / -1;
+}
+.itinerary-option .leg-alert,
+.route-summary .leg-alert {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: color-mix(in srgb, var(--warn) 90%, var(--fg));
+  font-weight: 600;
 }
 .itinerary-meta {
   font-size: 0.85em;
@@ -5239,6 +5254,7 @@ body:has(.measure-bar) .offline-notice {
   margin: 4px 0 0;
 }
 .leg-alert {
+  display: block;
   font-size: 0.85em;
   margin: 4px 0;
   color: var(--warn);

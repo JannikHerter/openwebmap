@@ -76,6 +76,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
@@ -563,6 +564,46 @@ class AppFlowTest {
     }
 
     @Test
+    fun directionsLinkAfterArrivalNeedsConfirmation() {
+        app.container.settings.update { it.copy(simulate = true) }
+        val first = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&names=Dom%7CRudolfplatz&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(first)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        compose.onNodeWithTag("startButton").performClick()
+        fun openNextRoute() {
+            val link = "https://openwebmap.org/?dir=6.0919%2C50.7679%3B5.7055%2C50.8501&names=Aachen+Hbf%7CMaastricht&mode=auto"
+            scenario!!.onActivity { activity ->
+                // ActivityScenario only tracks lifecycle events matching the original launch intent.
+                val original = activity.intent
+                val next = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(activity, MainActivity::class.java)
+                InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(activity, next)
+                activity.intent = original
+            }
+        }
+
+        waitForTag("navBanner")
+        openNextRoute()
+        waitForText(app.getString(R.string.tripRunning))
+        waitForTag("navArrived", timeoutMs = 90_000)
+
+        openNextRoute()
+        waitForText("Maastricht")
+        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+        compose.onNodeWithText(app.getString(R.string.endAndOpen)).assertDoesNotExist()
+        compose.onNodeWithTag("navArrived").assertIsDisplayed()
+        assertTrue(app.container.navigation.state.value!!.arrived)
+
+        openNextRoute()
+        waitForText("Maastricht")
+        compose.onNodeWithText(app.getString(R.string.endAndOpen)).performClick()
+        waitForTag("route-0")
+        assertNull(app.container.navigation.state.value)
+        compose.onNodeWithTag("fromField").assertTextEquals("Aachen Hbf")
+        compose.onNodeWithTag("toField").assertTextEquals("Maastricht")
+        compose.onNodeWithTag("startButton").assertIsDisplayed()
+    }
+
+    @Test
     fun turningTheDeviceAndRecreatingTheActivityKeepTheRoute() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -1018,6 +1059,48 @@ class AppFlowTest {
     }
 
     @Test
+    fun refreshUsesANewPositionAndKeepsTheRestOfTheTrip() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        val trip = "http://localhost:8080/?dir=;6.95,50.94;6.9399,50.9362&names=|Neumarkt|Rudolfplatz" +
+            "&mode=auto&avoid=tolls&at=2030-07-12T08:30:00Z&arrive=1"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        fun carTrip() = fakeHttp().routeRequests.last { "\"date_time\"" in it }
+        val original = carTrip()
+        assertTrue("6.9583" in original && "\"use_tolls\":0.0" in original && "\"type\":2" in original)
+        val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
+        refresh.assertIsDisplayed()
+        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { dir ->
+            File(dir).mkdirs()
+            val panel = compose.onNodeWithTag("directionsPanel").captureToImage().asAndroidBitmap()
+            File(dir, "refresh-route.png").outputStream().use { panel.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+
+        // Even a fix young enough to start a trip predates the tap. Wait for the next one.
+        val phone = app.container.location as FakeLocation
+        runBlocking { phone.moveTo(COLOGNE, android.os.SystemClock.elapsedRealtime() - 5_000) }
+        refresh.performClick()
+        waitForTag("routesReloading")
+        refresh.assertIsNotEnabled()
+        assertEquals(1, shown("route-0"))
+        runBlocking { phone.moveTo(LngLat(6.9531, COLOGNE.lat)) }
+        compose.waitUntil(10_000) { shown("routesReloading") == 0 }
+        assertEquals(original.replace("6.9583", "6.9531"), carTrip())
+        val model = vm()
+        assertNull(model.ui.value.from)
+
+        // Reversing makes "Your location" the destination. It still moves on refresh.
+        compose.onNodeWithTag("reverseTrip").performClick()
+        waitForTag("route-0")
+        val reversed = carTrip()
+        assertTrue("6.9531" in reversed)
+        runBlocking { phone.moveTo(LngLat(6.9512, COLOGNE.lat)) }
+        refresh.performClick()
+        compose.waitUntil(10_000) { model.ui.value.to?.lngLat?.lon == 6.9512 && shown("routesReloading") == 0 }
+        assertEquals(reversed.replace("6.9531", "6.9512"), carTrip())
+    }
+
+    @Test
     fun changingARouteOptionKeepsTheRoutesOnTheScreenUntilTheNewOnesAreThere() {
         org.junit.Assume.assumeFalse("needs the slow fake router", live)
         launch()
@@ -1348,6 +1431,56 @@ class AppFlowTest {
         waitForTag("placeForecast")
         // The label resolved to exactly the same coordinates. Keep the first requests.
         assertEquals(listOf("air", "forecast", "warnings"), fakeHttp().weatherRequests.sorted())
+    }
+
+    @Test
+    fun streetPhotoHintsLeaveTheReachableAreaClear() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+
+        fun togglePhotos() {
+            compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+            compose.onNodeWithTag("layerStreetPhotos").performScrollTo().performClick()
+            Espresso.pressBack()
+        }
+        togglePhotos()
+        val hint = app.getString(R.string.streetPhotosHint)
+        val zoom = app.getString(R.string.streetPhotosZoomIn)
+        waitForText(hint)
+
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        compose.onNodeWithTag("reachChip").performScrollTo().performClick()
+        waitForTag("reachPanel")
+        compose.onNodeWithTag("reach-WALK").performClick()
+        compose.onNodeWithTag("reach-30").performClick()
+        waitForText(app.getString(R.string.reachTitle, 30))
+        compose.waitUntil(10_000) { vm.ui.value.reach?.load == org.openwebmap.app.ui.Load.DONE }
+        assertTrue(vm.prefs.value.layers.streetPhotos)
+        compose.onNodeWithText(hint).assertDoesNotExist()
+        compose.onNodeWithText(zoom).assertDoesNotExist()
+
+        pressBack()
+        waitForTag("placePanel")
+        pressBack()
+        waitForText(hint)
+        compose.onNodeWithTag("dismissStreetHint").performClick()
+        compose.onNodeWithText(hint).assertDoesNotExist()
+        assertTrue(vm.prefs.value.layers.streetPhotos)
+
+        // Zooming out must not bring the other instruction back. Switching on again can.
+        scenario!!.onActivity { vm.zoomBy(-10.0) }
+        compose.waitUntil(15_000) { vm.prefs.value.camera?.third?.let { it < STREET_TILES_MIN_ZOOM } == true }
+        compose.onNodeWithText(zoom).assertDoesNotExist()
+        togglePhotos()
+        togglePhotos()
+        waitForText(zoom)
+        compose.onNodeWithTag("dismissStreetHint").performClick()
+        compose.onNodeWithText(zoom).assertDoesNotExist()
+        assertTrue(vm.prefs.value.layers.streetPhotos)
     }
 
     @Test
