@@ -604,7 +604,7 @@ scripts/data/monthly-update.sh owm@62.83.174.116
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
-   tiles terrain search routing overlays"`: the box starts downloading the basemap, the
+   tiles terrain overture search routing overlays"`: the box starts downloading the basemap, the
    world overview and the terrain (the `tiles` phase, [below](#the-tiles-phase)) and
    building the search index (the `search` phase, [below](#the-search-phase)) while this
    machine builds the rest (~12 GB RAM at the peak with Valhalla's default tile cache, the
@@ -636,7 +636,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Data | How often | How |
 |---|---|---|
 | Traffic | continuous | traffic service |
-| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
+| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overture.sh` (the Overture places OSM lacks, for the overlays and search: [overture-places.md](data-sources/overture-places.md)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
 | Venue outlines ("At this place" on the card) | with the OSM extract | `scripts/data/build-venues.sh` (~4 min, `data/geocoder/venues.geojsonl`, restarts the geocoder; without it the cards just have no such section). A box without `region.osm.pbf` (the first copy above left it out) gets the file by rsync from a dev machine, or runs `scripts/data/download.sh osm` first |
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |

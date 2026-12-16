@@ -1,5 +1,6 @@
 import { packText, unpackText } from "../lib/transfer.ts";
 import type { Place } from "../search/photon.ts";
+import { OVERTURE_ID, overtureId, overtureRef, overtureTagsFromRef } from "./overture.ts";
 import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "./saved.ts";
 
 /**
@@ -8,10 +9,12 @@ import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "./saved.ts"
  * has the link sees the list on the map and can save a copy. See
  * docs/research/2026-12-shared-lists.md for the comparison with a stored, encrypted list.
  *
- * The format is compact (a link of 50 places stays short enough for a QR code) and versioned:
- * `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm, category, address, note], …]}` with
+ * The format is compact (a link of 50 OSM places stays short enough for a QR code; Overture's,
+ * with their ids, about 30) and versioned:
+ * `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm, category, address, note, overture], …]}` with
  * coordinates to 5 decimals (about 1 m) and empty strings for what a place doesn't have
- * (trailing ones left out).
+ * (trailing ones left out). `overture` is a place from Overture Maps: "<source>/<id>" (overtureRef;
+ * older readers leave it out).
  */
 export const LIST_PARAM = "list";
 
@@ -32,12 +35,18 @@ const OSM_LETTERS = { n: "node", w: "way", r: "relation" } as const;
 
 const round = (v: number) => Math.round(v * 1e5) / 1e5;
 
+const coordKey = (p: Place) => `${round(p.lngLat[0])},${round(p.lngLat[1])}`;
+
 /**
  * What makes two places the same one, whatever their ids: saved places have ids of different
- * forms (search: "W123", links: "w123"), and a pin's coordinates are shared to 5 decimals.
+ * forms (search: "W123", links: "w123"), a place from Overture Maps has its id (two practices
+ * of one house share coordinates), and a pin's coordinates are shared to 5 decimals.
  */
-export const placeKey = (p: Place) =>
-  p.osm ? `${p.osm.type}${p.osm.id}` : `${round(p.lngLat[0])},${round(p.lngLat[1])}`;
+export const placeKey = (p: Place) => {
+  if (p.osm) return `${p.osm.type}${p.osm.id}`;
+  const overture = overtureId(p);
+  return overture ? `overture:${overture}` : coordKey(p);
+};
 
 /**
  * The places of a list as they are shared: never home or work (that's where someone lives),
@@ -50,9 +59,10 @@ export function shareablePlaces(
   withNotes: boolean,
   saved: SavedPlace[] = places,
 ): SavedPlace[] {
-  const homes = new Set(saved.filter((p) => p.label).map(placeKey));
+  // (by coordinates too: a copy of home saved as a place there)
+  const homes = new Set(saved.filter((p) => p.label).flatMap((p) => [placeKey(p), coordKey(p)]));
   return places.flatMap((p) => {
-    if (p.label || homes.has(placeKey(p))) return [];
+    if (p.label || homes.has(placeKey(p)) || homes.has(coordKey(p))) return [];
     const { label: _label, list: _list, note, ...place } = p;
     return [{ ...place, ...(withNotes && note ? { note } : {}) }];
   });
@@ -68,6 +78,7 @@ export function encodeList(list: SharedList): string {
       p.category ?? "",
       p.address ?? "",
       p.note ?? "",
+      overtureRef(p) ?? "",
     ];
     while (row.length > 3 && row[row.length - 1] === "") row.pop();
     return row;
@@ -93,7 +104,7 @@ export function decodeList(json: string): SharedList | undefined {
   const keys = new Set<string>();
   for (const row of p.slice(0, MAX_SHARED_PLACES)) {
     if (!Array.isArray(row)) continue;
-    const [rawName, rawLon, rawLat, osm, category, address, note] = row as unknown[];
+    const [rawName, rawLon, rawLat, osm, category, address, note, overture] = row as unknown[];
     if (typeof rawLon !== "number" || typeof rawLat !== "number") continue;
     if (
       !Number.isFinite(rawLon) ||
@@ -106,9 +117,19 @@ export function decodeList(json: string): SharedList | undefined {
     const [lon, lat] = [round(rawLon), round(rawLat)];
     const osmMatch = typeof osm === "string" ? /^([nwr])([1-9]\d{0,14})$/.exec(osm) : null;
     // (the ids search gives: places saved from a shared list are like the others)
-    const id = osmMatch ? osmMatch[0].toUpperCase() : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`;
+    const tags = osmMatch ? undefined : overtureTagsFromRef(overture);
+    const id = osmMatch
+      ? osmMatch[0].toUpperCase()
+      : tags?.[OVERTURE_ID]
+        ? `overture:${tags[OVERTURE_ID]}`
+        : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`;
     const placeName = text(rawName, 200) || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    const place: SavedPlace = { id, name: placeName, lngLat: [lon, lat] };
+    const place: SavedPlace = {
+      id,
+      name: placeName,
+      lngLat: [lon, lat],
+      ...(tags ? { tags } : {}),
+    };
     if (osmMatch?.[1] && osmMatch[2])
       place.osm = {
         type: OSM_LETTERS[osmMatch[1] as keyof typeof OSM_LETTERS],

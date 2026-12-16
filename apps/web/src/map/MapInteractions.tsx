@@ -5,6 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { readStored } from "../lib/storage.ts";
 import { kindLabel } from "../place/osmLabels.ts";
+import { OVERTURE_SOURCE } from "../place/overture.ts";
 import {
   resolveTapped,
   type SavedPlace,
@@ -125,15 +126,21 @@ async function enrichPoi(tapped: Place): Promise<Place> {
   }
 }
 
+interface MapPoi {
+  name: string;
+  lngLat: LngLat;
+  kind?: string;
+  named: boolean;
+  /** An Overture place's source (place/overture.ts). */
+  overture?: string;
+}
+
 /**
  * The map POI under a click: icons are small, so a few pixels around the point count, and
  * the nearest wins. One without a name (a bench, bicycle parking) is named by its kind; the
  * pointer cursor shows over those too, so they have to open something.
  */
-export function poiAt(
-  map: maplibregl.Map,
-  point: { x: number; y: number },
-): { name: string; lngLat: LngLat; kind?: string; named: boolean } | undefined {
+export function poiAt(map: maplibregl.Map, point: { x: number; y: number }): MapPoi | undefined {
   const r = 6;
   const features = map.queryRenderedFeatures(
     [
@@ -142,7 +149,7 @@ export function poiAt(
     ],
     { layers: POI_LAYERS.filter((l) => map.getLayer(l)) },
   );
-  let best: { name: string; lngLat: LngLat; kind?: string; named: boolean } | undefined;
+  let best: MapPoi | undefined;
   let bestD = Number.POSITIVE_INFINITY;
   for (const f of features) {
     // hidden behind a 3D building: not there for a click either
@@ -157,7 +164,15 @@ export function poiAt(
     const d = Math.hypot(p.x - point.x, p.y - point.y) + (label ? 0 : 4);
     if (d < bestD) {
       bestD = d;
-      best = { name, lngLat, named: !!label, ...(kind ? { kind } : {}) };
+      // a place from Overture Maps (the extra POI layer): its source, for the card's credit
+      const overture = f.properties?.overture ? String(f.properties.overture) : undefined;
+      best = {
+        name,
+        lngLat,
+        named: !!label,
+        ...(kind ? { kind } : {}),
+        ...(overture ? { overture } : {}),
+      };
     }
   }
   return best;
@@ -353,13 +368,14 @@ export function MapInteractions() {
         return;
       }
       if (poi) {
-        const { lngLat: coords, name, kind } = poi;
+        const { lngLat: coords, name, kind, overture } = poi;
         const provisionalId = `poi:${name}:${coords[0].toFixed(6)},${coords[1].toFixed(6)}`;
         const tapped: Place = {
           id: provisionalId,
           name,
           lngLat: coords,
           ...(kind ? { category: `amenity=${kind}` } : {}),
+          ...(overture ? { tags: { [OVERTURE_SOURCE]: overture } } : {}),
         };
         // saved already: that one at once (its star filled), also offline. A nameless one
         // ("Bicycle parking") only by its own spot, not by a name others of its kind share.

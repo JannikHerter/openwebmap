@@ -112,8 +112,15 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   const name = tidyName(
     p.name ?? ([p.street, p.housenumber].filter(Boolean).join(" ") || p.city || p.country || "?"),
   );
+  // (an Overture place by its own id: stays the same bookmark when the data is rebuilt)
+  const overture = p.extra?.["overture:id"];
   const place: Place = {
-    id: p.osm_type && p.osm_id ? `${p.osm_type}${p.osm_id}` : `${f.geometry.coordinates.join(",")}`,
+    id:
+      p.osm_type && p.osm_id
+        ? `${p.osm_type}${p.osm_id}`
+        : overture
+          ? `overture:${overture}`
+          : `${f.geometry.coordinates.join(",")}`,
     name,
     lngLat: f.geometry.coordinates,
   };

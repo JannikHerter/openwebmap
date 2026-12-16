@@ -324,6 +324,9 @@ are Nominatim's:
   They have no OSM id, and conflate doesn't count them, so the next import (which compares
   with the live index) writes them again. `import-geocoder.sh` does this when
   `scripts/data/download-addresses.sh` has fetched the registers.
+- The shops, doctors and offices only Overture Maps knows (ADR 0020,
+  `docs/data-sources/overture-places.md`) are dump lines too, without an OSM id, from
+  `scripts/data/build-overture.sh`; their `overture:source` tag names the source on the card.
 - A house number of a named place or of an unnamed shop (a café with an address) points to
   that place's document instead of carrying its own OSM id: an address search returns the
   café, once, as Photon does.

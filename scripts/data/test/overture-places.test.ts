@@ -1,0 +1,269 @@
+// scripts/data/overture-places.sql: the Overture places OSM lacks, with DuckDB (the version
+// build-overture.sh installs into data/bin; CI installs it too) on a handful of places made
+// here in Overture's schema.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { OVERTURE_SOURCES } from "../../../apps/web/src/place/overture.ts";
+import { categoriesCsv } from "../overture-categories.ts";
+
+const SQL = resolve(import.meta.dirname, "../overture-places.sql");
+const DUCKDB = resolve(import.meta.dirname, "../../../data/bin/duckdb");
+
+interface Fixture {
+  id: string;
+  name: string;
+  at: [number, number];
+  hierarchy: string[];
+  confidence?: number;
+  country?: string;
+  status?: string;
+  brand?: string;
+  dataset?: string;
+  freeform?: string;
+  phone?: string;
+}
+
+const q = (s: string | undefined) => (s === undefined ? "NULL" : `'${s.replaceAll("'", "''")}'`);
+const row = (p: Fixture) => `(
+  ${q(p.id)},
+  {'primary': ${q(p.name)}},
+  {'wikidata': ${q(p.brand)}},
+  {'xmin': ${p.at[0]}, 'ymin': ${p.at[1]}, 'xmax': ${p.at[0]}, 'ymax': ${p.at[1]}},
+  {'primary': ${q(p.hierarchy.at(-1))}, 'hierarchy': [${p.hierarchy.map(q).join(", ")}]},
+  ${p.confidence ?? 0.95},
+  ['https://example.org/${p.id}'],
+  [${q(p.phone ?? "+49 221 1234")}],
+  [{'freeform': ${q(p.freeform ?? "Hauptstraße 5")}, 'locality': 'Köln', 'postcode': '50667',
+    'country': ${q(p.country ?? "DE")}}],
+  [{'dataset': ${q(p.dataset ?? "meta")}}],
+  ${q(p.status ?? "open")}
+)`;
+
+// Köln, around the cathedral (and one in Leer)
+const PLACES: Fixture[] = [
+  // only Overture knows it
+  {
+    id: "ov-dentist",
+    name: "Zahnarztpraxis Dr. Mehring",
+    at: [6.958, 50.941],
+    hierarchy: ["health_care", "dentist", "dental_clinic"],
+    dataset: "BrightQuery",
+    // the country code twice, as Overture has a fifth of the German numbers
+    phone: "+4949221123456",
+  },
+  {
+    id: "ov-pizza",
+    name: "Pizzeria Bella",
+    // in Leer, whose area code 0491 makes "+49 491 …" look the same: it stays
+    at: [7.45, 53.23],
+    hierarchy: ["food_and_drink", "restaurant", "pizza_restaurant"],
+    phone: "+49491123456",
+  },
+  // OSM has them: the same name a bit differently, the same chain, a rare word in common
+  { id: "ov-same", name: "Café Reichard", at: [6.9571, 50.9411], hierarchy: ["cafe"] },
+  // in capitals, which fold to the same as OSM's spelling without the umlaut
+  { id: "ov-caps", name: "ÖZLEM", at: [6.9531, 50.9431], hierarchy: ["beauty_salon"] },
+  {
+    id: "ov-chain",
+    name: "Lidl Filiale Köln Altstadt",
+    at: [6.9551, 50.9391],
+    hierarchy: ["shopping", "grocery_store"],
+    brand: "Q151954",
+  },
+  {
+    id: "ov-rare",
+    name: "Physiotherapie Schwaderlapp",
+    at: [6.9521, 50.9401],
+    hierarchy: ["health_care", "physical_therapy"],
+  },
+  // not taken: unsure, closed, abroad, a dropped and an unlisted category
+  {
+    id: "ov-unsure",
+    name: "Kiosk 7",
+    at: [6.961, 50.945],
+    hierarchy: ["shopping"],
+    confidence: 0.5,
+  },
+  {
+    id: "ov-closed",
+    name: "Alte Buchhandlung",
+    at: [6.962, 50.946],
+    hierarchy: ["bookstore"],
+    status: "permanently_closed",
+  },
+  {
+    id: "ov-abroad",
+    name: "Boulangerie",
+    at: [6.963, 50.947],
+    hierarchy: ["bakery"],
+    country: "FR",
+  },
+  {
+    id: "ov-hospital",
+    name: "Klinik am Dom",
+    at: [6.964, 50.948],
+    hierarchy: ["health_care", "hospital"],
+  },
+  { id: "ov-factory", name: "Fabrik GmbH", at: [6.965, 50.949], hierarchy: ["manufacturer"] },
+  // a dropped category below a listed one: dropped too, not drawn as its parent
+  {
+    id: "ov-delivery",
+    name: "Lieferblitz",
+    at: [6.967, 50.952],
+    hierarchy: ["food_and_drink", "restaurant", "food_delivery_service"],
+  },
+  // a source whose licence we haven't checked
+  {
+    id: "ov-unknown",
+    name: "Bäckerei Neuland",
+    at: [6.966, 50.951],
+    hierarchy: ["bakery"],
+    dataset: "NewSource",
+  },
+  // Overture's own double: the surer one stays
+  {
+    id: "ov-double-a",
+    name: "Friseur Haarscharf",
+    at: [6.97, 50.95],
+    hierarchy: ["hair_salon"],
+    confidence: 0.9,
+  },
+  {
+    id: "ov-double-b",
+    name: "Friseur Haarscharf",
+    at: [6.9702, 50.9501],
+    hierarchy: ["hair_salon"],
+    confidence: 0.8,
+  },
+];
+
+const OSM = [
+  { lon: 6.957, lat: 50.941, name: "Cafe Reichard" },
+  { lon: 6.955, lat: 50.939, name: "Lidl", brand: "Lidl", brand_wikidata: "Q151954" },
+  { lon: 6.952, lat: 50.9395, name: "Praxis Schwaderlapp" },
+  { lon: 6.953, lat: 50.943, name: "Oezlem" },
+];
+
+let dir = "";
+let warnings = "";
+const out = () => join(dir, "out");
+const lines = (file: string) =>
+  readFileSync(join(out(), file), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+
+describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "owm-overture-"));
+    execFileSync("mkdir", ["-p", out()]);
+    const parquet = join(dir, "places.parquet");
+    const fixtures = `COPY (SELECT * FROM (VALUES ${PLACES.map(row).join(",\n")}) AS t(id, names,
+      brand, bbox, taxonomy, confidence, websites, phones, addresses, sources, operating_status))
+      TO '${parquet}' (FORMAT parquet);`;
+    execFileSync(DUCKDB, ["-no-agent", "-bail"], { input: fixtures });
+    writeFileSync(join(dir, "osm.jsonl"), `${OSM.map((o) => JSON.stringify(o)).join("\n")}\n`);
+    writeFileSync(join(dir, "categories.csv"), categoriesCsv());
+    const vars = [
+      `SET VARIABLE places = '${parquet}';`,
+      `SET VARIABLE osm = '${join(dir, "osm.jsonl")}';`,
+      `SET VARIABLE categories = '${join(dir, "categories.csv")}';`,
+      "SET VARIABLE countries = ['DE', 'NL'];",
+      "SET VARIABLE bbox = [2.5, 45.8, 17.2, 55.1];",
+      `SET VARIABLE out = '${out()}';`,
+    ].join("\n");
+    warnings = execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+      input: `${vars}\n${readFileSync(SQL, "utf8")}`,
+      encoding: "utf8",
+    });
+  });
+  afterAll(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("keeps only what OSM lacks, of the places Overture is sure of", () => {
+    const names = lines("places.geojsonl").map((f) => f.properties.name);
+    expect(names.sort()).toEqual([
+      "Friseur Haarscharf",
+      "Pizzeria Bella",
+      "Zahnarztpraxis Dr. Mehring",
+    ]);
+  });
+
+  it("draws them as our POI kinds, with the source for the credit", () => {
+    const byName = Object.fromEntries(lines("places.geojsonl").map((f) => [f.properties.name, f]));
+    const dentist = byName["Zahnarztpraxis Dr. Mehring"];
+    expect(dentist.geometry).toEqual({ type: "Point", coordinates: [6.958, 50.941] });
+    // (no kind_detail: nothing written for what a place hasn't)
+    expect(dentist.properties).toEqual({
+      kind: "dentist",
+      name: "Zahnarztpraxis Dr. Mehring",
+      overture: "BrightQuery",
+    });
+    // ids that the layer's OSM places (× 10 + 1–3) never have
+    expect(dentist.id % 10).toBe(4);
+    expect(Number.isSafeInteger(dentist.id)).toBe(true);
+    expect(byName["Pizzeria Bella"].properties).toMatchObject({
+      kind: "restaurant",
+      kind_detail: "pizza",
+    });
+  });
+
+  it("writes Photon dump lines without an OSM id for search", () => {
+    const [dentist] = lines("places.jsonl")
+      .map((l) => l.content[0])
+      .filter((c) => c.name.name === "Zahnarztpraxis Dr. Mehring");
+    expect(dentist).toEqual({
+      osm_key: "amenity",
+      osm_value: "dentist",
+      name: { name: "Zahnarztpraxis Dr. Mehring" },
+      address: { street: "Hauptstraße 5", city: "Köln" },
+      postcode: "50667",
+      country_code: "de",
+      centroid: [6.958, 50.941],
+      importance: 0,
+      extra: {
+        website: "https://example.org/ov-dentist",
+        phone: "+49221123456",
+        "overture:id": "ov-dentist",
+        "overture:source": "BrightQuery",
+      },
+    });
+    const pizza = lines("places.jsonl").find((l) => l.content[0].name.name === "Pizzeria Bella");
+    expect(pizza.content[0].extra.cuisine).toBe("pizza");
+    expect(pizza.content[0].extra.phone).toBe("+49491123456");
+  });
+
+  it("leaves out a source whose licence isn't checked, and says so", () => {
+    expect(warnings.trim()).toBe(
+      "WARNING: left out the places of sources whose licence is unchecked: NewSource",
+    );
+  });
+
+  it("counts per source", () => {
+    const csv = readFileSync(join(out(), "stats.csv"), "utf8").trim().split("\n");
+    expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added");
+    expect(csv).toContain("meta,7,4,1,2");
+    expect(csv).toContain("BrightQuery,1,0,0,1");
+    expect(csv).toContain("NewSource,1,0,0,0");
+  });
+});
+
+it("checks the same sources as the apps, which take only these from links and files", () => {
+  const sql = readFileSync(SQL, "utf8");
+  const list = /CREATE TABLE licensed AS SELECT unnest\(\[([^\]]*)\]\)/.exec(sql)?.[1] ?? "";
+  const sources = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  expect(sources).toEqual(OVERTURE_SOURCES);
+  const kotlin = readFileSync(
+    resolve(
+      import.meta.dirname,
+      "../../../apps/android/app/src/main/java/org/openwebmap/app/core/place/Overture.kt",
+    ),
+    "utf8",
+  );
+  const android = /val OVERTURE_SOURCES = listOf\(([^)]*)\)/.exec(kotlin)?.[1] ?? "";
+  expect([...android.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(OVERTURE_SOURCES);
+});

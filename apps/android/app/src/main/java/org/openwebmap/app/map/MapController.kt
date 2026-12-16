@@ -262,7 +262,8 @@ sealed interface MapTap {
     data class Event(val id: String) : MapTap
     data class AlternativeRoute(val index: Int) : MapTap
     /** `kind`: what the basemap says it is ("train_station", "cafe"), if it does. */
-    data class Poi(val name: String, val at: LngLat, val kind: String? = null) : MapTap
+    /** `overture`: a place from Overture Maps, its source (core/place/Overture.kt). */
+    data class Poi(val name: String, val at: LngLat, val kind: String? = null, val overture: String? = null) : MapTap
     data class Marker(val placeId: String) : MapTap
     /** The name of a town (or region, country) on the map. */
     data class Label(val name: String, val at: LngLat) : MapTap
@@ -515,7 +516,11 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      */
     fun poisNear(at: LngLat, radiusM: Double): List<MapPoi> {
         val loaded = style ?: return emptyList()
-        val kinds = match(get("kind"), literal(false), *LANDMARK_KINDS.map { stop(it, true) }.toTypedArray())
+        // not the places from Overture Maps (web: LANDMARK_FILTER): no mapper has seen them
+        val kinds = Expression.all(
+            match(get("kind"), literal(false), *LANDMARK_KINDS.map { stop(it, true) }.toTypedArray()),
+            Expression.not(Expression.has("overture")),
+        )
         val features = listOf(SRC_BASEMAP, SRC_OVERLAYS).flatMap { id ->
             loaded.getSourceAs<VectorSource>(id)?.querySourceFeatures(arrayOf("pois"), kinds).orEmpty()
         }
@@ -1678,7 +1683,9 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         for (f in map.queryRenderedFeatures(box, *POI_LAYERS)) {
             val at = f.geometry() as? Point ?: continue
             val name = poiLabel(f.properties(), labelLanguage) ?: continue
-            return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"))
+            return MapTap.Poi(
+                name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"), poiText(f.properties(), "overture"),
+            )
         }
         // the waymarked routes and transit lines there (their layers are only in the style
         // while switched on); transit lines only right under the finger: buses run along most

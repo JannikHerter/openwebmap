@@ -37,6 +37,39 @@ describe("reportNoteText", () => {
     );
   });
 
+  it("says a place from Overture Maps isn't in OSM", () => {
+    expect(
+      reportNoteText(
+        { lngLat: [7.05, 50.88], name: "Praxis Mehring", overture: "08f1fa0b4a1c2d3e" },
+        "Moved away in 2025",
+        "-",
+      ),
+    ).toBe(
+      "Praxis Mehring: Moved away in 2025\n(Overture Maps place, not in OSM: 08f1fa0b4a1c2d3e)",
+    );
+    // a map label whose place search didn't find: no id
+    expect(reportNoteText({ lngLat: [7.05, 50.88], overture: "" }, "Closed", "-")).toBe(
+      "Closed\n(Overture Maps place, not in OSM)",
+    );
+  });
+
+  it("shortens a long name so that the note fits the server's 1000 characters", () => {
+    const overture = "1b7f0a4e-5c3d-4f21-9a8b-6c2d1e0f3a47";
+    const text = "x".repeat(900);
+    const note = reportNoteText(
+      { lngLat: [7.05, 50.88], name: "N".repeat(120), overture },
+      text,
+      "-",
+    );
+    expect(note).toHaveLength(1000);
+    expect(note).toMatch(/^N+…: x{900}\n\(Overture Maps place, not in OSM: 1b7f0a4e-/);
+    // no room left for a name at all (an id as long as a link may give): none
+    const longId = "a".repeat(64);
+    expect(reportNoteText({ lngLat: [7.05, 50.88], name: "N", overture: longId }, text, "-")).toBe(
+      `${text}\n(Overture Maps place, not in OSM: ${longId})`,
+    );
+  });
+
   it("names the tag and the object for a menu link", () => {
     expect(
       reportNoteText(

@@ -31,6 +31,20 @@ class ExchangeTest {
     }
 
     @Test
+    fun `round-trips a place from Overture Maps through GeoJSON, with its source and id`() {
+        val practice = listOf(
+            SavedPlace(
+                Place(
+                    id = "overture:a1", name = "Zahnarzt", lngLat = LngLat(7.0612, 50.8853),
+                    tags = mapOf("overture:source" to "Foursquare", "overture:id" to "a1"),
+                ),
+            ),
+        )
+        assertTrue(toGeoJSON(practice).contains("\"overture\": \"Foursquare/a1\""))
+        assertEquals(practice, parsePlaces(toGeoJSON(practice)))
+    }
+
+    @Test
     fun `keeps the note, the list and home or work in GeoJSON`() {
         val mine = listOf(places[0].copy(note = "Tower", list = "Trip 2027", label = PlaceLabel.HOME))
         assertEquals(mine, parsePlaces(toGeoJSON(mine)))

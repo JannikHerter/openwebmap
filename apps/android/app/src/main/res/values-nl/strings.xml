@@ -38,13 +38,16 @@
         <item>©swisstopo</item>
     </string-array>
     <string name="aboutAddressLicences">In het colofon vind je de datasets en de bijbehorende licenties.</string>
+    <string name="aboutOvertureTitle">Plaatsen die nog niet in OpenStreetMap staan</string>
+    <string name="aboutOvertureIntro">Waar OpenStreetMap een winkel, praktijk of kantoor nog niet heeft, toont OpenWebMap de plaats uit Overture Maps. Die selectie, zonder de plaatsen die OpenStreetMap al heeft, valt onder de ODbL.</string>
+    <string name="aboutOvertureNotice">Kennisgeving van Foursquare</string>
     <string name="addStop">Tussenstop toevoegen</string>
     <string name="arriveAtStop">Aankomst bij tussenstop %1$s</string>
     <string name="arriveBy">Aankomst voor %1$s</string>
     <string name="arrived">U bent aangekomen</string>
     <string name="arriveLabel">Aankomst voor…</string>
     <string name="atm">Pinautomaten</string>
-    <string name="attribution">Kaartgegevens © OpenStreetMap-bijdragers</string>
+    <string name="attribution">Kaartgegevens © OpenStreetMap-bijdragers, Overture Maps Foundation</string>
     <string name="avoidFerries">Veerboten vermijden</string>
     <string name="avoidHighways">Snelwegen zo veel mogelijk vermijden</string>
     <string name="avoidTolls">Tol vermijden</string>
@@ -656,6 +659,7 @@
     </plurals>
     <string name="hotelStars">%1$s sterren</string>
     <string name="hotelStarsSuperior">%1$s sterren superior</string>
+    <string name="overturePlace">Nog niet in OpenStreetMap. Gegevens:</string>
     <string name="reportProblem">Probleem melden</string>
     <string name="reportWhat">Wat klopt er niet of ontbreekt hier?</string>
     <string name="reportHint">Je melding wordt anoniem op deze plek op OpenStreetMap gepubliceerd, zodat vrijwilligers de kaart kunnen verbeteren. Vermeld geen persoonsgegevens.</string>

@@ -53,6 +53,21 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://www.govdata.de/dl-de/zero-2-0" }),
   },
   {
+    // the Overture Maps places (docs/data-sources/overture-places.md): Overture's own licence,
+    // Foursquare's and the database we derive from OSM's
+    re: /\bCDLA[ -]Permissive[ -]2\.0\b/gi,
+    url: (m) => ({ text: m[0], url: "https://cdla.dev/permissive-2-0/" }),
+  },
+  {
+    re: /\bApache[ -](?:License[ ,]+(?:Version )?)?2\.0\b/gi,
+    url: (m) => ({ text: m[0], url: "https://www.apache.org/licenses/LICENSE-2.0" }),
+  },
+  {
+    // (a sentence may end after it: "under the ODbL.")
+    re: /\bODbL(?: ?1\.0)?(?!\w|\.\d)/g,
+    url: (m) => ({ text: m[0], url: "https://opendatacommons.org/licenses/odbl/1-0/" }),
+  },
+  {
     re: /\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])/gi,
     url: (m) => ({
       text: m[0],

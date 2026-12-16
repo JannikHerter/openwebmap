@@ -86,12 +86,13 @@ test("route details show exit numbers and toll/ferry badges come from the route"
 
 test("refresh asks for the route again from where the user is now", async ({ page, context }) => {
   await context.grantPermissions(["geolocation"]);
-  await context.setGeolocation({ longitude: 6.9603, latitude: 50.9375 });
   const bodies = routeBodies(page);
   const starts = () =>
     bodies.map((b) => (b.locations as Array<{ lon: number; lat: number }>)[0]?.lon);
   await page.goto("/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto");
   await page.getByRole("combobox", { name: "Start", exact: true }).click();
+  // Chromium timestamps the fix when set. Loading the page can take longer than its lifetime.
+  await context.setGeolocation({ longitude: 6.9603, latitude: 50.9375 });
   await page.getByRole("option", { name: "Your location" }).click();
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   expect(starts()).toContain(6.9603);
@@ -401,6 +402,20 @@ test("the settings link to the imprint and privacy pages", async ({ page }) => {
     "href",
     "/third-party-licenses.txt",
   );
+});
+
+test("the offline save button and its size estimate fit narrow settings panels", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 280, height: 480 });
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"nl"'));
+  await page.goto("/#map=12/52.52/13.405");
+  await page.getByRole("button", { name: "Instellingen" }).click();
+  const save = page.getByRole("button", { name: /^Deze weergave bewaren \(~/ });
+  await save.focus();
+  for (const element of [save, page.locator(".settings-panel")]) {
+    expect(await element.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
 });
 
 test("the settings offer the newest Android app release", async ({ page }) => {
@@ -732,10 +747,21 @@ test("route: send to phone (QR), GPX export and print", async ({ page, devBuild 
     await page.screenshot({ path: `${process.env.OWM_SHOTS}/print.png`, fullPage: true });
 });
 
-test("place card: send to phone shows a QR code", async ({ page }) => {
+test("place card: send to phone fits the whole QR code on a short screen", async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 240 });
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
   await page.getByRole("button", { name: "Send to phone" }).click();
-  await expect(page.getByRole("img", { name: "QR code with the link" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Send to phone" });
+  const code = dialog.getByRole("img", { name: "QR code with the link" });
+  await expect(code.locator("path")).toBeAttached();
+  // A clipped SVG still counts as visible. Check before any click can scroll the dialog.
+  await expect(code).toBeInViewport({ ratio: 1 });
+  const box = await code.boundingBox();
+  expect(box?.width).toBe(box?.height);
+  const close = dialog.getByRole("button", { name: "Close" });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.click();
+  await expect(dialog).toBeHidden();
 });
 
 test("measure distance from the map menu", async ({ page, isMobile, devBuild }) => {
@@ -1131,6 +1157,75 @@ test("report a problem sends an OSM note through our service (intercepted)", asy
   expect(sent[0]?.text).toBe("Kölner Dom: The south portal entrance is closed for works.");
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
+});
+
+test("a place from Overture Maps names its source and licence, and its note says it isn't in OSM", async ({
+  page,
+}) => {
+  // as the search index has it (scripts/data/build-overture.sh): no OSM id, the source as a tag
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [7.0612, 50.8853] },
+            properties: {
+              osm_key: "amenity",
+              osm_value: "dentist",
+              type: "other",
+              name: "Zahnarztpraxis Testmann",
+              street: "Kaiserstraße 11",
+              postcode: "51145",
+              city: "Köln",
+              countrycode: "DE",
+              extra: { "overture:id": "08f1fa0b4a1c2d3e", "overture:source": "Foursquare" },
+            },
+          },
+        ],
+      },
+    }),
+  );
+  const sent: Array<{ text: string }> = [];
+  await page.route("**/api/places/v1/notes", async (route) => {
+    sent.push(JSON.parse(route.request().postData() ?? "{}"));
+    await route.fulfill({ json: { id: 1, url: "https://www.openstreetmap.org/note/1" } });
+  });
+  await page.goto("/#map=14/50.8853/7.0612");
+  await page
+    .getByRole("combobox", { name: "Search places and addresses" })
+    .fill("Zahnarztpraxis Testmann");
+  await page.getByRole("option").filter({ hasText: "Zahnarztpraxis Testmann" }).first().click();
+  const card = page.getByRole("article", { name: "Zahnarztpraxis Testmann" });
+  const source = card.locator(".place-source");
+  await expect(source).toHaveText(
+    "Not in OpenStreetMap yet. Data: Overture Maps Foundation · Foursquare (Apache-2.0)",
+  );
+  await expect(source.getByRole("link", { name: "Apache-2.0" })).toHaveAttribute(
+    "href",
+    "https://www.apache.org/licenses/LICENSE-2.0",
+  );
+  // nothing in OSM to edit
+  await expect(card.getByRole("link", { name: "Improve this place on OpenStreetMap" })).toHaveCount(
+    0,
+  );
+  // a reload (or the shared link) still knows where the place comes from
+  await expect(page).toHaveURL(/[?&]ov=Foursquare&ovid=08f1fa0b4a1c2d3e(&|$)/);
+  await page.reload();
+  await expect(source).toHaveText(
+    "Not in OpenStreetMap yet. Data: Overture Maps Foundation · Foursquare (Apache-2.0)",
+  );
+  await card.getByRole("button", { name: "Report a problem" }).click();
+  const dialog = page.getByRole("dialog", { name: "Report a problem" });
+  await dialog
+    .getByLabel("What is wrong or missing here?")
+    .fill("The practice moved away in 2025.");
+  await dialog.getByRole("button", { name: "Send to OpenStreetMap" }).click();
+  await expect(dialog.getByRole("status")).toHaveText(/Thank you/);
+  expect(sent[0]?.text).toBe(
+    "Zahnarztpraxis Testmann: The practice moved away in 2025.\n(Overture Maps place, not in OSM: 08f1fa0b4a1c2d3e)",
+  );
 });
 
 /** A restaurant as the search service returns it, with these OSM tags. */
@@ -2443,6 +2538,61 @@ test("'Search this area' in a place's list: a list of the area, Back and Forward
   await expect(near).toBeVisible();
   await expect(first).toHaveText(nearFirst ?? "", { timeout: 20_000 });
   await expect(page.locator('.nearby-filters .chip-button[aria-pressed="true"]')).toHaveCount(0);
+});
+
+// A button can be inside the viewport but lose the click to the category scroll arrow.
+async function checkMapButtons(page: Page, count: number) {
+  const buttons = page.locator(".map-controls > .map-button:visible");
+  await expect(buttons).toHaveCount(count);
+  for (const button of await buttons.all()) {
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await button.click({ trial: true, timeout: 5000 });
+  }
+}
+
+test("short windows keep the map buttons clear of the categories", async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.setViewportSize({ width: 1024, height: 300 });
+  await page.goto("/");
+  await checkMapButtons(page, 6);
+  await page.setViewportSize({ width: 854, height: 240 });
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await page.getByRole("button", { name: "Air quality", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".air-legend")).toBeVisible();
+  await checkMapButtons(page, 6);
+  // Below the sidebar breakpoint the phone layout keeps Layers and Locate.
+  await page.setViewportSize({ width: 767, height: 300 });
+  await checkMapButtons(page, 2);
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 768, height: 240 });
+  // A coarse fix adds an accuracy label beside Locate, which can cover the first column.
+  await page.context().setGeolocation({ longitude: 6.99, latitude: 50.94, accuracy: 3000 });
+  await page.getByRole("button", { name: "Show my location" }).click();
+  await expect(page.locator(".location-accuracy")).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __owmMap: RotatableMap }).__owmMap.setBearing(40);
+  });
+  await checkMapButtons(page, 7);
+});
+
+test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {
+  // Start on a phone so the map credits are collapsed, leaving room for both zoom buttons.
+  await page.setViewportSize({ width: 684, height: 384 });
+  await page.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ air: true })),
+  );
+  await page.goto(COLOGNE_DUESSELDORF.replace("?", "?simulate=1&"));
+  await page.locator(".start-button").click({ timeout: 20_000 });
+  await expect(page.locator(".navigation")).toBeVisible();
+  await expect(page.locator(".air-legend")).toBeVisible();
+  for (const width of [684, 512]) {
+    await page.setViewportSize({ width, height: 384 });
+    await expect(page.locator(".map-button.compass")).toBeVisible();
+    await checkMapButtons(page, 6);
+  }
 });
 
 test("a rotated map gets a compass that turns it north up again", async ({ page, isMobile }) => {

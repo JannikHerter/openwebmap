@@ -45,6 +45,18 @@ class ShareTest {
     }
 
     @Test
+    fun `links to a place from Overture Maps with its source and id`() {
+        val praxis = pin.copy(
+            id = "overture:1b7f0a4e-5c3d", name = "Praxis", isPin = false,
+            tags = mapOf("overture:source" to "BrightQuery", "overture:id" to "1b7f0a4e-5c3d"),
+        )
+        assertEquals(
+            "https://maps.example.org/?place=6.958138,50.941304&name=Praxis&ov=BrightQuery&ovid=1b7f0a4e-5c3d",
+            placeLink("https://maps.example.org", praxis),
+        )
+    }
+
+    @Test
     fun `links to a server with a path prefix or a trailing slash`() {
         assertEquals("http://localhost:8080/owm/?place=6.958138,50.941304", placeLink("http://localhost:8080/owm/", pin))
         assertEquals("https://maps.example.org/?place=6.958138,50.941304", placeLink("https://maps.example.org/", pin))

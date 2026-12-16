@@ -29,6 +29,7 @@ import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
+import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
@@ -143,6 +144,7 @@ export function shareUrl(place: Place): string {
   url.searchParams.set("place", `${place.lngLat[0].toFixed(6)},${place.lngLat[1].toFixed(6)}`);
   url.searchParams.set("name", place.name);
   if (place.osm) url.searchParams.set("osm", `${place.osm.type[0]}${place.osm.id}`);
+  for (const [key, value] of overtureParams(place)) url.searchParams.set(key, value);
   if (place.category) url.searchParams.set("cat", place.category);
   return url.toString();
 }
@@ -161,6 +163,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const isSaved = saved.some((p) => p.id === place.id);
   const tags = place.tags ?? {};
   const website = tags.website ?? tags["contact:website"];
+  const overture = overtureSource(place);
 
   useEffect(() => {
     setOpening(undefined);
@@ -524,6 +527,12 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
 
       <PlaceReviews place={place} />
 
+      {overture ? (
+        <p className="place-source muted">
+          {t("overturePlace")} <LicensedText text={overtureCredit(overture)} />
+        </p>
+      ) : null}
+
       <footer className="place-footer">
         <button
           type="button"
@@ -533,6 +542,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
               type: "openReport",
               lngLat: place.lngLat,
               ...(place.isPin ? {} : { name: place.name }),
+              ...(overture ? { overture: tags[OVERTURE_ID] ?? "" } : {}),
             })
           }
         >

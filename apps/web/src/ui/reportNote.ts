@@ -32,5 +32,19 @@ export function reportNoteText(report: Report, input: string, menuNote: string):
     const prefix = report.name ? `${report.name}: ` : "";
     return `${prefix}${menuNote}: ${link}\n(website:menu=*${object})`;
   }
-  return report.name ? `${report.name}: ${text}` : text;
+  // a place the map has from Overture Maps: a mapper should know there's nothing in OSM to fix,
+  // only perhaps the place to add (or, closed, a disused one: that drops it from the map)
+  const suffix =
+    report.overture === undefined
+      ? ""
+      : `\n(Overture Maps place, not in OSM${report.overture ? `: ${report.overture}` : ""})`;
+  if (!report.name) return text + suffix;
+  // the dialog takes 900 characters: a long name gives way, so that the note fits the server's
+  const room = NOTE_LIMIT - text.length - suffix.length - 2;
+  if (room < 1) return text + suffix;
+  const name = report.name.length > room ? `${report.name.slice(0, room - 1)}…` : report.name;
+  return `${name}: ${text}${suffix}`;
 }
+
+/** The longest note the places service takes (apps/places/src/notes.ts). */
+const NOTE_LIMIT = 1000;

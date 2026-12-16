@@ -38,6 +38,14 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bdl-de[/-]zero-2[-.]0\b|\bDatenlizenz Deutschland[ –-]+Zero[ –-]+(?:Version )?2\.0\b""", I) to { m ->
         LicensePart.Licence(m.value, "https://www.govdata.de/dl-de/zero-2-0")
     },
+    // the Overture Maps places: Overture's own licence, Foursquare's and the database we derive
+    // from OSM's
+    Regex("""\bCDLA[ -]Permissive[ -]2\.0\b""", I) to { m -> LicensePart.Licence(m.value, "https://cdla.dev/permissive-2-0/") },
+    Regex("""\bApache[ -](?:License[ ,]+(?:Version )?)?2\.0\b""", I) to { m ->
+        LicensePart.Licence(m.value, "https://www.apache.org/licenses/LICENSE-2.0")
+    },
+    // (a sentence may end after it: "under the ODbL.")
+    Regex("""\bODbL(?: ?1\.0)?(?!\w|\.\d)""") to { m -> LicensePart.Licence(m.value, "https://opendatacommons.org/licenses/odbl/1-0/") },
     Regex("""\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])""", I) to { m ->
         LicensePart.Licence(m.value, "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0")
     },

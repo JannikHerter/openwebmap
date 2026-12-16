@@ -57,6 +57,26 @@ class SharedListTest {
     }
 
     @Test
+    fun `keeps places from Overture Maps apart, with their source and id`() {
+        // two practices of one house: the same coordinates
+        fun practice(id: String, name: String) = SavedPlace(
+            Place(
+                id = "overture:$id", name = name, lngLat = LngLat(7.0612, 50.8853),
+                tags = mapOf("overture:source" to "Foursquare", "overture:id" to id),
+            ),
+        )
+        val json = encodeList(SharedList("Ärzte", listOf(practice("a1", "Zahnarzt"), practice("b2", "Hausarzt"))))
+        assertEquals(listOf(practice("a1", "Zahnarzt"), practice("b2", "Hausarzt")), decodeList(json)?.places)
+        // a source whose licence the build didn't check: a pin
+        val made = decodeList("""{"v":1,"n":"x","p":[["X",7,50,"","","","","constructor/1"]]}""")!!.places.single().place
+        assertEquals("pin:7.000000,50.000000", made.id)
+        assertEquals(emptyMap<String, String>(), made.tags)
+        // home stays out, also saved again as the place there
+        val atHome = SavedPlace(practice("c3", "Praxis im Haus").place.copy(lngLat = home.place.lngLat))
+        assertEquals(emptyList<SavedPlace>(), shareablePlaces(listOf(atHome), false, listOf(home, atHome)))
+    }
+
+    @Test
     fun `never shares home or work, also not a copy of them saved under another id`() {
         val homeAgain = SavedPlace(home.place.copy(id = "N7"), list = "Köln")
         assertEquals(listOf("Kölner Dom"), shareablePlaces(listOf(dom, homeAgain), false, listOf(home, dom, homeAgain)).map { it.place.name })

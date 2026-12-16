@@ -10,6 +10,7 @@ import {
   truckDimension,
   type Vehicle,
 } from "../directions/valhalla.ts";
+import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
 import { parseLngLat } from "./geo.ts";
@@ -114,6 +115,13 @@ export function stateFromUrl(search: string): AppState {
         };
       } else if (!params.get("name")) {
         p.isPin = true;
+      } else {
+        // a place from Overture Maps: its source for the card, its id as search gives it
+        const tags = overtureTagsFrom(params);
+        if (tags) {
+          p.tags = tags;
+          if (tags[OVERTURE_ID]) p.id = `overture:${tags[OVERTURE_ID]}`;
+        }
       }
       // the category decides the icon and e.g. whether a station shows departures
       const cat = params.get("cat");
@@ -286,6 +294,8 @@ export function urlFromState(state: AppState): string {
     "place",
     "name",
     "osm",
+    "ov",
+    "ovid",
     "dir",
     "mode",
     "names",
@@ -308,6 +318,7 @@ export function urlFromState(state: AppState): string {
     params.set(key, `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
     if (!state.place.isPin) params.set("name", state.place.name);
     if (state.place.osm) params.set("osm", `${state.place.osm.type[0]}${state.place.osm.id}`);
+    for (const [key, value] of overtureParams(state.place)) params.set(key, value);
     if (state.place.category && state.view === "place") params.set("cat", state.place.category);
     if (state.view === "reach") {
       params.set("mode", state.mode);

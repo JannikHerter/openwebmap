@@ -36,7 +36,9 @@ physiotherapists, psychotherapists, lawyers, insurance agents, tax advisors, gov
 and the Jobcenter (in central Köln 30 % of the health places and nearly all offices; 212,000
 named places in the region, 2026-12). `scripts/data/extra-pois.ts` makes points of them for
 `overlays.pmtiles` (layer `pois`, [map-layers.md](data-sources/map-layers.md)), drawn by
-`pois_extra`: the same look, right below `pois` so the basemap's POIs are placed first.
+`pois_extra`: the same look, right below `pois` so the basemap's POIs are placed first. The
+same layer has the shops, doctors and offices only Overture Maps knows (ADR 0020,
+[overture-places.md](data-sources/overture-places.md)): their kinds are marked `both`.
 - A kind says which layer has it (`layer`: the basemap's by default, `"extra"`, `"both"`), and
   each layer's expressions list only its kinds: the style stays within its size budget
   (`basemap.test.ts`). The extra layer starts at tier 3 at the earliest: a university's office
@@ -228,7 +230,7 @@ their look. The Android app ships `satellite.json` and `satellite-dark.json`.
    tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
    the map finishes loading.
 
-The style must stay valid (`validateStyleMin`, tested) and under 672 kB (tested). It is built
+The style must stay valid (`validateStyleMin`, tested) and under 681 kB (tested). It is built
 in the browser, not downloaded, so the size is what MapLibre parses and compiles, once per
 worker (~60 ms for the shields), and what the Android app ships per look (50 kB gzipped).
 

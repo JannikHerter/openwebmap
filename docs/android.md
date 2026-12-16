@@ -876,8 +876,9 @@ the app's folder on the shared storage (Android removes them with the app):
   (`assets/offline`, copied by `scripts/copy-offline-assets.sh`, ~6 MB in the app).
   A missing range can hold up all the labels of a map tile.
 - `<id>.<build>.pois.pmtiles`, the region's extra POIs (the offices and healthcare places the
-  basemap leaves out, the style's `pois_extra`; cut from `data/tiles/pois.pmtiles`, 2.5 MB for
-  Nordrhein-Westfalen), listed as `poisBytes`. Offline, the style's `owm-overlays` source reads
+  basemap leaves out and the Overture places OSM lacks, the style's `pois_extra`; cut from
+  `data/tiles/pois.pmtiles`, 15.8 MB for Nordrhein-Westfalen, 2.5 MB of them OSM's), listed
+  as `poisBytes`. Offline, the style's `owm-overlays` source reads
   this file instead of the server's overlays (`MapController.setStyle`); its other layers
   (routes, indoor maps) are off without a connection anyway. A build from before them has none:
   the map draws without them.

@@ -3,8 +3,9 @@
 #
 #   data/tiles/offline/<id>.<build>.pmtiles       the map of the region (cut from data/tiles/basemap.pmtiles)
 #   data/tiles/offline/<id>.<build>.pois.pmtiles  the extra POIs of the region, the offices and
-#                                                 healthcare places the basemap leaves out (cut
-#                                                 from data/tiles/pois.pmtiles, build-overlays.sh)
+#                                                 healthcare places the basemap leaves out and the
+#                                                 Overture places OSM lacks (cut from
+#                                                 data/tiles/pois.pmtiles, build-overlays.sh)
 #   data/tiles/offline/<id>.<build>.routing.tar   Valhalla's routing tiles of the region
 #   data/tiles/offline/<id>.<build>.routing.tar.gz  the same packed (gzip members, ~42 %): what
 #                                                 the app downloads and unpacks
@@ -84,7 +85,8 @@ OFFLINE_FILES="${OFFLINE_FILES:-0}"
 # the map's detail offline: one zoom below the server's (MapLibre enlarges it), which
 # roughly halves the download
 MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
-# the extra POIs are only in z15 (build-overlays.sh), and small: 2.5 MB for Nordrhein-Westfalen
+# the extra POIs are only in z15 (build-overlays.sh), and small: 15.8 MB for Nordrhein-Westfalen
+# (2.5 MB of them OSM's, the rest the Overture places)
 POIS_MAXZOOM=15
 
 SEARCH_ONLY="${SEARCH_ONLY:-0}"
