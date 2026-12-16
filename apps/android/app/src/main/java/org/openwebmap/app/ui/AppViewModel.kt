@@ -18,6 +18,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
@@ -817,6 +819,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var suggestions = SuggestionSession()
     private var placeJob: Job? = null
     private var routeJob: Job? = null
+    private var modeTimesJob: Job? = null
+    // The road request from location acquisition through the last optional
+    // detail. Transit plans and paging also use routeJob, but never this one.
+    private var roadRequest: Job? = null
     private var incidentsJob: Job? = null
     private var categoryJob: Job? = null
     private var eventJob: Job? = null
@@ -1056,6 +1062,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             UiState(
                 following = it.following, offline = it.offline, offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
                 offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
+                trafficCountries = it.trafficCountries,
             )
         }
     }
@@ -1339,6 +1346,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // ended meanwhile, or no connection
                 null
             }
+            ensureActive()
             val load = if (full != null) Load.DONE else Load.ERROR
             _ui.update {
                 when {
@@ -2527,26 +2535,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks for the traffic feeds' state (the panel does, every 30 s while it is open). */
     suspend fun refreshTrafficSources() {
+        val generation = trafficServerGeneration
         val sources = c.traffic.sources()
-        if (sources != null) knownTrafficCountries = trafficCountries(sources)
-        _ui.update { if (sources != null) it.copy(trafficSources = sources, trafficSourcesFailed = false, trafficCountries = knownTrafficCountries) else it.copy(trafficSourcesFailed = true) }
+        if (generation != trafficServerGeneration) return
+        _ui.update {
+            if (sources == null) it.copy(trafficSourcesFailed = true)
+            else it.copy(trafficSources = sources, trafficSourcesFailed = false, trafficCountries = trafficCountries(sources))
+        }
     }
 
-    /** Kept here too: the screen's state starts afresh (a link opened), what the feeds cover doesn't. */
-    private var knownTrafficCountries: Set<String>? = null
-    private var trafficCountriesJob: kotlinx.coroutines.Job? = null
+    // Both the panel and directions can still be waiting for an answer when the server changes.
+    private var trafficServerGeneration = 0
+    private var trafficCountriesJob: Job? = null
+
+    init {
+        // Another activity can change the shared server while this map is in the background.
+        viewModelScope.launch {
+            prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect {
+                trafficServerGeneration++
+                trafficCountriesJob?.cancel()
+                eventJob?.cancel()
+                incidentsJob?.cancel()
+                // Back from a category's card can reveal a still-loading search. Never
+                // replay the old query or reuse a thumbnail signed by the previous server.
+                closeSearch()
+                rowMediaCache.clear()
+                modeTimesJob?.cancel()
+                // A pending request must not retry on the new server. Once a preview
+                // is usable we keep its geometry and stop just the outstanding work.
+                val stage = _ui.value.routeLoad
+                val interrupted = roadRequest?.isActive == true && (stage == RouteLoad.LOADING || stage == RouteLoad.LOCATING)
+                roadRequest?.cancel()
+                _ui.update {
+                    it.copy(
+                        routes = if (interrupted) emptyList() else it.routes,
+                        routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
+                        query = "", results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE,
+                        modeTimes = emptyMap(), modeTimesFor = null,
+                        trafficCountries = null, trafficSources = null, trafficSourcesFailed = false,
+                        stack = it.stack - Panel.EVENT, event = null, eventLoad = Load.IDLE,
+                        navEvent = null, navEventLoad = Load.IDLE,
+                        // A planned route still on screen hasn't been checked on this server.
+                        incidents = emptyList(), planned = emptyList(), plannedFailed = it.route?.departAt != null,
+                    )
+                }
+                trafficFeed.reset(serverChanged = true)
+            }
+        }
+    }
 
     /** Which countries' live traffic is known, asked once (web: DirectionsPanel `useTrafficCountries`); asked again after a failure. */
     fun loadTrafficCountries() {
-        if (_ui.value.trafficCountries != null) return
-        knownTrafficCountries?.let { known ->
-            _ui.update { it.copy(trafficCountries = known) }
-            return
-        }
-        if (trafficCountriesJob?.isActive == true) return
+        if (_ui.value.trafficCountries != null || trafficCountriesJob?.isActive == true) return
+        val generation = trafficServerGeneration
         trafficCountriesJob = viewModelScope.launch {
             val known = trafficCountries(c.traffic.sources() ?: return@launch)
-            knownTrafficCountries = known
+            if (generation != trafficServerGeneration) return@launch
             _ui.update { it.copy(trafficCountries = known) }
         }
     }
@@ -3650,8 +3694,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private var modeTimesJob: Job? = null
-
     /**
      * The other modes' times on the tabs (web: DirectionsPanel.tsx `useModeDurations`): asked
      * again when the trip changes, kept when only the mode does.
@@ -3882,7 +3924,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 loadTransit(start, to, s)
                 return@launch
             }
+            val generation = trafficServerGeneration
             fun showRoutes(routes: List<Route>, bounds: BBox) {
+                // Don't start follow-up requests for an old route on the new server.
+                if (generation != trafficServerGeneration) throw RoutingException("Server changed while routing")
                 routesFrom = start
                 _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes.first().timeS)) }
                 _camera.trySend(CameraCommand.Fit(bounds))
@@ -3907,7 +3952,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Only the road labels and comparison with usual traffic can have changed.
                 // Keep the user's choice and all work in progress for its exact geometry.
                 val shown = _ui.value
-                if (shown.routes.firstOrNull()?.shape !== routes.first().shape) return@launch
+                if (generation != trafficServerGeneration || shown.routes.firstOrNull()?.shape !== routes.first().shape) return@launch
                 if (shown.routes !== routes) _ui.update {
                     it.copy(routes = routes, ev = it.ev?.copy(route = routes[it.selectedRoute]))
                 }
@@ -3915,7 +3960,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // details for when the driver returns, but skip new requests during guidance.
                 if (nav.value != null) return@launch
                 val more = c.computeForUi { c.router.moreAlternatives(routes, waypoints, options, planned) }
-                if (more.isNotEmpty() && nav.value == null) {
+                if (more.isNotEmpty() && nav.value == null && generation == trafficServerGeneration) {
                     _ui.update { if (it.routes === routes) it.copy(routes = routes + more) else it }
                 }
             } catch (e: RoutingException) {
@@ -3933,6 +3978,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        roadRequest = routeJob.takeUnless { transit }
     }
 
     private var warningsJob: Job? = null
@@ -3963,6 +4009,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: ApiException) {
                     null
                 }
+                ensureActive()
                 _ui.update { if (it.route?.shape === route.shape) it.copy(planned = found.orEmpty(), plannedFailed = found == null) else it }
             }
             return
@@ -3970,6 +4017,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         incidentsJob = viewModelScope.launch {
             try {
                 val found = c.computeForUi { c.traffic.eventsOnRoute(route.shape) }
+                ensureActive()
                 _ui.update { if (it.route?.shape === route.shape) it.copy(incidents = found) else it }
             } catch (_: ApiException) {
                 // no list rather than a wrong "none"
@@ -4042,16 +4090,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setServerUrl(text: String): Boolean {
         // a refused address is shown at the field (ServerField)
         val url = normalizeServerUrl(text) ?: return false
-        if (url != c.settings.serverUrl) {
-            // Back from a category's place card can reveal a still-loading search.
-            // Clear it without sending the previous query to the new server.
-            closeSearch()
-            _ui.update { it.copy(query = "", results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE) }
-        }
+        val sameServer = url == c.settings.serverUrl
         c.settings.update { it.copy(serverUrl = url) }
-        // (thumbnail paths are signed by the server that gave them)
-        rowMediaCache.clear()
-        trafficFeed.reset()
+        if (sameServer) {
+            rowMediaCache.clear()
+            trafficFeed.reset(serverChanged = false)
+        }
         syncRadar()
         syncAir()
         _notices.trySend(Notice.SERVER_SAVED)
@@ -4065,7 +4109,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Access to the local network was just granted: what failed before can load now. */
     fun onServerReachable() {
-        trafficFeed.reset()
+        trafficFeed.reset(serverChanged = false)
         if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
     }
 

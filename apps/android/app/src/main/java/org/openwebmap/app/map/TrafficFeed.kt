@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,10 +66,10 @@ class TrafficFeed(
         if (on) refresh(force = true) else clear()
     }
 
-    /** Another server, or one that can be reached now: everything asked for anew. */
-    fun reset() {
+    /** Ask again from scratch. Only a retry on the same server can keep what is shown. */
+    fun reset(serverChanged: Boolean) {
         shapes = null
-        key = null
+        if (serverChanged) clear() else key = null
         refresh(force = true)
     }
 
@@ -98,7 +99,9 @@ class TrafficFeed(
                 // large city views off the main thread and all cache writes on it.
                 launch {
                     try {
-                        _events.value = if (zoom >= 9) withContext(worker) { traffic.events(grid, zoom) } else emptyList()
+                        val reports = if (zoom >= 9) withContext(worker) { traffic.events(grid, zoom) } else emptyList()
+                        ensureActive()
+                        _events.value = reports
                     } catch (_: ApiException) {
                     }
                 }
@@ -108,11 +111,14 @@ class TrafficFeed(
                         val joined = if (known == null) freshFlow(grid, zoom, key)
                         else withContext(worker) { traffic.flow(grid, zoom, known) }
                         // The service restarted or got new measuring sites. Retry once.
-                        (joined ?: freshFlow(grid, zoom, key))?.let { _flow.value = it }
+                        val current = joined ?: freshFlow(grid, zoom, key)
+                        ensureActive()
+                        if (current != null) _flow.value = current
                     } catch (_: ApiException) {
                     }
                 }
             }
+            ensureActive()
             loadedAt = nowMs()
         }
     }
@@ -122,6 +128,7 @@ class TrafficFeed(
     private suspend fun freshFlow(grid: BBox, zoom: Double, key: String) = supervisorScope {
         val speeds = async(worker) { traffic.flowSpeeds(grid, zoom) }
         val roads = withContext(worker) { traffic.flowShapes(grid, zoom) }
+        ensureActive()
         shapes = key to roads
         val current = speeds.await()
         withContext(worker) { joinFlow(roads, current) }

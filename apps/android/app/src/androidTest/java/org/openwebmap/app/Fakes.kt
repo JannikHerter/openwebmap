@@ -108,6 +108,9 @@ class FakeHttp(private val context: Context) : Http {
                     """{"route":{"id":"r2","name":"Eifelsteig","network":"rwn"},"from":{"stopId":"c","name":"Kall","lat":50.55,"lon":6.56,"travelS":3600},"to":{"stopId":"d","name":"Gemünd","lat":50.58,"lon":6.5},"lengthM":12000,"hikeS":10800,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
             path == "/api/places/v1/media" -> fixture("place-media.json")
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
+            // A measurement and forecast so the map shows the radar controls.
+            path == "/api/places/v1/radar/frames" ->
+                """{"frames":[{"id":"202611201745","time":"2026-11-20T17:45:00Z"},{"id":"202611201800","time":"2026-11-20T18:00:00Z","forecast":true}],"now":"202611201745","bounds":[1,45,17,56]}"""
             // two stations in Köln measured at 17:00, a Belgian one at 15:00 (old by the tests' clock)
             path == "/api/places/v1/air/stations" -> fixture("air-stations.json")
             // live free spaces at the first of the nearby places (the "Total" in nearby-fuel.json)

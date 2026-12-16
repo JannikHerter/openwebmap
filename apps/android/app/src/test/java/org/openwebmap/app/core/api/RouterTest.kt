@@ -1,8 +1,13 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -232,6 +237,33 @@ class RouterTest {
             } catch (e: CancellationException) {
                 assertEquals(if (comparison) "cancelled comparison" else "cancelled labels", e.message)
             }
+        }
+    }
+
+    @Test
+    fun `a late no-path or edge-walk error cannot retry a cancelled trip`() = runTest {
+        for (holdRoute in listOf(true, false)) {
+            http.requests.clear()
+            val reply = CompletableDeferred<Unit>()
+            http.on("/api/route/route") {
+                if (!holdRoute) return@on ok(fixture("route/koeln-car.json"))
+                withContext(NonCancellable) { reply.await() }
+                error(442)
+            }
+            http.on("/api/route/trace_attributes") {
+                withContext(NonCancellable) { reply.await() }
+                error(443)
+            }
+            val trip = launch { router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()) }
+            runCurrent()
+            assertTrue(routeRequests().isNotEmpty())
+            assertEquals(holdRoute, traceRequests().isEmpty())
+            val count = http.requests.size
+            trip.cancel()
+            reply.complete(Unit)
+            trip.join()
+            assertTrue(trip.isCancelled)
+            assertEquals(count, http.requests.size)
         }
     }
 

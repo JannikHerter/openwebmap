@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -709,6 +711,7 @@ class Router(
         /** A truck's stops on a road nearby (`TRUCK_NEARBY_M`). */
         nearby: Boolean = false,
     ): VResponse {
+        currentCoroutineContext().ensureActive()
         val costing = costingFor(mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
         // As on the web, keep the line and travel time but don't generate spoken directions
@@ -791,6 +794,9 @@ class Router(
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }
+        // A cancelled gateway call can still deliver a response. Avoid decoding
+        // it, especially before a no-path retry or a motorway speed lookup.
+        currentCoroutineContext().ensureActive()
         val data = when {
             res is ValidatedRouteResponse -> res.decoded
             // Outside downloaded regions the HTTP layer passes the answer through. A missing
@@ -1173,8 +1179,10 @@ class Router(
     /** The answer of a trace_* request over a route's shape (null: not matched). */
     private suspend fun traceBody(path: String, body: JsonObject, serverOnly: Boolean = false): String? {
         val url = "/api/route/$path"
-        suspend fun send(payload: JsonObject) =
-            if (serverOnly) http.postJsonToServer(url, payload.toString()) else http.postJson(url, payload.toString())
+        suspend fun send(payload: JsonObject): HttpResponse {
+            currentCoroutineContext().ensureActive()
+            return if (serverOnly) http.postJsonToServer(url, payload.toString()) else http.postJson(url, payload.toString())
+        }
 
         var res = send(body)
         // `walk_or_snap` falls back to map matching inside Valhalla; if even that fails, try

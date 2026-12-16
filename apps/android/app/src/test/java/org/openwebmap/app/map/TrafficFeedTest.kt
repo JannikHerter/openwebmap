@@ -1,11 +1,13 @@
 package org.openwebmap.app.map
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -114,6 +116,34 @@ class TrafficFeedTest {
         runCurrent()
         assertTrue(feed.flow.value.isEmpty())
         assertTrue(feed.events.value.isEmpty())
+    }
+
+    @Test
+    fun `late concurrent replies cannot repopulate the new server's map or geometry cache`() = runTest {
+        serve()
+        val late = CompletableDeferred<Unit>()
+        val paths = listOf("/api/traffic/v1/events", "/api/traffic/v1/flow/shapes", "/api/traffic/v1/flow/speeds")
+        var old = true
+        for (path in paths) http.on(path) {
+            if (!old) throw ApiException("new server offline")
+            withContext(NonCancellable) { late.await() }
+            null
+        }
+        val feed = feed()
+        feed.onView(utrecht, 11.0)
+        advanceTimeBy(101)
+        for (path in paths) assertEquals(1, http.to(path).size)
+        old = false
+        feed.reset(serverChanged = true)
+        runCurrent()
+        late.complete(Unit)
+        runCurrent()
+        assertTrue(feed.events.value.isEmpty() && feed.flow.value.isEmpty())
+        serve()
+        feed.refresh(force = true)
+        runCurrent()
+        for (path in paths) assertEquals(3, http.to(path).size)
+        assertTrue(feed.events.value.isNotEmpty() && feed.flow.value.isNotEmpty())
     }
 
     @Test

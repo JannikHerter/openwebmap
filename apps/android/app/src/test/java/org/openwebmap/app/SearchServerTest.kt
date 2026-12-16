@@ -75,6 +75,19 @@ class SearchServerTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `a different activity switching servers also cancels a hidden search`() {
+        val requests = http.to(path).size
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        idle()
+        search.complete(Unit)
+        returnToSearch()
+        assertEquals("", vm.ui.value.query)
+        assertTrue(vm.ui.value.results.isEmpty())
+        assertEquals(Load.IDLE, vm.ui.value.searchLoad)
+        assertEquals(requests, http.to(path).size)
+    }
+
+    @Test
     fun `saving the same normalized URL lets the hidden search finish`() {
         assertTrue(vm.setServerUrl("https://FIRST.example/"))
         returnToSearch()

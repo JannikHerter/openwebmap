@@ -68,7 +68,7 @@ private fun sourceLicense(s: SourceStatus): String = when {
 fun TrafficPanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val context = LocalContext.current
     val count = NumberFormat.getIntegerInstance(Locale.forLanguageTag(vm.strings.locale))
-    LaunchedEffect(Unit) {
+    LaunchedEffect(prefs.serverUrl) {
         while (true) {
             vm.refreshTrafficSources()
             delay(SOURCES_REFRESH_MS)
