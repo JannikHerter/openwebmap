@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -215,14 +216,15 @@ fun ShortcutChips(
     onMap: Boolean = true,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val parked = if (near == null) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
-    val chips = remember(vm, context, parked, saved.saved, near, withSearch) {
+    val chips = remember(vm, context, resources, parked, saved.saved, near, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = near) })
             if (near == null) add(Shortcut(R.drawable.ic_directions, R.string.directions) { vm.openDirections() })
             if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
-                val since = context.getString(R.string.parkedSince, clockTime(context, parked.atMs))
-                vm.showPlace(parkedPlace(parked, context.getString(R.string.parkedCar), since))
+                val since = resources.getString(R.string.parkedSince, clockTime(context, parked.atMs))
+                vm.showPlace(parkedPlace(parked, resources.getString(R.string.parkedCar), since))
             })
             if (near == null) for (label in PlaceLabel.entries) {
                 val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue

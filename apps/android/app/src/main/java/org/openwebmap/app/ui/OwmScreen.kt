@@ -4,7 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.graphics.RectF
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -59,8 +61,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,16 +111,19 @@ import org.openwebmap.app.map.WaypointHit
 private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
 
 /**
- * On a cold start the keyboard can finish opening after the search field has gone.
- * Dismiss it when it actually appears so the map and Start button stay in place.
- * Only use this on screens without an editor, while the app window has focus.
+ * A late request from search can reopen the keyboard over Start or the map, even
+ * after Android has reported it hidden. Keep the window out of the input method
+ * only while showing a route without an editor. Restore it before the next field
+ * takes focus, including when opening the trip tools or changing a route option.
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun DismissSearchKeyboard() {
-    if (WindowInsets.isImeVisible && LocalWindowInfo.current.isWindowFocused) {
-        val keyboard = LocalSoftwareKeyboardController.current
-        LaunchedEffect(keyboard) { keyboard?.hide() }
+internal fun KeepMapAboveKeyboard() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val flag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        val added = window.attributes.flags and flag == 0
+        if (added) window.addFlags(flag)
+        onDispose { if (added) window.clearFlags(flag) }
     }
 }
 
@@ -397,7 +400,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // a closure's card goes with the navigation it was opened in (also one Android Auto ended)
         LaunchedEffect(navigating) { if (!navigating) vm.closeNavEvent() }
         if (navigating) {
-            DismissSearchKeyboard()
+            KeepMapAboveKeyboard()
             TripOverlay(
                 nav, vm, ui, layout, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
                 onTopHeight = { navTopPx = it }, onBottomHeight = { navBottomPx = it },

@@ -2,6 +2,7 @@ package org.openwebmap.app
 
 import android.content.Intent
 import android.os.Build
+import android.view.WindowManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -293,6 +294,14 @@ class AppFlowTest {
         return view.hasWindowFocus() && !insets.isVisible(ime) && insets.getInsets(ime).bottom == 0
     }
 
+    // Text input through Compose alone also works when Android would reject the soft keyboard.
+    private fun assertKeyboardAllowed(allowed: Boolean) {
+        scenario!!.onActivity {
+            val flags = it.window.attributes.flags
+            assertEquals("Can the window use the keyboard?", allowed, WindowManager.LayoutParams.mayUseInputMethod(flags))
+        }
+    }
+
     /**
      * Where the map draws a dot on the screen, once it is drawn
      * (the camera's target sits in the middle of what the panels and buttons leave of the map,
@@ -305,27 +314,36 @@ class AppFlowTest {
     ): android.graphics.PointF {
         val deadline = android.os.SystemClock.uptimeMillis() + 15_000
         var previous: android.graphics.PointF? = null
+        var status = ""
         while (true) {
             val point = onMap { map, view ->
                 // Discard the old projection during a resize. The app must
                 // dismiss the keyboard itself before both stable observations.
-                if (!readyForTap(view)) return@onMap null
+                if (!readyForTap(view)) {
+                    val ime = WindowInsetsCompat.Type.ime()
+                    val insets = ViewCompat.getRootWindowInsets(view)
+                    status = "focus=${view.hasWindowFocus()}, keyboard=${insets?.isVisible(ime)}, inset=${insets?.getInsets(ime)?.bottom}"
+                    return@onMap null
+                }
                 val p = map.projection.toScreenLocation(spot)
+                status = "no feature at $p"
                 if (map.queryRenderedFeatures(p, layer).isEmpty()) return@onMap null
                 val onScreen = IntArray(2).also(view::getLocationOnScreen)
                 val at = android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1])
                 if (clearOf != null && clearOf.contains(Offset(at.x, at.y))) {
                     // Move a covered dot out from under the banner.
+                    status = "covered by the banner at $at"
                     map.scrollBy(view.width / 3f - p.x, view.height / 3f - p.y)
                     return@onMap null
                 }
+                status = "still moving at $at"
                 at
             }
             // A feature is also queryable during a camera animation. A tap at
             // that position can land on bare map by the time Android delivers it.
             if (point != null && previous != null && abs(point.x - previous.x) < 1 && abs(point.y - previous.y) < 1) return point
             previous = point
-            check(android.os.SystemClock.uptimeMillis() < deadline) { "the dot of $layer never settled on the map" }
+            check(android.os.SystemClock.uptimeMillis() < deadline) { "the dot of $layer never settled on the map ($status)" }
             Thread.sleep(250)
         }
     }
@@ -428,6 +446,8 @@ class AppFlowTest {
         compose.onNodeWithTag("toField").assertIsDisplayed().assertTextEquals(app.getString(R.string.to))
         saveScreen("empty-directions")
         compose.onNodeWithTag("toField").performClick()
+        waitForTag("searchField")
+        assertKeyboardAllowed(true)
         searchAndChoose("Rudolfplatz", fromHome = false)
         waitForTag("route-0")
         compose.onNodeWithTag("startButton").assertIsDisplayed()
@@ -516,6 +536,7 @@ class AppFlowTest {
         scenario!!.onActivity { root = it.window.decorView }
         fun hasMapFocus() = compose.runOnUiThread { readyForTap(root) }
         compose.waitUntil(20_000) { hasMapFocus() }
+        assertKeyboardAllowed(false)
         val button = compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
         val point = compose.runOnIdle {
             val origin = IntArray(2).also(root::getLocationOnScreen)
@@ -528,6 +549,7 @@ class AppFlowTest {
         // The window can get a second keyboard show request on entry to guidance.
         // No test action dismisses it. Both the footer and map must be available.
         compose.waitUntil(5_000) { hasMapFocus() }
+        assertKeyboardAllowed(false)
     }
 
     @Test
@@ -547,6 +569,7 @@ class AppFlowTest {
         compose.onNodeWithTag("navStop").performClick()
         waitForTag("searchBar")
         assertNull(app.container.navigation.state.value)
+        assertKeyboardAllowed(true)
     }
 
     @Test
@@ -1205,6 +1228,7 @@ class AppFlowTest {
         compose.onNodeWithTag("mode-WALK").performClick()
         compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
         waitForTag("routeSpeed")
+        assertKeyboardAllowed(true)
         compose.onNodeWithTag("routeSpeed").performScrollTo().performClick()
         compose.onNodeWithTag("numberField").performTextReplacement("5")
         compose.onNodeWithTag("numberOk").performClick()
