@@ -835,9 +835,12 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   "↑ 0 m"). One line at a time, so a few decoded tiles serve it: ~40 ms more per answer than
   without heights (300 route lookups, local, 2026-12-12). Those within `[min, max]` are kept: one per route, one
   per pair of places (routes sharing a trail give the same Stage), ten at most.
-- `GET /api/transit/v1/hikes/route?id&lat&lon[&min][&max]`: the stops along the route within
-  reach of a Stage around the point (circles every 2.5 km), pairs over the point, the one
-  centred on it first; three, one per pair of places (stops within 1 km along the route are one).
+- `GET /api/transit/v1/hikes/route?id&lat&lon[&min][&max]` looks for stops along the route
+  (circles every 2.5 km) and pairs them across the picked point. In a town the 24 most
+  centred pairs can all be too short. The service reserves one of the 24 height lookups
+  per 2 km length band, then fills the rest in order of how well centred the pairs are.
+  It returns up to three Stages, the most centred first, one per pair of places (stops
+  within 1 km along the route count as one).
 - Both are limited like plans with shared vehicles (per client), and one runs at a time: a
   one-to-all answer is ~20 MB of JSON for 90,000 stops (Frankfurt, 3 h). It is read with
   `node:http`, not `fetch` (Node 24's undici fails an assertion that ends the process when a
