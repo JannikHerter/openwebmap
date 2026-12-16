@@ -799,8 +799,9 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
     val locale = Locale.forLanguageTag(vm.strings.locale)
     // the live counts and prices asked again every two minutes while the list is looked at
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(ui.categoryPlaces, owner) {
-        if (ui.categoryPlaces.isEmpty()) return@LaunchedEffect
+    // The first list may still be waiting for those same live feeds.
+    LaunchedEffect(ui.categoryPlaces, ui.categoryLoad, ui.categoryFromPhone, owner) {
+        if (ui.categoryLoad != Load.DONE || ui.categoryFromPhone || ui.categoryPlaces.isEmpty()) return@LaunchedEffect
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 // back in the foreground after a while: at once, not up to two minutes later

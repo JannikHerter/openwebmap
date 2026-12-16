@@ -6,7 +6,9 @@ import org.openwebmap.app.map.terrainDem
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -1504,46 +1506,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var extrasJob: Job? = null
+    private var placeServer: String? = null
     private var weatherJob: Job? = null
+    private var placeAirJob: Job? = null
 
     private fun stopPlaceLoading() {
         placeJob?.cancel()
         extrasJob?.cancel()
         weatherJob?.cancel()
+        placeAirJob?.cancel()
+        placeServer = null
     }
 
     /**
      * Photos, a description and the weather of a place card, each when it arrives. When a
-     * label resolves to the same point, keep the weather requests already in flight.
+     * label resolves, keep answers and in-flight requests whose coordinates still match.
+     * Forecasts and warnings share a precision, air quality uses a finer one.
      */
     private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null) {
-        if (_ui.value.placeExtras.id == place.id) return
+        val previous = _ui.value.placeExtras
+        val server = c.settings.serverUrl
+        if (previous.id == place.id && server == placeServer) return
         extrasJob?.cancel()
-        val previous = _ui.value.placeExtras.takeIf { resolvedFrom != null && it.id == resolvedFrom.id }
-        val sameSpot = previous != null && resolvedFrom?.lngLat == place.lngLat
-        if (!sameSpot) weatherJob?.cancel()
+        val from = resolvedFrom?.takeIf { it.id == previous.id && server == placeServer }?.lngLat
+        placeServer = server
+        val sameWeather = from != null && c.placeInfo.sameWeatherPoint(from, place.lngLat)
+        val sameAir = from != null && c.placeInfo.sameAirPoint(from, place.lngLat)
+        if (!sameWeather) weatherJob?.cancel()
+        if (!sameAir) placeAirJob?.cancel()
         val extras = PlaceExtras(
-            id = place.id, forecast = previous?.forecast,
-            warnings = if (sameSpot) previous.warnings else emptyList(),
-            air = if (sameSpot) previous.air else null,
+            id = place.id, forecast = if (sameWeather) previous.forecast else null,
+            warnings = if (sameWeather) previous.warnings else emptyList(),
+            air = if (sameAir) previous.air else null,
         )
         _ui.update { it.copy(placeExtras = extras) }
         if (place.isMyLocation) return
         fun put(change: (PlaceExtras) -> PlaceExtras) = _ui.update {
             if (it.placeExtras.id == place.id) it.copy(placeExtras = change(it.placeExtras)) else it
         }
-        if (!sameSpot) weatherJob = viewModelScope.launch {
-            fun atSpot(change: (PlaceExtras) -> PlaceExtras) = _ui.update {
-                if (it.place?.lngLat == place.lngLat) it.copy(placeExtras = change(it.placeExtras)) else it
-            }
-            if (extras.forecast == null) launch {
+        // A retained request can finish after the label's id and exact coordinates changed.
+        // A different request or a closed card cancels its job on this same UI thread.
+        fun CoroutineScope.atSpot(change: (PlaceExtras) -> PlaceExtras) {
+            if (isActive && server == c.settings.serverUrl) _ui.update { it.copy(placeExtras = change(it.placeExtras)) }
+        }
+        if (!sameWeather) weatherJob = viewModelScope.launch {
+            launch {
                 c.computeForUi { c.placeInfo.forecast(place.lngLat) }?.let { f -> atSpot { it.copy(forecast = f) } }
             }
             launch {
                 val warnings = c.computeForUi { c.placeInfo.warnings(listOf(place.lngLat)) }
                 if (warnings.isNotEmpty()) atSpot { it.copy(warnings = warnings) }
             }
-            launch { c.computeForUi { c.placeInfo.air(place.lngLat) }?.let { a -> atSpot { it.copy(air = a) } } }
+        }
+        if (!sameAir) placeAirJob = viewModelScope.launch {
+            c.computeForUi { c.placeInfo.air(place.lngLat) }?.let { a -> atSpot { it.copy(air = a) } }
         }
         extrasJob = viewModelScope.launch {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
@@ -1770,7 +1786,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val town = found.firstOrNull { distanceM(it.lngLat, at) < 20_000 } ?: return@launch
             if (_ui.value.place?.id != shown.id) return@launch
             _ui.update { it.copy(place = town) }
-            loadPlaceExtras(town, shown.takeIf { it.lngLat == town.lngLat })
+            loadPlaceExtras(town, shown)
         }
     }
 
@@ -1950,15 +1966,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val state = _ui.value
                 val openOnly = state.openOnly
                 val now = placeNow()
-                val answer = c.computeForUi {
+                val (answer, feedRadiusKm) = c.computeForUi {
                     nearbyPlaces(categories, center, radiusKm, state.nearbyAsk, openOnly, now)
                 }
-                val found = answer.places
+                val found = if (feedRadiusKm == null) answer.places else {
+                    // Let people use the geocoder's results while the feeds look
+                    // for additional stations. Fit only the finished list.
+                    if (answer.places.isNotEmpty()) _ui.update {
+                        it.copy(categoryPlaces = answer.places, categoryFromPhone = false, categoryAt = center)
+                    }
+                    c.computeForUi { withFeedPlaces(categories, answer.places, center, feedRadiusKm) }
+                }
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
                 // (with "open now": the open ones, perhaps a few km further than the closed ones)
                 val fitTo = if (openOnly) found.filter { openNow(it, now) } else found
-                if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore) _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
+                if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore && _ui.value.panel == Panel.CATEGORY) {
+                    _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
+                }
                 if (!answer.fromPhone) {
                     launch { loadCategoryRatings(found) }
                     loadCategoryLive(categories, found)
@@ -1971,9 +1996,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The geocoder's places and, when live feeds can add to them, the radius searched. */
     private suspend fun nearbyPlaces(
         categories: List<Category>, center: LngLat, radiusKm: Double, ask: NearbyAsk?, openOnly: Boolean, now: Calendar,
-    ): Found {
+    ): Pair<Found, Double?> {
         // too few there (a village has no butcher of its own, the next is in the next
         // town): wider, up to those 25 km, rather than "nothing found". With "open now"
         // the open ones count: on a Sunday the nearest supermarkets can all be closed.
@@ -2020,8 +2046,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // stations and car parks of the live feeds the search index doesn't know (not
         // from the phone's own index: offline there are no feeds)
         // (the feeds' places have no OSM tags: they can't pass a filter)
-        if (answer.fromPhone || extra.isNotEmpty()) return answer
-        return Found(withFeedPlaces(categories, answer.places, center, usedKm))
+        val feeds = !answer.fromPhone && extra.isEmpty() &&
+            (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories)
+        return answer to usedKm.takeIf { feeds }
     }
 
     /** The charging list's plug or power filter on or off. */
@@ -2058,7 +2085,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * (MTS-K) that the search index doesn't have, within `radiusKm` of `center`, in the list by distance (web: CategoryPanel.tsx).
      */
     private suspend fun withFeedPlaces(categories: List<Category>, places: List<Place>, center: LngLat, radiusKm: Double): List<Place> = coroutineScope {
-        if (Category.CHARGING !in categories && Category.PARKING !in categories && Category.FUEL !in categories) return@coroutineScope places
         // a little more than the radius: the availability lookup for the list then lies inside this answer
         val box = boxAround(center, radiusKm * 1000 + 330)
         // These lookups are independent. Join in the same order as the list's tie-breaks.

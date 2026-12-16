@@ -339,6 +339,9 @@ const val STREET_TILES_MIN_ZOOM = 10
 /** How often a stop's card asks for its departures while it is on the screen. */
 const val DEPARTURES_REFRESH_MS = 60_000L
 
+private const val WEATHER_DIGITS = 4
+private const val AIR_DIGITS = 5
+
 class PlacesApi(private val http: Http, private val language: () -> String) {
     private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>): T? {
         val res = try {
@@ -351,6 +354,14 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     }
 
     private fun coord(v: Double, digits: Int) = String.format(Locale.ROOT, "%.${digits}f", v)
+
+    // A tile and the search index can represent the same spot at slightly different
+    // coordinates. Compare what each service actually receives, including rounding.
+    private fun samePoint(a: LngLat, b: LngLat, digits: Int) =
+        a == b || (coord(a.lon, digits) == coord(b.lon, digits) && coord(a.lat, digits) == coord(b.lat, digits))
+
+    internal fun sameWeatherPoint(a: LngLat, b: LngLat) = samePoint(a, b, WEATHER_DIGITS)
+    internal fun sameAirPoint(a: LngLat, b: LngLat) = samePoint(a, b, AIR_DIGITS)
 
     /** Photos and a short description; null when the service has no answer. */
     suspend fun media(place: Place): PlaceMedia? {
@@ -394,7 +405,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
      */
     suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
         if (points.isEmpty()) return emptyList()
-        val q = points.joinToString(";") { "${coord(it.lon, 4)},${coord(it.lat, 4)}" }
+        val q = points.joinToString(";") { "${coord(it.lon, WEATHER_DIGITS)},${coord(it.lat, WEATHER_DIGITS)}" }
         return get<WarningsResponse>(
             "/api/places/v1/warnings",
             listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
@@ -403,7 +414,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
     suspend fun air(at: LngLat): AirQuality? =
-        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, 5), "lon" to coord(at.lon, 5)))?.air
+        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.air
 
     /** The stations with a recent reading (Germany, Belgium); null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
@@ -415,7 +426,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The weather of the next days at a spot; null when there is none to be had. */
     suspend fun forecast(at: LngLat): Forecast? =
-        get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, 4), "lon" to coord(at.lon, 4)))?.takeIf { it.hours.isNotEmpty() }
+        get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, WEATHER_DIGITS), "lon" to coord(at.lon, WEATHER_DIGITS)))?.takeIf { it.hours.isNotEmpty() }
 
     /** The street photo nearest to `at` (web: StreetViewer's first request). */
     suspend fun streetPicture(at: LngLat): StreetResult =
