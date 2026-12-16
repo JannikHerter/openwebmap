@@ -63,6 +63,8 @@ const PLACES: Fixture[] = [
   },
   // OSM has them: the same name a bit differently, the same chain, a rare word in common
   { id: "ov-same", name: "Café Reichard", at: [6.9571, 50.9411], hierarchy: ["cafe"] },
+  // in capitals, which fold to the same as OSM's spelling without the umlaut
+  { id: "ov-caps", name: "ÖZLEM", at: [6.9531, 50.9431], hierarchy: ["beauty_salon"] },
   {
     id: "ov-chain",
     name: "Lidl Filiale Köln Altstadt",
@@ -105,6 +107,13 @@ const PLACES: Fixture[] = [
     hierarchy: ["health_care", "hospital"],
   },
   { id: "ov-factory", name: "Fabrik GmbH", at: [6.965, 50.949], hierarchy: ["manufacturer"] },
+  // a dropped category below a listed one: dropped too, not drawn as its parent
+  {
+    id: "ov-delivery",
+    name: "Lieferblitz",
+    at: [6.967, 50.952],
+    hierarchy: ["food_and_drink", "restaurant", "food_delivery_service"],
+  },
   // a source whose licence we haven't checked
   {
     id: "ov-unknown",
@@ -134,6 +143,7 @@ const OSM = [
   { lon: 6.957, lat: 50.941, name: "Cafe Reichard" },
   { lon: 6.955, lat: 50.939, name: "Lidl", brand: "Lidl", brand_wikidata: "Q151954" },
   { lon: 6.952, lat: 50.9395, name: "Praxis Schwaderlapp" },
+  { lon: 6.953, lat: 50.943, name: "Oezlem" },
 ];
 
 let dir = "";
@@ -235,7 +245,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
   it("counts per source", () => {
     const csv = readFileSync(join(out(), "stats.csv"), "utf8").trim().split("\n");
     expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added");
-    expect(csv).toContain("meta,6,3,1,2");
+    expect(csv).toContain("meta,7,4,1,2");
     expect(csv).toContain("BrightQuery,1,0,0,1");
     expect(csv).toContain("NewSource,1,0,0,0");
   });

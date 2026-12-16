@@ -125,11 +125,12 @@ trap cleanup EXIT
 # all but the OSM-only base with the Overture places
 build_index() {
   local extra="" overture=()
-  [[ ${2:-} == with-registers ]] && extra="cat /data/$(basename "$EXTRA");"
+  # (each with || exit 1: the group's status is only its last command's)
+  [[ ${2:-} == with-registers ]] && extra="cat /data/$(basename "$EXTRA") || exit 1;"
   if [[ $1 != base && -n $OVERTURE && -s $OVERTURE ]]; then
     log "with $(wc -l <"$OVERTURE") Overture places ($OVERTURE)"
     overture=(-v "$OVERTURE:/overture.jsonl:ro")
-    extra+=" cat /overture.jsonl;"
+    extra+=" cat /overture.jsonl || exit 1;"
   fi
   # zstd -dc of several files concatenates them; repeated header/country lines are fine.
   # The build fails on a truncated or broken dump (more than 0.1 % unparseable lines).

@@ -11,8 +11,9 @@
 SET preserve_insertion_order = false;
 
 -- folded names: lower case, no accents, umlauts as German writes them without, words only
-CREATE MACRO norm(s) AS trim(regexp_replace(regexp_replace(lower(strip_accents(
-  replace(replace(replace(replace(coalesce(s, ''), 'ß', 'ss'), 'ä', 'ae'), 'ö', 'oe'), 'ü', 'ue'))),
+-- (lower case first: ÖZLEM is Oezlem too)
+CREATE MACRO norm(s) AS trim(regexp_replace(regexp_replace(strip_accents(
+  replace(replace(replace(replace(lower(coalesce(s, '')), 'ß', 'ss'), 'ä', 'ae'), 'ö', 'oe'), 'ü', 'ue')),
   '[^a-z0-9]+', ' ', 'g'), ' +', ' ', 'g'));
 CREATE MACRO words(s) AS list_filter(string_split(norm(s), ' '), lambda t: length(t) >= 3);
 -- words that say what a place is or its legal form, not which one it is
@@ -60,8 +61,10 @@ CREATE TABLE ov AS
 WITH levels AS (
   SELECT id, unnest(hierarchy) AS category, generate_subscripts(hierarchy, 1) AS depth FROM candidates
 ), picked AS (
-  SELECT l.id, arg_max(c.key, l.depth) AS key, arg_max(c.value, l.depth) AS value,
-         arg_max(c.detail, l.depth) AS detail
+  -- (_null: the CSV's empty fields are NULL, and arg_max would skip them, giving a dropped
+  -- category its parent's key and a detail-less one its parent's detail)
+  SELECT l.id, arg_max_null(c.key, l.depth) AS key, arg_max_null(c.value, l.depth) AS value,
+         arg_max_null(c.detail, l.depth) AS detail
   FROM levels l JOIN categories c USING (category) GROUP BY l.id
 )
 SELECT c.*, p.key, p.value, nullif(p.detail, '') AS detail, norm(c.name) AS folded,

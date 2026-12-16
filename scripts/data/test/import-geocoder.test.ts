@@ -247,7 +247,9 @@ describe("import-geocoder.sh", () => {
     expect(r.out).toContain("with 1 Overture places");
     const calls = read("state/calls.log") ?? "";
     expect(calls).toContain(`-v ${places}:/overture.jsonl:ro`);
-    expect(calls).toMatch(/zstd -dc [^\n]*cat \/overture\.jsonl; \}\s*\|\s*geocoder build/);
+    expect(calls).toMatch(
+      /zstd -dc [^\n]*cat \/overture\.jsonl \|\| exit 1; \}\s*\|\s*geocoder build/,
+    );
     // none asked for: the dumps alone
     rmSync(join(root, "state/calls.log"));
     const none = await importGeocoder({
