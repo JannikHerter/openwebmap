@@ -111,13 +111,13 @@ private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel
 @Composable
 fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val prefs by vm.prefs.collectAsStateWithLifecycle()
+    val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
     val nav by vm.nav.collectAsStateWithLifecycle()
     val saved by vm.places.collectAsStateWithLifecycle()
     val radar by vm.radar.collectAsStateWithLifecycle()
     // lifecycle-aware: the device is not asked for its position while the app is hidden
-    val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
-    val shownFix by vm.shownFixes.collectAsStateWithLifecycle(initialValue = null)
+    val fix = vm.fixes.collectAsStateWithLifecycle(initialValue = null)
+    val shownFix = vm.shownFixes.collectAsStateWithLifecycle(initialValue = null)
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
@@ -252,10 +252,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onWaypointDropped(hit: WaypointHit, at: LngLat) = vm.moveWaypoint(hit.id, hit.role, at)
             override fun onMovedByUser() = vm.onMapMovedByUser()
             override fun onIdle(controller: MapController) {
-                bearing = controller.map.cameraPosition.bearing
+                val camera = controller.map.cameraPosition
+                bearing = camera.bearing
                 tilted = controller.tilted
-                zoom = controller.zoom
-                vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds, controller.map.cameraPosition.tilt > 0)
+                zoom = camera.zoom
+                vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0)
             }
         }
     }
@@ -280,10 +281,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // photos cover the map
         val mapCovered = ui.street != null || (layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN)
         // (a simulated walk has a position without the device's)
-        val dotShown = if (nav == null) fix != null else nav?.route?.mode == TravelMode.WALK && nav?.position != null
+        val hasFix by remember(fix) { androidx.compose.runtime.derivedStateOf { fix.value != null } }
+        val dotShown = if (nav == null) hasFix else nav?.route?.mode == TravelMode.WALK && nav?.position != null
         val wantHeading = dotShown && !mapCovered
         val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double?>() }
-        // as a State: a turn of the phone recomposes the map's effects only, not the whole screen
+        // The compass and the moving dot are read only inside PositionEffects.
         val heading = headings.collectAsStateWithLifecycle(initialValue = null)
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
@@ -413,7 +415,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         alpha = appear.value
                         translationY = (1f - appear.value) * 16.dp.toPx()
                     },
-                ) { PanelContent(vm, ui, prefs, saved, fix, layout, requestLocation) }
+                ) {
+                    val needsDistance = ui.panel == Panel.SEARCH || ui.panel == Panel.PLACE || ui.panel == Panel.CATEGORY
+                    PanelContent(vm, ui, prefs, saved, if (needsDistance) fix.value else null, layout, requestLocation)
+                }
             }
             // pinned under the panel's content (directions: the chosen route and "Start")
             val footer: (@Composable () -> Unit)? =
@@ -616,7 +621,7 @@ private fun MapEffects(
     ui: UiState,
     prefs: Prefs,
     nav: NavState?,
-    fix: Fix?,
+    shownFix: State<Fix?>,
     // where the phone points (magnetic north)
     headingState: State<Double?>,
     flow: List<org.openwebmap.app.core.api.FlowSegment>,
@@ -726,27 +731,9 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
-    // the position: on the route with its direction while navigating, the device's otherwise (with the
-    // way the phone points). Walking, the way the phone points shows on the route too: someone on
-    // foot stands still and turns round, and the route's direction says nothing about that.
-    val navPosition = nav?.position
-    val heading = headingState.value
-    // the compass's north to the map's, once per position
-    val here = fix?.lngLat ?: navPosition
-    val declination = remember(here) { here?.let { declinationAt(it) } ?: 0.0 }
-    LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating, heading) {
-        c.setMe(
-            when {
-                nav != null -> navPosition?.let { at ->
-                    val compass = heading?.takeIf { nav.route.mode == TravelMode.WALK }
-                    if (compass != null) MePuck(at, null, null, (compass + declination).mod(360.0))
-                    else MePuck(at, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0)
-                }
-                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null, heading?.let { h -> (h + declination).mod(360.0) }) }
-            },
-        )
-    }
+    PositionEffects(c, nav, shownFix, headingState, ui.following)
     // camera: behind the position while navigating, on it while "following"
+    val navPosition = nav?.position
     LaunchedEffect(c, navPosition, ui.navFollowing, navigating) {
         if (nav == null || !ui.navFollowing) return@LaunchedEffect
         val at = navPosition ?: return@LaunchedEffect
@@ -758,9 +745,28 @@ private fun MapEffects(
         // back from navigation: flat and north up again
         if (!navigating) c.resetNorth()
     }
+}
+
+/** A compass update should only move the dot. On foot it shows which way the phone points. */
+@Composable
+private fun PositionEffects(c: MapController, nav: NavState?, shownFix: State<Fix?>, headingState: State<Double?>, following: Boolean) {
+    val fix = if (nav == null) shownFix.value else null
+    val here = nav?.position ?: fix?.lngLat
+    val heading = if (nav == null || nav.route.mode == TravelMode.WALK) headingState.value else null
+    val declination = remember(here, heading != null) {
+        if (here != null && heading != null) declinationAt(here) else 0.0
+    }
+    val compass = heading?.let { (it + declination).mod(360.0) }
+    val puck = when {
+        here == null -> null
+        nav == null -> MePuck(here, fix?.accuracyM, null, compass)
+        compass != null -> MePuck(here, null, null, compass)
+        else -> MePuck(here, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0)
+    }
+    LaunchedEffect(c, puck) { c.setMe(puck) }
     // (a fix that holds the dot where it is doesn't move the camera either)
-    LaunchedEffect(c, fix?.lngLat, ui.following, navigating) {
-        if (navigating || !ui.following) return@LaunchedEffect
+    LaunchedEffect(c, fix?.lngLat, following) {
+        if (!following) return@LaunchedEffect
         // close enough to see where one is: "show my location" from the country view zooms in
         fix?.let { c.flyTo(it.lngLat, zoom = maxOf(c.zoom, 15.0), durationMs = 600) }
     }

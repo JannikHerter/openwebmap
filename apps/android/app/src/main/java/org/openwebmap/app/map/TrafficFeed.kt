@@ -1,16 +1,22 @@
 package org.openwebmap.app.map
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.FlowShapes
 import org.openwebmap.app.core.api.TrafficApi
+import org.openwebmap.app.core.api.joinFlow
 import org.openwebmap.app.core.api.snapToGrid
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.model.TrafficEvent
@@ -28,6 +34,7 @@ const val TRAFFIC_REFRESH_MS = 60_000L
 class TrafficFeed(
     private val scope: CoroutineScope,
     private val traffic: TrafficApi,
+    private val worker: CoroutineDispatcher = Dispatchers.Default,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val _flow = MutableStateFlow<List<FlowSegment>>(emptyList())
@@ -83,31 +90,46 @@ class TrafficFeed(
         this.key = key
         job?.cancel()
         job = scope.launch {
-            // a moving map asks once it rests
-            if (!force) delay(300)
-            try {
-                _events.value = if (zoom >= 9) traffic.events(grid, zoom) else emptyList()
-            } catch (_: ApiException) {
-            }
-            try {
-                var known = shapes?.takeIf { it.first == key }?.second
-                if (known == null) known = traffic.flowShapes(grid, zoom).also { shapes = key to it }
-                var joined = traffic.flow(grid, zoom, known)
-                if (joined == null) {
-                    // the service restarted or got new measuring sites: fresh shapes, once
-                    known = traffic.flowShapes(grid, zoom).also { shapes = key to it }
-                    joined = traffic.flow(grid, zoom, known)
+            // onView already runs at camera idle. Coalesce successive idle callbacks.
+            if (!force) delay(80)
+            coroutineScope {
+                // Reports and speeds can each appear as soon as they arrive. Keep decoding
+                // large city views off the main thread and all cache writes on it.
+                launch {
+                    try {
+                        _events.value = if (zoom >= 9) withContext(worker) { traffic.events(grid, zoom) } else emptyList()
+                    } catch (_: ApiException) {
+                    }
                 }
-                if (joined != null) _flow.value = joined
-            } catch (_: ApiException) {
+                launch {
+                    try {
+                        val known = shapes?.takeIf { it.first == key }?.second
+                        var result = loadFlow(grid, zoom, known)
+                        // The service restarted or got new measuring sites. Retry once.
+                        if (result.second == null) result = loadFlow(grid, zoom, null)
+                        shapes = key to result.first
+                        result.second?.let { _flow.value = it }
+                    } catch (_: ApiException) {
+                    }
+                }
             }
             loadedAt = nowMs()
+        }
+    }
+
+    private suspend fun loadFlow(grid: BBox, zoom: Double, known: FlowShapes?) = withContext(worker) {
+        if (known != null) known to traffic.flow(grid, zoom, known)
+        else {
+            val speeds = async { traffic.flowSpeeds(grid, zoom) }
+            val roads = traffic.flowShapes(grid, zoom)
+            roads to joinFlow(roads, speeds.await())
         }
     }
 
     private fun clear() {
         job?.cancel()
         key = null
+        shapes = null
         _flow.value = emptyList()
         _events.value = emptyList()
     }

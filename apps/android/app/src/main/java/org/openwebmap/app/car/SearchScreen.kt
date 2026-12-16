@@ -10,9 +10,11 @@ import androidx.car.app.model.Template
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.SuggestionKey
+import org.openwebmap.app.core.api.SuggestionSession
 import org.openwebmap.app.core.api.firstSettlement
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
@@ -36,6 +38,7 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
     private var state: State = State.Idle
     private var query = ""
     private var job: Job? = null
+    private val suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
 
     private val callback = object : SearchTemplate.SearchCallback {
         override fun onSearchTextChanged(searchText: String) = search(searchText, typing = true)
@@ -66,16 +69,29 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
             show(State.Found(listOfNotNull(plusCodeSpot(plus.code, near)?.let { pinPlace(it, plus.code) })))
             return
         }
+        val c = env.container
+        fun key() = SuggestionKey(
+            next, env.currentFix()?.lngLat, SEARCH_ZOOM, c.strings.language, c.settings.serverUrl,
+            min(8, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)),
+        )
+        if (typing) suggestions.cached(next) {
+            if (c.offlineActive || c.searchHttp.answersOnPhone()) null else key()
+        }?.let {
+            show(State.Found(it))
+            return
+        }
         job = lifecycleScope.launch {
-            // typing: one request per pause, not per key
-            if (typing) delay(250)
+            if (typing) suggestions.waitForPause(next)
             show(State.Loading)
-            val limit = min(8, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))
+            val request = key()
             show(
                 try {
-                    val found = env.container.geocoder.searchPlaces(town ?: query, env.currentFix()?.lngLat, SEARCH_ZOOM, limit).take(limit)
-                    if (plus == null || town == null) State.Found(found)
-                    else State.Found(listOfNotNull(firstSettlement(found)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { pinPlace(it, "${plus.code} ${t.name}") } }))
+                    val result = withContext(c.compute) { c.geocoder.find(town ?: next, request.center, SEARCH_ZOOM, request.limit) }
+                    val found = result.places.take(request.limit)
+                    val places = if (plus == null || town == null) found
+                    else listOfNotNull(firstSettlement(found)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { pinPlace(it, "${plus.code} ${t.name}") } })
+                    suggestions.remember(request, places, result.fromPhone)
+                    State.Found(places)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

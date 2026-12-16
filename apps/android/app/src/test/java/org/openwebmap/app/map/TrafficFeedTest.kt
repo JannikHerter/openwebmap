@@ -1,5 +1,7 @@
 package org.openwebmap.app.map
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -19,7 +21,7 @@ class TrafficFeedTest {
     private val http = FakeHttp()
     private val utrecht = BBox(4.9219, 52.0313, 5.2734, 52.2070)
 
-    private fun TestScope.feed() = TrafficFeed(this, TrafficApi(http)) { testScheduler.currentTime }
+    private fun TestScope.feed() = TrafficFeed(this, TrafficApi(http), StandardTestDispatcher(testScheduler)) { testScheduler.currentTime }
 
     private fun serve() {
         http.on("/api/traffic/v1/flow/shapes") { ok(fixture("traffic/flow-shapes-utrecht.json")) }
@@ -46,6 +48,53 @@ class TrafficFeedTest {
         feed.refresh(force = true)
         runCurrent()
         assertEquals(listOf("/api/traffic/v1/events", "/api/traffic/v1/flow/speeds"), http.requests.drop(3).map { it.path })
+    }
+
+    @Test
+    fun `one settled view requests all three parts together and can show flow before reports`() = runTest {
+        serve()
+        val reports = CompletableDeferred<Unit>()
+        val roads = CompletableDeferred<Unit>()
+        http.on("/api/traffic/v1/events") { reports.await(); null }
+        http.on("/api/traffic/v1/flow/shapes") { roads.await(); null }
+        val feed = feed()
+        feed.onView(utrecht, 11.0)
+        advanceTimeBy(50)
+        feed.onView(utrecht, 12.0)
+        advanceTimeBy(100)
+        assertEquals(3, http.requests.size)
+        assertTrue(http.requests.all { it.param("zoom") == "12" })
+        roads.complete(Unit)
+        runCurrent()
+        assertEquals(7, feed.flow.value.size)
+        assertTrue(feed.events.value.isEmpty())
+        reports.complete(Unit)
+        runCurrent()
+        assertTrue(feed.events.value.isNotEmpty())
+    }
+
+    @Test
+    fun `changing service epochs retries one pair and ignores a late answer after turning off`() = runTest {
+        serve()
+        var answers = 0
+        http.on("/api/traffic/v1/flow/shapes") {
+            if (answers++ == 0) ok("""{"epoch":"old"}""") else null
+        }
+        val feed = feed()
+        feed.onView(utrecht, 11.0)
+        advanceTimeBy(101)
+        assertEquals(2, answers)
+        assertEquals(2, http.to("/api/traffic/v1/flow/speeds").size)
+        assertEquals(7, feed.flow.value.size)
+        val pending = CompletableDeferred<Unit>()
+        http.on("/api/traffic/v1/flow/speeds") { pending.await(); null }
+        feed.refresh(force = true)
+        runCurrent()
+        feed.setEnabled(false)
+        pending.complete(Unit)
+        runCurrent()
+        assertTrue(feed.flow.value.isEmpty())
+        assertTrue(feed.events.value.isEmpty())
     }
 
     @Test

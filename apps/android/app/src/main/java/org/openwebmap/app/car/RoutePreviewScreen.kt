@@ -23,8 +23,10 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.core.geo.LngLat
@@ -115,7 +117,9 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         else location.awaitRecentFix(20_000)?.lngLat
         if (here == null) return State.Failed(Problem.NO_POSITION)
         val to = destination ?: try {
-            container.geocoder.searchPlaces((target as Target.Query).text, here, 12.0, 1).firstOrNull()
+            withContext(container.compute) {
+                container.geocoder.searchPlaces((target as Target.Query).text, here, 12.0, 1).firstOrNull()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -131,18 +135,22 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         return try {
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
             val waypoints = listOf(here) + chargers.map { it.location.at } + to.lngLat
-            val found = container.router.routes(waypoints, TravelMode.CAR, options)
-            // waited for (one more round trip): rows added later would count as another step of
-            // the task, of which hosts allow only a few (none with charging stops: two points only).
-            // Not for long: the route is there.
-            val more = if (found.size < limit) {
-                container.router.moreAlternatives(found, waypoints, options, withinMs = MORE_ALTERNATIVES_WAIT_MS)
-            } else {
-                emptyList()
+            val stops = chargers.map { it.place }
+            val routes = withContext(container.compute) {
+                // Draw the route while its labels are on the way. Only send the host a single
+                // completed list, as adding rows later costs another step of the driver's task.
+                val found = container.router.routes(waypoints, TravelMode.CAR, options, onReady = { ready ->
+                    withContext(Dispatchers.Main.immediate) { env.map.showPreview(ready.take(limit), 0, to, stops) }
+                })
+                val more = if (found.size < limit) {
+                    container.router.moreAlternatives(found, waypoints, options, withinMs = MORE_ALTERNATIVES_WAIT_MS)
+                } else {
+                    emptyList()
+                }
+                (found + more).take(limit)
             }
-            val routes = (found + more).take(limit)
             if (routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
-            env.map.showPreview(routes, 0, to, chargers.map { it.place })
+            env.map.showPreview(routes, 0, to, stops)
             State.Ready(routes, options, here, chargers)
         } catch (e: RoutingException) {
             State.Failed(

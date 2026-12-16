@@ -48,7 +48,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val container = (carContext.applicationContext as OwmApp).container
         val renderer = createRenderer(carContext)
         // live traffic beyond the route: the speeds and reports of the car's view, as the phone's map has them
-        val traffic = TrafficFeed(lifecycleScope, container.traffic)
+        val traffic = TrafficFeed(lifecycleScope, container.traffic, container.compute)
         val map = CarMap(renderer, container.settings, container::offlineMapHere, traffic::onView) { container.strings.language }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

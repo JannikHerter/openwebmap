@@ -36,6 +36,7 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -424,6 +425,30 @@ class AppFlowTest {
         compose.onNodeWithTag("toField").assertTextEquals(app.getString(R.string.to))
         compose.onNodeWithTag("startButton").assertDoesNotExist()
         assertTrue(vm().ui.value.modeTimes.isEmpty())
+    }
+
+    @Test
+    fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSameRoute() {
+        org.junit.Assume.assumeFalse("holds optional router responses", live)
+        val labels = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().labelsHeld = labels
+        launch()
+        val vm = vm()
+        scenario!!.onActivity {
+            vm.directionsTo(Place("test", "Rudolfplatz", LngLat(6.940605, 50.936596)))
+        }
+        try {
+            waitForTag("route-0")
+            compose.onNodeWithTag("startButton").assertIsEnabled()
+            val ready = checkNotNull(vm.ui.value.route)
+            assertTrue(ready.baselineTimeS == null)
+            labels.complete(Unit)
+            compose.waitUntil(10_000) { vm.ui.value.route?.baselineTimeS != null }
+            assertTrue(ready.shape === vm.ui.value.route?.shape)
+        } finally {
+            labels.complete(Unit)
+            fakeHttp().labelsHeld = null
+        }
     }
 
     @Test
@@ -1289,6 +1314,8 @@ class AppFlowTest {
         waitForText("S 12")
         waitForTag("placePhotos")
         waitForTag("placeForecast")
+        // The label resolved to exactly the same coordinates. Keep the first requests.
+        assertEquals(listOf("air", "forecast", "warnings"), fakeHttp().weatherRequests.sorted())
     }
 
     @Test

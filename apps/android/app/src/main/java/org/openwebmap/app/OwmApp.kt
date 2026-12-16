@@ -67,6 +67,8 @@ class AppContainer(
     /** Tests: the connection as they need it, and their own folder of downloaded regions. */
     onlineOverride: Boolean? = null,
     offlineDirOverride: java.io.File? = null,
+    /** CPU work for the UI. Car tests run it on Robolectric's virtual clock. */
+    val compute: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default,
 ) {
     /**
      * An error nobody expected (an answer in a shape we didn't foresee) ends the job it

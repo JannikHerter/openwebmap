@@ -208,7 +208,7 @@ fun ShortcutChips(
         if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search), onMap) { vm.openSearch(near = near) }
         if (near == null) MapChip(R.drawable.ic_directions, stringResource(R.string.directions), onMap) { vm.openDirections() }
         // where the car was parked (web: HomePanel.tsx `ParkedCar`, shown on phones too)
-        val parked = vm.prefs.collectAsStateWithLifecycle().value.parked
+        val parked = vm.screenPrefs.collectAsStateWithLifecycle().value.parked
         if (near == null && parked != null) {
             val context = LocalContext.current
             val name = stringResource(R.string.parkedCar)

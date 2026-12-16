@@ -31,6 +31,8 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -47,6 +49,9 @@ class FakeHttp(private val context: Context) : Http {
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         // (when it is sent, as a server would see it: one cancelled during the latency too)
         if (path.startsWith("/api/traffic/v1/")) query.firstOrNull { it.first == "bbox" }?.let { trafficBoxes += it.second }
+        when (path) {
+            "/api/places/v1/forecast", "/api/places/v1/warnings", "/api/places/v1/air" -> weatherRequests += path.substringAfterLast('/')
+        }
         // a little latency, as a network has: loading states get shown
         delay(30)
         if (path == "/api/search/api") searchAsked += query.toMap()
@@ -152,6 +157,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** Optional road labels can be much slower than the actual directions. */
+    @Volatile
+    var labelsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     /** The live location relay: while `liveForgets`, it no longer knows a share (it has ended). */
     @Volatile
     var liveForgets = false
@@ -187,6 +196,7 @@ class FakeHttp(private val context: Context) : Http {
         // long enough to see the screen while routes load
         delay(if (path == "/api/route/route") 300 else 30)
         if (path == "/api/route/route") routesHeld?.await()
+        if (path == "/api/route/trace_attributes") labelsHeld?.await()
         return when (path) {
             "/api/route/route" -> HttpResponse(200, fixture("route-car.json"))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")

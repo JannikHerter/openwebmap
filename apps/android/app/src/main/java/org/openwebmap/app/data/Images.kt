@@ -12,8 +12,8 @@ import org.openwebmap.app.core.api.isProxiedImage
  * Photos of places, from our own server's image proxy (never from a third party: ADR 0005).
  * Decoded no larger than they are shown, and the last few kept in memory.
  */
-class Images(private val http: Http) {
-    private val cache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+class Images(private val http: Http, cacheBytes: Int = 12 * 1024 * 1024) {
+    private val cache = object : LruCache<String, Bitmap>(cacheBytes) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
@@ -24,7 +24,9 @@ class Images(private val http: Http) {
         cache.get(key)?.let { return it }
         val bytes = http.getBytes(path) ?: return null
         val bitmap = withContext(Dispatchers.Default) { decode(bytes, maxPx) } ?: return null
-        cache.put(key, bitmap)
+        // A street panorama can exceed the entire budget. Putting it in the LRU would evict
+        // every thumbnail before the panorama itself went out.
+        if (bitmap.byteCount <= cache.maxSize()) cache.put(key, bitmap)
         return bitmap
     }
 

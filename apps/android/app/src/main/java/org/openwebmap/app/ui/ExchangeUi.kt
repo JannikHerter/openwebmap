@@ -70,7 +70,7 @@ fun DataSettings(vm: AppViewModel) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val places by vm.places.collectAsStateWithLifecycle()
-    val prefs by vm.prefs.collectAsStateWithLifecycle()
+    val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
     val saved = places.saved
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     val date = LocalDate.now().toString()

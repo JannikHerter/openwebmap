@@ -222,8 +222,9 @@ class MainActivity : ComponentActivity() {
             vm.nav.map { it != null && !it.arrived }.distinctUntilChanged().collect(::showOverLockScreen)
         }
         setContent {
-            val prefs by vm.prefs.collectAsStateWithLifecycle()
-            val nav by vm.nav.collectAsStateWithLifecycle()
+            val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
+            val navigating by remember(vm) { vm.nav.map { it != null }.distinctUntilChanged() }
+                .collectAsStateWithLifecycle(initialValue = vm.nav.value != null)
             val feature by remember { folds }.collectAsStateWithLifecycle(initialValue = null)
             // whenever another server is set (and at the start, like onStart)
             androidx.compose.runtime.LaunchedEffect(prefs.serverUrl) { checkLocalNetwork() }
@@ -240,8 +241,8 @@ class MainActivity : ComponentActivity() {
                 )
             }
             // once per trip: the notification with the next turn (Android 13+ asks)
-            androidx.compose.runtime.LaunchedEffect(nav != null) {
-                if (nav != null) askForNotifications() else askedForNotifications = false
+            androidx.compose.runtime.LaunchedEffect(navigating) {
+                if (navigating) askForNotifications() else askedForNotifications = false
             }
             // the app's own theme can differ from the system's: the status bar icons follow
             // the app (dark icons over the light map, light ones over the dark map)

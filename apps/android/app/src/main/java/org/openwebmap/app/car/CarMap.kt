@@ -331,7 +331,12 @@ class CarMap(
                 renderer.follow(at, bearing, (if (fast) 15.5 else 17.0) + navZoomDelta, 50.0, animate)
             }
             preview != null && preview.routes.isNotEmpty() -> {
-                if (sameRoutes(preview.routes, fittedRoutes)) return true
+                // Road labels and the usual-time comparison can arrive after the line.
+                // Keep the driver's view when only that metadata has changed.
+                val fitted = fittedRoutes
+                if (fitted != null && fitted.size == preview.routes.size &&
+                    fitted.indices.all { fitted[it].shape === preview.routes[it].shape }
+                ) return true
                 fittedRoutes = preview.routes
                 renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + preview.destination.lngLat), animate)
             }

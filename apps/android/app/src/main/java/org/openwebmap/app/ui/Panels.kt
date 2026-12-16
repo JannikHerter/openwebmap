@@ -310,6 +310,9 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?) {
     val locale = Locale.forLanguageTag(vm.strings.locale)
+    val intent = remember(ui.query, ui.searchTarget) {
+        if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
+    }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -382,8 +385,6 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 // a word for a kind of place ("Metzger", "Apotheke"), or a question for one ("pizza
                 // near me", "Café mit Terrasse geöffnet"): those around, first (as the web app);
                 // the places with the word in their name follow
-                val parsed = parseQuery(ui.query)
-                val intent = parsed.intent.takeIf { ui.searchTarget == SearchTarget.EXPLORE }
                 val category = intent?.categories?.firstOrNull()
                 if (intent != null && category != null) {
                     item(key = "category") {

@@ -293,7 +293,7 @@ abstract class CarTest {
         http = FakeHttp()
         location = FakeLocation()
         // connected, as a car with a phone usually is (Robolectric reports no network)
-        container = AppContainer(app, http, location, onlineOverride = true)
+        container = AppContainer(app, http, location, onlineOverride = true, compute = kotlinx.coroutines.Dispatchers.Main.immediate)
         app.containerOverride = container
         // the voice is the phone's business; a test has no speech engine to wait for
         container.settings.update { it.copy(voiceMuted = true) }
