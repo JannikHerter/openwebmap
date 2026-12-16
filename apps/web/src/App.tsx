@@ -18,7 +18,7 @@ import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
 import { IndoorLevels } from "./map/IndoorLevels.tsx";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
-import { MapView, useMap } from "./map/MapView.tsx";
+import { MapFailure, MapView, useMap } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { RoutePopups } from "./map/RoutePopups.tsx";
@@ -441,6 +441,7 @@ function Panel({
   return (
     <main className={`panel${view === "home" ? " home-panel" : ""}${expanded ? "" : " collapsed"}`}>
       <SearchBar />
+      {view === "home" ? <MapFailure /> : null}
       <SearchChips />
       <button
         type="button"
@@ -502,6 +503,7 @@ export function App() {
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
       {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
       <MapView>
+        {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
           <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
           <RouteLayer />

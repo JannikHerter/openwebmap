@@ -5522,6 +5522,28 @@ body:has(.measure-bar) .offline-notice {
   text-align: center;
 }
 
+/* Keep the failure in the home panel's flow so neither search nor the cards cover it. */
+.home-panel .map-failed {
+  position: static;
+  margin-top: 10px;
+  box-shadow: var(--shadow);
+}
+
+@media (max-width: 767px) {
+  /* Let the cards scroll on short screens, but let the search dropdown extend
+     past the panel when it opens. */
+  .panel.home-panel:has(.map-failed):not(:has(.place-results:not(.inline))) {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  /* The tile error already explains an unsaved offline area. The general notice
+     would cover Retry when the translation wraps. */
+  .view-home:has(.map-failed button) .offline-notice {
+    display: none;
+  }
+}
+
 .map-loading {
   color: var(--fg-muted);
   pointer-events: none;
