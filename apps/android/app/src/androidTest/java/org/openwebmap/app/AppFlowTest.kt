@@ -487,8 +487,8 @@ class AppFlowTest {
         layers.performClick()
         compose.onNodeWithTag("layerRadar").performScrollTo().performClick()
         Espresso.pressBack()
-        waitForTag("radarBar")
-        compose.onNodeWithTag("radarBar").assertIsDisplayed()
+        waitForTag("radarPlay")
+        compose.onNodeWithTag("radarPlay").assertIsDisplayed().assertHasClickAction()
         checkControls("home-500x264-radar")
         credits.performClick()
         waitForText(app.getString(R.string.mapCredits))
@@ -503,6 +503,7 @@ class AppFlowTest {
         for ((width, height) in listOf(800 to 360, 640 to 390)) {
             resizeMap(width, height)
             for (tag in listOf("airLegend", "radarBar")) compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("radarPlay").assertIsDisplayed().assertHasClickAction()
             checkControls("home-${width}x$height-layers")
         }
         layers.performClick()
@@ -529,7 +530,9 @@ class AppFlowTest {
         saveScreen("place-600x960")
         resizeMap(320, 560, fontScale = 1.5f)
         compose.onNodeWithTag("locate").assertDoesNotExist()
-        scrollToInSheet("directionsButton").assertIsDisplayed().performClick()
+        val directions = scrollToInSheet("directionsButton")
+        saveScreen("place-320x560")
+        directions.performClick()
         waitForTag("directionsPanel")
     }
 
