@@ -56,6 +56,19 @@ async function openShareDialog(page: Page, mobile: boolean) {
 const linkOf = (page: Page) =>
   page.evaluate(() => document.querySelector<HTMLElement>(".share-list-dialog")?.dataset.url ?? "");
 
+test("the list QR code stays in view while scrolling to the actions", async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 240 });
+  await page.addInitScript((s) => localStorage.setItem("owm:saved", JSON.stringify(s)), SAVED);
+  const dialog = await openShareDialog(page, true);
+  const code = dialog.getByRole("img", { name: "QR code" });
+  await expect(code).toBeInViewport({ ratio: 1 });
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  await close.scrollIntoViewIfNeeded();
+  await expect(code).toBeInViewport({ ratio: 1 });
+  await close.click();
+  await expect(dialog).toBeHidden();
+});
+
 test("a list is shared by link, shown on the map and saved as a copy", async ({
   page,
   browser,
