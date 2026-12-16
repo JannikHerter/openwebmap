@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "./fixtures.ts";
+import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
  * "Add a missing place" (ui/AddPlacePanel.tsx): from a search that doesn't find it and from a
@@ -173,6 +173,8 @@ test("the map's menu opens the form there; cancel returns to the directions", as
   const map = page.locator(".maplibregl-canvas");
   const box = await map.boundingBox();
   if (!box) throw new Error("no map");
+  // (the menu stays at its spot on the map: a camera still moving would carry it away)
+  await mapIdle(page);
   await map.click({ button: "right", position: { x: box.width * 0.7, y: box.height * 0.5 } });
   await page.getByRole("button", { name: "Add a missing place here" }).click();
   const form = page.locator(".add-place");
@@ -181,7 +183,8 @@ test("the map's menu opens the form there; cancel returns to the directions", as
   // the spot of the menu is where the user meant: the pin is placed already
   await expect(form.locator(".add-place-pin bdi")).toBeVisible();
   await form.getByLabel("Name").fill("Bäckerei");
-  // the menu again: a new, empty form
+  // the menu again: a new, empty form (after the flight to the pin)
+  await mapIdle(page);
   await map.click({ button: "right", position: { x: box.width * 0.6, y: box.height * 0.5 } });
   await page.getByRole("button", { name: "Add a missing place here" }).click();
   await expect(form.getByLabel("Name")).toHaveValue("");
