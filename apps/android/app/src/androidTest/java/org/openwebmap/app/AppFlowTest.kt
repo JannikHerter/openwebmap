@@ -1790,10 +1790,13 @@ class AppFlowTest {
         compose.onNodeWithTag("addPlaceKind").performScrollTo().performClick()
         compose.onNodeWithTag("addPlaceKind:physiotherapist").performScrollTo().performClick()
         compose.onNodeWithTag("addPlacePhone").performScrollTo().performTextInput("0221 123456")
+        // The keyboard can still resize the sheet after Compose is idle, clipping Send
+        // between scrolling to it and tapping it. A missed tap moves the pin on the map.
+        Espresso.closeSoftKeyboard()
         // a tap on the map moves the pin, also on the map's places
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapTapped(LngLat(6.95, 50.941)) }
         compose.waitUntil(5_000) { vm.ui.value.addPlace?.at == LngLat(6.95, 50.941) }
-        compose.onNodeWithTag("addPlaceSend").performScrollTo().assertIsEnabled().performClick()
+        scrollToInSheet("addPlaceSend").assertIsEnabled().performClick()
         waitForTag("addPlaceSent")
         val note = kotlinx.serialization.json.Json.parseToJsonElement(fakeHttp().notes.single()).jsonObject
         assertEquals(50.941, note.getValue("lat").jsonPrimitive.double, 1e-9)
