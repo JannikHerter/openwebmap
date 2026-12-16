@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -125,9 +127,10 @@ fun BoxScope.NavigationOverlay(
         }
     }
     val locale = Locale.forLanguageTag(strings.locale)
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier, arrival) }
+    val compact = layout is PaneLayout.Side && layout.compactNavigation
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier, compact, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
-        Footer(state, following, strings, locale, now, onRecenter, onMute, onStop, modifier)
+        Footer(state, following, strings, locale, now, onRecenter, onMute, onStop, modifier, compact)
     }
     when (layout) {
         PaneLayout.Sheet -> {
@@ -152,19 +155,44 @@ fun BoxScope.NavigationOverlay(
             }
         }
         is PaneLayout.Side -> {
-            // on the panel's side of the window (and of a book-like fold): the map keeps the rest
+            // Reserve the footer first. On a low window the speed and credits go on
+            // the map so the turn and its lanes have the rest of the panel.
+            val gap = if (compact) 6.dp else 12.dp
             Column(
                 Modifier.align(Alignment.TopStart).width(layout.widthDp.dp).fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+                    .windowInsetsPadding(WindowInsets.safeDrawing).padding(gap),
             ) {
-                banner(Modifier.fillMaxWidth())
-                Column {
-                    // (weighted: End stays on a low window, a landscape phone's)
-                    card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = 12.dp))
-                    MapCreditsButton(satellite = satellite)
-                    Speed(state, Modifier.padding(bottom = 12.dp))
-                    Surface(shape = RoundedCornerShape(20.dp), shadowElevation = 6.dp) { footer(Modifier.fillMaxWidth()) }
+                Column(Modifier.weight(1f).padding(bottom = gap), verticalArrangement = Arrangement.SpaceBetween) {
+                    banner(Modifier.fillMaxWidth())
+                    if (!compact) {
+                        Column {
+                            card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = gap))
+                            MapCreditsButton(satellite = satellite)
+                            Speed(state, Modifier)
+                        }
+                    }
+                }
+                Surface(shape = RoundedCornerShape(20.dp), shadowElevation = 6.dp) { footer(Modifier.fillMaxWidth()) }
+            }
+            if (compact) {
+                Column(
+                    Modifier.fillMaxSize().padding(start = layout.mapStartDp.dp)
+                        .windowInsetsPadding(WindowInsets.safeDrawing).padding(gap),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Speed(state, Modifier)
+                    if (state.simulated && state.progress != null) {
+                        Surface(Modifier.padding(top = 4.dp), shape = RoundedCornerShape(8.dp)) {
+                            Text(stringResource(R.string.simulation), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.BottomEnd) {
+                        card(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(top = gap))
+                    }
+                    Row {
+                        if (!following && !state.arrived) Recenter(onRecenter)
+                        MapCreditsButton(satellite = satellite)
+                    }
                 }
             }
         }
@@ -194,19 +222,26 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, modifier: Modifier, arrival: @Composable () -> Unit) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, modifier: Modifier, compact: Boolean, arrival: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            if (voiceUnavailable && !state.muted && !state.arrived) {
-                Text(
+        // Extra notices or a long sign can exceed the space above End.
+        val content = if (compact) {
+            // Always start a new turn at the top, even after scrolling a long notice.
+            val scroll = key(next, state.arrived) { rememberScrollState() }
+            Modifier.verticalScroll(scroll).padding(8.dp)
+        } else Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        Column(content) {
+            val voiceWarning: @Composable () -> Unit = {
+                if (voiceUnavailable && !state.muted && !state.arrived) Text(
                     stringResource(R.string.noLocalVoice),
                     Modifier.padding(bottom = 6.dp).testTag("navNoVoice"),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFFDE68A),
                 )
             }
+            if (!compact) voiceWarning()
             state.gps?.let {
                 Text(
                     stringResource(
@@ -258,22 +293,25 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     overflow = TextOverflow.Ellipsis,
                 )
                 next != null && state.turnShown == TurnShown.LIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    OwmIcon(maneuverIcon(next.type), null, size = 52.dp)
-                    Column(Modifier.padding(start = 16.dp)) {
+                    OwmIcon(maneuverIcon(next.type), null, size = if (compact) 36.dp else 52.dp)
+                    Column(Modifier.padding(start = if (compact) 8.dp else 16.dp)) {
                         Text(
                             formatDistance(progress.distanceToNextM, locale),
                             Modifier.testTag("navDistance"),
-                            fontSize = 28.sp,
+                            fontSize = if (compact) 22.sp else 28.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
                             tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language),
                             // read out when the instruction changes, not the distance every second
                             Modifier.testTag("navInstruction").semantics { liveRegion = LiveRegionMode.Polite },
-                            fontSize = 18.sp,
+                            fontSize = if (compact) 16.sp else 18.sp,
+                            lineHeight = if (compact) 20.sp else TextUnit.Unspecified,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        // Keep the lanes with the turn, ahead of any scrolling sign or warning.
+                        if (compact) state.lanes?.let { Lanes(it, compact = true) }
                         // a landmark at the turn, from the map's POIs (web: Navigation.tsx's nav-sub)
                         state.landmark?.let {
                             Text(stringResource(R.string.landmarkAt, it), Modifier.testTag("navLandmark"), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -286,8 +324,8 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     Text(stringResource(R.string.toRoute), Modifier.testTag("navToRoute"), fontSize = 18.sp)
                 state.gps == null && state.status == RouteStatus.READY -> Text(stringResource(R.string.locating), fontSize = 18.sp)
             }
-            val lanes = state.lanes
-            if (lanes != null && !state.arrived && state.turnShown == TurnShown.LIVE) Lanes(lanes)
+            if (compact) voiceWarning()
+            else if (state.turnShown == TurnShown.LIVE) state.lanes?.let { Lanes(it, compact = false) }
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 when (val notice = state.notice) {
@@ -320,17 +358,17 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
 
 /** The lanes before the next turn, those to take bright (web: `.nav-lanes`). */
 @Composable
-private fun Lanes(lanes: List<Lane>) {
+private fun Lanes(lanes: List<Lane>, compact: Boolean) {
     val label = stringResource(R.string.lanes)
-    Column(Modifier.padding(top = 10.dp)) {
+    Column(Modifier.padding(top = if (compact) 4.dp else 10.dp)) {
         HorizontalDivider(color = Color.White.copy(alpha = 0.25f))
         Row(
-            Modifier.padding(top = 8.dp).testTag("navLanes").semantics(mergeDescendants = true) { contentDescription = label },
+            Modifier.padding(top = if (compact) 4.dp else 8.dp).testTag("navLanes").semantics(mergeDescendants = true) { contentDescription = label },
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for (lane in lanes) {
                 Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(6.dp))
+                    Modifier.size(if (compact) 28.dp else 34.dp).clip(RoundedCornerShape(6.dp))
                         .background(if (lane.valid) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.18f))
                         .alpha(if (lane.valid) 1f else 0.45f),
                     contentAlignment = Alignment.Center,
@@ -371,7 +409,7 @@ private fun Speed(state: NavState, modifier: Modifier) {
     val limit = state.speedLimit?.takeIf { it.known }
     if (kmh == null && limit == null) return
     val over = limit?.kph != null && kmh != null && kmh > limit.kph * 1.05 + 2
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.testTag("navSpeed"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (limit != null) {
             val label = limit.kph?.let { stringResource(R.string.speedLimit, it) } ?: stringResource(R.string.noSpeedLimit)
             Box(
@@ -394,6 +432,13 @@ private fun Speed(state: NavState, modifier: Modifier) {
 }
 
 @Composable
+private fun Recenter(onRecenter: () -> Unit) {
+    FilledTonalIconButton(onClick = onRecenter, Modifier.padding(end = 4.dp).testTag("navRecenter")) {
+        OwmIcon(R.drawable.ic_locate, stringResource(R.string.recenter))
+    }
+}
+
+@Composable
 private fun Footer(
     state: NavState,
     following: Boolean,
@@ -404,11 +449,12 @@ private fun Footer(
     onMute: (Boolean) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier,
+    compact: Boolean,
 ) {
     Surface(modifier.testTag("navFooter"), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
         Row(
             Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 16.dp, end = 12.dp).padding(vertical = if (compact) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -416,7 +462,7 @@ private fun Footer(
                 if (progress != null && !state.arrived) {
                     val arrival = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (state.remainingS * 1000).toLong()))
                     // one line each, never broken inside a word (large fonts: cut off at the end)
-                    Text(arrival, Modifier.testTag("navEta"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text(arrival, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${formatDuration(state.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -427,16 +473,11 @@ private fun Footer(
                 } else if (!state.arrived) {
                     Text(stringResource(if (state.simulated) R.string.simulation else R.string.locating), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (state.simulated && progress != null) {
+                if (!compact && state.simulated && progress != null) {
                     Text(stringResource(R.string.simulation), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
-            if (!following && !state.arrived) {
-                // an icon: with its word the arrival time beside it had no room left
-                FilledTonalIconButton(onClick = onRecenter, Modifier.padding(end = 4.dp).testTag("navRecenter")) {
-                    OwmIcon(R.drawable.ic_locate, stringResource(R.string.recenter))
-                }
-            }
+            if (!compact && !following && !state.arrived) Recenter(onRecenter)
             IconButton(onClick = { onMute(!state.muted) }, Modifier.testTag("navMute")) {
                 OwmIcon(
                     if (state.muted) R.drawable.ic_volume_off else R.drawable.ic_volume,
