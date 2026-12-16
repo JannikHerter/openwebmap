@@ -470,6 +470,12 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 style = loaded
                 styleLoading = false
                 styleLayers = layers
+                // Only hiking and cycling have data below z15 in overlays.pmtiles.
+                // The normal four-level prefetch would download routes and junctions
+                // that can't supply any of the POIs or rooms drawn here.
+                if (!layers.hiking && !layers.cycling) {
+                    loaded.getSource(SRC_OVERLAYS)?.prefetchZoomDelta = 0
+                }
                 // Both groups start hidden in every export.
                 backdropShown = false
                 buildingsShown = false

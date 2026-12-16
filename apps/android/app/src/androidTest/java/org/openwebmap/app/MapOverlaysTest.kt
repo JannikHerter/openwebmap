@@ -19,6 +19,7 @@ import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
@@ -92,7 +93,7 @@ class MapOverlaysTest {
         fun move(at: LngLat, zoom: Double, tilt: Double = 0.0) = compose.runOnUiThread {
             checkNotNull(controller).follow(at, 0.0, zoom, tilt, durationMs = 0)
         }
-        waitFor { roadsAndSigns(COLOGNE.lon) }
+        waitFor { roadsAndSigns(COLOGNE.lon) && map.style?.getSource("owm-overlays")?.prefetchZoomDelta == 0 }
         // No region installed. Read the cached roads' own numbers when the shield
         // archive cannot be requested, then use the server's tiles again online.
         compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.LIGHT, server, "en", offline = true) }
@@ -108,6 +109,24 @@ class MapOverlaysTest {
         waitFor { zoom > 16 && drawn("roads_minor") && drawn("buildings") && drawn("pois") }
         move(LngLat(6.955, COLOGNE.lat), 16.8, 50.0)
         waitFor { tilted && drawn("owm-buildings-3d") && drawn("roads_minor") && drawn("pois") }
+
+        // The extra POIs and rooms live in z15 tiles. Only the waymarked
+        // routes and junctions have useful tiles at lower zooms.
+        fun layers(options: MapLayers) = compose.runOnUiThread {
+            checkNotNull(controller).setStyle(MapStyleKind.LIGHT, server, "en", layers = options)
+        }
+        move(COLOGNE, 17.2)
+        layers(MapLayers(indoor = true))
+        waitFor {
+            map.style?.getSource("owm-overlays")?.prefetchZoomDelta == 0 &&
+                indoorLevels(RectF(0f, 0f, map.width, map.height)).isNotEmpty()
+        }
+        move(COLOGNE, 13.0)
+        layers(MapLayers(hiking = true, cycling = true))
+        waitFor {
+            map.style?.getLayer("owm-routes-hiking") != null && map.style?.getSource("owm-overlays")?.prefetchZoomDelta != 0 &&
+                drawn("owm-routes-hiking") && drawn("owm-routes-cycling")
+        }
     }
 
     @Test
