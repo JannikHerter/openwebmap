@@ -16,6 +16,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
@@ -387,6 +388,42 @@ class AppFlowTest {
         waitForText(app.getString(R.string.recentCleared))
         compose.onNodeWithText(app.getString(R.string.undo)).performClick()
         compose.waitUntil(5_000) { app.container.places.places.value.recent == listOf(dom) }
+    }
+
+    /** Keep the phone and tablet layouts in the managed devices' test reports. */
+    private fun saveScreen(name: String) {
+        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val screen = compose.onNodeWithTag("root").captureToImage().asAndroidBitmap()
+        File(dir).mkdirs()
+        File(dir, "$name.png").outputStream().use { screen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun planFromTheMapBeforeChoosingADestination() {
+        launch()
+        compose.onNodeWithTag("locate").performClick()
+        assertTrue(vm().ui.value.following)
+        val directions = compose.onNodeWithText(app.getString(R.string.directions))
+        directions.assertIsDisplayed().assertHasClickAction()
+        saveScreen("map-directions")
+        directions.performClick()
+        waitForTag("directionsPanel")
+        assertFalse(vm().ui.value.following)
+        compose.onNodeWithTag("fromField").assertIsDisplayed().assertHasClickAction().assertTextEquals(app.getString(R.string.myLocation))
+        compose.onNodeWithTag("toField").assertIsDisplayed().assertTextEquals(app.getString(R.string.to))
+        saveScreen("empty-directions")
+        compose.onNodeWithTag("toField").performClick()
+        searchAndChoose("Rudolfplatz", fromHome = false)
+        waitForTag("route-0")
+        compose.onNodeWithTag("startButton").assertIsDisplayed()
+
+        pressBack()
+        waitForTag("searchBar")
+        directions.performClick()
+        waitForTag("directionsPanel")
+        compose.onNodeWithTag("toField").assertTextEquals(app.getString(R.string.to))
+        compose.onNodeWithTag("startButton").assertDoesNotExist()
+        assertTrue(vm().ui.value.modeTimes.isEmpty())
     }
 
     @Test
