@@ -68,6 +68,9 @@ class RouterTest {
     private fun routeRequests() = http.to("/api/route/route")
     private fun traceRequests() = http.to("/api/route/trace_attributes")
 
+    // directions_type=none keeps each leg's line but omits its maneuvers.
+    private val summary = """{"trip":{"summary":{"length":6,"time":450},"legs":[{"shape":"??okhB?"}]}}"""
+
     private suspend fun failure(block: suspend () -> Any?): RoutingException {
         try {
             block()
@@ -107,6 +110,7 @@ class RouterTest {
         http.on("/api/route/trace_attributes") { ok("""{"edges":[${edges.joinToString()}]}""") }
         lateinit var ready: Route
         val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, o, onReady = { ready = it.first() }).first()
+        assertTrue(routeRequests().all { it.json["directions_type"] == null })
         assertEquals(239.0, ready.timeS, 0.001)
         assertNull(ready.baselineTimeS)
         assertSame(ready.shape, route.shape)
@@ -221,10 +225,19 @@ class RouterTest {
 
     @Test
     fun `a car trip is asked with live traffic and alternatives, and once more without live traffic`() = runTest {
-        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
-        router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        http.on("/api/route/route") {
+            delay(100)
+            ok(if (it.live) fixture("route/koeln-car.json") else summary)
+        }
+        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).single()
 
-        val (live, baseline) = routeRequests().partition { it.live }.let { it.first.single() to it.second.single() }
+        // The directions leave first, but the comparison doesn't wait for their reply.
+        assertEquals(100L, testScheduler.currentTime)
+        assertEquals(450.0, route.baselineTimeS)
+        assertEquals(2, routeRequests().size)
+        val (live, baseline) = routeRequests()
+        assertNull(live.json["directions_type"])
+        assertEquals("none", baseline.json["directions_type"].text)
         assertEquals(listOf("freeflow", "constrained", "predicted", "current"), live.speedTypes())
         assertEquals(listOf("freeflow", "constrained", "predicted"), baseline.speedTypes())
         assertEquals("2", live.json["alternates"].text)
@@ -243,6 +256,20 @@ class RouterTest {
             assertEquals("0.5", json.at("costing_options", "auto", "use_highways").text)
             assertEquals("0.5", json.at("costing_options", "auto", "use_ferry").text)
         }
+    }
+
+    @Test
+    fun `retrying without the time of day keeps a comparison a summary and directions navigable`() = runTest {
+        http.on("/api/route/route") { request ->
+            if (request.json["date_time"] != null) error(442)
+            else ok(if (request.live) fixture("route/koeln-car.json") else summary)
+        }
+        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).single()
+        assertEquals(450.0, route.baselineTimeS)
+        assertTrue(route.timeRestricted)
+        assertTrue(route.maneuvers.isNotEmpty())
+        assertEquals(listOf(null, null), routeRequests().filter { it.live }.map { it.json["directions_type"].text })
+        assertEquals(listOf("none", "none"), routeRequests().filterNot { it.live }.map { it.json["directions_type"].text })
     }
 
     // ---- our own alternatives (Alternatives.kt) ----
@@ -561,6 +588,8 @@ class RouterTest {
             { ok("<html>") },
             { ok("""{"trip":{}}""") },
             { ok("""{"trip":{"summary":{"length":2,"time":30}}}""") },
+            { ok(summary.replace("450", "\"450\"")) },
+            { ok(summary.replace("??okhB?", "??")) },
             { ok(withTripTime(fixture("route/koeln-car.json"), -1.0)) },
         )
         for (broken in failures) {
@@ -709,6 +738,7 @@ class RouterTest {
         assertNull(times[TravelMode.BIKE])
         assertEquals(fixtureJson("route/koeln-walk-de.json").at("trip", "summary", "time").text!!.toDouble(), times[TravelMode.WALK]!!, 0.0)
         assertEquals(2, routeRequests().size)
+        assertTrue(routeRequests().all { it.json["directions_type"].text == "none" })
         // 140 km: a walk is asked too
         http.requests.clear()
         router.modeDurations(listOf(dom, LngLat(8.9, 50.9)), RouteOptions(), skip = null)
@@ -719,6 +749,21 @@ class RouterTest {
         assertNull(far[TravelMode.WALK])
         assertNull(far[TravelMode.BIKE])
         assertEquals(1, routeRequests().size)
+    }
+
+    @Test
+    fun `the mode tabs get summaries except for a car with its own motorway speed`() = runTest {
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0, TravelMode.BIKE to 21.0))
+        http.on("/api/route/route") { request ->
+            if (request.json["costing"].text == "auto") ok(fixture("route/koeln-car.json")) else ok(summary)
+        }
+        val times = router.modeDurations(listOf(ehrenfeld, messe), options, skip = TravelMode.WALK)
+        val (car, bike) = routeRequests().partition { it.json["costing"].text == "auto" }
+        assertNull(car.single().json["directions_type"])
+        assertNotNull(times[TravelMode.CAR])
+        assertEquals("none", bike.single().json["directions_type"].text)
+        assertEquals("21.0", bike.single().json.at("costing_options", "bicycle", "cycling_speed").text)
+        assertEquals(450.0, times[TravelMode.BIKE])
     }
 
     @Test

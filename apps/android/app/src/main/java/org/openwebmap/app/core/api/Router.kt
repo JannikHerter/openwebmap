@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -153,13 +154,14 @@ private fun toSign(sign: VSign?): ManeuverSign? {
 internal class ValidatedRouteResponse(response: HttpResponse, val decoded: VResponse) :
     HttpResponse(response.status, response.body, response.local)
 
-/** A route the app can read and draw (a box in between can send just a line). */
-internal fun validatedRoute(response: HttpResponse): ValidatedRouteResponse? = runCatching {
+/** A summary still needs a drawable line and usable metrics. Only directions need turns. */
+internal fun validatedRoute(response: HttpResponse, summaryOnly: Boolean = false): ValidatedRouteResponse? = runCatching {
     val root = lenientJson.parseToJsonElement(response.body).jsonObject
     val raw = root["trip"] as? JsonObject ?: return null
     val summary = raw["summary"] as? JsonObject ?: return null
     // Real numbers, including a trip of length zero, rather than values filled in by defaults.
-    fun number(e: JsonElement?) = (e as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull != null
+    fun number(e: JsonElement?) = (e as? JsonPrimitive)?.takeUnless { it.isString }
+        ?.doubleOrNull?.let { it.isFinite() && it >= 0.0 } == true
     if (!number(summary["length"]) || !number(summary["time"])) return null
     var turns = false
     for (leg in (raw["legs"] as? JsonArray).orEmpty()) {
@@ -168,7 +170,7 @@ internal fun validatedRoute(response: HttpResponse): ValidatedRouteResponse? = r
             turns = true
         }
     }
-    if (!turns) return null
+    if (!summaryOnly && !turns) return null
     val decoded = lenientJson.decodeFromJsonElement<VResponse>(root)
     // Joining legs skips their first point, so one-point legs alone give no drawable line.
     if (decoded.trip?.legs.orEmpty().none { it.points.size >= 2 }) return null
@@ -653,8 +655,13 @@ class Router(
     /** "Arrive at stop 2" in the UI language. */
     private val arriveAtStop: (Int) -> String,
 ) {
-    /** Extra requests only the server can answer usefully. */
-    private enum class Extra { COMPARISON, ALTERNATIVE }
+    /** A mode tab can use the phone's estimate. A comparison or an extra alternative cannot. */
+    private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false) {
+        DIRECTIONS,
+        MODE_TIME(estimate = true),
+        COMPARISON(serverOnly = true, estimate = true),
+        ALTERNATIVE(serverOnly = true),
+    }
 
     private suspend fun <T> routeDetail(onPhone: Boolean = false, lookup: suspend () -> T?): T? = try {
         if (onPhone) lookup() else withTimeoutOrNull(ROUTE_DETAIL_WAIT_MS) { lookup() }
@@ -673,7 +680,7 @@ class Router(
         timed: Boolean = true,
         headingDeg: Double? = null,
         exclude: List<ExcludedSpot> = emptyList(),
-        extra: Extra? = null,
+        purpose: Purpose = Purpose.DIRECTIONS,
         planned: PlannedTime? = null,
         /** Costing options over the chosen ones (Alternatives.kt `reweighed`). */
         weights: Map<String, Double> = emptyMap(),
@@ -683,6 +690,10 @@ class Router(
         nearby: Boolean = false,
     ): VResponse {
         val costing = costingFor(mode, options)
+        val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
+        // As on the web, keep the line and travel time but don't generate spoken directions
+        // for estimates. The motorway speed adjustment still uses individual maneuver times.
+        val summaryOnly = purpose.estimate && speed == null
         val body = buildJsonObject {
             putJsonArray("locations") {
                 waypoints.forEachIndexed { i, p ->
@@ -724,6 +735,7 @@ class Router(
                 put("units", "kilometers")
                 put("language", locale())
             }
+            if (summaryOnly) put("directions_type", "none")
             if (exclude.isNotEmpty()) {
                 putJsonArray("exclude_locations") {
                     for (spot in exclude) {
@@ -755,7 +767,7 @@ class Router(
             }
         }
         val res = try {
-            if (extra != null) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
+            if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }
@@ -763,14 +775,14 @@ class Router(
             res is ValidatedRouteResponse -> res.decoded
             // Outside downloaded regions the HTTP layer passes the answer through. A missing
             // time would otherwise default to zero and the whole trip would look like a delay.
-            extra == Extra.COMPARISON && res.ok -> validatedRoute(res)?.decoded
+            purpose.estimate && res.ok -> validatedRoute(res, summaryOnly)?.decoded
             else -> runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         } ?: throw RoutingException("routing failed: HTTP ${res.status}")
         // a truck's stop that only low or closed roads lead to: from and to a road nearby. Before
         // the try without the time below (which tries nearby again itself)
         if (data.error_code == 442 && costing == "truck" && !nearby) {
             val near = try {
-                request(waypoints, mode, options, live, alternates, timed = timed, headingDeg = headingDeg, exclude = exclude, extra = extra, planned = planned, weights = weights, elevation = elevation, nearby = true)
+                request(waypoints, mode, options, live, alternates, timed = timed, headingDeg = headingDeg, exclude = exclude, purpose = purpose, planned = planned, weights = weights, elevation = elevation, nearby = true)
             } catch (_: RoutingException) {
                 null
             }
@@ -778,9 +790,9 @@ class Router(
         }
         // a start or destination in a pedestrian zone only open to cars at certain hours: no
         // path now. The route outside those hours beats "no route found".
-        if (data.error_code == 442 && mode == TravelMode.CAR && timed && extra != Extra.ALTERNATIVE && !nearby) {
+        if (data.error_code == 442 && mode == TravelMode.CAR && timed && purpose != Purpose.ALTERNATIVE && !nearby) {
             val untimed = try {
-                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude, extra = extra, planned = planned, weights = weights, elevation = elevation)
+                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude, purpose = purpose, planned = planned, weights = weights, elevation = elevation)
             } catch (_: RoutingException) {
                 null
             }
@@ -794,7 +806,6 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
-        val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
         if (speed == null) return if (res.local) data.copy(local = true) else data
         return data.copy(
             local = res.local,
@@ -855,18 +866,21 @@ class Router(
             throw RoutingException("too far for $costing", tooFar = true)
         }
         val avoid = if (plannedCar != null && options.avoidPlanned) closuresToAvoid(waypoints, mode, options, plannedCar) else Avoid()
-        // the comparison without live traffic is extra: it must not fail the route itself
-        val baseline = async {
-            if (mode != TravelMode.CAR || plannedCar != null) null
-            else routeDetail {
-                request(waypoints, mode, options, live = false, alternates = 0, extra = Extra.COMPARISON)
+        // Enqueue the route to drive before its optional comparison, then let both run
+        // together. A planned trip and the other modes don't need the extra request.
+        val primary = if (mode != TravelMode.CAR || plannedCar != null) null else async(start = CoroutineStart.UNDISPATCHED) {
+            request(waypoints, mode, options, live = true, alternates = 2)
+        }
+        val baseline = if (primary == null) null else async {
+            routeDetail {
+                request(waypoints, mode, options, live = false, alternates = 0, purpose = Purpose.COMPARISON)
                     .takeUnless { it.local }?.trip?.takeUnless { it.speedIncomplete }
                     ?.summary?.time?.takeIf { it.isFinite() && it >= 0 }
             }
         }
         // closures that can't be avoided (the only way in): the normal route, and say so
         var avoidFailed = false
-        var live = if (avoid.spots.isEmpty()) {
+        var live = primary?.await() ?: if (avoid.spots.isEmpty()) {
             request(waypoints, mode, options, live = plannedCar == null, alternates = 2, planned = plannedCar)
         } else {
             try {
@@ -880,7 +894,7 @@ class Router(
         if (mode == TravelMode.WALK && options.wheelchair) live = withoutSteps(live, waypoints, mode, options)
         // Both times must reflect the requested motorway speed to compare them.
         val compareTime = !live.local && live.trip?.speedIncomplete != true
-        if (!compareTime) baseline.cancel()
+        if (!compareTime) baseline?.cancel()
         val all = listOfNotNull(live.trip) + live.alternates.orEmpty().mapNotNull { it.trip }
         // wheelchair: an alternative over steps or an escalator is no alternative
         val trips = if (mode == TravelMode.WALK && options.wheelchair) all.filterIndexed { i, t -> i == 0 || !tripHasSteps(t) } else all
@@ -899,7 +913,7 @@ class Router(
         val vias = trips.map { trip -> async { roadsFor(trip, costing, live.local) } }.awaitAll()
         // "slower than usual" compares two answers of one router: not the server's time with
         // the phone's (another graph, no traffic), whichever of the two fell back to it
-        val baselineTime = if (compareTime) baseline.await() else null
+        val baselineTime = if (compareTime) baseline?.await() else null
         val enriched = routes.mapIndexed { i, route ->
             val along = vias[i]?.takeIf { it.via.isNotEmpty() }
             if (along == null && (i != 0 || baselineTime == null)) return@mapIndexed route
@@ -979,7 +993,7 @@ class Router(
                 else try {
                     // a trip planned ahead: as its car route is asked (no live traffic then)
                     val carPlanned = planned?.takeIf { m == TravelMode.CAR }
-                    request(waypoints, m, options, live = carPlanned == null, alternates = 0, planned = carPlanned).trip?.summary?.time
+                    request(waypoints, m, options, live = carPlanned == null, alternates = 0, purpose = Purpose.MODE_TIME, planned = carPlanned).trip?.summary?.time
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -1041,7 +1055,7 @@ class Router(
             async {
                 try {
                     request(
-                        waypoints, mode, options, live = planned == null, alternates = 0, exclude = exclude, extra = Extra.ALTERNATIVE,
+                        waypoints, mode, options, live = planned == null, alternates = 0, exclude = exclude, purpose = Purpose.ALTERNATIVE,
                         planned = planned, weights = weights, elevation = true,
                     )
                 } catch (e: CancellationException) {

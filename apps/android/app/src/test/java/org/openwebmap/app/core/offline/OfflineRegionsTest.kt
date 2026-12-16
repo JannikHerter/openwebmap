@@ -199,6 +199,8 @@ class OfflineRegionsTest {
     private val serverRoute
         get() = """{"trip":{"legs":[{"shape":"$line","maneuvers":[{"type":1,"instruction":"Go.","length":0.1,"time":10,"begin_shape_index":0,"end_shape_index":1}]}],"summary":{"length":0.1,"time":10}}}"""
 
+    private val serverSummary
+        get() = """{"trip":{"legs":[{"shape":"$line"}],"summary":{"length":0.1,"time":10}}}"""
     private val request = """{"locations":[{"lon":6.9583,"lat":50.9413},{"lon":6.94,"lat":50.936}],"costing":"auto"}"""
     private val farRequest = """{"locations":[{"lon":6.9583,"lat":50.9413},{"lon":13.4,"lat":52.52}],"costing":"auto"}"""
     private val http = FakeHttp()
@@ -438,6 +440,45 @@ class OfflineRegionsTest {
         // the next route: the server's, its router being fine
         assertFalse(routing.postJson("/api/route/route", request).local)
         assertEquals(1, http.to("/api/route/route").size)
+    }
+
+    @Test
+    fun `a covered estimate needs a line and real metrics while a route to drive also needs turns`() = runTest {
+        val path = "/api/route/route"
+        val estimate = request.dropLast(1) + ""","directions_type":"none"}"""
+        http.on(path) { ok(serverSummary) }
+        val response = routing.postJson(path, estimate) as ValidatedRouteResponse
+        assertEquals(10.0, response.decoded.trip!!.summary.time, 0.0)
+        assertTrue(routing.postJsonToServer(path, estimate) is ValidatedRouteResponse)
+        assertTrue(asked.isEmpty())
+        assertTrue(routing.postJson(path, request).local)
+
+        for (invalid in listOf(
+            serverSummary.replace(line, "??"),
+            serverSummary.replace("0.1", "\"0.1\""),
+            serverSummary.replace("\"time\":10", "\"time\":-1"),
+            serverSummary.replace("\"time\":10", "\"time\":null"),
+        )) {
+            now += RoutingHttp.SERVER_DOWN_MS + 1
+            http.on(path) { ok(invalid) }
+            assertTrue(routing.postJson(path, estimate).local)
+        }
+    }
+
+    @Test
+    fun `mode estimates can come from an offline region without spoken instructions`() = runTest {
+        val engine = RoutingHttp(
+            http, regions = { listOf(koeln) }, tilesOf = { tiles },
+            engine = { _, _, body ->
+                assertTrue("\"directions_type\":\"none\"" in body)
+                ok(serverSummary)
+            },
+            offlineFirst = { true },
+        )
+        val router = Router(engine, { "en" }) { "" }
+        val times = router.modeDurations(listOf(dom, LngLat(6.94, 50.936)), RouteOptions(), skip = TravelMode.CAR)
+        assertEquals(mapOf(TravelMode.WALK to 10.0, TravelMode.BIKE to 10.0), times)
+        assertTrue(http.requests.isEmpty())
     }
 
     @Test

@@ -87,11 +87,13 @@ class RoutingHttp(
      * page or some JSON a box in between made up (an answer the app could do nothing with
      * must not stand in the way of the phone's own).
      */
-    private fun fromRouter(path: String, answer: HttpResponse): HttpResponse? {
+    private fun fromRouter(path: String, body: String, answer: HttpResponse): HttpResponse? {
         if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return null
         if (!answer.ok) return answer.takeIf { ROUTER_ERROR.containsMatchIn(answer.body) }
         val valid = when (path.substringAfterLast('/')) {
-            "route" -> return validatedRoute(answer)
+            // Only an explicit time estimate from Router can omit the turns. Decide from
+            // our outgoing request, never from what happens to be missing in the reply.
+            "route" -> return validatedRoute(answer, summaryOnly = SUMMARY_REQUEST.containsMatchIn(body))
             // (read as the route reader reads them: the trip's summary time, the top-level edges)
             "trace_route" -> top(answer.body)?.get("trip")?.let { it as? JsonObject }?.get("summary")?.let { it as? JsonObject }
                 ?.get("time")?.let { it as? JsonPrimitive }?.takeIf { !it.isString }?.content?.toDoubleOrNull() != null
@@ -108,7 +110,7 @@ class RoutingHttp(
         } catch (_: ApiException) {
             null
         }
-        return answer?.let { fromRouter(path, it) }
+        return answer?.let { fromRouter(path, body, it) }
     }
 
     override suspend fun postJsonToServer(path: String, body: String): HttpResponse {
@@ -141,6 +143,8 @@ class RoutingHttp(
     }
 
     companion object {
+        private val SUMMARY_REQUEST = Regex("\"directions_type\"\\s*:\\s*\"none\"")
+
         // what Valhalla's answers have in them
         private val ROUTER_ERROR = Regex("\"error_code\"\\s*:\\s*[0-9]")
 
