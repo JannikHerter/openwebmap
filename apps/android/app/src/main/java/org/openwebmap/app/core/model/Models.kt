@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 
@@ -33,6 +34,8 @@ data class Place(
     val city: String? = null,
     /** The geocoder's address in parts (the card puts a better one in its place: core/place/CardAddress.kt). */
     val addr: PlaceAddr? = null,
+    /** Only for a waypoint added by the EV planner, never part of a saved place. */
+    @Transient val plannedChargingMinutes: Int = 0,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }

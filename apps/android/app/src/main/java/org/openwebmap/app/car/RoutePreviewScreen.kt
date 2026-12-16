@@ -156,13 +156,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     }
 
     private val ChargingStop.place: Place
-        get() = Place(
-            id = location.id,
-            name = location.name ?: location.operator ?: carContext.getString(R.string.charging),
-            lngLat = location.at,
-            category = "amenity=charging_station",
-            address = location.address,
-        )
+        get() = waypoint(carContext.getString(R.string.charging))
 
     /**
      * The chargers where `route` reaches them: where its leg to each ends (they are its stops,
@@ -171,6 +165,13 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     private fun alongRoute(route: Route, chargers: List<ChargingStop>): List<ChargingStop> {
         val reached = stopsAlong(route, chargers.size)
         return chargers.mapIndexed { i, c -> c.copy(alongM = reached?.getOrNull(i) ?: alongOf(route.shape, c.location.at)) }.sortedBy { it.alongM }
+    }
+
+    /** The same minutes per stop for the selected preview row and for Start. */
+    private fun chargingTimes(route: Route, s: State.Ready): List<Int> {
+        if (s.chargers.isEmpty()) return emptyList()
+        val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
+        return chargingMinutes(alongRoute(route, s.chargers), total, s.options.evRangeKm * 1000 * EV_USABLE)
     }
 
     /**
@@ -247,9 +248,11 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val to = destination ?: return
         val route = s.routes.getOrNull(selected) ?: return
         container.places.update { it.copy(recent = withRecent(it.recent, to)) }
+        val minutes = chargingTimes(route, s)
+        val chargers = s.chargers.mapIndexed { i, stop -> stop.waypoint(carContext.getString(R.string.charging), minutes[i]) }
         container.navigation.start(
             route = route,
-            waypoints = listOf(env.myLocation(s.from)) + s.chargers.map { it.place } + to,
+            waypoints = listOf(env.myLocation(s.from)) + chargers + to,
             options = s.options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.first().timeS.takeIf { selected > 0 },
@@ -305,10 +308,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     private fun row(route: Route, index: Int, s: State.Ready): Row {
         // A station list can push Start off a small display. Keep the stops on the map and
         // show their combined time in the trip total, with one short summary underneath.
-        val chargingS = if (s.chargers.isEmpty()) 0.0 else {
-            val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
-            chargingMinutes(alongRoute(route, s.chargers), total, s.options.evRangeKm * 1000 * EV_USABLE).sum() * 60.0
-        }
+        val chargingS = chargingTimes(route, s).sum() * 60.0
         val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM))
         val delay = route.trafficDelayS?.let { carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString()) }
         val notes = buildList {

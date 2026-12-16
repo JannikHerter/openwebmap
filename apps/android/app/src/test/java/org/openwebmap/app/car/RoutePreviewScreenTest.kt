@@ -5,6 +5,7 @@ package org.openwebmap.app.car
 import androidx.car.app.OnDoneCallback
 import androidx.car.app.model.DistanceSpan
 import androidx.car.app.model.DurationSpan
+import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutePreviewNavigationTemplate
 import androidx.car.app.testing.ScreenController
 import androidx.lifecycle.Lifecycle
@@ -147,6 +148,13 @@ class RoutePreviewScreenTest : CarTest() {
         assertEquals(4, trip.waypoints.size)
         assertTrue(trip.waypoints.drop(1).dropLast(1).all { it.category == "amenity=charging_station" })
         assertEquals(RUDOLFPLATZ, trip.waypoints.last())
+        // Start keeps the same ten minutes in both destination estimates.
+        val expected = Math.round(trip.progress!!.remainingS + 10 * 60)
+        val navigation = (screens.top as NavigationScreen).onGetTemplate() as NavigationTemplate
+        assertEquals(expected, navigation.destinationTravelEstimate!!.remainingTimeSeconds)
+        assertEquals(expected, carTrip(carContext, trip, "en").destinationTravelEstimates.single().remainingTimeSeconds)
+        val waiting = carTrip(carContext, trip.copy(progress = null, fix = null), "en")
+        assertEquals(402L + 10 * 60, waiting.destinationTravelEstimates.single().remainingTimeSeconds)
     }
 
     @Test

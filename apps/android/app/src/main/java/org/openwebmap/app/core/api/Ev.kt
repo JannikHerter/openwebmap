@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.model.Place
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -19,7 +20,16 @@ import kotlin.math.roundToInt
  */
 
 /** A charger to stop at, and where it lies along the route. */
-data class ChargingStop(val location: ChargeLocation, val alongM: Double, val powerKw: Double)
+data class ChargingStop(val location: ChargeLocation, val alongM: Double, val powerKw: Double) {
+    fun waypoint(fallbackName: String, minutes: Int = 0) = Place(
+        id = location.id,
+        name = location.name ?: location.operator ?: fallbackName,
+        lngLat = location.at,
+        category = "amenity=charging_station",
+        address = location.address,
+        plannedChargingMinutes = minutes,
+    )
+}
 
 /** Fast charging: what a long trip needs. */
 private const val MIN_POWER_KW = 50.0
