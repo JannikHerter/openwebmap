@@ -285,8 +285,16 @@ class AppFlowTest {
         compose.onAllNodesWithText(query, substring = true)[result].performClick()
     }
 
+    // A cold keyboard can finish opening after the route has appeared. An
+    // earlier check before Start cannot tell whether the map is ready now.
+    private fun readyForTap(view: android.view.View): Boolean {
+        val insets = ViewCompat.getRootWindowInsets(view) ?: return false
+        val ime = WindowInsetsCompat.Type.ime()
+        return view.hasWindowFocus() && !insets.isVisible(ime) && insets.getInsets(ime).bottom == 0
+    }
+
     /**
-     * Where the map draws the air quality dot of a station, on the screen, once it is drawn
+     * Where the map draws a dot on the screen, once it is drawn
      * (the camera's target sits in the middle of what the panels and buttons leave of the map,
      * not in the middle of the screen).
      */
@@ -299,6 +307,9 @@ class AppFlowTest {
         var previous: android.graphics.PointF? = null
         while (true) {
             val point = onMap { map, view ->
+                // Discard the old projection during a resize. The app must
+                // dismiss the keyboard itself before both stable observations.
+                if (!readyForTap(view)) return@onMap null
                 val p = map.projection.toScreenLocation(spot)
                 if (map.queryRenderedFeatures(p, layer).isEmpty()) return@onMap null
                 val onScreen = IntArray(2).also(view::getLocationOnScreen)
@@ -503,9 +514,7 @@ class AppFlowTest {
         // footer is still moving.
         lateinit var root: android.view.View
         scenario!!.onActivity { root = it.window.decorView }
-        fun hasMapFocus() = compose.runOnUiThread {
-            root.hasWindowFocus() && ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == false
-        }
+        fun hasMapFocus() = compose.runOnUiThread { readyForTap(root) }
         compose.waitUntil(20_000) { hasMapFocus() }
         val button = compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
         val point = compose.runOnIdle {

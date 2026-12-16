@@ -88,6 +88,13 @@ work moved from opening to searching, `Offline open + queries` adds
 [`OfflineRoutingTest`](android.md#offline) checks that the downloaded region's own
 router gives the same travel times with and without turn instructions.
 
+For a larger offline search check, use a downloaded region and the same query file
+in both builds. [OfflineSearchBenchmark](../apps/android/app/src/androidTest/java/org/openwebmap/app/OfflineSearchBenchmark.kt)
+shows how to copy them to the debug app's private directory, including on devices
+that block writes to `Android/data`. This separate test reports percentiles for
+each prefix as you type. Check that the counts and the SHA-256 of all ordered
+responses match before comparing times. Hashing runs outside the timers.
+
 ## Investigate a slow operation
 
 ```bash
