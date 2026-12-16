@@ -28,6 +28,8 @@ test("guidance ignores coarse positions and follows real turns through arrival",
   context,
 }) => {
   await context.setGeolocation(coarse);
+  // A traffic alert can cover the accuracy label on a phone.
+  await page.route("**/api/traffic/v1/events?*", (route) => route.fulfill({ status: 503 }));
   const response = page.waitForResponse((r) => r.url().endsWith("/api/route/route"));
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
   const leg = (await (await response).json()).trip.legs[0];
@@ -42,6 +44,8 @@ test("guidance ignores coarse positions and follows real turns through arrival",
   await expect(begin).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Show my location" }).click();
   await expect(page.locator(".location-accuracy")).toHaveText("±3 km");
+  await expect(page.locator(".traffic-alert")).toBeVisible();
+  await page.locator(".location-accuracy").click({ trial: true });
   const dot = page.locator(".maplibregl-user-location-dot");
   await expect(dot).toBeVisible();
   await expect
