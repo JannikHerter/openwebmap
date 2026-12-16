@@ -53,6 +53,7 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsEnabled
@@ -435,7 +436,9 @@ class AppFlowTest {
             activity.setContent {
                 val size = DeviceConfigurationOverride.ForcedSize(DpSize(width.dp, height.dp))
                 DeviceConfigurationOverride(size then DeviceConfigurationOverride.FontScale(fontScale)) {
-                    val density = LocalDensity.current
+                    // ForcedSize can round 600 dp down to 599.79 dp and give us a bottom sheet.
+                    // All these widths are multiples of 4 dp. Fit a whole number of pixels per 4 dp.
+                    val density = Density((LocalDensity.current.density * 4).toInt() / 4f, fontScale)
                     val bars = with(density) {
                         WindowInsetsCompat.Builder()
                             .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24.dp.roundToPx(), 0, 0))
@@ -445,7 +448,9 @@ class AppFlowTest {
                     DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(bars)) {
                         // The inset override creates a new Android view with its own density.
                         CompositionLocalProvider(LocalDensity provides density) {
-                            OwmTheme(ThemeChoice.LIGHT) { OwmScreen(vm, fold = null, requestLocation = {}) }
+                            Box(Modifier.requiredSize(width.dp, height.dp)) {
+                                OwmTheme(ThemeChoice.LIGHT) { OwmScreen(vm, fold = null, requestLocation = {}) }
+                            }
                         }
                     }
                 }
@@ -454,7 +459,7 @@ class AppFlowTest {
         compose.waitForIdle()
         val root = compose.onNodeWithTag("root").fetchSemanticsNode()
         val density = root.layoutInfo.density
-        assertEquals(width.toFloat(), root.size.width / density.density, 1f)
+        assertEquals(width.toFloat(), root.size.width / density.density, 0f)
         assertEquals(height.toFloat(), root.size.height / density.density, 1f)
         assertEquals(fontScale, density.fontScale, 0.01f)
     }
@@ -522,7 +527,7 @@ class AppFlowTest {
         scenario!!.onActivity { vm.onMapLongPress(COLOGNE) }
         waitForTag("placePanel")
         resizeMap(600, 960, fontScale = 1.5f)
-        val panel = compose.onNodeWithTag("panel").fetchSemanticsNode().boundsInRoot
+        val panel = compose.onNodeWithTag("panel").assertIsDisplayed().assertHeightIsEqualTo(960.dp).fetchSemanticsNode().boundsInRoot
         for (tag in listOf("airLegend", "radarBar")) {
             val legend = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertFalse("$tag covers the panel", legend.overlaps(panel))
