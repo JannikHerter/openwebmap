@@ -687,12 +687,27 @@ class AppFlowTest {
         assertEquals(0, compose.onAllNodesWithTag("placePanel").fetchSemanticsNodes().size)
     }
 
+    /** A single row on the map or the place card, all shortcuts wrapped in the wide home panel. */
+    private fun tapShortcut(match: SemanticsMatcher) {
+        val rows = compose.onAllNodesWithTag("shortcutRow")
+        val chips = compose.onAllNodes(match)
+        compose.waitUntil(20_000) {
+            rows.fetchSemanticsNodes().isNotEmpty() || chips.fetchSemanticsNodes().isNotEmpty()
+        }
+        if (rows.fetchSemanticsNodes().isNotEmpty()) {
+            val row = rows.onFirst()
+            if (!row.isDisplayed()) row.performScrollTo()
+            row.performScrollToNode(match)
+        }
+        chips.onFirst().performScrollTo().assertIsDisplayed().performClick()
+    }
+
     @Test
     fun aCategoryListsPlacesNearby() {
         launch()
         // the map tells the app where it looks once it has drawn
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
-        compose.onAllNodesWithText(app.getString(R.string.fuel)).onFirst().performScrollTo().performClick()
+        tapShortcut(hasText(app.getString(R.string.fuel)))
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
     }
@@ -701,7 +716,7 @@ class AppFlowTest {
     fun carParksShowTheirFreeSpacesInTheListAndOnTheCard() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
-        compose.onAllNodesWithText(app.getString(R.string.parking)).onFirst().performScrollTo().performClick()
+        tapShortcut(hasText(app.getString(R.string.parking)))
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("liveCount", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText(app.getString(R.string.parkingFree, "12"), useUnmergedTree = true).onFirst().assertExists()
@@ -729,7 +744,7 @@ class AppFlowTest {
     fun gasStationsShowTheirPricesAndTakeAReport() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
-        compose.onAllNodesWithText(app.getString(R.string.fuel)).onFirst().performScrollTo().performClick()
+        tapShortcut(hasText(app.getString(R.string.fuel)))
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("fuelPrice", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
@@ -759,7 +774,7 @@ class AppFlowTest {
         // around a place: 3 km first (around the view it depends on the zoom)
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
-        compose.onAllNodesWithText(app.getString(R.string.supermarket)).onFirst().performScrollTo().performClick()
+        tapShortcut(hasText(app.getString(R.string.supermarket)))
         waitForTag("categoryResults")
         val shown = { name: String -> compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(20_000) { shown("Corner Shop 1") }
@@ -793,7 +808,7 @@ class AppFlowTest {
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
         // on a phone the chips over the map, on a wide screen in the card: either is the first
-        compose.onAllNodesWithText(app.getString(R.string.fuel)).onFirst().performScrollTo().performClick()
+        tapShortcut(hasText(app.getString(R.string.fuel)))
         waitForTag("categoryResults")
         compose.onNodeWithTag("categoryNear").assertTextEquals(app.getString(R.string.nearbyPlace, "Rudolfplatz"))
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
@@ -1291,9 +1306,8 @@ class AppFlowTest {
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
-        // (on a phone the chips are over the map and in the panel)
-        waitForTag("hikesChip")
-        compose.onAllNodesWithTag("hikesChip")[0].performScrollTo().performClick()
+        // The last shortcut starts beyond the edge of a phone's screen.
+        tapShortcut(hasTestTag("hikesChip"))
         waitForTag("hikesStage0")
         compose.onNodeWithTag("hikesStage0").assert(hasText("↑ 120 m ↓ 80 m", substring = true))
         // the Stage without heights: no "↑ 0 m"

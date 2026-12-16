@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -288,7 +287,7 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
                 }
             }
         }
-        item { LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value) }
+        item { LiveBanners(vm) }
         item { ShortcutChips(vm, saved, scroll = false, onMap = false) }
         if (saved.recent.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.recent)) }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -138,7 +141,7 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onShown = vm::offerShown, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
-        LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value)
+        LiveBanners(vm)
     }
 }
 
@@ -188,6 +191,13 @@ fun nearbyTitle(place: Place): String = when {
     else -> stringResource(R.string.nearbyPlace, place.name)
 }
 
+private class Shortcut(
+    @DrawableRes val icon: Int,
+    @StringRes val label: Int,
+    val tag: String? = null,
+    val open: () -> Unit,
+)
+
 /**
  * Directions, home, work and nearby categories. With a place card open (`near`), only
  * the categories around that place: the card has its own directions button.
@@ -204,42 +214,42 @@ fun ShortcutChips(
     /** Over the map (raised, white) or in a panel (flat, outlined). */
     onMap: Boolean = true,
 ) {
-    val content: @Composable () -> Unit = {
-        if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search), onMap) { vm.openSearch(near = near) }
-        if (near == null) MapChip(R.drawable.ic_directions, stringResource(R.string.directions), onMap) { vm.openDirections() }
-        // where the car was parked (web: HomePanel.tsx `ParkedCar`, shown on phones too)
-        val parked = vm.screenPrefs.collectAsStateWithLifecycle().value.parked
-        if (near == null && parked != null) {
-            val context = LocalContext.current
-            val name = stringResource(R.string.parkedCar)
-            val since = stringResource(R.string.parkedSince, clockTime(context, parked.atMs))
-            MapChip(R.drawable.ic_parking, name, onMap, Modifier.testTag("parkedCar")) { vm.showPlace(parkedPlace(parked, name, since)) }
+    val context = LocalContext.current
+    val parked = if (near == null) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
+    val chips = remember(vm, context, parked, saved.saved, near, withSearch) {
+        buildList {
+            if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = near) })
+            if (near == null) add(Shortcut(R.drawable.ic_directions, R.string.directions) { vm.openDirections() })
+            if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
+                val since = context.getString(R.string.parkedSince, clockTime(context, parked.atMs))
+                vm.showPlace(parkedPlace(parked, context.getString(R.string.parkedCar), since))
+            })
+            if (near == null) for (label in PlaceLabel.entries) {
+                val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue
+                val icon = if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work
+                val title = if (label == PlaceLabel.HOME) R.string.home else R.string.work
+                add(Shortcut(icon, title) { vm.directionsTo(place) })
+            }
+            for (category in Category.entries) {
+                if (!category.searchOnly) add(Shortcut(category.icon, category.label) { vm.openCategory(category, near) })
+            }
+            if (near == null) add(Shortcut(R.drawable.ic_mountain, R.string.hikesAction, "hikesChip") { vm.showHikes() })
         }
-        if (near == null) for (label in PlaceLabel.entries) {
-            val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue
-            MapChip(
-                if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work,
-                stringResource(if (label == PlaceLabel.HOME) R.string.home else R.string.work),
-                onMap,
-            ) { vm.directionsTo(place) }
-        }
-        for (category in Category.entries.filterNot { it.searchOnly }) {
-            MapChip(category.icon, stringResource(category.label), onMap) { vm.openCategory(category, near) }
-        }
-        // hikes by public transport from home (web: App.tsx's chip)
-        if (near == null) MapChip(R.drawable.ic_mountain, stringResource(R.string.hikesAction), onMap, Modifier.testTag("hikesChip")) { vm.showHikes() }
     }
     if (scroll) {
-        Row(
-            modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        // A phone shows only a few of the shortcuts. Compose their icons and labels
+        // as they come into view. The side panel below wraps and shows them all.
+        LazyRow(
+            modifier.testTag("shortcutRow"),
+            contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) { content() }
+        ) { items(chips, key = { it.label }) { MapChip(it, onMap) } }
     } else {
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
             modifier.padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) { content() }
+        ) { for (chip in chips) MapChip(chip, onMap) }
     }
 }
 
@@ -248,12 +258,12 @@ fun ShortcutChips(
  * search bar and the map buttons; in a panel it is flat with an outline, as the panel's chips.
  */
 @Composable
-private fun MapChip(@DrawableRes icon: Int, label: String, onMap: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun MapChip(chip: Shortcut, onMap: Boolean) {
     AssistChip(
-        onClick = onClick,
-        modifier = modifier,
-        label = { Text(label, maxLines = 1) },
-        leadingIcon = { OwmIcon(icon, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
+        onClick = chip.open,
+        modifier = chip.tag?.let { Modifier.testTag(it) } ?: Modifier,
+        label = { Text(stringResource(chip.label), maxLines = 1) },
+        leadingIcon = { OwmIcon(chip.icon, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
         shape = CircleShape,
         colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
             containerColor = MaterialTheme.colorScheme.surface,
