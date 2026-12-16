@@ -50,6 +50,16 @@ it("pools full rounds in both orders, ignores warm-up and weights each area equa
   expect(stdout).toMatch(/Sum of map-to-route waits\s+66.00\s+49.50\s+-25.0%/);
 });
 
+it("pairs index opening with the first search batch before taking the median", () => {
+  const normal = log(10, 10);
+  const slowOpen = normal.replace("1 loading.index 10", "1 loading.index 110");
+  const slowSearch = normal.replace("2 search.offline 10", "2 search.offline 110");
+  const { status, stdout } = compare(normal, slowOpen, normal, slowSearch);
+  expect(status).toBe(0);
+  // Totals are 120, 20, 20 and 120. Adding the two medians would give 20.
+  expect(stdout).toMatch(/Offline open \+ queries\s+20.00\s+70.00\s+250.0%/);
+});
+
 it("can isolate a cache hit and rejects incomplete, duplicate or invalid samples", () => {
   const normal = log(20, 20);
   const cached = normal.replaceAll("search.repeat 20", "search.repeat 1");

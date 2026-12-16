@@ -77,7 +77,16 @@ model has the data. This includes the app's debounce, processing and the UI test
 simulated latency (30 ms for search, 300 ms for the first route). It does not measure
 the final pixels of a panel animation. The place fixture supplies no photo bytes.
 Traffic timing ends when events and speeds are available, before drawing them.
-The route and GPS replays exclude network time.
+The routing fixture always returns the same full trip, including for a mode estimate
+that only asks for the summary. The replay therefore cannot measure the smaller reply
+or the server time saved by skipping turn instructions. The separate alternative
+and GPS replays exclude network time.
+
+The offline batch includes the first lookup on the freshly opened index. To check for
+work moved from opening to searching, `Offline open + queries` adds
+`loading.index` and `search.offline` within each round and reports the median. The opt-in
+[`OfflineRoutingTest`](android.md#offline) checks that the downloaded region's own
+router gives the same travel times with and without turn instructions.
 
 ## Investigate a slow operation
 

@@ -129,8 +129,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   app ends. After the server replaced `basemap.pmtiles`, 0.5.0 read the new file with the old
   one's header: garbage tiles ("unknown pbf field type") and an empty map until the next start.
   So each archive's URL in the style names its build (`basemap.pmtiles?v=<token>`; the server
-  ignores the query), and the map's HTTP client compares every answer's ETag with the build
-  the token stands for. An answer from another build is refused, so it never lands among the
+  ignores the query), and the map's HTTP client compares the ETag of each success or 304
+  with the build the token stands for. An error page's ETag cannot trigger a style reload.
+  An answer from another build is refused, so it never lands among the
   old build's cache entries. The archive gets a new token and the maps load their style
   again. The web app does the same in its range reader (`apps/web/src/map/pmtiles.ts`).
 - **Map style and icons are exported from the web app** and checked in:
@@ -179,6 +180,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
   "Optimise stop order" (Valhalla's `optimized_route`).
+- **Time to the first route**. The app asks for the selected route first. It can show
+  the route with its turns and start guidance while the extra road labels and usual
+  travel time are still loading. The other modes' times and the traffic comparison use
+  Valhalla's `directions_type: "none"`, which keeps the line, length and time. A custom
+  motorway speed still needs the individual turns to adjust their times.
 - **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the
   usual traffic of that time instead of today's (Valhalla's `date_time`), the roadworks and
   closures scheduled then on the route, and "route around planned closures" (the closures the
@@ -1019,7 +1025,8 @@ touch data/offline-search/eval-server.stop
 Not offline: public transport, live traffic, photos and weather, aerial photos, the world
 overview outside the region, trips across two regions, places outside the downloaded regions. The routing engine on the phone is the server's of a
 slightly older version (3.9.2 against 3.9.3); the device test `OfflineRoutingTest` routes on
-real tiles and is the check to run after a Valhalla update on either side:
+real tiles and compares the three mode estimates with the routes the phone computes.
+Run it after a Valhalla update on either side.
 
 ```bash
 REGION=$'koeln\tKöln\t6.8,50.85,7.1,51.05' scripts/data/build-offline.sh koeln

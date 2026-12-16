@@ -145,6 +145,18 @@ class RouterTest {
     // ---- routes ----
 
     @Test
+    fun `an older server sending all directions for an estimate keeps the same line and time`() {
+        val answer = ok(fixture("route/koeln-car.json"))
+        val full = checkNotNull(validatedRoute(answer)?.decoded?.trip)
+        val estimate = checkNotNull(validatedRoute(answer, summaryOnly = true)?.decoded?.trip)
+        assertEquals(full.summary.length, estimate.summary.length, 0.0)
+        assertEquals(full.summary.time, estimate.summary.time, 0.0)
+        assertEquals(full.legs.map { it.shape }, estimate.legs.map { it.shape })
+        assertTrue(full.legs.any { it.maneuvers.isNotEmpty() })
+        assertTrue(estimate.legs.all { it.maneuvers.isEmpty() })
+    }
+
+    @Test
     fun `the trip can be driven before its usual time and road labels come back`() = runTest {
         val answers = ArrayList<String>()
         http.on("/api/route/route") { request ->

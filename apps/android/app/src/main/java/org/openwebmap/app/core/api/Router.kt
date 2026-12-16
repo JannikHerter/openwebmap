@@ -154,23 +154,43 @@ private fun toSign(sign: VSign?): ManeuverSign? {
 internal class ValidatedRouteResponse(response: HttpResponse, val decoded: VResponse) :
     HttpResponse(response.status, response.body, response.local)
 
+// Estimate replies can include the whole list of turns on older servers. Skip
+// those fields while reading and keep the two numbers as JSON until validated.
+@Serializable
+private class VEstimate(val trip: Trip) {
+    @Serializable class Trip(val legs: List<Leg>, val summary: Summary)
+    @Serializable class Leg(val shape: String)
+    @Serializable class Summary(val length: JsonPrimitive, val time: JsonPrimitive)
+}
+
+private fun metric(value: JsonElement?): Double? = (value as? JsonPrimitive)?.takeUnless { it.isString }
+    ?.doubleOrNull?.takeIf { it.isFinite() && it >= 0.0 }
+
 /** A summary still needs a drawable line and usable metrics. Only directions need turns. */
 internal fun validatedRoute(response: HttpResponse, summaryOnly: Boolean = false): ValidatedRouteResponse? = runCatching {
+    if (summaryOnly) {
+        val trip = lenientJson.decodeFromString<VEstimate>(response.body).trip
+        val length = metric(trip.summary.length) ?: return null
+        val time = metric(trip.summary.time) ?: return null
+        // A single segment establishes that there is a route. No need to
+        // allocate every coordinate of a journey we won't be drawing.
+        if (trip.legs.none { decodePolyline(it.shape, 6, limit = 2).size == 2 }) return null
+        val decoded = VTrip(trip.legs.map { VLeg(shape = it.shape) }, VSummary(length, time))
+        return ValidatedRouteResponse(response, VResponse(trip = decoded))
+    }
     val root = lenientJson.parseToJsonElement(response.body).jsonObject
     val raw = root["trip"] as? JsonObject ?: return null
     val summary = raw["summary"] as? JsonObject ?: return null
     // Real numbers, including a trip of length zero, rather than values filled in by defaults.
-    fun number(e: JsonElement?) = (e as? JsonPrimitive)?.takeUnless { it.isString }
-        ?.doubleOrNull?.let { it.isFinite() && it >= 0.0 } == true
-    if (!number(summary["length"]) || !number(summary["time"])) return null
+    if (metric(summary["length"]) == null || metric(summary["time"]) == null) return null
     var turns = false
     for (leg in (raw["legs"] as? JsonArray).orEmpty()) {
         for (m in ((leg as? JsonObject)?.get("maneuvers") as? JsonArray).orEmpty()) {
-            if (m !is JsonObject || !number(m["type"]) || !number(m["begin_shape_index"])) return null
+            if (m !is JsonObject || metric(m["type"]) == null || metric(m["begin_shape_index"]) == null) return null
             turns = true
         }
     }
-    if (!summaryOnly && !turns) return null
+    if (!turns) return null
     val decoded = lenientJson.decodeFromJsonElement<VResponse>(root)
     // Joining legs skips their first point, so one-point legs alone give no drawable line.
     if (decoded.trip?.legs.orEmpty().none { it.points.size >= 2 }) return null

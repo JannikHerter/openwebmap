@@ -48,18 +48,20 @@ function timings(file: string) {
 
 function medians(logs: Map<string, number>[][]) {
   const rounds = logs.flat();
-  return (key: string) => {
+  return (...keys: string[]) => {
     const sorted = rounds
-      .map((round) => {
-        const ms = round.get(key);
-        if (ms === undefined) throw new Error(`Missing ${key} in a measured round`);
-        return ms;
-      })
+      .map((round) =>
+        keys.reduce((sum, key) => {
+          const ms = round.get(key);
+          if (ms === undefined) throw new Error(`Missing ${key} in a measured round`);
+          return sum + ms;
+        }, 0),
+      )
       .sort((a, b) => a - b);
     const middle = Math.floor(sorted.length / 2);
     const a = sorted[middle];
     const b = sorted[sorted.length - 1 - middle];
-    if (a === undefined || b === undefined) throw new Error(`Missing ${key}`);
+    if (a === undefined || b === undefined) throw new Error(`Missing ${keys.join(" + ")}`);
     return (a + b) / 2;
   };
 }
@@ -110,5 +112,8 @@ const waits = [
 ];
 const total = (median: (key: string) => number) => waits.reduce((sum, key) => sum + median(key), 0);
 compare("Sum of map-to-route waits", total(before), total(after));
+// Each search batch uses the index opened in that same round.
+const offline = ["loading.index", "search.offline"];
+compare("Offline open + queries", before(...offline), after(...offline));
 console.log("Frame tails (not in score)");
 for (const name of diagnostics) compare(`diagnostic.${name}`);
