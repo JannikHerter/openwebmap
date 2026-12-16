@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -301,10 +302,31 @@ fun MapButtons(
     imageryNote: String? = null,
     /** The layers open in a sheet from below, at most this high; null: a menu at the button (beside a side panel). */
     layersMaxHeight: Dp? = Dp.Infinity,
+    /** Space inside the map padding. Above a sheet the whole stack can fade away instead. */
+    availableHeight: Dp? = null,
 ) {
     var layersOpen by remember { mutableStateOf(false) }
     val layers = prefs.layers
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+    val spacing = Arrangement.spacedBy(8.dp)
+    // Four 48 dp buttons including north, three gaps, and one row for layer information.
+    val columnHeight = 216.dp + 56.dp + if (showZoom) 105.dp else 0.dp
+    val compact = availableHeight != null && availableHeight < columnHeight
+    val imagery: @Composable () -> Unit = {
+        if (imageryNote != null && prefs.baseLayer == BaseLayer.SATELLITE) {
+            Surface(
+                Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
+                shape = LabelShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                // whole, however many lines: the licences require all of it, and the
+                // licence names in it link to the licences (CC BY, dl-de ask for it)
+                Text(licensed(imageryNote), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+    val details: @Composable ColumnScope.() -> Unit = {
+        if (compact) imagery()
         // (above the radar's bar, as the web app's)
         if (prefs.layers.air) airLegend()
         if (prefs.radar) radarBar()
@@ -322,20 +344,10 @@ fun MapButtons(
                 shadowElevation = 2.dp,
             ) { Text(note.orEmpty(), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
         }
-        // (beside the credits, not above them: the buttons stay where they are)
+    }
+    val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (imageryNote != null && prefs.baseLayer == BaseLayer.SATELLITE) {
-                Surface(
-                    Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
-                    shape = LabelShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    // whole, however many lines: the licences require all of it, and the
-                    // licence names in it link to the licences (CC BY, dl-de ask for it)
-                    Text(licensed(imageryNote), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
-                }
-            }
+            if (!compact) Box(Modifier.weight(1f, fill = false)) { imagery() }
             MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
@@ -376,6 +388,20 @@ fun MapButtons(
             modifier = Modifier.testTag("locate").semantics { if (following) stateDescription = followingLabel },
             tint = if (following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         )
+    }
+    // Reserve the buttons first. A stack of layer legends scrolls independently of them.
+    if (compact && !showZoom) {
+        Row(modifier, horizontalArrangement = spacing, verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), spacing, Alignment.End, details)
+            controls()
+        }
+    } else {
+        Column(modifier, verticalArrangement = spacing, horizontalAlignment = Alignment.End) {
+            if (availableHeight == null) details()
+            else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), spacing, Alignment.End, details)
+            if (compact) Row(horizontalArrangement = spacing, verticalAlignment = Alignment.Bottom) { controls() }
+            else controls()
+        }
     }
 }
 

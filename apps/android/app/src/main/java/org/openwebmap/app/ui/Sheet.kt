@@ -131,8 +131,7 @@ fun BottomSheet(
     footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    // the room it gets (the map buttons above it take theirs): never more than that, or its
-    // content would be pushed up into the grip and cut off at the bottom, out of reach
+    // The sheet gets the window below the status bar. Leave room for its grip and footer.
     val highest = maxHeight
     val half = midHeight
     var footerPx by remember { mutableIntStateOf(0) }
@@ -332,9 +331,10 @@ private fun SheetBody(
             // as high as `heightPx` (read while laying out: no recomposition per frame), the
             // content measured at its own height and cut off below
             Box(
-                Modifier.fillMaxWidth()
+                // Measure the pinned footer first, even as it grows or the window shrinks.
+                Modifier.fillMaxWidth().weight(1f, fill = false)
                     .layout { measurable, constraints ->
-                        val h = heightPx.roundToInt().coerceAtLeast(0)
+                        val h = heightPx.roundToInt().coerceIn(0, constraints.maxHeight)
                         val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                         layout(placeable.width, h) { placeable.place(0, 0) }
                     }

@@ -2,12 +2,16 @@ package org.openwebmap.app
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -42,6 +46,7 @@ class ImageryCreditTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         assertFalse("source note cut off", layouts.single().hasVisualOverflow)
+        compose.onNodeWithTag("mapCredits").assertWidthIsEqualTo(48.dp)
     }
 
     @Test
@@ -63,7 +68,8 @@ class ImageryCreditTest {
             OwmTheme(ThemeChoice.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
                     MapButtons(
-                        modifier = Modifier.align(Alignment.BottomEnd),
+                        // 600 dp window minus the side panel and map padding.
+                        modifier = Modifier.align(Alignment.BottomEnd).widthIn(max = 298.dp),
                         prefs = Prefs(serverUrl = "", baseLayer = BaseLayer.SATELLITE),
                         bearing = 0.0,
                         following = false,
