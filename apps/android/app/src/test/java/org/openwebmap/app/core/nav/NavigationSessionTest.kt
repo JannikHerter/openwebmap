@@ -911,6 +911,16 @@ class NavigationSessionTest {
     // ---- traffic reports ahead ----
 
     @Test
+    fun `restarting the same trip before the first fix still shows traffic ahead`() = navTest {
+        reports = listOf(report("jam", "jam", fromM = 5_000.0, toM = 5_600.0))
+        session.start(route, trip, RouteOptions())
+        session.start(route.copy(), trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(3_500.0)))
+        assertEquals("jam", state.ahead?.event?.id)
+    }
+
+    @Test
     fun `a report ahead is shown from afar and announced once within 2 km`() = navTest {
         reports = listOf(report("jam", "jam", fromM = 5_000.0, toM = 5_600.0))
         val jamAt = cum.first { it >= 5_000.0 }

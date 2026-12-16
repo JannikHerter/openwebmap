@@ -117,7 +117,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         else location.awaitRecentFix(20_000)?.lngLat
         if (here == null) return State.Failed(Problem.NO_POSITION)
         val to = destination ?: try {
-            withContext(container.compute) {
+            container.computeForUi {
                 container.geocoder.searchPlaces((target as Target.Query).text, here, 12.0, 1).firstOrNull()
             }
         } catch (e: CancellationException) {
@@ -136,7 +136,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
             val waypoints = listOf(here) + chargers.map { it.location.at } + to.lngLat
             val stops = chargers.map { it.place }
-            val routes = withContext(container.compute) {
+            val routes = container.computeForUi {
                 // Draw the route while its labels are on the way. Only send the host a single
                 // completed list, as adding rows later costs another step of the driver's task.
                 val found = container.router.routes(waypoints, TravelMode.CAR, options, onReady = { ready ->

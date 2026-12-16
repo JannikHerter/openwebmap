@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
@@ -104,11 +105,10 @@ class TrafficFeed(
                 launch {
                     try {
                         val known = shapes?.takeIf { it.first == key }?.second
-                        var result = loadFlow(grid, zoom, known)
+                        val joined = if (known == null) freshFlow(grid, zoom, key)
+                        else withContext(worker) { traffic.flow(grid, zoom, known) }
                         // The service restarted or got new measuring sites. Retry once.
-                        if (result.second == null) result = loadFlow(grid, zoom, null)
-                        shapes = key to result.first
-                        result.second?.let { _flow.value = it }
+                        (joined ?: freshFlow(grid, zoom, key))?.let { _flow.value = it }
                     } catch (_: ApiException) {
                     }
                 }
@@ -117,13 +117,14 @@ class TrafficFeed(
         }
     }
 
-    private suspend fun loadFlow(grid: BBox, zoom: Double, known: FlowShapes?) = withContext(worker) {
-        if (known != null) known to traffic.flow(grid, zoom, known)
-        else {
-            val speeds = async { traffic.flowSpeeds(grid, zoom) }
-            val roads = traffic.flowShapes(grid, zoom)
-            roads to joinFlow(roads, speeds.await())
-        }
+    // Keep successfully fetched geometry even when the much smaller speeds request fails.
+    // A changed view or server still cancels both requests.
+    private suspend fun freshFlow(grid: BBox, zoom: Double, key: String) = supervisorScope {
+        val speeds = async(worker) { traffic.flowSpeeds(grid, zoom) }
+        val roads = withContext(worker) { traffic.flowShapes(grid, zoom) }
+        shapes = key to roads
+        val current = speeds.await()
+        withContext(worker) { joinFlow(roads, current) }
     }
 
     private fun clear() {

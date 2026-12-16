@@ -17,6 +17,7 @@ import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 
 /** The traffic of a map's view, shared by the phone's map and the car's (web: traffic/TrafficLayer.tsx). */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TrafficFeedTest {
     private val http = FakeHttp()
     private val utrecht = BBox(4.9219, 52.0313, 5.2734, 52.2070)
@@ -71,6 +72,24 @@ class TrafficFeedTest {
         reports.complete(Unit)
         runCurrent()
         assertTrue(feed.events.value.isNotEmpty())
+    }
+
+    @Test
+    fun `a speed failure does not discard successfully loaded road shapes`() = runTest {
+        serve()
+        var fail = true
+        http.on("/api/traffic/v1/flow/speeds") { if (fail) throw ApiException("offline") else null }
+        val feed = feed()
+        feed.onView(utrecht, 11.0)
+        advanceTimeBy(101)
+        assertTrue(feed.flow.value.isEmpty())
+        assertTrue(feed.events.value.isNotEmpty())
+        fail = false
+        feed.refresh(force = true)
+        runCurrent()
+        assertEquals(1, http.to("/api/traffic/v1/flow/shapes").size)
+        assertEquals(2, http.to("/api/traffic/v1/flow/speeds").size)
+        assertEquals(7, feed.flow.value.size)
     }
 
     @Test

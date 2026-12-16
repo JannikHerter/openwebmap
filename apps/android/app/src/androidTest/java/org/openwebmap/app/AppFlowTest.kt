@@ -428,26 +428,58 @@ class AppFlowTest {
     }
 
     @Test
-    fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSameRoute() {
+    fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSelectedEvRoute() {
         org.junit.Assume.assumeFalse("holds optional router responses", live)
+        app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }
         val labels = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().labelsHeld = labels
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
         launch()
         val vm = vm()
         scenario!!.onActivity {
-            vm.directionsTo(Place("test", "Rudolfplatz", LngLat(6.940605, 50.936596)))
+            vm.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225)))
         }
         try {
             waitForTag("route-0")
             compose.onNodeWithTag("startButton").assertIsEnabled()
+            assertTrue(vm.ui.value.routes.first().baselineTimeS == null)
+            scenario!!.onActivity { vm.selectRoute(1) }
             val ready = checkNotNull(vm.ui.value.route)
-            assertTrue(ready.baselineTimeS == null)
+            assertEquals(1, vm.ui.value.selectedRoute)
+            assertTrue(ready === vm.ui.value.ev?.route)
             labels.complete(Unit)
-            compose.waitUntil(10_000) { vm.ui.value.route?.baselineTimeS != null }
+            compose.waitUntil(10_000) { vm.ui.value.routes.firstOrNull()?.baselineTimeS != null }
+            assertEquals(1, vm.ui.value.selectedRoute)
             assertTrue(ready.shape === vm.ui.value.route?.shape)
+            assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
         } finally {
             labels.complete(Unit)
             fakeHttp().labelsHeld = null
+        }
+    }
+
+    @Test
+    fun startingNavigationCancelsTheOutstandingRoadLabels() {
+        org.junit.Assume.assumeFalse("holds optional router responses", live)
+        app.container.settings.update { it.copy(simulate = true) }
+        val http = fakeHttp()
+        val labels = kotlinx.coroutines.CompletableDeferred<Unit>()
+        http.labelsHeld = labels
+        try {
+            launch()
+            val vm = vm()
+            scenario!!.onActivity {
+                vm.directionsTo(Place("test", "Rudolfplatz", LngLat(6.940605, 50.936596)))
+            }
+            waitForTag("route-0")
+            compose.waitUntil(10_000) { http.labelsRequested.isCompleted }
+            compose.onNodeWithTag("startButton").performClick()
+            waitForTag("navBanner")
+            compose.waitUntil(10_000) { http.labelsCancelled.isCompleted }
+            assertNotNull(app.container.navigation.state.value)
+        } finally {
+            labels.complete(Unit)
+            http.labelsHeld = null
         }
     }
 
@@ -1661,6 +1693,26 @@ class AppFlowTest {
         compose.waitUntil(5_000) { shown("starFilled") == 1 }
         assertEquals(0, shown("starEmpty"))
         fakeHttp().searchHeld = null
+    }
+
+    @Test
+    fun aSavedTownLabelStillGetsAnAddressWhenOpenedFromSaved() {
+        org.junit.Assume.assumeFalse("holds the fake search", live)
+        launch()
+        val vm = vm()
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().searchHeld = held
+        scenario!!.onActivity {
+            vm.onLabelTapped("Köln", COLOGNE)
+            vm.toggleSaved(checkNotNull(vm.ui.value.place))
+            vm.back()
+        }
+        held.complete(Unit)
+        fakeHttp().searchHeld = null
+        val label = app.container.places.places.value.saved.single().place
+        assertTrue(label.id.startsWith("label:"))
+        scenario!!.onActivity { vm.showPlace(label) }
+        compose.waitUntil(10_000) { !vm.ui.value.place?.address.isNullOrEmpty() }
     }
 
     @Test

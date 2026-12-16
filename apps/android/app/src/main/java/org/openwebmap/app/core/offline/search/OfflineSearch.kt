@@ -185,12 +185,15 @@ fun localized(names: Map<String, String>, lang: String, precedence: Boolean): St
 }
 
 /** Web-mercator tile of a point (store.rs `tile`). */
-fun tile(lon: Double, lat: Double, z: Int): Pair<Int, Int> {
+fun tile(lon: Double, lat: Double, z: Int): Pair<Int, Int> = tileXY(lon, lat, z) { x, y -> x to y }
+
+/** When opening a region, avoid creating a Pair and two boxed integers for every document. */
+internal inline fun <T> tileXY(lon: Double, lat: Double, z: Int, result: (Int, Int) -> T): T {
     val n = (1L shl z).toDouble()
     val la = lat.coerceIn(-85.0511, 85.0511)
     val x = floor((lon + 180.0) / 360.0 * n).coerceIn(0.0, n - 1.0)
     val y = floor((1.0 - asinh(tan(Math.toRadians(la))) / Math.PI) / 2.0 * n).coerceIn(0.0, n - 1.0)
-    return x.toInt() to y.toInt()
+    return result(x.toInt(), y.toInt())
 }
 
 const val REV_ZOOM = 16

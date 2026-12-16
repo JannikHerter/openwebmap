@@ -126,20 +126,24 @@ private val json = Json { ignoreUnknownKeys = true }
 internal fun inflate(z: ByteArray): ByteArray = inflate(z, 0)
 
 private fun inflate(z: ByteArray, offset: Int): ByteArray {
+    // Most lists of matches are tiny, even once unpacked.
+    val buf = ByteArray((z.size * 4).coerceIn(1024, 64 * 1024))
+    val out = ByteArrayOutputStream(z.size * 4)
+    inflateInto(z, offset, buf) { n -> out.write(buf, 0, n) }
+    return out.toByteArray()
+}
+
+private inline fun inflateInto(z: ByteArray, offset: Int, buf: ByteArray, write: (Int) -> Unit) {
     val inf = Inflater()
     try {
         inf.setInput(z, offset, z.size - offset)
-        val out = ByteArrayOutputStream(z.size * 4)
-        // Most lists of matches are tiny, even once unpacked.
-        val buf = ByteArray((z.size * 4).coerceIn(1024, 64 * 1024))
         while (!inf.finished()) {
             val n = inf.inflate(buf)
             if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
-            out.write(buf, 0, n)
+            write(n)
         }
         // cut off: the stream (and its checksum) never ended
         if (!inf.finished()) throw java.util.zip.DataFormatException("zlib stream cut off")
-        return out.toByteArray()
     } finally {
         inf.end()
     }
@@ -246,6 +250,7 @@ class RegionIndex(private val db: IndexDb) {
     /** west, south, east, north */
     val bbox: DoubleArray
     private val recs: ByteBuffer
+    private val hasWiki: Boolean
 
     /** Each document's z16 tile (x << 16 | y): the map cells of every level it is in. */
     private val tiles: IntArray
@@ -262,14 +267,15 @@ class RegionIndex(private val db: IndexDb) {
         if (format !in SEARCH_INDEX_FORMATS) throw UnsupportedIndexException(format)
         // its tables (SQLite finds nothing wrong with a file that lacks one; formats 1 and 2
         // have the same), the Wikipedia texts' only if it has them
-        val tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table'", emptyArray()) { it.text(0) }.toSet()
-        for ((table, columns) in TABLES) {
-            if (table == "wiki" && table !in tables) continue
-            try {
-                db.query("SELECT $columns FROM $table LIMIT 0", emptyArray()) { }
-            } catch (e: Exception) {
-                throw DamagedIndexException("search index: table $table", e)
-            }
+        hasWiki = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wiki'", emptyArray()) { it.text(0) }.isNotEmpty()
+        // SQLite resolves every column when preparing this query. Validate all tables in
+        // one cursor, without reading rows or creating a cursor window for each table.
+        val schema = TABLES.filter { hasWiki || it.first != "wiki" }
+            .joinToString(" UNION ALL ", postfix = " LIMIT 0") { (table, columns) -> "SELECT 1 FROM (SELECT $columns FROM $table)" }
+        try {
+            db.query(schema, emptyArray()) { }
+        } catch (e: Exception) {
+            throw DamagedIndexException("search index: missing table or column", e)
         }
         // (read through SQLite first: its errors are its own, what follows is the file's content)
         val recBlobs = db.query("SELECT z FROM rec ORDER BY i", emptyArray()) { it.blob(0) }
@@ -288,12 +294,11 @@ class RegionIndex(private val db: IndexDb) {
             bbox = json.decodeFromString<List<Double>>(meta["bbox"] ?: "[0,0,0,0]").toDoubleArray()
             // the records of all documents, as the server's docs.bin (16 bytes each)
             recs = ByteBuffer.allocateDirect(docs * REC_SIZE).order(ByteOrder.LITTLE_ENDIAN)
-            recBlobs.forEach { z -> recs.put(inflate(z)) }
+            // Write directly to the final buffer. Real regions can have millions of records.
+            val buf = ByteArray(recs.capacity().coerceIn(1, 64 * 1024))
+            for (z in recBlobs) inflateInto(z, 0, buf) { n -> recs.put(buf, 0, n) }
             if (recs.position() != docs * REC_SIZE) error("${recs.position() / REC_SIZE} records for $docs documents")
-            tiles = IntArray(docs) { id ->
-                val (x, y) = tile(lon(id), lat(id), REV_ZOOM)
-                (x shl 16) or y
-            }
+            tiles = IntArray(docs) { id -> tileXY(lon(id), lat(id), REV_ZOOM) { x, y -> (x shl 16) or y } }
         } catch (e: Exception) {
             damaged(e)
         }
@@ -582,11 +587,6 @@ class RegionIndex(private val db: IndexDb) {
     }
 
     // ---- Wikipedia's texts ---------------------------------------------------------------------
-
-    /** Whether the file has Wikipedia's texts (scripts/data/offline-wiki-texts.py). */
-    private val hasWiki: Boolean by lazy {
-        db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wiki'", emptyArray()) { it.text(0) }.isNotEmpty()
-    }
 
     /** The short Wikipedia texts of a document by language (none: empty). */
     fun wiki(id: Int): Map<String, WikiText> {

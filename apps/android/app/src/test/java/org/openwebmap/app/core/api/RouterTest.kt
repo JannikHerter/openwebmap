@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.api
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -45,6 +46,7 @@ import org.openwebmap.app.testing.withTripTime
  * The routing client against recorded answers of Valhalla, and its pure parts (ports of the
  * web app's directions/valhalla.test.ts, routeTraffic.test.ts and routeDetails.test.ts).
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RouterTest {
     private val http = FakeHttp()
     private var locale = "en-US"
@@ -115,6 +117,46 @@ class RouterTest {
         val routes = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()) { first = it }
         assertSame(first, routes)
         assertTrue(routes.single().onPhone)
+    }
+
+    @Test
+    fun `even with retries the usual time and labels hold up Start for at most five seconds`() = runTest {
+        http.on("/api/route/route") { request ->
+            if (request.live) ok(fixture("route/koeln-car.json")) else {
+                delay(4_000)
+                if (request.json["date_time"] != null) error(442) else ok(fixture("route/koeln-car.json"))
+            }
+        }
+        http.on("/api/route/trace_attributes") { request ->
+            delay(4_000)
+            if (request.json["shape_match"].text == "walk_or_snap") error(443) else ok(fixture("trace/koeln-car-names.json"))
+        }
+        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).single()
+        assertEquals(2, routeRequests().count { !it.live })
+        assertEquals(2, traceRequests().size)
+        assertEquals(5_000L, testScheduler.currentTime)
+        assertNull(route.baselineTimeS)
+        assertEquals(listOf("Innere Kanalstraße", "K4"), route.via)
+    }
+
+    @Test
+    fun `cancellation of a comparison or road lookup is propagated`() = runTest {
+        for (comparison in listOf(true, false)) {
+            http.on("/api/route/route") { request ->
+                if (comparison && !request.live) throw CancellationException("cancelled comparison")
+                ok(fixture("route/koeln-car.json"))
+            }
+            http.on("/api/route/trace_attributes") {
+                if (!comparison) throw CancellationException("cancelled labels")
+                ok(fixture("trace/koeln-car-names.json"))
+            }
+            try {
+                router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+                fail("expected cancellation")
+            } catch (e: CancellationException) {
+                assertEquals(if (comparison) "cancelled comparison" else "cancelled labels", e.message)
+            }
+        }
     }
 
     @Test
@@ -453,7 +495,15 @@ class RouterTest {
 
     @Test
     fun `the route comes back when the request without live traffic fails`() = runTest {
-        for (broken in listOf<suspend () -> HttpResponse>({ throw ApiException("timeout") }, { error(171) }, { ok("<html>") })) {
+        val failures = listOf<suspend () -> HttpResponse>(
+            { throw ApiException("timeout") },
+            { error(171) },
+            { ok("<html>") },
+            { ok("""{"trip":{}}""") },
+            { ok("""{"trip":{"summary":{"length":2,"time":30}}}""") },
+            { ok(withTripTime(fixture("route/koeln-car.json"), -1.0)) },
+        )
+        for (broken in failures) {
             val http = FakeHttp()
             http.on("/api/route/route") { request -> if (request.live) ok(fixture("route/koeln-car.json")) else broken() }
             val route = Router(http, { "en-US" }) { "" }.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).single()

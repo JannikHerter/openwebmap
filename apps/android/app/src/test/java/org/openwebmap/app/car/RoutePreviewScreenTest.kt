@@ -54,15 +54,18 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `the route draws before the road labels and the host gets one complete list`() {
+        renderer.ready()
         val screen = show(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ)))
         // The recorded route takes 30 ms, its road labels another 30.
         idle(40)
         assertEquals(2, renderer.routes.size)
         assertTrue(screen.template().isLoading)
         val line = renderer.routes.first().shape
+        val moves = renderer.cameraMoves
         idle(1_000)
         assertFalse(screen.template().isLoading)
         assertSame(line, renderer.routes.first().shape)
+        assertEquals(moves, renderer.cameraMoves)
     }
 
     @Test

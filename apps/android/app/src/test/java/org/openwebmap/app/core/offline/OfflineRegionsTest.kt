@@ -21,6 +21,7 @@ import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import java.io.File
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class OfflineRegionsTest {
     private val nrw = OfflineRegion("nordrhein-westfalen", "Nordrhein-Westfalen", listOf(5.8, 50.3, 9.5, 52.6), 900, 800, "20261128T130000Z")
     private val koeln = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 12, 240, "20261128T130623Z")
@@ -423,14 +424,34 @@ class OfflineRegionsTest {
     }
 
     @Test
-    fun `the phone computes an offline route only once, without requesting a traffic comparison`() = runTest {
+    fun `a covered comparison keeps validation and the deadline without failing over or marking the server down`() = runTest {
+        val path = "/api/route/route"
+        for (slow in listOf(false, true)) {
+            http.on(path) {
+                if (slow) delay(RoutingHttp.PATIENCE_MS + 1)
+                ok(if (slow) serverRoute else """{"trip":{}}""")
+            }
+            try {
+                routing.postJsonToServer(path, request)
+                fail("expected the comparison to be unavailable")
+            } catch (_: ApiException) {
+                assertEquals(if (slow) RoutingHttp.PATIENCE_MS else 0L, testScheduler.currentTime)
+            }
+            http.on(path) { ok(serverRoute) }
+            assertTrue(routing.postJson(path, request) is ValidatedRouteResponse)
+            assertTrue(asked.isEmpty())
+        }
+    }
+
+    @Test
+    fun `the phone computes an offline route once and still supplies road labels without a traffic comparison`() = runTest {
         val engine = RoutingHttp(
             http,
             regions = { listOf(koeln) },
             tilesOf = { tiles },
             engine = { _, path, _ ->
                 asked += path
-                ok(if (path.endsWith("/route")) serverRoute else """{"edges":[]}""")
+                ok(if (path.endsWith("/route")) serverRoute else """{"edges":[{"names":["B 55"],"length":0.1}]}""")
             },
             offlineFirst = { true },
         )
@@ -438,7 +459,8 @@ class OfflineRegionsTest {
             .routes(listOf(dom, LngLat(6.94, 50.936)), TravelMode.CAR, RouteOptions()).single()
         assertTrue(route.onPhone)
         assertNull(route.baselineTimeS)
-        assertEquals(1, asked.count { it == "/api/route/route" })
+        assertEquals(listOf("B55"), route.via)
+        assertEquals(listOf("/api/route/route", "/api/route/trace_attributes"), asked)
         assertTrue(http.requests.isEmpty())
     }
 

@@ -112,12 +112,15 @@ class RoutingHttp(
     }
 
     override suspend fun postJsonToServer(path: String, body: String): HttpResponse {
+        if (tilesFor(path, body).isEmpty()) return online.postJson(path, body)
         // The time without traffic can only be compared with the server's own route.
         // Don't send the request when the phone is routing, or queue it on the phone.
-        if ((offlineFirst() || nowMs() < (serverDownUntil["${serverOf()} $path"] ?: 0L)) && tilesFor(path, body).isNotEmpty()) {
+        if (offlineFirst() || nowMs() < (serverDownUntil["${serverOf()} $path"] ?: 0L)) {
             throw ApiException("routing on the phone")
         }
-        return online.postJson(path, body)
+        // Keep the normal deadline and validation. Missing optional data leaves the next
+        // request free to try the server again.
+        return server(path, body) ?: throw ApiException("no usable answer from the router")
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {

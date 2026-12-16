@@ -17,6 +17,7 @@ import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 
 /** When search asks the server, and when the phone's regions answer (ADR 0014). */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SearchHttpTest {
     private val http = FakeHttp()
     private val asked = ArrayList<String>()

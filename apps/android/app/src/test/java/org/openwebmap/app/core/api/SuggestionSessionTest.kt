@@ -10,6 +10,7 @@ import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SuggestionSessionTest {
     private val center = LngLat(6.96, 50.94)
     private val key = SuggestionKey("Rudolf", center, 12.0, "de", "https://example.org")

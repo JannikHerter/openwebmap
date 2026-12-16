@@ -628,6 +628,9 @@ fun hasSteps(route: Route): Boolean = route.maneuvers.any { it.type in STEPS }
 
 private fun tripHasSteps(trip: VTrip) = trip.legs.any { leg -> leg.maneuvers.any { it.type in STEPS } }
 
+// Auto waits for these details before enabling Start. Include any retries in one budget.
+private const val ROUTE_DETAIL_WAIT_MS = 5_000L
+
 class Router(
     private val http: Http,
     /** BCP-47 tag for Valhalla's instructions ("de-DE"). */
@@ -639,6 +642,14 @@ class Router(
 ) {
     /** Extra requests only the server can answer usefully. */
     private enum class Extra { COMPARISON, ALTERNATIVE }
+
+    private suspend fun <T> routeDetail(onPhone: Boolean = false, lookup: suspend () -> T?): T? = try {
+        if (onPhone) lookup() else withTimeoutOrNull(ROUTE_DETAIL_WAIT_MS) { lookup() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     private suspend fun request(
         waypoints: List<LngLat>,
@@ -735,8 +746,13 @@ class Router(
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }
-        val data = (res as? ValidatedRouteResponse)?.decoded ?: runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
-            ?: throw RoutingException("routing failed: HTTP ${res.status}")
+        val data = when {
+            res is ValidatedRouteResponse -> res.decoded
+            // Outside downloaded regions the HTTP layer passes the answer through. A missing
+            // time would otherwise default to zero and the whole trip would look like a delay.
+            extra == Extra.COMPARISON && res.ok -> validatedRoute(res)?.decoded
+            else -> runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
+        } ?: throw RoutingException("routing failed: HTTP ${res.status}")
         // a truck's stop that only low or closed roads lead to: from and to a road nearby. Before
         // the try without the time below (which tries nearby again itself)
         if (data.error_code == 442 && costing == "truck" && !nearby) {
@@ -823,10 +839,9 @@ class Router(
         // the comparison without live traffic is extra: it must not fail the route itself
         val baseline = async {
             if (mode != TravelMode.CAR || plannedCar != null) null
-            else try {
+            else routeDetail {
                 request(waypoints, mode, options, live = false, alternates = 0, extra = Extra.COMPARISON)
-            } catch (_: RoutingException) {
-                null
+                    .takeUnless { it.local }?.trip?.summary?.time?.takeIf { it.isFinite() && it >= 0 }
             }
         }
         // closures that can't be avoided (the only way in): the normal route, and say so
@@ -859,23 +874,10 @@ class Router(
             )
         }
         val ready = if (onReady == null) null else distinctVia(routes).also { onReady(it) }
-        val vias = trips.map { trip ->
-            async {
-                val leg = trip.legs.singleOrNull()
-                // trace_attributes is limited to 200 km: longer routes keep the maneuver labels
-                if (leg == null || trip.summary.length > 195) null
-                else try {
-                    roadsAlong(leg.shape, costing)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-            }
-        }.awaitAll()
+        val vias = trips.map { trip -> async { roadsFor(trip, costing, live.local) } }.awaitAll()
         // "slower than usual" compares two answers of one router: not the server's time with
         // the phone's (another graph, no traffic), whichever of the two fell back to it
-        val baselineTime = if (live.local) null else baseline.await()?.takeUnless { it.local }?.trip?.summary?.time
+        val baselineTime = if (live.local) null else baseline.await()
         val enriched = routes.mapIndexed { i, route ->
             val along = vias[i]?.takeIf { it.via.isNotEmpty() }
             if (along == null && (i != 0 || baselineTime == null)) return@mapIndexed route
@@ -1047,16 +1049,7 @@ class Router(
         val picked = pickAlternatives(listed, candidates.map { it.second }, mode).map { r -> candidates.first { it.second === r } }
         picked.mapIndexed { i, (trip, route) ->
             async {
-                val leg = trip.legs.singleOrNull()
-                val via = if (leg == null || trip.summary.length > 195) null
-                else try {
-                    roadsAlong(leg.shape, costing)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-                val along = via?.takeIf { it.via.isNotEmpty() }
+                val along = roadsFor(trip, costing, route.onPhone)?.takeIf { it.via.isNotEmpty() }
                 route.copy(
                     id = "r${listed.size + i}",
                     via = along?.via ?: route.via,
@@ -1140,6 +1133,13 @@ class Router(
             put("attributes", buildJsonArray { attributes.forEach { add(it) } })
             put("action", "include")
         }
+    }
+
+    private suspend fun roadsFor(trip: VTrip, costing: String, onPhone: Boolean): RoadsAlong? {
+        val leg = trip.legs.singleOrNull() ?: return null
+        // trace_attributes is limited to 200 km: longer routes keep the maneuver labels
+        if (trip.summary.length > 195) return null
+        return routeDetail(onPhone) { roadsAlong(leg.shape, costing) }
     }
 
     /**

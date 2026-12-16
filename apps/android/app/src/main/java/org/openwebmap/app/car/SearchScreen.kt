@@ -11,7 +11,6 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.SuggestionSession
@@ -86,7 +85,7 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
             val request = key()
             show(
                 try {
-                    val result = withContext(c.compute) { c.geocoder.find(town ?: next, request.center, SEARCH_ZOOM, request.limit) }
+                    val result = c.computeForUi { c.geocoder.find(town ?: next, request.center, SEARCH_ZOOM, request.limit) }
                     val found = result.places.take(request.limit)
                     val places = if (plus == null || town == null) found
                     else listOfNotNull(firstSettlement(found)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { pinPlace(it, "${plus.code} ${t.name}") } })

@@ -4,7 +4,10 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -68,8 +71,20 @@ class AppContainer(
     onlineOverride: Boolean? = null,
     offlineDirOverride: java.io.File? = null,
     /** CPU work for the UI. Car tests run it on Robolectric's virtual clock. */
-    val compute: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default,
+    val compute: CoroutineDispatcher = Dispatchers.Default,
 ) {
+    /**
+     * Deliver a worker's result to the UI only while the request is current. withContext
+     * already drops a successful result on cancellation. An exception queued for the main
+     * thread can still arrive after a new keystroke or trip has cancelled the old job.
+     */
+    internal suspend fun <T> computeForUi(work: suspend CoroutineScope.() -> T): T = try {
+        withContext(compute, work)
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        throw e
+    }
+
     /**
      * An error nobody expected (an answer in a shape we didn't foresee) ends the job it
      * happened in, not the app: a trip under way keeps its route and its voice.

@@ -418,7 +418,7 @@ class NavigationSession(
             launch { watchGps() }
             if (simulation != null) launch { simulate(simulation) }
         }
-        beginRoute(route, waypoints)
+        beginRoute()
     }
 
     fun stop() {
@@ -453,7 +453,12 @@ class NavigationSession(
         voice.speak(text, interrupt)
     }
 
-    private fun beginRoute(route: Route, waypoints: List<Place>) {
+    private fun beginRoute() {
+        // Restarting the same trip before the first fix can leave an equal, older route
+        // in StateFlow. The traffic jobs check identity against that stored instance.
+        val current = _state.value ?: return
+        val route = current.route
+        val waypoints = current.waypoints
         spoken.clear()
         landmarkKey = null
         offRouteCount = 0
@@ -945,7 +950,7 @@ class NavigationSession(
             speedLimit = null,
             congestion = emptyList(),
         )
-        beginRoute(route, waypoints)
+        beginRoute()
         // where we are on the new route, without waiting for the next fix
         s.fix?.let { fix ->
             val progress = progressAt(route, fix)

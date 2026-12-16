@@ -329,6 +329,15 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `every precomputed tile matches the tile of the document's coordinates`() {
+        val index = region.index
+        for (i in 0 until index.docs) {
+            val (x, y) = tile(index.lon(i), index.lat(i), REV_ZOOM)
+            assertEquals((x shl 16) or y, index.tile16(i))
+        }
+    }
+
+    @Test
     fun `a table missing is damage, though SQLite finds nothing wrong`() {
         for (sql in listOf("DROP TABLE nw", "ALTER TABLE rev DROP COLUMN s", "DROP TABLE meta", "ALTER TABLE nw DROP COLUMN n")) {
             val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
