@@ -60,7 +60,15 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
         const { goto, reload } = proto;
         proto.goto = async function (this: Page, ...args: Parameters<Page["goto"]>) {
           const response = await goto.apply(this, args);
-          await codeLoaded(this, () => reload.call(this));
+          await codeLoaded(this, async () => {
+            // LiveShare removes the key at startup. Restore the original link in the same
+            // history entry only when the fixture retries a dropped module.
+            const [url] = args;
+            if (url.includes("?live=") && url.includes("#k=")) {
+              await this.evaluate((link) => history.replaceState(history.state, "", link), url);
+            }
+            return reload.call(this);
+          });
           return response;
         };
         proto.reload = async function (this: Page, ...args: Parameters<Page["reload"]>) {

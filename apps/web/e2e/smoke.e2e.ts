@@ -892,6 +892,26 @@ test("a module dropped while the page loads doesn't leave a test on the boot scr
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
 });
 
+const navigationModule = (url: URL) =>
+  /^(?:\/src\/nav\/Navigation\.tsx|\/assets\/Navigation-.*\.js)$/.test(url.pathname);
+
+test("a live link still reaches the relay after a dropped module forces a retry", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "only the dev build preloads every view in e2e/fixtures.ts");
+  let requests = 0;
+  await page.route(navigationModule, (route) =>
+    requests++ === 0 ? route.abort("internetdisconnected") : route.continue(),
+  );
+  // Only a viewer that read the key gets as far as the relay. Without it the link is invalid.
+  await page.route("**/api/places/v1/live/*", (route) => route.fulfill({ status: 404 }));
+  await page.goto(`/?live=e2eMissingLive01#k=${"A".repeat(43)}`);
+  expect(requests).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".live-banner")).toContainText("Sharing has ended");
+  expect(page.url()).not.toContain("k=");
+});
+
 test("a lazily loaded view dropped while the page loads: the app's reload and the test's don't clash", async ({
   page,
   devBuild,
@@ -935,12 +955,7 @@ test("a lazily loaded view dropped while the page loads: the app's reload and th
   });
   const fixtureAsked = new Promise<void>((resolve) => {
     page.on("request", (request) => {
-      if (
-        /^(?:\/src\/nav\/Navigation\.tsx|\/assets\/Navigation-.*\.js)$/.test(
-          new URL(request.url()).pathname,
-        )
-      )
-        resolve();
+      if (navigationModule(new URL(request.url()))) resolve();
     });
   });
   let directions = 0;
