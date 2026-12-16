@@ -2012,7 +2012,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* Flow into another column before the stack runs off the top. The compass adds
-   a seventh button on a rotated map. Leave gaps between columns draggable. */
+   a button on a rotated map. Leave gaps between columns draggable. */
 @media (max-height: 480px) and (orientation: landscape) {
   .map-controls {
     display: grid;
@@ -2041,6 +2041,19 @@ details[open] > summary:not(.plain)::after {
 
   .search-chips {
     width: calc(100vw - var(--panel-width) - var(--controls-space) - 16px);
+  }
+
+  /* In the second column a side label would cover the Layers button. */
+  .map-controls .locate:has(.location-accuracy) {
+    padding: 2px 0;
+    grid-template-columns: 100%;
+  }
+
+  .map-controls .location-accuracy {
+    position: static;
+    padding: 0;
+    box-shadow: none;
+    font-size: 11px;
   }
 }
 

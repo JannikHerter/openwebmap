@@ -2492,17 +2492,21 @@ test("short windows keep the map buttons clear of the categories", async ({ page
   await page.keyboard.press("Escape");
   await expect(page.locator(".air-legend")).toBeVisible();
   await checkMapButtons(page, 6);
-  await page.waitForFunction(() => "__owmMap" in window);
-  await page.evaluate(() => {
-    (window as unknown as { __owmMap: RotatableMap }).__owmMap.setBearing(40);
-  });
-  await page.setViewportSize({ width: 768, height: 240 });
-  await checkMapButtons(page, 7);
   // Below the sidebar breakpoint the phone layout keeps Layers and Locate.
   await page.setViewportSize({ width: 767, height: 300 });
   await checkMapButtons(page, 2);
   await page.getByRole("button", { name: "Map layers" }).click();
   await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 768, height: 240 });
+  // A coarse fix adds an accuracy label beside Locate, which can cover the first column.
+  await page.context().setGeolocation({ longitude: 6.99, latitude: 50.94, accuracy: 3000 });
+  await page.getByRole("button", { name: "Show my location" }).click();
+  await expect(page.locator(".location-accuracy")).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __owmMap: RotatableMap }).__owmMap.setBearing(40);
+  });
+  await checkMapButtons(page, 7);
 });
 
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {
@@ -2517,7 +2521,8 @@ test("landscape navigation keeps the rotated map controls above the trip bar", a
   await expect(page.locator(".air-legend")).toBeVisible();
   for (const width of [684, 512]) {
     await page.setViewportSize({ width, height: 384 });
-    await checkMapButtons(page, 7);
+    await expect(page.locator(".map-button.compass")).toBeVisible();
+    await checkMapButtons(page, 6);
   }
 });
 
