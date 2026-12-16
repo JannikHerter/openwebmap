@@ -1057,10 +1057,17 @@ test("a lazily loaded view dropped while the page loads: the app's reload and th
 // the basemap's requests carry their byte range in the URL (src/map/pmtiles.ts)
 const BASEMAP = /\/tiles\/basemap\.pmtiles(\?|$)/;
 
-test("a failing basemap says so instead of a blank map", async ({ page }) => {
+test("a failing basemap says so instead of a blank map", async ({ page, devBuild }) => {
   await page.route(BASEMAP, (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto("/#map=12/50.94/6.96");
+  // The alert must survive the initial layer visibility events after a fast 503.
+  if (devBuild) await mapIdle(page);
   await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now");
+  // At 400% browser zoom the home panel used to cover the alert and intercept Retry.
+  await page.setViewportSize({ width: 320, height: 203 });
+  await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await page.getByRole("combobox").click({ trial: true, timeout: 5_000 });
+  await page.getByRole("button", { name: "Try again" }).click({ trial: true, timeout: 5_000 });
 });
 
 test("a basemap that never answers says so after a while", async ({ page }) => {
