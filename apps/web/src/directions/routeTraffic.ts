@@ -1,7 +1,14 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import type { LngLat } from "../lib/geo.ts";
+import { adjustMotorwayTime, type TimedTrip } from "./motorway.ts";
 import { chunkShape, post } from "./routeDetails.ts";
-import { costingOptions, type Route, type RouteOptions, valhallaDateTime } from "./valhalla.ts";
+import {
+  costingOptions,
+  type Route,
+  type RouteOptions,
+  routeSpeed,
+  valhallaDateTime,
+} from "./valhalla.ts";
 
 /**
  * How busy each stretch of a car route is now, for colouring the route line: Valhalla's
@@ -120,7 +127,7 @@ export async function fetchLiveTimeS(
   let total = 0;
   for (const { points } of chunks) {
     const data = await post<{
-      trip?: { summary?: { time?: number } };
+      trip?: TimedTrip;
       alternates?: unknown[];
     }>(
       "trace_route",
@@ -136,6 +143,9 @@ export async function fetchLiveTimeS(
     );
     // A split trace puts the rest in alternates. Never compare a partial time.
     if (data?.alternates?.length) return undefined;
+    const speed = routeSpeed("auto", options);
+    if (speed && data?.trip) await adjustMotorwayTime(data.trip, speed, true, signal);
+    if (data?.trip?.speedIncomplete) return undefined;
     const time = data?.trip?.summary?.time;
     if (typeof time !== "number") return undefined;
     total += time;

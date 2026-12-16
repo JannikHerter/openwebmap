@@ -10,7 +10,13 @@ import {
   useState,
 } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
-import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import {
+  formatDateTime,
+  formatDistance,
+  formatDuration,
+  formatManeuverDistance,
+  formatTime,
+} from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
@@ -54,7 +60,10 @@ import {
   type Route,
   type RouteOptions,
   routeLimitM,
+  routeSpeed,
+  SPEED_RANGE,
   type StreetMode,
+  speedApplies,
   supportsEco,
   TRUCK_HEIGHT,
   TRUCK_WEIGHT,
@@ -171,6 +180,49 @@ function TruckField({
   );
 }
 
+const SPEED_LABEL = {
+  auto: "motorwaySpeed",
+  bicycle: "cyclingSpeed",
+  pedestrian: "walkingSpeed",
+} as const;
+
+function SpeedField({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
+  const dispatch = useDispatch();
+  const [draft, setDraft] = useState<string | null>(null);
+  const { min, max } = SPEED_RANGE[mode];
+  const id = useId();
+  return (
+    <div>
+      <label className="select-row">
+        {t(SPEED_LABEL[mode])}
+        <input
+          type="number"
+          inputMode="decimal"
+          min={min}
+          max={max}
+          step="any"
+          placeholder={t("speedAuto")}
+          aria-describedby={id}
+          value={draft ?? routeSpeed(mode, options) ?? ""}
+          onChange={({ currentTarget: field }) => {
+            setDraft(field.value);
+            if (!field.validity.valid) return;
+            const speeds = { ...options.speeds };
+            if (field.value === "") delete speeds[mode];
+            else speeds[mode] = field.valueAsNumber;
+            dispatch({ type: "setOptions", options: { speeds } });
+          }}
+          onBlur={() => setDraft(null)}
+        />
+      </label>
+      <div id={id} className="muted">
+        {min}–{max}
+        {mode === "auto" ? ` · ${t("motorwaySpeedHint")}` : null}
+      </div>
+    </div>
+  );
+}
+
 function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
@@ -274,6 +326,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           {t("wheelchairRoute")}
         </label>
       ) : null}
+      {speedApplies(mode, options) ? <SpeedField key={mode} mode={mode} options={options} /> : null}
       {avoid.map((key) => (
         <label key={key} className="check-row">
           <input
@@ -299,6 +352,7 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
       options.parkRide && !options.wheelchair,
     ].filter(Boolean).length;
   return [
+    routeSpeed(mode, options) !== undefined,
     ...avoidKeys(mode, options).map((key) => options[key]),
     mode === "auto" && supportsEco(options.vehicle) && options.eco,
     mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
@@ -667,6 +721,8 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
         : [
             points,
             costingOptions(tab, options, when.time === undefined),
+            // Motorway speed adjusts the time after routing, outside costingOptions.
+            tab === "auto" ? routeSpeed(tab, options) : null,
             // A full driving route may include a detour around a planned closure.
             tab === "auto" && when.time !== undefined ? [when, options.avoidPlanned] : null,
           ],
@@ -1219,7 +1275,9 @@ const Maneuvers = memo(function Maneuvers({ maneuvers }: Pick<Route, "maneuvers"
                 ))}
               </div>
             ) : null}
-            {m.lengthM > 0 ? <div className="muted">{formatDistance(m.lengthM)}</div> : null}
+            {m.lengthM > 0 ? (
+              <div className="muted">{formatManeuverDistance(m.lengthM)}</div>
+            ) : null}
           </div>
         </li>
       ))}

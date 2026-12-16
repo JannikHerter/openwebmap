@@ -2615,3 +2615,35 @@ test("Arabic: Latin names, numbers and coordinates keep their own direction", as
   if (!panel || !box) throw new Error("no panel or dialog");
   expect(box.x + box.width).toBeLessThanOrEqual(panel.x);
 });
+
+test("personal speeds are saved separately for later trips and can be cleared", async ({
+  page,
+}) => {
+  const bodies = routeBodies(page);
+  const open = async (mode: string) => {
+    await page.goto(`/?dir=9.74,52.37;9.74,52.395&mode=${mode}`);
+    await page.locator(".options-toggle").click();
+  };
+  await open("pedestrian");
+  const walk = page.getByLabel("Walking speed (km/h)");
+  await walk.fill("5");
+  await expect.poll(() => JSON.stringify(bodies)).toContain('"walking_speed":5');
+  await open("bicycle");
+  await page.getByLabel("Cycling speed (km/h)").fill("24");
+  await expect.poll(() => JSON.stringify(bodies)).toContain('"cycling_speed":24');
+  await page.goto("/?dir=9.74,52.37;10.53,52.28&mode=auto");
+  const duration = page.locator(".route-summary-main strong").first();
+  await expect(duration).toHaveText(/min/, { timeout: 30_000 });
+  const normal = (await duration.textContent()) ?? "";
+  await page.locator(".options-toggle").click();
+  const car = page.getByLabel("Speed on unrestricted motorways");
+  await car.fill("180");
+  await expect(duration).not.toHaveText(normal, { timeout: 30_000 });
+  await open("auto");
+  await expect(car).toHaveValue("180");
+  await open("pedestrian");
+  await expect(walk).toHaveValue("5");
+  await walk.fill("");
+  await open("pedestrian");
+  await expect(walk).toHaveValue("");
+});

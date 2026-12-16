@@ -78,6 +78,60 @@ class RouterTest {
         throw IllegalStateException()
     }
 
+    @Test
+    fun `personal speeds override bike and walking pace but leave wheelchair and eco defaults alone`() {
+        val o = RouteOptions(bikeType = BikeType.EBIKE, speeds = mapOf(TravelMode.BIKE to 20.0, TravelMode.WALK to 5.0, TravelMode.CAR to 180.0))
+        assertEquals(o, lenientJson.decodeFromString<RouteOptions>(lenientJson.encodeToString(o)))
+        val bike = costingOptions(TravelMode.BIKE, o, true)
+        assertEquals("20.0", bike.at("bicycle", "cycling_speed").text)
+        assertEquals("0.8", bike.at("bicycle", "use_hills").text)
+        assertEquals("5.0", costingOptions(TravelMode.WALK, o, true).at("pedestrian", "walking_speed").text)
+        assertNull(costingOptions(TravelMode.WALK, o.copy(wheelchair = true), true).at("pedestrian", "walking_speed"))
+        assertNull(o.copy(eco = true).routeSpeed(TravelMode.CAR))
+        assertNull(o.copy(vehicle = Vehicle.MOTORCYCLE).routeSpeed(TravelMode.CAR))
+        assertNull(o.copy(speeds = mapOf(TravelMode.CAR to 999.0)).routeSpeed(TravelMode.CAR))
+    }
+
+    @Test
+    fun `only unrestricted motorway stretches change and measured speeds and turns stay`() = runTest {
+        val o = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        http.on("/api/route/route") {
+            val time = if (it.live) 255 else 219
+            ok("""{"trip":{"summary":{"length":6,"time":$time,"has_highway":true},
+                "legs":[{"shape":"??okhB?","maneuvers":[{"length":2,"time":75},{"length":4,"time":${time - 75}}]}]}}""")
+        }
+        fun road(type: String = "motorway", use: String = "road", limit: String? = "unlimited", current: Int? = null) =
+            """{"length":1,"use":"$use","road_class":"$type","speed_limit":"$limit","speeds_non_faded":{"no_flow":100,"current_flow":$current}}"""
+        val edges = listOf(road(), road(limit = "100"), road(limit = null), road(use = "ramp"), road("trunk"), road(current = 50))
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[${edges.joinToString()}]}""") }
+        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, o).first()
+        assertEquals(listOf(59.0, 180.0), route.maneuvers.map { it.timeS })
+        assertEquals(239.0, route.timeS, 0.001)
+        assertEquals(187.0, route.baselineTimeS)
+    }
+
+    @Test
+    fun `a partial motorway match keeps later chunks but cannot imply a traffic delay`() = runTest {
+        val o = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        val shape = org.openwebmap.app.core.geo.encodePolyline(listOf(LngLat(0.0, 0.0), LngLat(0.0, 1.0), LngLat(0.0, 2.0)), 6)
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":222,"time":8000,"has_highway":true},
+                "legs":[{"shape":"$shape","maneuvers":[{"length":111,"time":4000},{"length":111,"time":4000}]}]}}""")
+        }
+        http.on("/api/route/trace_attributes") {
+            val first = it.json["encoded_polyline"].text!!.startsWith("??")
+            if (it.json["shape_match"].text == "walk_or_snap" && !first) HttpResponse(400, """{"error_code":443}""")
+            else {
+                val km = if (first && it.json.containsKey("date_time")) 20 else 111
+                ok("""{"edges":[{"length":$km,"use":"road","road_class":"motorway","speed_limit":"unlimited","speeds_non_faded":{"no_flow":100}}]}""")
+            }
+        }
+        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, o).first()
+        assertTrue(route.speedIncomplete)
+        assertNull(route.baselineTimeS)
+        assertEquals(listOf(4000.0, 2224.0), route.maneuvers.map { it.timeS })
+    }
+
     // ---- routes ----
 
     @Test

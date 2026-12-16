@@ -105,7 +105,11 @@ internal data class VSummary(
 )
 
 @Serializable
-internal data class VTrip(val legs: List<VLeg> = emptyList(), val summary: VSummary = VSummary())
+internal data class VTrip(
+    val legs: List<VLeg> = emptyList(),
+    val summary: VSummary = VSummary(),
+    @kotlinx.serialization.Transient val speedIncomplete: Boolean = false,
+)
 
 @Serializable
 internal data class VAlternate(val trip: VTrip? = null)
@@ -215,6 +219,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         maneuvers = maneuvers,
         lengthM = trip.summary.length * 1000,
         timeS = trip.summary.time,
+        speedIncomplete = trip.speedIncomplete,
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
@@ -342,10 +347,16 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                         put("weight", options.truckWeightT.coerceIn(2.0, 60.0))
                     }
                 }
-                TravelMode.BIKE -> bike(options.bikeType)
+                TravelMode.BIKE -> {
+                    bike(options.bikeType)
+                    options.routeSpeed(mode)?.let { put("cycling_speed", it) }
+                }
                 TravelMode.WALK -> when {
                     options.wheelchair -> put("type", "wheelchair")
-                    options.walkType == WalkType.HIKE -> hiking(options.hikeDifficulty)
+                    else -> {
+                        if (options.walkType == WalkType.HIKE) hiking(options.hikeDifficulty)
+                        options.routeSpeed(mode)?.let { put("walking_speed", it) }
+                    }
                 }
             }
         }
@@ -428,6 +439,8 @@ internal data class VEdge(
     val speeds_non_faded: VSpeeds? = null,
     /** km/h, or "unlimited" */
     val speed_limit: JsonElement? = null,
+    val use: String? = null,
+    val road_class: String? = null,
 )
 
 @Serializable
@@ -781,7 +794,13 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
-        return if (res.local) data.copy(local = true) else data
+        val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
+        if (speed == null) return if (res.local) data.copy(local = true) else data
+        return data.copy(
+            local = res.local,
+            trip = adjustMotorwayTime(data.trip, speed, live),
+            alternates = data.alternates?.map { VAlternate(it.trip?.let { t -> adjustMotorwayTime(t, speed, live) }) },
+        )
     }
 
     /**
@@ -841,7 +860,8 @@ class Router(
             if (mode != TravelMode.CAR || plannedCar != null) null
             else routeDetail {
                 request(waypoints, mode, options, live = false, alternates = 0, extra = Extra.COMPARISON)
-                    .takeUnless { it.local }?.trip?.summary?.time?.takeIf { it.isFinite() && it >= 0 }
+                    .takeUnless { it.local }?.trip?.takeUnless { it.speedIncomplete }
+                    ?.summary?.time?.takeIf { it.isFinite() && it >= 0 }
             }
         }
         // closures that can't be avoided (the only way in): the normal route, and say so
@@ -858,7 +878,9 @@ class Router(
             }
         }
         if (mode == TravelMode.WALK && options.wheelchair) live = withoutSteps(live, waypoints, mode, options)
-        if (live.local) baseline.cancel()
+        // Both times must reflect the requested motorway speed to compare them.
+        val compareTime = !live.local && live.trip?.speedIncomplete != true
+        if (!compareTime) baseline.cancel()
         val all = listOfNotNull(live.trip) + live.alternates.orEmpty().mapNotNull { it.trip }
         // wheelchair: an alternative over steps or an escalator is no alternative
         val trips = if (mode == TravelMode.WALK && options.wheelchair) all.filterIndexed { i, t -> i == 0 || !tripHasSteps(t) } else all
@@ -877,7 +899,7 @@ class Router(
         val vias = trips.map { trip -> async { roadsFor(trip, costing, live.local) } }.awaitAll()
         // "slower than usual" compares two answers of one router: not the server's time with
         // the phone's (another graph, no traffic), whichever of the two fell back to it
-        val baselineTime = if (live.local) null else baseline.await()
+        val baselineTime = if (compareTime) baseline.await() else null
         val enriched = routes.mapIndexed { i, route ->
             val along = vias[i]?.takeIf { it.via.isNotEmpty() }
             if (along == null && (i != 0 || baselineTime == null)) return@mapIndexed route
@@ -1175,6 +1197,65 @@ class Router(
         return RoadsAlong(pickVia(byName, total), roads)
     }
 
+    /**
+     * Web: motorway.ts. top_speed can only cap the router's speed. Replace just the
+     * driving seconds on unrestricted motorways, leaving turns and live traffic intact.
+     */
+    private suspend fun adjustMotorwayTime(trip: VTrip, speed: Double, live: Boolean): VTrip {
+        if (!trip.summary.has_highway) return trip
+        var time = trip.summary.time
+        var incomplete = false
+        val legs = trip.legs.map { leg ->
+            val chunks = chunkShape(decodePolyline(leg.shape, 6))
+            val parts = coroutineScope {
+                chunks.map { points ->
+                    async {
+                        try {
+                            trace("trace_attributes", buildJsonObject {
+                                put("encoded_polyline", encodePolyline(points, 6))
+                                put("shape_match", "walk_or_snap")
+                                put("costing", "auto")
+                                if (live) putJsonObject("date_time") { put("type", 0) }
+                                filters("edge.length", "edge.road_class", "edge.use", "edge.speed_limit", "edge.speeds_non_faded")
+                            })?.edges
+                        } catch (_: ApiException) {
+                            null
+                        }
+                    }
+                }.awaitAll()
+            }
+            // Skip just the missing stretch, advancing by its length so later chunks
+            // still line up. A broken match can return only the first stretch.
+            val edges = parts.flatMapIndexed { index, part ->
+                val km = lineLength(chunks[index]) / 1000
+                if (!part.isNullOrEmpty() && abs(part.sumOf { it.length ?: 0.0 } - km) <= maxOf(0.01, km * 0.01)) part
+                else {
+                    incomplete = true
+                    listOf(VEdge(length = km))
+                }
+            }
+            val turns = leg.maneuvers.toMutableList()
+            var along = 0.0
+            var i = 0
+            var end = turns.firstOrNull()?.length ?: 0.0
+            for (edge in edges) {
+                val km = edge.length ?: continue
+                along += km
+                val normal = edge.speeds_non_faded?.no_flow ?: continue
+                if (edge.road_class != "motorway" || edge.use != "road" || (edge.speed_limit as? JsonPrimitive)?.content != "unlimited" ||
+                    normal <= 0 || (live && edge.speeds_non_faded.current_flow != null)
+                ) continue
+                while (i < turns.lastIndex && end < along - km / 2) end += turns[++i].length
+                val turn = turns.getOrNull(i)
+                val delta = (km * 3600 * (1 / speed - 1 / normal)).coerceAtLeast(-(turn?.time ?: time))
+                if (turn != null) turns[i] = turn.copy(time = turn.time + delta)
+                time += delta
+            }
+            leg.copy(maneuvers = turns)
+        }
+        return trip.copy(legs = legs, summary = trip.summary.copy(time = time), speedIncomplete = incomplete)
+    }
+
     private fun liveTrace(points: List<LngLat>, costing: String, vararg attributes: String) = buildJsonObject {
         put("encoded_polyline", encodePolyline(points, 6))
         put("shape_match", "walk_or_snap")
@@ -1244,7 +1325,8 @@ class Router(
         val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         val trip = data?.trip
         if (!res.ok || trip == null) throw RoutingException(data?.error ?: "track: HTTP ${res.status}", noRoute = res.status == 400)
-        return toRoute(trip, "track", mode, costing, arriveAtStop)
+        val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
+        return toRoute(if (speed == null) trip else adjustMotorwayTime(trip, speed, false), "track", mode, costing, arriveAtStop)
     }
 
     /** The area reachable from `at` within `minutes` (web: isochrone.ts `fetchIsochrone`). */
@@ -1408,7 +1490,12 @@ class Router(
             } catch (_: ApiException) {
                 return null
             }
-            total += (if (!res.ok || res.local) null else tripTime(res.body)) ?: return null
+            val time = (if (!res.ok || res.local) null else tripTime(res.body)) ?: return null
+            val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
+            total += if (speed == null) time else {
+                val trip = lenientJson.decodeFromString<VResponse>(res.body).trip ?: return null
+                adjustMotorwayTime(trip, speed, live = true).takeUnless { it.speedIncomplete }?.summary?.time ?: return null
+            }
         }
         return total
     }

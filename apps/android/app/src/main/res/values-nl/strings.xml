@@ -418,6 +418,11 @@
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
     <string name="wheelchairStepsShort">Deze route heeft trappen of een roltrap</string>
+    <string name="motorwaySpeed">Snelheid op snelwegen zonder snelheidslimiet (km/u)</string>
+    <string name="cyclingSpeed">Fietssnelheid (km/u)</string>
+    <string name="walkingSpeed">Loopsnelheid (km/u)</string>
+    <string name="speedAuto">Automatisch</string>
+    <string name="motorwaySpeedHint">Past alleen de geschatte reistijd aan. Gemeten verkeersgegevens hebben voorrang.</string>
     <string name="ecoRoute">Zuinig (maximaal 100 km/u)</string>
     <string name="truckHeight">Hoogte (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
