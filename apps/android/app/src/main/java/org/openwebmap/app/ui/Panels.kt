@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import org.openwebmap.app.core.text.plusCodeOf
@@ -314,11 +315,16 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
         if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
     }
     val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    // Let the keyboard start sliding out before composing the place or route.
-    // Otherwise it can still be moving the next panel's bottom buttons.
-    fun choose(place: Place) {
+    // End the text input session before switching panels. Hiding only the
+    // keyboard lets Android resume that editor when guidance takes focus.
+    fun finishSearch() {
+        focusManager.clearFocus()
         keyboard?.hide()
+    }
+    fun choose(place: Place) {
+        finishSearch()
         vm.choose(place)
     }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -370,7 +376,10 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 if (ui.searchTarget == SearchTarget.FROM) {
                     item {
                         Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.useMyLocationAsStart() }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                                finishSearch()
+                                vm.useMyLocationAsStart()
+                            }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OwmIcon(R.drawable.ic_locate, null)
@@ -414,7 +423,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                             ),
                             category.icon,
                             onClick = {
-                                keyboard?.hide()
+                                finishSearch()
                                 vm.openIntent(intent, title)
                             },
                             testTag = "searchCategory",

@@ -292,29 +292,25 @@ class AppFlowTest {
         clearOf: androidx.compose.ui.geometry.Rect? = null,
     ): android.graphics.PointF {
         val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+        var previous: android.graphics.PointF? = null
         while (true) {
-            val found = java.util.concurrent.CompletableFuture<android.graphics.PointF?>()
-            scenario!!.onActivity { activity ->
-                fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
-                    v as? org.maplibre.android.maps.MapView
-                        ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
-                val view = find(activity.window.decorView)!!
+            val point = onMap { map, view ->
+                val p = map.projection.toScreenLocation(spot)
+                if (map.queryRenderedFeatures(p, layer).isEmpty()) return@onMap null
                 val onScreen = IntArray(2).also(view::getLocationOnScreen)
-                view.getMapAsync { map ->
-                    val p = map.projection.toScreenLocation(spot)
-                    val drawn = map.queryRenderedFeatures(p, layer).isNotEmpty()
-                    val at = android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1])
-                    if (drawn && clearOf != null && clearOf.contains(Offset(at.x, at.y))) {
-                        // under it: the map moved so that the dot is at a third of the view's width and height
-                        map.scrollBy(view.width / 3f - p.x, view.height / 3f - p.y)
-                        found.complete(null)
-                    } else {
-                        found.complete(if (drawn) at else null)
-                    }
+                val at = android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1])
+                if (clearOf != null && clearOf.contains(Offset(at.x, at.y))) {
+                    // Move a covered dot out from under the banner.
+                    map.scrollBy(view.width / 3f - p.x, view.height / 3f - p.y)
+                    return@onMap null
                 }
+                at
             }
-            found.get(5, java.util.concurrent.TimeUnit.SECONDS)?.let { return it }
-            check(android.os.SystemClock.uptimeMillis() < deadline) { "the dot of $layer was never drawn" }
+            // A feature is also queryable during a camera animation. A tap at
+            // that position can land on bare map by the time Android delivers it.
+            if (point != null && previous != null && abs(point.x - previous.x) < 1 && abs(point.y - previous.y) < 1) return point
+            previous = point
+            check(android.os.SystemClock.uptimeMillis() < deadline) { "the dot of $layer never settled on the map" }
             Thread.sleep(250)
         }
     }
@@ -491,9 +487,6 @@ class AppFlowTest {
     private fun startGuidanceFromSearch() {
         searchAndChoose("Rudolfplatz")
         waitForTag("directionsButton")
-        // On a freshly booted phone the input method may still be starting.
-        // Finish that interaction before opening a second panel over it.
-        Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("directionsButton").performClick()
         waitForTag("route-0")
         // Wait for the app window to own input again, then make one tap through
@@ -501,11 +494,10 @@ class AppFlowTest {
         // footer is still moving.
         lateinit var root: android.view.View
         scenario!!.onActivity { root = it.window.decorView }
-        compose.waitUntil(20_000) {
-            compose.runOnUiThread {
-                root.hasWindowFocus() && ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == false
-            }
+        fun hasMapFocus() = compose.runOnUiThread {
+            root.hasWindowFocus() && ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == false
         }
+        compose.waitUntil(20_000) { hasMapFocus() }
         val button = compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
         val point = compose.runOnIdle {
             val origin = IntArray(2).also(root::getLocationOnScreen)
@@ -514,6 +506,10 @@ class AppFlowTest {
         }
         tapScreen(point)
         compose.runOnIdle { assertNotNull("Start should begin guidance", app.container.navigation.state.value) }
+        waitForTag("navFooter")
+        // The window can get a second keyboard show request on entry to guidance.
+        // No test action dismisses it. Both the footer and map must be available.
+        compose.waitUntil(5_000) { hasMapFocus() }
     }
 
     @Test
@@ -549,14 +545,22 @@ class AppFlowTest {
             """"description":["Bridge inspection, both directions"]}}]}"""
         launch()
         startGuidanceFromSearch()
-        waitForTag("navFooter")
         val vm = vm()
         compose.waitUntil(20_000) { vm.events.value.any { it.id == "test-closure" } }
+        // The same closure was already drawn on the flat route preview. Wait
+        // for the navigation camera at the stationary fake GPS fix.
+        compose.waitUntil(15_000) {
+            onMap { map, _ -> map.cameraPosition.let { it.tilt >= 49.9 && it.zoom >= 16.9 } }
+        }
 
         // its dot on the map (moved out from under the turn's banner if it is there)
         val spot = org.maplibre.android.geometry.LatLng(ahead.lat, ahead.lon)
         val banner = compose.onNodeWithTag("navBanner").fetchSemanticsNode().boundsInWindow
-        tapScreen(dotOnScreen(spot, "owm-event-points", clearOf = banner))
+        val firstTap = dotOnScreen(spot, "owm-event-points", clearOf = banner)
+        scenario!!.onActivity {
+            assertEquals(false, ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()))
+        }
+        tapScreen(firstTap)
         waitForTag("navEventCard", 5_000)
         // the report in full, loaded for the card
         waitForText("Bridge inspection, both directions", 5_000)

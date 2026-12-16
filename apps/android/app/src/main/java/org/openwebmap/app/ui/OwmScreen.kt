@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -378,6 +380,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // a closure's card goes with the navigation it was opened in (also one Android Auto ended)
         LaunchedEffect(navigating) { if (!navigating) vm.closeNavEvent() }
         if (navigating) {
+            // Guidance has no editor. A late keyboard show after leaving search
+            // can otherwise resize the map and move a report out from under a tap.
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            if (WindowInsets.isImeVisible) {
+                val keyboard = LocalSoftwareKeyboardController.current
+                LaunchedEffect(keyboard) { keyboard?.hide() }
+            }
             TripOverlay(
                 nav, vm, ui, layout, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
                 onTopHeight = { navTopPx = it }, onBottomHeight = { navBottomPx = it },
