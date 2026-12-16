@@ -29,10 +29,9 @@ interface Http {
     suspend fun getRange(path: String, offset: Long, length: Int): ByteArray? = null
 
     /**
-     * Another method than GET or a plain POST ("PUT", "DELETE", a POST with a token), with a JSON
-     * body or none and a bearer token: the live location relay's writes. `server`: the server to
-     * send it to instead of the one set now (a share's token belongs to the relay it was started
-     * on, not to a server set since).
+     * A request with a specific method, bearer token or server. `server` pins the request to
+     * that base URL even if the setting changes. A share's token belongs to its original relay,
+     * and a cached zones file belongs to the gateway it came from.
      */
     suspend fun send(method: String, path: String, body: String? = null, bearer: String? = null, server: String? = null): HttpResponse =
         throw ApiException("$method not supported")

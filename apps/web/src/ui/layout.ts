@@ -16,8 +16,8 @@ const buttonsPx = (n: number) => n * 42 + (n - 1) * 6;
 /** The directions sheet's usual max-height on phones (styles.css, .directions-panel). */
 const SHEET_USUAL = 0.55;
 
-/** Same breakpoint as the CSS (sidebar ≥ 768 px, bottom sheet below). */
-export const isMobile = () => window.innerWidth < 768;
+/** Use the CSS viewport width: innerWidth rounds fractional pixels at the sheet breakpoint. */
+export const isMobile = () => !window.matchMedia("(min-width: 768px)").matches;
 
 /** MapLibre's attribution control (bottom right, its other controls there are hidden). */
 const attributionControl = () => document.querySelector<HTMLElement>(".maplibregl-ctrl-attrib");

@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { expect, mapIdle, type Page, type Route, test } from "./fixtures.ts";
+import { expect, jumpTo, mapIdle, type Page, type Route, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
@@ -2601,9 +2601,7 @@ test("a rotated map gets a compass that turns it north up again", async ({ page,
   test.skip(!(await devMapLoaded(page)), "needs window.__owmMap of the dev build");
   const compass = page.getByRole("button", { name: "Turn the map north up" });
   await expect(compass).toHaveCount(0);
-  await page.evaluate(() =>
-    (window as unknown as { __owmMap: RotatableMap }).__owmMap.setBearing(40),
-  );
+  await jumpTo(page, { bearing: 40 });
   await compass.click();
   await expect
     .poll(() =>

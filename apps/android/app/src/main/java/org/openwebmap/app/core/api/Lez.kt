@@ -135,21 +135,24 @@ fun parseLez(text: String): List<LezZone> = runCatching {
     }
 }.getOrDefault(emptyList())
 
-/** The server's zones, loaded once when a car route first needs them (web: `loadZones`). */
-class LezZones(private val http: Http) {
+/** The current gateway's zones, loaded once when a car route first needs them (web: `loadZones`). */
+class LezZones(private val http: Http, private val serverOf: () -> String) {
+    private class Cached(val server: String, val zones: List<LezZone>)
+
     private val lock = Mutex()
-    private var zones: List<LezZone>? = null
+    private var cached: Cached? = null
 
     suspend fun all(): List<LezZone> = lock.withLock {
-        zones ?: run {
+        val server = serverOf()
+        cached?.takeIf { it.server == server }?.zones ?: run {
             val res = try {
-                http.get("/tiles/lez.geojson")
+                http.send("GET", "/tiles/lez.geojson", server = server)
             } catch (_: ApiException) {
                 null
             }
-            // (no answer: try again next time)
-            if (res?.ok != true) return@withLock emptyList()
-            parseLez(res.body).also { zones = it }
+            // Try again on failure. A reply from the previous gateway mustn't warn on this route.
+            if (res?.ok != true || server != serverOf()) return@withLock emptyList()
+            parseLez(res.body).also { cached = Cached(server, it) }
         }
     }
 }

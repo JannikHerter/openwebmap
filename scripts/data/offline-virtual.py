@@ -463,9 +463,14 @@ def gz(data):
     return c.compress(data) + c.flush()
 
 
-def build_directories(entries, target_root_len):
+def build_directories(entries, target_root_len, internal):
+    # The header's internal compression covers both directories and the metadata we copy.
+    def serialize(directory):
+        data = encode_entries(directory)
+        return gz(data) if internal == 2 else data
+
     if len(entries) < 16384:
-        root = gz(encode_entries(entries))
+        root = serialize(entries)
         if len(root) <= target_root_len:
             return root, b""
     leaf_size = max(len(entries) / 3500, 4096.0)
@@ -473,10 +478,10 @@ def build_directories(entries, target_root_len):
         size = int(leaf_size)
         root_entries, leaves = [], bytearray()
         for i in range(0, len(entries), size):
-            ser = gz(encode_entries(entries[i : i + size]))
+            ser = serialize(entries[i : i + size])
             root_entries.append((entries[i][0], len(leaves), len(ser), 0))
             leaves += ser
-        root = gz(encode_entries(root_entries))
+        root = serialize(root_entries)
         if len(root) <= target_root_len:
             return root, bytes(leaves)
         # (Go multiplies a float32)
@@ -579,7 +584,7 @@ def map_recipe(pmtiles, bbox_text, maxzoom, out):
             seen[off] = dst
             dst += length
         addressed += run
-    root_bytes, leaf_bytes = build_directories(reencoded, 16384 - HEADER_LEN)
+    root_bytes, leaf_bytes = build_directories(reencoded, 16384 - HEADER_LEN, h["internal"])
     west, south, east, north = bbox
     center_lon = (west + east) / 2
     if west > east:

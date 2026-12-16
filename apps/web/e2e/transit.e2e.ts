@@ -37,10 +37,6 @@ test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with l
   await expect(page.locator(".legs .transit-leg").first()).toContainText("Köln");
   await expect(page.locator(".legs .transit-leg").last()).toContainText("Düsseldorf");
   await expect(page.locator(".transit-attribution")).toContainText("DELFI");
-  // the RE/RB/S connections are covered by the Deutschlandticket (fares.ts), ICEs aren't
-  await expect(
-    page.locator(".itinerary-option", { hasText: "Deutschlandticket" }).first(),
-  ).toBeVisible();
   // the selected itinerary is drawn on the map (data of the transit line source)
   const drawn = () =>
     page.evaluate(() => {
@@ -56,6 +52,24 @@ test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with l
   // The trip and its stop labels disappear together when switching modes.
   await page.locator('[role="tab"][data-mode="auto"]').click();
   await expect.poll(drawn).toEqual([false, false]);
+});
+
+test("only the regional connection shows the Deutschlandticket", async ({ page }) => {
+  // Live results can all include an ICE. Keep the RB + ICE and direct ICE, and make
+  // the fixture's third connection a regional train.
+  const plan = structuredClone(connections);
+  const train = plan.itineraries[2]?.legs.find((leg) => leg.mode === "HIGHSPEED_RAIL");
+  if (!train) throw new Error("Missing direct train in the Köln fixture");
+  Object.assign(train, { mode: "REGIONAL_RAIL", displayName: "RE1", routeShortName: "RE1" });
+  await page.route("**/api/transit/v6/plan?*", (route) => route.fulfill({ json: plan }));
+  await page.goto(KOELN_DUESSELDORF);
+
+  const choices = page.locator(".itinerary-option");
+  await expect(choices).toHaveCount(3);
+  const covered = choices.filter({ hasText: "Deutschlandticket" });
+  await expect(covered).toHaveCount(1);
+  await expect(covered.locator(".line-chip")).toHaveText("RE 1");
+  await expect(covered.getByText("Deutschlandticket")).toBeVisible();
 });
 
 test("wheelchair walks warn on each connection before selection, even for short walks", async ({

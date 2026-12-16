@@ -3,9 +3,22 @@ package org.openwebmap.app
 import android.content.Intent
 import android.os.Build
 import android.view.WindowManager
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.Locales
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -36,7 +49,6 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -88,6 +100,9 @@ import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.ui.Fold
+import org.openwebmap.app.ui.OwmScreen
+import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.PaneLayout
 import org.openwebmap.app.ui.chooseLayout
 import java.io.File
@@ -1051,6 +1066,54 @@ class AppFlowTest {
             val camera = app.container.settings.prefs.value.camera
             camera != null && abs(camera.first - 6.9583) < 0.002 && abs(camera.second - 50.9413) < 0.002 && camera.third >= 14.5
         }
+    }
+
+    @Test
+    fun droppedPinLabelsFitInNarrowSidePanelsAtLargeText() {
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:52.52,13.405")).setClass(app, MainActivity::class.java))
+        waitForTag("placePanel")
+        val model = vm()
+        val language = mutableStateOf("en")
+        val sizes = listOf(DpSize(600.dp, 960.dp), DpSize(673.dp, 841.dp))
+        val size = mutableStateOf(sizes.first())
+        // Keep the activity's dropped pin, but give the screen a 270 or 303 dp panel on either emulator.
+        scenario!!.onActivity { activity ->
+            activity.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList(language.value))) {
+                    CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 1.5f)) {
+                        Box(Modifier.requiredSize(size.value)) {
+                            OwmTheme(ThemeChoice.LIGHT) { OwmScreen(model, fold = null) {} }
+                        }
+                    }
+                }
+            }
+        }
+        fun checkLabels(lang: String, home: String, work: String, layers: Boolean = false) {
+            for (window in sizes) {
+                compose.runOnIdle {
+                    language.value = lang
+                    size.value = window
+                }
+                saveMap("place-$lang-${window.width.value.toInt()}-layers-$layers")
+                for (label in listOf(home, work)) {
+                    val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                    val layout = layouts.single()
+                    assertEquals("$label wraps at $window", 1, layout.lineCount)
+                    assertTrue("$label clipped at $window", node.boundsInRoot.width + 1f >= layout.multiParagraph.intrinsics.maxIntrinsicWidth)
+                }
+            }
+        }
+        checkLabels("en", "Home", "Work")
+        checkLabels("de", "Zuhause", "Arbeit")
+        checkLabels("fr", "Domicile", "Travail")
+        checkLabels("nl", "Thuis", "Werk")
+        compose.runOnIdle {
+            model.setMapLayers(model.prefs.value.layers.copy(air = true))
+            model.setRadar(true)
+        }
+        checkLabels("en", "Home", "Work", layers = true)
     }
 
     @Test

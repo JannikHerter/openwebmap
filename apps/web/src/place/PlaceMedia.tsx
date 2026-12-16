@@ -6,6 +6,7 @@ import type { Place } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
+import { isMobile } from "../ui/layout.ts";
 import { mediaNames } from "./mediaNames.ts";
 import { panoramaxTag } from "./panoramax.ts";
 
@@ -22,7 +23,7 @@ const PROVISIONAL_WAIT_MS = 800;
  * fetches the first photo in this size ahead.
  */
 function smallPhotos(): boolean {
-  const width = window.matchMedia("(max-width: 767px)").matches ? window.innerWidth : 400;
+  const width = isMobile() ? window.innerWidth : 400;
   return width * window.devicePixelRatio <= 500;
 }
 
@@ -150,7 +151,7 @@ export function PhotoGallery({ photos: all, name }: { photos: PlacePhoto[]; name
           {...(current.smallUrl && !fullOnly.has(current.url)
             ? {
                 srcSet: `${current.smallUrl} 500w, ${current.url} 960w`,
-                sizes: "(max-width: 767px) 100vw, 400px",
+                sizes: "(min-width: 768px) 400px, 100vw",
               }
             : {})}
           alt={current.kind === "street" ? `${t("streetView")}: ${name}` : name}
