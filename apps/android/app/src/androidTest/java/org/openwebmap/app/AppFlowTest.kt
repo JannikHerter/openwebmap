@@ -1828,6 +1828,8 @@ class AppFlowTest {
         waitForTag("addPlacePanel")
         compose.onNodeWithTag("addPlaceSend").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("addPlaceName").performScrollTo().performTextInput("Physio Müller")
+        // The keyboard can move the sheet between Compose locating the kind button and tapping it.
+        Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("addPlaceKind").performScrollTo().performClick()
         compose.onNodeWithTag("addPlaceKind:physiotherapist").performScrollTo().performClick()
         compose.onNodeWithTag("addPlacePhone").performScrollTo().performTextInput("0221 123456")
