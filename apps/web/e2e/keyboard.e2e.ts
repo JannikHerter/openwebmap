@@ -139,10 +139,19 @@ test("number keys open the places numbered on the map, Escape goes back to the m
   const canvas = await tabToMap(page);
   const announcement = page.getByTestId("map-announcement");
   await expect(announcement).toContainText(/Zoom 17\. \d shown: 1: /);
-  const first = /1: ([^;,.]+)/.exec((await announcement.textContent()) ?? "")?.[1];
-  expect(first).toBeTruthy();
-
+  // A late tile can renumber the map between Playwright calls. Read what was announced
+  // at keydown, before the map handles the key or the card changes the view.
+  const atKey = await announcement.evaluateHandle((region) => {
+    const snapshot = { text: "" };
+    const capture = () => {
+      snapshot.text = region.textContent ?? "";
+    };
+    document.addEventListener("keydown", capture, { capture: true, once: true });
+    return snapshot;
+  });
   await page.keyboard.press("1");
+  const first = /1: ([^;,.]+)/.exec((await atKey.jsonValue()).text)?.[1];
+  expect(first).toBeTruthy();
   const heading = page.locator(".place-header h2");
   await expect(heading).toBeFocused({ timeout: 10_000 });
   await expect(heading).toContainText(first as string);
