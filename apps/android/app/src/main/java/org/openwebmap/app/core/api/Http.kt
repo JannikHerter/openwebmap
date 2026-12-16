@@ -6,8 +6,18 @@ package org.openwebmap.app.core.api
  * it when the coroutine is cancelled.
  */
 interface Http {
+    /** Full gateway URL, including any path prefix. A fixed client needs no cache key. */
+    val serverUrl: String get() = ""
+
     suspend fun get(path: String, query: List<Pair<String, String>> = emptyList()): HttpResponse
     suspend fun postJson(path: String, body: String): HttpResponse
+
+    /**
+     * Pin a cached request to the gateway used for the lookup. A client with a fixed
+     * gateway can use its ordinary requests.
+     */
+    suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse = get(path, query)
+    suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse = postJsonToServer(path, body)
 
     /**
      * Like `postJson`, but only ever the server: for requests whose answer is only of use from

@@ -98,10 +98,10 @@ private const val REUSE_MS = 60_000L
 class ChargingApi(private val http: Http, private val nowMs: () -> Long = System::currentTimeMillis) {
     private class Recent(val box: BBox, val minKw: Double, val at: Long, val res: Deferred<ChargingResponse>)
 
-    private val recent = ArrayList<Recent>()
+    private val areas = ServerCache(http) { ArrayList<Recent>() }
 
-    private suspend fun fetch(path: String, query: List<Pair<String, String>>): ChargingResponse {
-        val res = http.get(path, query)
+    private suspend fun fetch(path: String, query: List<Pair<String, String>>, server: String? = null): ChargingResponse {
+        val res = if (server == null) http.get(path, query) else http.getFromServer(path, query, server)
         // an error isn't "no chargers here": callers decide what to say
         if (!res.ok) throw ApiException("charging: HTTP ${res.status}")
         return runCatching { lenientJson.decodeFromString<ChargingResponse>(res.body) }.getOrNull()
@@ -112,6 +112,8 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
     suspend fun inBox(box: BBox, minKw: Double = 0.0): ChargingResponse {
         // the list's area answers its stations' availability and a card opened from it
         val now = nowMs()
+        val cache = areas.current()
+        val recent = cache.values
         val hit = synchronized(recent) {
             recent.firstOrNull {
                 it.minKw <= minKw && now - it.at < REUSE_MS && it.box.west <= box.west && it.box.south <= box.south &&
@@ -138,7 +140,8 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
                 add("bbox" to bbox)
                 if (minKw > 0) add("minKw" to number(minKw))
                 add("sources" to CHARGING_SOURCE_IDS.joinToString(","))
-            })
+            }, cache.server)
+            if (cache !== areas.current()) throw ApiException("charging: server changed")
             pending.complete(res)
             // a full answer (the service sends at most 500) may have left some out: not reusable
             if (res.locations.size < 500) {
