@@ -161,7 +161,7 @@ COPY (
 ) TO (getvariable('out') || '/places.jsonl') (FORMAT json);
 
 -- counts for the log (and docs/data-sources/overture-places.md); a source not listed above
--- with none added
+-- with none added (its candidates: all its places, of any category)
 COPY (
   SELECT dataset, count(*) AS candidates,
          count(*) FILTER (WHERE id IN (SELECT id FROM duplicates)) AS in_osm,

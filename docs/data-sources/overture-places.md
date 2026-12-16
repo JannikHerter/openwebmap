@@ -85,7 +85,7 @@ draws them, from tier 3's zoom at the earliest (a supermarket only Overture know
 OSM's: 15). Small shops stay at zoom 17.
 
 A failed build (S3 down, a new schema) doesn't fail the update: tiles and search take the
-last places (the `overture` step's log says so).
+last places, if any, and `update-region.sh`'s summary says STALE for the step.
 
 With `remote-build.sh` the search index is built on the serve host before the build host
 has built this month's places: it takes those of the run before (fetched to

@@ -154,7 +154,7 @@ for f in "$LOGS"/.*.result; do
   name=${name#.}
   read -r secs code <"$f"
   if [[ $code == 0 ]]; then result=ok
-  elif [[ $name == overture ]]; then result="STALE (failed: search and tiles kept the last places)"
+  elif [[ $name == overture ]]; then result="STALE (failed: the last places, if any, stay)"
   else result=FAILED failed=1; fi
   printf '  %-16s %3d min  %s\n' "$name" $((secs / 60)) "$result"
   rm -f "$f"
