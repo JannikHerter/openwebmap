@@ -1,7 +1,13 @@
 package org.openwebmap.app
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.width
@@ -11,7 +17,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.then
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -30,9 +43,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.SpeedLimit
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.Lane
+import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TrafficEvent
@@ -53,6 +69,8 @@ import org.openwebmap.app.ui.NavEventCard
 import org.openwebmap.app.ui.NavigationOverlay
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.ui.PaneLayout
+import org.openwebmap.app.ui.chooseLayout
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -259,6 +277,86 @@ class NavigationBannerTest {
         compose.onNodeWithTag("navEventClose").performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(0, shown("navEventCard"))
+    }
+
+    @Test
+    fun resizingDuringATurnKeepsTheControlsAndLanesVisible() {
+        val turn = route.maneuvers[1].copy(type = 10, instruction = "Turn right onto Spandauer Straße.", sign = null)
+        state = driving.copy(
+            simulated = true,
+            progress = driving.progress!!.copy(next = turn, distanceToNextM = 750.0),
+            speedLimit = SpeedLimit(known = true, kph = 50),
+            lanes = listOf("left", "straight", "straight", "straight", "right").map { Lane(listOf(it), valid = it == "right") },
+        )
+        var size by mutableStateOf(DpSize(673.dp, 841.dp))
+        var scale by mutableStateOf(1f)
+        var following by mutableStateOf(true)
+        var voiceUnavailable by mutableStateOf(false)
+        var muted = false
+        var stopped = false
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(scale) then DeviceConfigurationOverride.ForcedSize(size)) {
+                OwmTheme(ThemeChoice.LIGHT) {
+                    // Same space as a status bar and three-button navigation on both CI devices.
+                    Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.safeDrawing).padding(top = 24.dp, bottom = 48.dp).testTag("window")) {
+                        NavigationOverlay(
+                            state = state, following = following, voiceUnavailable = voiceUnavailable, satellite = false,
+                            layout = chooseLayout(size.width.value, size.height.value, null, navigating = true),
+                            strings = container.strings, onRecenter = { following = true }, onMute = { muted = it }, onStop = { stopped = true },
+                            onTopHeight = {}, onBottomHeight = {},
+                        )
+                    }
+                }
+            }
+        }
+        fun bounds(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        fun checkWindow(width: Int, height: Int, fontScale: Float) {
+            size = DpSize(width.dp, height.dp)
+            scale = fontScale
+            compose.waitForIdle()
+            val window = bounds("window")
+            val dp = window.width / width
+            val banner = bounds("navBanner")
+            val footer = bounds("navFooter")
+            val speed = bounds("navSpeed")
+            assertTrue("Speed clipped at $size", speed.height >= 51 * dp)
+            assertTrue("Overlapping panels at $size", banner.bottom <= footer.top && !speed.overlaps(banner) && !speed.overlaps(footer))
+            assertTrue("Lanes clipped at $size", bounds("navLanes").height >= 27 * dp)
+            bounds("navInstruction")
+            bounds("navEta")
+            for (tag in listOf("navMute", "navStop")) {
+                val button = bounds(tag)
+                assertTrue("$tag at $size: $button of $window", button.height >= 39 * dp && button.bottom <= window.bottom + 1)
+            }
+            InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { dir ->
+                File(dir).mkdirs()
+                val image = compose.onNodeWithTag("window").captureToImage().asAndroidBitmap()
+                File(dir, "drive-$width-$fontScale.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        checkWindow(673, 841, 1f)
+        checkWindow(600, 380, 1f)
+        checkWindow(600, 380, 1.5f)
+        checkWindow(640, 390, 1.5f)
+        checkWindow(568, 320, 1.5f)
+        // A sign and the voice warning must not push the lanes out of view. Panning
+        // brings back Recenter without taking any width from the arrival time.
+        val eta = bounds("navEta")
+        following = false
+        voiceUnavailable = true
+        val exit = turn.copy(type = 18, sign = ManeuverSign("16", listOf("A 3", "A 4"), listOf("Oberhausen", "Frankfurt")))
+        state = state.copy(progress = state.progress!!.copy(next = exit))
+        assertTrue(bounds("navLanes").height >= 27 * bounds("window").width / 568)
+        assertEquals(eta.width, bounds("navEta").width, 1f)
+        compose.onNodeWithTag("navRecenter").performTouchInput { click() }
+        compose.onNodeWithTag("navRecenter").assertDoesNotExist()
+        voiceUnavailable = false
+        state = state.copy(progress = state.progress!!.copy(next = turn))
+        compose.onNodeWithTag("navMute").performTouchInput { click() }
+        compose.onNodeWithTag("navStop").performTouchInput { click() }
+        compose.waitForIdle()
+        assertTrue(muted && stopped)
+        checkWindow(320, 560, 1.5f)
     }
 
     @Test
