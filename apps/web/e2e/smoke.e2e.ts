@@ -154,6 +154,38 @@ test("directions from a shared link show a route with live traffic info", async 
   await expect(page.locator(".traffic-summary")).toBeVisible({ timeout: 15_000 });
 });
 
+test("sharing an alternative explains how to send the selected path", async ({ page }) => {
+  await page.goto(
+    "/?dir=13.413636,52.521981;13.369661,52.524945&names=Alexanderplatz|Berlin+Hauptbahnhof&mode=pedestrian",
+  );
+  const routes = page.locator(".route-option");
+  const hint = page.getByText("The link and QR code don’t save this alternative.");
+  await expect(routes.nth(1)).toBeVisible({ timeout: 20_000 });
+  await expect(hint).toBeHidden();
+
+  await routes.last().click();
+  await expect(hint).toBeVisible();
+  for (const name of ["Share", "Send to phone"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveAccessibleDescription(
+      /recalculated from your stops.*GPX file/,
+    );
+  }
+  await routes.first().click();
+  await expect(hint).toBeHidden();
+});
+
+test("sharing an alternative from Your location explains what GPX discloses", async ({ page }) => {
+  await page.goto("/?dir=;13.369661,52.524945&names=|Berlin+Hauptbahnhof&mode=pedestrian");
+  await page.getByRole("combobox", { name: "Start" }).click();
+  await page.getByRole("option", { name: /Your location/ }).click();
+  await page.locator(".route-option").nth(1).click({ timeout: 20_000 });
+  await expect(
+    page.getByRole("button", { name: "Share", exact: true }),
+  ).toHaveAccessibleDescription(
+    /leave your location blank.*GPX file includes this path and your precise location/,
+  );
+});
+
 test("a car trip lists the alternative Valhalla drops", async ({ page }) => {
   // Valhalla gives one route (B 312 over the Honauer Steige); ours adds the Holzelfinger Steige
   // (L 387), which shares ~80 % of it (directions/alternatives.ts)

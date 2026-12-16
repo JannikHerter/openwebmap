@@ -643,6 +643,8 @@
   "sendToPhone": "Telefona gönder",
   "sendToPhoneHint": "Bunu telefonunuzda açmak için kodu telefonunuzun kamerasıyla tarayın. Hiçbir şey bir sunucu üzerinden gönderilmez.",
   "qrCode": "Bağlantıyı içeren QR kod",
+  "shareAlternativeHint": "Bağlantı ve QR kodu bu alternatifi kaydetmez. Rota, duraklarınıza göre yeniden hesaplanır. Tam olarak bu güzergâhı paylaşmak için GPX dosyasını gönderin.",
+  "shareAlternativeLocationHint": "Bağlantı ve QR kodu konumunuzu boş bırakır ve bu alternatifi kaydetmez. GPX dosyası bu güzergâhı ve tam konumunuzu içerir.",
   "exportRouteGpx": "GPX dosyası",
   "print": "Yazdır",
   "routeMap": "Güzergâh haritası",

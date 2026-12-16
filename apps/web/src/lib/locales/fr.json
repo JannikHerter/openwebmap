@@ -643,6 +643,8 @@
   "sendToPhone": "Envoyer vers le téléphone",
   "sendToPhoneHint": "Scannez le code avec l'appareil photo de votre téléphone pour l'ouvrir sur votre téléphone. Rien n'est envoyé par un serveur.",
   "qrCode": "Code QR avec le lien",
+  "shareAlternativeHint": "Le lien et le code QR ne conservent pas cette variante. L’itinéraire est recalculé à partir de vos étapes. Envoyez le fichier GPX pour partager le tracé exact.",
+  "shareAlternativeLocationHint": "Le lien et le code QR omettent votre position et ne conservent pas cette variante. Le fichier GPX contient ce tracé et votre position exacte.",
   "exportRouteGpx": "Fichier GPX",
   "print": "Imprimer",
   "routeMap": "Carte de l'itinéraire",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { download, toGPXRoute } from "../lib/exchange.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -84,8 +84,19 @@ function setPrintPicture(src: string | undefined) {
   document.body.prepend(img);
 }
 
-export function RouteActions({ route, waypoints }: { route: Route; waypoints: Place[] }) {
+export function RouteActions({
+  route,
+  alternative,
+  waypoints,
+}: {
+  route: Route;
+  alternative: boolean;
+  waypoints: Place[];
+}) {
   const map = useMap();
+  const hasMyLocation = waypoints.some((w) => w.isMyLocation);
+  const hintId = useId();
+  const linkHint = alternative ? hintId : undefined;
   const [qr, setQr] = useState(false);
   const [embed, setEmbed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -132,8 +143,8 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
     );
   };
 
-  const tile = (icon: string, label: string, onClick: () => void) => (
-    <button type="button" className="tile-button" onClick={onClick}>
+  const tile = (icon: string, label: string, onClick: () => void, describedBy?: string) => (
+    <button type="button" className="tile-button" onClick={onClick} aria-describedby={describedBy}>
       <span className="tile-icon">
         <Icon name={icon} size={18} />
       </span>
@@ -144,13 +155,19 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
   return (
     <>
       <div className="route-actions">
-        {tile("share", copied ? t("linkCopied") : t("share"), () => void share())}
-        {tile("phone", t("sendToPhone"), () => setQr(true))}
+        {alternative ? (
+          <p className="fact info" id={hintId}>
+            <Icon name="info" size={16} />
+            <span>
+              {t(hasMyLocation ? "shareAlternativeLocationHint" : "shareAlternativeHint")}
+            </span>
+          </p>
+        ) : null}
+        {tile("share", copied ? t("linkCopied") : t("share"), () => void share(), linkHint)}
+        {tile("phone", t("sendToPhone"), () => setQr(true), linkHint)}
         {/* not from "My location": the line would publish where the user stands (the app's
             own link leaves that point out), and the embed has no start without it */}
-        {waypoints.some((w) => w.isMyLocation)
-          ? null
-          : tile("embed", t("embed"), () => setEmbed(true))}
+        {hasMyLocation ? null : tile("embed", t("embed"), () => setEmbed(true))}
         {tile("download", t("exportRouteGpx"), gpx)}
         {tile("print", t("print"), () => void print())}
         {/* on the way somewhere is when people share where they are */}

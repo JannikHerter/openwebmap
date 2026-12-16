@@ -643,6 +643,8 @@
   "sendToPhone": "Naar telefoon sturen",
   "sendToPhoneHint": "Scan de code met de camera van je telefoon om dit daar te openen. Er gaat niets via een server.",
   "qrCode": "QR-code met de link",
+  "shareAlternativeHint": "De link en de QR-code bewaren dit alternatief niet. De route wordt opnieuw berekend op basis van je stops. Stuur het GPX-bestand om precies deze route te delen.",
+  "shareAlternativeLocationHint": "De link en de QR-code laten je locatie leeg en bewaren dit alternatief niet. Het GPX-bestand bevat deze route en je exacte locatie.",
   "exportRouteGpx": "GPX-bestand",
   "print": "Afdrukken",
   "routeMap": "Kaart van de route",
