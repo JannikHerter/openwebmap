@@ -706,8 +706,14 @@ test("nearby cuisine searches by name while the radius is still being decided", 
     .getByRole("option", { name: /Nearby/ })
     .first()
     .click();
+  const pizza = page.getByRole("button", { name: "Pizza", exact: true });
   try {
     await expect.poll(() => [...asked].sort()).toEqual(["pizza", "pizzeria", "radius"]);
+    // On phones the sheet used to grow under the pointer, moving the filter away mid-click.
+    if (isMobile) {
+      await pizza.hover();
+      await page.mouse.down();
+    }
   } finally {
     release();
   }
@@ -715,7 +721,10 @@ test("nearby cuisine searches by name while the radius is still being decided", 
     "Pizza Napoli",
     "Pizzeria Roma",
   ]);
-  if (devBuild && !isMobile) {
+  if (isMobile) {
+    await page.mouse.up();
+    await expect(pizza).toHaveAttribute("aria-pressed", "false");
+  } else if (devBuild) {
     const highlighted = () =>
       page.evaluate(() => {
         const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
@@ -748,7 +757,8 @@ test("natural-language search: modifiers become filters, words OSM can't answer 
   const terrace = page.getByRole("button", { name: "Outdoor seating", pressed: true });
   await expect(terrace).toBeVisible();
   await expect(page.locator(".intent-note")).toContainText("Prices aren't in OpenStreetMap");
-  // The mobile sheet grows when results arrive, moving the button mid-click.
+  // The pizza test clicks as results arrive. Here, switch the filter off after the search,
+  // even when no cafés are open.
   await expect(page.locator(".category").getByText("Searching…", { exact: true })).toBeHidden({
     timeout: 20_000,
   });
