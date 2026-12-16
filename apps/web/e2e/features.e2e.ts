@@ -404,6 +404,20 @@ test("the settings link to the imprint and privacy pages", async ({ page }) => {
   );
 });
 
+test("the offline save button and its size estimate fit narrow settings panels", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 280, height: 480 });
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"nl"'));
+  await page.goto("/#map=12/52.52/13.405");
+  await page.getByRole("button", { name: "Instellingen" }).click();
+  const save = page.getByRole("button", { name: /^Deze weergave bewaren \(~/ });
+  await save.focus();
+  for (const element of [save, page.locator(".settings-panel")]) {
+    expect(await element.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
 test("the settings offer the newest Android app release", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
