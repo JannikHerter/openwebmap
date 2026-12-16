@@ -281,8 +281,7 @@ coproc GUARD {
   while kill -0 -- "-$job" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
 }
 guard=$!
-# Job control only for those forks: with it on, `wait` would return at once for a job that is
-# stopped (SIGSTOP), and the loop below would spin
+# Job control only for those forks. Stop tracking changes like SIGSTOP from now on.
 set +m
 declare -A forwarded=()
 forward() {
@@ -297,6 +296,14 @@ wait_for_exit() {
   while :; do
     wait "$1"
     status=$?
+    # A stop recorded before set +m makes wait return the same status on every retry
+    # (STOP, TSTP, TTIN, TTOU). Wait for the pid to go away, then get its final status.
+    # Pause on the guard's idle output pipe: a sleep child would also fire our CHLD trap.
+    if ((status >= 147 && status <= 150)); then
+      while kill -0 "$1" 2>/dev/null; do read -rt 0.1 -u "${GUARD[0]}" _; done
+      wait "$1"
+      return $?
+    fi
     # wait returns early (>128) when a trapped signal arrives
     kill -0 "$1" 2>/dev/null || return "$status"
   done
