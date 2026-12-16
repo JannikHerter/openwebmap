@@ -98,13 +98,18 @@ class RouterTest {
         http.on("/api/route/route") {
             val time = if (it.live) 255 else 219
             ok("""{"trip":{"summary":{"length":6,"time":$time,"has_highway":true},
-                "legs":[{"shape":"??okhB?","maneuvers":[{"length":2,"time":75},{"length":4,"time":${time - 75}}]}]}}""")
+                "legs":[{"shape":"??okhB?","maneuvers":[{"type":1,"begin_shape_index":0,"length":2,"time":75},
+                    {"type":8,"begin_shape_index":1,"length":4,"time":${time - 75}}]}]}}""")
         }
         fun road(type: String = "motorway", use: String = "road", limit: String? = "unlimited", current: Int? = null) =
             """{"length":1,"use":"$use","road_class":"$type","speed_limit":"$limit","speeds_non_faded":{"no_flow":100,"current_flow":$current}}"""
         val edges = listOf(road(), road(limit = "100"), road(limit = null), road(use = "ramp"), road("trunk"), road(current = 50))
         http.on("/api/route/trace_attributes") { ok("""{"edges":[${edges.joinToString()}]}""") }
-        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, o).first()
+        lateinit var ready: Route
+        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, o, onReady = { ready = it.first() }).first()
+        assertEquals(239.0, ready.timeS, 0.001)
+        assertNull(ready.baselineTimeS)
+        assertSame(ready.shape, route.shape)
         assertEquals(listOf(59.0, 180.0), route.maneuvers.map { it.timeS })
         assertEquals(239.0, route.timeS, 0.001)
         assertEquals(187.0, route.baselineTimeS)
@@ -116,7 +121,8 @@ class RouterTest {
         val shape = org.openwebmap.app.core.geo.encodePolyline(listOf(LngLat(0.0, 0.0), LngLat(0.0, 1.0), LngLat(0.0, 2.0)), 6)
         http.on("/api/route/route") {
             ok("""{"trip":{"summary":{"length":222,"time":8000,"has_highway":true},
-                "legs":[{"shape":"$shape","maneuvers":[{"length":111,"time":4000},{"length":111,"time":4000}]}]}}""")
+                "legs":[{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":111,"time":4000},
+                    {"type":8,"begin_shape_index":1,"length":111,"time":4000}]}]}}""")
         }
         http.on("/api/route/trace_attributes") {
             val first = it.json["encoded_polyline"].text!!.startsWith("??")

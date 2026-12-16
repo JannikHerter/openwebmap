@@ -1206,7 +1206,7 @@ class Router(
         var time = trip.summary.time
         var incomplete = false
         val legs = trip.legs.map { leg ->
-            val chunks = chunkShape(decodePolyline(leg.shape, 6))
+            val chunks = chunkShape(leg.points)
             val parts = coroutineScope {
                 chunks.map { points ->
                     async {
@@ -1251,7 +1251,8 @@ class Router(
                 if (turn != null) turns[i] = turn.copy(time = turn.time + delta)
                 time += delta
             }
-            leg.copy(maneuvers = turns)
+            // When all stretches are limited or have live speeds, keep the decoded line.
+            if (turns == leg.maneuvers) leg else leg.copy(maneuvers = turns)
         }
         return trip.copy(legs = legs, summary = trip.summary.copy(time = time), speedIncomplete = incomplete)
     }
