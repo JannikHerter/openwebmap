@@ -31,6 +31,7 @@ import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { gpsLost, usablePosition } from "./gps.ts";
+import { positionIcons } from "./positionIcons.ts";
 import {
   remainingTime,
   snapAhead,
@@ -380,22 +381,37 @@ function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?:
 function positionIcon(costing: string, wheelchair: boolean) {
   switch (costing) {
     case "bicycle":
-      return <Icon name="bike" title={t("bike")} size={24} />;
+      return positionSvg("bike", t("bike"));
     case "pedestrian":
-      return wheelchair ? (
-        <Icon name="wheelchair" title={t("wheelchair")} size={24} />
-      ) : (
-        <Icon name="walk" title={t("walk")} size={24} />
-      );
+      return wheelchair
+        ? positionSvg("wheelchair", t("wheelchair"))
+        : positionSvg("walk", t("walk"));
     case "motorcycle":
-      return <Icon name="motorcycle" title={t("vehicleMotorcycle")} size={24} />;
+      return positionSvg("motorcycle", t("vehicleMotorcycle"));
     case "motor_scooter":
-      return <Icon name="moped" title={t("vehicleScooterShort")} size={24} />;
+      return positionSvg("moped", t("vehicleScooterShort"));
     case "truck":
-      return <Icon name="truck" title={t("vehicleTruckShort")} size={24} />;
+      return positionSvg("truck", t("vehicleTruckShort"));
     default:
-      return <Icon name="car" title={t("car")} size={24} />;
+      return positionSvg("car", t("car"));
   }
+}
+
+function positionSvg(name: keyof typeof positionIcons, label: string) {
+  return (
+    <svg role="img" aria-label={label} viewBox="0 0 48 48" width="48" height="48">
+      {positionIcons[name].map(({ fill, d, outline }) => (
+        <path
+          key={fill + d}
+          fill={fill}
+          d={d}
+          stroke={outline ? fill : "none"}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+      ))}
+    </svg>
+  );
 }
 
 export function Navigation() {
@@ -548,29 +564,21 @@ export function Navigation() {
     };
   }, [route, fix, cum, total, stops]);
 
-  // Only the rim turns with the route. Keep the vehicle upright even when panning away.
-  const bearing = progress?.bearing ?? 0;
-  useEffect(() => {
-    if (!map) return;
-    const rotate = () => {
-      markerElement.style.setProperty("--heading", `${bearing - map.getBearing()}deg`);
-    };
-    rotate();
-    map.on("rotate", rotate);
-    return () => {
-      map.off("rotate", rotate);
-    };
-  }, [map, markerElement, bearing]);
-
   // camera + position marker
   useEffect(() => {
     if (!map || !fix) return;
     const position =
       progress && progress.snap.distanceM < OFF_ROUTE_M ? progress.snap.point : fix.lngLat;
     if (!marker.current) {
-      marker.current = new gl.Marker({ element: markerElement }).setLngLat(position).addTo(map);
+      marker.current = new gl.Marker({
+        element: markerElement,
+        rotationAlignment: "map",
+        pitchAlignment: "viewport",
+      })
+        .setLngLat(position)
+        .addTo(map);
     }
-    marker.current.setLngLat(position);
+    marker.current.setLngLat(position).setRotation(progress?.bearing ?? 0);
     if (!following) return;
     const fast = (fix.speedMps ?? 0) > 22;
     const follow = (duration: number) => {

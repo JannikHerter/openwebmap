@@ -150,10 +150,10 @@ class CarMapTest : CarTest() {
         assertNull(bike.navigationPuck(45.0)?.heading)
         val walk = trip.copy(route = trip.route.copy(mode = TravelMode.WALK))
         assertEquals(NavigationIcon.WALK, walk.navigationPuck()?.icon)
-        val chair = walk.copy(options = walk.options.copy(wheelchair = true)).navigationPuck(45.0)
-        assertEquals(NavigationIcon.WHEELCHAIR, chair?.icon)
-        assertEquals(45.0, chair?.bearing)
-        assertEquals(45.0, chair?.heading)
+        val chair = walk.copy(options = walk.options.copy(wheelchair = true)).navigationPuck(45.0)!!
+        assertEquals(NavigationIcon.WHEELCHAIR, chair.icon)
+        assertEquals(walk.progress!!.bearingDeg, chair.bearing!!, 1e-9)
+        assertEquals(45.0, chair.heading)
     }
 
     @Test

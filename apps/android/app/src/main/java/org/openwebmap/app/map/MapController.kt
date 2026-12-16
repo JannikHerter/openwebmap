@@ -10,7 +10,6 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.nav.NavState
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.toColorInt
 import android.graphics.Paint
@@ -213,7 +212,6 @@ private const val LAYER_RADAR = "owm-radar"
 
 /** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
 data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
-private const val IMG_POSITION = "owm-nav-position"
 private const val IMG_CONE = "owm-me-cone"
 /**
  * The transit layer's badge (the style's `owm-pt-badge`): pixel ratio 2, the SDF falling over
@@ -275,13 +273,13 @@ sealed interface MapTap {
 }
 
 enum class NavigationIcon(@DrawableRes val drawable: Int) {
-    CAR(R.drawable.ic_car),
-    MOTORCYCLE(R.drawable.ic_motorcycle),
-    MOPED(R.drawable.ic_moped),
-    TRUCK(R.drawable.ic_truck),
-    BIKE(R.drawable.ic_bike),
-    WALK(R.drawable.ic_walk),
-    WHEELCHAIR(R.drawable.ic_accessibility),
+    CAR(R.drawable.nav_car),
+    MOTORCYCLE(R.drawable.nav_motorcycle),
+    MOPED(R.drawable.nav_moped),
+    TRUCK(R.drawable.nav_truck),
+    BIKE(R.drawable.nav_bike),
+    WALK(R.drawable.nav_walk),
+    WHEELCHAIR(R.drawable.nav_wheelchair),
     ;
 
     val image = "owm-nav-$name"
@@ -308,9 +306,9 @@ fun NavState.navigationPuck(heading: Double? = null): MePuck? {
         TravelMode.BIKE -> NavigationIcon.BIKE
         TravelMode.WALK -> if (options.wheelchair) NavigationIcon.WHEELCHAIR else NavigationIcon.WALK
     }
-    // On foot the phone can turn even at a standstill. Otherwise use the direction along the route.
+    // Turning the phone moves the compass beam independently of the direction of travel.
     val compass = heading?.takeIf { route.mode == TravelMode.WALK }
-    return MePuck(at, null, compass ?: progress?.bearingDeg ?: fix?.bearingDeg ?: 0.0, compass, icon)
+    return MePuck(at, null, progress?.bearingDeg ?: fix?.bearingDeg ?: 0.0, compass, icon)
 }
 
 /**
@@ -1124,9 +1122,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // hundreds of pixels wide with them; scaled as a whole, the corners of a long ref get a
         // little wider
         style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true)
-        style.addImage(IMG_POSITION, navigationBitmap(R.drawable.nav_position))
         for (icon in NavigationIcon.entries) {
-            style.addImage(icon.image, navigationBitmap(icon.drawable, Color.WHITE))
+            style.addImage(icon.image, navigationBitmap(icon.drawable))
         }
         style.addImage(IMG_CONE, coneBitmap())
         style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
@@ -1160,18 +1157,10 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         )
         style.addLayer(
             SymbolLayer("owm-me-position", SRC_ME).withProperties(
-                iconImage(IMG_POSITION),
+                iconImage(get("vehicle")),
                 iconRotate(get("bearing")),
                 iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                 iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                iconAllowOverlap(true),
-                iconIgnorePlacement(true),
-            ).withFilter(Expression.has("bearing")),
-        )
-        // A separate screen-aligned layer keeps the vehicle upright as the rim turns.
-        style.addLayer(
-            SymbolLayer("owm-me-vehicle", SRC_ME).withProperties(
-                iconImage(get("vehicle")),
                 iconAllowOverlap(true),
                 iconIgnorePlacement(true),
             ).withFilter(Expression.has("vehicle")),
@@ -1203,9 +1192,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         return bitmap
     }
 
-    private fun navigationBitmap(@DrawableRes id: Int, tint: Int? = null): Bitmap {
-        val drawable = requireNotNull(ContextCompat.getDrawable(context, id)).mutate()
-        if (tint != null) drawable.setTint(tint)
+    private fun navigationBitmap(@DrawableRes id: Int): Bitmap {
+        val drawable = requireNotNull(ContextCompat.getDrawable(context, id))
         // MapLibre reads the pixel ratio from the bitmap. On Android Auto the drawable is
         // sized for the car display, but toBitmap() gives it the phone's density by default.
         return drawable.toBitmap().apply { density = context.resources.displayMetrics.densityDpi }

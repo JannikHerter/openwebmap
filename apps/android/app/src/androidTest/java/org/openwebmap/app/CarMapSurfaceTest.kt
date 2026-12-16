@@ -61,16 +61,19 @@ class CarMapSurfaceTest {
     }
 
     private fun showsCar(frame: Bitmap, x: Int, y: Int, density: Float): Boolean {
-        // The blue disc extends 17 dp from the centre. It used to shrink to 7 on the car
-        // display. Look between the car and the rim, then for white strokes inside the disc.
-        val blue = frame.getPixel(x - (13 * density).toInt(), y)
-        if (Color.blue(blue) - Color.red(blue) < 80) return false
-        val r = (8 * density).toInt()
-        for (dy in -r..r) for (dx in -r..r) {
-            val pixel = frame.getPixel(x + dx, y + dy)
-            if (minOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) > 210) return true
+        // Driving east: the blue bonnet is on the right, the two red tail lights on the
+        // left. Sample in car-display dp so a marker scaled to the phone cannot pass.
+        fun pixel(dx: Int, dy: Int) = frame.getPixel(x + (dx * density).toInt(), y + (dy * density).toInt())
+        val bonnet = pixel(14, 0)
+        if (Color.blue(bonnet) - Color.red(bonnet) < 80) return false
+        return listOf(-1, 1).all { side ->
+            (16..19).any { dx ->
+                (6..9).any { dy ->
+                    val light = pixel(-dx, side * dy)
+                    Color.red(light) - Color.blue(light) > 90
+                }
+            }
         }
-        return false
     }
 
     /**
@@ -80,7 +83,7 @@ class CarMapSurfaceTest {
      * need no server, only the style. The frame is kept as a picture with the test's other
      * output (Gradle copies it to build/outputs/connected_android_test_additional_output).
      */
-    private fun drewTheMap(reader: ImageReader, timeoutMs: Long, name: String, centerX: Int, centerY: Int, density: Float? = null): Boolean {
+    private fun drewTheMap(reader: ImageReader, timeoutMs: Long, name: String, visible: (Bitmap) -> Boolean): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         var seenAt = 0L
         var last: Bitmap? = null
@@ -88,7 +91,7 @@ class CarMapSurfaceTest {
             // a map at rest draws no new frames: the newest one seen is what the screen shows
             reader.acquireLatestImage()?.use { image -> last = bitmap(image) }
             val frame = last
-            if (frame != null && if (density != null) showsCar(frame, centerX, centerY, density) else showsLabel(frame, centerX, centerY)) {
+            if (frame != null && visible(frame)) {
                 // a moment more, so tiles from a running stack make it into the picture
                 if (seenAt == 0L) seenAt = System.currentTimeMillis()
                 if (System.currentTimeMillis() - seenAt >= 4_000) {
@@ -152,7 +155,7 @@ class CarMapSurfaceTest {
             renderer.follow(COLOGNE, 0.0, 15.0, 45.0, animate = false)
         }
         // 300 px of the 800 are taken by a template: the camera aims at the middle of the rest
-        assertTrue("no car in the free area's middle", drewTheMap(reader, 40_000, "car-map-light", 550, 240, 1f))
+        assertTrue("no car in the free area's middle", drewTheMap(reader, 40_000, "car-map-light") { showsCar(it, 550, 240, 1f) })
         assertEquals(800 to 480, listener.size)
         assertEquals(Rect(300, 0, 800, 480), listener.area)
 
@@ -167,7 +170,7 @@ class CarMapSurfaceTest {
             renderer.setMe(MePuck(COLOGNE, null, 0.0, icon = NavigationIcon.CAR))
             renderer.setStyle(false, app.container.settings.serverUrl, "de", app.container.offlineMapHere())
         }
-        assertTrue("missing explanation beside the turn card", drewTheMap(reader, 40_000, "car-map-gap-guidance", 550, 450))
+        assertTrue("missing explanation beside the turn card", drewTheMap(reader, 40_000, "car-map-gap-guidance") { showsLabel(it, 550, 450) })
 
         // the host resizes the screen: a new surface without the old one being taken back
         val larger = ImageReader.newInstance(1280, 720, PixelFormat.RGBA_8888, 2)
@@ -179,13 +182,13 @@ class CarMapSurfaceTest {
             renderer.setMe(MePuck(COLOGNE, null, 90.0, icon = NavigationIcon.CAR))
             renderer.follow(COLOGNE, 0.0, 15.0, 0.0, animate = false)
         }
-        assertTrue("no car on the new surface", drewTheMap(larger, 40_000, "car-map-dark", 640, 360, 1.5f))
+        assertTrue("no car on the new surface", drewTheMap(larger, 40_000, "car-map-dark") { showsCar(it, 640, 360, 1.5f) })
 
         // Browsing, now on the larger night map without a turn card.
         instrumentation.runOnMainSync {
             renderer.setStyle(true, app.container.settings.serverUrl, "de", app.container.offlineMapHere())
         }
-        assertTrue("missing explanation while browsing", drewTheMap(larger, 40_000, "car-map-gap-browse", 640, 675))
+        assertTrue("missing explanation while browsing", drewTheMap(larger, 40_000, "car-map-gap-browse") { showsLabel(it, 640, 675) })
 
         // the app leaves the car's screen, then the session ends: nothing may crash or leak
         instrumentation.runOnMainSync {
