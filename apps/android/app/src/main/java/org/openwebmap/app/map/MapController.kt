@@ -433,10 +433,15 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      * Loads the style for a server, look and label language. Does nothing if that is what is
      * shown already.
      */
-    fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null, layers: MapLayers = MapLayers()) {
+    fun setStyle(
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
+        layers: MapLayers = MapLayers(), offline: Boolean = false,
+    ) {
         // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
-        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers) }
-        val localShields = offlineMap != null || archives.useLocalShields(serverUrl)
+        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
+        // Without a download, cached roads can still be drawn. A disconnected
+        // MapLibre won't request the shield archive, so no HTTP fallback can fire.
+        val localShields = offline || offlineMap != null || archives.useLocalShields(serverUrl)
         val key = "$kind|$serverUrl|$language|$offlineMap|$localShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
         preparing?.cancel()

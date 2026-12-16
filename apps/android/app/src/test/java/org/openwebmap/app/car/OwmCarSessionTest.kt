@@ -69,6 +69,21 @@ class OwmCarSessionTest : CarTest() {
     }
 
     @Test
+    fun `the car switches shield sources even when there is no region on the phone`() {
+        connect()
+        assertNull(renderer.offlineMap)
+        assertFalse(renderer.offline)
+        container.settings.update { it.copy(offline = true) }
+        idle()
+        assertNull(renderer.offlineMap)
+        assertTrue(renderer.offline)
+        container.settings.update { it.copy(offline = false) }
+        idle()
+        assertNull(renderer.offlineMap)
+        assertFalse(renderer.offline)
+    }
+
+    @Test
     fun `the position is only asked for while the car shows the app`() {
         val lifecycle = connect()
         lifecycle.currentState = Lifecycle.State.CREATED

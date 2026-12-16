@@ -510,6 +510,49 @@ class AppFlowTest {
     }
 
     @Test
+    fun aPhonePreviewKeepsItsDetailsWhenAndroidAutoStartsAndEndsAnotherTrip() {
+        org.junit.Assume.assumeFalse("holds optional router responses", live)
+        val options = RouteOptions()
+        val stops = listOf(
+            Place("start", "Köln", COLOGNE, isMyLocation = true),
+            Place("auto", "Rudolfplatz", LngLat(6.940605, 50.936596)),
+        )
+        val drive = runBlocking {
+            app.container.router.liveRoute(stops.map { it.lngLat }, TravelMode.CAR, options, id = "auto")
+        }
+        val http = fakeHttp()
+        val labels = kotlinx.coroutines.CompletableDeferred<Unit>()
+        http.labelsHeld = labels
+        http.routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        try {
+            launch()
+            val vm = vm()
+            val navigation = app.container.navigation
+            scenario!!.onActivity {
+                vm.directionsTo(Place("phone", "Düsseldorf", LngLat(6.775, 51.225)))
+            }
+            runBlocking { withTimeout(10_000) { http.labelsRequested.await() } }
+            val preview = checkNotNull(vm.ui.value.route)
+            assertNull(preview.baselineTimeS)
+            // Auto uses the shared controller directly, leaving the phone's planner open.
+            scenario!!.onActivity { navigation.start(drive, stops, options) }
+            labels.complete(Unit)
+            waitForTag("navBanner")
+            compose.waitUntil(10_000) { vm.ui.value.route?.baselineTimeS != null }
+            assertTrue(navigation.state.value?.route === drive)
+            scenario!!.onActivity { navigation.stop() }
+            waitForTag("directionsPanel")
+            val restored = checkNotNull(vm.ui.value.route)
+            assertTrue(preview.shape === restored.shape)
+            assertEquals(listOf("Teststraße"), restored.via)
+            assertNotNull(restored.baselineTimeS)
+        } finally {
+            labels.complete(Unit)
+            http.labelsHeld = null
+        }
+    }
+
+    @Test
     fun startingNavigationCancelsTheOutstandingRoadLabels() {
         org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(simulate = true) }

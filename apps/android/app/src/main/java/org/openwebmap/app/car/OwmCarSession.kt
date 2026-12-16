@@ -49,7 +49,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val renderer = createRenderer(carContext)
         // live traffic beyond the route: the speeds and reports of the car's view, as the phone's map has them
         val traffic = TrafficFeed(lifecycleScope, container.traffic, container.compute)
-        val map = CarMap(renderer, container.settings, container::offlineMapHere, traffic::onView) { container.strings.language }
+        val map = CarMap(renderer, container.settings, container::offlineMapHere, traffic::onView, container::offlineActive) { container.strings.language }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // switched off on the phone, or offline: nothing asked for, nothing drawn (what
@@ -73,7 +73,13 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         // drawn from the phone or from the server accordingly
         // (it follows the position: only while the car shows us, so the device isn't asked
         // for one with another app on the car's screen)
-        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { container.offlineMapChanges.collect { map.applyStyle() } } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // Before the first fix or download, the file is null both online and offline.
+                combine(container.offlineMapChanges, container.offlineActiveChanges) { _, _ -> Unit }
+                    .collect { map.applyStyle() }
+            }
+        }
         map.setDark(carContext.isDarkMode)
         val env = CarEnv(carContext, container, map)
         this.env = env

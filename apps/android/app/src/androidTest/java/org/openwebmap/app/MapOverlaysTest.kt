@@ -93,6 +93,15 @@ class MapOverlaysTest {
             checkNotNull(controller).follow(at, 0.0, zoom, tilt, durationMs = 0)
         }
         waitFor { roadsAndSigns(COLOGNE.lon) }
+        // No region installed. Read the cached roads' own numbers when the shield
+        // archive cannot be requested, then use the server's tiles again online.
+        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.LIGHT, server, "en", offline = true) }
+        waitFor {
+            map.style?.getSource("owm-shields") == null && map.style?.getLayer("roads_shields_de") != null &&
+                roadsAndSigns(COLOGNE.lon) && drawn("roads_shields_de")
+        }
+        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.LIGHT, server, "en") }
+        waitFor { map.style?.getSource("owm-shields") != null && roadsAndSigns(COLOGNE.lon) }
         move(LngLat(6.91, COLOGNE.lat), 13.0)
         waitFor { center.lon < 6.92 && roadsAndSigns(6.91) }
         move(COLOGNE, 16.8)

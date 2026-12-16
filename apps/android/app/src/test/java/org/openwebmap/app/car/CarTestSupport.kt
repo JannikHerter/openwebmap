@@ -166,6 +166,10 @@ class RecordingRenderer : CarMapRenderer {
     override var listener: CarMapRenderer.Listener? = null
     var style: Triple<Boolean, String, String>? = null
         private set
+    var offline = false
+        private set
+    var offlineMap: String? = null
+        private set
     var routes: List<Route> = emptyList()
         private set
     var selected = 0
@@ -193,8 +197,10 @@ class RecordingRenderer : CarMapRenderer {
         listener?.onAreaChanged(width, height, area)
     }
 
-    override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?) {
+    override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?, offline: Boolean) {
         style = Triple(dark, serverUrl, language)
+        this.offline = offline
+        this.offlineMap = offlineMap
     }
 
     override fun setRoutes(routes: List<Route>, selected: Int) {

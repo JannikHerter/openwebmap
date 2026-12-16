@@ -731,7 +731,11 @@ private fun MapEffects(
             else -> MapStyleKind.LIGHT
         }
         // (offline: only what the region's file has; relief and routes come from the server)
-        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap, if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false) else prefs.layers)
+        c.setStyle(
+            kind, prefs.serverUrl, language, ui.offlineMap,
+            if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false) else prefs.layers,
+            offline = ui.offline,
+        )
     }
     // where street photos are (from the server: not offline)
     LaunchedEffect(c, prefs.layers.streetPhotos, prefs.serverUrl, ui.offline) {

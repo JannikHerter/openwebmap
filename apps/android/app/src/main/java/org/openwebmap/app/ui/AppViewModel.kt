@@ -3907,12 +3907,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Only the road labels and comparison with usual traffic can have changed.
                 // Keep the user's choice and all work in progress for its exact geometry.
                 val shown = _ui.value
-                if (shown.routes.firstOrNull()?.shape !== routes.first().shape || nav.value != null) return@launch
+                if (shown.routes.firstOrNull()?.shape !== routes.first().shape) return@launch
                 if (shown.routes !== routes) _ui.update {
                     it.copy(routes = routes, ev = it.ev?.copy(route = routes[it.selectedRoute]))
                 }
-                // alternatives Valhalla didn't give come after the routes, onto the same list
-                // (not once navigation has started with one of them, nor for a followed track)
+                // Android Auto can start a different trip over this preview. Keep its completed
+                // details for when the driver returns, but skip new requests during guidance.
+                if (nav.value != null) return@launch
                 val more = c.computeForUi { c.router.moreAlternatives(routes, waypoints, options, planned) }
                 if (more.isNotEmpty() && nav.value == null) {
                     _ui.update { if (it.routes === routes) it.copy(routes = routes + more) else it }
@@ -4041,8 +4042,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setServerUrl(text: String): Boolean {
         // a refused address is shown at the field (ServerField)
         val url = normalizeServerUrl(text) ?: return false
+        if (url != c.settings.serverUrl) {
+            // Back from a category's place card can reveal a still-loading search.
+            // Clear it without sending the previous query to the new server.
+            closeSearch()
+            _ui.update { it.copy(query = "", results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE) }
+        }
         c.settings.update { it.copy(serverUrl = url) }
-        closeSearch()
         // (thumbnail paths are signed by the server that gave them)
         rowMediaCache.clear()
         trafficFeed.reset()

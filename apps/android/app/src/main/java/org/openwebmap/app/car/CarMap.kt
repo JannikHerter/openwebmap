@@ -29,8 +29,8 @@ import kotlin.math.roundToInt
 interface CarMapRenderer {
     var listener: Listener?
 
-    /** `offlineMap`: the file of a downloaded region to draw the map from (no connection). */
-    fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null)
+    /** There can be cached map tiles while offline even without a downloaded region. */
+    fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null, offline: Boolean = false)
     fun setRoutes(routes: List<Route>, selected: Int)
     fun setCongestion(spans: List<CongestionSpan>)
 
@@ -86,6 +86,7 @@ class CarMap(
     private val offlineMap: () -> String? = { null },
     /** Where the map looks once it rests (the session asks the traffic of that view). */
     private val onView: (BBox, Double) -> Unit = { _, _ -> },
+    private val offlineActive: () -> Boolean = { settings.prefs.value.offline },
     private val language: () -> String,
 ) : CarMapRenderer.Listener {
 
@@ -140,7 +141,7 @@ class CarMap(
 
     /** The server or the language changed on the phone. */
     fun applyStyle() {
-        if (ready) renderer.setStyle(dark, settings.serverUrl, language(), offlineMap())
+        if (ready) renderer.setStyle(dark, settings.serverUrl, language(), offlineMap(), offlineActive())
     }
 
     /** The trip, from the session shared with the phone (null: none). */
