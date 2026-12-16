@@ -5661,11 +5661,55 @@ body:has(.measure-bar) .offline-notice {
   .navigation .nav-distance {
     font-size: 1.3em;
   }
+
+  /* Fit the legend beside the turn and above the trip bar, even when it wraps. */
+  .nav-footer {
+    anchor-name: --trip;
+  }
+
+  .view-navigating .radar-bar.air-legend {
+    inset-block: 8px 136px;
+    inset-block-end: calc(anchor(--trip top) + 8px);
+    inset-inline: auto var(--controls-space);
+    transform: none;
+    width: min(420px, 50vw - var(--controls-space));
+    max-height: max-content;
+    overflow-y: auto;
+    padding: 8px;
+  }
+
+  .view-navigating .air-scale {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 8px;
+  }
+
+  .view-navigating .air-scale li {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .view-navigating .air-scale .air-swatch {
+    width: 10px;
+  }
 }
 
 /* On a narrow landscape screen, give the turn the space above both speed and
    trip controls. Leave the map buttons clear and wrap text under the arrow. */
 @media (max-height: 480px) and (orientation: landscape) and (max-width: 540px) {
+  /* The banner spans both columns here. Use the gap below it and above speed
+     and trip controls, with fixed clearances in browsers without anchors. */
+  .nav-banner {
+    anchor-name: --turn;
+  }
+  .view-navigating .radar-bar.air-legend {
+    inset-inline-start: 8px;
+    width: auto;
+    inset-block: min(42dvh, 156px) 112px;
+    inset-block-start: calc(anchor(--turn bottom) + 8px);
+    inset-block-end: max(76px, anchor(--trip top) + 8px);
+  }
   .navigation {
     grid-template-columns: auto minmax(0, 1fr);
   }
