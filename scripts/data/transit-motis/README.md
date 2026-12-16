@@ -1,4 +1,14 @@
-# MOTIS memory patches
+# MOTIS patches
+
+The daily timetable import needs `nigiri.ticketing.patch`, a backport of
+[nigiri#465](https://github.com/motis-project/nigiri/commit/6d53260ba1998a542df64ef47d1120cd296c89bb).
+MOTIS 2.11.4 writes into two empty bitmaps on `ticketing_type=1`. Grow them to the
+timetable's trip and location counts as each feed loads, preserving earlier feeds' bits.
+This only changes the importer. Rebuild older `-mmap` images used for imports. Once
+MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
+[offline regression check](../../../docs/data-sources/transit.md#import).
+
+## Memory patches
 
 MOTIS 2.11.4 (the latest release, and `master` as of 2026-11-18) reads its two biggest files
 into the heap with `cista::read`: the timetable `tt.bin` (1.4 GB for DE + NL + LU) and the
@@ -31,8 +41,8 @@ pages that were never touched show the new file contents). That rule already app
 every other MOTIS file (they're all `mmap`ed). `import-transit.sh` writes into
 `data/transit/build` and swaps in a copy, so the files the server maps are never touched.
 
-Drop the patches when an upstream release contains the change: switch the image back to
-`ghcr.io/motis-project/motis:<version>` and delete this directory and
+When an upstream release includes both fixes, switch the import workflow and server
+back to the upstream image and remove the image cache, this directory and
 `build-transit-motis.sh`.
 
 ## Upstream PR draft

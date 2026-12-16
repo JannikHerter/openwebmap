@@ -1,0 +1,13 @@
+diff --git a/src/loader/gtfs/ticketing.cc b/src/loader/gtfs/ticketing.cc
+index 1cf9b3b..61e882f 100644
+--- a/src/loader/gtfs/ticketing.cc
++++ b/src/loader/gtfs/ticketing.cc
+@@ -123,6 +123,8 @@ void load_ticketing(timetable& tt,
+   }
+
+   tt.trip_ticketing_identifier_.resize(tt.n_trips());
++  tt.trip_ticketing_unavailable_.resize(tt.n_trips());
++  tt.locations_.ticketing_unavailable_.resize(tt.n_locations());
+
+   for (auto const& trip : trips.data_) {
+     if (trip.ticketing_unavailable_) {

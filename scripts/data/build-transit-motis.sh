@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Builds the MOTIS image with OpenWebMap's memory patches until upstream has them
-# (scripts/data/transit-motis/README.md): MOTIS maps tt.bin and the street graph's
-# routing.bin copy-on-write instead of reading them into the heap, so ~3 GB of its memory
-# becomes page cache the kernel can drop and re-read. Same results, same speed.
+# Builds the MOTIS image with the GTFS ticketing fix for imports and OpenWebMap's
+# memory patches for serving (scripts/data/transit-motis/README.md).
 #
 #   scripts/data/build-transit-motis.sh     → image localhost/openwebmap-motis:<version>-mmap
 #
@@ -24,8 +22,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 VERSION=2.11.4
-# pinned: the patches and measurements are for exactly these images (UPSTREAM_IMAGE is also
-# the daily import's MOTIS_IMAGE in .github/workflows/transit-import.yml: change both)
+# Pin the sources as well as both images. The daily import caches the resulting image.
+MOTIS_COMMIT=e020e64d048d66d076078f900bade368a58b3b22
 UPSTREAM_IMAGE="ghcr.io/motis-project/motis:$VERSION@sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9"
 BUILD_IMAGE="ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d"
 IMAGE="localhost/openwebmap-motis:$VERSION-mmap"
@@ -34,6 +32,8 @@ SRC="${MOTIS_SRC:-$ROOT/data/transit/motis-src}"
 JOBS="${MOTIS_BUILD_JOBS:-4}"
 # the dependency commits the patches were made for (motis v2.11.4's .pkg)
 declare -A DEP_COMMITS=([cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
+# Separate patches so a tree with the mmap patches already applied can be reused.
+patches=(cista nigiri nigiri.ticketing osr)
 
 to_mib() { # docker memory value (6g, 6G, 6144m, 6442450944) → MiB
   local v=${1,,} n
@@ -60,14 +60,22 @@ in_build_container() { # command, run in the motis source tree
     -c "git config --global --add safe.directory '*'; $1"
 }
 
-check_patches() { # fails unless every dependency is at its commit with its patch applied
-  local dep have
-  for dep in "${!DEP_COMMITS[@]}"; do
+patch_deps() { # apply before building, verify afterwards
+  local patch dep have
+  for patch in "${patches[@]}"; do
+    dep=${patch%%.*}
     have="$(git -C "$SRC/motis/deps/$dep" rev-parse --short=7 HEAD)"
     [[ $have == "${DEP_COMMITS[$dep]}" ]] ||
       { echo "deps/$dep is at $have, the patches are for ${DEP_COMMITS[$dep]}" >&2; return 1; }
-    git -C "$SRC/motis/deps/$dep" apply --reverse --check "$PATCHES/$dep.patch" 2>/dev/null ||
-      { echo "deps/$dep: $dep.patch is not applied" >&2; return 1; }
+    if git -C "$SRC/motis/deps/$dep" apply --reverse --check "$PATCHES/$patch.patch" 2>/dev/null; then
+      echo "    $patch: already applied"
+    elif [[ $1 == apply ]]; then
+      git -C "$SRC/motis/deps/$dep" apply "$PATCHES/$patch.patch"
+      echo "    $patch: applied"
+    else
+      echo "deps/$dep: $patch.patch is not applied" >&2
+      return 1
+    fi
   done
 }
 
@@ -78,7 +86,7 @@ if [[ ! -d "$SRC/motis/.git" ]]; then
 fi
 head="$(git -C "$SRC/motis" rev-parse HEAD)"
 tag="$(git -C "$SRC/motis" rev-parse -q --verify "refs/tags/v$VERSION^{commit}" || true)"
-[[ -n $tag && $head == "$tag" ]] ||
+[[ $tag == "$MOTIS_COMMIT" && $head == "$tag" ]] ||
   { echo "$SRC/motis is not at v$VERSION (HEAD $head); remove it to clone again" >&2; exit 1; }
 
 pull_once "$BUILD_IMAGE"
@@ -87,17 +95,7 @@ echo "==> Dependencies (pkg)"
 in_build_container "/opt/pkg -l"
 
 echo "==> Patches"
-for dep in "${!DEP_COMMITS[@]}"; do
-  have="$(git -C "$SRC/motis/deps/$dep" rev-parse --short=7 HEAD)"
-  [[ $have == "${DEP_COMMITS[$dep]}" ]] ||
-    { echo "deps/$dep is at $have, the patches are for ${DEP_COMMITS[$dep]}" >&2; exit 1; }
-  if git -C "$SRC/motis/deps/$dep" apply --reverse --check "$PATCHES/$dep.patch" 2>/dev/null; then
-    echo "    $dep: already applied"
-  else
-    git -C "$SRC/motis/deps/$dep" apply "$PATCHES/$dep.patch"
-    echo "    $dep: applied"
-  fi
-done
+patch_deps apply
 
 echo "==> Build (-j$JOBS, memory ${MEM_MIB} MiB)"
 start=$SECONDS
@@ -106,7 +104,7 @@ start=$SECONDS
 in_build_container "cmake -G Ninja -S . -B build --preset=linux-amd64-release >/dev/null &&
   cmake --build build --target motis -j$JOBS"
 echo "    $(( (SECONDS - start) / 60 )) min"
-check_patches || { echo "the build did not use the patched sources: not building the image" >&2; exit 1; }
+patch_deps verify || { echo "the build did not use the patched sources: not building the image" >&2; exit 1; }
 echo "    patches verified in deps/{cista,nigiri,osr}"
 
 echo "==> Image $IMAGE"
