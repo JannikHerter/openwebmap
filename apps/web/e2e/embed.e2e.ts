@@ -161,7 +161,10 @@ test("place card: Embed gives the HTML for the place, in the chosen size", async
   page,
   context,
   baseURL,
+  isMobile,
 }) => {
+  // A narrow split view must fit both custom size fields without sideways scrolling.
+  if (isMobile) await page.setViewportSize({ width: 240, height: 360 });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
   await page.getByRole("button", { name: "Embed", exact: true }).click();
@@ -179,6 +182,7 @@ test("place card: Embed gives the HTML for the place, in the chosen size", async
   await expect(code).toHaveValue(/width="800" height="600"/);
   await dialog.getByRole("button", { name: "Custom" }).click();
   await dialog.getByRole("spinbutton", { name: "Width" }).fill("500");
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   await expect(code).toHaveValue(/width="500" height="600"/);
   // out of range: the field shows what the snippet uses once it's left
   const width = dialog.getByRole("spinbutton", { name: "Width" });
