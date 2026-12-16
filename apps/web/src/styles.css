@@ -26,6 +26,7 @@
   --series-4: #eda100;
   --series-neutral: #c7c9cf;
   --panel-width: 400px;
+  --controls-space: 64px;
   color-scheme: light;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   font-size: 15px;
@@ -2010,19 +2011,36 @@ details[open] > summary:not(.plain)::after {
   gap: 8px;
 }
 
-/* On short windows, flow into another column before reaching the category row.
-   The compass adds a seventh button when the map turns. Keep gaps draggable. */
+/* Flow into another column before the stack runs off the top. The compass adds
+   a seventh button on a rotated map. Leave gaps between columns draggable. */
 @media (max-height: 480px) and (orientation: landscape) {
   .map-controls {
     display: grid;
     grid-auto-flow: column;
     grid-template-rows: repeat(auto-fit, 42px);
-    max-height: calc(100dvh - 40px - 84px);
+    max-height: calc(100dvh - 40px - 8px);
     pointer-events: none;
   }
 
   .map-controls > * {
     pointer-events: auto;
+  }
+}
+
+/* Leave space beside the categories and legends for two columns (three below 240px). */
+@media (width > 767px) and (max-height: 480px) {
+  .app {
+    --controls-space: 114px;
+  }
+
+  @media (height < 240px) {
+    .app {
+      --controls-space: 164px;
+    }
+  }
+
+  .search-chips {
+    width: calc(100vw - var(--panel-width) - var(--controls-space) - 16px);
   }
 }
 
@@ -2918,8 +2936,6 @@ details[open] > summary:not(.plain)::after {
   .map-controls {
     /* clear of the map attribution in the bottom-right corner, opened or not */
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 12px);
-    display: flex;
-    max-height: none;
     gap: 6px;
   }
 
@@ -3564,8 +3580,8 @@ details[open] > summary:not(.plain)::after {
    between the panel and the layer picker on the right */
 @media (min-width: 768px) {
   .radar-bar {
-    left: calc(var(--panel-width) + (100vw - var(--panel-width) - 64px) / 2);
-    width: min(420px, calc(100vw - var(--panel-width) - 96px));
+    left: calc(var(--panel-width) + (100vw - var(--panel-width) - var(--controls-space)) / 2);
+    width: min(420px, calc(100vw - var(--panel-width) - var(--controls-space) - 32px));
   }
 }
 
@@ -5508,7 +5524,6 @@ body:has(.measure-bar) .offline-notice {
 @media (max-height: 480px) and (orientation: landscape) {
   /* The trip bar can wrap to two rows. The instructions sit beside the controls. */
   .view-navigating .map-controls {
-    display: grid;
     bottom: 134px;
     max-height: calc(100dvh - 134px - 12px);
   }
@@ -5846,7 +5861,7 @@ fieldset.indoor-levels {
    the compass and the map itself never mirror: a right turn is a right turn. */
 @media (min-width: 768px) {
   [dir="rtl"] .radar-bar {
-    left: calc(50vw - var(--panel-width) / 2 + 32px);
+    left: calc(50vw - var(--panel-width) / 2 + var(--controls-space) / 2);
   }
 }
 

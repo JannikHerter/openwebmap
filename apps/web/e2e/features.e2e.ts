@@ -2487,6 +2487,10 @@ test("short windows keep the map buttons clear of the categories", async ({ page
   await page.goto("/");
   await checkMapButtons(page, 6);
   await page.setViewportSize({ width: 854, height: 240 });
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await page.getByRole("button", { name: "Air quality", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".air-legend")).toBeVisible();
   await checkMapButtons(page, 6);
   await page.waitForFunction(() => "__owmMap" in window);
   await page.evaluate(() => {
