@@ -82,6 +82,11 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
             throw e
         }
         if (shields != null && !response.isShieldRange(shieldHeader)) {
+            // One busy tile server should not restyle both maps. Let MapLibre retry
+            // this range, and keep the error page's ETag out of the archive versions.
+            if (!shieldHeader && (response.code == 408 || response.code == 429 || response.code in 500..599)) {
+                return@addInterceptor response
+            }
             response.close()
             if (!chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
             throw IOException("the server did not supply a range of its road shield archive")
@@ -124,7 +129,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         .build()
 
     // Photos, place cards and background refreshes can occupy all five slots for our one host.
-    // Search and directions get their own five, sharing the connections, timeouts and redirect rules.
+    // Interactive requests get their own five, sharing the connections, timeouts and redirect rules.
     private val foreground by lazy {
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
@@ -139,6 +144,8 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         val via = when (path) {
             "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
+            // Only the selected card. A list can request dozens of brief thumbnails.
+            "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
             "/api/transit/v6/plan" -> planClient
             else -> client
         }

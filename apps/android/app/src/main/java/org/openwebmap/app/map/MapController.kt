@@ -139,6 +139,8 @@ import kotlin.math.roundToInt
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
 private const val STYLE_ORIGIN = "https://owm.invalid"
+private val SPRITE_URL = Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/")
+private val templates = StyleTemplates()
 
 /** The server's tile archives in a style (`pmtiles://https://…/tiles/basemap.pmtiles"`). */
 private val ARCHIVE_URL = Regex("pmtiles://(https?://[^\"?]+\\.pmtiles)\"")
@@ -289,6 +291,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     private var style: Style? = null
     private val overlays = HashMap<String, MapOverlay>()
     private var styleKey: String? = null
+    // The same key can be selected again before MapLibre delivers an older callback.
+    private var styleRequest = 0L
     private var styleLayers = MapLayers()
     /** The last `setStyle`, again when a tile archive on the server has a new build. */
     private var restyle: (() -> Unit)? = null
@@ -367,6 +371,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         scope.cancel()
         restyle = null
         styleKey = null
+        styleRequest++
         style?.let(::removeContours)
         overlays.clear()
         style = null
@@ -431,9 +436,10 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
         restyle = { setStyle(kind, serverUrl, language, offlineMap, layers) }
         val localShields = offlineMap != null || archives.useLocalShields(serverUrl)
-        val key = "$kind|$serverUrl|$language|$offlineMap|$localShields|${layers.copy(streetPhotos = false, contours = false, air = false)}|${archives.generation}"
+        val key = "$kind|$serverUrl|$language|$offlineMap|$localShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
         preparing?.cancel()
+        val request = ++styleRequest
         styleKey = key
         styleLoading = true
         styleKind = kind
@@ -454,7 +460,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             }
             map.setStyle(Style.Builder().fromJson(json)) ready@{ loaded ->
                 // A later setStyle won, or the map went away.
-                if (key != styleKey) return@ready
+                if (request != styleRequest) return@ready
                 style = loaded
                 styleLoading = false
                 styleLayers = layers
@@ -481,10 +487,10 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: Boolean,
     ): String {
         fun asset(name: String) = context.assets.open("style/$name.json").bufferedReader().use { it.readText() }
-        var json = styleWithLayers(asset(kind.asset), layers, if (localShields) asset("local-shields") else null)
+        var json = templates.get(kind.asset, layers, localShields, ::asset)
             // The sprite always from the app: the one its styles were exported with. The server
             // keeps only its current version (the folder is the sprite's content hash).
-            .replace(Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/"), "asset://offline/sprites/")
+            .replace(SPRITE_URL, "asset://offline/sprites/")
         if (offlineMap != null) {
             // The region's map comes from its file. The world overview stays with the server.
             json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
@@ -1477,6 +1483,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     /** The user moved the map by hand: the camera is theirs now. */
     fun onUserMoved() {
         intent = null
+        zoomStep = null
     }
 
     /** Room the panels take from the map: the camera keeps what it shows clear of them. */
@@ -1496,6 +1503,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      * a moment, its tiles with their other labels, with every new position (the web app eases).
      */
     private fun move(position: CameraPosition.Builder, durationMs: Int, fly: Boolean = false) {
+        zoomStep = null
         val update = CameraUpdateFactory.newCameraPosition(position.padding(padding).build())
         when {
             durationMs <= 0 -> map.moveCamera(update)
@@ -1585,17 +1593,34 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         move(CameraPosition.Builder().bearing(0.0).tilt(0.0), 400)
     }
 
-    /** `focus`: the point on the screen that stays where it is (a pinch); the middle otherwise. */
-    fun zoomBy(delta: Double, focus: PointF? = null) {
+    // Two quick button taps should move two full levels, even while the first is
+    // still animating. A late cancellation must only clear the step it belonged to.
+    private var zoomStep: ZoomStep? = null
+    private inner class ZoomStep(val level: Double) : MapLibreMap.CancelableCallback {
+        override fun onFinish() { if (zoomStep === this) zoomStep = null }
+        override fun onCancel() = onFinish()
+    }
+
+    /** A pinch tracks the focus point immediately. Buttons ease around the centre. */
+    fun zoomBy(delta: Double, focus: PointF? = null, animate: Boolean = true) {
         intent = null
-        val update = if (focus == null) CameraUpdateFactory.zoomBy(delta)
-        else CameraUpdateFactory.zoomBy(delta, android.graphics.Point(focus.x.toInt(), focus.y.toInt()))
-        map.animateCamera(update, 250)
+        if (!animate || focus != null) {
+            zoomStep = null
+            val update = if (focus == null) CameraUpdateFactory.zoomBy(delta)
+            else CameraUpdateFactory.zoomBy(delta, android.graphics.Point(focus.x.toInt(), focus.y.toInt()))
+            map.moveCamera(update)
+            return
+        }
+        val target = ((zoomStep?.level ?: zoom) + delta).coerceIn(map.minZoomLevel, map.maxZoomLevel)
+        val step = ZoomStep(target)
+        zoomStep = step
+        map.easeCamera(CameraUpdateFactory.zoomTo(target), 180, step)
     }
 
     /** Moves the map by pixels, as a finger dragging it would (the car's screen sends no touches). */
     fun scrollBy(dx: Float, dy: Float, durationMs: Long = 0) {
         intent = null
+        zoomStep = null
         map.scrollBy(dx, dy, durationMs)
     }
 

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.model.MapLayers
@@ -17,6 +18,21 @@ class StyleLayersTest {
 
     private fun ids(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("layers").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }
     private fun sources(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("sources").jsonObject.keys
+
+    @Test
+    fun `a second map shares the template until the theme, style layers or shield source changes`() {
+        val cache = StyleTemplates()
+        val first = cache.get("light", MapLayers(), false, ::asset)
+        val overlays = MapLayers(contours = true, streetPhotos = true, air = true)
+        assertSame(first, cache.get("light", overlays, false) { error("reread $it") })
+        assertEquals(styleWithLayers(asset("dark"), overlays), cache.get("dark", overlays, false, ::asset))
+        val terrain = overlays.copy(terrain = true)
+        val online = cache.get("dark", terrain, false, ::asset)
+        assertTrue("owm-dem" in sources(online))
+        val local = cache.get("dark", terrain, true, ::asset)
+        assertFalse("owm-shields" in sources(local))
+        assertEquals(online, cache.get("dark", terrain, false, ::asset))
+    }
 
     @Test
     fun `precomputed shields online and the same place in the layer order without their tiles`() {

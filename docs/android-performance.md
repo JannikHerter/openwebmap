@@ -17,22 +17,35 @@ mkdir -p .bench
 OWM_BENCH_RUNS=9 apps/android/scripts/light-avd.sh emulator-5586 bench > .bench/before.log 2>&1
 # On the second revision
 OWM_BENCH_RUNS=9 apps/android/scripts/light-avd.sh emulator-5586 bench > .bench/after.log 2>&1
-node apps/android/scripts/compare-performance.ts .bench/before.log .bench/after.log
+node apps/android/scripts/compare-performance.ts --rounds=9 .bench/before.log .bench/after.log
 ```
 
 Choose a free even port for the emulator. With an already running test device use
 `apps/android/scripts/connected-test.sh <serial> bench` instead. Set `OWM_BENCH_PORT`
 if the local gateway listens on a port other than 8080. The output includes one
 unscored warm-up (round 0) and seven measured rounds by default. Check for a successful
-test and all rounds in each log. The comparison rejects missing measurements and
-duplicate entries.
+test and all rounds in each log. The comparison rejects unequal lengths, missing
+measurements and duplicate entries. Set `--rounds` to catch two logs cut short at the
+same point.
+
+For a stronger comparison, repeat in reverse order. For example, run the original
+build, the changed build twice, then the original again. Pass the logs in pairs,
+original first in each pair. The script pools all measured rounds for each build
+before taking medians. Keep each run's log separate so that warm-ups stay identifiable.
+
+```bash
+node apps/android/scripts/compare-performance.ts --rounds=9 \
+  .bench/1-before.log .bench/2-after.log .bench/4-before.log .bench/3-after.log
+```
 
 ## What counts
 
 The comparison uses each metric's median across measured rounds, divides the new time
 by the old one, then takes a geometric mean within each row and across the six rows.
 Each row has the same weight. A result of −30% means the benchmark took 70% as long.
-The separate p95 figures show the long gaps between frames.
+The second overall figure sets the repeat-search ratio to one to show how much
+the result depends on the in-memory cache. The separate p95 figures show the long
+gaps between frames.
 
 | Area | Timed work |
 | --- | --- |
@@ -44,6 +57,8 @@ The separate p95 figures show the long gaps between frames.
 | Navigation | Frame spacing with a 50° tilt, a session replay of 90 GPS fixes and two incidents on a 40 km drive, and a live reroute comparison. |
 
 The frame measurements use MapLibre's own callbacks during 1.2 s of camera motion.
+Only gaps between those callbacks count. A stall before the first frame or after
+the last frame will not show up in the frame times.
 Direct moves have no programmed animation duration. A blank map, missing road shields,
 wrong offline results or wrong route alternatives fail the test. For search, place
 details and the first route the timer stops at the next display tick after the view

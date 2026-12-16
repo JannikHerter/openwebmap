@@ -48,7 +48,7 @@ interface CarMapRenderer {
     fun setPadding(left: Int, top: Int, right: Int, bottom: Int)
     fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean)
     fun fit(box: BBox, animate: Boolean)
-    fun zoomBy(delta: Double, focus: PointF?)
+    fun zoomBy(delta: Double, focus: PointF?, animate: Boolean)
 
     /** The session ended: nothing may be drawn or kept after this. */
     fun destroy()
@@ -208,7 +208,7 @@ class CarMap(
     }
 
     /** The zoom buttons of the map action strip. */
-    fun zoomBy(delta: Double) = onZoomedByUser(delta, null)
+    fun zoomBy(delta: Double) = zoom(delta, null, animate = true)
 
     override fun onMapReady() {
         ready = true
@@ -245,18 +245,22 @@ class CarMap(
         following = false
     }
 
-    override fun onZoomedByUser(delta: Double, focus: PointF?) {
+    // The host sends incremental scale changes throughout a pinch, including when
+    // it has no focus point. Each one needs to reach the camera before the next.
+    override fun onZoomedByUser(delta: Double, focus: PointF?) = zoom(delta, focus, animate = false)
+
+    private fun zoom(delta: Double, focus: PointF?, animate: Boolean) {
         when {
             // a following camera is set anew with every fix: change the zoom it is set to
             following && shownNav?.arrived == false -> {
                 navZoomDelta = (navZoomDelta + delta).coerceIn(-5.0, 2.0)
-                moveCamera(animate = true)
+                moveCamera(animate)
             }
             following && nav == null && preview == null && fix != null -> {
                 idleZoom = (idleZoom + delta).coerceIn(5.0, 19.0)
-                moveCamera(animate = true)
+                moveCamera(animate)
             }
-            else -> renderer.zoomBy(delta, focus)
+            else -> renderer.zoomBy(delta, focus, animate)
         }
     }
 

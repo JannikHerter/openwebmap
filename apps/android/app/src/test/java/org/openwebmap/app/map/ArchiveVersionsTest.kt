@@ -121,6 +121,7 @@ class ArchiveVersionsTest {
                     val code = when {
                         it.requestURI.path.startsWith("/old/") -> 404
                         it.requestURI.path.startsWith("/no-ranges/") -> 200
+                        it.requestURI.path.startsWith("/busy/") -> 503
                         else -> 206
                     }
                     if (code == 206) it.responseHeaders.add("Content-Range", "bytes 0-9/100")
@@ -151,10 +152,61 @@ class ArchiveVersionsTest {
         assertTrue(v.useLocalShields("$origin/no-ranges"))
         assertThrows(IOException::class.java) { get("app-shell") }
         assertTrue(v.useLocalShields("$origin/app-shell"))
+        // Without a header there are no shields anywhere, even for a temporary outage.
+        assertThrows(IOException::class.java) { get("busy") }
+        assertTrue(v.useLocalShields("$origin/busy"))
         get("new")
         assertFalse(v.useLocalShields("$origin/new"))
-        assertEquals(3, changes)
+        assertEquals(4, changes)
         assertEquals(0, v.generation)
+    }
+
+    @Test
+    fun `a temporary shield tile error keeps the archive and ignores the error page's ETag`() {
+        val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = pool
+            createContext("/tiles/shields.pmtiles") { exchange ->
+                exchange.use {
+                    val range = it.requestHeaders.getFirst("Range").removePrefix("bytes=")
+                    val code = when (range) {
+                        "10-19" -> 408
+                        "20-29" -> 429
+                        "30-39" -> 503
+                        "50-59" -> 404
+                        else -> 206
+                    }
+                    if (code == 206) it.responseHeaders.add("Content-Range", "bytes $range/100")
+                    else it.responseHeaders.add("Retry-After", "30")
+                    it.responseHeaders.add("ETag", if (code == 206) "\"build-1\"" else "\"error\"")
+                    val body = if (code == 206) "PMTiles\u0003ab" else "error"
+                    it.sendResponseHeaders(code, body.length.toLong())
+                    it.responseBody.write(body.toByteArray())
+                }
+            }
+            start()
+        }
+        server = http
+        val origin = "http://127.0.0.1:${http.address.port}"
+        val url = "$origin/tiles/shields.pmtiles"
+        val v = versions()
+        val token = v.token(url)
+        val client = mapHttpClient({ origin }, v)
+        fun get(start: Int): Int {
+            val request = Request.Builder().url("$url?v=$token").header("Range", "bytes=$start-${start + 9}").build()
+            return client.newCall(request).execute().use { it.code }
+        }
+
+        assertEquals(206, get(0))
+        assertEquals(408, get(10))
+        assertEquals(429, get(20))
+        assertEquals(503, get(30))
+        assertEquals(206, get(40))
+        assertFalse(v.useLocalShields(origin))
+        assertEquals(token, v.token(url))
+        assertEquals(0, v.generation)
+        // The archive can still disappear after the header was read.
+        assertThrows(IOException::class.java) { get(50) }
+        assertTrue(v.useLocalShields(origin))
     }
 
     @Test

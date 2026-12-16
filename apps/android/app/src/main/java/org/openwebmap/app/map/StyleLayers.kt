@@ -15,6 +15,28 @@ import org.openwebmap.app.core.model.MapLayers
  */
 private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-pt", "owm-shields")
 
+/** Only these settings require a different base style. The other overlays are added at runtime. */
+internal val MapLayers.styleSelection get() = copy(streetPhotos = false, contours = false, air = false)
+
+/**
+ * The last style assembled from app assets can serve another view (rotation, reopening
+ * the map, connecting Android Auto). Keep just one string. Each map still fills in its
+ * own server, language, offline file and current archive versions after this step.
+ */
+internal class StyleTemplates {
+    private class Template(val name: String, val layers: MapLayers, val local: Boolean, val json: String)
+    private var last: Template? = null
+
+    @Synchronized
+    fun get(name: String, layers: MapLayers, local: Boolean, asset: (String) -> String): String {
+        val selection = layers.styleSelection
+        last?.let { if (it.name == name && it.layers == selection && it.local == local) return it.json }
+        val json = styleWithLayers(asset(name), selection, if (local) asset("local-shields") else null)
+        last = Template(name, selection, local, json)
+        return json
+    }
+}
+
 /** A download, or a server without shields.pmtiles, reads the same shields from its roads. */
 private fun localShields(layers: JsonArray, expressions: String): JsonArray {
     val local = Json.parseToJsonElement(expressions).jsonArray

@@ -184,6 +184,7 @@ class RecordingRenderer : CarMapRenderer {
     var camera: Camera? = null
     var cameraMoves = 0
     var zoomedBy = 0.0
+    var zoomAnimated = false
     var destroyed = false
 
     /** The host gave a surface and the map on it has loaded. */
@@ -245,8 +246,9 @@ class RecordingRenderer : CarMapRenderer {
         cameraMoves++
     }
 
-    override fun zoomBy(delta: Double, focus: PointF?) {
+    override fun zoomBy(delta: Double, focus: PointF?, animate: Boolean) {
         zoomedBy += delta
+        zoomAnimated = animate
     }
 
     override fun destroy() {

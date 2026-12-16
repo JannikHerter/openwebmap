@@ -32,7 +32,7 @@ fi
 serial=$1
 port=${serial#emulator-}
 [[ $serial =~ ^emulator-5[56][0-9][02468]$ ]] && ((port >= 5554 && port <= 5682)) ||
-  { echo "usage: light-avd.sh [emulator-<free even port 5554..5682> [live]]" >&2; exit 64; }
+  { echo "usage: light-avd.sh [emulator-<free even port 5554..5682> [live|bench]]" >&2; exit 64; }
 
 # Get a slot before starting the emulator. Only stop the process we started, even on failure.
 if [[ ${OWM_HEAVY_LOCKED:-} != 1 ]]; then

@@ -231,8 +231,8 @@ class SurfaceMapRenderer(
         controller?.fit(box, (FIT_MARGIN_DP * density).roundToInt(), animate)
     }
 
-    override fun zoomBy(delta: Double, focus: PointF?) {
-        controller?.zoomBy(delta, focus)
+    override fun zoomBy(delta: Double, focus: PointF?, animate: Boolean) {
+        controller?.zoomBy(delta, focus, animate)
     }
 
     override fun destroy() {

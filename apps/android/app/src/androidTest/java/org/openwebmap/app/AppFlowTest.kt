@@ -441,8 +441,8 @@ class AppFlowTest {
             vm.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225)))
         }
         try {
-            waitForTag("route-0")
-            compose.onNodeWithTag("startButton").assertIsEnabled()
+            // Select as soon as the routes are usable, before waiting for panel animations.
+            runBlocking { withTimeout(10_000) { vm.ui.first { it.routes.size >= 2 } } }
             assertTrue(vm.ui.value.routes.first().baselineTimeS == null)
             scenario!!.onActivity { vm.selectRoute(1) }
             val ready = checkNotNull(vm.ui.value.route)
@@ -451,8 +451,10 @@ class AppFlowTest {
             labels.complete(Unit)
             compose.waitUntil(10_000) { vm.ui.value.routes.firstOrNull()?.baselineTimeS != null }
             assertEquals(1, vm.ui.value.selectedRoute)
+            assertTrue(ready !== vm.ui.value.route)
             assertTrue(ready.shape === vm.ui.value.route?.shape)
             assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
+            compose.onNodeWithTag("startButton").assertIsEnabled()
         } finally {
             labels.complete(Unit)
             fakeHttp().labelsHeld = null
@@ -472,9 +474,9 @@ class AppFlowTest {
             scenario!!.onActivity {
                 vm.directionsTo(Place("test", "Rudolfplatz", LngLat(6.940605, 50.936596)))
             }
-            waitForTag("route-0")
-            compose.waitUntil(10_000) { http.labelsRequested.isCompleted }
-            compose.onNodeWithTag("startButton").performClick()
+            runBlocking { withTimeout(10_000) { http.labelsRequested.await() } }
+            assertFalse(http.labelsCancelled.isCompleted)
+            scenario!!.onActivity { vm.startNavigation() }
             waitForTag("navBanner")
             compose.waitUntil(10_000) { http.labelsCancelled.isCompleted }
             assertNotNull(app.container.navigation.state.value)

@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
@@ -143,6 +144,8 @@ import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.planChargingStops
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.withLabel
 import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.model.withSaved
@@ -1592,16 +1595,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
 
     /** Road types, surfaces and traffic lights of a route; null offline or when unknown. */
-    suspend fun roadBreakdown(route: Route, hikeDifficulty: Int? = null): RoadBreakdown? =
-        if (c.offlineActive) null else runCatching { c.router.roadBreakdown(route, hikeDifficulty) }.getOrNull()
-
-    /** The low-emission zones a car route passes through, today, for the chosen vehicle. */
-    suspend fun routeZones(route: Route): List<LezZone> {
-        if (route.mode != TravelMode.CAR || c.offlineActive) return emptyList()
-        val all = c.lez.all()
-        return withContext(Dispatchers.Default) {
-            zonesOnRoute(route.shape, all, routing.vehicle, java.time.LocalDate.now().toString(), route.maneuvers)
+    suspend fun roadBreakdown(route: Route, hikeDifficulty: Int? = null): RoadBreakdown? {
+        if (c.offlineActive) return null
+        return try {
+            c.computeForUi { c.router.roadBreakdown(route, hikeDifficulty) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
+    }
+
+    private data class ZoneCheck(
+        val line: IdentityKey<List<LngLat>>,
+        val turns: IdentityKey<List<Maneuver>>,
+        val vehicle: Vehicle,
+        val day: String,
+        val server: String,
+    )
+
+    /** The panel and its pinned footer share one check of the selected route. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val routeZones: StateFlow<List<LezZone>> by lazy {
+        combine(ui, screenPrefs) { s, settings ->
+            val route = s.route
+            if (route?.mode != TravelMode.CAR || s.offline) null
+            else ZoneCheck(
+                IdentityKey(route.shape), IdentityKey(route.maneuvers), (s.linkOptions ?: settings.routing).vehicle,
+                java.time.LocalDate.now().toString(), settings.serverUrl,
+            )
+        }.distinctUntilChanged().transformLatest { check ->
+            emit(emptyList<LezZone>())
+            if (check != null && !c.offlineActive) {
+                emit(c.computeForUi {
+                    zonesOnRoute(check.line.value, c.lez.all(), check.vehicle, check.day, check.turns.value)
+                })
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), emptyList())
     }
 
     // ---- reviews and notes (web: PlaceReviews, ReportDialog) ----------------------------------
@@ -3497,14 +3527,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         modeTimesJob?.cancel()
         _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = key) }
         modeTimesJob = viewModelScope.launch {
-            // Give the selected mode the first chance to start its request.
-            yield()
+            // The phone's routing engine can only serve one trip at a time. Never put
+            // an estimate for another tab ahead of the selected route in its queue.
+            if (c.offlineActive && current != TRANSIT_TAB) {
+                _ui.first { it.routeLoad != RouteLoad.LOADING && it.routeLoad != RouteLoad.LOCATING }
+            } else yield()
             launch {
                 val skip = TravelMode.entries.firstOrNull { it.name == current }
                 val times = c.computeForUi {
                     c.router.modeDurations(points, options, skip, s.tripTime?.let { PlannedTime(it, s.arriveBy) })
                 }
-                _ui.update { it.copy(modeTimes = it.modeTimes + times.mapKeys { (m, _) -> m.name }) }
+                // A tab selected meanwhile may already have the actual trip time.
+                _ui.update { it.copy(modeTimes = times.mapKeys { (m, _) -> m.name } + it.modeTimes) }
             }
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
@@ -3516,7 +3550,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: Exception) {
                     null
                 }
-                _ui.update { it.copy(modeTimes = it.modeTimes + (TRANSIT_TAB to quickest)) }
+                _ui.update { if (TRANSIT_TAB in it.modeTimes) it else it.copy(modeTimes = it.modeTimes + (TRANSIT_TAB to quickest)) }
             }
         }
     }

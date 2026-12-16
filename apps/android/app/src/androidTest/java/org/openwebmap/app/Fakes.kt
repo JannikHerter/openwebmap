@@ -200,14 +200,15 @@ class FakeHttp(private val context: Context) : Http {
         // long enough to see the screen while routes load
         delay(if (path == "/api/route/route") 300 else 30)
         if (path == "/api/route/route") routesHeld?.await()
-        if (path == "/api/route/trace_attributes") labelsHeld?.let { gate ->
+        if (path == "/api/route/trace_attributes" && "\"edge.names\"" in body) labelsHeld?.let { gate ->
             labelsRequested.complete(Unit)
             try {
                 gate.await()
             } catch (e: kotlinx.coroutines.CancellationException) {
-                labelsCancelled.complete(Unit)
+                if (e !is kotlinx.coroutines.TimeoutCancellationException) labelsCancelled.complete(Unit)
                 throw e
             }
+            return HttpResponse(200, """{"edges":[{"names":["Teststraße"],"length":1.0}]}""")
         }
         return when (path) {
             "/api/route/route" -> HttpResponse(200, fixture(routeFixture))

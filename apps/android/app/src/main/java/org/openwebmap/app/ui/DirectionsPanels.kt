@@ -67,7 +67,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -101,6 +100,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -112,7 +112,6 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.chargingMinutes
-import org.openwebmap.app.core.api.LezZone
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.routeLimitM
@@ -251,7 +250,6 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             if (reloading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("routesReloading"))
         }
         when {
-            reloading -> RouteResults(vm, ui, prefs, strings, locale, enabled = false)
             ui.routeLoad == RouteLoad.READY && prefs.transit -> {
                 // some trains of the neighbours' feeds may show: the country's own lines are missing
                 val uncovered = outsideTransitCoverage(vm.tripPoints())
@@ -265,7 +263,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 }
                 TransitResults(vm, ui)
             }
-            ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = true)
+            // Keep the previous route's chart and requests in composition while it is dimmed.
+            reloading || ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = !reloading)
             ui.routeLoad == RouteLoad.IDLE -> Unit
             ui.routeLoad == RouteLoad.LOCATING -> StatusRow(stringResource(R.string.locating), loading = true)
             ui.routeLoad == RouteLoad.LOADING ->
@@ -961,12 +960,12 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             ) { vm.selectRoute(i) }
         }
         if (withOuting(ui, prefs)) OutingCard(vm, ui)
-        ui.route?.let { RouteZones(vm, it) }
+        if (ui.route?.mode == TravelMode.CAR && !ui.offline) RouteZones(vm)
         ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
         ui.route?.let { route ->
             val o = prefs.routing
             val hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE
-            RoadBreakdownChart(vm, route, locale, hikeDifficulty = if (hike) o.hikeDifficulty else null)
+            if (!ui.offline) RoadBreakdownChart(vm, route, locale, prefs.serverUrl, hikeDifficulty = if (hike) o.hikeDifficulty else null)
         }
         ui.route?.let { route ->
             val o = prefs.routing
@@ -1198,15 +1197,17 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
     val summary = stringResource(R.string.climbAndDescent, profile.ascentM.toString(), profile.descentM.toString())
     val range = stringResource(R.string.elevationRange, Math.round(low).toString(), Math.round(high).toString())
     // the sample under the finger (the samples are evenly spaced: the nearest index directly)
-    var hover by remember(profile) { mutableStateOf<Int?>(null) }
+    val profileKey = IdentityKey(profile)
+    val shapeKey = IdentityKey(route.shape)
+    var hover by remember(profileKey, shapeKey) { mutableStateOf<Int?>(null) }
     fun hoverAt(x: Float, width: Int) {
         if (width <= 0 || total <= 0) return
         val d = x / width * total
         val step = (profile.distancesM.getOrNull(1) ?: 30.0) - profile.distancesM[0]
         hover = (d / (if (step > 0) step else 30.0)).roundToInt().coerceIn(0, profile.heightsM.lastIndex)
     }
-    val cum = remember(route) { cumulative(route.shape) }
-    DisposableEffect(hover, route) {
+    val cum = remember(shapeKey) { cumulative(route.shape) }
+    DisposableEffect(hover, shapeKey, profileKey) {
         hover?.let { i ->
             // the profile's distances scaled to the shape's own length
             val along = profile.distancesM[i] * ((cum.lastOrNull() ?: 0.0) / (total.takeIf { it > 0 } ?: 1.0))
@@ -1227,7 +1228,7 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
         Canvas(
             Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).testTag("elevationPlot")
                 .semantics { contentDescription = range }
-                .pointerInput(profile) {
+                .pointerInput(profileKey, shapeKey) {
                     detectTapGestures(onPress = {
                         hoverAt(it.x, size.width)
                         // lifted, or the sheet scrolls: gone (a drag sideways shows it again
@@ -1237,7 +1238,7 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
                     })
                 }
                 // sideways only: up and down still scroll the sheet
-                .pointerInput(profile) {
+                .pointerInput(profileKey, shapeKey) {
                     detectHorizontalDragGestures(
                         onDragStart = { hoverAt(it.x, size.width) },
                         onDragEnd = { hover = null },
@@ -1393,8 +1394,7 @@ private data class FooterNote(val icon: Int, val text: String, val said: String,
  */
 @Composable
 private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route) {
-    val zones by produceState(emptyList<LezZone>(), route) { value = vm.routeZones(route) }
-    val zone = zones.firstOrNull()
+    val zone = if (route.mode == TravelMode.CAR && !ui.offline) vm.routeZones.collectAsStateWithLifecycle().value.firstOrNull() else null
     val planned = route.departAt != null
     val events = if (planned) distinctPlanned(ui.planned, vm.strings) else ui.incidents
     // (the plan of this route, and only when its range doesn't cover it)

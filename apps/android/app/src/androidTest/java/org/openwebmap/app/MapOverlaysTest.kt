@@ -4,12 +4,16 @@ import android.graphics.RectF
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.android.style.layers.Property
+import org.maplibre.geojson.LineString
 import org.openwebmap.app.core.api.FlowLevel
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.geo.LngLat
@@ -30,7 +34,7 @@ import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.ui.MapEvents
 import org.openwebmap.app.ui.MapSurface
 
-/** Exercise real MapLibre sources without a gateway. Only the app's own features are drawn. */
+/** Exercise real MapLibre sources. The app's own overlays work without a gateway. */
 @RunWith(AndroidJUnit4::class)
 class MapOverlaysTest {
     @get:Rule
@@ -51,17 +55,11 @@ class MapOverlaysTest {
         for (id in layers) assertEquals(id, value, map.style?.getLayer(id)?.visibility?.value)
     }
 
-    @Test
-    fun emptyOverlaysWakeUpAndRememberTheirDataAcrossStyles() {
-        val shape = List(320) { LngLat(COLOGNE.lon + (it - 160) * 0.00002, COLOGNE.lat) }
-        val route = Route("r", TravelMode.CAR, shape = shape, maneuvers = emptyList(), lengthM = 450.0, timeS = 60.0)
-        val report = TrafficEvent("jam", "test", TrafficEventKind.CLOSURE, "Closure", geometry = EventGeometry.Line(shape))
+    private fun showMap(setup: MapController.() -> Unit) {
         val events = object : MapEvents {
             override fun onReady(controller: MapController) {
                 this@MapOverlaysTest.controller = controller
-                controller.follow(COLOGNE, 0.0, 14.0, 0.0, durationMs = 0)
-                controller.setMe(MePuck(COLOGNE, null, null))
-                controller.setStyle(MapStyleKind.LIGHT, "", "en")
+                controller.setup()
             }
             override fun onTap(tap: MapTap, at: LngLat) = Unit
             override fun onLongPress(at: LngLat) = Unit
@@ -69,6 +67,74 @@ class MapOverlaysTest {
             override fun onIdle(controller: MapController) = Unit
         }
         compose.setContent { MapSurface(events, Modifier.fillMaxSize()) }
+    }
+
+    @Test
+    fun theBenchmarkViewsHaveRoadsShieldsPlacesAndBuildings() {
+        assumeTrue("requires the gateway's map archives", InstrumentationRegistry.getArguments().getString("owmLive") == "true")
+        val server = ApplicationProvider.getApplicationContext<OwmApp>().container.settings.serverUrl
+        showMap {
+            follow(COLOGNE, 0.0, 13.0, 0.0, durationMs = 0)
+            setStyle(MapStyleKind.LIGHT, server, "en")
+        }
+        fun MapController.roadsAndSigns(lon: Double): Boolean {
+            val style = map.style ?: return false
+            if (!style.isFullyLoaded) return false
+            val area = RectF(0f, 0f, map.width.toFloat(), map.height.toFloat())
+            // A camera move can update the target before the first frame of the new area.
+            val roads = map.queryRenderedFeatures(area, "roads_major", "roads_minor")
+            if (roads.none { road ->
+                (road.geometry() as? LineString)?.coordinates()?.any { kotlin.math.abs(it.longitude() - lon) < 0.006 } == true
+            }) return false
+            val ids = style.layers.map { it.id }.filter { it.startsWith("roads_shields") }
+            return ids.isNotEmpty() && map.queryRenderedFeatures(area, *ids.toTypedArray()).isNotEmpty()
+        }
+        fun move(at: LngLat, zoom: Double, tilt: Double = 0.0) = compose.runOnUiThread {
+            checkNotNull(controller).follow(at, 0.0, zoom, tilt, durationMs = 0)
+        }
+        waitFor { roadsAndSigns(COLOGNE.lon) }
+        move(LngLat(6.91, COLOGNE.lat), 13.0)
+        waitFor { center.lon < 6.92 && roadsAndSigns(6.91) }
+        move(COLOGNE, 16.8)
+        waitFor { zoom > 16 && drawn("roads_minor") && drawn("buildings") && drawn("pois") }
+        move(LngLat(6.955, COLOGNE.lat), 16.8, 50.0)
+        waitFor { tilted && drawn("owm-buildings-3d") && drawn("roads_minor") && drawn("pois") }
+    }
+
+    @Test
+    fun quickZoomButtonsAccumulateButAnotherMoveCancelsThePendingTarget() {
+        showMap {
+            jumpTo(COLOGNE, 12.0)
+            setStyle(MapStyleKind.LIGHT, "", "en")
+        }
+        waitFor { map.style?.getLayer("owm-route") != null }
+        compose.runOnUiThread {
+            with(checkNotNull(controller)) {
+                zoomBy(1.0)
+                zoomBy(1.0)
+            }
+        }
+        waitFor { kotlin.math.abs(zoom - 14) < 0.01 }
+        compose.runOnUiThread {
+            with(checkNotNull(controller)) {
+                zoomBy(1.0)
+                jumpTo(COLOGNE, 12.0)
+                zoomBy(-1.0)
+            }
+        }
+        waitFor { kotlin.math.abs(zoom - 11) < 0.01 }
+    }
+
+    @Test
+    fun emptyOverlaysWakeUpAndRememberTheirDataAcrossStyles() {
+        val shape = List(320) { LngLat(COLOGNE.lon + (it - 160) * 0.00002, COLOGNE.lat) }
+        val route = Route("r", TravelMode.CAR, shape = shape, maneuvers = emptyList(), lengthM = 450.0, timeS = 60.0)
+        val report = TrafficEvent("jam", "test", TrafficEventKind.CLOSURE, "Closure", geometry = EventGeometry.Line(shape))
+        showMap {
+            follow(COLOGNE, 0.0, 14.0, 0.0, durationMs = 0)
+            setMe(MePuck(COLOGNE, null, null))
+            setStyle(MapStyleKind.LIGHT, "", "en")
+        }
         waitFor { map.style?.getLayer("owm-route") != null && drawn("owm-me-dot") }
         compose.runOnUiThread {
             with(checkNotNull(controller)) {

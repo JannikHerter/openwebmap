@@ -1,5 +1,6 @@
-/** Compare two logs from connected-test.sh <serial> bench on the same device and data. */
+/** Compare pairs of logs from connected-test.sh <serial> bench on the same device and data. */
 import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 
 const groups = {
   loading: ["map", "traffic", "place", "index"],
@@ -10,8 +11,17 @@ const groups = {
   navigation: ["frame", "fixes", "traffic"],
 };
 const diagnostics = ["pan-p95", "zoom-p95", "navigation-p95"];
-const [base, candidate] = process.argv.slice(2);
-if (!base || !candidate) throw new Error("Usage: node compare-performance.ts before.log after.log");
+const { values, positionals: files } = parseArgs({
+  allowPositionals: true,
+  options: { rounds: { type: "string" } },
+});
+if (files.length === 0 || files.length % 2 !== 0)
+  throw new Error(
+    "Usage: node compare-performance.ts [--rounds=9] before.log after.log [before2.log after2.log …]",
+  );
+let expected = values.rounds === undefined ? undefined : Number(values.rounds);
+if (expected !== undefined && (!Number.isSafeInteger(expected) || expected < 1))
+  throw new Error("--rounds must be a positive integer");
 
 function timings(file: string) {
   const rounds = new Map<number, Map<string, number>>();
@@ -29,17 +39,27 @@ function timings(file: string) {
   }
   if (rounds.size === 0 || !rounds.has(1) || Math.max(...rounds.keys()) !== rounds.size)
     throw new Error(`${file}: missing rounds`);
+  expected ??= rounds.size;
+  if (rounds.size !== expected)
+    throw new Error(`${file}: expected ${expected} measured rounds, got ${rounds.size}`);
   console.log(`${file} (${rounds.size} measured rounds)`);
+  return [...rounds.values()];
+}
+
+function medians(logs: Map<string, number>[][]) {
+  const rounds = logs.flat();
   return (key: string) => {
-    const sorted = Array.from(rounds.values(), (round) => {
-      const ms = round.get(key);
-      if (ms === undefined) throw new Error(`${file}: missing ${key}`);
-      return ms;
-    }).sort((a, b) => a - b);
+    const sorted = rounds
+      .map((round) => {
+        const ms = round.get(key);
+        if (ms === undefined) throw new Error(`Missing ${key} in a measured round`);
+        return ms;
+      })
+      .sort((a, b) => a - b);
     const middle = Math.floor(sorted.length / 2);
     const a = sorted[middle];
     const b = sorted[sorted.length - 1 - middle];
-    if (a === undefined || b === undefined) throw new Error(`${file}: missing ${key}`);
+    if (a === undefined || b === undefined) throw new Error(`Missing ${key}`);
     return (a + b) / 2;
   };
 }
@@ -48,8 +68,9 @@ function geometricMean(values: number[]) {
   return Math.exp(values.reduce((sum, n) => sum + Math.log(n), 0) / values.length);
 }
 
-const before = timings(base);
-const after = timings(candidate);
+const logs = files.map(timings);
+const before = medians(logs.filter((_, i) => i % 2 === 0));
+const after = medians(logs.filter((_, i) => i % 2 === 1));
 const change = (ratio: number) => `${((ratio - 1) * 100).toFixed(1)}%`;
 function compare(key: string) {
   const a = before(key);
@@ -69,6 +90,15 @@ const ratios = Object.entries(groups).map(([group, metrics]) => {
   console.log(group.padEnd(47), change(ratio).padStart(9));
   return ratio;
 });
-console.log("Overall time".padEnd(47), change(geometricMean(ratios)).padStart(9));
+const overall = geometricMean(ratios);
+console.log("Overall time".padEnd(47), change(overall).padStart(9));
+// A repeat can hit the in-memory cache. Also show the result if that action took
+// exactly as long as before, without redistributing any of its weight.
+const repeat = after("search.repeat") / before("search.repeat");
+const weight = 1 / (ratios.length * groups.search.length);
+console.log(
+  "Overall if repeat search tied".padEnd(47),
+  change(overall / repeat ** weight).padStart(9),
+);
 console.log("Frame tails (not in score)");
 for (const name of diagnostics) compare(`diagnostic.${name}`);

@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 
 class ForegroundRequestsTest {
     @Test
-    fun `search and directions finish while all five place requests are still pending`() {
+    fun `search directions and a selected card finish while five thumbnails are pending`() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val pool = Executors.newCachedThreadPool()
         val pending = CountDownLatch(5)
@@ -23,7 +23,7 @@ class ForegroundRequestsTest {
         server.executor = pool
         server.createContext("/maps/api/") { exchange ->
             exchange.use {
-                if (it.requestURI.path.startsWith("/maps/api/places/")) {
+                if (it.requestURI.query == "brief=1") {
                     pending.countDown()
                     release.await()
                 }
@@ -34,12 +34,15 @@ class ForegroundRequestsTest {
         try {
             val api = OkHttpApi { "http://127.0.0.1:${server.address.port}/maps" }
             runBlocking {
-                val cards = List(5) { async(start = CoroutineStart.UNDISPATCHED) { api.get("/api/places/v1/media") } }
+                val cards = List(5) {
+                    async(start = CoroutineStart.UNDISPATCHED) { api.get("/api/places/v1/media", listOf("brief" to "1")) }
+                }
                 try {
                     assertTrue(pending.await(5, TimeUnit.SECONDS))
                     withTimeout(5_000) {
                         assertTrue(api.get("/api/search/api").ok)
                         assertTrue(api.get("/api/search/reverse").ok)
+                        assertTrue(api.get("/api/places/v1/media", listOf("lat" to "50.94", "lon" to "6.95")).ok)
                         assertTrue(api.postJson("/api/route/route", "{}").ok)
                         assertTrue(api.get("/api/transit/v6/plan").ok)
                     }
