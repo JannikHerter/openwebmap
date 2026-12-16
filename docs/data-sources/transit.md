@@ -248,13 +248,23 @@ the result to the box (`upload-transit.sh`); the box checks it and does step 4
 (`TRANSIT_REFRESH=upload`). Or on the box itself, the fallback
 (`refresh-transit.sh`, [hosting.md#updating-data](../hosting.md#updating-data)).
 
-**Which image imports.** The runner imports with the upstream image
-(`ghcr.io/motis-project/motis:2.11.4`, pinned by digest); the box serves with the patched
-one ([Memory](#memory)), whose patches only change how the server reads `tt.bin`. Checked
-2026-12-09 with the full DE + NL + LU feeds of that day (no realtime in either config): an
-upstream import and a patched import, each served by the patched image, gave identical
-answers to 44 requests (stops around 12 stations, departures, 10 stop-to-stop plans, the
-trips of their first itineraries; 851 items).
+**Ticketing.** Stock MOTIS 2.11.4 crashes in “Load Ticketing” when `trips.txt` or
+`stop_times.txt` has `ticketing_type=1`, even without any ticket links. The daily import
+uses our [patched image](#memory) with [nigiri#465](https://github.com/motis-project/nigiri/pull/465)
+backported. It sizes the two bitmaps before recording unavailable trips and stops. A ride
+still runs when its trip or either endpoint excludes ticketing, but MOTIS omits the purchase
+link for that ride. Clearing the flags would incorrectly offer tickets.
+
+The timetable format is unchanged. The two bitmaps take one bit per trip and one per
+location, rounded up to whole 64-bit words. Existing 2.11.4 servers can read the result.
+For **local imports** of feeds with these flags, run `scripts/data/build-transit-motis.sh`
+(also for an older `-mmap` build) and select it with
+`MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap`. The workflow tests its image before
+downloading feeds. Once the image is built, this check also runs offline.
+
+```bash
+MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap python3 -I scripts/ci/smoke-transit-ticketing.py
+```
 
 Settings (generated `config.yml`, see the script): 60 days of timetable from the import day
 (`TRANSIT_DAYS`), no geocoding (we have our own), no map tiles, and **limits** for a public
@@ -473,7 +483,7 @@ reclaim any of it. Everything else is `mmap`ed page cache. No newer release chan
 **Patched image.** `scripts/data/build-transit-motis.sh` builds
 `localhost/openwebmap-motis:2.11.4-mmap` with the patches in `scripts/data/transit-motis/` (and
 an upstream PR draft there): both files are mapped copy-on-write instead. The build checks
-afterwards that all three patches are still applied, and refuses to make the image if not.
+afterwards that the memory patches and the [ticketing fix](#import) are still applied.
 
 - **Getting it onto the server:** the `localhost/` name can't be pulled from any registry,
   so a host without it fails instead of fetching a stranger's image. Either run the build
@@ -486,9 +496,10 @@ afterwards that all three patches are still applied, and refuses to make the ima
 - **Selecting it:** `MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap`, exported in the
   shell or as a line in `infra/.env`. Compose interpolates the `motis` service's image from
   those two only; the repo-root `.env` isn't used for that. `import-transit.sh` reads the
-  same: the shell variable first, then `MOTIS_IMAGE=` in `infra/.env`. Imports with the
-  patched image were tested on Luxembourg. The answers were identical to an upstream-image
-  import; the files differ in bytes, but two upstream imports differ the same way.
+  same: the shell variable first, then `MOTIS_IMAGE=` in `infra/.env`. The original memory
+  patches gave identical answers for upstream and patched imports of Luxembourg, and for
+  44 requests on DE + NL + LU (2026-12-09, no realtime, stops around 12 stations,
+  departures, 10 stop-to-stop plans and the trips of their first itineraries, 851 items).
 
 - Heap: **0.2 GB** after start and 0.5 GB after the benchmark, instead of 3.2 / 3.5 GB. The
   rest is page cache the kernel can drop and re-read.

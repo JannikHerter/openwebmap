@@ -473,8 +473,9 @@ on the box (which would compile Rust and bundle the app next to the running serv
   (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
   once with a token that may only read packages (`docker login ghcr.io -u <user>`, a classic
   personal access token with `read:packages`).
-- **MOTIS** with the memory patches is not built by CI (an hour of C++): build it once per
-  MOTIS version with `scripts/data/build-transit-motis.sh` and copy it to the box
+- **MOTIS** with the memory and ticketing patches is cached by the import workflow. CI
+  doesn't publish it to the registry. Build it with `scripts/data/build-transit-motis.sh`
+  and copy it to the box
   (`docker save localhost/openwebmap-motis:2.11.4-mmap | zstd | ssh owm@<box> 'zstd -d |
   docker load'`, 200 MB), then select it with `MOTIS_IMAGE` (`data-sources/transit.md#memory`).
   Compose never pulls it (`pull_policy: missing`).
@@ -723,11 +724,14 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    repository going over 10 GB of caches (on 2026-12-11 the Android jobs' Gradle caches
    pushed it out): the next run downloads everything once, and a feed whose server is down
    then has no older file, which fails the run before the import.
-2. `import-transit.sh build` with the upstream MOTIS image (the patched one is in no
-   registry). The box serves the result with its patched build: an upstream import of the
-   same feeds gave the same answers there as a patched one ([data-sources/transit.md#import](data-sources/transit.md#import)).
-   Then the box's own checks on the addresses it names (`refresh-transit.sh check`), so a
-   change the box would refuse fails its pull request, not the next morning's upload.
+2. `import-transit.sh build` with the [GTFS ticketing fix](data-sources/transit.md#import).
+   Before downloading feeds, the runner restores the MOTIS image from the Actions cache
+   (keyed by `build-transit-motis.sh` and the patches) or builds it on a miss. A cold build
+   can delay the morning refresh (35 min to compile locally with four parallel jobs, plus
+   dependency downloads). Every run checks four trips and their ticket links on a tiny
+   local feed. Only an image that passes gets cached. After importing the real feeds, the
+   runner checks the addresses in the result with the box's own `refresh-transit.sh check`,
+   so a change the box would refuse fails its pull request.
 3. `upload-transit.sh` rsyncs `data/transit/build/data` into the box's
    `data/transit/upload/data` (yesterday's copy is rsync's basis; how much that saves isn't
    measured: OpenOV renumbers its trips every night), then `manifest.sha256` (every file's

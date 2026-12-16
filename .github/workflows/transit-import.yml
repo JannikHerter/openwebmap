@@ -36,11 +36,14 @@ on:
   pull_request:
     paths:
       - .github/workflows/transit-import.yml
+      - scripts/ci/smoke-transit-ticketing.py
+      - scripts/data/build-transit-motis.sh
       - scripts/data/download-transit.sh
       - scripts/data/import-transit.sh
       - scripts/data/refresh-transit.sh
       - scripts/data/transit-feeds.sh
       - scripts/data/transit-lock.sh
+      - scripts/data/transit-motis/*.patch
       - scripts/data/transit-prepare-feed.py
       - scripts/data/upload-transit.sh
 
@@ -103,7 +106,8 @@ jobs:
     needs: due
     if: needs.due.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Allow for a C++ build when the MOTIS image is missing from the cache.
+    timeout-minutes: 180
     permissions:
       contents: read
       # deletes the older feed caches (one copy of the feeds is enough)
@@ -111,10 +115,9 @@ jobs:
     # the upload key is only there for runs from main (the environment allows no other branch)
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'transit-upload' || '' }}
     env:
-      # same as the motis service's upstream image (build-transit-motis.sh's UPSTREAM_IMAGE).
-      # The box serves with its patched build; its import format is the same (an upstream
-      # import gave identical answers there, docs/data-sources/transit.md#import)
-      MOTIS_IMAGE: ghcr.io/motis-project/motis:2.11.4@sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9
+      # Stock 2.11.4 crashes on ticketing_type=1. Our build backports nigiri#465
+      # without changing the timetable format the box reads.
+      MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
       # the runner has 16 GB; the import's heap peaks at 5.2 GB for DE + NL + LU + CH
       # (2026-12-11, feeds unpacked: docs/data-sources/transit.md#import-memory); the rest is
       # headroom for more countries and page cache
@@ -124,6 +127,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Cache just the image, keyed by the pinned sources, images and patches.
+      - id: motis
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: motis.tar
+          key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
+      - name: Load or build MOTIS and check GTFS ticketing
+        run: |
+          if [[ '${{ steps.motis.outputs.cache-hit }}' == true ]]; then
+            docker load -i motis.tar
+          else
+            scripts/data/build-transit-motis.sh
+            docker save -o motis.tar "$MOTIS_IMAGE"
+          fi
+          python3 -I scripts/ci/smoke-transit-ticketing.py
+      - if: steps.motis.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: motis.tar
+          key: ${{ steps.motis.outputs.cache-primary-key }}
       # the feed files of the last run, with the publishers' file times: download-transit.sh
       # asks for them with If-Modified-Since, so an unchanged feed isn't downloaded again
       - id: feeds
