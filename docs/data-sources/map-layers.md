@@ -15,6 +15,12 @@ basemap. Licence: © OpenStreetMap contributors, ODbL.
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
 
+**Extra POIs offline.** The same build writes the `pois` layer alone into
+`data/tiles/pois.pmtiles` (13.5 MB for the seven countries): `build-offline.sh` cuts each
+offline region's `<id>.<build>.pois.pmtiles` from it (2.5 MB for Nordrhein-Westfalen; a cut of
+the whole overlays would be 114 MB, mostly routes and indoor maps the app switches off
+offline). The monthly update pushes it with the overlays ([android.md](../android.md#offline)).
+
 **Car parks.** The same build writes `data/tiles/carparks.json`, the park-and-ride and hikers'
 car parks the transit service drives to (1.2 MB; also served at `/tiles/carparks.json`, ODbL
 like the tiles): [transit.md#park-and-ride](transit.md#park-and-ride).

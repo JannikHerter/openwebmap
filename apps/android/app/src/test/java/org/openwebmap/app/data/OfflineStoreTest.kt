@@ -159,6 +159,36 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a region with extra POIs has them beside its map, and one that lost them keeps the rest`() = runTest {
+        val withPois = koeln.copy(poisBytes = 4)
+        files.served["/tiles/offline/koeln.20261128T130623Z.pois.pmtiles"] = "pois".toByteArray()
+        val store = store()
+        store.start(withPois)
+        advanceUntilIdle()
+        assertEquals(listOf(withPois), store.installed.value)
+        assertEquals("pois", store.poisFile(withPois).readText())
+        assertEquals(File(dir, "koeln.20261128T130623Z.pois.pmtiles"), store.poisFile(withPois))
+        assertEquals(listOf(withPois), store().installed.value)
+        // cut short: the map and routes stay, without the extra POIs (the map draws without them)
+        store.poisFile(withPois).writeText("po")
+        val restarted = store()
+        assertEquals(listOf(koeln), restarted.installed.value)
+        advanceUntilIdle()
+        assertTrue(restarted.mapFile(koeln).exists())
+        assertFalse(restarted.poisFile(koeln).exists())
+        // deleting the region takes them along
+        files.asked.clear()
+        serveRebuilt()
+        files.served["/tiles/offline/koeln.20261205T100000Z.pois.pmtiles"] = "POIS".toByteArray()
+        restarted.start(rebuilt.copy(poisBytes = 4))
+        advanceUntilIdle()
+        assertEquals("/tiles/offline/koeln.20261205T100000Z.pois.pmtiles", files.asked[1].first)
+        restarted.delete("koeln")
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), dir.list().orEmpty().filter { it.endsWith(".pmtiles") })
+    }
+
+    @Test
     fun `the index of a region on the phone without one comes as an update of only that file`() = runTest {
         val store = store()
         store.start(koeln)

@@ -19,7 +19,7 @@ val LANDMARK_KINDS = setOf(
 /** Within this of a turn, a named POI of a landmark kind is worth mentioning. */
 const val LANDMARK_M = 40.0
 
-/** A named POI of the basemap. */
+/** A named POI of the map (the basemap's or ours). */
 data class MapPoi(val name: String, val kind: String, val at: LngLat)
 
 /** The map's POIs around a spot (the phone's or the car's map; none without a map). */
