@@ -61,8 +61,13 @@ jobs:
       # of 3 times over 3 s. The cache above has the UI tests' jars, except after a change of
       # its key: until ci.yml's android job has saved the new entry (on main, minutes after
       # this job restored the old one; on a PR that changes it, never), they come from Central.
-      - run: ./gradlew :app:${{ matrix.device }}DebugAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
+      - run: ./gradlew :app:${{ matrix.device }}DebugAndroidTest -Powm.ciDevice=${{ matrix.device }} -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         working-directory: apps/android
+      - name: Check that Gradle collected both car map screenshots
+        working-directory: apps/android/app/build/outputs/managed_device_android_test_additional_output/debug/${{ matrix.device }}
+        run: |
+          test -s car-map-light.png
+          test -s car-map-dark.png
       # the test report, and the pictures the car map test takes of what it drew
       - if: always()
         uses: actions/upload-artifact@v7
