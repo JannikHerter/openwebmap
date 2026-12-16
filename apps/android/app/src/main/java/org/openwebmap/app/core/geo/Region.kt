@@ -290,24 +290,35 @@ private val LIECHTENSTEIN = ring(
 /** Ray casting: whether a point is inside a ring (first vertex not repeated). */
 fun insideRing(p: LngLat, ring: List<LngLat>): Boolean {
     var inside = false
-    var j = ring.size - 1
+    var b = ring.lastOrNull() ?: return false
     for (i in ring.indices) {
         val a = ring[i]
-        val b = ring[j]
         if ((a.lat > p.lat) != (b.lat > p.lat) && p.lon < (b.lon - a.lon) * (p.lat - a.lat) / (b.lat - a.lat) + a.lon) inside = !inside
-        j = i
+        b = a
     }
     return inside
 }
 
-/** The country of a point in our region: "de", "nl", "be", "lu", "at", "ch" or "li". */
-fun countryAt(p: LngLat): String = when {
-    insideRing(p, NETHERLANDS) -> "nl"
-    insideRing(p, BELGIUM) -> "be"
-    insideRing(p, LUXEMBOURG) -> "lu"
+// Traffic coverage samples dozens of points per route. Skip the hundreds of border
+// segments of countries that can't contain the point, using the outlines themselves.
+private class Country(val code: String, val outline: List<LngLat>) {
+    val bounds = bboxOf(outline)
+}
+
+private val COUNTRIES = arrayOf(
+    Country("nl", NETHERLANDS),
+    Country("be", BELGIUM),
+    Country("lu", LUXEMBOURG),
     // Liechtenstein first: the rough outlines of its neighbours overlap it
-    insideRing(p, LIECHTENSTEIN) -> "li"
-    insideRing(p, SWITZERLAND) -> "ch"
-    insideRing(p, AUSTRIA) -> "at"
-    else -> "de"
+    Country("li", LIECHTENSTEIN),
+    Country("ch", SWITZERLAND),
+    Country("at", AUSTRIA),
+)
+
+/** The country of a point in our region: "de", "nl", "be", "lu", "at", "ch" or "li". */
+fun countryAt(p: LngLat): String {
+    for (country in COUNTRIES) {
+        if (country.bounds.contains(p) && insideRing(p, country.outline)) return country.code
+    }
+    return "de"
 }
