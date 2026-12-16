@@ -24,6 +24,15 @@ else
 fi
 [[ -f "$DIST/index.html" ]] || { echo "build the web app first" >&2; exit 1; }
 
+# On cold runners Docker Hub sometimes rejects the Caddy pull (429 or authentication
+# required). Try the same Docker Official Image on ECR Public only if the pull fails,
+# so a failed container start or smoke check still fails the job.
+if [[ -z "${GATEWAY_IMAGE:-}" ]] && ! docker image inspect "$IMAGE" >/dev/null 2>&1 &&
+  ! docker pull "$IMAGE"; then
+  IMAGE="public.ecr.aws/docker/library/$IMAGE"
+  echo "Docker Hub pull failed, trying $IMAGE" >&2
+fi
+
 # host ports from Docker (free ones): runs from other worktrees at the same time don't collide
 docker run -d --name "$NAME" -p 127.0.0.1::8080 \
   -e TRAFFIC_UPSTREAM=127.0.0.1:1 "${site[@]}" \

@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { createReadStream, statSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -186,6 +187,7 @@ const geocoder = process.env.OWM_GEOCODER;
 const traffic = process.env.OWM_TRAFFIC;
 
 export default defineConfig({
+  test: { setupFiles: "./scripts/vitest-setup.ts" },
   plugins: [
     react(),
     parallelDownloads(),

@@ -82,6 +82,34 @@ async function chooseStart(page: Page, baseline?: string, passReports = false) {
   return pending;
 }
 
+test("the Start bar leaves room to edit a route in a short sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.addInitScript(() => localStorage.setItem("owm:language", JSON.stringify("de")));
+  await page.route("**/api/route/route", (route) =>
+    route.fulfill({ json: { trip: recorded.trip, alternates: [recorded.trochtelfingen] } }),
+  );
+  await page.goto(
+    "/?dir=9.402225,48.234986;9.211414,48.491951&names=Geisingen|Reutlingen&mode=auto",
+  );
+  const notice = page.locator(".start-from-here");
+  await expect(notice).toBeVisible();
+  const transit = page.locator("[data-mode=transit]");
+  await transit.click({ trial: true });
+  const origin = page.getByRole("combobox", { name: "Start", exact: true });
+  await origin.click();
+  await expect(origin).toBeFocused();
+  await origin.blur();
+
+  await page.setViewportSize({ width: 320, height: 300 });
+  await page.locator(".start-button").click({ trial: true });
+  await expect(notice).toBeInViewport();
+  await transit.click({ trial: true });
+  // With enough space, Start and its notice stay in reach at the top of the sheet.
+  await page.setViewportSize({ width: 320, height: 560 });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await expect(transit).toBeInViewport();
+});
+
 test("a route from a shared place fits clear of the directions panel", async ({
   page,
   context,

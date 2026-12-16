@@ -1581,12 +1581,21 @@ details[open] > summary:not(.plain)::after {
 
 /* what scrolls into view (a focused route, an opened card) stops above the stuck summary
    (--summary-h: its measured height, set by StickySummary) */
-.panel-body:has(.route-summary) {
+.panel-body:has(.route-summary:not(.inline)) {
   scroll-padding-bottom: calc(var(--summary-h, 96px) + 8px);
 }
 
+.route-summary.inline {
+  position: static;
+}
+
+/* Keep the measured height stable when switching between sticky and inline. */
+.route-summary.inline,
 .route-summary.stuck {
   padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+
+.route-summary.stuck {
   box-shadow:
     0 -1px 0 var(--border),
     0 -8px 16px -8px rgb(0 0 0 / 0.18);

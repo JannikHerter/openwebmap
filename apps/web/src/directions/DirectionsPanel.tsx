@@ -523,11 +523,12 @@ function trackActivity() {
 
 /**
  * The selected route's time and Start. While it is below the visible part of the panel (a
- * phone with alternatives) it stays at the panel's bottom edge, so Start is always in reach.
+ * phone with alternatives) it stays at the panel's bottom edge if there's room to edit above it.
  */
 function StickySummary({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
+  const [inline, setInline] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
     const root = el?.closest(".panel-body");
@@ -545,8 +546,13 @@ function StickySummary({ children }: { children: ReactNode }) {
     // what scrolls into view (a focused control, an opened card) stops above it: its height
     // depends on the lines it has and the width (see .panel-body scroll-padding-bottom)
     const panel = root as HTMLElement;
-    const measure = () =>
-      panel.style.setProperty("--summary-h", `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    const measure = () => {
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      // Leave space for a full row of travel modes and its gap. In short windows or
+      // at high zoom, let Start scroll with the directions instead of covering the form.
+      setInline(panel.clientHeight - height < 96);
+      panel.style.setProperty("--summary-h", `${height}px`);
+    };
     // now (a layout effect runs before the effects that scroll something into view), and on
     // every change of size
     measure();
@@ -558,7 +564,8 @@ function StickySummary({ children }: { children: ReactNode }) {
     const inPanel = focused && focused !== el && root.contains(focused) && !el.contains(focused);
     if (inPanel && activity.focused > activity.scrolled) reveal(focused);
     const sized = new ResizeObserver(measure);
-    sized.observe(el);
+    sized.observe(el, { box: "border-box" });
+    sized.observe(panel);
     return () => {
       observer.disconnect();
       sized.disconnect();
@@ -566,7 +573,7 @@ function StickySummary({ children }: { children: ReactNode }) {
     };
   }, []);
   return (
-    <div className={`route-summary${stuck ? " stuck" : ""}`} ref={ref}>
+    <div className={`route-summary${inline ? " inline" : stuck ? " stuck" : ""}`} ref={ref}>
       {children}
     </div>
   );
