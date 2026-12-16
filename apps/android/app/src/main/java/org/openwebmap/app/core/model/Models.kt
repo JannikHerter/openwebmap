@@ -111,6 +111,8 @@ data class RouteOptions(
     val hikeDifficulty: Int = DEFAULT_HIKE_DIFFICULTY,
     /** Car: at most 100 km/h, which saves fuel (or battery) on motorways. */
     val eco: Boolean = false,
+    /** Personal speeds in km/h, kept on this device (never part of shared links). */
+    val speeds: Map<TravelMode, Double> = emptyMap(),
     /** Car: an electric car's range on a full battery in km (0 = not electric). */
     val evRangeKm: Int = 0,
     /** On a car trip planned ahead: route around closures scheduled for that time. */
@@ -133,6 +135,17 @@ data class RouteOptions(
      */
     @kotlinx.serialization.Transient val wheelchair: Boolean = false,
 ) {
+    fun speedRange(mode: TravelMode): IntRange? = when (mode) {
+        TravelMode.CAR -> if (vehicle == Vehicle.CAR && !eco) 60..250 else null
+        TravelMode.BIKE -> 5..60
+        TravelMode.WALK -> if (wheelchair) null else 1..25
+    }
+
+    fun routeSpeed(mode: TravelMode): Double? {
+        val range = speedRange(mode) ?: return null
+        return speeds[mode]?.takeIf { it >= range.first && it <= range.last }
+    }
+
     /** An electric car (its energy in kWh, charging stops when the range doesn't do). */
     val electric: Boolean get() = vehicle == Vehicle.CAR && evRangeKm > 0
 }
@@ -205,6 +218,8 @@ data class Route(
     val plannedImpossible: Boolean = false,
     /** Part of the route's schedule couldn't be looked up: closures there may be missing. */
     val plannedIncomplete: Boolean = false,
+    /** Don't compare times if a stretch could not be timed at the personal speed. */
+    val speedIncomplete: Boolean = false,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?

@@ -336,7 +336,7 @@ private fun activeOptions(prefs: Prefs): Int {
         TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle.supportsEco && o.eco)
         TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
         TravelMode.WALK -> listOf(prefs.wheelchair, !prefs.wheelchair && o.walkType == WalkType.HIKE)
-    }.count { it } + (if (o.avoidFerries) 1 else 0)
+    }.count { it } + listOf(o.avoidFerries, prefs.routing.routeSpeed(prefs.mode) != null).count { it }
 }
 
 /**
@@ -586,7 +586,7 @@ internal val BikeType.label: Int
     }
 
 /** A number of the options being typed in: a truck's height or weight, an electric car's range. */
-private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE }
+private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE, SPEED }
 
 /**
  * The options of the tab (web: DirectionsPanel.tsx `RouteOptionsForm`): the vehicle and what
@@ -597,6 +597,14 @@ private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE }
 private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
     val o = prefs.routeOptions
     var editing by remember { mutableStateOf<OptionField?>(null) }
+    val mode = prefs.mode
+    val range = prefs.routing.speedRange(mode)
+    val speed = prefs.routing.routeSpeed(mode)
+    val speedLabel = stringResource(when (mode) {
+        TravelMode.CAR -> R.string.motorwaySpeed
+        TravelMode.BIKE -> R.string.cyclingSpeed
+        TravelMode.WALK -> R.string.walkingSpeed
+    })
     // all of them in view, wrapped over lines (in one scrolling row the last ones were never seen)
     FlowRow(
         Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("optionsCard"),
@@ -660,10 +668,29 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 }
             }
         }
+        if (!prefs.transit && range != null) {
+            FilterChip(
+                speed != null,
+                { editing = OptionField.SPEED },
+                { Text(if (speed == null) speedLabel else "$speedLabel · ${number(speed)}") },
+                Modifier.testTag("routeSpeed"),
+            )
+        }
         if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
     }
     when (editing) {
         null -> Unit
+        OptionField.SPEED -> if (range != null) NumberDialog(
+            title = speedLabel,
+            initial = speed?.let(::number).orEmpty(),
+            placeholder = stringResource(R.string.speedAuto),
+            hint = "${range.first}–${range.last}" + if (mode == TravelMode.CAR) " · ${stringResource(R.string.motorwaySpeedHint)}" else "",
+            parse = { text ->
+                if (text.isBlank()) 0.0
+                else text.replace(',', '.').toDoubleOrNull()?.takeIf { it >= range.first && it <= range.last }
+            },
+            onDismiss = { editing = null },
+        ) { v -> vm.setOptions(o.copy(speeds = if (v == 0.0) o.speeds - mode else o.speeds + (mode to v))) }
         OptionField.EV_RANGE -> NumberDialog(
             title = stringResource(R.string.evRange),
             initial = if (o.electric) o.evRangeKm.toString() else "",
@@ -712,7 +739,7 @@ private fun <T> ChoiceChip(label: String, selected: Boolean, choices: List<Pair<
 
 /** A number typed in (a truck's height or weight, a range); `parse` says what is taken. */
 @Composable
-private fun NumberDialog(title: String, initial: String, parse: (String) -> Double?, onDismiss: () -> Unit, placeholder: String? = null, onValue: (Double) -> Unit) {
+private fun NumberDialog(title: String, initial: String, parse: (String) -> Double?, onDismiss: () -> Unit, placeholder: String? = null, hint: String? = null, onValue: (Double) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     val parsed = parse(text)
     AlertDialog(
@@ -725,6 +752,7 @@ private fun NumberDialog(title: String, initial: String, parse: (String) -> Doub
                 singleLine = true,
                 isError = parsed == null,
                 placeholder = placeholder?.let { { Text(it) } },
+                supportingText = hint?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.testTag("numberField"),
             )

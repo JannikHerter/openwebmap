@@ -418,6 +418,11 @@
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
     <string name="wheelchairStepsShort">Diese Route hat Stufen oder eine Rolltreppe</string>
+    <string name="motorwaySpeed">Tempo auf Autobahnen ohne Tempolimit (km/h)</string>
+    <string name="cyclingSpeed">Fahrradtempo (km/h)</string>
+    <string name="walkingSpeed">Gehtempo (km/h)</string>
+    <string name="speedAuto">Automatisch</string>
+    <string name="motorwaySpeedHint">Ändert nur die geschätzte Fahrzeit. Gemessene Verkehrsdaten haben Vorrang.</string>
     <string name="ecoRoute">Spritsparend (höchstens 100 km/h)</string>
     <string name="truckHeight">Höhe (m)</string>
     <string name="truckWeight">Gewicht (t)</string>

@@ -69,6 +69,18 @@ describe("reducer", () => {
     const back = reducer(left, { type: "restore", snapshot: snapshotOf(tour) });
     expect(back.options.walkType).toBe("hike");
     expect(back.beforeTour?.options).toEqual(driving.options);
+    // Back in either direction keeps the device speed, even after a trip-only change.
+    const speeds = { pedestrian: 5 };
+    const saved = reducer(left, { type: "setOptions", options: { speeds } });
+    const reopened = reducer(saved, { type: "restore", snapshot: snapshotOf(tour) });
+    expect(reopened.beforeTour?.options.speeds).toEqual(speeds);
+    const changed = reducer(reopened, {
+      type: "setOptions",
+      options: { speeds: { pedestrian: 4 } },
+    });
+    expect(
+      reducer(changed, { type: "restore", snapshot: snapshotOf(driving) }).options.speeds,
+    ).toEqual(speeds);
     // and back from it to before: no Tour any more
     expect(
       reducer(back, { type: "restore", snapshot: snapshotOf(driving) }).beforeTour,
