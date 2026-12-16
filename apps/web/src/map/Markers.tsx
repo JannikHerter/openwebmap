@@ -17,9 +17,12 @@ function markerElement(className: string, label?: string): HTMLElement {
 /** Selected place and route waypoints. Waypoints can be dragged. */
 export function Markers() {
   const map = useMap();
-  const { view, place, waypoints, anchor } = useAppState();
+  const { view, place, waypoints, anchor, addPlace } = useAppState();
+  const dispatch = useDispatch();
   const placeMarker = useRef<maplibregl.Marker | null>(null);
   const lastFlown = useRef<string | undefined>(undefined);
+  // the form of "Add a missing place" the map last flew to (each opening has its own id)
+  const addPlaceFlown = useRef<number | undefined>(undefined);
 
   // The initial URL can identify a place without including a camera. On a fresh
   // page there is no previous map to fly from.
@@ -38,6 +41,35 @@ export function Markers() {
       })
         .setLngLat(anchor.lngLat)
         .addTo(map);
+      return;
+    }
+    // "Add a missing place": its pin, dragged (or the map tapped, MapInteractions) to the spot,
+    // until the note is sent
+    if (view === "addPlace" && addPlace) {
+      const marker = new gl.Marker({
+        element: markerElement("pin"),
+        anchor: "bottom",
+        draggable: !addPlace.sent && !addPlace.sending,
+      })
+        .setLngLat(addPlace.lngLat)
+        .addTo(map);
+      marker.on("dragend", () => {
+        const { lng, lat } = marker.getLngLat();
+        dispatch({ type: "moveAddPlace", lngLat: [lng, lat] });
+      });
+      placeMarker.current = marker;
+      // close enough to put it on an entrance, once when the form opens. Not from a search:
+      // its pin is only the map's centre, the user finds the place on the map first.
+      if (addPlaceFlown.current !== addPlace.form) {
+        addPlaceFlown.current = addPlace.form;
+        if (addPlace.placed && (!map.getBounds().contains(addPlace.lngLat) || map.getZoom() < 17))
+          map.flyTo({
+            center: addPlace.lngLat,
+            zoom: Math.max(map.getZoom(), 17),
+            padding: mapPadding(40),
+            duration: 800,
+          });
+      }
       return;
     }
     // "reachable within": the starting point of the area
@@ -77,19 +109,21 @@ export function Markers() {
         });
       }
     }
-  }, [map, view, place, anchor, linked]);
+  }, [map, view, place, anchor, linked, addPlace, dispatch]);
 
   // On phones the sheet grows to its height after the camera moved: if it now covers the
-  // place's pin, bring the pin back into the part of the map that is still visible.
+  // place's pin (or the pin of "Add a missing place"), bring the pin back into the part of
+  // the map that is still visible.
   const shownPlace = useRef<{ view: string; lngLat?: LngLat }>({ view });
-  shownPlace.current = { view, ...(place ? { lngLat: place.lngLat } : {}) };
+  const pinned = view === "addPlace" ? addPlace?.lngLat : place?.lngLat;
+  shownPlace.current = { view, ...(pinned ? { lngLat: pinned } : {}) };
   const recentreTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSheetChange = useCallback(
     function afterResize() {
       clearTimeout(recentreTimer.current);
       recentreTimer.current = setTimeout(() => {
         const { view: v, lngLat } = shownPlace.current;
-        if (!map || v !== "place" || !lngLat) return;
+        if (!map || (v !== "place" && v !== "addPlace") || !lngLat) return;
         // Changing the padding with easeTo interrupts a flight to the selected place.
         // Let the zoom finish before checking whether the pin needs to move.
         if (map.isMoving()) {

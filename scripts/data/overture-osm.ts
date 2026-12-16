@@ -1,6 +1,7 @@
 /**
  * OSM's named places of the region as points, for finding the Overture places OSM has already
- * (overture-places.sql): one JSON object a line, `{lon, lat, name, brand, brand_wikidata}`.
+ * (overture-places.sql): one JSON object a line, `{lon, lat, name, names, brand,
+ * brand_wikidata}`.
  *
  * Input: osmium export (GeoJSONSeq) of the shops, amenities, offices … with a name or brand on
  * stdin; output on stdout. Used by build-overture.sh.
@@ -11,28 +12,50 @@ import { geoJsonSeq } from "./lines.ts";
 export interface OsmPlace {
   lon: number;
   lat: number;
+  /** its name, whose words the SQL compares too */
   name?: string;
+  /** every name it goes by (NAME_KEYS, a list split at ";"), each compared as a whole */
+  names?: string[];
   brand?: string;
   brand_wikidata?: string;
 }
 
+/** The tags whose names an Overture copy of the place may carry (build-overture.sh's osmium
+ *  filter keeps the objects with any of them). A renamed shop keeps its old name in
+ *  `old_name`, a closed one in `disused:name` or `old_name`: Overture's listing is often still
+ *  that one. */
+export const NAME_KEYS = [
+  "name",
+  "alt_name",
+  "official_name",
+  "short_name",
+  "old_name",
+  "disused:name",
+] as const;
+
 const text = (v: unknown): string | undefined =>
   typeof v === "string" && v.trim() ? v.trim() : undefined;
 
-/** The object as a point with its names, or undefined without a point or a name. A closed
- *  shop's name often moves to `disused:name` or `old_name`: Overture's copy of it is that one. */
+/** The object as a point with its names, or undefined without a point or a name. */
 export function osmPlace(f: Input): OsmPlace | undefined {
   const tags = f.properties ?? {};
+  // (a closed shop's name: Overture's copy of it is that one)
   const name = text(tags.name) ?? text(tags["disused:name"]) ?? text(tags.old_name);
+  const names = [
+    ...new Set(
+      NAME_KEYS.flatMap((k) => (text(tags[k]) ?? "").split(";")).flatMap((n) => text(n) ?? []),
+    ),
+  ];
   const brand = text(tags.brand);
   const at = pointOf(f.geometry);
-  if ((!name && !brand) || !at) return undefined;
+  if ((names.length === 0 && !brand) || !at) return undefined;
   const [lon = 0, lat = 0] = at;
   const wikidata = text(tags["brand:wikidata"]);
   return {
     lon,
     lat,
     ...(name ? { name } : {}),
+    ...(names.length ? { names } : {}),
     ...(brand ? { brand } : {}),
     ...(wikidata ? { brand_wikidata: wikidata } : {}),
   };

@@ -244,6 +244,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 if (vm.ui.value.measure != null) return vm.measureAdd(at)
                 // navigating: a tap anywhere else on the map (a place, a label too) closes a closure's card
                 if (navigating && tap !is MapTap.Event) vm.closeNavEvent()
+                // "Add a missing place": a tap puts its pin there, also on a label (web: MapInteractions)
+                if (vm.ui.value.panel == Panel.ADD_PLACE) return vm.moveAddPlace(at)
                 when (tap) {
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)
@@ -760,7 +762,7 @@ private fun MapEffects(
     val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {
         val markers = buildList {
             // the watched live location, with or without a trip (web: LiveView's blue dot)
             ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
@@ -783,6 +785,8 @@ private fun MapEffects(
                     if (!prefs.transit) ui.meetingShown(prefs.mode).forEach { add(it.place to "meet") }
                     // the suggested charging stops, before they are added (web: EvStops.tsx's green dots)
                     if (!prefs.transit) ui.ev?.stops?.forEach { add(org.openwebmap.app.core.model.Place(id = it.location.id, name = it.location.name.orEmpty(), lngLat = it.location.at) to "charge") }
+                } else if (ui.panel == Panel.ADD_PLACE) {
+                    ui.addPlace?.let { add(org.openwebmap.app.core.model.Place(id = "addPlace", name = "", lngLat = it.at) to "selected") }
                 } else if (ui.panel != Panel.MEASURE) {
                     ui.place?.let { add(it to "selected") }
                 }

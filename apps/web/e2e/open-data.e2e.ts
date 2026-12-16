@@ -82,6 +82,13 @@ test("hiking and cycling routes come from our own tiles and are remembered", asy
 });
 
 test("public transport lines come from our own tiles, a click names them", async ({ page }) => {
+  // Keep the area card over the map even when the geocoder is unavailable. On mobile
+  // it can cover the first tram line midpoint inside the usual control margins.
+  await page.route("**/api/search/reverse?*radius=3", (route) =>
+    route.fulfill({
+      json: { features: [{ properties: { district: "Altstadt-Süd", city: "Cologne" } }] },
+    }),
+  );
   await page.goto("/#map=15/50.9365/6.9455"); // Köln Neumarkt: trams, Stadtbahn, buses
   if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
   await mapReady(page);
@@ -93,30 +100,34 @@ test("public transport lines come from our own tiles, a click names them", async
   await expect.poll(() => hasLayer(page, "owm-pt-urban")).toBe(true);
   await expect.poll(() => hasLayer(page, "owm-pt-dim")).toBe(true);
   await page.keyboard.press("Escape");
-  // a point on a drawn line, in pixels, away from the controls
-  const pointOnLine = () =>
-    page.evaluate(() => {
+  await expect(page.locator(".area-card")).toBeVisible();
+  const pointOnLine = await page.waitForFunction(
+    () => {
       const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-      const { width, height } = map.getCanvas().getBoundingClientRect();
+      const canvas = map.getCanvas();
+      const { left, top, width, height } = canvas.getBoundingClientRect();
       for (const f of map.queryRenderedFeatures({ layers: ["owm-pt-urban"] })) {
         if (f.geometry.type !== "LineString") continue;
         const at = f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
         const { x, y } = map.project(at as [number, number]);
         if (x < 50 || y < 120 || x > width - 80 || y > height - 50) continue;
+        if (document.elementFromPoint(left + x, top + y) !== canvas) continue;
         // not at a POI: the line gives way to that (MapInteractions.transitLineYields)
         const near: [[number, number], [number, number]] = [
           [x - 8, y - 8],
           [x + 8, y + 8],
         ];
-        if (!map.queryRenderedFeatures(near, { layers: ["pois"] }).length) return { x, y };
+        if (!map.queryRenderedFeatures(near, { layers: ["pois"] }).length)
+          return { x: left + x, y: top + y };
       }
       return null;
-    });
-  await expect.poll(pointOnLine, { timeout: 20_000 }).not.toBeNull();
-  const xy = await pointOnLine();
+    },
+    null,
+    { timeout: 20_000 },
+  );
+  const xy = await pointOnLine.jsonValue();
   if (!xy) throw new Error("no line in view");
-  const box = await page.locator(".map canvas").boundingBox();
-  await page.mouse.click((box?.x ?? 0) + xy.x, (box?.y ?? 0) + xy.y);
+  await page.mouse.click(xy.x, xy.y);
   await expect(page.locator(".route-popup")).toContainText(
     /Tram|Light rail|Suburban rail|Metro|Train|Bus/,
   );
@@ -127,21 +138,24 @@ test("public transport lines come from our own tiles, a click names them", async
   await mapReady(page);
   await expect.poll(() => hasLayer(page, "owm-pt-urban")).toBe(true);
   await mapIdle(page);
+  await expect(page.locator(".area-card")).toBeVisible();
   const stop = await page.evaluate(() => {
     const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-    const { width, height } = map.getCanvas().getBoundingClientRect();
+    const canvas = map.getCanvas();
+    const { left, top, width, height } = canvas.getBoundingClientRect();
     const lines = ["owm-pt-urban", "owm-pt-rail", "owm-pt-bus"];
     for (const f of map.queryRenderedFeatures({ layers: ["pois"] })) {
       if (f.geometry.type !== "Point") continue;
       const { x, y } = map.project(f.geometry.coordinates as [number, number]);
       if (x < 50 || y < 120 || x > width - 80 || y > height - 50) continue;
-      if (map.queryRenderedFeatures([x, y], { layers: lines }).length) return { x, y };
+      if (document.elementFromPoint(left + x, top + y) !== canvas) continue;
+      if (map.queryRenderedFeatures([x, y], { layers: lines }).length)
+        return { x: left + x, y: top + y };
     }
     return null;
   });
   if (!stop) throw new Error("no stop on a line in view");
-  const canvas = await page.locator(".map canvas").boundingBox();
-  await page.mouse.click((canvas?.x ?? 0) + stop.x, (canvas?.y ?? 0) + stop.y);
+  await page.mouse.click(stop.x, stop.y);
   await expect(page.locator(".place-card h2")).toBeVisible();
   await expect(page.locator(".route-popup")).toHaveCount(0);
 });

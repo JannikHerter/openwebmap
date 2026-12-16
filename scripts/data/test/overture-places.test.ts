@@ -79,6 +79,28 @@ const PLACES: Fixture[] = [
     at: [6.9521, 50.9401],
     hierarchy: ["health_care", "physical_therapy"],
   },
+  // OSM has it under its new name, with this one as old_name; 170 m away, where only the same
+  // name (or brand) counts
+  {
+    id: "ov-renamed",
+    name: "Schuhhaus Kleinert",
+    at: [6.975, 50.955],
+    hierarchy: ["shopping", "shoe_store"],
+  },
+  // OSM has it with this brand, no name but an official name, 170 m away
+  {
+    id: "ov-brand",
+    name: "Kamps",
+    at: [6.985, 50.955],
+    hierarchy: ["food_and_drink", "bakery"],
+  },
+  // next door to an OSM place whose alt_name shares only the quarter's name: not OSM's
+  {
+    id: "ov-neighbour",
+    name: "Reifendienst Ehrenfeld",
+    at: [6.9201, 50.9501],
+    hierarchy: ["automotive", "automotive_repair", "tire_shop"],
+  },
   // not taken: unsure, closed, abroad, a dropped and an unlisted category
   {
     id: "ov-unsure",
@@ -140,11 +162,34 @@ const PLACES: Fixture[] = [
   },
 ];
 
+// as overture-osm.ts writes them
 const OSM = [
-  { lon: 6.957, lat: 50.941, name: "Cafe Reichard" },
-  { lon: 6.955, lat: 50.939, name: "Lidl", brand: "Lidl", brand_wikidata: "Q151954" },
-  { lon: 6.952, lat: 50.9395, name: "Praxis Schwaderlapp" },
-  { lon: 6.953, lat: 50.943, name: "Oezlem" },
+  { lon: 6.957, lat: 50.941, name: "Cafe Reichard", names: ["Cafe Reichard"] },
+  {
+    lon: 6.955,
+    lat: 50.939,
+    name: "Lidl",
+    names: ["Lidl"],
+    brand: "Lidl",
+    brand_wikidata: "Q151954",
+  },
+  { lon: 6.952, lat: 50.9395, name: "Praxis Schwaderlapp", names: ["Praxis Schwaderlapp"] },
+  { lon: 6.953, lat: 50.943, name: "Oezlem", names: ["Oezlem"] },
+  // name=Laufwerk Sneakers, old_name=Schuhhaus Kleinert
+  {
+    lon: 6.975,
+    lat: 50.9565,
+    name: "Laufwerk Sneakers",
+    names: ["Laufwerk Sneakers", "Schuhhaus Kleinert"],
+  },
+  { lon: 6.985, lat: 50.9565, names: ["Kamps Bäckerei Bahnhof West"], brand: "Kamps" },
+  // alt_name=Pizzakurier Ehrenfeld: a word its neighbour has too, which doesn't make it OSM's
+  {
+    lon: 6.92,
+    lat: 50.95,
+    name: "Pizzeria Roma",
+    names: ["Pizzeria Roma", "Pizzakurier Ehrenfeld"],
+  },
 ];
 
 let dir = "";
@@ -189,6 +234,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     expect(names.sort()).toEqual([
       "Friseur Haarscharf",
       "Pizzeria Bella",
+      "Reifendienst Ehrenfeld",
       "Zahnarztpraxis Dr. Mehring",
     ]);
   });
@@ -246,7 +292,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
   it("counts per source", () => {
     const csv = readFileSync(join(out(), "stats.csv"), "utf8").trim().split("\n");
     expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added");
-    expect(csv).toContain("meta,7,4,1,2");
+    expect(csv).toContain("meta,10,6,1,3");
     expect(csv).toContain("BrightQuery,1,0,0,1");
     expect(csv).toContain("NewSource,1,0,0,0");
   });

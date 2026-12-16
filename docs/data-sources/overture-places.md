@@ -63,13 +63,19 @@ What we checked (2026-12), with the texts it rests on:
    added there. Every value is a POI kind the map draws in its extra layer (test).
 3. **Leaving out what OSM has**: OSM's named shops, amenities, offices, health places,
    crafts, tourism, leisure and clubs (also `disused:shop`/`disused:amenity`: a shop OSM
-   knows is closed isn't open in Overture either; its name is often `disused:name` or
-   `old_name` by then), as points (`overture-osm.ts`). An
+   knows is closed isn't open in Overture either), as points with every name they go by
+   (`overture-osm.ts`): `name`, `alt_name`, `official_name`, `short_name`, `old_name` and
+   `disused:name` (a renamed shop, `name=Neu` with `old_name=Alt`, is often still "Alt" in
+   Overture; a closed one's name is often `disused:name` or `old_name` by then). An
    Overture place is OSM's if one of them is within 200 m and has the same brand
-   (`brand:wikidata`), a name ≥ 0.9 alike (Jaro-Winkler on folded names), or within 150 m a
-   name that contains the other or shares a rare word (one in ≤ 300 names of the region,
-   not "praxis", "gmbh", "restaurant" …: "Physiotherapie Schwaderlapp" is OSM's "Praxis
-   Schwaderlapp"), or within 30 m any word. Then Overture's own doubles (the same name within
+   (`brand:wikidata`), one of its names ≥ 0.9 alike (Jaro-Winkler on folded names), or within
+   150 m one of its names that contains the other, or within 150 m a name that shares a rare
+   word with OSM's `name` or brand (one in ≤ 300 names of the region, not "praxis", "gmbh",
+   "restaurant" …: "Physiotherapie Schwaderlapp" is OSM's "Praxis Schwaderlapp"), or within
+   30 m any word. The other names count only as a whole: alt and official names often carry
+   the town ("A&O Dortmund Hauptbahnhof"), and with their words a test build dropped 2,153
+   more places, 12 of a sample of 20 the wrong ones (a massage parlour next to a bakery that
+   is also "… Wiedikon"). Then Overture's own doubles (the same name within
    50 m, mostly one place from two of its sources): the surer one stays.
 4. **Out**: `data/overture/places.geojsonl` (points: `kind`, `kind_detail`, `name`, `overture`
    = the source; id = a hash × 10 + 4, which no OSM point of the layer has) and
@@ -97,17 +103,22 @@ click on it opens a card from the map label (name, kind and the source's credit)
 
 | Source | Places of our kinds | Already in OSM | Overture's doubles | Added |
 |---|---:|---:|---:|---:|
-| Meta | 800,867 | 441,366 | 2,760 | 356,741 |
-| BrightQuery | 597,517 | 203,326 | 244 | 393,947 |
-| Microsoft | 264,572 | 102,469 | 655 | 161,448 |
-| Foursquare | 181,653 | 48,101 | 651 | 132,901 |
-| Uberall | 66,494 | 31,127 | 298 | 35,069 |
-| All the Places | 33,530 | 18,675 | 141 | 14,714 |
-| Krick, PinMeTo, DAC, OpenTravel | 7,333 | 3,446 | 4 | 3,883 |
-| **All** | **1,951,966** | **848,510** | **4,753** | **1,098,703** |
+| Meta | 800,867 | 443,249 | 2,724 | 354,894 |
+| BrightQuery | 597,517 | 204,387 | 242 | 392,888 |
+| Microsoft | 264,572 | 103,444 | 651 | 160,477 |
+| Foursquare | 181,653 | 49,033 | 641 | 131,979 |
+| Uberall | 66,494 | 31,192 | 298 | 35,004 |
+| All the Places | 33,530 | 18,708 | 140 | 14,682 |
+| Krick, PinMeTo, DAC, OpenTravel | 7,333 | 3,450 | 4 | 3,879 |
+| **All** | **1,951,966** | **853,463** | **4,700** | **1,093,803** |
 
-(The areas below are from the run before names in capitals were folded, which took out 309
-places in all.)
+Comparing OSM's other names (`old_name`, `alt_name` …, not only `name`) took out 4,900 more
+places in all (1,098,703 → 1,093,803 on the same inputs), 25 in Köln centre (4,460 → 4,435).
+In a random sample of 20, 18 were OSM's place under another name (mostly renamed: Penny →
+Netto, Marktkauf → E-Center, McDonald's → Burger King, Dänisches Bettenlager → JYSK); the
+two that weren't: a locksmith "im Realkauf" next to a Kaufland with `old_name=Real`, and a
+restaurant named after the theatre next door. The areas below are from a run before that,
+and before names in capitals were folded (which took out 309 places in all).
 
 | Area | Named OSM places | Overture adds | of them health | shops | food | services |
 |---|---:|---:|---:|---:|---:|---:|

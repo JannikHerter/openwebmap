@@ -1,5 +1,14 @@
 import { PMTiles } from "pmtiles";
-import { expect, type Locator, mapIdle, type Page, type Request, test } from "./fixtures.ts";
+import { REQUEST_TIMEOUT_MS } from "../src/lib/http.ts";
+import {
+  expect,
+  type Locator,
+  mapIdle,
+  type Page,
+  type Request,
+  retryRateLimit,
+  test,
+} from "./fixtures.ts";
 
 test("map loads and shows the search box", async ({ page }) => {
   const errors: string[] = [];
@@ -146,11 +155,22 @@ test("public transport in Belgium says why there is no connection", async ({ pag
 });
 
 test("directions from a shared link show a route with live traffic info", async ({ page }) => {
+  // With no delay the summary needs coverage. During a restart the gateway returned 502 for
+  // nearly 14 s, almost the app's entire request timeout. Wait for the real sources list
+  // before opening the link and give it unchanged to the app's matching GET.
+  const url = "/api/traffic/v1/sources";
+  const response = await retryRateLimit(
+    () => page.request.get(url, { timeout: REQUEST_TIMEOUT_MS }),
+    30_000,
+    { retryBadGateway: true },
+  );
+  await expect(response).toBeOK();
+  await page.route(url, (route) =>
+    route.request().method() === "GET" ? route.fulfill({ response }) : route.fallback(),
+  );
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".route-summary")).toContainText("min");
-  // With no delay, the summary waits for coverage. The fixture retries a rate-limited
-  // sources request for up to 12 s.
   await expect(page.locator(".traffic-summary")).toBeVisible({ timeout: 15_000 });
 });
 
@@ -1037,10 +1057,17 @@ test("a lazily loaded view dropped while the page loads: the app's reload and th
 // the basemap's requests carry their byte range in the URL (src/map/pmtiles.ts)
 const BASEMAP = /\/tiles\/basemap\.pmtiles(\?|$)/;
 
-test("a failing basemap says so instead of a blank map", async ({ page }) => {
+test("a failing basemap says so instead of a blank map", async ({ page, devBuild }) => {
   await page.route(BASEMAP, (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto("/#map=12/50.94/6.96");
+  // The alert must survive the initial layer visibility events after a fast 503.
+  if (devBuild) await mapIdle(page);
   await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now");
+  // At 400% browser zoom the home panel used to cover the alert and intercept Retry.
+  await page.setViewportSize({ width: 320, height: 203 });
+  await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await page.getByRole("combobox").click({ trial: true, timeout: 5_000 });
+  await page.getByRole("button", { name: "Try again" }).click({ trial: true, timeout: 5_000 });
 });
 
 test("a basemap that never answers says so after a while", async ({ page }) => {

@@ -248,7 +248,37 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+
+/**
+ * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
+ * until the note is sent), what is filled in and how sending went. Kept here, not in the
+ * panel: turning the phone moves the panel between the sheet and the side, which would forget
+ * it, and the note is sent even when the panel goes away meanwhile.
+ */
+data class AddPlaceUi(
+    val at: LngLat,
+    /** The name searched for at first, then what is typed. */
+    val name: String = "",
+    /**
+     * Whether the user put the pin there. From a search it starts where the map looks, which
+     * isn't where the place is: the note waits until a tap placed it.
+     */
+    val placed: Boolean = true,
+    val kindId: String? = null,
+    val hours: String = "",
+    val website: String = "",
+    val phone: String = "",
+    val note: String = "",
+    val sending: Boolean = false,
+    /** Sent: the pin stays where the note is. */
+    val result: NoteResult? = null,
+    val saved: Boolean = false,
+    /** Which form this is: a note sent for one that was closed meanwhile isn't another's. */
+    val form: Int = 0,
+) {
+    val sent: NoteResult.Sent? get() = result as? NoteResult.Sent
+}
 
 /**
  * The street photo viewer (web: street/StreetViewer.tsx): near `at` (a place's name, or null
@@ -475,6 +505,8 @@ data class UiState(
     val reach: ReachUi? = null,
     /** The points of a distance being measured: taps on the map add points (web: state.tsx `measure`). */
     val measure: List<LngLat>? = null,
+    /** "Add a missing place": its pin (web: state.tsx `addPlace`). */
+    val addPlace: AddPlaceUi? = null,
     /** The traffic feeds and how fresh they are (the traffic panel); null until they came. */
     val trafficSources: SourcesResponse? = null,
     /** The last look at them failed. */
@@ -965,6 +997,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
                 Panel.MEASURE -> next.copy(measure = null)
+                Panel.ADD_PLACE -> next.copy(addPlace = null)
                 Panel.TIMELINE -> next.copy(timeline = null)
                 Panel.HIKES -> next.copy(hikes = null)
                 else -> next
@@ -1711,6 +1744,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportProblem(at: LngLat, name: String?, text: String, overture: String? = null): NoteResult =
         c.placeInfo.reportProblem(at, noteText(name, text, overture))
 
+    // ---- "Add a missing place" (web: ui/AddPlacePanel.tsx) --------------------------------------
+
+    private var addPlaceForms = 0
+
+    /**
+     * The form, its pin at `at`, and the map close enough to put it on an entrance; `name`: what
+     * was searched for. `placed` false: `at` is only where the map looks (from a search), the
+     * map stays where it is and the user taps the place first.
+     */
+    fun openAddPlace(at: LngLat, name: String = "", placed: Boolean = true) {
+        _ui.update { it.copy(addPlace = AddPlaceUi(at, name.trim(), placed = placed, form = ++addPlaceForms)) }
+        push(Panel.ADD_PLACE)
+        if (placed) _camera.trySend(CameraCommand.FlyTo(at, max(viewZoom, 17.0)))
+    }
+
+    /** From a search that didn't find it: the pin where the map looks (else the phone's position). */
+    fun addMissingPlace(name: String) {
+        val at = viewCenter ?: currentFix()?.lngLat ?: return
+        openAddPlace(at, name, placed = false)
+    }
+
+    /** What is typed or chosen in the form. */
+    fun editAddPlace(change: (AddPlaceUi) -> AddPlaceUi) = _ui.update { s -> s.addPlace?.let { s.copy(addPlace = change(it)) } ?: s }
+
+    fun moveAddPlace(at: LngLat) = editAddPlace { if (it.sent != null || it.sending) it else it.copy(at = at, placed = true) }
+
+    /** The missing place as an anonymous OpenStreetMap note at its pin (ADR 0006). */
+    fun sendMissingPlace(text: String) {
+        val form = _ui.value.addPlace?.takeIf { it.placed && !it.sending && it.sent == null } ?: return
+        editAddPlace { it.copy(sending = true, result = null) }
+        viewModelScope.launch {
+            val result = c.placeInfo.reportProblem(form.at, text)
+            editAddPlace { if (it.form == form.form) it.copy(sending = false, result = result, at = form.at) else it }
+        }
+    }
+
+    /**
+     * A reported place among the saved ones, with the note's link: a reminder on this phone (a
+     * pin saved there before gets the link after its own note).
+     */
+    fun saveReported(place: Place, note: String) = c.places.update { p ->
+        p.copy(
+            saved = withSaved(p.saved, place).map {
+                when {
+                    it.place.id != place.id || it.note?.contains(note) == true -> it
+                    it.note.isNullOrBlank() -> it.copy(note = note)
+                    else -> it.copy(note = "${it.note}\n$note".take(org.openwebmap.app.core.model.MAX_NOTE))
+                }
+            },
+        )
+    }
+
     /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */
     suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
         c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
@@ -1761,6 +1846,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onMapLongPress(at: LngLat) {
         if (nav.value != null) return
         if (_ui.value.measure != null) return measureAdd(at)
+        if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
         showPlace(pin(at), moveMap = false)
     }
 
@@ -1772,6 +1858,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onMapTapped(at: LngLat) {
         if (_ui.value.measure != null) return measureAdd(at)
+        if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
         if (nav.value != null || viewZoom < 9.0 || _ui.value.panel in ROUTE_PANELS) return
         showPlace(pin(at), moveMap = false)
     }

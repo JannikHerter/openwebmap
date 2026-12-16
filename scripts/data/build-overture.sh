@@ -63,12 +63,12 @@ run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -w /data/overture-build "$IMAGE" "$@"
 }
 # (disused:*: a closed shop OSM still knows of isn't Overture's open one either; its name is
-# often disused:name or old_name by then)
+# often disused:name or old_name by then. The name tags: NAME_KEYS in overture-osm.ts.)
 run osmium tags-filter /data/valhalla/region.osm.pbf nwr/shop nwr/amenity nwr/office \
   nwr/healthcare nwr/craft nwr/tourism nwr/leisure nwr/club nwr/disused:shop \
   nwr/disused:amenity -o pois.osm.pbf --overwrite
-run osmium tags-filter pois.osm.pbf nwr/name nwr/brand nwr/disused:name nwr/old_name \
-  -o named.osm.pbf --overwrite
+run osmium tags-filter pois.osm.pbf nwr/name nwr/alt_name nwr/official_name nwr/short_name \
+  nwr/old_name nwr/disused:name nwr/brand -o named.osm.pbf --overwrite
 run osmium export named.osm.pbf -f geojsonseq --geometry-types=point,polygon \
   -o named.geojsonseq --overwrite
 node "$ROOT/scripts/data/overture-osm.ts" <"$WORK/named.geojsonseq" >"$WORK/osm-places.jsonl"

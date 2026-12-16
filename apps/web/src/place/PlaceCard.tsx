@@ -5,6 +5,7 @@ import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
+import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
 import type { Place } from "../search/photon.ts";
@@ -274,6 +275,17 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           <Icon name="directions" />
           <span>{t("directions")}</span>
         </button>
+        {/* a spot on the map or a house without a place: the one looked for may be missing */}
+        {place.isPin || isBuilding(place) ? (
+          <button
+            type="button"
+            className="action"
+            onClick={() => dispatch({ type: "openAddPlace", lngLat: place.lngLat })}
+          >
+            <Icon name="plus" />
+            <span>{t("addPlaceHere")}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className={`action${isSaved ? " active" : ""}`}

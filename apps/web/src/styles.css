@@ -571,6 +571,18 @@ details[open] > summary:not(.plain)::after {
   color: var(--danger);
 }
 
+/* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
+.place-results > div.result-add-place {
+  align-items: center;
+  border-block-start: 1px solid var(--border);
+  color: var(--accent);
+}
+
+.place-results > div.result-add-place .icon {
+  margin-block-start: 0;
+  color: var(--accent);
+}
+
 .result-name {
   display: block;
   font-weight: 500;
@@ -4875,6 +4887,34 @@ body:has(.measure-bar) .offline-notice {
   margin-top: 10px;
 }
 
+/* "Add a missing place" (ui/AddPlacePanel.tsx): a panel, the map beside it moves the pin */
+.add-place h2 {
+  font-size: 1.3em;
+  line-height: 1.25;
+  padding-top: 8px;
+  margin: 0 0 10px;
+}
+
+.add-place-pin {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+}
+
+.add-place-pin.unplaced {
+  font-weight: 600;
+}
+
+.add-place-pin .icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.add-place .report-actions {
+  margin-block: 12px;
+}
+
 .report-actions {
   display: flex;
   /* "Abbrechen" and the send button side by side don't fit a narrow phone */
@@ -4931,6 +4971,7 @@ body:has(.measure-bar) .offline-notice {
 
 .embed-custom {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-top: 8px;
 }
@@ -5519,6 +5560,28 @@ body:has(.measure-bar) .offline-notice {
   background: var(--bg-elevated);
   color: var(--fg);
   text-align: center;
+}
+
+/* Keep the failure in the home panel's flow so neither search nor the cards cover it. */
+.home-panel .map-failed {
+  position: static;
+  margin-top: 10px;
+  box-shadow: var(--shadow);
+}
+
+@media (max-width: 767px) {
+  /* Let the cards scroll on short screens, but let the search dropdown extend
+     past the panel when it opens. */
+  .panel.home-panel:has(.map-failed):not(:has(.place-results:not(.inline))) {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  /* The tile error already explains an unsaved offline area. The general notice
+     would cover Retry when the translation wraps. */
+  .view-home:has(.map-failed button) .offline-notice {
+    display: none;
+  }
 }
 
 .map-loading {

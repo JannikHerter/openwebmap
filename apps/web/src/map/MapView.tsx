@@ -302,6 +302,25 @@ function addWithoutValidation(map: MapLibreMap) {
   };
 }
 
+const FailureContext = createContext<"map" | "tiles" | null>(null);
+
+export function MapFailure() {
+  const failure = useContext(FailureContext);
+  if (!failure) return null;
+  return failure === "map" ? (
+    <p className="map-failed" role="alert">
+      {t("mapUnavailable")}
+    </p>
+  ) : (
+    <p className="map-failed" role="alert">
+      {navigator.onLine ? t("tilesUnavailable") : t("tilesOffline")}{" "}
+      <button type="button" className="link-button" onClick={() => window.location.reload()}>
+        {t("tryAgain")}
+      </button>
+    </p>
+  );
+}
+
 export function MapView({ children }: { children?: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
@@ -401,6 +420,9 @@ export function MapView({ children }: { children?: ReactNode }) {
       if (e.sourceId === BASEMAP_SOURCE) setTilesFailed(true);
     };
     const onData = (e: maplibregl.MapSourceDataEvent) => {
+      // After a fast 503 MapLibre can still report the source as loaded when its
+      // layers become visible. No data arrived to clear the error.
+      if (e.sourceDataType === "visibility") return;
       if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) {
         drawn.current = true;
         setTilesFailed(false);
@@ -455,21 +477,11 @@ export function MapView({ children }: { children?: ReactNode }) {
     };
   }, [glReady]);
 
+  const failure = failed ? "map" : tilesFailed ? "tiles" : null;
   return (
     <MapContext.Provider value={map}>
       <div ref={container} className="map" />
-      {failed ? (
-        <p className="map-failed" role="alert">
-          {t("mapUnavailable")}
-        </p>
-      ) : tilesFailed ? (
-        <p className="map-failed" role="alert">
-          {navigator.onLine ? t("tilesUnavailable") : t("tilesOffline")}{" "}
-          <button type="button" className="link-button" onClick={() => window.location.reload()}>
-            {t("tryAgain")}
-          </button>
-        </p>
-      ) : slow && !tilesLoaded ? (
+      {!failure && slow && !tilesLoaded ? (
         <p className="map-failed map-loading" aria-live="polite">
           {t("mapLoading")}
         </p>
@@ -477,7 +489,7 @@ export function MapView({ children }: { children?: ReactNode }) {
       {map ? <MapStyle map={map} /> : null}
       {/* Children render immediately (search works before the style has loaded); map-dependent
           components get null from useMap() until then and must handle it. */}
-      {children}
+      <FailureContext.Provider value={failure}>{children}</FailureContext.Provider>
     </MapContext.Provider>
   );
 }
