@@ -1,4 +1,4 @@
-import { decodePolyline } from "@openwebmap/shared/polyline";
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, jumpTo, mapIdle, type Page, type Route, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
@@ -19,6 +19,60 @@ test("navigation shows the speed limit and the current speed", async ({ page }) 
   await expect(page.locator(".navigation .speed-sign")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".navigation .speed-sign")).toHaveText(/^\d+$/);
   await expect(page.locator(".navigation .speedometer")).toContainText("km/h");
+});
+
+test("short landscape screens keep the turn, next turn and speed in view", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+  // Keep the exit within 600 m so its sign and the following turn show together.
+  const shape = encodePolyline(
+    [
+      [6.958, 50.943],
+      [6.951, 50.943],
+      [6.951, 50.947],
+      [6.946, 50.947],
+    ],
+    6,
+  );
+  const maneuvers = [
+    { type: 1, instruction: "Richtung Westen fahren." },
+    {
+      type: 20,
+      instruction: "An der Ausfahrt abfahren Richtung Zoobrücke/Nippes.",
+      sign: {
+        exit_toward_elements: [{ text: "Zoobrücke" }, { text: "Nippes" }, { text: "Lindenthal" }],
+      },
+    },
+    { type: 15, instruction: "Links abbiegen." },
+    { type: 4, instruction: "Ziel erreicht." },
+  ].map((turn, i) => ({
+    ...turn,
+    begin_shape_index: i,
+    end_shape_index: Math.min(i + 1, 3),
+    length: 0.4,
+    time: 40,
+  }));
+  const trip = { summary: { length: 1.3, time: 130 }, legs: [{ shape, maneuvers }] };
+  await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
+  await page.route("**/api/route/trace_attributes", (route) =>
+    route.fulfill({ json: { edges: [{ speed_limit: 50, length: 1.3 }] } }),
+  );
+  await page.goto("/?simulate=1&dir=6.958,50.943;6.946,50.947&names=Start|Ziel&mode=auto");
+  await page.locator(".start-button").click({ timeout: 20_000 });
+  await expect(page.locator(".nav-main")).toContainText("Zoobrücke", { timeout: 20_000 });
+  await expect(page.locator(".speed-sign")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".nav-then")).toBeVisible();
+  for (const viewport of [
+    { width: 320, height: 256 },
+    { width: 450, height: 350 },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const selector of [".nav-main", ".nav-sign", ".nav-then", ".speed-sign", ".speedometer"]) {
+      await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
+    }
+    const turn = await page.locator(".nav-then").boundingBox();
+    const speed = await page.locator(".nav-speed").boundingBox();
+    expect(turn && speed && turn.y + turn.height <= speed.y).toBe(true);
+  }
 });
 
 test("starting navigation cancels the map pick and its lookup", async ({ page, isMobile }) => {
