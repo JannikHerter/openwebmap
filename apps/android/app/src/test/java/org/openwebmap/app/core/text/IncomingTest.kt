@@ -217,6 +217,12 @@ class IncomingTest {
         assertEquals("50.90000, 6.90000", pin.name)
         // a category that isn't one is left out
         assertNull(placeLinkIn("https://x.org/?place=6.9,50.9&cat=%3Cb%3E")!!.place.category)
+        // a place from Overture Maps keeps its source and id (words only)
+        val praxis = placeLinkIn("https://x.org/?place=7.05,50.88&name=Praxis&ov=BrightQuery&ovid=1b7f0a4e-5c3d")!!.place
+        assertEquals("overture:1b7f0a4e-5c3d", praxis.id)
+        assertEquals(mapOf("overture:source" to "BrightQuery", "overture:id" to "1b7f0a4e-5c3d"), praxis.tags)
+        assertEquals(emptyMap<String, String>(), placeLinkIn("https://x.org/?place=7.05,50.88&name=X&ov=%3Cb%3E")!!.place.tags)
+        assertEquals("pin:7.05,50.88", placeLinkIn("https://x.org/?place=7.05,50.88&name=X&ov=meta&ovid=a%20b")!!.place.id)
         assertNull(placeLinkIn("https://x.org/?place=6.9,"))
         assertNull(placeLinkIn("https://x.org/?place=200,50"))
         assertNull(placeLinkIn("https://x.org/?dir=6.9,50.9;7,51"))

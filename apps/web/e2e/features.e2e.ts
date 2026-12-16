@@ -1184,6 +1184,12 @@ test("a place from Overture Maps names its source and licence, and its note says
   await expect(card.getByRole("link", { name: "Improve this place on OpenStreetMap" })).toHaveCount(
     0,
   );
+  // a reload (or the shared link) still knows where the place comes from
+  await expect(page).toHaveURL(/[?&]ov=Foursquare&ovid=08f1fa0b4a1c2d3e(&|$)/);
+  await page.reload();
+  await expect(source).toHaveText(
+    "Not in OpenStreetMap yet. Data: Overture Maps Foundation · Foursquare (Apache-2.0)",
+  );
   await card.getByRole("button", { name: "Report a problem" }).click();
   const dialog = page.getByRole("dialog", { name: "Report a problem" });
   await dialog

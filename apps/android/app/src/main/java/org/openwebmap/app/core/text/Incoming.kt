@@ -4,6 +4,8 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.parseLiveLink
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.place.OVERTURE_ID
+import org.openwebmap.app.core.place.overtureTagsFrom
 import java.net.URLDecoder
 
 /*
@@ -96,9 +98,16 @@ fun placeLinkIn(text: String): Incoming.Open? {
     val osm = params["osm"]?.let(OSM_PARAM::find)
     val osmType = osm?.let { mapOf("n" to "node", "w" to "way", "r" to "relation").getValue(it.groupValues[1]) }
     val osmId = osm?.groupValues?.get(2)?.toLongOrNull()
+    // a place from Overture Maps: its source for the card, its id as search gives it
+    val overture = if (osmId == null && name != null) overtureTagsFrom(params) else null
+    val overtureId = overture?.get(OVERTURE_ID)
     return Incoming.Open(
         Place(
-            id = if (osmType != null && osmId != null) "${osm.groupValues[1]}$osmId" else "pin:$value",
+            id = when {
+                osmType != null && osmId != null -> "${osm.groupValues[1]}$osmId"
+                overtureId != null -> "overture:$overtureId"
+                else -> "pin:$value"
+            },
             name = name ?: "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lon),
             lngLat = LngLat(lon, lat),
             // the category decides the icon and e.g. whether a station shows departures
@@ -106,6 +115,7 @@ fun placeLinkIn(text: String): Incoming.Open? {
             osmType = osmType.takeIf { osmId != null },
             osmId = osmId.takeIf { osmType != null },
             isPin = osmId == null && name == null,
+            tags = overture.orEmpty(),
         ),
     )
 }

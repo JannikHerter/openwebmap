@@ -11,6 +11,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingSettings
+import org.openwebmap.app.core.place.overtureParams
 import java.net.URLEncoder
 import java.time.Instant
 import java.util.Locale
@@ -26,6 +27,7 @@ fun placeLink(serverUrl: String, place: Place): String = buildString {
     append("/?place=%.6f,%.6f".format(Locale.ROOT, place.lngLat.lon, place.lngLat.lat))
     if (!place.isPin) append("&name=").append(enc(place.name))
     if (place.osmType != null && place.osmId != null) append("&osm=").append(place.osmType[0]).append(place.osmId)
+    for ((key, value) in overtureParams(place)) append('&').append(key).append('=').append(enc(value))
 }
 
 /** What "Share" hands to other apps: name, address and the link (or a geo: URI without a server). */

@@ -18,6 +18,34 @@ export function overtureSource(place: Place): string | undefined {
   return place.osm ? undefined : place.tags?.[OVERTURE_SOURCE] || undefined;
 }
 
+/**
+ * An Overture place in a link (`ov`: its source, `ovid`: its id), so that a shared or reloaded
+ * place still names its source, and a report says it isn't in OSM. Ported to the Android app's
+ * placeLink (Share.kt).
+ */
+export function overtureParams(place: Place): [string, string][] {
+  const source = overtureSource(place);
+  if (!source) return [];
+  const id = place.tags?.[OVERTURE_ID];
+  return id
+    ? [
+        ["ov", source],
+        ["ovid", id],
+      ]
+    : [["ov", source]];
+}
+
+/** The tags back from a link (Android: placeLinkIn, Incoming.kt); words only, as a link may be made up. */
+export function overtureTagsFrom(params: URLSearchParams): Record<string, string> | undefined {
+  const source = params.get("ov");
+  if (!source || !/^[A-Za-z][\w-]{0,31}$/.test(source)) return undefined;
+  const id = params.get("ovid");
+  return {
+    [OVERTURE_SOURCE]: source,
+    ...(id && /^[\w-]{1,64}$/.test(id) ? { [OVERTURE_ID]: id } : {}),
+  };
+}
+
 /** "Overture Maps Foundation · Foursquare (Apache-2.0)": the licence names become links. */
 export function overtureCredit(source: string): string {
   const license = LICENSES[source] ?? "CDLA-Permissive-2.0";
