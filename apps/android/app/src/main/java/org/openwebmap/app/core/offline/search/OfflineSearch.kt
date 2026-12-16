@@ -187,7 +187,7 @@ fun localized(names: Map<String, String>, lang: String, precedence: Boolean): St
 /** Web-mercator tile of a point (store.rs `tile`). */
 fun tile(lon: Double, lat: Double, z: Int): Pair<Int, Int> = tileXY(lon, lat, z) { x, y -> x to y }
 
-/** When opening a region, avoid creating a Pair and two boxed integers for every document. */
+/** Let the region cache pack a candidate's tile without a Pair or boxed integers. */
 internal inline fun <T> tileXY(lon: Double, lat: Double, z: Int, result: (Int, Int) -> T): T {
     val n = (1L shl z).toDouble()
     val la = lat.coerceIn(-85.0511, 85.0511)

@@ -329,11 +329,13 @@ class OfflineSearchTest {
     }
 
     @Test
-    fun `every precomputed tile matches the tile of the document's coordinates`() {
+    fun `both fresh and cached tiles match the document coordinates`() {
         val index = region.index
-        for (i in 0 until index.docs) {
-            val (x, y) = tile(index.lon(i), index.lat(i), REV_ZOOM)
-            assertEquals((x shl 16) or y, index.tile16(i))
+        for (ids in listOf(0 until index.docs, index.docs - 1 downTo 0)) {
+            for (i in ids) {
+                val (x, y) = tile(index.lon(i), index.lat(i), REV_ZOOM)
+                assertEquals((x shl 16) or y, index.tile16(i))
+            }
         }
     }
 

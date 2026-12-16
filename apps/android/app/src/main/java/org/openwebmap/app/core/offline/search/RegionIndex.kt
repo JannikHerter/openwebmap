@@ -252,7 +252,7 @@ class RegionIndex(private val db: IndexDb) {
     private val recs: ByteBuffer
     private val hasWiki: Boolean
 
-    /** Each document's z16 tile (x << 16 | y): the map cells of every level it is in. */
+    /** Cached z16 tiles (x << 16 | y), shared by searches at every level. */
     private val tiles: IntArray
 
     init {
@@ -298,13 +298,22 @@ class RegionIndex(private val db: IndexDb) {
             val buf = ByteArray(recs.capacity().coerceIn(1, 64 * 1024))
             for (z in recBlobs) inflateInto(z, 0, buf) { n -> recs.put(buf, 0, n) }
             if (recs.position() != docs * REC_SIZE) error("${recs.position() / REC_SIZE} records for $docs documents")
-            tiles = IntArray(docs) { id -> tileXY(lon(id), lat(id), REV_ZOOM) { x, y -> (x shl 16) or y } }
+            tiles = IntArray(docs)
         } catch (e: Exception) {
             damaged(e)
         }
     }
 
-    fun tile16(id: Int): Int = tiles[id]
+    fun tile16(id: Int): Int {
+        // A region can contain millions of places. Project only the candidates
+        // a search checks against a map cell. Concurrent readers compute the
+        // same packed Int. The actual tile (0, 0) just stays uncached.
+        val cached = tiles[id]
+        if (cached != 0) return cached
+        val packed = tileXY(lon(id), lat(id), REV_ZOOM) { x, y -> (x shl 16) or y }
+        tiles[id] = packed
+        return packed
+    }
 
     fun lon(id: Int): Double = recs.getInt(id * REC_SIZE) / 1e7
     fun lat(id: Int): Double = recs.getInt(id * REC_SIZE + 4) / 1e7
