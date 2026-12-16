@@ -978,7 +978,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     // dimmed while they are being replaced: still there to read, not there to start
     val dim by animateFloatAsState(if (enabled) 1f else 0.5f, label = "routesDim")
     // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
-    if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(ui.trafficCountries == null) { vm.loadTrafficCountries() }
+    if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.alpha(dim).animateContentSize()) {
         val fastest = fastestIndex(ui.routes.map { it.timeS })
         ui.routes.forEachIndexed { i, route ->

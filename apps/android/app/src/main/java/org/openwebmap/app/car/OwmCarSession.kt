@@ -51,15 +51,26 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val traffic = TrafficFeed(lifecycleScope, container.traffic)
         val map = CarMap(renderer, container.settings, container::offlineMapHere, traffic::onView) { container.strings.language }
         lifecycleScope.launch {
+            // The server can change on the phone even while the car shows another app.
+            var lastServer = container.settings.serverUrl
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // switched off on the phone, or offline: nothing asked for, nothing drawn (what
                 // was known before is not of now)
-                val shown = container.settings.prefs.map { it.showTraffic }.distinctUntilChanged()
-                val wanted = combine(shown, container.offlineActiveChanges) { on, offline -> on && !offline }.distinctUntilChanged()
-                launch { wanted.collect(traffic::setEnabled) }
+                val wanted = combine(container.settings.prefs, container.offlineActiveChanges) { prefs, offline ->
+                    prefs.serverUrl.takeIf { prefs.showTraffic && !offline }
+                }.distinctUntilChanged()
                 launch {
-                    combine(traffic.flow, traffic.events, wanted) { flow, events, on ->
-                        if (on) flow to events else emptyList<FlowSegment>() to emptyList()
+                    wanted.collect { server ->
+                        if (server != null && server != lastServer) {
+                            traffic.reset(serverChanged = true)
+                            lastServer = server
+                        }
+                        traffic.setEnabled(server != null)
+                    }
+                }
+                launch {
+                    combine(traffic.flow, traffic.events, wanted) { flow, events, server ->
+                        if (server != null) flow to events else emptyList<FlowSegment>() to emptyList()
                     }.collect { (flow, events) -> map.setTraffic(flow, events) }
                 }
                 while (true) {

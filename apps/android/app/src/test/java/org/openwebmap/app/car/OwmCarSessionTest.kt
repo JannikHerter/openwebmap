@@ -360,6 +360,22 @@ class OwmCarSessionTest : CarTest() {
     }
 
     @Test
+    fun `a different server on the phone clears the car's traffic even if the new one fails`() {
+        http.liveTraffic = true
+        val lifecycle = connect()
+        renderer.viewChanged(org.openwebmap.app.core.geo.BBox(4.9219, 52.0313, 5.2734, 52.2070), 11.0)
+        idle(1_000)
+        assertTrue(renderer.flow.isNotEmpty() && renderer.events.isNotEmpty())
+
+        lifecycle.currentState = Lifecycle.State.CREATED
+        http.offline = true
+        container.settings.update { it.copy(serverUrl = "https://other.example.org") }
+        lifecycle.currentState = Lifecycle.State.RESUMED
+        idle(1_000)
+        assertTrue(renderer.flow.isEmpty() && renderer.events.isEmpty())
+    }
+
+    @Test
     fun `night in the car makes the map dark`() {
         connect()
         assertEquals(false, renderer.style?.first)
