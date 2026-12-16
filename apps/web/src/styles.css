@@ -2010,6 +2010,22 @@ details[open] > summary:not(.plain)::after {
   gap: 8px;
 }
 
+/* On short windows, flow into another column before reaching the category row.
+   The compass adds a seventh button when the map turns. Keep gaps draggable. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .map-controls {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(auto-fit, 42px);
+    max-height: calc(100dvh - 40px - 84px);
+    pointer-events: none;
+  }
+
+  .map-controls > * {
+    pointer-events: auto;
+  }
+}
+
 .map-button {
   display: grid;
   place-items: center;
@@ -2902,6 +2918,8 @@ details[open] > summary:not(.plain)::after {
   .map-controls {
     /* clear of the map attribution in the bottom-right corner, opened or not */
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 12px);
+    display: flex;
+    max-height: none;
     gap: 6px;
   }
 
@@ -5488,6 +5506,17 @@ body:has(.measure-bar) .offline-notice {
 /* phone on its side: instruction and trip bar side by side in the left half, the map with
    the position on the right (stacked, they covered almost all of a 360 px tall screen) */
 @media (max-height: 480px) and (orientation: landscape) {
+  /* The trip bar can wrap to two rows. The instructions sit beside the controls. */
+  .view-navigating .map-controls {
+    display: grid;
+    bottom: 134px;
+    max-height: calc(100dvh - 134px - 12px);
+  }
+  @media (width > 767px) {
+    .view-navigating .layers-panel {
+      max-height: inherit;
+    }
+  }
   .navigation {
     flex-direction: row;
     align-items: flex-start;

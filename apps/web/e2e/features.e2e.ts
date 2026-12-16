@@ -2471,6 +2471,46 @@ test("'Search this area' in a place's list: a list of the area, Back and Forward
   await expect(page.locator('.nearby-filters .chip-button[aria-pressed="true"]')).toHaveCount(0);
 });
 
+// A button can be inside the viewport but lose the click to the category scroll arrow.
+async function checkMapButtons(page: Page, count: number) {
+  const buttons = page.locator(".map-controls > .map-button:visible");
+  await expect(buttons).toHaveCount(count);
+  for (const button of await buttons.all()) {
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await button.click({ trial: true, timeout: 5000 });
+  }
+}
+
+test("short windows keep the map buttons clear of the categories", async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.setViewportSize({ width: 1024, height: 300 });
+  await page.goto("/");
+  await checkMapButtons(page, 6);
+  await page.setViewportSize({ width: 854, height: 240 });
+  await checkMapButtons(page, 6);
+  await page.waitForFunction(() => "__owmMap" in window);
+  await page.evaluate(() => {
+    (window as unknown as { __owmMap: RotatableMap }).__owmMap.setBearing(40);
+  });
+  await page.setViewportSize({ width: 768, height: 240 });
+  await checkMapButtons(page, 7);
+  // Below the sidebar breakpoint the phone layout keeps Layers and Locate.
+  await page.setViewportSize({ width: 767, height: 300 });
+  await checkMapButtons(page, 2);
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
+});
+
+test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {
+  await page.goto(COLOGNE_DUESSELDORF.replace("?", "?simulate=1&"));
+  await page.locator(".start-button").click({ timeout: 20_000 });
+  await expect(page.locator(".navigation")).toBeVisible();
+  for (const width of [684, 512]) {
+    await page.setViewportSize({ width, height: 384 });
+    await checkMapButtons(page, 7);
+  }
+});
+
 test("a rotated map gets a compass that turns it north up again", async ({ page, isMobile }) => {
   test.skip(isMobile, "the map is rotated with two fingers there; same button");
   await page.goto("/#map=12/50.94/6.96");
