@@ -61,7 +61,15 @@ export const LANDMARK_KINDS = new Set([
   "bus_station",
 ]);
 
-export const LANDMARK_FILTER: FilterSpecification = ["in", "kind", ...LANDMARK_KINDS];
+/**
+ * Not the places from Overture Maps (they have `overture`, ADR 0020): no mapper has seen them,
+ * some have closed or sit at the house's address point, and a turn shouldn't hang on that.
+ */
+export const LANDMARK_FILTER: FilterSpecification = [
+  "all",
+  ["in", "kind", ...LANDMARK_KINDS],
+  ["!has", "overture"],
+];
 
 /** "In 400 metres, turn right onto Heumarkt." (rounded to 50 m, 100 m from 500 m on). */
 export function withDistance(text: string, metres: number): string {

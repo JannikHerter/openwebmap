@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { overtureParams } from "../place/overture.ts";
 import { shareableUrl, stateFromUrl } from "./url.ts";
 
 describe("stateFromUrl (public transport)", () => {
@@ -25,6 +26,28 @@ describe("stateFromUrl (public transport)", () => {
     const s = stateFromUrl("?place=6.958300,50.943000&name=Köln Hbf&osm=n123&cat=railway=station");
     expect(s.place?.category).toBe("railway=station");
     expect(stateFromUrl("?place=6.95,50.94&name=X&cat=<b>").place?.category).toBeUndefined();
+  });
+
+  it("keeps a place from Overture Maps one (its source for the card, its id)", () => {
+    const search =
+      "?place=7.050000,50.880000&name=Praxis Mehring&ov=BrightQuery&ovid=1b7f0a4e-5c3d";
+    const s = stateFromUrl(search);
+    expect(s.place).toMatchObject({
+      id: "overture:1b7f0a4e-5c3d",
+      tags: { "overture:source": "BrightQuery", "overture:id": "1b7f0a4e-5c3d" },
+    });
+    // what urlFromState and the share link write back
+    expect(s.place && overtureParams(s.place)).toEqual([
+      ["ov", "BrightQuery"],
+      ["ovid", "1b7f0a4e-5c3d"],
+    ]);
+    // words only; an OSM place is OSM's
+    expect(stateFromUrl("?place=7.05,50.88&name=X&ov=<b>").place?.tags).toBeUndefined();
+    expect(stateFromUrl("?place=7.05,50.88&name=X&ov=meta&ovid=a b").place).toMatchObject({
+      id: "pin:7.05,50.88",
+      tags: { "overture:source": "meta" },
+    });
+    expect(stateFromUrl("?place=7.05,50.88&name=X&osm=n1&ov=meta").place?.tags).toBeUndefined();
   });
 
   it("keeps 'reachable within' on street modes", () => {

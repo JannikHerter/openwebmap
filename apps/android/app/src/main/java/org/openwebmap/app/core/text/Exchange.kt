@@ -17,6 +17,9 @@ import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.place.OVERTURE_ID
+import org.openwebmap.app.core.place.overtureRef
+import org.openwebmap.app.core.place.overtureTagsFromRef
 import java.util.Locale
 import kotlin.math.abs
 
@@ -68,6 +71,8 @@ fun toGeoJSON(places: List<SavedPlace>): String = pretty.encodeToString(
                                     p.category?.let { put("category", it) }
                                     val letter = OSM_LETTERS[p.osmType]
                                     if (letter != null && p.osmId != null) put("osm", "$letter${p.osmId}")
+                                    // a place from Overture Maps: "<source>/<id>"
+                                    overtureRef(p)?.let { put("overture", it) }
                                     s.note?.let { put("note", it) }
                                     s.list?.let { put("list", it) }
                                     s.label?.let { put("label", labelText(it)) }
@@ -124,19 +129,23 @@ private fun makePlace(
     address: String? = null,
     category: String? = null,
     osm: Pair<String, Long>? = null,
+    overture: Map<String, String>? = null,
     note: String? = null,
     list: String? = null,
     label: PlaceLabel? = null,
 ): SavedPlace {
     val clean = name.orEmpty().replace(Regex("\\s+"), " ").trim().take(200)
     val place = Place(
-        id = osm?.let { "${OSM_LETTERS[it.first]}${it.second}" } ?: "pin:${fixed(lon, 6)},${fixed(lat, 6)}",
+        id = osm?.let { "${OSM_LETTERS[it.first]}${it.second}" }
+            ?: overture?.get(OVERTURE_ID)?.let { "overture:$it" }
+            ?: "pin:${fixed(lon, 6)},${fixed(lat, 6)}",
         name = clean.ifEmpty { "${fixed(lat, 5)}, ${fixed(lon, 5)}" },
         lngLat = LngLat(lon, lat),
         address = address,
         category = category,
         osmType = osm?.first,
         osmId = osm?.second,
+        tags = overture.orEmpty(),
     )
     return SavedPlace(place, label, note, list)
 }
@@ -165,6 +174,7 @@ private fun fromGeoJSON(data: JsonElement): List<SavedPlace> {
             address = props["address"].string()?.take(300),
             category = props["category"].string()?.take(100),
             osm = osm,
+            overture = if (osm == null) overtureTagsFromRef(props["overture"].string()) else null,
             note = props["note"].string()?.trim()?.ifEmpty { null }?.take(MAX_NOTE),
             list = props["list"].string()?.replace(Regex("\\s+"), " ")?.trim()?.ifEmpty { null }?.take(MAX_LIST_NAME),
             label = when (props["label"].string()) {

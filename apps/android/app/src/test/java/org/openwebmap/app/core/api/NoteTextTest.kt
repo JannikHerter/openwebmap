@@ -2,6 +2,7 @@ package org.openwebmap.app.core.api
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The texts of the notes we send to OpenStreetMap (web: ui/reportNote.test.ts). */
@@ -31,6 +32,26 @@ class NoteTextTest {
     fun `prefixes a problem with the place's name`() {
         assertEquals("Curry 36: Closed in 2026", noteText("Curry 36", " Closed in 2026 "))
         assertEquals("The path continues", noteText(null, "The path continues"))
+    }
+
+    @Test
+    fun `says a place from Overture Maps isn't in OSM`() {
+        assertEquals(
+            "Praxis Mehring: Moved away in 2025\n(Overture Maps place, not in OSM: 08f1fa0b4a1c2d3e)",
+            noteText("Praxis Mehring", "Moved away in 2025", "08f1fa0b4a1c2d3e"),
+        )
+        // a map label whose place search didn't find: no id
+        assertEquals("Closed\n(Overture Maps place, not in OSM)", noteText(null, "Closed", ""))
+    }
+
+    @Test
+    fun `shortens a long name so that the note fits the server's 1000 characters`() {
+        val note = noteText("N".repeat(120), "x".repeat(NOTE_MAX), "1b7f0a4e-5c3d-4f21-9a8b-6c2d1e0f3a47")
+        assertEquals(1000, note.length)
+        assertTrue(note, Regex("^N+…: x{900}\n\\(Overture Maps place, not in OSM: 1b7f0a4e-").containsMatchIn(note))
+        // no room left for a name at all (an id as long as a link may give): none
+        val longId = "a".repeat(64)
+        assertEquals("${"x".repeat(NOTE_MAX)}\n(Overture Maps place, not in OSM: $longId)", noteText("N", "x".repeat(NOTE_MAX), longId))
     }
 
     @Test

@@ -495,6 +495,21 @@ describe("link preview page", () => {
     expect(parsePlaceLink(new URLSearchParams("place=1,2&cat=<x>"))?.cat).toBeUndefined();
   });
 
+  it("passes a place from Overture Maps on to the app", () => {
+    const link = parsePlaceLink(
+      new URLSearchParams("place=7.06,50.88&name=Praxis&ov=Foursquare&ovid=a1&cat=amenity=dentist"),
+    );
+    expect(appQuery(link as NonNullable<typeof link>)).toBe(
+      "place=7.060000,50.880000&name=Praxis&ov=Foursquare&ovid=a1&cat=amenity%3Ddentist",
+    );
+    // an OSM id wins; no made-up words
+    expect(parsePlaceLink(new URLSearchParams("place=1,2&osm=n1&ov=meta"))?.ov).toBeUndefined();
+    expect(parsePlaceLink(new URLSearchParams("place=1,2&ov=<x>&ovid=a1"))).toEqual({
+      lon: 1,
+      lat: 2,
+    });
+  });
+
   it("gives a neighbour's street but not its house number", () => {
     const page = (osm_id: number) =>
       previewPage({

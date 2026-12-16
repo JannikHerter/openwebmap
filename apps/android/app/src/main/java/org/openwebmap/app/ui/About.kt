@@ -52,6 +52,12 @@ internal fun About() {
 internal fun MapCredits(satellite: Boolean) {
     Topic(R.string.aboutMapTitle)
     Credits(stringArrayResource(R.array.aboutData))
+    // the places OSM lacks (docs/data-sources/overture-places.md)
+    Topic(R.string.aboutOvertureTitle)
+    Text(licensed(stringResource(R.string.aboutOvertureIntro)))
+    Credits(stringArrayResource(R.array.aboutOvertureSources))
+    // Foursquare's Apache-2.0 asks for its NOTICE with the data
+    AboutLink(R.string.aboutOvertureNotice, "$REPOSITORY/blob/main/apps/web/public/foursquare-places-notice.txt")
     if (satellite) {
         Topic(R.string.aboutImageryTitle)
         Credits(arrayOf(stringResource(R.string.attrAerial), stringResource(R.string.attrImagery, Year.now().value)))

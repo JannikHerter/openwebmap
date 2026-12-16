@@ -45,7 +45,8 @@ data class OfflineRegion(
     val routingGzBytes: Long = 0,
     /**
      * Its extra POIs (`<files>.pois.pmtiles`: the offices and healthcare places the basemap
-     * leaves out, the map's `pois_extra`); 0: none (a build from before them).
+     * leaves out and the Overture places OSM lacks, the map's `pois_extra`); 0: none (a build
+     * from before them).
      */
     val poisBytes: Long = 0,
 ) {

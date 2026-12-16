@@ -65,6 +65,7 @@ import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.searchPivot
 import org.openwebmap.app.core.model.resolveTapped
+import org.openwebmap.app.core.place.OVERTURE_SOURCE
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
@@ -1591,7 +1592,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportFuel(station: String, type: String, price: Double?, text: String?): ComplaintResult = c.fuel.complain(station, type, price, text)
 
     /** "Report a problem" at a spot: an anonymous OpenStreetMap note (ADR 0006). */
-    suspend fun reportProblem(at: LngLat, name: String?, text: String): NoteResult = c.placeInfo.reportProblem(at, noteText(name, text))
+    suspend fun reportProblem(at: LngLat, name: String?, text: String, overture: String? = null): NoteResult =
+        c.placeInfo.reportProblem(at, noteText(name, text, overture))
 
     /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */
     suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
@@ -1679,13 +1681,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A named place of the basemap was tapped: its entry in the search index, if it has one. */
-    fun onPoiTapped(name: String, at: LngLat, kind: String? = null) {
+    fun onPoiTapped(name: String, at: LngLat, kind: String? = null, overture: String? = null) {
         if (nav.value != null) return
         // what the basemap says it is, as the web app labels it: a station the search index
         // doesn't have still gets a station's card
         val shown = Place(
             id = "poi:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at,
             category = kind?.let { "amenity=$it" },
+            // a place from Overture Maps (the extra POI layer): its source, for the card's credit
+            tags = overture?.let { mapOf(OVERTURE_SOURCE to it) }.orEmpty(),
         )
         // saved already: that one at once (its star filled), also offline. Saved as a bare
         // label of the map (offline): still asked of the index, to become the place it is

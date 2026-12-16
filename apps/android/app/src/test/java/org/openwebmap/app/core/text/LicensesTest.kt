@@ -58,6 +58,23 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows the Overture places' licences`() {
+        val apache = "https://www.apache.org/licenses/LICENSE-2.0"
+        assertEquals(
+            listOf(plain("Overture Maps Foundation, Foursquare ("), lic("Apache-2.0", apache), plain(")")),
+            licenseParts("Overture Maps Foundation, Foursquare (Apache-2.0)"),
+        )
+        assertEquals(listOf("Apache License, Version 2.0" to apache), urls("Apache License, Version 2.0"))
+        assertEquals(listOf("CDLA-Permissive-2.0" to "https://cdla.dev/permissive-2-0/"), urls("CDLA-Permissive-2.0"))
+        assertEquals(listOf("ODbL 1.0" to "https://opendatacommons.org/licenses/odbl/1-0/"), urls("ODbL 1.0"))
+        assertEquals(
+            listOf(plain("That selection is under the "), lic("ODbL", "https://opendatacommons.org/licenses/odbl/1-0/"), plain(".")),
+            licenseParts("That selection is under the ODbL."),
+        )
+        assertEquals(listOf(plain("Apache-2.01")), licenseParts("Apache-2.01"))
+    }
+
+    @Test
     fun `leaves a word after the version out of the licence`() {
         assertEquals(
             listOf(lic("CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"), plain(" or GFDL")),

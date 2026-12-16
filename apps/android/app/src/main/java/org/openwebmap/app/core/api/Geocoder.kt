@@ -109,8 +109,14 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
     )
     val osmType = p.osm_type?.let { OSM_TYPES[it] }
     val hasOsm = osmType != null && p.osm_id != null
+    // (an Overture place by its own id: stays the same bookmark when the data is rebuilt)
+    val overture = p.extra?.get("overture:id")
     return Place(
-        id = if (hasOsm) "${p.osm_type}${p.osm_id}" else "$lon,$lat",
+        id = when {
+            hasOsm -> "${p.osm_type}${p.osm_id}"
+            overture != null -> "overture:$overture"
+            else -> "$lon,$lat"
+        },
         name = name,
         lngLat = LngLat(lon, lat),
         address = formatAddress(p, language, nearStreet).ifEmpty { null },

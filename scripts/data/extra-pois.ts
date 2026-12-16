@@ -11,7 +11,7 @@
 import { geoJsonSeq } from "./lines.ts";
 
 type Position = number[];
-interface Input {
+export interface Input {
   geometry?: { type: string; coordinates: unknown } | null;
   properties?: Record<string, unknown>;
 }
@@ -75,7 +75,7 @@ function ringCentre(ring: Position[]): { at: Position; area: number } | undefine
 }
 
 /** A point for the object: itself, or the centre of its largest polygon. */
-function pointOf(g: Input["geometry"]): Position | undefined {
+export function pointOf(g: Input["geometry"]): Position | undefined {
   if (!g) return undefined;
   if (g.type === "Point") return g.coordinates as Position;
   const polygons =

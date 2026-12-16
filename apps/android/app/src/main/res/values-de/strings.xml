@@ -38,13 +38,16 @@
         <item>©swisstopo</item>
     </string-array>
     <string name="aboutAddressLicences">Im Impressum finden Sie die Datensätze und ihre Lizenzen.</string>
+    <string name="aboutOvertureTitle">Orte, die noch nicht in OpenStreetMap sind</string>
+    <string name="aboutOvertureIntro">Wo OpenStreetMap ein Geschäft, eine Praxis oder ein Büro noch nicht hat, zeigt OpenWebMap den Ort aus Overture Maps. Diese Auswahl, ohne die Orte, die OpenStreetMap hat, steht unter der ODbL.</string>
+    <string name="aboutOvertureNotice">Hinweis von Foursquare</string>
     <string name="addStop">Stopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>
     <string name="arrived">Sie haben Ihr Ziel erreicht</string>
     <string name="arriveLabel">Ankunft bis…</string>
     <string name="atm">Geldautomaten</string>
-    <string name="attribution">Kartendaten © OpenStreetMap-Mitwirkende</string>
+    <string name="attribution">Kartendaten © OpenStreetMap-Mitwirkende, Overture Maps Foundation</string>
     <string name="avoidFerries">Fähren vermeiden</string>
     <string name="avoidHighways">Autobahnen möglichst meiden</string>
     <string name="avoidTolls">Maut vermeiden</string>
@@ -656,6 +659,7 @@
     </plurals>
     <string name="hotelStars">%1$s Sterne</string>
     <string name="hotelStarsSuperior">%1$s Sterne Superior</string>
+    <string name="overturePlace">Noch nicht in OpenStreetMap. Daten:</string>
     <string name="reportProblem">Problem melden</string>
     <string name="reportWhat">Was ist hier falsch oder fehlt?</string>
     <string name="reportHint">Ihr Hinweis wird anonym an dieser Stelle auf OpenStreetMap veröffentlicht, damit Freiwillige vor Ort die Karte korrigieren können. Bitte keine persönlichen Daten angeben.</string>

@@ -1,0 +1,155 @@
+# Places from Overture Maps (shops, doctors, offices OSM lacks)
+
+OSM in our region misses many small shops, doctors' practices and offices: in central Köln
+OSM has 427 named health places, Overture knows 660 more. The map and search take them from
+the **Overture Maps Foundation**'s places theme, without the ones OSM has (ADR 0020).
+
+| | |
+|---|---|
+| Publisher | Overture Maps Foundation, https://overturemaps.org |
+| Data | the places theme, `s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/*` (GeoParquet, public, read anonymously; ~1 GB read for our region) |
+| Refresh | monthly releases (2026-11-18.0 at the time of writing); `build-overture.sh` takes the latest, once a month with the other data (`update-region.sh` step `overture`) |
+| Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel …), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
+| Attribution | map: "© OpenStreetMap, Overture Maps Foundation" (the overlays source); place card: "Overture Maps Foundation · <source> (<licence>)"; legal notice and the Android app's About: the sources, the licences, the Foursquare NOTICE (`apps/web/public/foursquare-places-notice.txt`; the app links it on GitHub) |
+
+## Licence
+
+What we checked (2026-12), with the texts it rests on:
+
+- **Overture's places are open.** The theme is CDLA-Permissive-2.0 except two sources:
+  Foursquare's under Apache-2.0, All the Places' under CC0
+  ([attribution page](https://docs.overturemaps.org/attribution/)). None is non-commercial,
+  none adds terms. CDLA-Permissive-2.0 asks only that the agreement's text goes with the
+  data when the data is shared (§ 2.1, a link does), and puts no conditions on "Results"
+  (what is made with the data). Apache-2.0 asks for a copy of the licence, notices of
+  changes and Foursquare's NOTICE kept in full ([NOTICE](https://opensource.foursquare.com/places-notice-txt/)):
+  we serve the NOTICE with our change notice at `/foursquare-places-notice.txt` and link the
+  licence. Overture says the places theme holds no OSM data.
+- **Leaving out what OSM has makes it an ODbL database.** The OSMF's
+  [Horizontal Map Layers guideline](https://osmfoundation.org/wiki/Licence/Community_Guidelines/Horizontal_Map_Layers_-_Guideline)
+  (2014) names this very case: a layer with "only those restaurants not present in the OSM
+  layer" is derived from OSM and has to be shared. The
+  [Collective Database guideline](https://osmfoundation.org/wiki/Licence/Community_Guidelines/Collective_Database_Guideline_Guideline)
+  (2016, its example 3) says the same of a third-party set deduplicated against OSM. Doing
+  the dedupe in the client wouldn't escape it: a Produced Work from a Derivative Database is
+  still one (ODbL § 4.4 c). So the filtered set is an ODbL **Derivative Database**, used
+  publicly (map tiles and search: Produced Works).
+- **That is allowed**: none of Overture's licences forbids putting the data under the ODbL
+  (CDLA-Permissive and Apache are permissive, CC0 has no conditions). The index has been a
+  derivative database of OSM with CC BY and dl-de data in it since the address registers
+  ([addresses.md](addresses.md)).
+- **What the ODbL asks of us** (§ 4.4, 4.6): the derived database under the ODbL, and the
+  database or "the method of making the alterations" offered. The method is this repository
+  (`scripts/data/build-overture.sh`, `overture-places.sql`, AGPL-3.0, public), linked from
+  the legal notice; the inputs are public (Overture's release, Geofabrik's extract).
+- Overture asks to be credited as "© OpenStreetMap contributors, Overture Maps Foundation"
+  where both are shown.
+
+## How it is built
+
+`scripts/data/build-overture.sh` (~6 min, ~4 GB RAM, after the OSM download):
+
+1. **DuckDB** (command line tool, pinned version and checksum, into `data/bin/duckdb`) reads
+   the release's places straight from S3: the region's box, an address in one of our
+   countries (`OVERTURE_COUNTRIES` in `regions.sh`), Overture's `confidence` ≥ 0.77, not
+   closed, with a name and a category.
+2. **Category → OSM tag** (`scripts/data/overture-categories.ts`, ~230 rows): the deepest
+   category of a place's taxonomy that the table lists, as `key=value` (and a cuisine for
+   the icon). Hospitals are dropped (too important for a guess), and so are holiday flats,
+   ATMs, delivery services; places none of whose categories is listed (factories, trades
+   that come to you, schools, churches, transport, parks: OSM has them, or they are no
+   place to go to) too. Only the sources whose licence we checked are taken (a list in
+   `overture-places.sql`): a new one is left out, with a warning in the log, until it is
+   added there. Every value is a POI kind the map draws in its extra layer (test).
+3. **Leaving out what OSM has**: OSM's named shops, amenities, offices, health places,
+   crafts, tourism, leisure and clubs (also `disused:shop`/`disused:amenity`: a shop OSM
+   knows is closed isn't open in Overture either; its name is often `disused:name` or
+   `old_name` by then), as points (`overture-osm.ts`). An
+   Overture place is OSM's if one of them is within 200 m and has the same brand
+   (`brand:wikidata`), a name ≥ 0.9 alike (Jaro-Winkler on folded names), or within 150 m a
+   name that contains the other or shares a rare word (one in ≤ 300 names of the region,
+   not "praxis", "gmbh", "restaurant" …: "Physiotherapie Schwaderlapp" is OSM's "Praxis
+   Schwaderlapp"), or within 30 m any word. Then Overture's own doubles (the same name within
+   50 m, mostly one place from two of its sources): the surer one stays.
+4. **Out**: `data/overture/places.geojsonl` (points: `kind`, `kind_detail`, `name`, `overture`
+   = the source; id = a hash × 10 + 4, which no OSM point of the layer has) and
+   `data/overture/search/places.jsonl` (Photon dump lines without an OSM id: the tag, name,
+   one-line address as the street, city, postcode, website, phone, `overture:id`,
+   `overture:source`). A result with < 80 % of the last one's places is refused (a changed
+   schema, a read cut short); `OVERTURE_ALLOW_SHRINK=1` takes it.
+
+`build-overlays.sh` puts the points into `overlays.pmtiles` (layer `pois`, next to the OSM
+extra POIs), `import-geocoder.sh` the lines into the search index. The kinds Overture adds
+are marked `both` in `POI_KINDS` (`apps/web/src/map/basemap/pois.ts`): the extra layer
+draws them, from tier 3's zoom at the earliest (a supermarket only Overture knows: zoom 16,
+OSM's: 15). Small shops stay at zoom 17.
+
+A failed build (S3 down, a new schema) doesn't fail the update: tiles and search take the
+last places, if any, and `update-region.sh`'s summary says STALE for the step.
+
+With `remote-build.sh` the search index is built on the serve host before the build host
+has built this month's places: it takes those of the run before (fetched to
+`data/overture/search/`), so for a month a new place is on the map but not yet found, and a
+click on it opens a card from the map label (name, kind and the source's credit).
+`SEARCH_ON=build` keeps them in step.
+
+## Numbers (release 2026-11-18.0, OSM extract 2026-12-11)
+
+| Source | Places of our kinds | Already in OSM | Overture's doubles | Added |
+|---|---:|---:|---:|---:|
+| Meta | 800,867 | 441,366 | 2,760 | 356,741 |
+| BrightQuery | 597,517 | 203,326 | 244 | 393,947 |
+| Microsoft | 264,572 | 102,469 | 655 | 161,448 |
+| Foursquare | 181,653 | 48,101 | 651 | 132,901 |
+| Uberall | 66,494 | 31,127 | 298 | 35,069 |
+| All the Places | 33,530 | 18,675 | 141 | 14,714 |
+| Krick, PinMeTo, DAC, OpenTravel | 7,333 | 3,446 | 4 | 3,883 |
+| **All** | **1,951,966** | **848,510** | **4,753** | **1,098,703** |
+
+(The areas below are from the run before names in capitals were folded, which took out 309
+places in all.)
+
+| Area | Named OSM places | Overture adds | of them health | shops | food | services |
+|---|---:|---:|---:|---:|---:|---:|
+| Köln centre (6.90,50.925–6.98,50.965) | 8,036 (427 health) | 4,467 | 660 | 1,244 | 858 | 1,202 |
+| Köln-Porz (7.04,50.88–7.08,50.89) | 331 (46 health) | 127 | 27 | 33 | 16 | 38 |
+
+Sizes: `overlays.pmtiles` 629 → 693 MB (+64 MB, +10 %, the same OSM extract); `pois.pmtiles`,
+the `pois` layer alone for the Android app's offline regions, 13.5 → 82.9 MB, its cut for
+Nordrhein-Westfalen 2.5 → 15.8 MB (that region's map is 673 MB, its routing tiles 1.7 GB); the search
+index (DE + NL + BE + LU) 5.7 → 6.3 GB, 6.97 M → 7.93 M documents, its build ~29 → ~33 min and its peak memory 3.14 → 3.45 GB.
+
+**Search quality** (`apps/geocoder/eval`, holdout set, 3,177 queries, the index with and
+without the places; no ranking code changed): everything equal except prefix_3 R@5
+43.5 → 42.5, prefix_60pct R@1 64.0 → 63.0, name_city R@1 96.4 → 96.0, category_near R@1
+100 → 94.1 (R@5 99.8), all R@1 77.4 → 76.9. Each of the 18 queries that changed is an
+Overture place answering first where the set expects an OSM one, because its ground truth
+knows only OSM (so after a ranking change, compare with Photon on an index built without them,
+`GEOCODER_OVERTURE=`, as Photon's dump is): 13 "hotel/pharmacy … near here" where an Overture place of that kind is
+nearer (a hotel 47 m away before OSM's at 87 m, which stays second), a branch of the same
+chain nearer the bias point, a brewery called "Goedendag" for "Goedendag". Latency: /api
+p50 13.6 → 17.6 ms, p99 94 → 127 ms.
+
+## Quality and limits
+
+- Overture's sources are business listings: some are closed or moved (the `confidence`
+  threshold and `operating_status` take out the worst), some sit at the building's address
+  point rather than the door. The card says the place isn't in OSM and where it's from;
+  "Report a problem" leaves an OSM note saying so (`(Overture Maps place, not in OSM: <id>)`),
+  for a mapper to add the place, or to map it as closed (`disused:shop=*`), which drops it
+  at the next build.
+- A place keeps its source and id wherever it travels: in a link (`ov=<source>&ovid=<id>`,
+  also the URL of the open card), a shared list and an exported GeoJSON file
+  (`"<source>/<id>"`). The apps take only a source the build checked (`OVERTURE_SOURCES`,
+  kept equal to the SQL's list by a test); anything else is a plain pin. A place tapped on
+  the map knows its source from the tiles but its id only from search (the tiles leave it out
+  for size): saved while search can't answer, it is kept by its coordinates, and two such
+  places in one house become one in a shared list.
+- A fifth of the German phone numbers have the country code twice ("+49 49 2203 92610" for
+  02203 92610; half of Foursquare's): the build drops the second one, except where
+  Ostfriesland's 049 area codes make it ambiguous (~5,700 numbers keep it). Other
+  countries' numbers are left as they are (their doubled-looking ones, +31 31…, +41 41 …,
+  are real area codes).
+- Fixes in OSM win: once OSM has the place, the next build leaves Overture's out.
+- The Android app's offline regions have them, on the map (the region's `pois.pmtiles`, cut
+  from the overlays' `pois` layer) and in search (cut from the search index).

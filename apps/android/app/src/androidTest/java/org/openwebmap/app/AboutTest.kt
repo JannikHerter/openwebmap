@@ -64,6 +64,10 @@ class AboutTest {
             "BOSA" to by, "Österreichisches Adressregister" to by,
             "LGL" to dlBy, "LVermGeoRP" to dlBy, "GeoSN" to dlBy,
             "Geobasis NRW" to dlZero, "Geoportal Berlin" to dlZero,
+            "Overture Maps Foundation" to "https://cdla.dev/permissive-2-0/",
+            "Foursquare (" to "https://www.apache.org/licenses/LICENSE-2.0",
+            "All the Places" to "https://creativecommons.org/publicdomain/zero/1.0/",
+            "Overture Maps." to "https://opendatacommons.org/licenses/odbl/1-0/",
         )
         val layout = SemanticsActions.GetTextLayoutResult
         for (node in compose.onAllNodes(SemanticsMatcher.keyIsDefined(layout)).fetchSemanticsNodes()) {

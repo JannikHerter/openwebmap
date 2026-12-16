@@ -29,6 +29,15 @@ jobs:
           curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${v}/go-pmtiles_${v}_Linux_x86_64.tar.gz" |
             tar -xz -C data/bin pmtiles
           data/bin/pmtiles version
+      # the Overture places' query (overture-places.sql) is tested with DuckDB's command line
+      # tool, in the version build-overture.sh installs
+      - run: |
+          v="$(sed -n 's/^DUCKDB_VERSION="\(.*\)"$/\1/p' scripts/data/build-overture.sh)"
+          sha="$(sed -n 's/^DUCKDB_SHA256="\(.*\)"$/\1/p' scripts/data/build-overture.sh)"
+          curl -fsSL -o duckdb.tar.gz "https://github.com/duckdb/duckdb/releases/download/v${v}/duckdb-cli-linux-amd64.tar.gz"
+          echo "$sha  duckdb.tar.gz" | sha256sum -c
+          tar -xzf duckdb.tar.gz -C data/bin duckdb && rm duckdb.tar.gz
+          data/bin/duckdb -no-agent --version
       - run: pnpm test
       - run: pnpm --filter @openwebmap/web build
       # built app served through the real gateway config (Docker is available on ubuntu runners)

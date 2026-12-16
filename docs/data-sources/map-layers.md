@@ -10,16 +10,17 @@ basemap. Licence: © OpenStreetMap contributors, ODbL.
 | `routes` | Route relations `route=hiking/foot/bicycle/mtb` as multilinestrings with `name`, `ref`, `network`, `osmc:symbol`, `colour` | by network: international/national from z5–6, regional from z8, local from z10 (`overlay-zooms.ts`) |
 | `indoor` | `indoor=room/corridor/area/level` polygons and lines with `name`, `ref`, `level` | z15, overzoomed beyond |
 | `junctions` | Numbered junctions of the cycling and walking node networks (fietsknooppunten, wandelknooppunten, Knotenpunkte): nodes with `rcn_ref` / `rwn_ref`, as points with `network` (`cycling`/`hiking`) and `ref` | z11–15 |
-| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
+| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
 
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
 
 **Extra POIs offline.** The same build writes the `pois` layer alone into
-`data/tiles/pois.pmtiles` (13.5 MB for the seven countries): `build-offline.sh` cuts each
-offline region's `<id>.<build>.pois.pmtiles` from it (2.5 MB for Nordrhein-Westfalen; a cut of
-the whole overlays would be 114 MB, mostly routes and indoor maps the app switches off
-offline). The monthly update pushes it with the overlays ([android.md](../android.md#offline)).
+`data/tiles/pois.pmtiles` (82.9 MB for the seven countries, 13.5 MB of it OSM's, the rest the
+Overture places, docs/data-sources/overture-places.md): `build-offline.sh` cuts each offline
+region's `<id>.<build>.pois.pmtiles` from it (15.8 MB for Nordrhein-Westfalen, 2.5 MB without
+Overture; a cut of the whole overlays would have been 114 MB without Overture, mostly routes
+and indoor maps the app switches off offline). The monthly update pushes it with the overlays ([android.md](../android.md#offline)).
 
 **Car parks.** The same build writes `data/tiles/carparks.json`, the park-and-ride and hikers'
 car parks the transit service drives to (1.2 MB; also served at `/tiles/carparks.json`, ODbL

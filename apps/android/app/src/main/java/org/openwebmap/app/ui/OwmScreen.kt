@@ -228,7 +228,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
-                    is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind)
+                    is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind, tap.overture)
                     is MapTap.Marker -> {
                         val u = vm.ui.value
                         // a shared list's dot: the user's own saved place, if it is saved
