@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { POI_KINDS } from "../../apps/web/src/map/basemap/pois.ts";
 import { CATEGORIES, categoriesCsv, parseCategory } from "./overture-categories.ts";
-import { osmPlace } from "./overture-osm.ts";
+import { NAME_KEYS, osmPlace } from "./overture-osm.ts";
 
 describe("Overture categories", () => {
   it("are kinds the extra POI layer draws", () => {
@@ -38,7 +40,12 @@ describe("osmPlace", () => {
         geometry: { type: "Point", coordinates: [6.95, 50.94] },
         properties: { name: " Zahnarzt Dr. Mehring ", brand: "", amenity: "dentist" },
       }),
-    ).toEqual({ lon: 6.95, lat: 50.94, name: "Zahnarzt Dr. Mehring" });
+    ).toEqual({
+      lon: 6.95,
+      lat: 50.94,
+      name: "Zahnarzt Dr. Mehring",
+      names: ["Zahnarzt Dr. Mehring"],
+    });
     expect(
       osmPlace({
         geometry: {
@@ -69,9 +76,40 @@ describe("osmPlace", () => {
     const at = { type: "Point", coordinates: [7, 50] };
     expect(
       osmPlace({ geometry: at, properties: { "disused:shop": "bakery", "disused:name": "Back" } }),
-    ).toMatchObject({ name: "Back" });
-    expect(osmPlace({ geometry: at, properties: { old_name: "Alt", name: "Neu" } })?.name).toBe(
-      "Neu",
-    );
+    ).toMatchObject({ name: "Back", names: ["Back"] });
+  });
+
+  it("goes by all its names, each once, a list split", () => {
+    const at = { type: "Point", coordinates: [7, 50] };
+    expect(
+      osmPlace({
+        geometry: at,
+        properties: {
+          old_name: "Alt; Älter",
+          name: "Neu",
+          short_name: "Neu",
+          alt_name: " ",
+          official_name: "Neu GmbH",
+          name_1: "not a name key",
+        },
+      }),
+    ).toEqual({ lon: 7, lat: 50, name: "Neu", names: ["Neu", "Neu GmbH", "Alt", "Älter"] });
+    // (its name whole: the words of each place a list names)
+    expect(osmPlace({ geometry: at, properties: { name: "Dr. A;Dr. B" } })).toMatchObject({
+      name: "Dr. A;Dr. B",
+      names: ["Dr. A", "Dr. B"],
+    });
+    expect(osmPlace({ geometry: at, properties: { alt_name: "Anders" } })).toEqual({
+      lon: 7,
+      lat: 50,
+      names: ["Anders"],
+    });
+  });
+
+  it("keeps the build's name filter in step with its name keys", () => {
+    const script = readFileSync(resolve(import.meta.dirname, "build-overture.sh"), "utf8");
+    const filter = /tags-filter pois\.osm\.pbf ([^-]*)-o/.exec(script)?.[1] ?? "";
+    const keys = [...filter.matchAll(/nwr\/(\S+)/g)].map((m) => m[1]);
+    expect(keys.sort()).toEqual([...NAME_KEYS, "brand"].sort());
   });
 });

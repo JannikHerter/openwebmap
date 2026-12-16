@@ -72,12 +72,22 @@ SELECT c.*, p.key, p.value, nullif(p.detail, '') AS detail, norm(c.name) AS fold
 FROM candidates c JOIN picked p USING (id)
 WHERE p.key IS NOT NULL AND p.key <> '' AND c.dataset IN (SELECT dataset FROM licensed);
 
+-- An OSM place goes by all its names (overture-osm.ts): a renamed shop's old_name is often
+-- what Overture still lists. Each is compared as a whole (folded_names: alike, or one
+-- containing the other), but only its name's words count, with the brand's: alt and official
+-- names often carry the town ("A&O Dortmund Hauptbahnhof"), a word the neighbours share.
 CREATE TABLE osm AS
 SELECT row_number() OVER () AS id, lon, lat, brand_wikidata,
-       norm(coalesce(name, brand)) AS folded, words(concat_ws(' ', name, brand)) AS name_words
-FROM read_json(getvariable('osm'), format = 'newline_delimited',
-               columns = {'lon': 'DOUBLE', 'lat': 'DOUBLE', 'name': 'VARCHAR', 'brand': 'VARCHAR',
-                          'brand_wikidata': 'VARCHAR'});
+       -- (without a name, the brand is one too)
+       list_transform(CASE WHEN name IS NULL AND brand IS NOT NULL THEN list_append(names, brand)
+                           ELSE names END, lambda n: norm(n)) AS folded_names,
+       words(concat_ws(' ', name, brand)) AS name_words
+FROM (
+  SELECT lon, lat, name, brand, brand_wikidata, coalesce(names, []) AS names
+  FROM read_json(getvariable('osm'), format = 'newline_delimited',
+                 columns = {'lon': 'DOUBLE', 'lat': 'DOUBLE', 'name': 'VARCHAR',
+                            'names': 'VARCHAR[]', 'brand': 'VARCHAR', 'brand_wikidata': 'VARCHAR'})
+);
 
 -- 3. Duplicates of OSM places. How common a word is in the region's names: sharing a rare one
 --    ("Schwaderlapp") says more than sharing "Köln" or "Dom".
@@ -100,7 +110,7 @@ SELECT o.id, o.folded, o.brand_wikidata, o.lon, o.lat, w.rare, w.plain,
 FROM ov o LEFT JOIN kept_words('ov') w USING (id),
      (SELECT unnest([-1, 0, 1]) AS dy), (SELECT unnest([-1, 0, 1]) AS dx);
 CREATE TABLE osm_cells AS
-SELECT m.id, m.folded, m.brand_wikidata, m.lon, m.lat, w.rare, w.plain,
+SELECT m.id, unnest(m.folded_names) AS folded, m.brand_wikidata, m.lon, m.lat, w.rare, w.plain,
        cell_y(m.lat) AS cy, cell_x(m.lon) AS cx
 FROM osm m LEFT JOIN kept_words('osm') w USING (id);
 CREATE TABLE duplicates AS
