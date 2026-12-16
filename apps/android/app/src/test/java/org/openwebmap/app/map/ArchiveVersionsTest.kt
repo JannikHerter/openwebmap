@@ -162,10 +162,10 @@ class ArchiveVersionsTest {
     }
 
     @Test
-    fun `a temporary shield tile error keeps the archive and ignores the error page's ETag`() {
+    fun `tile errors with their own ETag do not reload either map`() {
         val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = pool
-            createContext("/tiles/shields.pmtiles") { exchange ->
+            createContext("/tiles/") { exchange ->
                 exchange.use {
                     val range = it.requestHeaders.getFirst("Range").removePrefix("bytes=")
                     val code = when (range) {
@@ -187,26 +187,29 @@ class ArchiveVersionsTest {
         }
         server = http
         val origin = "http://127.0.0.1:${http.address.port}"
-        val url = "$origin/tiles/shields.pmtiles"
         val v = versions()
-        val token = v.token(url)
         val client = mapHttpClient({ origin }, v)
-        fun get(start: Int): Int {
-            val request = Request.Builder().url("$url?v=$token").header("Range", "bytes=$start-${start + 9}").build()
-            return client.newCall(request).execute().use { it.code }
+        for (archive in listOf("basemap", "overlays", "shields")) {
+            val url = "$origin/tiles/$archive.pmtiles"
+            val token = v.token(url)
+            fun get(start: Int): Int {
+                val request = Request.Builder().url("$url?v=$token").header("Range", "bytes=$start-${start + 9}").build()
+                return client.newCall(request).execute().use { it.code }
+            }
+            assertEquals(206, get(0))
+            assertEquals(408, get(10))
+            assertEquals(429, get(20))
+            assertEquals(503, get(30))
+            assertEquals(206, get(40))
+            assertFalse(v.useLocalShields(origin))
+            // Only a missing shield archive switches to the local fallback.
+            if (archive == "shields") {
+                assertThrows(IOException::class.java) { get(50) }
+                assertTrue(v.useLocalShields(origin))
+            } else assertEquals(404, get(50))
+            assertEquals(token, v.token(url))
+            assertEquals(0, v.generation)
         }
-
-        assertEquals(206, get(0))
-        assertEquals(408, get(10))
-        assertEquals(429, get(20))
-        assertEquals(503, get(30))
-        assertEquals(206, get(40))
-        assertFalse(v.useLocalShields(origin))
-        assertEquals(token, v.token(url))
-        assertEquals(0, v.generation)
-        // The archive can still disappear after the header was read.
-        assertThrows(IOException::class.java) { get(50) }
-        assertTrue(v.useLocalShields(origin))
     }
 
     @Test

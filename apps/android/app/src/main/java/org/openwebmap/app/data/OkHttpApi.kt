@@ -91,7 +91,10 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
             if (!chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
             throw IOException("the server did not supply a range of its road shield archive")
         }
-        if (archives != null && token != null && request.url.encodedPath.endsWith(".pmtiles") &&
+        // An error page can have an ETag of its own. It says nothing about the
+        // archive and must not trigger a style reload on either map.
+        if (archives != null && token != null && (response.isSuccessful || response.code == 304) &&
+            request.url.encodedPath.endsWith(".pmtiles") &&
             !archives.accepts(request.url, token, response.header("ETag"))
         ) {
             response.close()

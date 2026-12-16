@@ -19,8 +19,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * the next start (0.5.0 after the update of 2026-12-11).
  *
  * So the style names the build in each archive's URL, `basemap.pmtiles?v=<token>` (the server
- * ignores the query): each build has cache entries of its own. Every answer of the server passes
- * [accepts] (`mapHttpClient`): an ETag other than the one the token stands for is a new build.
+ * ignores the query): each build has cache entries of its own. Successful replies and 304s
+ * pass [accepts] (`mapHttpClient`). A different ETag on one of them means a new build.
  * That answer is refused, so it never lands among the old build's entries; the archive gets a
  * new token and the maps load their style again ([onChange]). The web app checks the ETag in its
  * own range reader (apps/web/src/map/pmtiles.ts, `RangeSource`).
