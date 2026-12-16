@@ -433,8 +433,7 @@ describe("heavy-lock.sh", () => {
     checkForwarding(signal, status, true),
   );
 
-  async function checkForwarding(signal: NodeJS.Signals, status: number, pause: boolean) {
-    const pidFile = join(dir, "grandchild.pid");
+  function startupEnv(pause: boolean) {
     const wrapperEnv = env();
     if (pause) {
       // Let the job run while the wrapper is descheduled just after the fork. DEBUG runs
@@ -446,22 +445,29 @@ describe("heavy-lock.sh", () => {
 trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
       );
     }
+    return wrapperEnv;
+  }
+
+  function waitForStop(pid: number | undefined) {
+    return waitUntil(
+      () => readFileSync(`/proc/${pid}/status`, "utf8").includes("State:\tT"),
+      `process ${pid} didn't stop`,
+    );
+  }
+
+  async function checkForwarding(signal: NodeJS.Signals, status: number, pause: boolean) {
+    const pidFile = join(dir, "grandchild.pid");
     const child = spawn(
       SCRIPT,
       ["--", "bash", "-c", `sh -c 'echo $$ > ${pidFile}; exec sleep 300'; echo not reached`],
-      { env: wrapperEnv, stdio: "ignore" },
+      { env: startupEnv(pause), stdio: "ignore" },
     );
     const exited = exitOf(child);
     let grandchild = 0;
     try {
       await waitForFile(pidFile);
       while (!grandchild) grandchild = Number(readFileSync(pidFile, "utf8"));
-      if (pause) {
-        await waitUntil(
-          () => readFileSync(`/proc/${child.pid}/status`, "utf8").includes("State:\tT"),
-          "the wrapper didn't stop after the fork",
-        );
-      }
+      if (pause) await waitForStop(child.pid);
       child.kill(signal);
       if (pause) child.kill("SIGCONT");
       expect(await exited).toBe(status);
@@ -558,26 +564,42 @@ while :; do sleep 0.1; done`;
     }
   }
 
-  it("doesn't spin while the job is stopped", async () => {
+  it.each([false, true])(
+    "doesn't spin while the job is stopped (pause after fork: %s)",
+    checkStopped,
+  );
+
+  async function checkStopped(pause: boolean) {
     const pidFile = join(dir, "job.pid");
     const child = spawn(
       SCRIPT,
       ["--", "bash", "-c", `echo $$ > ${pidFile}; kill -STOP $$; echo resumed`],
-      { env: env(), stdio: "ignore" },
+      { env: startupEnv(pause), stdio: "ignore" },
     );
     const exited = exitOf(child);
+    let job = 0;
     try {
-      await waitForFile(pidFile);
+      await waitUntil(() => {
+        job = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
+        return job > 1;
+      }, "the job didn't start");
+      await waitForStop(job);
+      if (pause) {
+        // The job has stopped while the wrapper still has job control on.
+        await waitForStop(child.pid);
+        child.kill("SIGCONT");
+      }
       await new Promise((r) => setTimeout(r, 1000));
       // utime + stime of the wrapper, in clock ticks (100 a second)
       const stat = readFileSync(`/proc/${child.pid}/stat`, "utf8").split(") ")[1]?.split(" ") ?? [];
       expect(Number(stat[11]) + Number(stat[12])).toBeLessThan(20);
-      process.kill(Number(readFileSync(pidFile, "utf8")), "SIGCONT");
+      process.kill(job, "SIGCONT");
       expect(await exited).toBe(0);
     } finally {
+      if (job > 1 && alive(job)) process.kill(job, "SIGKILL");
       child.kill("SIGKILL");
     }
-  });
+  }
 
   it("stops the job when the wrapper itself is killed", async () => {
     const marker = join(dir, "terminated");
