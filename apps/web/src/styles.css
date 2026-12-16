@@ -2022,6 +2022,21 @@ details[open] > summary:not(.plain)::after {
   cursor: pointer;
 }
 
+.map-button.locate {
+  position: relative;
+}
+
+.location-accuracy {
+  position: absolute;
+  inset-inline-end: calc(100% + 6px);
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+
 .map-button:hover {
   background: var(--bg-hover);
 }
@@ -3524,6 +3539,19 @@ details[open] > summary:not(.plain)::after {
 
   .radar-bar.traffic-alert {
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px);
+  }
+
+  /* Map notices can fill the space beside the button. Keep the accuracy under its icon. */
+  .app:has(> .radar-bar) > .map-controls .locate:has(.location-accuracy) {
+    padding: 2px 0;
+    grid-template-columns: 100%;
+  }
+
+  .app:has(> .radar-bar) > .map-controls .location-accuracy {
+    position: static;
+    padding: 0;
+    box-shadow: none;
+    font-size: 11px;
   }
 }
 

@@ -21,7 +21,7 @@ export function useRefreshRoute(): { refresh: () => Promise<void>; locating: boo
       setLocating(true);
       // a position of now, not one the browser has from earlier (in a car, half a minute is
       // several hundred metres). None (switched off, timed out): the trip from the old one
-      here = await myLocationPlace(0).then(
+      here = await myLocationPlace().then(
         (p) => p.lngLat,
         () => undefined,
       );
