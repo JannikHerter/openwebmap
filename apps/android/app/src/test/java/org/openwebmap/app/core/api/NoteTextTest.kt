@@ -34,6 +34,16 @@ class NoteTextTest {
     }
 
     @Test
+    fun `says a place from Overture Maps isn't in OSM`() {
+        assertEquals(
+            "Praxis Mehring: Moved away in 2025\n(Overture Maps place, not in OSM: 08f1fa0b4a1c2d3e)",
+            noteText("Praxis Mehring", "Moved away in 2025", "08f1fa0b4a1c2d3e"),
+        )
+        // a map label whose place search didn't find: no id
+        assertEquals("Closed\n(Overture Maps place, not in OSM)", noteText(null, "Closed", ""))
+    }
+
+    @Test
     fun `names the tag and the object for a menu link`() {
         assertEquals(
             "Curry 36: Link zur Speisekarte: https://curry36.de/speisekarte\n" +

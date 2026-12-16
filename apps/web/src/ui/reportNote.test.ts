@@ -37,6 +37,22 @@ describe("reportNoteText", () => {
     );
   });
 
+  it("says a place from Overture Maps isn't in OSM", () => {
+    expect(
+      reportNoteText(
+        { lngLat: [7.05, 50.88], name: "Praxis Mehring", overture: "08f1fa0b4a1c2d3e" },
+        "Moved away in 2025",
+        "-",
+      ),
+    ).toBe(
+      "Praxis Mehring: Moved away in 2025\n(Overture Maps place, not in OSM: 08f1fa0b4a1c2d3e)",
+    );
+    // a map label whose place search didn't find: no id
+    expect(reportNoteText({ lngLat: [7.05, 50.88], overture: "" }, "Closed", "-")).toBe(
+      "Closed\n(Overture Maps place, not in OSM)",
+    );
+  });
+
   it("names the tag and the object for a menu link", () => {
     expect(
       reportNoteText(

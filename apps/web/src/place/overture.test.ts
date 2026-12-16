@@ -1,0 +1,47 @@
+import { licenseParts } from "@openwebmap/shared/licenses";
+import { describe, expect, it } from "vitest";
+import { placeFromPhoton } from "../search/photon.ts";
+import { overtureCredit, overtureSource } from "./overture.ts";
+
+describe("Overture places", () => {
+  it("come from search by their Overture id", () => {
+    // the geocoder's answer for a place from build-overture.sh (Photon API), trimmed
+    const place = placeFromPhoton({
+      geometry: { coordinates: [7.0612, 50.8853] },
+      properties: {
+        osm_key: "amenity",
+        osm_value: "dentist",
+        type: "house",
+        name: "Mehring Michael Zahnarztpraxis",
+        street: "Kaiserstraße 11",
+        postcode: "51145",
+        city: "Köln",
+        countrycode: "DE",
+        extra: { "overture:id": "08f1fa0b4a1c2d3e", "overture:source": "BrightQuery" },
+      },
+    });
+    expect(place.id).toBe("overture:08f1fa0b4a1c2d3e");
+    expect(place.osm).toBeUndefined();
+    expect(place.category).toBe("amenity=dentist");
+    expect(overtureSource(place)).toBe("BrightQuery");
+  });
+
+  it("are the places with an Overture source and no OSM id", () => {
+    const at = { id: "x", name: "Praxis", lngLat: [6.9, 50.9] as [number, number] };
+    expect(overtureSource({ ...at, tags: { "overture:source": "meta" } })).toBe("meta");
+    expect(overtureSource(at)).toBeUndefined();
+    expect(
+      overtureSource({ ...at, osm: { type: "node", id: 1 }, tags: { "overture:source": "meta" } }),
+    ).toBeUndefined();
+  });
+
+  it("credit the source with its licence, linked", () => {
+    expect(overtureCredit("meta")).toBe("Overture Maps Foundation · Meta (CDLA-Permissive-2.0)");
+    expect(overtureCredit("Foursquare")).toBe("Overture Maps Foundation · Foursquare (Apache-2.0)");
+    expect(overtureCredit("AllThePlaces")).toBe(
+      "Overture Maps Foundation · All the Places (CC0 1.0)",
+    );
+    for (const source of ["meta", "Foursquare", "AllThePlaces", "BrightQuery"])
+      expect(licenseParts(overtureCredit(source)).some((p) => typeof p === "object")).toBe(true);
+  });
+});

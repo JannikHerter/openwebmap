@@ -32,5 +32,9 @@ export function reportNoteText(report: Report, input: string, menuNote: string):
     const prefix = report.name ? `${report.name}: ` : "";
     return `${prefix}${menuNote}: ${link}\n(website:menu=*${object})`;
   }
-  return report.name ? `${report.name}: ${text}` : text;
+  const note = report.name ? `${report.name}: ${text}` : text;
+  // a place the map has from Overture Maps: a mapper should know there's nothing in OSM to fix,
+  // only perhaps the place to add (or, closed, a disused one: that drops it from the map)
+  if (report.overture === undefined) return note;
+  return `${note}\n(Overture Maps place, not in OSM${report.overture ? `: ${report.overture}` : ""})`;
 }

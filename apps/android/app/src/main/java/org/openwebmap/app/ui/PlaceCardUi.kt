@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,9 @@ import org.openwebmap.app.core.api.ReviewsResponse
 import org.openwebmap.app.core.api.ratingToStars
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.place.OVERTURE_ID
+import org.openwebmap.app.core.place.overtureCredit
+import org.openwebmap.app.core.place.overtureSource
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.placeAttributes
@@ -453,6 +457,20 @@ fun ArrivalRating(name: String, onPublish: suspend (stars: Int) -> Boolean, onTu
 fun PlaceFooter(vm: AppViewModel, place: Place) {
     val context = LocalContext.current
     var reporting by rememberSaveable(place.id) { mutableStateOf(false) }
+    // a place from Overture Maps, not in OSM: where it comes from (web: PlaceCard's place-source)
+    val overture = overtureSource(place)
+    if (overture != null) {
+        Text(
+            buildAnnotatedString {
+                append(stringResource(R.string.overturePlace))
+                append(" ")
+                append(licensed(overtureCredit(overture)))
+            },
+            Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).testTag("overtureSource"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     // (wraps: "Diesen Ort auf OpenStreetMap verbessern" alone takes most of a phone's width)
     FlowRow(
         Modifier.padding(horizontal = 8.dp).fillMaxWidth().testTag("placeFooter"),
@@ -481,7 +499,12 @@ fun PlaceFooter(vm: AppViewModel, place: Place) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    if (reporting) ReportDialog(vm, place.lngLat, place.name.takeIf { !place.isPin && !place.isMyLocation }) { reporting = false }
+    if (reporting) {
+        ReportDialog(
+            vm, place.lngLat, place.name.takeIf { !place.isPin && !place.isMyLocation },
+            overture = overture?.let { place.tags[OVERTURE_ID].orEmpty() },
+        ) { reporting = false }
+    }
 }
 
 /**
@@ -491,7 +514,15 @@ fun PlaceFooter(vm: AppViewModel, place: Place) {
  * `website:menu`.
  */
 @Composable
-fun ReportDialog(vm: AppViewModel, at: LngLat, name: String?, menuFor: Place? = null, onClose: () -> Unit) {
+fun ReportDialog(
+    vm: AppViewModel,
+    at: LngLat,
+    name: String?,
+    menuFor: Place? = null,
+    /** A place from Overture Maps: its id ("" when not known), named in the note. */
+    overture: String? = null,
+    onClose: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
@@ -569,7 +600,7 @@ fun ReportDialog(vm: AppViewModel, at: LngLat, name: String?, menuFor: Place? = 
                     onClick = {
                         sending = true
                         scope.launch {
-                            result = if (menuFor != null) vm.reportMenu(menuFor, text, menuNote) else vm.reportProblem(at, name, text)
+                            result = if (menuFor != null) vm.reportMenu(menuFor, text, menuNote) else vm.reportProblem(at, name, text, overture)
                             sending = false
                         }
                     },

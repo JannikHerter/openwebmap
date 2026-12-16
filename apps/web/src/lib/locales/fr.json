@@ -377,6 +377,7 @@
   "editOsm": "Améliorer ce lieu sur OpenStreetMap",
   "addPhoto": "Ajouter une photo sur MapComplete",
   "addPhotoHint": "Votre photo apparaîtra ici après notre prochaine mise à jour des données de la carte",
+  "overturePlace": "Pas encore dans OpenStreetMap. Données :",
   "reportProblem": "Signaler un problème",
   "noResults": "Aucun résultat",
   "searching": "Recherche…",

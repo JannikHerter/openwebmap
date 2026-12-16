@@ -1,0 +1,162 @@
+-- Overture Maps places that OpenStreetMap doesn't have, for our map and search
+-- (docs/data-sources/overture-places.md, ADR 0020). Run by build-overture.sh with DuckDB,
+-- which sets these variables:
+--   places      the release's place files (parquet, a glob; S3 or local)
+--   osm         OSM's named places of the region as points, one JSON object a line
+--               (overture-osm.ts)
+--   categories  CSV category,key,value,detail (overture-categories.ts)
+--   countries   the region's country codes ['DE', …]
+--   bbox        [west, south, east, north]
+--   out         the folder for places.geojsonl (tippecanoe), places.jsonl (geocoder) and stats.csv
+SET preserve_insertion_order = false;
+
+-- folded names: lower case, no accents, umlauts as German writes them without, words only
+CREATE MACRO norm(s) AS trim(regexp_replace(regexp_replace(lower(strip_accents(
+  replace(replace(replace(replace(coalesce(s, ''), 'ß', 'ss'), 'ä', 'ae'), 'ö', 'oe'), 'ü', 'ue'))),
+  '[^a-z0-9]+', ' ', 'g'), ' +', ' ', 'g'));
+CREATE MACRO words(s) AS list_filter(string_split(norm(s), ' '), lambda t: length(t) >= 3);
+-- words that say what a place is or its legal form, not which one it is
+CREATE TABLE generic AS SELECT unnest(string_split(
+  'gmbh mbh ohg gbr ltd inc the der die das und and des het een van fuer praxis praktijk cabinet '
+  || 'zahnarzt zahnarztpraxis arzt aerzte restaurant ristorante cafe bar hotel pension apotheke '
+  || 'pharmacie apotheek bakkerij baeckerei backerei bakery shop store laden markt salon friseur '
+  || 'kapsalon coiffure kosmetik studio center centre zentrum inh inhaber zum zur med dent prof',
+  ' ')) AS w;
+
+CREATE TABLE categories AS
+SELECT * FROM read_csv(getvariable('categories'), header = true, all_varchar = true);
+
+-- 1. The region's places Overture is sure of and that are open
+CREATE TABLE candidates AS
+SELECT id, names.primary AS name, brand.wikidata AS brand_wikidata,
+       bbox.xmin AS lon, bbox.ymin AS lat, taxonomy.hierarchy AS hierarchy, confidence,
+       websites[1] AS website, phones[1] AS phone, addresses[1] AS address,
+       sources[1].dataset AS dataset
+FROM read_parquet(getvariable('places'))
+WHERE bbox.xmin BETWEEN getvariable('bbox')[1] AND getvariable('bbox')[3]
+  AND bbox.ymin BETWEEN getvariable('bbox')[2] AND getvariable('bbox')[4]
+  AND list_contains(getvariable('countries'), addresses[1].country)
+  AND confidence >= 0.77
+  AND coalesce(operating_status, 'open') = 'open'
+  AND names.primary IS NOT NULL AND taxonomy.hierarchy IS NOT NULL;
+
+-- 2. Our kind: the deepest category of the place's hierarchy that the table knows. A row
+--    without a key drops the place (a kind of a mapped parent that isn't worth a map).
+CREATE TABLE ov AS
+WITH levels AS (
+  SELECT id, unnest(hierarchy) AS category, generate_subscripts(hierarchy, 1) AS depth FROM candidates
+), picked AS (
+  SELECT l.id, arg_max(c.key, l.depth) AS key, arg_max(c.value, l.depth) AS value,
+         arg_max(c.detail, l.depth) AS detail
+  FROM levels l JOIN categories c USING (category) GROUP BY l.id
+)
+SELECT c.*, p.key, p.value, nullif(p.detail, '') AS detail, norm(c.name) AS folded,
+       words(c.name) AS name_words
+FROM candidates c JOIN picked p USING (id)
+WHERE p.key IS NOT NULL AND p.key <> '';
+
+CREATE TABLE osm AS
+SELECT row_number() OVER () AS id, lon, lat, brand_wikidata,
+       norm(coalesce(name, brand)) AS folded, words(concat_ws(' ', name, brand)) AS name_words
+FROM read_json(getvariable('osm'), format = 'newline_delimited',
+               columns = {'lon': 'DOUBLE', 'lat': 'DOUBLE', 'name': 'VARCHAR', 'brand': 'VARCHAR',
+                          'brand_wikidata': 'VARCHAR'});
+
+-- 3. Duplicates of OSM places. How common a word is in the region's names: sharing a rare one
+--    ("Schwaderlapp") says more than sharing "Köln" or "Dom".
+CREATE TABLE word_counts AS
+SELECT w, count(*) AS n FROM (
+  SELECT unnest(name_words) AS w FROM osm UNION ALL SELECT unnest(name_words) FROM ov
+) GROUP BY w;
+CREATE MACRO kept_words(tbl) AS TABLE
+  SELECT id, list(w) FILTER (WHERE n <= 300) AS rare, list(w) AS plain
+  FROM (SELECT id, unnest(name_words) AS w FROM query_table(tbl)) JOIN word_counts USING (w)
+  WHERE w NOT IN (SELECT w FROM generic) GROUP BY id;
+-- a grid of ~220 × 210 m cells; each Overture place is compared with the OSM places in its cell
+-- and the eight around it
+CREATE MACRO cell_y(lat) AS floor(lat / 0.002)::INT;
+CREATE MACRO cell_x(lon) AS floor(lon / 0.003)::INT;
+CREATE TABLE ov_cells AS
+SELECT o.id, o.folded, o.brand_wikidata, o.lon, o.lat, w.rare, w.plain,
+       cell_y(o.lat) + dy AS cy, cell_x(o.lon) + dx AS cx
+FROM ov o LEFT JOIN kept_words('ov') w USING (id),
+     (SELECT unnest([-1, 0, 1]) AS dy), (SELECT unnest([-1, 0, 1]) AS dx);
+CREATE TABLE osm_cells AS
+SELECT m.id, m.folded, m.brand_wikidata, m.lon, m.lat, w.rare, w.plain,
+       cell_y(m.lat) AS cy, cell_x(m.lon) AS cx
+FROM osm m LEFT JOIN kept_words('osm') w USING (id);
+CREATE TABLE duplicates AS
+SELECT DISTINCT id FROM (
+  SELECT o.id, o.folded AS a, m.folded AS b, o.brand_wikidata = m.brand_wikidata AS same_brand,
+         len(list_intersect(o.rare, m.rare)) AS rare_shared,
+         len(list_intersect(o.plain, m.plain)) AS shared,
+         6371000 * 2 * asin(sqrt(pow(sin(radians(m.lat - o.lat) / 2), 2)
+           + cos(radians(o.lat)) * cos(radians(m.lat)) * pow(sin(radians(m.lon - o.lon) / 2), 2))) AS d
+  FROM ov_cells o JOIN osm_cells m USING (cy, cx)
+)
+WHERE d < 200 AND (
+     coalesce(same_brand, false)                                    -- the same chain
+  OR jaro_winkler_similarity(a, b) >= 0.9                           -- the same name, spelt a bit differently
+  OR (d < 150 AND length(a) >= 4 AND length(b) >= 4 AND (contains(a, b) OR contains(b, a)))
+  OR (d < 150 AND coalesce(rare_shared, 0) > 0)                     -- "Schwaderlapp"
+  OR (d < 30 AND coalesce(shared, 0) > 0)                           -- next door with a word in common
+);
+
+-- 4. Overture's own doubles: its sources describe one place twice now and then (the same
+--    dentist from Meta and BrightQuery). The surer one stays.
+CREATE TABLE not_in_osm AS SELECT * FROM ov ANTI JOIN duplicates USING (id);
+CREATE TABLE doubles AS
+SELECT DISTINCT b.id FROM (
+  SELECT n.id, n.folded, n.confidence, n.lon, n.lat, c.cy, c.cx
+  FROM not_in_osm n JOIN ov_cells c USING (id)
+) a JOIN (
+  SELECT id, folded, confidence, lon, lat, cell_y(lat) AS cy, cell_x(lon) AS cx FROM not_in_osm
+) b USING (cy, cx)
+WHERE a.id <> b.id AND (a.confidence > b.confidence OR (a.confidence = b.confidence AND a.id < b.id))
+  AND jaro_winkler_similarity(a.folded, b.folded) >= 0.9
+  AND 6371000 * 2 * asin(sqrt(pow(sin(radians(b.lat - a.lat) / 2), 2)
+        + cos(radians(a.lat)) * cos(radians(b.lat)) * pow(sin(radians(b.lon - a.lon) / 2), 2))) < 50;
+CREATE TABLE new_places AS SELECT * FROM not_in_osm ANTI JOIN doubles USING (id);
+
+-- 5. Outputs. Tiles: kind as in the basemap's POI layer; the source for the credit. The feature
+--    id (for feature state) is a hash of Overture's id × 10 + 4: the OSM places of the same
+--    layer end in 1–3 (extra-pois.ts), and it stays below 2^53.
+COPY (
+  SELECT 'Feature' AS type, (hash(id) % 281474976710656)::BIGINT * 10 + 4 AS id,
+         {'type': 'Point', 'coordinates': [round(lon, 6), round(lat, 6)]} AS geometry,
+         map_from_entries(list_filter([
+           {'k': 'kind', 'v': value}, {'k': 'kind_detail', 'v': detail}, {'k': 'name', 'v': name},
+           {'k': 'overture', 'v': dataset}], lambda e: e.v IS NOT NULL)) AS properties
+  FROM new_places ORDER BY id
+) TO (getvariable('out') || '/places.geojsonl') (FORMAT json);
+
+-- Search: Photon dump lines without an OSM id (like the register house numbers). Overture's
+-- one-line address ("Hauptstraße 5a") goes in as the street: a street and number of its own
+-- would be filed as a house number under that street, and Overture's spellings ("Venloer
+-- Str.") would become hidden streets of their own (+142,000 in a test build).
+COPY (
+  SELECT 'Place' AS type, [{
+    'osm_key': key, 'osm_value': value,
+    'name': {'name': name},
+    'address': map_from_entries(list_filter([
+      {'k': 'street', 'v': address.freeform},
+      {'k': 'city', 'v': address.locality}], lambda e: e.v IS NOT NULL)),
+    'postcode': address.postcode,
+    'country_code': lower(address.country),
+    'centroid': [round(lon, 6), round(lat, 6)],
+    'importance': 0.0,
+    'extra': map_from_entries(list_filter([
+      {'k': 'website', 'v': website}, {'k': 'phone', 'v': phone}, {'k': 'cuisine', 'v': CASE WHEN key = 'amenity' THEN detail END},
+      {'k': 'overture:id', 'v': id}, {'k': 'overture:source', 'v': dataset}], lambda e: e.v IS NOT NULL))
+  }] AS content
+  FROM new_places ORDER BY id
+) TO (getvariable('out') || '/places.jsonl') (FORMAT json);
+
+-- counts for the log (and docs/data-sources/overture-places.md)
+COPY (
+  SELECT dataset, count(*) AS candidates,
+         count(*) FILTER (WHERE id IN (SELECT id FROM duplicates)) AS in_osm,
+         count(*) FILTER (WHERE id IN (SELECT id FROM doubles)) AS doubles,
+         count(*) FILTER (WHERE id IN (SELECT id FROM new_places)) AS added
+  FROM ov GROUP BY ALL ORDER BY candidates DESC
+) TO (getvariable('out') || '/stats.csv') (HEADER);

@@ -1088,6 +1088,12 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
 }
 
+/* where a place from Overture Maps comes from (place/overture.ts) */
+.place-source {
+  margin: 14px 0 0;
+  font-size: 0.85em;
+}
+
 /* --- directions ------------------------------------------------------------------ */
 
 .modes {

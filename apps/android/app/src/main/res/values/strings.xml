@@ -38,6 +38,13 @@
         <item>©swisstopo</item>
     </string-array>
     <string name="aboutAddressLicences">The legal notice lists the datasets and their licences.</string>
+    <string name="aboutOvertureTitle">Places not in OpenStreetMap yet</string>
+    <string name="aboutOvertureIntro">Where OpenStreetMap doesn\'t have a shop, doctor or office yet, OpenWebMap shows the place from Overture Maps. That selection, without the places OpenStreetMap has, is under the ODbL.</string>
+    <string-array name="aboutOvertureSources" translatable="false">
+        <item>Overture Maps Foundation (CDLA-Permissive-2.0)</item>
+        <item>Foursquare (Apache-2.0)</item>
+        <item>All the Places (CC0)</item>
+    </string-array>
     <string name="addStop">Add stop</string>
     <string name="appName" translatable="false">OpenWebMap</string>
     <string name="arriveAtStop">Arrive at stop %1$s</string>
@@ -45,7 +52,7 @@
     <string name="arrived">You have arrived</string>
     <string name="arriveLabel">Arrive by…</string>
     <string name="atm">Cash machines</string>
-    <string name="attribution">Map data © OpenStreetMap contributors</string>
+    <string name="attribution">Map data © OpenStreetMap contributors, Overture Maps Foundation</string>
     <string name="avoidFerries">Avoid ferries</string>
     <string name="avoidHighways">Prefer to avoid motorways</string>
     <string name="avoidTolls">Avoid tolls</string>
@@ -653,6 +660,7 @@
     </plurals>
     <string name="hotelStars">%1$s stars</string>
     <string name="hotelStarsSuperior">%1$s stars superior</string>
+    <string name="overturePlace">Not in OpenStreetMap yet. Data:</string>
     <string name="reportProblem">Report a problem</string>
     <string name="reportWhat">What is wrong or missing here?</string>
     <string name="reportHint">Your note is published anonymously on OpenStreetMap at this spot, so that local volunteers can fix the map. Don\'t include personal data.</string>

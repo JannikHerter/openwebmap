@@ -76,8 +76,11 @@
 # from its own checkout (SERVE_DIR), needs rsync, and must reach the build host over ssh.
 #
 # Environment:
-#   STEPS        update-region.sh steps (default: download tiles terrain search routing
-#                overlays transit); only their results are fetched and swapped
+#   STEPS        update-region.sh steps (default: download tiles terrain overture search
+#                routing overlays transit); only their results are fetched and swapped.
+#                overture: the Overture places for search are fetched too, for the serve
+#                host's next search import (this run's started before the build: it takes
+#                the previous run's; SEARCH_ON=build takes this run's)
 #   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
@@ -146,7 +149,7 @@ for p in "${PHASES[@]}"; do
   [[ $p =~ ^(push|seed|tiles|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
-STEPS=" ${STEPS:-download tiles terrain search routing overlays transit} "
+STEPS=" ${STEPS:-download tiles terrain overture search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
 TILES_ON="${TILES_ON:-serve}"
 [[ $TILES_ON =~ ^(serve|build)$ ]] || { echo "TILES_ON must be serve or build, not $TILES_ON" >&2; exit 1; }
@@ -708,6 +711,9 @@ transfers() {
   # (not the elevation tiles: the graph has its heights built in, ADR 0017)
   if has routing; then echo "dir valhalla-next valhalla-next"; fi
   if built search; then echo "dir $SEARCH_DATA $SEARCH_DATA.next"; fi
+  # the Overture places for the search import (build-overture.sh; the map's are in
+  # overlays.pmtiles)
+  if built overture; then echo "files overture/search overture/search"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"

@@ -238,6 +238,27 @@ describe("import-geocoder.sh", () => {
     expect(build("index.next")).toBe("new");
   });
 
+  it("adds the Overture places to the index when build-overture.sh made them", async () => {
+    mkdirSync(join(root, "data/overture/search"), { recursive: true });
+    const places = join(root, "data/overture/search/places.jsonl");
+    writeFileSync(places, '{"type":"Place","content":[]}\n');
+    const r = await importGeocoder({ GEOCODER_STAGE: "1", GEOCODER_IMAGE: "x" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("with 1 Overture places");
+    const calls = read("state/calls.log") ?? "";
+    expect(calls).toContain(`-v ${places}:/overture.jsonl:ro`);
+    expect(calls).toMatch(/zstd -dc [^\n]*cat \/overture\.jsonl; \}\s*\|\s*geocoder build/);
+    // none asked for: the dumps alone
+    rmSync(join(root, "state/calls.log"));
+    const none = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      GEOCODER_IMAGE: "x",
+      GEOCODER_OVERTURE: "",
+    });
+    expect(none.code, none.out).toBe(0);
+    expect(read("state/calls.log")).not.toContain("overture.jsonl");
+  });
+
   it("stops before the build when the image can't compare the address registers", async () => {
     mkdirSync(join(root, "data/addresses/jsonl"), { recursive: true });
     writeFileSync(join(root, "data/addresses/jsonl/lu.jsonl"), '{"name":"x"}\n');

@@ -5,7 +5,9 @@
 #   junctions  numbered junctions of the cycling and walking node networks (fietsknooppunten,
 #            wandelknooppunten, Knotenpunkte; OSM rcn_ref / rwn_ref), zoom 11–15
 #   pois     the named offices and healthcare places the basemap leaves out (extra-pois.ts),
-#            zoom 15, overzoomed beyond (the web app's `pois_extra` layer)
+#            and the Overture places OSM lacks (data/overture/places.geojsonl, when
+#            build-overture.sh made one), zoom 15, overzoomed beyond (the web app's
+#            `pois_extra` layer)
 # and data/tiles/junctions-{cycling,hiking}.json, the same junctions for planning a trip by
 # their numbers, and data/tiles/boundaries.pmtiles, the outlines of the admin boundaries
 # (countries to districts) that the web app draws around a selected place, and
@@ -14,9 +16,10 @@
 # data/tiles/hiking-routes.json, the hiking routes as one line each for hikes by public
 # transport (docs/data-sources/transit.md#hikes; reloaded the same way), and
 # data/tiles/pois.pmtiles, the `pois` layer alone, for the Android app's offline regions
-# (build-offline.sh: 2.5 MB for Nordrhein-Westfalen, its whole overlays 114 MB).
-# Licence: OpenStreetMap contributors, ODbL (same as the basemap). Traffic lights on a route
-# come from the routing graph (Valhalla), not from these tiles.
+# (build-offline.sh), the Overture places included.
+# Licence: OpenStreetMap contributors, ODbL (same as the basemap); the Overture places in
+# `pois` are a derivative database of it, also ODbL (docs/data-sources/overture-places.md).
+# Traffic lights on a route come from the routing graph (Valhalla), not from these tiles.
 #
 #   scripts/data/build-overlays.sh        (~5 min; needs data/valhalla/region.osm.pbf and
 #                                          data/osm/admin-boundaries.osm.pbf: download.sh osm)
@@ -72,6 +75,13 @@ run osmium tags-filter filtered.osm.pbf nwr/healthcare nwr/office -o pois.osm.pb
 run osmium export pois.osm.pbf -a type,id -f geojsonseq --geometry-types=point,polygon \
   -o pois.raw.geojsonseq --overwrite
 node "$ROOT/scripts/data/extra-pois.ts" <"$OUT/pois.raw.geojsonseq" >"$OUT/pois.geojsonl"
+# the Overture places OSM lacks (ADR 0020): the last build-overture.sh's
+if [[ -s $DATA/overture/places.geojsonl ]]; then
+  cat "$DATA/overture/places.geojsonl" >>"$OUT/pois.geojsonl"
+  echo "with $(wc -l <"$DATA/overture/places.geojsonl") Overture places ($DATA/overture)"
+else
+  echo "no Overture places (scripts/data/build-overture.sh): OSM's only"
+fi
 
 echo "==> car parks"
 run osmium tags-filter /data/valhalla/region.osm.pbf nwr/park_ride nwr/hiking=yes \

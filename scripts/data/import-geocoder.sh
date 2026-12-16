@@ -22,6 +22,10 @@
 # near a register's sample (its country's dump not imported yet, `covers_registers`).
 # Conflating ~5 M addresses takes a few minutes.
 #
+# The places Overture knows and OSM lacks (data/overture/search/places.jsonl, made by
+# build-overture.sh; docs/data-sources/overture-places.md) go in too, when there: shops,
+# doctors, offices … without an OSM id (+~1 M documents, +0.6 GB, +~4 min on DE + NL + BE + LU).
+#
 # Before the swap the new index must hold >= 90 % of the live index's documents and answer a
 # test search and reverse lookup; after it, the recreated geocoder must answer, otherwise the
 # previous index is put back and served by the previous image (a new binary may not read the
@@ -35,10 +39,11 @@
 #      HEALTH_QUERY (Berlin), HEALTH_TIMEOUT (120 s), GEOCODER_URL (http://127.0.0.1:2322),
 #      COMPOSE (default: docker compose -f infra/docker-compose.yml),
 #      GEOCODER_ADDRESSES (directory of register *.jsonl, default data/addresses/jsonl; empty:
-#      OSM only). For a test build next to the live one: GEOCODER_DIR (default data/geocoder;
-#      the running geocoder is left alone then, and with no index there the registers are
-#      compared with an OSM-only base, +~18 min) and GEOCODER_IMAGE (an image built
-#      beforehand; the compose build is skipped then).
+#      OSM only), GEOCODER_OVERTURE (the Overture places, default
+#      data/overture/search/places.jsonl; empty: none). For a test build next to the live
+#      one: GEOCODER_DIR (default data/geocoder; the running geocoder is left alone then, and
+#      with no index there the registers are compared with an OSM-only base, +~18 min) and
+#      GEOCODER_IMAGE (an image built beforehand; the compose build is skipped then).
 #      GEOCODER_STAGE=1: build and check the new index, then leave it in
 #      $GEOCODER_DIR/index.next (the name swap-staged.sh swaps in) instead of swapping it in
 #      here; the running geocoder is left alone (remote-build.sh's search phase
@@ -52,13 +57,15 @@ DATA="${OWM_DATA:-$ROOT/data}"
 read -r -a COMPOSE <<<"${COMPOSE:-docker compose -f $ROOT/infra/docker-compose.yml}"
 source "$ROOT/scripts/data/regions.sh"
 
-# OSM tags kept for the place card (same list as scripts/data/import-photon.sh)
-EXTRA_TAGS="name,opening_hours,opening_hours:kitchen,phone,contact:phone,website,contact:website,email,contact:email,website:menu,reservation,wheelchair,wheelchair:description,toilets,toilets:wheelchair,cuisine,diet:vegan,diet:vegetarian,diet:gluten_free,takeaway,delivery,outdoor_seating,indoor_seating,internet_access,internet_access:fee,smoking,payment:cash,payment:credit_cards,payment:debit_cards,payment:contactless,brand,operator,brewery,description,wikidata,wikipedia,image,wikimedia_commons,panoramax,panoramax:0,panoramax:1,panoramax:2,panoramax:3,mapillary,level,fee,bicycle,motorcar,charging_station:output,socket:type2,socket:type2_cable,socket:type2_combo,socket:chademo,socket:type2:output,socket:type2_combo:output,socket:chademo:output,capacity,stars,rooms,iata,icao"
+# OSM tags kept for the place card (same list as scripts/data/import-photon.sh), and an
+# Overture place's id and source (its credit on the card)
+EXTRA_TAGS="name,opening_hours,opening_hours:kitchen,phone,contact:phone,website,contact:website,email,contact:email,website:menu,reservation,wheelchair,wheelchair:description,toilets,toilets:wheelchair,cuisine,diet:vegan,diet:vegetarian,diet:gluten_free,takeaway,delivery,outdoor_seating,indoor_seating,internet_access,internet_access:fee,smoking,payment:cash,payment:credit_cards,payment:debit_cards,payment:contactless,brand,operator,brewery,description,wikidata,wikipedia,image,wikimedia_commons,panoramax,panoramax:0,panoramax:1,panoramax:2,panoramax:3,mapillary,level,fee,bicycle,motorcar,charging_station:output,socket:type2,socket:type2_cable,socket:type2_combo,socket:chademo,socket:type2:output,socket:type2_combo:output,socket:chademo:output,capacity,stars,rooms,iata,icao,overture:id,overture:source"
 LANGUAGES="de,nl,en,fr"
 MEM_MB="${GEOCODER_MEM_MB:-2500}"
 THREADS="${GEOCODER_THREADS:-5}"
 IMAGE="${GEOCODER_IMAGE:-openwebmap/geocoder:local}"
 ADDR="${GEOCODER_ADDRESSES-$DATA/addresses/jsonl}"
+OVERTURE="${GEOCODER_OVERTURE-$DATA/overture/search/places.jsonl}"
 STAGE="${GEOCODER_STAGE:-0}"
 # low priority: a CPU weight for the container (nice on this script wouldn't reach it, Docker
 # starts its processes) and the idle I/O class inside (mq-deadline and BFQ serve it last,
@@ -114,15 +121,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# build_index <dir below $GEO> [with-registers]: the dumps (and the conflated registers) → index
+# build_index <dir below $GEO> [with-registers]: the dumps (and the conflated registers) → index;
+# all but the OSM-only base with the Overture places
 build_index() {
-  local extra=""
+  local extra="" overture=()
   [[ ${2:-} == with-registers ]] && extra="cat /data/$(basename "$EXTRA");"
+  if [[ $1 != base && -n $OVERTURE && -s $OVERTURE ]]; then
+    log "with $(wc -l <"$OVERTURE") Overture places ($OVERTURE)"
+    overture=(-v "$OVERTURE:/overture.jsonl:ro")
+    extra+=" cat /overture.jsonl;"
+  fi
   # zstd -dc of several files concatenates them; repeated header/country lines are fine.
   # The build fails on a truncated or broken dump (more than 0.1 % unparseable lines).
   docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
     --user "$(id -u):$(id -g)" \
-    -v "$DATA/photon:/dumps:ro" -v "$GEO:/data" \
+    -v "$DATA/photon:/dumps:ro" -v "$GEO:/data" "${overture[@]}" \
     --entrypoint bash "$IMAGE" -c "
       set -o pipefail
       { $IDLE zstd -dc ${files[*]} || exit 1; $extra } | $IDLE geocoder build --out /data/$1 --tmp /data/tmp \

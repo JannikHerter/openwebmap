@@ -1,7 +1,7 @@
 # Region definition shared by the data scripts.
 # A region is a list of Geofabrik extracts + Photon country dumps + country boundary
 # relations + a bounding box for tiles.
-# To add a country: append it to the three lists and widen the bbox; the apps, the places
+# To add a country: append it to the four lists and widen the bbox; the apps, the places
 # service and more have copies of the region too: the checklist in
 # docs/research/2026-12-expansion-audit.md#how-to-add-a-country names every file.
 # The two download sites name some countries differently (Photon: "luxemburg",
@@ -40,6 +40,8 @@ COUNTRY_RELATIONS=(
   51701   # Schweiz / Suisse / Svizzera / Svizra
   1155955 # Liechtenstein
 )
+# ISO codes of the countries, for the Overture places (build-overture.sh)
+OVERTURE_COUNTRIES=(DE NL BE LU AT CH LI)
 # west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts and
 # apps/android/.../core/geo/Region.kt (Android refuses routes outside its copy), REGION in
 # apps/places/src/region.ts, then export-native-style (the Android styles carry the box)

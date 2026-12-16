@@ -239,13 +239,14 @@ describe("the map style", () => {
   // per worker before it lays out the first tile, and what the Android app ships per look
   // (docs/map-style.md#changing-the-style). The Android app's shield layers are most of it
   // (outlines, and expressions written for evaluation cost rather than size, see shields.ts):
-  // 670 kB compile in ~60 ms, 50 kB gzipped; a new layer needs room made in them first. The
-  // web map reads the shields from their own tiles: 131 kB.
+  // 680 kB compile in ~60 ms, 50 kB gzipped; a new layer needs room made in them first. The
+  // web map reads the shields from their own tiles: 139 kB. 9 kB of both since the extra POI
+  // layer draws the kinds of the Overture places too (ADR 0020; ~1 ms to compile).
   it("stays small enough to load fast", () => {
     const size = (options: Partial<StyleOptions>) =>
       JSON.stringify(buildStyle({ ...(variants[0] as StyleOptions), ...options })).length;
-    expect(size({})).toBeLessThan(135_000);
-    expect(size({ shields: "expressions" })).toBeLessThan(672_000);
+    expect(size({})).toBeLessThan(140_000);
+    expect(size({ shields: "expressions" })).toBeLessThan(681_000);
   });
 });
 

@@ -44,21 +44,27 @@ if (
     }
   }
   // The script tests run on fixtures. Include the real files they compare
-  // (licence dates and Wikipedia summaries) and the installed PMTiles tool.
+  // (licence dates and Wikipedia summaries) and the installed PMTiles and DuckDB tools.
   const inputs = [
     ...common,
     "apps/web/public",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/light-avd.sh",
+    // the Overture categories are POI kinds of the map's
+    "apps/web/src/map/basemap/pois.ts",
+    "apps/web/src/map/basemap/palette.ts",
   ];
   cached(
     join(checks, "scripts"),
     () => {
-      const tool = statSync("data/bin/pmtiles", { throwIfNoEntry: false });
+      const tools = ["data/bin/pmtiles", "data/bin/duckdb"].map((path) => {
+        const tool = statSync(path, { throwIfNoEntry: false });
+        return [tool?.ino, tool?.mtimeMs, tool?.mode];
+      });
       return createHash("sha256")
         .update(fingerprint(inputs))
-        .update(JSON.stringify([tool?.ino, tool?.mtimeMs, tool?.mode]))
+        .update(JSON.stringify(tools))
         .digest("hex");
     },
     () => run("vitest", "run", "--project", "scripts"),

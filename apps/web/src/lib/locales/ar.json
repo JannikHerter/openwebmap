@@ -417,6 +417,7 @@
   "editOsm": "حسّن هذا المكان على OpenStreetMap",
   "addPhoto": "أضف صورة على MapComplete",
   "addPhotoHint": "تظهر صورتك هنا بعد التحديث القادم لبيانات الخريطة",
+  "overturePlace": "ليس في OpenStreetMap بعد. البيانات:",
   "reportProblem": "الإبلاغ عن مشكلة",
   "noResults": "لا توجد نتائج",
   "searching": "جارٍ البحث…",

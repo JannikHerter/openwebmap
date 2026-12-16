@@ -5,6 +5,8 @@
 #      parallel (network)
 #   2. then, in parallel:
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
+#        - the Overture places OSM lacks (~5 min, build-overture.sh): the search import and
+#          our own tiles wait for it
 #        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
 #        - search index import          (download-addresses.sh, then import-geocoder.sh:
 #                                        ~25 min, ≤ 6 GB; or Photon's
@@ -24,7 +26,7 @@
 #
 #   scripts/data/update-region.sh                 everything except transit
 #   STEPS="search routing" scripts/data/update-region.sh
-#   STEPS="download tiles terrain search routing overlays transit" ...   with transit
+#   STEPS="download tiles terrain overture search routing overlays transit" ...   with transit
 #   SWAP=0 scripts/data/update-region.sh          build host (remote-build.sh): leave the
 #        new routing graph in data/valhalla-next and the MOTIS build in data/transit/build
 #        instead of swapping them in (and starting Valhalla/MOTIS) here
@@ -48,7 +50,7 @@ LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS"
 rm -f "$LOGS"/.*.result
 # unset = everything; set (even empty) = only the steps listed
-STEPS="${STEPS-download tiles terrain search routing overlays venues}"
+STEPS="${STEPS-download tiles terrain overture search routing overlays venues}"
 STEPS=" ${STEPS} "
 STEPS="${STEPS// photon / search }"
 # The search index: the own geocoder once it exists, Photon until then
@@ -94,6 +96,17 @@ if has download; then
   has search && read -r _ photon_code <"$LOGS/.download-photon.result"
   [[ $osm_code == 0 && $photon_code == 0 ]] || { echo "downloads failed — stopping"; wait; exit 1; }
 fi
+# the Overture places OSM lacks, from the fresh extract (~5 min): search and our own tiles
+# take them, so that a place on the map is found too. A failed build (Overture's S3 down, a
+# changed schema) doesn't fail the update: the last places stay, and its log says so
+# shellcheck disable=SC2329 # called by step
+overture() {
+  "$ROOT/scripts/data/build-overture.sh" ||
+    echo "WARNING: build-overture.sh failed (see above): search and tiles take the last Overture places, if any" >&2
+}
+has overture && run_bg overture overture
+# waits_for <step>: until the step (if it runs at all) has ended, well or not
+waits_for() { while has "$1" && [[ ! -f "$LOGS/.$1.result" ]]; do sleep 5; done; }
 # the address registers first (house numbers OSM lacks): one that fails keeps its previous
 # conversion. Without one the step stops here and the live index stays: the import would
 # build an index without that register's house numbers and swap it in
@@ -106,6 +119,7 @@ search_step() {
       return 1
     }
   fi
+  waits_for overture
   "$SEARCH_IMPORT"
 }
 has search && run_bg search search_step
@@ -114,7 +128,10 @@ has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
 # hiking/cycling routes and indoor maps from the same extract (~5 min), then the public
 # transport lines (~20 min, ~2.3 GB RAM at most, less than the routing and search builds)
 # shellcheck disable=SC2329 # called by step
-overlays() { "$ROOT/scripts/data/build-overlays.sh" && "$ROOT/scripts/data/build-transit-lines.sh"; }
+overlays() {
+  waits_for overture
+  "$ROOT/scripts/data/build-overlays.sh" && "$ROOT/scripts/data/build-transit-lines.sh"
+}
 has overlays && run_bg overlays overlays
 # the outlines of malls, stations, museums … whose shops the place card lists (~4 min)
 has venues && run_bg venues "$ROOT/scripts/data/build-venues.sh"

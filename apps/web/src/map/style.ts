@@ -546,6 +546,10 @@ function lighten(layer: LayerSpecification): LayerSpecification {
   return { ...layer, paint, minzoom: Math.max(layer.minzoom ?? 0, from) };
 }
 
+/** Our own tiles' credit: OSM's, and Overture's for its places (place/overture.ts). */
+export const OVERLAY_ATTRIBUTION =
+  '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>';
+
 export function buildStyle(options: StyleOptions): StyleSpecification {
   const { dark, base, terrain, terrain3d, contoursUrl, lite, hiking, cycling, indoor, transit } =
     options;
@@ -666,12 +670,12 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     aboveLabels.push(...above);
     baseLayers = baseLayers.map(transitPois);
   }
-  // always: the extra POIs come from there too (basemap/pois.ts EXTRA_POI_LAYER)
+  // always: the extra POIs come from there too (basemap/pois.ts EXTRA_POI_LAYER), with the
+  // places from Overture Maps OSM lacks (ADR 0020)
   sources[OVERLAY_SOURCE] = {
     type: "vector",
     url: `pmtiles://${origin}/tiles/overlays.pmtiles`,
-    attribution:
-      '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+    attribution: OVERLAY_ATTRIBUTION,
   };
   if (indoor) overlays.push(...indoorLayers(flavorDark));
   if (hiking) overlays.push(...routeLayers("hiking", flavorDark));

@@ -52,6 +52,10 @@ internal fun About() {
 internal fun MapCredits(satellite: Boolean) {
     Topic(R.string.aboutMapTitle)
     Credits(stringArrayResource(R.array.aboutData))
+    // the places OSM lacks (docs/data-sources/overture-places.md)
+    Topic(R.string.aboutOvertureTitle)
+    Text(licensed(stringResource(R.string.aboutOvertureIntro)))
+    Credits(stringArrayResource(R.array.aboutOvertureSources))
     if (satellite) {
         Topic(R.string.aboutImageryTitle)
         Credits(arrayOf(stringResource(R.string.attrAerial), stringResource(R.string.attrImagery, Year.now().value)))

@@ -64,6 +64,21 @@ describe("licenseParts", () => {
     ]);
   });
 
+  it("knows the Overture places' licences", () => {
+    expect(licenseParts("Overture Maps Foundation, Foursquare (Apache-2.0)")).toEqual([
+      "Overture Maps Foundation, Foursquare (",
+      { text: "Apache-2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" },
+      ")",
+    ]);
+    expect(licenseUrl("Apache License, Version 2.0")).toBe(
+      "https://www.apache.org/licenses/LICENSE-2.0",
+    );
+    expect(licenseUrl("CDLA-Permissive-2.0")).toBe("https://cdla.dev/permissive-2-0/");
+    expect(licenseUrl("ODbL")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
+    expect(licenseUrl("ODbL 1.0")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
+    expect(licenseParts("Apache-2.01")).toEqual(["Apache-2.01"]);
+  });
+
   it("leaves a word after the version out of the licence", () => {
     // "or" is no ported licence, and 4.0 has no ported versions at all
     expect(licenseParts("CC BY-SA 3.0 or GFDL")).toEqual([

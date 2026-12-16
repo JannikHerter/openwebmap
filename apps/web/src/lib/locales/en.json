@@ -377,6 +377,7 @@
   "editOsm": "Improve this place on OpenStreetMap",
   "addPhoto": "Add a photo on MapComplete",
   "addPhotoHint": "Your photo shows here after our next update of the map data",
+  "overturePlace": "Not in OpenStreetMap yet. Data:",
   "reportProblem": "Report a problem",
   "noResults": "No results",
   "searching": "Searching…",

@@ -517,8 +517,16 @@ sealed interface NoteResult {
     data object Failed : NoteResult
 }
 
-/** The text of a note: the place's name in front, when there is one (web: ReportDialog). */
-fun noteText(name: String?, text: String): String = if (name != null) "$name: ${text.trim()}" else text.trim()
+/**
+ * The text of a note: the place's name in front, when there is one (web: reportNote.ts). A place
+ * the map has from Overture Maps (`overture`: its id, "" when not known) says so: a mapper should
+ * know there's nothing in OSM to fix, only perhaps the place to add.
+ */
+fun noteText(name: String?, text: String, overture: String? = null): String {
+    val note = if (name != null) "$name: ${text.trim()}" else text.trim()
+    if (overture == null) return note
+    return "$note\n(Overture Maps place, not in OSM${if (overture.isNotEmpty()) ": $overture" else ""})"
+}
 
 /** A menu link as typed or pasted: an http(s) address, else null (web: reportNote.ts). */
 fun parseMenuLink(input: String): String? {

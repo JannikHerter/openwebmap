@@ -377,6 +377,7 @@
   "editOsm": "Bu yeri OpenStreetMap'te iyileştirin",
   "addPhoto": "MapComplete'te fotoğraf ekle",
   "addPhotoHint": "Fotoğrafınız, harita verilerini bir sonraki güncellememizden sonra burada görünür",
+  "overturePlace": "Henüz OpenStreetMap'te yok. Veriler:",
   "reportProblem": "Sorun bildir",
   "noResults": "Sonuç yok",
   "searching": "Aranıyor…",
