@@ -87,17 +87,24 @@ for tid, content in entries:
     if content not in seen:
         seen[content] = len(data); data += content
     out.append((tid, seen[content], len(content), 1))
-root, leaves = ov.build_directories(out, 16384 - ov.HEADER_LEN)
-meta = ov.gz(b'{"name":"test"}')
-h = dict(root_offset=127, root_length=len(root), metadata_offset=127 + len(root), metadata_length=len(meta),
-         leaf_offset=127 + len(root) + len(meta), leaf_length=len(leaves), data_length=len(data),
-         addressed=len(entries), entries=len(out), contents=len(seen), clustered=1, internal=2, tile_compression=2,
-         tile_type=1, min_zoom=0, max_zoom=7, min_lon=-1800000000, min_lat=-850000000, max_lon=1800000000,
-         max_lat=850000000, center_zoom=0, center_lon=0, center_lat=0)
-h["data_offset"] = h["leaf_offset"] + len(leaves)
-open(sys.argv[1], "wb").write(ov.write_header(h) + root + meta + leaves + data)
+
+def write_map(path, internal, meta, root, leaves):
+    h = dict(root_offset=127, root_length=len(root), metadata_offset=127 + len(root), metadata_length=len(meta),
+             leaf_offset=127 + len(root) + len(meta), leaf_length=len(leaves), data_length=len(data),
+             addressed=len(entries), entries=len(out), contents=len(seen), clustered=1, internal=internal, tile_compression=2,
+             tile_type=1, min_zoom=0, max_zoom=7, min_lon=-1800000000, min_lat=-850000000, max_lon=1800000000,
+             max_lat=850000000, center_zoom=0, center_lon=0, center_lat=0)
+    h["data_offset"] = h["leaf_offset"] + len(leaves)
+    open(path, "wb").write(ov.write_header(h) + root + meta + leaves + data)
+
+meta = b'{"name":"test"}'
+write_map(sys.argv[1], 2, ov.gz(meta), *ov.build_directories(out, 16384 - ov.HEADER_LEN, 2))
+# The same tiles in one uncompressed leaf, independent of the recipe's directory builder.
+leaf = ov.encode_entries(out)
+write_map(sys.argv[2], 1, meta, ov.encode_entries([(0, 0, len(leaf), 0)]), leaf)
 `,
     join(dir, "basemap.pmtiles"),
+    join(dir, "plain.pmtiles"),
   );
 }, 60_000);
 
@@ -230,25 +237,48 @@ print(max(sizes), len(sizes))
     JSON.parse(
       py(
         `${LOAD}
-import json
+import gzip, json
 f = open(sys.argv[1], "rb"); h = ov.read_header(f.read(127))
+assert h["root_offset"] + h["root_length"] <= 16384
 def rd(o, n):
+    assert 0 <= o <= o + n <= h["data_offset"] + h["data_length"]
     f.seek(o); return f.read(n)
+meta = rd(h["metadata_offset"], h["metadata_length"])
+if h["internal"] == 2:
+    meta = gzip.decompress(meta)
 out = []
 for e in ov.decode_entries(rd(h["root_offset"], h["root_length"]), h["internal"]):
     for t in (ov.decode_entries(rd(h["leaf_offset"] + e[1], e[2]), h["internal"]) if e[3] == 0 else [e]):
         out.append([t[0], t[3], rd(h["data_offset"] + t[1], t[2]).decode()])
 h = {k: v for k, v in h.items() if k not in ("root_length", "leaf_offset", "leaf_length", "data_offset", "metadata_offset")}
-print(json.dumps({"header": h, "tiles": out}))
+print(json.dumps({"header": h, "metadata": json.loads(meta), "tiles": out}))
 `,
         path,
       ),
-    ) as { header: Record<string, number>; tiles: Array<[number, number, string]> };
+    ) as {
+      header: Record<string, number>;
+      metadata: unknown;
+      tiles: Array<[number, number, string]>;
+    };
+
+  it.each([0, 6])("keeps uncompressed directories and metadata up to zoom %i", (zoom) => {
+    // At zoom 0 the tile is in the root. At zoom 6 the world's entries need leaves.
+    const path = join(dir, `plain-${zoom}.pmtiles`);
+    tool("map", join(dir, "plain.pmtiles"), "-180,-85,180,85", String(zoom), `${path}.virtual`);
+    tool("write", `${path}.virtual`, path);
+    const ours = entries(path);
+    expect(ours.header.internal).toBe(1);
+    expect(ours.metadata).toEqual({ name: "test" });
+    expect(ours.tiles[0]?.[2]).toBe("sea");
+    expect(ours.tiles.reduce((count, [, run]) => count + run, 0)).toBe((4 ** (zoom + 1) - 1) / 3);
+  });
 
   it("cuts the map: the box's tiles and their parents", () => {
     tool("map", join(dir, "basemap.pmtiles"), MAP_BOX, "6", join(dir, "de.pmtiles.virtual"));
     tool("write", join(dir, "de.pmtiles.virtual"), join(dir, "de.pmtiles"));
     const ours = entries(join(dir, "de.pmtiles"));
+    expect(ours.header.internal).toBe(2);
+    expect(ours.metadata).toEqual({ name: "test" });
     // zoom 6: x 33-38, y 20-22 (the box's tiles); every tile up to zoom 6 there, and its parents
     expect(ours.header.max_zoom).toBe(6);
     expect(ours.tiles.some(([, , t]) => t === "tile 6/33/20".repeat(3))).toBe(true);
