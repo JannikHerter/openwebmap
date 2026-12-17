@@ -21,7 +21,7 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    30 plans, then one every 2 s, and all tests are one client: the car and bike tests used
  *    that up, and a public transport test got a 429 depending on what ran before it. Now only
  *    the tests about public transport use it. Real plans wait out the daily timetable swap
- *    if it interrupts a request.
+ *    and any rate limits hit when two suites run together.
  * 4. The places service's lookups and the traffic service's requests that their rate limits
  *    refused are asked again until they are answered (`withoutRateLimit`): the tests about the
  *    places service's live feeds (car parks, weather, charging stops) got a 429 depending on
@@ -121,7 +121,8 @@ const PATCHED = Symbol("owm:settles-navigations");
 /**
  * swap-staged.sh marks the swap before restarting MOTIS and transit. A plan already in
  * flight can get a 500 when transit loses MOTIS, or a 502 while transit itself is down.
- * Retry only during that swap, within the app's 15 s deadline. Each plan costs quota.
+ * Retry those errors only during a swap. A 429 can happen any time both e2e slots share
+ * the quota. It refills by one plan every 2 s. Stay within the app's 15 s deadline.
  */
 async function transitPlan(route: Route): Promise<void> {
   const request = route.request();
@@ -132,11 +133,14 @@ async function transitPlan(route: Route): Promise<void> {
   const deadline = Date.now() + 12_000;
   let response = await route.fetch();
   while (
-    (response.status() === 500 || response.status() === 502) &&
-    existsSync(new URL("../../../data/transit/live.swapping", import.meta.url)) &&
-    Date.now() < deadline
+    Date.now() < deadline &&
+    (response.status() === 429 ||
+      ((response.status() === 500 || response.status() === 502) &&
+        existsSync(new URL("../../../data/transit/live.swapping", import.meta.url))))
   ) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
+    // Save the quota for the replacement if the app cancelled this plan.
+    if (request.failure()) return route.abort("aborted");
     response = await route.fetch();
   }
   return route.fulfill({ response });
