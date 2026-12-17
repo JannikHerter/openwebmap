@@ -91,7 +91,7 @@ apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head
 (cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
-scripts/dev/heavy-lock.sh -- <command>   # a heavy job waits for one of the machine's 2 slots
+scripts/dev/heavy-lock.sh -- <command>   # one heavy job at a time up to 16 GiB RAM, otherwise two
 scripts/dev/wait-stack.sh [service …]    # wait until the Docker stack answers (exit 0/1 timeout/2 failed)
 scripts/dev/wait-device.sh <serial>      # wait until an emulator/device has booted
 scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's log (--fail, --pid)
@@ -217,8 +217,9 @@ but its fix. Never `--admin` (docs/development.md#merging).
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own; `test:e2e` and
   `connected-test.sh` take a slot by themselves. Batch a change's heavy checks into one
-  script and one slot, and leave to CI what CI runs; `pnpm check`, Biome and single Vitest
-  files need no slot. A job that ends with 75 (no slot within the hour) or is killed while
+  script and one slot. If the script starts an emulator, keep startup and shutdown inside
+  that slot. Leave to CI what CI runs. `pnpm check`, Biome and single Vitest files need
+  no slot. A job that ends with 75 (no slot within the hour) or is killed while
   waiting keeps its place for 15 min: start it again from the same checkout. Start
   emulators with `-gpu host` and close the ones you started. Prefer the smaller
   `OWM_Light_API_30` for phone checks when free. In T3 open it via the Device panel and
