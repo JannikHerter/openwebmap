@@ -54,6 +54,34 @@ class TrafficFeedTest {
     }
 
     @Test
+    fun `returning to the same car map reuses the roads and keeps traffic if the refresh fails`() = runTest {
+        serve()
+        val feed = feed()
+        feed.onView(utrecht, 11.0)
+        advanceTimeBy(300)
+        val reports = feed.events.value
+        val flow = feed.flow.value
+        assertTrue(reports.isNotEmpty() && flow.isNotEmpty())
+        feed.setPaused(true)
+        feed.setPaused(false)
+        advanceTimeBy(300)
+        assertEquals(3, http.requests.size)
+        feed.setPaused(true)
+        http.on("/api/traffic/v1/flow/speeds") { throw ApiException("offline") }
+        http.on("/api/traffic/v1/events") { throw ApiException("offline") }
+        advanceTimeBy(TRAFFIC_REFRESH_MS)
+        feed.refresh(force = true)
+        runCurrent()
+        assertEquals(3, http.requests.size)
+        feed.setPaused(false)
+        advanceTimeBy(300)
+        assertEquals(5, http.requests.size)
+        assertEquals(1, http.to("/api/traffic/v1/flow/shapes").size)
+        assertEquals(reports, feed.events.value)
+        assertEquals(flow, feed.flow.value)
+    }
+
+    @Test
     fun `one settled view requests all three parts together and can show flow before reports`() = runTest {
         serve()
         val reports = CompletableDeferred<Unit>()

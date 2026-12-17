@@ -48,6 +48,7 @@ class TrafficFeed(
     private var bounds: BBox? = null
     private var zoom = 0.0
     private var enabled = true
+    private var paused = false
     private var job: Job? = null
     private var shapes: Pair<String, FlowShapes>? = null
     private var loadedAt = 0L
@@ -67,6 +68,17 @@ class TrafficFeed(
         if (on) refresh(force = true) else clear()
     }
 
+    /** A hidden car screen stops requesting updates. Keep the last good view until it
+     * expires, the server changes or traffic is disabled. A cancelled view isn't fresh. */
+    fun setPaused(pause: Boolean) {
+        if (paused == pause) return
+        paused = pause
+        if (pause) {
+            if (job?.isActive == true) key = null
+            job?.cancel()
+        } else refresh(force = false)
+    }
+
     /** Ask again from scratch. Only a retry on the same server can keep what is shown. */
     fun reset(serverChanged: Boolean) {
         shapes = null
@@ -77,7 +89,7 @@ class TrafficFeed(
     /** The newest speeds and reports for the view, also when it was asked for a moment ago. */
     fun refresh(force: Boolean) {
         val bounds = bounds ?: return
-        if (!enabled) return
+        if (!enabled || paused) return
         val zoom = zoom
         if (zoom < 7) {
             key = null
