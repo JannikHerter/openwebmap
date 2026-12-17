@@ -134,20 +134,37 @@ memory after a job releases its slot.
   (`OWM_E2E_WORKERS`; CI: Playwright's default). A whole run (desktop + mobile) took 11 of
   12 cores for 6.3 min with SwiftShader and 6 browsers, 9.5 cores for 4 min with the GPU and
   6, 7 cores for 4.8 min with the GPU and 3.
-- **Heavy jobs take a slot.** The e2e suite, Gradle builds and tests, on-device UI tests
-  and Rust builds in Docker share a queue across all worktrees. By default one job runs
-  at a time on Linux machines with up to 16 GiB of RAM, two elsewhere.
+- **Heavy jobs share a queue across worktrees.** Run web tests directly. On Linux
+  with 12–16 GiB and a systemd user manager enforcing cgroup v2 limits, two bounded
+  jobs can overlap. Each reserves up to 4 GiB and four CPUs. Android, Docker and
+  arbitrary commands take both locks here. Two simultaneous Android sessions
+  exhausted RAM and swap. A snapshot of free RAM can't predict their peak.
 
-  ```bash
-  scripts/dev/heavy-lock.sh -- pnpm --filter @openwebmap/web test:e2e
-  scripts/dev/heavy-lock.sh -- apps/android/scripts/light-avd.sh emulator-5580
-  ```
+  | Command or profile | Memory ceiling | CPU ceiling | Queue order |
+  | --- | --- | --- | --- |
+  | `OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/keyboard.e2e.ts` | 3 GiB | 3 | 60 s earlier |
+  | `pnpm --filter @openwebmap/web test:e2e` | 4 GiB | 4 | arrival |
+  | `scripts/dev/heavy-lock.sh --profile background -- <command>` | 4 GiB | 3 | 60 s later |
+  | `scripts/dev/heavy-lock.sh -- <batch>`, Android | unrestricted | unrestricted | arrival |
 
-  The default uses `MemTotal` from `/proc/meminfo`. Simultaneous starts can see the same
-  available memory, and zram itself uses RAM. Any batch can launch Android, so the limit
-  also applies to other heavy jobs. The one-job default holds both slot locks to work
-  with older checkouts. Two old checkouts can still overlap. An explicit `--slots N` or
-  `OWM_HEAVY_SLOTS` overrides the default. Use the same setting across worktrees.
+  Use `background` only for self-contained processes. Docker containers, existing daemons
+  and already running devices live outside the scope. Run those jobs with the default
+  batch profile. A job that exceeds its cap can be killed. Inspect the measurements and
+  retry with `--profile batch` around the command if necessary. Queue priority only
+  affects waiting jobs. After two minutes even a background job precedes new focused tests.
+
+  Below 12 GiB or without enforced limits the small-machine default remains one job.
+  Above 16 GiB the default remains two. Older one-job checkouts hold both locks.
+  Explicit `--slots N` or `OWM_HEAVY_SLOTS` overrides the slot count across profiles.
+  Keep the same setting across worktrees.
+
+  Each finished job or timeout appends a row to
+  `${XDG_STATE_HOME:-$HOME/.local/state}/openwebmap/heavy.tsv` (under
+  `OWM_HEAVY_DIR` for isolated tests). Columns are finish time (Unix seconds), profile,
+  queue seconds for this attempt, run seconds, peak bytes including page cache, CPU
+  microseconds and exit code or `timeout`. The two cgroup measurements are `-` without
+  a scope. They cover the wrapper and its descendants up to job exit. Check recent runs with
+  `tail "${XDG_STATE_HOME:-$HOME/.local/state}/openwebmap/heavy.tsv"`.
 
   A slot lock is a `flock` in `$XDG_RUNTIME_DIR/openwebmap-heavy`, free again when the job ends or
   is killed, gone after a reboot. Waiting jobs queue with a ticket per lock in `queue/`.
@@ -196,10 +213,29 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **The web e2e suite runs only here** (it needs the stack and its data, CI has neither), so
+- **CI runs two keyboard flows on desktop and mobile** with recorded or mocked inputs.
+  The full web e2e suite needs the stack and its data, so
   run what your change touches: while you work and between review rounds the specs of the
   feature (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min), the whole suite
   (desktop + mobile, ~8 min under load) once, on the head you hand off.
+- **Run data experiments remotely.** For a development graph, push your branch and run
+  `gh workflow run dev-routing.yml --ref "$(git branch --show-current)" -f country=luxembourg`.
+  The workflow offers five single-country extracts with a fallback mirror. It builds without elevation, checks
+  both archives and publishes the graph as `routing-<country>` for one day. It has no
+  deployment credentials. Download into an empty scratch directory, away from shared data.
+  For a full region use a dedicated build host with the prerequisites in
+  [remote-build.sh](../scripts/data/remote-build.sh). The following only pushes code and
+  builds on that host. Give each experiment its own directory and container name.
+  Review the checkout first, as the push includes non-ignored untracked files.
+
+  ```bash
+  BUILD_DIR=owm-dev-routing BUILD_ENV=VALHALLA_BUILD_CONTAINER=owm-dev-routing \
+    STEPS="download routing" scripts/data/remote-build.sh build-box unused.invalid push build
+  ```
+
+  Replace `build-box` with the SSH alias of a dedicated builder. Prefix with `DRY_RUN=1`
+  to inspect the plan. Omit `push` to follow an existing detached build after reconnecting.
+  Keep the serving host and other worktrees' running jobs untouched.
 - **Gradle daemons belong to every worktree**: `./gradlew --stop` stops the builds of all of
   them ("Gradle build daemon disappeared unexpectedly" elsewhere), so does `pkill java`. Stop
   only a daemon you started, by its PID, or leave it: an idle one exits after 30 min

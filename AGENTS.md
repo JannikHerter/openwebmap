@@ -91,7 +91,7 @@ apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head
 (cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
-scripts/dev/heavy-lock.sh -- <command>   # one heavy job at a time up to 16 GiB RAM, otherwise two
+scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
 scripts/dev/wait-stack.sh [service …]    # wait until the Docker stack answers (exit 0/1 timeout/2 failed)
 scripts/dev/wait-device.sh <serial>      # wait until an emulator/device has booted
 scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's log (--fail, --pid)
@@ -149,9 +149,9 @@ build, update-region) only there: through the links they change what the Docker 
 - Linux worktrees share successful package checks and test bundles. Keep cross-package test
   inputs in `scripts/dev/check.ts` current when adding one. Use `OWM_CACHE=0 pnpm check` to
   diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
-- Web app changes: run the e2e tests (desktop + mobile). CI doesn't run them, so this machine
+- Web app changes: run the e2e tests (desktop + mobile). CI runs only two keyboard flows, so this machine
   does, one run at a time per slot: while you work and between review rounds, only the specs
-  your change touches (`test:e2e e2e/<file>.e2e.ts [-g <name>]`); the whole suite once, on
+  your change touches (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`); the whole suite once, on
   the head you hand off. In dev builds the map instance is available as `window.__owmMap`
   for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
@@ -166,7 +166,9 @@ build, update-region) only there: through the links they change what the Docker 
   Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
   CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
   a failure CI reported, and then only that task or test class. Then the UI tests on a
-  phone-sized and a wide device. CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
+  phone-sized and a wide device. Check CI screenshots and the paired debug APKs first.
+  Use the Android UI workflow's `test` input for a class or method (docs/android.md).
+  CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
   `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
@@ -216,7 +218,10 @@ but its fix. Never `--admin` (docs/development.md#merging).
 - **The machine is shared** with other agent threads (docs/development.md#shared-machine).
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own; `test:e2e` and
-  `connected-test.sh` take a slot by themselves. Batch a change's heavy checks into one
+  `connected-test.sh` take a slot by themselves. Run focused web tests directly with
+  `OWM_E2E_WORKERS=1`. Never classify Android, Docker or mixed batches as bounded jobs.
+  Prefer the dev-routing workflow for data trials or a separate build host for full regions
+  (docs/development.md#shared-machine). Batch related checks that need the same device into one
   script and one slot. If the script starts an emulator, keep startup and shutdown inside
   that slot. Leave to CI what CI runs. `pnpm check`, Biome and single Vitest files need
   no slot. A job that ends with 75 (no slot within the hour) or is killed while

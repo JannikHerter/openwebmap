@@ -642,7 +642,22 @@ cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndro
 
 The first run downloads the system image into the SDK (3 GB for the phone, 5 GB for the tablet, unpacked). The report is in
 `app/build/reports/androidTests/managedDevice/`; in CI it is the run's `android-ui-<device>`
-artifact, with the pictures `CarMapSurfaceTest` takes of the car map.
+artifact, with layout and car map screenshots. Look there before queueing a local emulator.
+The phone job also publishes `android-debug-apks` for three days. Its app and test APKs
+share a debug signing key for that run. Use a disposable emulator for installation, since
+a different run or local install may use a different key.
+
+For a focused run on both devices, push the branch and select the class or method under
+Actions → Android UI tests → Run workflow, or use
+
+```bash
+gh workflow run android-ui.yml --ref "$(git branch --show-current)" \
+  -f 'test=AppFlowTest#planFromTheMapBeforeChoosingADestination'
+```
+
+Omit the package prefix `org.openwebmap.app.`. A filtered job checks that its test ran.
+Leave the field empty to run the full suite. For new UI states, capture the layout in
+the relevant test with `AppFlowTest.saveScreen` or the same additional-output directory.
 
 For a smaller local phone run `apps/android/scripts/light-avd.sh` from the repository root.
 It needs `ANDROID_HOME`, the SDK command-line tools and the API 30 Google APIs x86_64 image.
