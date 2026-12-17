@@ -39,7 +39,7 @@ test("navigation shows the speed limit and the current speed", async ({ page, is
   }
 });
 
-test("short landscape screens keep the turn, next turn and speed in view", async ({ page }) => {
+test("short landscape screens keep both turns, speed and position in view", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
   // Keep the exit within 600 m so its sign and the following turn show together.
   const shape = encodePolyline(
@@ -82,6 +82,7 @@ test("short landscape screens keep the turn, next turn and speed in view", async
   for (const viewport of [
     { width: 320, height: 256 },
     { width: 450, height: 350 },
+    { width: 568, height: 320 },
   ]) {
     await page.setViewportSize(viewport);
     for (const selector of [".nav-main", ".nav-sign", ".nav-then", ".speed-sign", ".speedometer"]) {
@@ -90,6 +91,18 @@ test("short landscape screens keep the turn, next turn and speed in view", async
     const turn = await page.locator(".nav-then").boundingBox();
     const speed = await page.locator(".nav-speed").boundingBox();
     expect(turn && speed && turn.y + turn.height <= speed.y).toBe(true);
+    // Inside the viewport can still mean behind the banner or trip bar.
+    const banner = await page.locator(".nav-banner").boundingBox();
+    const footer = await page.locator(".nav-footer").boundingBox();
+    await expect(page.locator(".nav-position")).toBeInViewport({ ratio: 1 });
+    const marker = await page.locator(".nav-position").boundingBox();
+    if (!banner || !speed || !footer || !marker) throw new Error("Missing navigation overlay");
+    expect(marker.y >= banner.y + banner.height || marker.x >= banner.x + banner.width).toBe(true);
+    expect(marker.x).toBeGreaterThanOrEqual(speed.x + speed.width);
+    expect(marker.x + marker.width).toBeLessThanOrEqual(footer.x);
+    for (const button of await page.locator(".nav-footer button").all()) {
+      await button.click({ trial: true });
+    }
   }
 });
 
