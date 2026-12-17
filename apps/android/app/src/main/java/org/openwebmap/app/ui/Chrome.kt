@@ -316,6 +316,8 @@ fun MapButtons(
     imageryNote: String? = null,
     /** Whose aerial photos are in view: always behind the ⓘ button. */
     imageryCredit: String? = null,
+    /** A high sheet hides all of this: the credit isn't seen. */
+    covered: Boolean = false,
     /** The credit stood on the map for 5 seconds: it can leave. */
     onImageryCreditSeen: () -> Unit = {},
     /** The layers open in a sheet from below, at most this high; null: a menu at the button (beside a side panel). */
@@ -325,7 +327,7 @@ fun MapButtons(
 ) {
     var layersOpen by remember(exploring) { mutableStateOf(false) }
     // (not while the layers' sheet covers it: it stays open when the satellite map is switched on)
-    if (imageryCredit != null && imageryNote == imageryCredit && !layersOpen) CreditTimeout(onImageryCreditSeen)
+    if (imageryCredit != null && imageryNote == imageryCredit && !layersOpen && !covered) CreditTimeout(onImageryCreditSeen)
     val layers = prefs.layers
     val spacing = Arrangement.spacedBy(8.dp)
     // Four 48 dp buttons including north, three gaps, and one row for layer information.

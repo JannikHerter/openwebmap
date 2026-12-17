@@ -449,7 +449,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 if (hasDirectionsFooter(ui, prefs)) ({ DirectionsFooter(vm, ui, prefs) }) else null
             val home = layout == PaneLayout.Sheet && ui.panel == Panel.HOME
             val homeRoom = with(density) { (windowHeightPx - topBarHeightPx - insetBottomPx).toDp() }
-            val buttons: @Composable (Modifier) -> Unit = { modifier ->
+            val buttons: @Composable (Modifier, Boolean) -> Unit = { modifier, covered ->
                 // Give the user time to read it on the map after switching offline in Settings.
                 val explainGap = missingRegion && !coverageHintDone && ui.panel != Panel.OFFLINE && ui.panel != Panel.SETTINGS
                 if (explainGap) {
@@ -462,6 +462,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 val imageryCredit = imageryText(imagery).takeIf { imagery is ImageryNote.Credit }
                 MapButtons(
                     modifier = modifier,
+                    covered = covered,
                     prefs = prefs,
                     bearing = bearing,
                     following = ui.following,
@@ -544,6 +545,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                 Modifier.align(Alignment.End)
                                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                                     .heightIn(max = homeRoom.coerceAtLeast(72.dp)).padding(12.dp),
+                                false,
                             )
                         } else if (!fullScreen) {
                             // Measure the sheet first. Even invisible controls used to take 184 dp
@@ -564,7 +566,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                         }
                                     }
                                     .then(if (hidden) Modifier.clearAndSetSemantics {}.consumeTouches() else Modifier),
-                            ) { buttons(Modifier.padding(12.dp)) }
+                            ) { buttons(Modifier.padding(12.dp), hidden) }
                         }
                         if (ui.panel != Panel.HOME) {
                             if (fullScreen) {
@@ -601,11 +603,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                             footer?.invoke()
                         }
                     }
-                    buttons(Modifier.align(Alignment.BottomEnd).padding(start = layout.mapStartDp.dp).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
+                    buttons(Modifier.align(Alignment.BottomEnd).padding(start = layout.mapStartDp.dp).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), false)
                 }
                 is PaneLayout.Tabletop -> {
                     Box(Modifier.fillMaxWidth().height(layout.mapBottomDp.dp)) {
-                        buttons(Modifier.align(Alignment.BottomEnd).padding(12.dp))
+                        buttons(Modifier.align(Alignment.BottomEnd).padding(12.dp), false)
                     }
                     Surface(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(windowHeight - layout.panelTopDp.dp).testTag("panel"),
