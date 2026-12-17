@@ -105,7 +105,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
@@ -137,12 +139,27 @@ import kotlinx.serialization.json.jsonPrimitive
 @RunWith(AndroidJUnit4::class)
 class AppFlowTest {
     // the v2 rule: the screens' coroutines run on the main thread, as in the app (docs/android.md)
-    @get:Rule
+    @get:Rule(order = 1)
     val compose = createEmptyComposeRule()
 
     private val app: OwmApp get() = ApplicationProvider.getApplicationContext()
     private val live = InstrumentationRegistry.getArguments().getString("owmLive") == "true"
     private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Target(AnnotationTarget.FUNCTION)
+    private annotation class RecordedOnly(val reason: String)
+
+    // Skip before setUp clears app data and creates a client that can reach the live server.
+    @get:Rule(order = 0)
+    val serverMode = TestRule { test, description ->
+        object : Statement() {
+            override fun evaluate() {
+                val recorded = description.getAnnotation(RecordedOnly::class.java)
+                if (recorded != null) org.junit.Assume.assumeFalse(recorded.reason, live)
+                test.evaluate()
+            }
+        }
+    }
 
     /** The system's back key or gesture, as the activity receives it. */
     private fun pressBack() {
@@ -913,6 +930,7 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("injects a closure on the recorded route")
     fun aClosureTappedWhileNavigatingShowsItsCardOverTheMap() {
         // a closure on the road ahead: 80 m along the recorded route (the answer to any route)
         val route = runBlocking {
@@ -1076,6 +1094,7 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("holds the fake car park's occupancy chart")
     fun carParksShowTheirFreeSpacesInTheListAndOnTheCard() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
@@ -1113,6 +1132,7 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the fuel report must only go to the fake server")
     fun gasStationsShowTheirPricesAndTakeAReport() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
@@ -1188,6 +1208,7 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the fake supermarkets and their opening hours")
     fun openNowLooksFurtherWhenTheNearbyPlacesAreAllClosed() {
         launch()
         // around a place: 3 km first (around the view it depends on the zoom)
