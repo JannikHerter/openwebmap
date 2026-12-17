@@ -310,8 +310,10 @@ fun MapButtons(
     onIndoorLevel: (String) -> Unit = {},
     /** Where the traffic data comes from (web: the traffic panel). */
     onTrafficSources: () -> Unit = {},
-    /** Whose aerial photos are in view, on the satellite map (web: `ImageryCredit`). */
+    /** On the satellite map, beside the ⓘ button: its credit at first, or why there are no photos (web: `ImageryCredit`). */
     imageryNote: String? = null,
+    /** Whose aerial photos are in view: always behind the ⓘ button. */
+    imageryCredit: String? = null,
     /** The layers open in a sheet from below, at most this high; null: a menu at the button (beside a side panel). */
     layersMaxHeight: Dp? = Dp.Infinity,
     /** Space inside the map padding. Above a sheet the whole stack can fade away instead. */
@@ -360,7 +362,7 @@ fun MapButtons(
     val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) Box(Modifier.weight(1f, fill = false)) { imagery() }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, imagery = imageryCredit)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
@@ -577,9 +579,15 @@ private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (Stri
  * imagery and can't be placed clear of the panels). Small to look at, 48 dp to touch.
  */
 @Composable
-fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: Boolean = false, air: Boolean = false) {
+fun MapCreditsButton(
+    satellite: Boolean,
+    modifier: Modifier = Modifier,
+    radar: Boolean = false,
+    air: Boolean = false,
+    imagery: String? = null,
+) {
     var open by remember { mutableStateOf(false) }
-    if (open) MapCreditsDialog(satellite, radar, air) { open = false }
+    if (open) MapCreditsDialog(satellite, radar, air, imagery) { open = false }
     val label = stringResource(R.string.mapCredits)
     Box(
         modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
@@ -598,13 +606,15 @@ fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: B
 
 /** The sources of what the map shows now; with aerial photos, their publishers too. */
 @Composable
-private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, onClose: () -> Unit) {
+private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, imagery: String?, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
         title = { Text(stringResource(R.string.mapCredits)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // the photos in view first: the map itself names them only for a moment
+                if (satellite && imagery != null) Text(licensed(imagery), Modifier.testTag("imageryCreditInView"))
                 MapCredits(satellite)
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))

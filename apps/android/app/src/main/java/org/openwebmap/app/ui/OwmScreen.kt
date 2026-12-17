@@ -140,6 +140,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     // Explain a gap once, even when panning around outside the downloaded regions.
     val missingRegion = ui.offline && !ui.offlineCovered
     var coverageHintDone by rememberSaveable(missingRegion) { mutableStateOf(false) }
+    // The photos' credit stands on the map for a moment when the satellite map comes on, then only
+    // behind the ⓘ button (it covered much of a phone's map).
+    var imageryCreditDone by rememberSaveable(prefs.baseLayer) { mutableStateOf(false) }
     // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
     var tappedRoutes by remember { mutableStateOf<MapTap.Routes?>(null) }
     tappedRoutes?.let { tap ->
@@ -456,6 +459,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         coverageHintDone = true
                     }
                 }
+                val imageryCredit = imageryText(imagery).takeIf { imagery is ImageryNote.Credit }
+                if (imageryCredit != null && !imageryCreditDone) {
+                    val accessibility = LocalAccessibilityManager.current
+                    LaunchedEffect(Unit) {
+                        delay(accessibility?.calculateRecommendedTimeoutMillis(5_000L, containsText = true) ?: 5_000L)
+                        imageryCreditDone = true
+                    }
+                }
                 MapButtons(
                     modifier = modifier,
                     prefs = prefs,
@@ -498,7 +509,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     // (offline the dots aren't drawn: no legend for them either)
                     airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
-                    imageryNote = imageryText(imagery),
+                    imageryCredit = imageryCredit,
+                    imageryNote = imageryText(imagery).takeUnless { imageryCredit != null && imageryCreditDone },
                     streetHint = {
                         // Leave the map clear for a place, directions or the area reachable from a place.
                         if (showStreetHint && prefs.layers.streetPhotos && !ui.offline && ui.panel == Panel.HOME) {

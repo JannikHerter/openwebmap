@@ -8,9 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
@@ -27,8 +30,8 @@ import org.openwebmap.app.ui.MapButtons
 import org.openwebmap.app.ui.OwmTheme
 
 /**
- * The aerial photos' source note is shown whole: the licences require all of it, and a link to
- * the licences it names (CC BY, Datenlizenz Deutschland).
+ * The aerial photos' source note is shown whole, on the map and behind the ⓘ button: the licences
+ * require all of it, and a link to the licences it names (CC BY, Datenlizenz Deutschland).
  */
 @RunWith(AndroidJUnit4::class)
 class ImageryCreditTest {
@@ -63,7 +66,15 @@ class ImageryCreditTest {
         )
     }
 
-    private fun showNote() {
+    @Test
+    fun creditIsBehindTheButtonOnceItLeftTheMap() {
+        showNote(onMap = false)
+        compose.onNodeWithTag("imageryCredit").assertDoesNotExist()
+        compose.onNodeWithTag("mapCredits").performClick()
+        compose.onNodeWithTag("imageryCreditInView").assertIsDisplayed().assertTextEquals(note)
+    }
+
+    private fun showNote(onMap: Boolean = true) {
         compose.setContent {
             OwmTheme(ThemeChoice.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
@@ -79,7 +90,8 @@ class ImageryCreditTest {
                         onZoom = {},
                         onTraffic = {},
                         onBaseLayer = {},
-                        imageryNote = note,
+                        imageryNote = note.takeIf { onMap },
+                        imageryCredit = note,
                     )
                 }
             }
