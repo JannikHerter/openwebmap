@@ -57,6 +57,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -859,22 +860,27 @@ class AppFlowTest {
         scrollToInSheet("fuelReport").performClick()
         waitForTag("fuelReportDialog")
         val field = compose.onNodeWithTag("fuelReportValue")
-        val fullHeight = field.assertIsDisplayed().fetchSemanticsNode().size.height
+        val node = field.assertIsDisplayed().fetchSemanticsNode()
+        val fullHeight = node.size.height
+        // A late keyboard inset can resize the dialog again after we scroll to the hint.
+        // Keep the field focused and simulate the keyboard with a single window resize.
+        val root = node.root as ViewRootForTest
+        val window = compose.runOnIdle {
+            (root.view.parent as DialogWindowProvider).window.apply {
+                addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            }
+        }
         field.performTextInput("1,709")
 
-        // Shrink just the dialog as a numeric keyboard would on a short, wide screen.
         val available = with(compose.density) { 336.dp.roundToPx() }
-        val root = field.fetchSemanticsNode().root as ViewRootForTest
         compose.runOnIdle {
-            val window = (root.view.parent as DialogWindowProvider).window
-            // Centering the shortened window puts part of it behind the tablet's real keyboard.
             window.setGravity(android.view.Gravity.TOP)
             window.setLayout(window.attributes.width, available)
         }
         compose.waitUntil("dialog resized", 5_000) {
             compose.onNodeWithTag("fuelReportDialog").fetchSemanticsNode().size.height <= available
         }
-        assertEquals(fullHeight.toFloat(), field.fetchSemanticsNode().boundsInRoot.height, 1f)
+        assertEquals(fullHeight.toFloat(), field.assertIsFocused().fetchSemanticsNode().boundsInRoot.height, 1f)
         compose.onNodeWithText(app.getString(R.string.fuelReportHint)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
     }
