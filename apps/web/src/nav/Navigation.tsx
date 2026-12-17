@@ -536,14 +536,30 @@ export function Navigation() {
     marker.current.setLngLat(position).setRotation(progress?.bearing ?? 0);
     if (!following) return;
     const fast = (fix.speedMps ?? 0) > 22;
-    map.easeTo({
-      center: position,
-      bearing: progress?.bearing ?? map.getBearing(),
-      pitch: 50,
-      zoom: fast ? 15.5 : 17,
-      padding: { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
-      duration: 900,
-    });
+    const follow = (duration: number) => {
+      // Narrow landscape: the bottom row leaves a gap for the marker in its centre.
+      const landscape = matchMedia("(max-height: 480px) and (orientation: landscape)").matches;
+      const compact = landscape && matchMedia("(max-width: 540px)").matches;
+      map.easeTo({
+        center: position,
+        bearing: progress?.bearing ?? map.getBearing(),
+        pitch: 50,
+        zoom: fast ? 15.5 : 17,
+        padding: compact
+          ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
+          : { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
+        // The marker moves immediately on each fix. Easing across a turn would
+        // put it behind the buttons until the camera caught up.
+        duration: landscape ? 0 : duration,
+      });
+    };
+    follow(900);
+    // Rotation can move the controls even with no new GPS fix.
+    const resize = () => follow(0);
+    map.on("resize", resize);
+    return () => {
+      map.off("resize", resize);
+    };
   }, [map, fix, progress, following]);
 
   // the way driven in another colour than the way ahead; up to where the marker is (off the

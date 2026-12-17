@@ -5659,10 +5659,10 @@ body:has(.measure-bar) .offline-notice {
   }
   .navigation {
     display: grid;
-    grid-template-columns: repeat(2, min(46vw, 420px));
+    /* Keep a clear strip down the centre of the map for the position marker. */
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: minmax(0, 1fr) auto;
-    gap: 8px 16px;
-    justify-content: start;
+    gap: 8px 56px;
     align-items: start;
     padding: 8px;
     padding-block-end: max(8px, env(safe-area-inset-bottom));
@@ -5670,11 +5670,13 @@ body:has(.measure-bar) .offline-notice {
   .navigation > .nav-banner,
   .navigation > .nav-footer {
     margin: 0;
+    max-width: 420px;
   }
   .navigation > .nav-speed {
     position: static;
     grid-area: 2 / 1;
     align-self: end;
+    justify-self: start;
   }
   .navigation > .nav-footer {
     grid-area: 1 / 2 / 3;
@@ -5742,8 +5744,27 @@ body:has(.measure-bar) .offline-notice {
     inset-block-start: calc(anchor(--turn bottom) + 8px);
     inset-block-end: max(76px, anchor(--trip top) + 8px);
   }
+  /* The follow camera aims between speed and the trip bar. Reserve room for
+     the marker below even a long turn. After a drag, give it to Re-centre. */
   .navigation {
+    row-gap: 4px;
+    grid-template-rows: minmax(0, 1fr) minmax(80px, max-content);
+  }
+  .navigation:has(.nav-recenter) {
     grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  @media (max-width: 399px) {
+    /* A long remaining time and distance can take two lines above the buttons. */
+    .navigation > .nav-banner {
+      font-size: 0.95em;
+    }
+    .navigation:not(:has(.nav-recenter)) > .nav-footer {
+      padding-inline: 4px;
+      gap: 0;
+      line-height: 1.15;
+      font-size: 0.9em;
+    }
   }
   .navigation > .nav-banner {
     grid-column: 1 / -1;
