@@ -1258,7 +1258,8 @@ export function CategoryPanel() {
               onMouseLeave={() => setHovered(undefined)}
             >
               <button type="button" className="list-item" onClick={() => openResult(p)}>
-                <Icon name={p.def?.icon ?? categoryIcon(p.category)} />
+                {/* its own kind's icon: a drugstore among the pharmacies isn't one */}
+                <Icon name={categoryIcon(p.category, p.def?.icon)} />
                 <span className="list-item-text">
                   <span className="result-name">{p.name}</span>
                   {summary ? <span className="result-summary">{summary}</span> : null}

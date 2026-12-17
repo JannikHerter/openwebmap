@@ -64,6 +64,7 @@ const ICONS: Record<string, string> = {
   charging: "plug-zap",
   parking: "square-parking",
   pharmacy: "pill",
+  drugstore: "soap-dispenser-droplet",
   bed: "bed-double",
   atm: "banknote",
   toilets: "toilet",
