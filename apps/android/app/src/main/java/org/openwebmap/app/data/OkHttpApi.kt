@@ -81,7 +81,18 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
             if (shieldHeader && !chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
             throw e
         }
-        if (shields != null && !response.isShieldRange(shieldHeader)) {
+        val validRange = shields == null || response.isShieldRange(shieldHeader)
+        // An error page can have an ETag of its own. A 416 can also be the
+        // first sign that a new archive ends before the old directory expects.
+        val checkVersion = (validRange && (response.isSuccessful || response.code == 304)) ||
+            (response.code == 416 && pastEnd(range, response.header("Content-Range")))
+        if (archives != null && token != null && checkVersion && request.url.encodedPath.endsWith(".pmtiles") &&
+            !archives.accepts(request.url, token, response.header("ETag"))
+        ) {
+            response.close()
+            throw IOException("the tile archive ${request.url.encodedPath} changed on the server")
+        }
+        if (shields != null && !validRange) {
             // One busy tile server should not restyle both maps. Let MapLibre retry
             // this range, and keep the error page's ETag out of the archive versions.
             if (!shieldHeader && (response.code == 408 || response.code == 429 || response.code in 500..599)) {
@@ -91,18 +102,19 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
             if (!chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
             throw IOException("the server did not supply a range of its road shield archive")
         }
-        // An error page can have an ETag of its own. It says nothing about the
-        // archive and must not trigger a style reload on either map.
-        if (archives != null && token != null && (response.isSuccessful || response.code == 304) &&
-            request.url.encodedPath.endsWith(".pmtiles") &&
-            !archives.accepts(request.url, token, response.header("ETag"))
-        ) {
-            response.close()
-            throw IOException("the tile archive ${request.url.encodedPath} changed on the server")
-        }
         response
     }
     .build()
+
+// A 416 for a single range beyond the archive's last byte has Content-Range: bytes */N.
+private fun pastEnd(range: String?, contentRange: String?): Boolean {
+    val actual = Regex("""bytes \*/(\d+)""").matchEntire(contentRange.orEmpty().trim()) ?: return false
+    val size = actual.groupValues[1].toLongOrNull() ?: return false
+    val requested = Regex("""bytes=(\d+)-(\d*)""").matchEntire(range.orEmpty().trim()) ?: return false
+    val start = requested.groupValues[1].toLongOrNull() ?: return false
+    val end = requested.groupValues[2]
+    return size > 0 && start >= size && (end.isEmpty() || (end.toLongOrNull() ?: return false) >= start)
+}
 
 // A custom server can send an entire file or even a 206 range of its HTML app shell for
 // a missing archive. Check the PMTiles v3 signature once, without consuming the header.
@@ -144,7 +156,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         return builder.build()
     }
 
-    override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
+    override val serverUrl: String get() = baseUrl()
+
+    override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
+        getFromServer(path, query, serverUrl)
+
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse {
         val via = when (path) {
             "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
             // Only the selected card. A list can request dozens of brief thumbnails.
@@ -152,7 +169,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             "/api/transit/v6/plan" -> planClient
             else -> client
         }
-        return execute(Request.Builder().url(url(path, query)).header("Accept", "application/json").build(), via)
+        return execute(Request.Builder().url(url(path, query, server)).header("Accept", "application/json").build(), via)
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse =
@@ -170,11 +187,6 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         if (bearer != null) builder.header("Authorization", "Bearer $bearer")
         return execute(builder.build())
     }
-
-    override val serverUrl: String get() = baseUrl()
-
-    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse =
-        execute(Request.Builder().url(url(path, query, server)).header("Accept", "application/json").build())
 
     override suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse =
         send("POST", path, body, server = server)

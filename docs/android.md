@@ -130,7 +130,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   one's header: garbage tiles ("unknown pbf field type") and an empty map until the next start.
   So each archive's URL in the style names its build (`basemap.pmtiles?v=<token>`; the server
   ignores the query), and the map's HTTP client compares the ETag of each success or 304
-  with the build the token stands for. An error page's ETag cannot trigger a style reload.
+  with the build the token stands for. A smaller archive can return 416 for an old tile.
+  The client checks its ETag only when `Content-Range` confirms the request starts past
+  the end of the file. Other error pages cannot trigger a style reload with their ETags.
   An answer from another build is refused, so it never lands among the
   old build's cache entries. The archive gets a new token and the maps load their style
   again. The web app does the same in its range reader (`apps/web/src/map/pmtiles.ts`).

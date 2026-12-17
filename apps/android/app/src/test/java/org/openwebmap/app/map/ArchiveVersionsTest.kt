@@ -173,9 +173,11 @@ class ArchiveVersionsTest {
                         "20-29" -> 429
                         "30-39" -> 503
                         "50-59" -> 404
+                        "60-69", "70-79" -> 416
                         else -> 206
                     }
                     if (code == 206) it.responseHeaders.add("Content-Range", "bytes $range/100")
+                    else if (range == "60-69") it.responseHeaders.add("Content-Range", "bytes */100")
                     else it.responseHeaders.add("Retry-After", "30")
                     it.responseHeaders.add("ETag", if (code == 206) "\"build-1\"" else "\"error\"")
                     val body = if (code == 206) "PMTiles\u0003ab" else "error"
@@ -201,6 +203,10 @@ class ArchiveVersionsTest {
             assertEquals(429, get(20))
             assertEquals(503, get(30))
             assertEquals(206, get(40))
+            if (archive != "shields") {
+                assertEquals(416, get(60)) // within the reported length
+                assertEquals(416, get(70)) // no Content-Range
+            }
             assertFalse(v.useLocalShields(origin))
             // Only a missing shield archive switches to the local fallback.
             if (archive == "shields") {
@@ -209,6 +215,46 @@ class ArchiveVersionsTest {
             } else assertEquals(404, get(50))
             assertEquals(token, v.token(url))
             assertEquals(0, v.generation)
+        }
+    }
+
+    @Test
+    fun `a stale directory reading past a smaller archive switches builds only once`() {
+        val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = pool
+            createContext("/tiles/") { exchange ->
+                exchange.use {
+                    if (it.requestHeaders.getFirst("Range") == "bytes=900-909") {
+                        it.responseHeaders.add("Content-Range", "bytes */800")
+                        it.responseHeaders.add("ETag", "\"smaller\"")
+                        it.sendResponseHeaders(416, -1)
+                    } else {
+                        it.responseHeaders.add("Content-Range", "bytes 0-9/800")
+                        it.responseHeaders.add("ETag", "\"smaller\"")
+                        it.sendResponseHeaders(206, 10)
+                        it.responseBody.write("PMTiles\u0003ab".toByteArray())
+                    }
+                }
+            }
+            start()
+        }
+        server = http
+        val origin = "http://127.0.0.1:${http.address.port}"
+        for (archive in listOf("basemap", "shields")) {
+            val v = versions()
+            val client = mapHttpClient({ origin }, v)
+            val url = "$origin/tiles/$archive.pmtiles"
+            val old = v.token(url)
+            assertTrue(v.accepts("$url?v=$old".toHttpUrl(), old, "\"larger\""))
+            fun get(token: String, start: Int): Int {
+                val request = Request.Builder().url("$url?v=$token").header("Range", "bytes=$start-${start + 9}").build()
+                return client.newCall(request).execute().use { it.code }
+            }
+            repeat(2) { assertThrows(IOException::class.java) { get(old, 900) } }
+            assertNotEquals(old, v.token(url))
+            assertEquals(206, get(v.token(url), 0))
+            assertEquals(1, v.generation)
+            assertFalse(v.useLocalShields(origin))
         }
     }
 
