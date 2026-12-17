@@ -3859,6 +3859,15 @@ details[open] > summary:not(.plain)::after {
   opacity: 0.9;
 }
 
+/* line the first star and the link up with the text, not their tap targets */
+.nav-banner .arrival-rating .star-buttons {
+  margin-inline-start: -8px;
+}
+
+.nav-banner .arrival-rating .link-button {
+  margin-inline-start: -4px;
+}
+
 .nav-banner .arrival-rating .star-button {
   color: #fff;
 }
