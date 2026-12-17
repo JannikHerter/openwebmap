@@ -18,8 +18,9 @@ internal data class SuggestionKey(
  * One phone or car search field, on its UI thread. Give a short prefix more time to grow.
  * For longer words, respond after a short pause while still limiting how often a burst of
  * typing starts a set of requests. A cancelled pause consumes no request slot.
+ * The clock must count deep sleep too, so old results expire while the screen is off.
  */
-internal class SuggestionSession(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
+internal class SuggestionSession(private val nowMs: () -> Long) {
     private var lastStart: Long? = null
 
     suspend fun waitForPause(text: String) {
@@ -29,8 +30,8 @@ internal class SuggestionSession(private val nowMs: () -> Long = { System.nanoTi
         lastStart = nowMs()
     }
 
-    // Backspacing to a previous spelling is common. Keep only successful online results,
-    // in memory, for at most a minute. A region can change or disappear at any moment.
+    // Backspacing to a previous spelling is common. Reuse only successful online results
+    // less than a minute old. A downloaded region can change or disappear at any moment.
     private class Entry(val key: SuggestionKey, val places: List<Place>, val at: Long)
     private val recent = LinkedHashMap<String, Entry>()
 

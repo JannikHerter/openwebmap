@@ -826,7 +826,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var viewBounds: BBox? = null
 
     private var searchJob: Job? = null
-    private var suggestions = SuggestionSession()
+    private var suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
     private var placeJob: Job? = null
     private var routeJob: Job? = null
     private var modeTimesJob: Job? = null
@@ -1376,7 +1376,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun closeSearch() {
         searchJob?.cancel()
-        suggestions = SuggestionSession()
+        suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
     }
 
     /** `near`: a search around that place (from its card), not around where the map looks. */

@@ -50,7 +50,7 @@ class SuggestionSessionTest {
 
     @Test
     fun `discards empty and on-device answers and bounds memory even for a long session`() {
-        val session = SuggestionSession()
+        val session = SuggestionSession { 0L }
         session.remember(key, emptyList(), false)
         assertNull(session.cached(key.text) { key })
         session.remember(key, results, true)
