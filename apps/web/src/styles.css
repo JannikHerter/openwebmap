@@ -3704,8 +3704,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 .review-stars {
+  display: inline-flex;
+  gap: 1px;
+  vertical-align: -0.15em;
   color: var(--star);
-  letter-spacing: 1px;
 }
 
 .review-source {
@@ -3743,7 +3745,6 @@ details[open] > summary:not(.plain)::after {
   place-items: center;
   width: 40px;
   height: 40px;
-  font-size: 1.6em;
   color: var(--fg-muted);
   cursor: pointer;
 }
@@ -3796,20 +3797,25 @@ details[open] > summary:not(.plain)::after {
   border: 0;
   border-radius: 6px;
   background: none;
-  font-size: 1.5em;
-  line-height: 1;
   color: var(--fg-muted);
+  fill: none;
   cursor: pointer;
+}
+
+.star-button .icon {
+  fill: inherit;
 }
 
 .star-buttons:hover .star-button,
 .star-buttons:has(.star-button:focus-visible) .star-button {
   color: var(--star);
+  fill: currentColor;
 }
 
 .star-button:hover ~ .star-button,
 .star-button:focus-visible ~ .star-button {
   color: var(--fg-muted);
+  fill: none;
 }
 
 .star-button:focus-visible {
@@ -3854,7 +3860,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .nav-banner .arrival-rating .star-button {
-  color: rgb(255 255 255 / 0.65);
+  color: #fff;
 }
 
 .nav-banner .arrival-rating .star-buttons:hover .star-button,
@@ -3865,7 +3871,7 @@ details[open] > summary:not(.plain)::after {
 
 .nav-banner .arrival-rating .star-button:hover ~ .star-button,
 .nav-banner .arrival-rating .star-button:focus-visible ~ .star-button {
-  color: rgb(255 255 255 / 0.65);
+  color: #fff;
 }
 
 .nav-banner .arrival-rating .star-button:focus-visible {
