@@ -159,6 +159,36 @@ describe("reducer", () => {
     }
   });
 
+  it("only a nearby result returns to the list, including after browser Forward", () => {
+    const anchor = place(7);
+    const list = reducer(initialState, { type: "showCategory", category: "pharmacy", anchor });
+    const card = reducer(list, {
+      type: "showPlace",
+      place: place(8),
+      fromNearby: {
+        center: anchor.lngLat,
+        openOnly: true,
+        askFilters: [],
+        filters: new Set(),
+        chargerFilters: new Set(),
+        nearestFirst: false,
+        cheapestFirst: false,
+        scrollTop: 140,
+      },
+    });
+    const forward = reducer(list, { type: "restore", snapshot: structuredClone(snapshotOf(card)) });
+    expect(forward.nearbyList).toEqual(card.nearbyList);
+    expect(forward.nearbyList?.scrollTop).toBe(140);
+    // Opening the original place from the list, or searching again, leaves the list behind.
+    const resumed = reducer(card, {
+      type: "restore",
+      snapshot: { ...snapshotOf(list), nearbyList: card.nearbyList },
+    });
+    expect(reducer(resumed, { type: "showPlace", place: anchor }).nearbyList).toBeUndefined();
+    expect(reducer(card, { type: "showPlace", place: place(9) }).nearbyList).toBeUndefined();
+    expect(reducer(card, { type: "showCategory", category: "cafe" }).nearbyList).toBeUndefined();
+  });
+
   it("'Search this area' in a place's list is a list of the area, a page of its own", () => {
     const around = reducer(initialState, {
       type: "showCategory",

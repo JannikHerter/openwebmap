@@ -6,7 +6,7 @@ import type {
   PlaceMediaResponse,
 } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import {
   availability,
@@ -35,6 +35,7 @@ import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import type { HistorySnapshot } from "../lib/url.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { POI_LAYERS } from "../map/basemap/pois.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
@@ -55,7 +56,7 @@ import {
 import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
@@ -496,48 +497,111 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
 export function CategoryPanel() {
   const map = useMap();
   const dispatch = useDispatch();
-  const { categories, anchor, areaCenter, categoryOpens, brand, nearbyIntent } = useAppState();
+  const {
+    categories,
+    anchor,
+    areaCenter,
+    categoryOpens,
+    brand,
+    nearbyIntent,
+    nearbyList: saved,
+  } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
-  const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
+  const section = useRef<HTMLElement>(null);
+  const resumeCenter = saved?.center;
+  const [center, setCenter] = useState<LngLat | undefined>(resumeCenter ?? anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error" | "zoom-in" | "no-location">(
     "loading",
   );
   const [openStates, setOpenStates] = useState<Map<string, OpenState>>(new Map());
-  const [openOnly, setOpenOnly] = useState(!!nearbyIntent?.filters.includes("open"));
+  const [openOnly, setOpenOnly] = useState(
+    saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"),
+  );
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
-  const [askCuisine, setAskCuisine] = useState<CuisineId | undefined>(nearbyIntent?.cuisine);
-  const [askFilters, setAskFilters] = useState<FilterId[]>(
-    nearbyIntent?.filters.filter((f) => f !== "open") ?? [],
+  const [askCuisine, setAskCuisine] = useState<CuisineId | undefined>(
+    saved ? saved.askCuisine : nearbyIntent?.cuisine,
   );
-  // another search's list (the panel stays): its chips; not on mounting (a second lookup)
-  const intentShown = useRef(nearbyIntent);
-  useEffect(() => {
-    if (intentShown.current === nearbyIntent) return;
-    intentShown.current = nearbyIntent;
-    setOpenOnly(!!nearbyIntent?.filters.includes("open"));
-    setAskCuisine(nearbyIntent?.cuisine);
-    setAskFilters(nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
-  }, [nearbyIntent]);
+  const [askFilters, setAskFilters] = useState<FilterId[]>(
+    saved?.askFilters ?? nearbyIntent?.filters.filter((f) => f !== "open") ?? [],
+  );
   const wanted = useMemo(
     () => ({ filters: askFilters, ...(askCuisine ? { cuisine: askCuisine } : {}) }),
     [askFilters, askCuisine],
   );
   const [moved, setMoved] = useState(false);
   const hovered = useRef<string | undefined>(undefined);
-  const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
+  const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(
+    saved?.chargerFilters ?? new Set(),
+  );
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
-  const [cheapestFirst, setCheapestFirst] = useState(false);
-  const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(new Set());
-  const [nearestFirst, setNearestFirst] = useState(!!nearbyIntent?.nearest);
+  const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
+  const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
+  const [nearestFirst, setNearestFirst] = useState(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
   // notable first only where people choose (restaurants, sights), not for a cash machine
   const ranked = defs.length > 0 && defs.every((d) => d.ranked);
 
-  // search centre: the anchor, or the map centre when opened from the home screen
+  // The collapsed mobile sheet reports scrollTop 0 when a pin is tapped on the map.
+  const lastScroll = useRef(saved?.scrollTop ?? 0);
+  useEffect(() => {
+    const body = section.current?.closest(".panel-body");
+    if (!body) return;
+    const remember = () => {
+      if (!body.closest(".collapsed")) lastScroll.current = body.scrollTop;
+    };
+    body.addEventListener("scroll", remember);
+    return () => body.removeEventListener("scroll", remember);
+  }, []);
+
+  // Save the list as it is now, including edits made since returning from a card.
+  // Both a result and “Search this area” can put another page in front of this one.
+  const rememberList = useCallback(() => {
+    if (!center) return;
+    const body = section.current?.closest(".panel-body");
+    const nearby: NearbyList = {
+      center,
+      openOnly,
+      askCuisine,
+      askFilters,
+      chargerFilters,
+      filters,
+      nearestFirst,
+      cheapestFirst,
+      scrollTop: body && !body.closest(".collapsed") ? body.scrollTop : lastScroll.current,
+    };
+    const previous = (window.history.state as { owm?: HistorySnapshot } | null)?.owm;
+    if (previous?.view === "category")
+      window.history.replaceState({ owm: { ...previous, nearbyList: nearby } }, "");
+    return nearby;
+  }, [
+    center,
+    openOnly,
+    askCuisine,
+    askFilters,
+    chargerFilters,
+    filters,
+    nearestFirst,
+    cheapestFirst,
+  ]);
+  const openResult = useCallback(
+    (place: Place) => dispatch({ type: "showPlace", place, fromNearby: rememberList() }),
+    [dispatch, rememberList],
+  );
+
+  const scroll = useRef(saved?.scrollTop);
+  useEffect(() => {
+    if (status !== "ready" || scroll.current === undefined) return;
+    section.current?.closest(".panel-body")?.scrollTo(0, scroll.current);
+    scroll.current = undefined;
+  }, [status]);
+
+  // The card moved the map. Resume this search around its original centre.
   useEffect(() => {
     setMoved(false);
-    if (!anchor && areaCenter) {
+    if (resumeCenter) {
+      setCenter(resumeCenter);
+    } else if (!anchor && areaCenter) {
       // "Search this area" from a place's list (also back or forward to it): that middle
       setCenter(areaCenter);
     } else if (anchor) {
@@ -593,7 +657,7 @@ export function CategoryPanel() {
         cancelled = true;
       };
     }
-  }, [map, anchor, areaCenter, brand]);
+  }, [map, anchor, areaCenter, brand, resumeCenter]);
 
   /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
   const gestures = useRef(0);
@@ -621,17 +685,23 @@ export function CategoryPanel() {
     };
   }, [map, center]);
 
-  // the chips are made from the categories' places: other categories, other chips
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the categories change
-  useEffect(() => setFilters(new Set()), [defs]);
-  // another list from the search bar (the panel stays): notable first again, as on Android;
-  // nearest first when the search said so ("nächste Apotheke")
-  // (and when Back brings another search's list)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when a list is opened afresh
+  // Back between lists restores a snapshot without remounting. Searching a new area
+  // drops that snapshot but keeps the same categories, filters and sort.
+  const previous = useRef({ defs, categoryOpens, nearbyIntent });
   useEffect(() => {
-    setNearestFirst(!!nearbyIntent?.nearest);
-    if (nearbyIntent?.nearest) setCheapestFirst(false);
-  }, [categoryOpens, nearbyIntent]);
+    const last = previous.current;
+    previous.current = { defs, categoryOpens, nearbyIntent };
+    if (last.defs !== defs) setFilters(saved?.filters ?? new Set());
+    if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent) {
+      setNearestFirst(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
+      if (nearbyIntent?.nearest && !saved) setCheapestFirst(false);
+    }
+    if (last.nearbyIntent !== nearbyIntent) {
+      setOpenOnly(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
+      setAskCuisine(saved ? saved.askCuisine : nearbyIntent?.cuisine);
+      setAskFilters(saved?.askFilters ?? nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
+    }
+  }, [defs, categoryOpens, nearbyIntent, saved]);
 
   // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
   useEffect(() => {
@@ -929,7 +999,7 @@ export function CategoryPanel() {
       if (trafficReportAt(map, e.point)) return; // the report on it opens instead
       const id = e.features?.[0]?.properties?.id;
       const place = visible.find((p) => p.id === id);
-      if (place) dispatch({ type: "showPlace", place });
+      if (place) openResult(place);
     };
     map.on("style.load", onStyle);
     map.on("click", "owm-nearby-dots", onClick);
@@ -952,7 +1022,7 @@ export function CategoryPanel() {
       map.off("style.load", onStyle);
       map.off("click", "owm-nearby-dots", onClick);
     };
-  }, [map, visible, openStates, dispatch]);
+  }, [map, visible, openStates, openResult]);
 
   // Only MapLibre draws the highlight. Moving across the list shouldn't rerender every row.
   function setHovered(id: string | undefined) {
@@ -996,7 +1066,7 @@ export function CategoryPanel() {
   const looking = defs.length > 0 || !!brand;
 
   return (
-    <section className="category">
+    <section ref={section} className="category">
       <h2>{title}</h2>
       {brand ? <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p> : null}
       <CategoryChips
@@ -1138,6 +1208,7 @@ export function CategoryPanel() {
             areaSearch.current = true;
             if (anchor || areaCenter) {
               // the list is about the area now, not the place (a page of its own: Back returns)
+              rememberList();
               dispatch({ type: "dropCategoryAnchor", center: [c.lng, c.lat] });
             } else setCenter([c.lng, c.lat]);
           }}
@@ -1194,11 +1265,7 @@ export function CategoryPanel() {
               onMouseEnter={() => setHovered(p.id)}
               onMouseLeave={() => setHovered(undefined)}
             >
-              <button
-                type="button"
-                className="list-item"
-                onClick={() => dispatch({ type: "showPlace", place: p })}
-              >
+              <button type="button" className="list-item" onClick={() => openResult(p)}>
                 <Icon name={p.def?.icon ?? categoryIcon(p.category)} />
                 <span className="list-item-text">
                   <span className="result-name">{p.name}</span>
