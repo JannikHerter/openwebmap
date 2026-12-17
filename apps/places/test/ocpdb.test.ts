@@ -883,7 +883,9 @@ describe("OcpdbFeed", () => {
     const broken = (async (input: string | URL) => {
       if (!String(input).includes("/v1/locations")) return impl(input);
       asked++;
-      return new Response("no", { status });
+      // the connection breaks after the headers: the status still decides
+      const body = new ReadableStream({ start: (c) => c.error(new TypeError("terminated")) });
+      return new Response(body, { status });
     }) as typeof fetch;
     const feed = new OcpdbFeed(new ChargingStore("test"), "test", broken, undefined, {
       retryMs: 1,

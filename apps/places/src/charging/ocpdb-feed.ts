@@ -176,7 +176,7 @@ export class OcpdbFeed {
       try {
         const res = await this.request(path);
         if (res.ok) return (await res.json()) as T;
-        await res.body?.cancel();
+        await res.body?.cancel().catch(() => {}); // a broken body must not hide the status
         // "Requests with offset or limit >= 500 are limited per client … retry later"
         if (last || (res.status !== 429 && res.status < 500))
           throw new HttpError(`ocpdb ${path.split("?")[0]}: HTTP ${res.status}`);
