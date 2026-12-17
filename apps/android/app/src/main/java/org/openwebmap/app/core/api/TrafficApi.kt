@@ -194,6 +194,8 @@ data class SourcesResponse(val sources: List<SourceStatus> = emptyList(), val li
 const val SOURCES_REFRESH_MS = 30_000L
 
 class TrafficApi(private val http: Http) {
+    internal val serverUrl: String get() = http.serverUrl
+
     private fun bboxParam(b: BBox) =
         listOf(b.west, b.south, b.east, b.north).joinToString(",") { "%.4f".format(Locale.ROOT, it) }
 

@@ -22,6 +22,7 @@ import org.openwebmap.app.core.api.joinFlow
 import org.openwebmap.app.core.api.snapToGrid
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.data.RequestServer
 
 /** How often the speeds and reports of the view are asked for again (the web app's REFRESH_MS). */
 const val TRAFFIC_REFRESH_MS = 60_000L
@@ -91,7 +92,8 @@ class TrafficFeed(
         if (job?.isActive == true && key == this.key) return
         this.key = key
         job?.cancel()
-        job = scope.launch {
+        // The gateway can change during the debounce or before a worker starts.
+        job = scope.launch(RequestServer(traffic.serverUrl)) {
             // onView already runs at camera idle. Coalesce successive idle callbacks.
             if (!force) delay(80)
             coroutineScope {

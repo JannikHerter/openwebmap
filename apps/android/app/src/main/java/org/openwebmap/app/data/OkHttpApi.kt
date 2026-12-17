@@ -1,9 +1,12 @@
 package org.openwebmap.app.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -22,6 +25,8 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.map.ArchiveVersions
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -132,6 +137,15 @@ private fun Response.isShieldRange(header: Boolean): Boolean = when (code) {
 const val ARCHIVE_TOKEN = "v"
 
 /**
+ * UI work that was queued for one gateway. Child requests inherit this even when they
+ * suspend or run on another dispatcher. Check the actual URL as well as the setting:
+ * both can change between starting a worker and sending a follow-up request.
+ */
+internal class RequestServer(val url: String) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<RequestServer>
+}
+
+/**
  * Requests to the configured server. Every request has a deadline, so a hanging backend shows
  * an error with "Try again" instead of a spinner forever (the web app's 15 s).
  */
@@ -149,7 +163,15 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
-    private fun url(path: String, query: List<Pair<String, String>>, base: String = baseUrl()): okhttp3.HttpUrl {
+    private suspend fun checkServer(base: String) {
+        val context = currentCoroutineContext()
+        val expected = context[RequestServer] ?: return
+        context.ensureActive()
+        if (expected.url != base || expected.url != baseUrl()) throw CancellationException("Request belongs to a previous server")
+    }
+
+    private suspend fun url(path: String, query: List<Pair<String, String>>, base: String = baseUrl()): okhttp3.HttpUrl {
+        checkServer(base)
         if (base.isEmpty()) throw ApiException("no server set")
         val builder = "$base$path".toHttpUrlOrNull()?.newBuilder() ?: throw ApiException("bad server address")
         for ((k, v) in query) builder.addQueryParameter(k, v)
@@ -193,6 +215,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
         val base = baseUrl()
+        checkServer(base)
         if (server != null && server != base) return null
         // a path of ours on the configured server, nothing a server's answer could turn elsewhere
         if (base.isEmpty() || !pathAndQuery.startsWith("/api/")) return null
@@ -231,6 +254,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
 
     override suspend fun getRange(path: String, offset: Long, length: Int): ByteArray? {
         val base = baseUrl()
+        checkServer(base)
         if (base.isEmpty() || length <= 0 || length > 16 * 1024 * 1024 || !RANGE_PATH.matches(path)) return null
         val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return null
         val last = offset + length - 1

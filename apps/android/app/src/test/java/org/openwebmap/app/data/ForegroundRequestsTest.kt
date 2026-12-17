@@ -1,19 +1,66 @@
 package org.openwebmap.app.data
 
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class ForegroundRequestsTest {
+    @Test
+    fun `a worker cannot send follow-up coordinates to another gateway even on the same host`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val requests = AtomicInteger()
+        server.createContext("/") { exchange ->
+            requests.incrementAndGet()
+            exchange.use { it.sendResponseHeaders(200, -1) }
+        }
+        server.start()
+        try {
+            val first = "http://127.0.0.1:${server.address.port}/first"
+            val second = "http://127.0.0.1:${server.address.port}/second"
+            var active = first
+            val api = OkHttpApi { active }
+            runBlocking {
+                withContext(RequestServer(first)) {
+                    assertTrue(api.get("/api/places/v1/warnings").ok)
+                    suspend fun rejected(request: suspend () -> Unit) {
+                        try {
+                            async(Dispatchers.IO) { request() }.await()
+                            fail("A request for the previous gateway was sent")
+                        } catch (_: CancellationException) {
+                        }
+                    }
+                    rejected { api.getFromServer("/api/search/api", emptyList(), second) }
+                    active = second
+                    rejected { api.get("/api/places/v1/warnings") }
+                    rejected { api.postJson("/api/route/route", "{}") }
+                    rejected { api.postJsonToServer("/api/route/route", "{}", first) }
+                    rejected { api.getBytes("/api/places/v1/image/photo") }
+                    rejected { api.getRange("/tiles/basemap.pmtiles", 0, 256) }
+                }
+                // Independent work on the new server is unaffected.
+                assertTrue(api.get("/api/search/api").ok)
+                assertEquals(2, requests.get())
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
     @Test
     fun `search directions and a selected card finish while five thumbnails are pending`() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

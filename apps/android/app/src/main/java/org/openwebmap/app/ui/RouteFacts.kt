@@ -140,7 +140,7 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: S
     val line = IdentityKey(route.shape)
     // Reset the chart and its signal markers together when the requested trace changes.
     val data by key(line, IdentityKey(route.maneuvers), route.costing, hikeDifficulty, server) {
-        produceState<RoadBreakdown?>(null) { value = vm.roadBreakdown(route, hikeDifficulty) }
+        produceState<RoadBreakdown?>(null) { value = vm.roadBreakdown(route, server, hikeDifficulty) }
     }
     val walking = route.costing == "pedestrian"
     // the lights as small dots on the map (from zoom 13), while the route is shown

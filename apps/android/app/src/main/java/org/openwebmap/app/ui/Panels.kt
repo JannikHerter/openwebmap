@@ -615,7 +615,7 @@ private fun PlacePanel(
             LaunchedEffect(place.id, owner) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
-                        vm.refreshDepartures(place)
+                        vm.refreshDepartures(place, serverUrl)
                         boardNow = vm.now()
                         delay(DEPARTURES_REFRESH_MS)
                     }

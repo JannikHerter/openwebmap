@@ -51,6 +51,7 @@ import org.openwebmap.app.core.api.TransitApi
 import org.openwebmap.app.core.nav.NavigationSession
 import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
+import org.openwebmap.app.data.RequestServer
 import org.openwebmap.app.data.PlaceStore
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.location.HeadingSource
@@ -74,28 +75,25 @@ class AppContainer(
     /** CPU work for the UI. Car tests run it on Robolectric's virtual clock. */
     val compute: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    /**
-     * Deliver a worker's result to the UI only while the request is current. withContext
-     * already drops a successful result on cancellation. An exception queued for the main
-     * thread can still arrive after a new keystroke or trip has cancelled the old job.
-     */
-    internal suspend fun <T> computeForUi(work: suspend CoroutineScope.() -> T): T = try {
-        withContext(compute, work)
-    } catch (e: Exception) {
-        currentCoroutineContext().ensureActive()
-        throw e
-    }
-
     internal suspend fun ensureServer(server: String) {
         currentCoroutineContext().ensureActive()
         if (server != settings.serverUrl) throw CancellationException("Request belongs to a previous server")
     }
 
-    /** A worker can start or finish before the UI observes a change of server and cancels its job. */
+    /**
+     * A worker can start, send another request or finish before the UI observes a change
+     * of server. Check both ends of the dispatch and carry the server through child calls.
+     * An exception can still reach Main after a new keystroke or trip cancels the old job.
+     */
     internal suspend fun <T> computeForServer(server: String, work: suspend CoroutineScope.() -> T): T {
-        val result = computeForUi {
+        val result = try {
+            withContext(compute + RequestServer(server)) {
+                ensureServer(server)
+                work()
+            }
+        } catch (e: Exception) {
             ensureServer(server)
-            work()
+            throw e
         }
         ensureServer(server)
         return result

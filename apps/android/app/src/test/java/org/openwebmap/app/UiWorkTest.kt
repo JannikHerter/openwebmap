@@ -31,7 +31,7 @@ class UiWorkTest {
             for (name in listOf("old", "new")) {
                 val request = launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
-                        container.computeForUi<Unit> { throw ApiException(name) }
+                        container.computeForServer<Unit>(container.settings.serverUrl) { throw ApiException(name) }
                     } catch (e: ApiException) {
                         errors += e.message
                     }

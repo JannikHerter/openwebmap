@@ -416,6 +416,8 @@ data class UiState(
     /** "Optimise stop order": being asked (`LOADING`), or it failed (`ERROR`). */
     val optimizeLoad: Load = Load.IDLE,
     val routes: List<Route> = emptyList(),
+    /** A retained preview loses its server on a switch. Don't send its shape or paging cursor again. */
+    val routeServer: String? = null,
     val selectedRoute: Int = 0,
     /** `LOADING` with routes: the ones on the screen are being replaced (options changed). */
     val routeLoad: RouteLoad = RouteLoad.IDLE,
@@ -828,9 +830,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var placeJob: Job? = null
     private var routeJob: Job? = null
     private var modeTimesJob: Job? = null
-    // The road request from location acquisition through the last optional
-    // detail. Transit plans and paging also use routeJob, but never this one.
-    private var roadRequest: Job? = null
     private var incidentsJob: Job? = null
     private var categoryJob: Job? = null
     private var eventJob: Job? = null
@@ -1675,10 +1674,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
 
     /** Road types, surfaces and traffic lights of a route; null offline or when unknown. */
-    suspend fun roadBreakdown(route: Route, hikeDifficulty: Int? = null): RoadBreakdown? {
+    suspend fun roadBreakdown(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
         if (c.offlineActive) return null
         return try {
-            c.computeForUi { c.router.roadBreakdown(route, hikeDifficulty) }
+            c.computeForServer(server) { c.router.roadBreakdown(route, hikeDifficulty) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1707,7 +1706,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.distinctUntilChanged().transformLatest { check ->
             emit(emptyList<LezZone>())
             if (check != null && !c.offlineActive) {
-                emit(c.computeForUi {
+                emit(withContext(c.compute) {
                     zonesOnRoute(check.line.value, c.lez.all(), check.vehicle, check.day, check.turns.value)
                 })
             }
@@ -1827,9 +1826,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * minute (`PlacePanel`): a board that was right when the card was opened shows trains that
      * have left.
      */
-    suspend fun refreshDepartures(place: Place) {
+    suspend fun refreshDepartures(place: Place, server: String) {
         val board = try {
-            c.computeForUi { c.transit.departures(place.lngLat) }
+            c.computeForServer(server) { c.transit.departures(place.lngLat) }
         } catch (_: TransitException) {
             // the board that is there (or none) rather than an error on a place card; what is
             // still shown of it is said to be of a while ago
@@ -2593,30 +2592,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 trafficServerGeneration++
                 trafficCountriesJob?.cancel()
                 eventJob?.cancel()
-                incidentsJob?.cancel()
+                stopPreview()
                 // Back from a category's card can reveal a still-loading search. Never
                 // replay the old query or reuse a thumbnail signed by the previous server.
                 closeSearch()
                 rowMediaCache.clear()
                 stopPlaceLoading()
                 streetJob?.cancel()
-                evJob?.cancel()
                 // A provisional station can already be open under Settings. The
                 // old feed mustn't finish the list and send its ratings request
                 // to the new server. Back should wait for an explicit retry.
                 categoryJob?.cancel()
                 areaFrom = null
                 categoryChargingOkAt = 0L
-                modeTimesJob?.cancel()
                 // A pending request must not retry on the new server. Once a preview
                 // is usable we keep its geometry and stop just the outstanding work.
                 val stage = _ui.value.routeLoad
                 // A worker can already have seen the new address and stopped.
-                val interrupted = roadRequest != null && roadRequest === routeJob && (stage == RouteLoad.LOADING || stage == RouteLoad.LOCATING)
-                roadRequest?.cancel()
+                val interrupted = stage == RouteLoad.LOADING || stage == RouteLoad.LOCATING
                 _ui.update {
                     it.withoutServerList().copy(
                         routes = if (interrupted) emptyList() else it.routes,
+                        routeServer = null, routeWarnings = emptyList(), along = null,
+                        transitPaging = false, transit = it.transit?.copy(earlierCursor = null, laterCursor = null),
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
                         // Photo paths on cards and in the street viewer are signed by the old server.
                         placeExtras = PlaceExtras(), street = null,
@@ -3694,6 +3692,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun moreTransit(earlier: Boolean) {
         val s = _ui.value
         val plan = s.transit ?: return
+        val server = s.routeServer ?: return
         val cursor = (if (earlier) plan.earlierCursor else plan.laterCursor) ?: return
         val from = transitFrom ?: return
         val to = s.to ?: return
@@ -3703,7 +3702,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob = viewModelScope.launch {
             try {
                 val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
-                val page = c.computeForUi { c.transit.plan(query) }
+                val page = c.computeForServer(server) { c.transit.plan(query) }
                 _ui.update {
                     val now = it.transit ?: return@update it.copy(transitPaging = false)
                     val known = now.itineraries.map { i -> i.id }.toSet()
@@ -3727,16 +3726,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Where the connections on the screen start (the position, or the chosen start). */
     private var transitFrom: LngLat? = null
 
-    private suspend fun loadTransit(start: LngLat, to: Place, s: UiState) {
+    private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         try {
             val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
-            val plan = c.computeForUi { c.transit.plan(query) }
+            val plan = c.computeForServer(server) { c.transit.plan(query) }
             transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
             _ui.update {
                 it.copy(
-                    transit = plan, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
+                    transit = plan, routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
@@ -3750,7 +3749,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * The other modes' times on the tabs (web: DirectionsPanel.tsx `useModeDurations`): asked
      * again when the trip changes, kept when only the mode does.
      */
-    private fun loadModeTimes(points: List<LngLat>, s: UiState, current: String, options: RouteOptions) {
+    private fun loadModeTimes(points: List<LngLat>, s: UiState, current: String, options: RouteOptions, server: String) {
         // along a GPX track the other modes' times would be for the direct route
         if (s.activeTrack != null && current != TRANSIT_TAB) {
             modeTimesJob?.cancel()
@@ -3761,7 +3760,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (key == _ui.value.modeTimesFor) return
         modeTimesJob?.cancel()
         _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = key) }
-        val server = c.settings.serverUrl
         modeTimesJob = viewModelScope.launch {
             // The phone's routing engine can only serve one trip at a time. Never put
             // an estimate for another tab ahead of the selected route in its queue.
@@ -3824,8 +3822,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(ev = EvPlan(route, needed = false, load = Load.DONE)) }
             return
         }
+        val server = s.routeServer
+        if (server == null) {
+            _ui.update { it.copy(ev = EvPlan(route, needed = true, load = Load.ERROR)) }
+            return
+        }
         _ui.update { it.copy(ev = EvPlan(route, needed = true)) }
-        val server = c.settings.serverUrl
         evJob = viewModelScope.launch {
             val plan = try {
                 c.computeForServer(server) {
@@ -3876,9 +3878,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _ui.update { it.copy(along = AlongSearch(category)) }
+        val server = c.settings.serverUrl
         alongJob = viewModelScope.launch {
             val found = try {
-                c.computeForUi { searchAlongRoute(c.geocoder, route.shape, category.osmTags) }
+                c.computeForServer(server) { searchAlongRoute(c.geocoder, route.shape, category.osmTags) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -3974,10 +3977,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val currentMode = if (transit) TRANSIT_TAB else mode.name
             val waypoints = listOf(start) + s.via.map { it.lngLat } + to.lngLat
-            if (!transit) c.ensureServer(server)
-            loadModeTimes(waypoints, s, currentMode, options)
+            c.ensureServer(server)
+            loadModeTimes(waypoints, s, currentMode, options, server)
             if (transit) {
-                loadTransit(start, to, s)
+                loadTransit(start, to, s, server)
                 return@launch
             }
             val generation = trafficServerGeneration
@@ -3985,7 +3988,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Don't start follow-up requests for an old route on the new server.
                 if (generation != trafficServerGeneration) throw RoutingException("Server changed while routing")
                 routesFrom = start
-                _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes.first().timeS)) }
+                _ui.update { it.copy(routes = routes, routeServer = server, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes.first().timeS)) }
                 _camera.trySend(CameraCommand.Fit(bounds))
                 loadIncidents()
                 planEv()
@@ -4038,25 +4041,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        roadRequest = routeJob.takeUnless { transit }
     }
 
     private var warningsJob: Job? = null
 
     /** The weather warnings along the selected route (web: DirectionsPanel.tsx, `samplesAlong`). */
-    private fun loadRouteWarnings() {
+    private fun loadRouteWarnings(server: String) {
         warningsJob?.cancel()
         _ui.update { it.copy(routeWarnings = emptyList()) }
         val route = _ui.value.route ?: return
         warningsJob = viewModelScope.launch {
-            val found = c.computeForUi { c.placeInfo.warnings(samplesAlong(route.shape)) }
+            val found = c.computeForServer(server) { c.placeInfo.warnings(samplesAlong(route.shape)) }
             _ui.update { if (it.route?.shape === route.shape) it.copy(routeWarnings = found) else it }
         }
     }
 
     private fun loadIncidents() {
         incidentsJob?.cancel()
-        loadRouteWarnings()
+        val server = _ui.value.routeServer
+        if (server == null) {
+            _ui.update { it.copy(plannedFailed = it.route?.departAt != null) }
+            return
+        }
+        loadRouteWarnings(server)
         _ui.update { it.copy(planned = emptyList(), plannedFailed = false) }
         val route = _ui.value.route ?: return
         if (!route.mode.motorised) return
@@ -4065,7 +4072,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // planned ahead: not what is in force now, but what is scheduled then
             incidentsJob = viewModelScope.launch {
                 val found = try {
-                    c.computeForUi { c.traffic.plannedOnRoute(route.shape, departAt) }
+                    c.computeForServer(server) { c.traffic.plannedOnRoute(route.shape, departAt) }
                 } catch (_: ApiException) {
                     null
                 }
@@ -4076,7 +4083,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         incidentsJob = viewModelScope.launch {
             try {
-                val found = c.computeForUi { c.traffic.eventsOnRoute(route.shape) }
+                val found = c.computeForServer(server) { c.traffic.eventsOnRoute(route.shape) }
                 ensureActive()
                 _ui.update { if (it.route?.shape === route.shape) it.copy(incidents = found) else it }
             } catch (_: ApiException) {
