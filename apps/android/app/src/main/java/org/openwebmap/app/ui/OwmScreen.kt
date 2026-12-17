@@ -320,14 +320,18 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         var navTopPx by remember { mutableIntStateOf(0) }
         var navBottomPx by remember { mutableIntStateOf(0) }
         val insets = WindowInsets.safeDrawing.asPaddingValues()
-        val insetTopPx = with(density) { insets.calculateTopPadding().roundToPx() }
-        val insetBottomPx = with(density) { insets.calculateBottomPadding().roundToPx() }
+        val fullScreen = layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN
+        // A full-screen panel handles the keyboard in its own layout. The map keeps its
+        // padding underneath, so don't recompose this whole screen on every keyboard frame.
+        val keepMapPadding = fullScreen && !navigating
+        val insetTopPx = if (keepMapPadding) 0 else with(density) { insets.calculateTopPadding().roundToPx() }
+        val insetBottomPx = if (keepMapPadding) 0 else with(density) { insets.calculateBottomPadding().roundToPx() }
 
         MapSurface(mapEvents, Modifier.fillMaxSize())
         // the way the phone points, only while the dot is on the screen: the sensor is off while
         // driving or cycling (the route's direction instead), and while a panel or the street
         // photos cover the map
-        val mapCovered = ui.street != null || (layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN)
+        val mapCovered = ui.street != null || fullScreen
         // (a simulated walk has a position without the device's)
         val dotShown by remember(nav, fix) {
             derivedStateOf {
@@ -389,7 +393,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         bottom = navBottomPx
                     } else if (ui.panel == Panel.HOME) {
                         top = maxOf(insetTopPx, topBarHeightPx)
-                    } else if (ui.panel in FULL_SCREEN) {
+                    } else if (fullScreen) {
                         // the map is hidden: keep its padding for when it shows again
                         return@LaunchedEffect
                     } else {
@@ -519,7 +523,6 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
             when (layout) {
                 PaneLayout.Sheet -> {
-                    val fullScreen = ui.panel in FULL_SCREEN
                     // the search bar slides away when a panel opens, and back with the map alone;
                     // on a place card it stays, to search and look for categories around it
                     AnimatedVisibility(
@@ -533,8 +536,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         if (ui.panel == Panel.PLACE) near = ui.place else if (ui.panel == Panel.HOME) near = null
                         // Even a download offer or live banner must leave one row of map buttons.
                         val bar = Modifier.onSizeChanged { topBarHeightPx = it.height }
-                        val limit = (windowHeight - insets.calculateBottomPadding() - 72.dp).coerceAtLeast(0.dp)
-                        HomeTopBar(vm, saved, ui.offlineOffer, near, if (home) bar.heightIn(max = limit).verticalScroll(rememberScrollState()) else bar)
+                        val sizedBar = if (home) {
+                            val limit = (windowHeight - insets.calculateBottomPadding() - 72.dp).coerceAtLeast(0.dp)
+                            bar.heightIn(max = limit).verticalScroll(rememberScrollState())
+                        } else bar
+                        HomeTopBar(vm, saved, ui.offlineOffer, near, sizedBar)
                     }
                     val top = if (fullScreen || home) 0.dp else insets.calculateTopPadding()
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = top)) {
