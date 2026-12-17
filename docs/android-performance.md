@@ -81,11 +81,13 @@ notification from the previous view from ending the timer. Direct moves have no
 programmed animation duration. Both return to tiles already
 seen during that round. At zoom 13 the test checks for visible roads and road
 shields. It also checks offline results and route alternatives. Search, place
-details and the first route call the view model directly. The timer stops at the
-next display tick after the view model has the data. This includes the app's
-debounce, processing and the UI tests'
-simulated latency (30 ms for search, 300 ms for the first route). It does not measure
-touch input, the keyboard or panel rendering. The place fixture supplies no photo bytes.
+details and the first route call the view model directly. Once the data is ready,
+the test requests the next frame callback. Timing stops when the test resumes
+on the main thread. This can include other work on that thread during the frame.
+It includes the app's debounce, processing and the UI tests' simulated latency
+(30 ms for search, 300 ms for the first route). The test skips touch input and
+typing on the keyboard. It cannot tell when the panel actually appeared on the
+display. The place fixture supplies no photo bytes.
 Traffic timing ends when events and speeds are available, before drawing them.
 The routing fixture always returns the same full trip, including for a mode estimate
 that only asks for the summary. The replay therefore cannot measure the smaller reply

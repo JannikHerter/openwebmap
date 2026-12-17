@@ -116,7 +116,7 @@ class PerformanceBenchmark {
         }
     }
 
-    /** One real display tick. A synchronous result is still presented at the next frame. */
+    /** Resume on Main after the next frame callback. The panel may still be drawing. */
     private suspend fun frame() {
         val next = CompletableDeferred<Unit>()
         Choreographer.getInstance().postFrameCallback { next.complete(Unit) }
@@ -240,7 +240,7 @@ class PerformanceBenchmark {
         motion("navigation", 6.955, 16.8, 50.0)
     }
 
-    /** From the last key, tap or request to the first display tick after the data is ready. */
+    /** From the view-model call until Main resumes after the first frame callback following readiness. */
     private suspend fun actions(vm: AppViewModel) {
         suspend fun timed(name: String, block: suspend () -> Unit) {
             val start = System.nanoTime()
