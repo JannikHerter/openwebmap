@@ -316,6 +316,7 @@ export const CATEGORY_TERMS: Record<CategoryId, string[]> = {
     "ladesaulen",
     "charging",
     "charging station",
+    "charging stations",
     "ev charging",
     "laadpaal",
     "laadpalen",
