@@ -728,7 +728,14 @@ test("nearby cuisine searches by name while the radius is still being decided", 
       return route.fulfill({ json: { features: [] } });
     const restaurant = (id: number, name: string, offset: number) => ({
       geometry: { coordinates: [Number(params.get("lon")) + offset, Number(params.get("lat"))] },
-      properties: { osm_type: "N", osm_id: id, osm_key: "amenity", osm_value: "restaurant", name },
+      properties: {
+        osm_type: "N",
+        osm_id: id,
+        osm_key: "amenity",
+        osm_value: "restaurant",
+        name,
+        ...(id === 1 ? { city: "Köln" } : { locality: "Kalk" }),
+      },
     });
     if (url.pathname.endsWith("/reverse")) {
       asked.add("radius");
@@ -769,6 +776,7 @@ test("nearby cuisine searches by name while the radius is still being decided", 
     "Pizza Napoli",
     "Pizzeria Roma",
   ]);
+  await expect(page.locator(".category .result-address")).toHaveText([/Köln · /, /Kalk · /]);
   if (isMobile) {
     await page.mouse.up();
     await expect(pizza).toHaveAttribute("aria-pressed", "false");
