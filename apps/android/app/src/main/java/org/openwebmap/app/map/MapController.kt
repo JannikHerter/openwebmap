@@ -1,13 +1,18 @@
 package org.openwebmap.app.map
 
 import android.content.Context
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import org.openwebmap.app.R
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.nav.NavState
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.toColorInt
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -207,7 +212,6 @@ private const val LAYER_RADAR = "owm-radar"
 
 /** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
 data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
-private const val IMG_ARROW = "owm-nav-arrow"
 private const val IMG_CONE = "owm-me-cone"
 /**
  * The transit layer's badge (the style's `owm-pt-badge`): pixel ratio 2, the SDF falling over
@@ -268,11 +272,44 @@ sealed interface MapTap {
     data object Nothing : MapTap
 }
 
-/**
- * Where the position is drawn; `bearing` set: as a direction arrow (car and bike navigation, or
- * walking without a compass). `heading`: the way the phone points (true north), a cone beside the dot.
- */
-data class MePuck(val at: LngLat, val accuracyM: Double?, val bearing: Double?, val heading: Double? = null)
+enum class NavigationIcon(@DrawableRes val drawable: Int) {
+    CAR(R.drawable.nav_car),
+    MOTORCYCLE(R.drawable.nav_motorcycle),
+    MOPED(R.drawable.nav_moped),
+    TRUCK(R.drawable.nav_truck),
+    BIKE(R.drawable.nav_bike),
+    WALK(R.drawable.nav_walk),
+    WHEELCHAIR(R.drawable.nav_wheelchair),
+    ;
+
+    val image = "owm-nav-$name"
+}
+
+/** The position dot, or a travel icon during navigation. Heading is the phone's compass beam. */
+data class MePuck(
+    val at: LngLat,
+    val accuracyM: Double?,
+    val bearing: Double?,
+    val heading: Double? = null,
+    val icon: NavigationIcon? = null,
+)
+
+fun NavState.navigationPuck(heading: Double? = null): MePuck? {
+    val at = position ?: return null
+    val icon = when (route.mode) {
+        TravelMode.CAR -> when (options.vehicle) {
+            Vehicle.CAR -> NavigationIcon.CAR
+            Vehicle.MOTORCYCLE -> NavigationIcon.MOTORCYCLE
+            Vehicle.SCOOTER -> NavigationIcon.MOPED
+            Vehicle.TRUCK -> NavigationIcon.TRUCK
+        }
+        TravelMode.BIKE -> NavigationIcon.BIKE
+        TravelMode.WALK -> if (options.wheelchair) NavigationIcon.WHEELCHAIR else NavigationIcon.WALK
+    }
+    // Turning the phone moves the compass beam independently of the direction of travel.
+    val compass = heading?.takeIf { route.mode == TravelMode.WALK }
+    return MePuck(at, null, progress?.bearingDeg ?: fix?.bearingDeg ?: 0.0, compass, icon)
+}
 
 /**
  * Our layers on a MapLibre map: live traffic, routes, markers and the position. Used by the
@@ -1085,7 +1122,9 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // hundreds of pixels wide with them; scaled as a whole, the corners of a long ref get a
         // little wider
         style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true)
-        style.addImage(IMG_ARROW, arrowBitmap())
+        for (icon in NavigationIcon.entries) {
+            style.addImage(icon.image, navigationBitmap(icon.drawable))
+        }
         style.addImage(IMG_CONE, coneBitmap())
         style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
         style.addLayer(
@@ -1117,13 +1156,14 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(Expression.not(Expression.has("bearing"))),
         )
         style.addLayer(
-            SymbolLayer("owm-me-arrow", SRC_ME).withProperties(
-                iconImage(IMG_ARROW),
+            SymbolLayer("owm-me-position", SRC_ME).withProperties(
+                iconImage(get("vehicle")),
                 iconRotate(get("bearing")),
+                iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                 iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 iconAllowOverlap(true),
                 iconIgnorePlacement(true),
-            ).withFilter(Expression.has("bearing")),
+            ).withFilter(Expression.has("vehicle")),
         )
         applyTrafficVisibility()
     }
@@ -1152,29 +1192,11 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         return bitmap
     }
 
-    /** The navigation arrow: a blue chevron with a white edge, pointing north (rotated by the layer). */
-    private fun arrowBitmap(): Bitmap {
-        val size = (44 * context.resources.displayMetrics.density).toInt()
-        val bitmap = createBitmap(size, size)
-        val canvas = Canvas(bitmap)
-        val s = size.toFloat()
-        val path = Path().apply {
-            moveTo(s * 0.5f, s * 0.08f)
-            lineTo(s * 0.86f, s * 0.88f)
-            lineTo(s * 0.5f, s * 0.7f)
-            lineTo(s * 0.14f, s * 0.88f)
-            close()
-        }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.style = Paint.Style.FILL
-        paint.color = "#2563eb".toColorInt()
-        canvas.drawPath(path, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = s * 0.07f
-        paint.strokeJoin = Paint.Join.ROUND
-        paint.color = Color.WHITE
-        canvas.drawPath(path, paint)
-        return bitmap
+    private fun navigationBitmap(@DrawableRes id: Int): Bitmap {
+        val drawable = requireNotNull(ContextCompat.getDrawable(context, id))
+        // MapLibre reads the pixel ratio from the bitmap. On Android Auto the drawable is
+        // sized for the car display, but toBitmap() gives it the phone's density by default.
+        return drawable.toBitmap().apply { density = context.resources.displayMetrics.densityDpi }
     }
 
     /** A beam fading outwards from the middle, pointing up: the middle is the position. */
@@ -1332,7 +1354,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val puck = me ?: return FeatureCollection.fromFeatures(emptyList())
         val props = JsonObject()
         puck.bearing?.let { props.addProperty("bearing", it) }
-        puck.heading?.takeIf { puck.bearing == null }?.let { props.addProperty("heading", it) }
+        puck.icon?.let { props.addProperty("vehicle", it.image) }
+        puck.heading?.let { props.addProperty("heading", it) }
         puck.accuracyM?.takeIf { it > 15 && puck.bearing == null }?.let { accuracy ->
             // pixels per metre at zoom 0 at this latitude (512 px tiles)
             val perMetre = 512 / (2 * PI * 6_378_137 * cos(puck.at.lat * PI / 180))

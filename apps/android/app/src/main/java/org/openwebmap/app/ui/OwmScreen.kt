@@ -102,6 +102,7 @@ import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.location.declinationAt
 import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.map.WaypointHit
@@ -787,18 +788,9 @@ private fun MapEffects(
     // the compass's north to the map's, once per position
     val here = fix?.lngLat ?: navPosition
     val declination = remember(here) { here?.let { declinationAt(it) } ?: 0.0 }
-    LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating, heading) {
-        c.setMe(
-            when {
-                nav != null -> navPosition?.let { at ->
-                    val compass = heading?.takeIf { nav.route.mode == TravelMode.WALK }
-                    if (compass != null) MePuck(at, null, null, (compass + declination).mod(360.0))
-                    else MePuck(at, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0)
-                }
-                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null, heading?.let { h -> (h + declination).mod(360.0) }) }
-            },
-        )
-    }
+    val compass = heading?.let { (it + declination).mod(360.0) }
+    val puck = if (nav != null) nav.navigationPuck(compass) else fix?.let { MePuck(it.lngLat, it.accuracyM, null, compass) }
+    LaunchedEffect(c, puck) { c.setMe(puck) }
     // camera: behind the position while navigating, on it while "following"
     LaunchedEffect(c, navPosition, ui.navFollowing, navigating) {
         if (nav == null || !ui.navFollowing) return@LaunchedEffect
