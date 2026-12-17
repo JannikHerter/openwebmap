@@ -220,7 +220,7 @@ memory after a job releases its slot.
   (desktop + mobile, ~8 min under load) once, on the head you hand off.
 - **Run data experiments remotely.** For a development graph, push your branch and run
   `gh workflow run dev-routing.yml --ref "$(git branch --show-current)" -f country=luxembourg`.
-  The workflow offers six single-country extracts. It builds without elevation, checks
+  The workflow offers five single-country extracts with a fallback mirror. It builds without elevation, checks
   both archives and publishes the graph as `routing-<country>` for one day. It has no
   deployment credentials. Download into an empty scratch directory, away from shared data.
   For a full region use a dedicated build host with the prerequisites in

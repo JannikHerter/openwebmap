@@ -4,9 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       country:
-        description: Single Geofabrik extract
+        # Hosted runners sometimes can't reach Geofabrik. Offer only countries
+        # also available on download.sh's openstreetmap.fr mirror.
+        description: Single country extract
         type: choice
-        options: [liechtenstein, luxembourg, belgium, netherlands, austria, switzerland]
+        options: [luxembourg, belgium, netherlands, austria, switzerland]
   pull_request:
     paths:
       - .github/workflows/dev-routing.yml
@@ -18,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      COUNTRY: ${{ inputs.country || 'liechtenstein' }}
+      COUNTRY: ${{ inputs.country || 'luxembourg' }}
     steps:
       - uses: actions/checkout@v7
         with:

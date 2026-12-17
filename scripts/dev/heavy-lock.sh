@@ -103,7 +103,9 @@ if [[ -r /proc/self/cgroup ]]; then
   path=$(cut -d : -f3 /proc/self/cgroup)
   if [[ $path == */owm-heavy-$$.scope ]]; then
     cg="/sys/fs/cgroup$path"
-  elif [[ -S ${XDG_RUNTIME_DIR:-}/systemd/private ]] &&
+  # A runner can have a user bus while the agent runs in a system service.
+  # Only processes inside this user's manager can inherit their user slice.
+  elif [[ $path == */user@"$UID".service/* && -S ${XDG_RUNTIME_DIR:-}/systemd/private ]] &&
        systemd-run --help 2>/dev/null | grep -q -- --expand-environment; then
     props=()
     if ((limit)); then
