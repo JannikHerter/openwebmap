@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream
 internal const val CONTOUR_LAYER = "contours"
 
 /**
- * The line layer for MapLibre's CustomVectorSource. Marching squares already gives us
+ * The line layer for MapLibre's vector source. Marching squares already gives us
  * buffered coordinates in the tile's grid. The only attributes are whole metres and
  * the index-line flag. Field numbers from https://github.com/mapbox/vector-tile-spec/tree/master/2.1
  */
