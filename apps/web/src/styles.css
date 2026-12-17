@@ -2687,10 +2687,15 @@ details[open] > summary:not(.plain)::after {
   background: rgb(255 255 255 / 0.22);
 }
 
+.view-navigating {
+  --nav-speed-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  --nav-speed-size: 52px;
+}
+
 .nav-speed {
   position: absolute;
   inset-inline-start: 12px;
-  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  bottom: var(--nav-speed-bottom);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2700,8 +2705,8 @@ details[open] > summary:not(.plain)::after {
 .speed-sign {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: var(--nav-speed-size);
+  height: var(--nav-speed-size);
   border-radius: 50%;
   background: #fff;
   color: #111;
@@ -2723,8 +2728,8 @@ details[open] > summary:not(.plain)::after {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 52px;
-  height: 52px;
+  min-width: var(--nav-speed-size);
+  height: var(--nav-speed-size);
   border-radius: 12px;
   background: var(--bg-elevated);
   color: var(--fg);
@@ -3650,8 +3655,15 @@ details[open] > summary:not(.plain)::after {
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
   }
 
+  .view-navigating:has(.nav-speed) {
+    --speed-clearance: calc(var(--nav-speed-bottom) + var(--nav-speed-size) + 8px);
+  }
+
   .radar-bar.traffic-alert {
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px);
+    bottom: max(
+      calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px),
+      var(--speed-clearance, 0px)
+    );
   }
 
   /* Map notices can fill the space beside the button. Keep the accuracy under its icon. */
@@ -5627,6 +5639,8 @@ body:has(.measure-bar) .offline-notice {
   .view-navigating .radar-bar {
     --controls-space: 114px;
     --panel-width: min(46vw, 420px);
+    /* The speed display shares the bottom row with the trip bar here. */
+    --speed-clearance: 0px;
     overflow-wrap: anywhere;
   }
   .view-navigating .map-controls {
