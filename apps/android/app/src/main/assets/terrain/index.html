@@ -1,0 +1,10 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'">
+<style>
+  body { margin: 0 }
+  #map { position: fixed; inset: 0; overflow: hidden; touch-action: none }
+  canvas { position: absolute; top: 0; left: 0 }
+</style>
+<div id="map"></div>
+<script type="module" src="/terrain.mjs"></script>

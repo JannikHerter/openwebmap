@@ -616,6 +616,7 @@
     <string name="transferNone">No new places in this link.</string>
     <string name="placeNotFound">The place couldn\'t be found.</string>
     <string name="exportFailed">The file could not be saved.</string>
+    <string name="terrainUnavailable">3D terrain unavailable. Showing the tilted map.</string>
     <string name="layerTerrain">Terrain</string>
     <string name="layerTransit">Public transport</string>
     <string name="ptRail">Train</string>

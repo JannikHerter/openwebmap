@@ -52,6 +52,9 @@
         android:theme="@style/Theme.OpenWebMap"
         android:usesCleartextTraffic="true">
 
+        <!-- The terrain viewer runs bundled code, with no WebView diagnostic uploads. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+
         <!--
           configChanges: turning the phone, folding or unfolding, and resizing the window keep
           the activity (and with it the map and its tiles); Compose lays the screen out again.

@@ -79,7 +79,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
-import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
@@ -132,6 +131,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
     var tilted by remember { mutableStateOf(false) }
+    val canExplore = !ui.offline && nav == null && prefs.serverUrl.isNotEmpty()
+    var exploring by remember(nav == null, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
+    var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
     // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
     var showStreetHint by rememberSaveable { mutableStateOf(false) }
@@ -481,23 +483,22 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onRadar = vm::setRadar,
                     onLayers = { layers ->
                         if (layers.streetPhotos != prefs.layers.streetPhotos) showStreetHint = layers.streetPhotos
+                        if (canExplore && tilted && layers.terrain && !prefs.layers.terrain) exploring = true
                         vm.setMapLayers(layers)
                     },
                     tilted = tilted,
-                    on3d = { controller?.toggle3d() },
+                    exploring = exploring,
+                    on3d = {
+                        if (canExplore && prefs.layers.terrain && !tilted) exploring = true
+                        else controller?.toggle3d()
+                    },
                     indoorLevels = indoorLevels,
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     // (offline the dots aren't drawn: no legend for them either)
                     airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
-                    imageryNote = when (val note = imagery) {
-                        null -> null
-                        ImageryNote.ZoomIn -> stringResource(R.string.imageryZoomIn)
-                        ImageryNote.NoneHere -> stringResource(R.string.imageryNoneHere)
-                        // (the publishers' own lines: plain text, MapButtons links the licences in them)
-                        is ImageryNote.Credit -> "${stringResource(R.string.imageryCredit)}: ${note.attributions.joinToString(" · ")}"
-                    },
+                    imageryNote = imageryText(imagery),
                     streetHint = {
                         // Leave the map clear for a place, directions or the area reachable from a place.
                         if (showStreetHint && prefs.layers.streetPhotos && !ui.offline && ui.panel == Panel.HOME) {
@@ -616,6 +617,23 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         ImportOfferDialog(vm)
         ui.street?.let { StreetViewer(vm, it) }
+        if (exploring && prefs.layers.terrain) controller?.let { map ->
+            TerrainViewer(
+                map, prefs, vm.strings.language, dark, vm::setBaseLayer, vm::onMapMovedByUser,
+                onClose = { exploring = false },
+                onFailure = {
+                    exploring = false
+                    terrainFailed = true
+                    if (!map.tilted) map.toggle3d()
+                },
+            )
+        }
+        LaunchedEffect(terrainFailed) {
+            if (terrainFailed) {
+                snackbar.showSnackbar(resources.getString(R.string.terrainUnavailable))
+                terrainFailed = false
+            }
+        }
 
         if (prefs.serverUrl.isEmpty() && nav == null && ui.panel != Panel.SETTINGS) {
             // over the map's part of the window (the map has nothing to show yet), which also
