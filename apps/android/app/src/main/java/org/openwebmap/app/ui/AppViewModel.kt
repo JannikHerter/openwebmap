@@ -1537,7 +1537,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (lookupAddress && place.address == null && place.osmId == null && !place.id.startsWith("poi:")) {
             placeJob = viewModelScope.launch {
                 val found = try {
-                    c.computeForUi { c.geocoder.reverse(place.lngLat) }
+                    c.computeForServer(c.settings.serverUrl) { c.geocoder.reverse(place.lngLat) }
                 } catch (_: ApiException) {
                     null
                 } ?: return@launch
@@ -1567,9 +1567,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // When search was answered on the phone, use Wikipedia from the region's
     // index without waiting for an unavailable places service.
-    private suspend fun placeMedia(place: Place): PlaceMedia? =
+    private suspend fun placeMedia(place: Place, server: String): PlaceMedia? =
         if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place)
-        else c.placeInfo.media(place) ?: offlineMedia(place)
+        else c.placeInfo.media(place, server) ?: offlineMedia(place)
 
     /**
      * Photos, a description and the weather of a place card, each when it arrives. When a
@@ -1611,15 +1611,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!sameWeather) weatherJob = viewModelScope.launch {
             launch {
-                c.computeForUi { c.placeInfo.forecast(place.lngLat) }?.let { f -> atSpot { it.copy(forecast = f) } }
+                c.computeForServer(server) { c.placeInfo.forecast(place.lngLat) }?.let { f -> atSpot { it.copy(forecast = f) } }
             }
             launch {
-                val warnings = c.computeForUi { c.placeInfo.warnings(listOf(place.lngLat)) }
+                val warnings = c.computeForServer(server) { c.placeInfo.warnings(listOf(place.lngLat)) }
                 if (warnings.isNotEmpty()) atSpot { it.copy(warnings = warnings) }
             }
         }
         if (!sameAir) placeAirJob = viewModelScope.launch {
-            c.computeForUi { c.placeInfo.air(place.lngLat) }?.let { a -> atSpot { it.copy(air = a) } }
+            c.computeForServer(server) { c.placeInfo.air(place.lngLat) }?.let { a -> atSpot { it.copy(air = a) } }
         }
         extrasJob = viewModelScope.launch {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
@@ -1629,16 +1629,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // The first one would cost the service a search that is thrown away (web:
                     // PlaceMedia.tsx); this job is cancelled when they come
                     if (place.tags.isEmpty() && (place.id.startsWith("poi:") || place.id.startsWith("label:"))) delay(PROVISIONAL_WAIT_MS)
-                    val media = if (pendingMedia != null) pendingMedia.await() else c.computeForUi { placeMedia(place) }
+                    val media = if (pendingMedia != null) pendingMedia.await() else c.computeForServer(server) { placeMedia(place, server) }
                     if (isActive && server == c.settings.serverUrl && media != null) put { it.copy(media = media) }
                 }
             }
             if (reviewable(place) && !c.offlineActive) launch {
-                c.computeForUi { c.placeInfo.reviews(place) }?.let { r -> put { it.copy(reviews = r) } }
+                c.computeForServer(server) { c.placeInfo.reviews(place) }?.let { r -> put { it.copy(reviews = r) } }
             }
             // (the phone's offline index has no venue outlines)
             if (isVenue(place) && !c.offlineActive) {
-                launch { c.computeForUi { runCatching { c.geocoder.inside(place) }.getOrNull() }?.let { i -> put { it.copy(inside = i) } } }
+                launch { c.computeForServer(server) { runCatching { c.geocoder.inside(place) }.getOrNull() }?.let { i -> put { it.copy(inside = i) } } }
             }
         }
         // Also cancel a request started on the index worker if this card closes
@@ -1851,12 +1851,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * offline, without an answer or with nothing to show. An answer is kept, an empty one too
      * (a chip toggled doesn't ask again); a failed request is asked again next time. Main thread.
      */
-    suspend fun rowMedia(place: Place): RowMedia? {
-        if (c.offlineActive || c.searchHttp.answersOnPhone()) return null
-        // what is asked (`mediaQuery`: without a brand's item), as the request has it, and of which
-        // server (an answer still on its way when the address changed is kept under the old one)
-        val key = mediaQuery(place.tags).joinToString("|") { "${it.first}=${it.second}" } + "|" + strings.language + "|" + prefs.value.serverUrl
-        val media = rowMediaCache[key] ?: c.computeForUi { c.placeInfo.rowMedia(place.tags) }
+    suspend fun rowMedia(place: Place, server: String): RowMedia? {
+        if (server != c.settings.serverUrl || c.offlineActive || c.searchHttp.answersOnPhone()) return null
+        // A paused list can outlive a change of server. Its cache key, request and
+        // signed thumbnail must all belong to the server that supplied the row.
+        val key = mediaQuery(place.tags).joinToString("|") { "${it.first}=${it.second}" } + "|" + strings.language + "|" + server
+        val media = rowMediaCache[key] ?: c.computeForServer(server) { c.placeInfo.rowMedia(place.tags, server) }
             ?.also { if (!it.incomplete) rowMediaCache[key] = it } ?: return null
         return media.takeUnless { it.isEmpty }
     }
@@ -1929,17 +1929,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val server = c.settings.serverUrl
         viewModelScope.launch {
             placeJob = coroutineContext.job
-            c.computeForUi {
+            c.computeForServer(server) {
                 val match = try {
                     find()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     null
-                } ?: return@computeForUi
-                ensureActive()
-                if (server != c.settings.serverUrl || _ui.value.place?.id != card.id) return@computeForUi
-                val media = if (match.isPin || match.isMyLocation) null else async { placeMedia(match) }
+                } ?: return@computeForServer
+                c.ensureServer(server)
+                if (_ui.value.place?.id != card.id) return@computeForServer
+                val media = if (match.isPin || match.isMyLocation) null else async {
+                    c.ensureServer(server)
+                    placeMedia(match, server)
+                }
                 withContext(Dispatchers.Main.immediate) {
                     if (server != c.settings.serverUrl || _ui.value.place?.id != card.id) {
                         media?.cancel()

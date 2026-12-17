@@ -343,9 +343,9 @@ private const val WEATHER_DIGITS = 4
 private const val AIR_DIGITS = 5
 
 class PlacesApi(private val http: Http, private val language: () -> String) {
-    private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>): T? {
+    private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>, server: String? = null): T? {
         val res = try {
-            http.get(path, query)
+            if (server == null) http.get(path, query) else http.getFromServer(path, query, server)
         } catch (_: ApiException) {
             return null
         }
@@ -364,7 +364,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     internal fun sameAirPoint(a: LngLat, b: LngLat) = samePoint(a, b, AIR_DIGITS)
 
     /** Photos and a short description; null when the service has no answer. */
-    suspend fun media(place: Place): PlaceMedia? {
+    suspend fun media(place: Place, server: String = http.serverUrl): PlaceMedia? {
         val query = buildList {
             add("lat" to coord(place.lngLat.lat, 6))
             add("lon" to coord(place.lngLat.lon, 6))
@@ -379,7 +379,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             listOfNotNull(place.name, place.tags["name"]).filter { it.isNotBlank() }.distinct()
                 .joinToString(" / ").takeIf { it.isNotEmpty() }?.let { add("name" to it) }
         }
-        val media = get<PlaceMedia>("/api/places/v1/media", query) ?: return null
+        val media = get<PlaceMedia>("/api/places/v1/media", query, server) ?: return null
         // only images of our own proxy, and pages to open only over https
         return media.copy(
             photos = media.photos.filter { isProxiedImage(it.url) && (it.smallUrl == null || isProxiedImage(it.smallUrl)) && it.sourceUrl.startsWith("https://") },
@@ -393,9 +393,9 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
      * A nearby list row's thumbnail and one line (`brief=1`: no street photos, no travel guide;
      * web: CategoryPanel.tsx `rowMedia`). Null when the service has no answer (asked again next time).
      */
-    suspend fun rowMedia(tags: Map<String, String>): RowMedia? {
+    suspend fun rowMedia(tags: Map<String, String>, server: String = http.serverUrl): RowMedia? {
         val query = listOf("lang" to language(), "brief" to "1") + mediaQuery(tags)
-        return get<PlaceMedia>("/api/places/v1/media", query)?.let(::rowMediaOf)
+        return get<PlaceMedia>("/api/places/v1/media", query, server)?.let(::rowMediaOf)
     }
 
     /**

@@ -92,7 +92,7 @@ class AppContainer(
     }
 
     /** A worker can start or finish before the UI observes a change of server and cancels its job. */
-    internal suspend fun <T> computeForServer(server: String, work: suspend () -> T): T {
+    internal suspend fun <T> computeForServer(server: String, work: suspend CoroutineScope.() -> T): T {
         val result = computeForUi {
             ensureServer(server)
             work()

@@ -968,7 +968,7 @@ private fun rowMedia(vm: AppViewModel, shown: List<Place>, server: String): Map<
     val media = remember(server) { mutableStateMapOf<String, RowMedia>() }
     LaunchedEffect(ids, server) {
         // (an incomplete answer is asked again when its row comes back: the view model didn't keep it)
-        for (p in wanted) if (media[p.id]?.incomplete != false) launch { vm.rowMedia(p)?.let { media[p.id] = it } }
+        for (p in wanted) if (media[p.id]?.incomplete != false) launch { vm.rowMedia(p, server)?.let { media[p.id] = it } }
     }
     // only the rows asked for now (after a filter came and went, not the 8 of before as well)
     return ids.mapNotNull { id -> media[id]?.let { id to it } }.toMap()
