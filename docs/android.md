@@ -296,9 +296,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   maplibre-contour (`map/contours.ts`): the app reads the tiles out of the server's
   `terrain.pmtiles` with range requests (`Http.getRange`, a port of the pmtiles library's
   reader), decodes the terrarium WebP, and runs maplibre-contour's `HeightTile` and marching
-  squares (ported with their tests) for each tile a `CustomGeometrySource` asks for (MapLibre
-  Native has no custom protocols). Same intervals per zoom (50/250 m at zoom 11 down to
-  5/25 m from 14), index lines and labels as the web app. Not offline: the regions carry no
+  squares (ported with their tests). The result is a vector tile, as on the web. MapLibre
+  Native has no custom protocols, so an ordinary vector source asks for the tiles at an
+  address that does not exist and the map's HTTP client answers them itself (`ContourCalls`).
+  Its custom sources crash or lose tiles when the map changes (see `ContourSource.kt`). Same
+  intervals per zoom (50/250 m at zoom 11 down to 5/25 m from 14), index lines and labels as the web app. Not offline: the regions carry no
   terrain.
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
