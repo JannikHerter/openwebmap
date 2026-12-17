@@ -649,6 +649,36 @@ class AppFlowTest {
     }
 
     @Test
+    fun theStartButtonHasItsFullHeightWhenTheRouteAppears() {
+        org.junit.Assume.assumeFalse("holds the router response", live)
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().routesHeld = held
+        try {
+            launch()
+            val vm = vm()
+            scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
+            waitForTag("directionsPanel")
+            compose.onNodeWithTag("startButton").assertDoesNotExist()
+
+            // Advance Compose one frame at a time. The network and worker threads
+            // can take as long as they need without advancing the footer animation.
+            compose.mainClock.autoAdvance = false
+            held.complete(Unit)
+            runBlocking { withTimeout(10_000) { vm.ui.first { it.routeLoad == RouteLoad.READY } } }
+            compose.waitUntil(5_000) {
+                compose.mainClock.advanceTimeByFrame()
+                shown("route-0") == 1
+            }
+            val start = compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+            assertTrue("Start is clipped on arrival", start.boundsInRoot.height >= 48 * start.layoutInfo.density.density - 1)
+        } finally {
+            compose.mainClock.autoAdvance = true
+            held.complete(Unit)
+            fakeHttp().routesHeld = null
+        }
+    }
+
+    @Test
     fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSelectedEvRoute() {
         org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }

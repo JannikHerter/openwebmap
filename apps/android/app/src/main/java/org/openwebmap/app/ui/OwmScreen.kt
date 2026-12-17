@@ -580,8 +580,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                 BottomSheet(
                                     collapsed = ui.collapsed,
                                     onCollapsed = vm::setCollapsed,
-                                    maxHeight = windowHeight * 0.88f,
-                                    midHeight = windowHeight * 0.5f,
+                                    windowHeight = windowHeight,
+                                    topInset = top,
                                     // car, bike, walk ↔ public transport: opened anew, at its height
                                     panelKey = ui.panel to (ui.panel == Panel.DIRECTIONS && prefs.transit),
                                     opensFull = ui.panel == Panel.DIRECTIONS && prefs.transit,

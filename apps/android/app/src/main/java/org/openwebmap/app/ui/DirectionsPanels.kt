@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -1356,14 +1357,16 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     if (current != null) shown = current
     AnimatedVisibility(
         visible = current != null,
-        enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+        // Give Start its full hit area immediately. Expanding the footer a frame
+        // at a time kept restarting the sheet's spring as its available room changed.
+        enter = EnterTransition.None,
         exit = fadeOut(tween(120)) + shrinkVertically(tween(200)),
     ) {
         val route = shown ?: return@AnimatedVisibility
         val context = LocalContext.current
         val strings = vm.strings
         val locale = Locale.forLanguageTag(strings.locale)
-        val enabled = !reloading
+        val enabled = current != null && !reloading
         val dim = animateFloatAsState(if (enabled) 1f else 0.5f, label = "footerDim")
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column {
