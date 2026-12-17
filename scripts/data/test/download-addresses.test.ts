@@ -1,14 +1,16 @@
 // scripts/data/download-addresses.sh: which file of a register's zip it converts, and what a
 // register that fails does to the run. Runs the real script (unzip, the converter) against a
-// stub curl that serves zips written here, for the "de-be" source alone.
-import { execFile } from "node:child_process";
+// stub curl that serves zips written here for Berlin and Austria.
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,6 +83,37 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 function serve(member: string, text: string) {
   mkdirSync(join(root, "served"), { recursive: true });
   writeFileSync(join(root, "served/HKO_EPSG25833.zip"), zip(member, text));
+}
+
+const BEV_ZIP = "Adresse_Relationale_Tabellen_Stichtagsdaten.zip";
+const BEV_LABEL = "Aktualitätsstand (Stichtag) der enthaltenen Daten:";
+
+/** BEV's Latin-1 metadata and enough synthetic addresses to pass the conversion threshold. */
+function serveBev(...records: string[]) {
+  mkdirSync(join(root, "served"), { recursive: true });
+  const files = {
+    "Aktualitaetsstand.txt": Buffer.from(
+      ["", "", "Produkt: Adresse Relationale Tabellen - Stichtagsdaten", "", ...records, ""].join(
+        "\r\n",
+      ),
+      "latin1",
+    ),
+    "STRASSE.csv": "SKZ;STRASSENNAME\n1;Testgasse\n",
+    "GEMEINDE.csv": "GKZ;GEMEINDENAME\n1;Eisenstadt\n",
+    "ORTSCHAFT.csv": "GKZ;OKZ;ORTSNAME\n1;1;Eisenstadt\n",
+    "ADRESSE.csv": [
+      "GKZ;OKZ;SKZ;HNR_ADR_ZUSAMMEN;RW;HW;EPSG",
+      ...Array.from({ length: 1000 }, (_, i) => `1;1;1;${i + 1};12761;300090;31256`),
+    ].join("\n"),
+  };
+  for (const [name, data] of Object.entries(files)) writeFileSync(join(root, name), data);
+  execFileSync(
+    "python3",
+    ["-I", "-m", "zipfile", "-c", `served/${BEV_ZIP}`, ...Object.keys(files)],
+    {
+      cwd: root,
+    },
+  );
 }
 
 function download(
@@ -167,18 +200,69 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
 // BEV's licence asks for the record date in the source note of every release, and the
 // script's gate looks for it in all of these: a date changed in only some of them fails here
 describe("the Austrian register's source note", () => {
-  const root = resolve(import.meta.dirname, "../../..");
+  const repo = resolve(import.meta.dirname, "../../..");
   const notes = [
     ...["", "ar/", "fr/", "nl/", "tr/"].map((l) => `apps/web/public/${l}legal-notice.html`),
     "apps/web/public/impressum.html",
     ...["", "-de", "-fr", "-nl"].map((l) => `apps/android/app/src/main/res/values${l}/strings.xml`),
   ];
+  const dates = notes.map(
+    (f) => /Stichtagsdaten vom (\d\d\.\d\d\.\d{4})/.exec(readFileSync(join(repo, f), "utf8"))?.[1],
+  );
+  const matching = `${BEV_LABEL} ${dates[0]}`;
+  const other = `${BEV_LABEL} 01.04.2000`;
+  const archive = () => join(root, "addresses/raw/at", BEV_ZIP);
+  const converted = () => join(root, "addresses/jsonl/at.jsonl");
+
   it("names the same record date in all ten copies", () => {
-    const dates = notes.map(
-      (f) =>
-        /Stichtagsdaten vom (\d\d\.\d\d\.\d{4})/.exec(readFileSync(join(root, f), "utf8"))?.[1],
-    );
     expect(dates.every(Boolean)).toBe(true);
     expect(new Set(dates).size).toBe(1);
+  });
+
+  it("reads the record date after the Stichtagsdaten title and reuses the conversion", async () => {
+    serveBev(matching);
+    const r = await download({}, "at");
+    expect(r.code, r.out).toBe(0);
+    expect(lines(converted())).toBe(1000);
+    const cached = await download({}, "at");
+    expect(cached.out).toContain("at: conversion up to date");
+  });
+
+  it("keeps a different edition but refuses to convert it even if another date matches", async () => {
+    serveBev(`Erstellt am: ${dates[0]}`, other);
+    const r = await download({}, "at");
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("at: the data are of 01.04.2000, the source note names another date");
+    for (const note of notes) expect(r.out).toContain(note);
+    expect(existsSync(archive())).toBe(true);
+    expect(existsSync(converted())).toBe(false);
+  });
+
+  it.each([
+    ["missing", `Erstellt am: ${dates[0]}`],
+    ["malformed", `${matching}0`],
+    ["conflicting", `${matching}\r\n${other}`],
+  ])("rejects a %s record date on a first import", async (_, metadata) => {
+    serveBev(metadata);
+    const r = await download({}, "at");
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("at: no record date in Aktualitaetsstand.txt");
+    expect(existsSync(archive())).toBe(false);
+    expect(existsSync(converted())).toBe(false);
+  });
+
+  it("does not mistake an undated cached zip for an up-to-date conversion", async () => {
+    serveBev();
+    mkdirSync(join(root, "addresses/raw/at"), { recursive: true });
+    copyFileSync(join(root, "served", BEV_ZIP), archive());
+    mkdirSync(join(root, "addresses/jsonl"));
+    writeFileSync(converted(), "previous\n");
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(converted(), later, later);
+    const r = await download({}, "at");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("downloading again");
+    expect(r.out).toContain("WARNING: at failed, its previous conversion stays in use");
+    expect(readFileSync(converted(), "utf8")).toBe("previous\n");
   });
 });

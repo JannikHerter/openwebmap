@@ -52,10 +52,16 @@ SOURCES=(
 )
 
 log() { echo "==> $(date +%H:%M:%S) $*"; }
-# the record date of a BEV zip ("01.10.2026"), from its line "Aktualitätsstand (Stichtag) …"
+# Read the record date field. The product title also contains "Stichtagsdaten".
+# Require one distinct value before passing it to grep (newlines separate grep patterns).
 bev_date() {
-  unzip -p "$1" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
-    grep -m 1 Stichtag | grep -o '[0-9][0-9]\.[0-9][0-9]\.[0-9]\{4\}' | head -n 1 || true
+  local date
+  date=$(unzip -p "$1" Aktualitaetsstand.txt 2>/dev/null | iconv -f latin1 -t utf-8 2>/dev/null |
+    sed -n -e 's/[[:space:]]*$//' \
+      -e 's/^[[:space:]]*Aktualitätsstand (Stichtag) der enthaltenen Daten:[[:space:]]*//p' |
+    sort -u) || return 1
+  [[ $date =~ ^[0-9]{2}\.[0-9]{2}\.[0-9]{4}$ ]] || return 1
+  echo "$date"
 }
 fresh() {
   [[ "${FORCE:-0}" != "1" && -s "$1" && -n "$(find "$1" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]]
@@ -77,11 +83,13 @@ source_one() { # id url member args
   if [[ $id == lu ]]; then file="$raw/addresses.csv"; else file="$raw/$(basename "$url")"; fi
   # Austria: a kept download of another date than the source note names (the note was updated
   # for BEV's next date) is downloaded again, else its data would go on under the new date
-  local again=0
-  if [[ $id == at && -s $file ]] && fresh "$file" &&
-    ! grep -qF "Stichtagsdaten vom $(bev_date "$file")" "$ROOT/apps/web/public/legal-notice.html" 2>/dev/null; then
-    log "$id: the kept download is of $(bev_date "$file"), the source note names another date: downloading again"
-    again=1
+  local again=0 stichtag
+  if [[ $id == at ]] && fresh "$file"; then
+    if ! stichtag=$(bev_date "$file") ||
+      ! grep -qF "Stichtagsdaten vom $stichtag" "$ROOT/apps/web/public/legal-notice.html" 2>/dev/null; then
+      log "$id: the kept download (${stichtag:-unknown date}) doesn't match the source note: downloading again"
+      again=1
+    fi
   fi
   if ((!again)) && fresh "$file"; then
     log "$id: download is fresh, kept"
@@ -96,21 +104,18 @@ source_one() { # id url member args
   bad() { echo "$id: $1" >&2; rm -f "$out.part" "$file"; return 1; }
   local current=0
   [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] && current=1
-  # (Austria: only a conversion of the date the source note names; else the gate below decides)
-  if ((current)) && [[ $id == at ]] &&
-    ! grep -qF "Stichtagsdaten vom $(bev_date "$file")" "$ROOT/apps/web/public/legal-notice.html" 2>/dev/null; then
-    current=0
+  if [[ $id == at ]]; then
+    # An empty date would match the prefix of every source note, even for a cached conversion.
+    stichtag=$(bev_date "$file") || { bad "no record date in Aktualitaetsstand.txt"; return 1; }
+    if ((current)) && ! grep -qF "Stichtagsdaten vom $stichtag" "$ROOT/apps/web/public/legal-notice.html" 2>/dev/null; then
+      current=0
+    fi
   fi
   ((current)) && { log "$id: conversion up to date"; return 0; }
   # Austria's source note names the data's record date (a new one twice a year): new data
   # only with a source note that names its date. The download is kept, the previous
   # conversion (of the date the note names) stays in use until the note is updated.
   if [[ $id == at ]]; then
-    local stichtag
-    stichtag=$(bev_date "$file")
-    # (no date: not BEV's zip, e.g. an error page sent with 200; not kept, as any download that
-    # doesn't convert)
-    [[ -n $stichtag ]] || { bad "no record date in Aktualitaetsstand.txt"; return 1; }
     # every copy of the note this checkout has: the six legal pages and the Android app's four
     # languages (the search build on the server gets them sent with the scripts; a test keeps
     # their dates equal), at least the English legal notice
