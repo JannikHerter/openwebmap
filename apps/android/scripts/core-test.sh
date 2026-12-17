@@ -216,7 +216,8 @@ else
   tmp="$(mktemp -d "$store/.building-XXXXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
   # C1 only: for one short compile it is faster than C2 and takes a quarter of the CPU
-  jvm=(-XX:TieredStopAtLevel=1 -XX:+UseParallelGC)
+  # Compiling the full suite can exhaust the 48 MiB code cache that JDK 21 gives C1.
+  jvm=(-XX:TieredStopAtLevel=1 -XX:+UseParallelGC -XX:ReservedCodeCacheSize=96m)
   # (newer JDKs warn about the compiler's Unsafe and native calls; older ones don't know the flags)
   if java --sun-misc-unsafe-memory-access=allow -version >/dev/null 2>&1; then
     jvm+=(--sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED)
