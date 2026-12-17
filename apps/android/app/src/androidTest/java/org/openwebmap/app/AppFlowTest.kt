@@ -80,6 +80,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.ViewCompat
 import androidx.core.view.updateLayoutParams
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
@@ -364,6 +365,27 @@ class AppFlowTest {
         }
     }
 
+    /**
+     * Waits for a node and taps it where it is at that moment. `performClick` works out the place
+     * first and sends the touch later: a keyboard that comes or goes in between (Compose's idle
+     * check doesn't know it) moves the sheet, and the touch lands on what is there by then.
+     */
+    private fun tapWhereItIs(tag: String) {
+        waitForTag(tag)
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        scenario!!.onActivity { activity ->
+            node.root!!.measureAndLayoutForTest()
+            val at = node.boundsInWindow
+            check(!at.isEmpty) { "$tag is not on the screen" }
+            val t = android.os.SystemClock.uptimeMillis()
+            for ((action, time) in listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 50)) {
+                val e = android.view.MotionEvent.obtain(t, time, action, at.center.x, at.center.y, 0)
+                activity.dispatchTouchEvent(e)
+                e.recycle()
+            }
+        }
+    }
+
     /** How many nodes carry the tag, also inside buttons (which read as one node otherwise). */
     private fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
@@ -390,6 +412,27 @@ class AppFlowTest {
 
         compose.onNodeWithText(app.getString(R.string.home)).performScrollTo().performClick()
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first().label == PlaceLabel.HOME }
+    }
+
+    /** Failed 9 of 10 times on the Android 11 phone before `closeStrayKeyboard` (MainActivity). */
+    @Test
+    fun aKeyboardSlowerThanThePickDoesNotStayOverThePlaceCard() {
+        val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
+        app.container.places.update { it.copy(recent = listOf(dom)) }
+        launch()
+        compose.onNodeWithTag("searchBar").performClick()
+        waitForText(dom.name)
+        compose.onNodeWithText(dom.name).performClick()
+        waitForTag("directionsButton")
+        // the keyboard, asked for by the search field that has gone, comes up about now, if at all
+        Thread.sleep(3_000)
+        compose.waitUntil("no keyboard over the place card", 5_000) {
+            var up = true
+            scenario!!.onActivity {
+                up = ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime())
+            }
+            !up
+        }
     }
 
     @Test
@@ -608,8 +651,7 @@ class AppFlowTest {
         app.container.settings.update { it.copy(simulate = true) }
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         // in the footer pinned below the panel: always shown, no scrolling
         compose.onNodeWithTag("startButton").performClick()
@@ -670,8 +712,7 @@ class AppFlowTest {
             """"description":["Bridge inspection, both directions"]}}]}"""
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         compose.onNodeWithTag("startButton").performClick()
         waitForTag("navFooter")
@@ -755,8 +796,7 @@ class AppFlowTest {
     fun turningTheDeviceAndRecreatingTheActivityKeepTheRoute() {
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         // large screens may ignore the request (Android 16+); the route must be there either way
         scenario!!.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
@@ -774,8 +814,7 @@ class AppFlowTest {
     fun backLeavesOnePanelAtATime() {
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("directionsPanel")
         pressBack()
         waitForTag("placePanel")
@@ -1348,8 +1387,7 @@ class AppFlowTest {
         org.junit.Assume.assumeFalse("needs the slow fake router", live)
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         val asked = fakeHttp().routeRequests.size
         // the router's answer waits until the screen has been looked at
@@ -1374,8 +1412,7 @@ class AppFlowTest {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         compose.onNodeWithTag("mode-WALK").performClick()
         compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
@@ -1392,8 +1429,7 @@ class AppFlowTest {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
         waitForTag("optionsCard")
@@ -1413,8 +1449,7 @@ class AppFlowTest {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         compose.onNodeWithTag("mode-WALK").performClick()
         compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
@@ -1435,8 +1470,7 @@ class AppFlowTest {
         org.junit.Assume.assumeFalse("reads the fake server's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         compose.onNodeWithTag("mode-WALK").performClick()
         compose.onNodeWithTag("tripToolsToggle").performScrollTo().performClick()
@@ -1508,8 +1542,7 @@ class AppFlowTest {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         compose.onNodeWithTag("addStop").performScrollTo().performClick()
         searchAndChoose("Rudolfplatz", fromHome = false)
@@ -1533,8 +1566,7 @@ class AppFlowTest {
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         val to = vm.ui.value.to!!
         assertTrue(vm.canDragWaypoints())
@@ -1557,8 +1589,7 @@ class AppFlowTest {
         val all = setOf("CAR", "BIKE", "WALK", "TRANSIT")
         repeat(2) {
             searchAndChoose("Rudolfplatz")
-            waitForTag("directionsButton")
-            compose.onNodeWithTag("directionsButton").performClick()
+            tapWhereItIs("directionsButton")
             waitForTag("route-0")
             compose.waitUntil(10_000) { vm.ui.value.modeTimes.keys.containsAll(all) }
             InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.home() }
@@ -1571,8 +1602,7 @@ class AppFlowTest {
         org.junit.Assume.assumeFalse("the recorded places", live)
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("routeSummary")
         compose.onNodeWithTag("addStop").performScrollTo().performClick()
         // another of the recorded results, by another name (the stops called Rudolfplatz are one station)
@@ -1611,8 +1641,7 @@ class AppFlowTest {
         org.junit.Assume.assumeFalse("the recorded connections", live)
         launch()
         searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performClick()
+        tapWhereItIs("directionsButton")
         waitForTag("route-0")
         compose.onNodeWithTag("mode-TRANSIT").performScrollTo().performClick()
         waitForTag("itinerary-0")
