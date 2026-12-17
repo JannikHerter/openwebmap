@@ -43,6 +43,23 @@ jobs:
       # built app served through the real gateway config (Docker is available on ubuntu runners)
       - run: scripts/ci/smoke-gateway.sh
 
+  # These flows supply their own search answers or recent places. Exercise
+  # both layouts without downloading the regional data or starting the stack.
+  web-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @openwebmap/web exec playwright install --with-deps chromium
+      - run: |
+          pnpm --filter @openwebmap/web test:e2e e2e/keyboard.e2e.ts \
+            -g 'typing straight after choosing a start|pasting, returning to cached suggestions' --workers=1
+
   # The geocoder's Rust unit tests (locally: pnpm --filter @openwebmap/geocoder test:rust).
   geocoder:
     runs-on: ubuntu-latest

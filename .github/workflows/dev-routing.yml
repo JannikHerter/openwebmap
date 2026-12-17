@@ -1,0 +1,53 @@
+name: Development routing build
+# Disposable runner, no deployment credentials, never swaps a live graph.
+on:
+  workflow_dispatch:
+    inputs:
+      country:
+        description: Single Geofabrik extract
+        type: choice
+        options: [liechtenstein, luxembourg, belgium, netherlands, austria, switzerland]
+  pull_request:
+    paths:
+      - .github/workflows/dev-routing.yml
+permissions:
+  contents: read
+
+jobs:
+  routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      COUNTRY: ${{ inputs.country || 'liechtenstein' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build a single-country graph in the disposable checkout
+        run: |
+          source scripts/data/regions.sh
+          for i in "${!GEOFABRIK_EXTRACTS[@]}"; do
+            if [[ ${GEOFABRIK_EXTRACTS[i]} == "europe/$COUNTRY" ]]; then
+              printf '\nGEOFABRIK_EXTRACTS=(%q)\nCOUNTRY_RELATIONS=(%q)\n' \
+                "${GEOFABRIK_EXTRACTS[i]}" "${COUNTRY_RELATIONS[i]}" >> scripts/data/regions.sh
+              break
+            fi
+          done
+          source scripts/data/regions.sh
+          [[ ${#GEOFABRIK_EXTRACTS[@]} == 1 && ${GEOFABRIK_EXTRACTS[0]} == "europe/$COUNTRY" ]]
+          scripts/data/download.sh osm
+          SWAP=0 BUILD_ELEVATION=0 VALHALLA_BUILD_MEMORY=7g scripts/data/build-routing.sh
+          cd data/valhalla-next
+          du -h valhalla_tiles.tar traffic.tar
+          for file in valhalla.json admins.sqlite timezones.sqlite; do test -s "$file"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: routing-${{ env.COUNTRY }}
+          path: |
+            data/valhalla-next/valhalla_tiles.tar
+            data/valhalla-next/traffic.tar
+            data/valhalla-next/valhalla.json
+            data/valhalla-next/admins.sqlite
+            data/valhalla-next/timezones.sqlite
+          retention-days: 1
+          if-no-files-found: error

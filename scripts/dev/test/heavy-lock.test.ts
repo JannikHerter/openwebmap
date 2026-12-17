@@ -77,12 +77,19 @@ function exitOf(child: ChildProcess) {
 }
 
 /** Starts a job that holds a slot until `release()`; resolves once it holds it. */
-async function holdSlot(extra: Record<string, string> = {}) {
+async function holdSlot(extra: Record<string, string> = {}, profile = "batch") {
   const started = join(dir, `started-${Math.random()}`);
   const releaseFile = join(dir, `release-${Math.random()}`);
   const child = spawn(
     SCRIPT,
-    ["--", "bash", "-c", `touch ${started}; until [ -e ${releaseFile} ]; do sleep 0.1; done`],
+    [
+      "--profile",
+      profile,
+      "--",
+      "bash",
+      "-c",
+      `touch ${started}; until [ -e ${releaseFile} ]; do sleep 0.1; done`,
+    ],
     { env: env(extra), stdio: "ignore" },
   );
   const exited = exitOf(child);
@@ -134,6 +141,30 @@ describe("heavy-lock.sh", () => {
     expect(retry.code).toBe(0);
     expect(retry.out).toContain("back in the queue");
     expect(existsSync(marker)).toBe(true);
+  });
+
+  it("shares only enforced budgets and records each outcome without command arguments", async () => {
+    const small = machine(15629);
+    const holder = await holdSlot(small, "web");
+    const attempt = ["--timeout", "0", "--", "echo", "private-argument"];
+    try {
+      // The scope is optional on CI. Without it even a small job must take both locks.
+      const capped = readFileSync(`/proc/${holder.child.pid}/cgroup`, "utf8").includes(
+        "owm-heavy-",
+      );
+      expect((await run(["--profile", "focused", ...attempt], small)).code).toBe(capped ? 0 : 75);
+      expect((await run(["--profile", "android", ...attempt], small)).code).toBe(75);
+      expect(
+        (await run(["--profile", "web", ...attempt], { ...small, XDG_RUNTIME_DIR: dir })).code,
+      ).toBe(75);
+    } finally {
+      await holder.release();
+    }
+    const metrics = readFileSync(join(dir, "heavy.tsv"), "utf8");
+    expect(metrics).toContain("\tandroid\t");
+    expect(metrics).toContain("\ttimeout\n");
+    expect(metrics).not.toContain("private-argument");
+    expect(metrics.trim().split("\n")).toHaveLength(4);
   });
 
   it("waits for an older job in slot 2 even when slot 1 is free", async () => {
@@ -498,7 +529,8 @@ describe("heavy-lock.sh", () => {
       wrapperEnv.BASH_ENV = join(dir, "pause.bash");
       writeFileSync(
         wrapperEnv.BASH_ENV,
-        `unset BASH_ENV
+        // Install on both invocations when heavy-lock re-execs in a systemd scope.
+        `if [[ $0 != *heavy-lock.sh ]]; then unset BASH_ENV; return; fi
 trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
       );
     }

@@ -3,9 +3,9 @@
 # Docker) once one of a few machine-wide slots is free, so agent threads in different
 # worktrees don't all load the machine at once (docs/development.md#shared-machine).
 #
-#   scripts/dev/heavy-lock.sh [--slots N] [--timeout S] -- <command> [args …]
+#   scripts/dev/heavy-lock.sh [--profile NAME] [--slots N] [--timeout S] -- <command> [args …]
 #
-# By default run one job at a time on Linux with up to 16 GiB of RAM, two otherwise
+# By default run one unrestricted job at a time on Linux with up to 16 GiB of RAM, two otherwise
 # (OWM_HEAVY_SLOTS). The one-job default reserves both locks for older checkouts.
 # The locks in $XDG_RUNTIME_DIR/openwebmap-heavy are shared by every checkout of the user.
 # Each flock is free again when the job ends or is killed. The folder is emptied on reboot.
@@ -34,13 +34,16 @@ set -uo pipefail
 
 usage() {
   echo "$*" >&2
-  echo "usage: heavy-lock.sh [--slots N] [--timeout S] -- <command> [args …]" >&2
+  echo "usage: heavy-lock.sh [--profile NAME] [--slots N] [--timeout S] -- <command> [args …]" >&2
   exit 64
 }
 
+original=("$@")
+profile=auto
 slots="${OWM_HEAVY_SLOTS:-}" timeout="${OWM_HEAVY_TIMEOUT:-3600}"
 while (($#)); do
   case $1 in
+    --profile) profile=${2:-} && shift ;;
     --slots) slots=${2:-0} && shift ;;
     --timeout) timeout=${2:-} && shift ;;
     --) shift && break ;;
@@ -50,18 +53,6 @@ while (($#)); do
 done
 (($#)) || usage "no command"
 
-# Two batches can each boot an emulator and start Gradle, even if the command here is
-# just a shell script. Use total RAM: two simultaneous starts see the same free memory,
-# and zram draws on that same RAM. Older worktrees still use two locks, so take both.
-paired=0
-if [[ -z $slots ]]; then
-  slots=2
-  ram_kib=$(awk '/^MemTotal:/ {print $2; exit}' "${OWM_HEAVY_MEMINFO:-/proc/meminfo}" 2>/dev/null)
-  if [[ $ram_kib =~ ^[1-9][0-9]*$ ]] && ((ram_kib <= 16 * 1024 * 1024)); then
-    slots=1 paired=1
-  fi
-fi
-[[ $slots =~ ^[0-9]+$ && $slots -gt 0 ]] || usage "--slots needs a number > 0, got '$slots'"
 [[ $timeout =~ ^[0-9]+$ ]] || usage "--timeout needs whole seconds, got '$timeout'"
 
 [[ ${OWM_HEAVY_LOCKED:-} == 1 ]] && exec "$@"
@@ -82,6 +73,59 @@ for f in /proc/$$/fd/[0-9]*; do
     exec "$@"
   fi
 done
+
+# Only known, bounded commands may share a small host. Never infer the contents
+# of a shell batch. A nested call inherits its outer job's limits and ticket.
+if [[ $profile == auto ]]; then
+  profile=batch
+  if [[ $1 == playwright && ${2:-} == test ]]; then
+    profile=web
+    [[ ${OWM_E2E_WORKERS:-} == 1 ]] && profile=focused
+  fi
+fi
+# Fixed reservations: two 4 GiB / 4 CPU slots leave at least 4 GiB on a
+# 12 GiB host. Smaller jobs get a tighter ceiling. Limit the priority boost
+# to one minute per class, so even a stream of short tests can't starve a build.
+offset=0 limit=0
+case $profile in
+  focused) limit=3072 cpu=300 offset=-60 ;;
+  web) limit=4096 cpu=400 ;;
+  background) limit=4096 cpu=300 offset=60 ;;
+  android|batch) ;;
+  *) usage "unknown profile: $profile" ;;
+esac
+
+# A scope keeps the wrapper, guard and descendants together. Re-exec before
+# taking any locks. Preserve argv verbatim (including dollar signs in bash -c).
+# Check the actual cgroup before allowing overlap, even on a partial delegation.
+cg=""
+if [[ -r /proc/self/cgroup ]]; then
+  path=$(cut -d : -f3 /proc/self/cgroup)
+  if [[ $path == */owm-heavy-$$.scope ]]; then
+    cg="/sys/fs/cgroup$path"
+  elif [[ -S ${XDG_RUNTIME_DIR:-}/systemd/private ]] &&
+       systemd-run --help 2>/dev/null | grep -q -- --expand-environment; then
+    props=()
+    if ((limit)); then
+      props=(-p "MemoryMax=${limit}M" -p MemorySwapMax=0 -p "CPUQuota=$cpu%")
+    fi
+    exec systemd-run --user --scope -q --expand-environment=no --unit="owm-heavy-$$.scope" \
+      "${props[@]}" -- bash "$0" "${original[@]}"
+  fi
+fi
+paired=0
+if [[ -z $slots ]]; then
+  slots=2
+  ram_kib=$(awk '/^MemTotal:/ {print $2; exit}' "${OWM_HEAVY_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+  if [[ $ram_kib =~ ^[1-9][0-9]*$ ]] && ((ram_kib <= 16 * 1024 * 1024)); then
+    slots=1 paired=1
+    if ((limit && ram_kib >= 12 * 1024 * 1024)) && [[ -n $cg && -r $cg/memory.max && -r $cg/cpu.max ]] &&
+        [[ $(<"$cg/memory.max") == "$((limit * 1024 * 1024))" && $(<"$cg/cpu.max") != max* ]]; then
+      slots=2 paired=0
+    fi
+  fi
+fi
+[[ $slots =~ ^[0-9]+$ && $slots -gt 0 ]] || usage "--slots needs a number > 0, got '$slots'"
 
 # The queue: each waiter has a ticket, queue/<arrival in ns>-<pid>, that it holds a flock on
 # while it waits. A waiter takes a slot only when fewer tickets are ahead of it than slots are
@@ -120,7 +164,8 @@ if [[ -n $oldest ]] && mv "$oldest" "$mine" 2>/dev/null; then
 fi
 echo "$arrival" >"$mine" || usage "cannot write $mine"
 
-ticket="$queue/$arrival-$$" tfd=""
+# Keep the real arrival for retries. Older checkouts also sort by this key.
+ticket="$queue/$((arrival + offset * 1000000000))-$$" tfd=""
 exec {tfd}>"$queue/.new-$$" && flock -n "$tfd" && mv -f "$queue/.new-$$" "$ticket" ||
   usage "cannot queue in $queue"
 # leaving without a slot: the kept place counts from now
@@ -241,6 +286,21 @@ holders() {
 # its own group runs on (passing it on doesn't survive the resume): ignore it, stop a job with
 # Ctrl-C. (Not for the job itself: a child would inherit the ignored signal.)
 trap '' TSTP
+# Only numeric fields and a fixed profile name. Never persist command lines.
+metrics="${OWM_HEAVY_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/openwebmap}/heavy.tsv"
+mkdir -p "${metrics%/*}" || metrics=/dev/null
+cpu_used() {
+  if [[ -n $cg && -r $cg/cpu.stat ]]; then awk '/^usage_usec / {print $2}' "$cg/cpu.stat"; else echo 0; fi
+}
+record() {
+  local peak=- cpu_us=-
+  if [[ -n $cg && -r $cg/memory.peak ]]; then
+    peak=$(<"$cg/memory.peak")
+    cpu_us=$(( $(cpu_used) - before ))
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$profile" "$((began-start))" \
+    "$((SECONDS-began))" "$peak" "$cpu_us" "$1" >>"$metrics"
+}
 start=$SECONDS next_report=$SECONDS
 until (($(ahead) < $(free_slots))) && take_slot; do
   touch "$mine" 2>/dev/null
@@ -249,6 +309,8 @@ until (($(ahead) < $(free_slots))) && take_slot; do
     echo "heavy-lock: started again from this checkout within $((keep_for / 60)) min, a job" \
       "keeps this place in the queue" >&2
     holders >&2
+    began=$SECONDS before=$(cpu_used)
+    record timeout
     exit 75
   fi
   if ((SECONDS >= next_report)); then
@@ -269,6 +331,7 @@ echo "pid $$ since $(date +%H:%M:%S) in ${PWD/#"$HOME"/\~}: $*" >"$dir/slot-$slo
 if ((paired)); then echo "pid $$ (reserved with slot 1)" >"$dir/slot-2.info"; fi
 ((SECONDS > start)) && echo "heavy-lock: got slot $slot after $((SECONDS - start))s" >&2
 
+began=$SECONDS before=$(cpu_used)
 export OWM_HEAVY_LOCKED=1
 # The job runs in the background, so that this script can pass signals on, and in a process
 # group of its own (set -m), so that they reach everything it started: a background job of a
@@ -355,4 +418,5 @@ else
   echo done
 fi >&"${GUARD[1]}"
 wait_for_exit "$guard"
+record "$rc"
 exit "$rc"
