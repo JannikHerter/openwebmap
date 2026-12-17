@@ -290,12 +290,24 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   doesn't yet, its labels stay drawn over the buildings. The exported styles hold
   every optional layer, tagged with its group (`metadata["owm:layer"]`, see
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
-  each sits where the web app puts it. MapLibre Native has no 3D terrain: tilted, the relief stays
-  a shading (the web app raises the ground). Offline only the region's map is drawn. A tap on a
+  each sits where the web app puts it. Offline only the region's map is drawn. A tap on a
   hiking or cycle route, or a transit line, lists the routes or lines there with their network (`core/model/WaymarkedRoutes.kt`,
   web: `map/RoutePopups.tsx`); on the satellite map a line beside the ⓘ button names the
   publishers of the aerial photos in view, or says to zoom in or that the area has none
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
+- **3D terrain** (online, on the phone or tablet). Turn on Terrain and 3D in Layers, in either
+  order. The full-screen viewer opens at the current location. Switch between the map and
+  satellite imagery, pinch to zoom, rotate or tilt with two fingers. Close or Back returns to
+  the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
+  on the native map. Tilting that map by gesture still just raises buildings.
+  MapLibre Native 13.8 supports hillshade but cannot raise the ground
+  ([upstream work](https://github.com/maplibre/maplibre-native/pull/4190)). For this view
+  Gradle packs the web app's MapLibre GL JS version and its worker from Maven Central into
+  the APK. `ui/TerrainViewer.kt` runs them in a WebView with network and file access turned
+  off. `map/TerrainClient.kt` serves the app's styles, sprites and fonts and answers tile
+  requests via the app's map HTTP client and PMTiles reader. The viewer uses the same
+  Terrarium elevations and 1.3× height scale as the web map. On devices without usable
+  WebGL the app falls back to native tilt.
 - **Contour lines** (layers menu; `core/contours/`, `core/geo/PmTiles.kt`, `map/ContourSource.kt`):
   computed on the phone from the same terrain tiles as the hillshade, as the web app does with
   maplibre-contour (`map/contours.ts`): the app reads the tiles out of the server's

@@ -1,6 +1,7 @@
 package org.openwebmap.app.map
 
 import android.content.Context
+import android.content.res.AssetManager
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -144,9 +145,15 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
-private const val STYLE_ORIGIN = "https://owm.invalid"
+internal const val STYLE_ORIGIN = "https://owm.invalid"
 private val SPRITE_URL = Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/")
 private val templates = StyleTemplates()
+
+/** Both renderers use the same style, with different URLs for the bundled fonts and sprites. */
+internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: Boolean): String =
+    templates.get(kind.asset, layers, localShields) { name ->
+        open("style/$name.json").bufferedReader().use { it.readText() }
+    }
 
 /** The server's tile archives in a style (`pmtiles://https://…/tiles/basemap.pmtiles"`). */
 private val ARCHIVE_URL = Regex("pmtiles://(https?://[^\"?]+\\.pmtiles)\"")
@@ -160,7 +167,7 @@ internal fun withArchiveTokens(json: String, token: (String) -> String): String 
         val url = m.groupValues[1]
         "pmtiles://$url?$ARCHIVE_TOKEN=${token(url)}\""
     }
-private const val STYLE_LANG = "name:xx"
+internal const val STYLE_LANG = "name:xx"
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 private const val LABELS_START_LAYER = "water_waterway_label"
@@ -538,8 +545,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     private fun prepareStyle(
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: Boolean,
     ): String {
-        fun asset(name: String) = context.assets.open("style/$name.json").bufferedReader().use { it.readText() }
-        var json = templates.get(kind.asset, layers, localShields, ::asset)
+        var json = context.assets.baseStyle(kind, layers, localShields)
             // The sprite always from the app: the one its styles were exported with. The server
             // keeps only its current version (the folder is the sprite's content hash).
             .replace(SPRITE_URL, "asset://offline/sprites/")
@@ -1587,6 +1593,12 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         }
         intent = go
         go(true)
+    }
+
+    /** Return to the ordinary map at the last viewpoint in the terrain viewer. */
+    fun leaveTerrain(at: LngLat, zoom: Double, bearing: Double) {
+        intent = null
+        move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom).bearing(bearing).tilt(0.0), 0)
     }
 
     fun jumpTo(at: LngLat, zoom: Double) {

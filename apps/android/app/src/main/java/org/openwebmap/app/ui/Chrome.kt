@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,6 +75,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.role
@@ -170,15 +172,24 @@ private fun OfflineOffer(offer: OfflineRegion?, onShown: (OfflineRegion) -> Unit
         ) {
             Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 OwmIcon(R.drawable.ic_arrow_down, null)
-                Column(Modifier.weight(1f).padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
-                    Text(region.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        stringResource(R.string.offlineOffer, Formatter.formatShortFileSize(context, region.bytes)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // the button goes below a name that doesn't fit beside it
+                FlowRow(Modifier.weight(1f), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
+                        Text(
+                            region.name,
+                            // breaks "Mecklenburg-Vorpommern" at its hyphen, which Android doesn't do by itself
+                            style = MaterialTheme.typography.titleSmall.copy(hyphens = Hyphens.Auto),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            stringResource(R.string.offlineOffer, Formatter.formatShortFileSize(context, region.bytes)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onDownload, Modifier.testTag("offlineOfferDownload")) { Text(stringResource(R.string.offlineDownload)) }
                 }
-                TextButton(onClick = onDownload, Modifier.testTag("offlineOfferDownload")) { Text(stringResource(R.string.offlineDownload)) }
                 IconButton(onClick = onClose) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
             }
         }
@@ -309,6 +320,7 @@ fun MapButtons(
     onLayers: (MapLayers) -> Unit = {},
     /** The map is tilted: buildings in 3D. */
     tilted: Boolean = false,
+    exploring: Boolean = false,
     on3d: () -> Unit = {},
     /** The indoor maps' levels in view (a picker from two on), and the one shown. */
     indoorLevels: List<String> = emptyList(),
@@ -323,7 +335,7 @@ fun MapButtons(
     /** Space inside the map padding. Above a sheet the whole stack can fade away instead. */
     availableHeight: Dp? = null,
 ) {
-    var layersOpen by remember { mutableStateOf(false) }
+    var layersOpen by remember(exploring) { mutableStateOf(false) }
     val layers = prefs.layers
     val spacing = Arrangement.spacedBy(8.dp)
     // Four 48 dp buttons including north, three gaps, and one row for layer information.
@@ -621,7 +633,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, o
 
 /** A round white button over the map, with the shadow of the search bar and the chips. */
 @Composable
-private fun MapButton(
+internal fun MapButton(
     @DrawableRes icon: Int,
     label: String,
     onClick: () -> Unit,
@@ -643,7 +655,7 @@ private fun MapButton(
 
 /** Zooming in and out: one pill, as on other maps (wide windows only: phones pinch). */
 @Composable
-private fun ZoomButtons(onZoom: (Double) -> Unit) {
+internal fun ZoomButtons(onZoom: (Double) -> Unit) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = MAP_ELEVATION) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(

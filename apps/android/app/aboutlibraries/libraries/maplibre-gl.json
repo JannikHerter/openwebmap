@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.webjars.npm:maplibre-gl",
+  "name": "MapLibre GL JS",
+  "artifactVersion": "6.19.0",
+  "developers": [{ "name": "MapLibre contributors" }],
+  "website": "https://github.com/maplibre/maplibre-gl-js",
+  "licenses": ["BSD-3-Clause"]
+}

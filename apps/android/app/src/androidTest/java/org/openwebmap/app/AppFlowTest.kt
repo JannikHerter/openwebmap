@@ -75,6 +75,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -1056,10 +1057,19 @@ class AppFlowTest {
         // "Open now" keeps the ones open around the clock and leaves out the Shell without hours
         pressBack()
         waitForTag("openOnly")
-        val shells = { compose.onAllNodesWithText("Shell").fetchSemanticsNodes().size }
-        compose.waitUntil(5_000) { shells() == 2 }
+        val results = compose.onNodeWithTag("categoryResults")
+        val openShell = hasText("Shell") and hasText("Messe-Kreisel", substring = true)
+        val shellWithoutHours = "W8491202" // Neusser Straße in nearby-fuel.json
+        results.performScrollToNode(openShell)
+        results.performScrollToKey(shellWithoutHours)
+        compose.onNodeWithText("Neusser Straße", substring = true).assert(hasText("Shell"))
         compose.onNodeWithTag("openOnly").performClick()
-        compose.waitUntil(5_000) { shells() == 1 }
+        // Check the key because the LazyColumn can drop off-screen rows from the semantics tree.
+        compose.waitUntil(5_000) {
+            results.fetchSemanticsNode().config[SemanticsProperties.IndexForKey](shellWithoutHours) == -1
+        }
+        results.performScrollToNode(openShell)
+        results.performScrollToNode(hasText("Total"))
         compose.onAllNodesWithTag("liveCount", useUnmergedTree = true).onFirst().assertExists()
     }
 
@@ -1073,7 +1083,9 @@ class AppFlowTest {
         val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
         val price = { p: Double -> org.openwebmap.app.core.api.formatFuelPrice(p, locale) }
         compose.onAllNodesWithText("Super E10 ${price(1.729)}", useUnmergedTree = true).onFirst().assertExists()
-        compose.onNodeWithTag("categoryResults").performScrollToNode(hasText("Markttransparenzstelle", substring = true))
+        val results = compose.onNodeWithTag("categoryResults")
+        results.performScrollToNode(hasText("Markttransparenzstelle", substring = true))
+        results.performScrollToNode(hasText("Total"))
         compose.onAllNodesWithText("Total").onFirst().performClick()
         waitForTag("fuelInfo")
         compose.onNodeWithText(app.getString(R.string.fuelExample)).assertExists()
@@ -2043,6 +2055,21 @@ class AppFlowTest {
         compose.onNodeWithTag("measureDone").performClick()
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)
+    }
+
+    @Test
+    fun satelliteTerrainOpensWithLiveElevationAndImageryCredits() {
+        org.junit.Assume.assumeTrue(live)
+        app.container.settings.update { it.copy(camera = Triple(11.10, 47.482, 13.0), showTraffic = false) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        for (tag in listOf("layerSatellite", "layerTerrain", "layer3d")) {
+            compose.onNodeWithTag(tag).performScrollTo().performClick()
+        }
+        waitForTag("terrainViewer")
+        waitForTag("terrainCredit", 25_000)
+        compose.onNodeWithTag("closeTerrain").performClick()
+        compose.onNodeWithTag("terrainViewer").assertDoesNotExist()
     }
 
     @Test
