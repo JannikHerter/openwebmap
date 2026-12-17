@@ -169,7 +169,7 @@ export class OcpdbFeed {
 
   /**
    * A request of the snapshot. It waits out the bulk limit (429) and, for up to ~10 minutes,
-   * server errors and a broken network: a snapshot takes over an hour, and the next one is due
+   * server errors and a broken network: a snapshot takes 1.5 to 2 hours, and the next one is due
    * 6 hours later.
    */
   private async get<T>(path: string): Promise<T> {
@@ -271,7 +271,7 @@ export class OcpdbFeed {
   }
 
   /**
-   * New sites in place of the old ones. The download takes up to an hour: where a status poll
+   * New sites in place of the old ones. The download takes up to two hours: where a status poll
    * meanwhile brought a newer state than the page had, that one is kept.
    */
   private replace(sources: OcpdbSource[], all: OcpdbSite[], at: Date, seenTo: number): void {

@@ -54,12 +54,13 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   parsed as it arrives (only one raw page in memory). The API limits bulk requests (`limit` ≥
   500 or any `offset`) to about one a minute per client and answers 429 beyond that ("fetch
   pages sequentially and retry later"): the feed sends at most one bulk request every 65 s
-  (and waits as long, or `Retry-After`, after a 429). A snapshot is ~55 pages (~110 MB JSON,
-  gzip on the wire), so about an hour. Charge points that two hubs carry (Eco-Movement and
+  (and waits as long, or `Retry-After`, after a 429). A snapshot is ~67 pages (gzip on the
+  wire), so about an hour and a half (almost two hours on 2026-12-17, with 31 waits after a 429);
+  a broken network or a server error is retried for 10 minutes. Charge points that two hubs carry (Eco-Movement and
   e-clearing.net, ~100 sites on 2026-12-09) are shown once: a live one with prices first. A
   later site that shares only some of them keeps its own and has no state for the shared ones
   (the polls update the first). It is kept on disk
-  (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes; where a status poll
+  (`charging-ocpdb.json`, 38 MB, written in pieces to save memory) and saved again every 15 minutes; where a status poll
   brought a newer state during the download, that one is kept.
 - **States**, every minute: `/v1/evses?source_uids=…&modified_since=…&sorted_by=last_updated&limit=499`,
   the charge points the OCPDB **changed** since the last poll (the filter exists since OCPDB
