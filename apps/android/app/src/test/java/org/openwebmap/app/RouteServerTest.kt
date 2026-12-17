@@ -11,9 +11,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
+import org.openwebmap.app.ui.Load
 import org.openwebmap.app.ui.RouteLoad
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -41,6 +43,52 @@ class RouteServerTest : ViewModelTestBase() {
     private val to = Place("test", "Rudolfplatz", LngLat(6.940605, 50.936596))
     private val route = "/api/route/route"
     private val labels = "/api/route/trace_attributes"
+    private val stations = "/api/places/v1/charging/along"
+
+    @Test
+    fun `a switch keeps the range warning and drops the old charging suggestions`() {
+        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 7)) }
+        http.on(route) { ok(fixture("route/koeln-car.json")) }
+        http.on(stations) {
+            val end = decodePolyline(checkNotNull(it.param("line")), 5).last()
+            ok("""{"locations":[{"id":"old","lngLat":[${end.lon},${end.lat}],"connectors":[{"plug":"ccs","powerKw":150,"dc":true,"total":4}]}]}""")
+        }
+        vm.directionsTo(to)
+        idle()
+        val preview = checkNotNull(vm.ui.value.route)
+        assertEquals("old", vm.ui.value.ev?.stops?.single()?.location?.id)
+        val requests = http.to(stations).size
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        idle()
+        val plan = checkNotNull(vm.ui.value.ev)
+        assertSame(preview, vm.ui.value.route)
+        assertSame(preview, plan.route)
+        assertTrue(plan.needed)
+        assertEquals(Load.ERROR, plan.load)
+        assertNull(plan.stops)
+        assertEquals(requests, http.to(stations).size)
+    }
+
+    @Test
+    fun `a late station response cannot replace the unavailable warning after a switch`() {
+        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 7)) }
+        val held = CompletableDeferred<Unit>()
+        http.on(route) { ok(fixture("route/koeln-car.json")) }
+        http.on(stations) {
+            withContext(NonCancellable) { held.await() }
+            ok("""{"locations":[]}""")
+        }
+        vm.directionsTo(to)
+        idle()
+        assertTrue(http.to(stations).isNotEmpty())
+        assertEquals(Load.LOADING, vm.ui.value.ev?.load)
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        idle()
+        assertEquals(Load.ERROR, vm.ui.value.ev?.load)
+        held.complete(Unit)
+        idle()
+        assertEquals(Load.ERROR, vm.ui.value.ev?.load)
+    }
 
     @Test
     fun `a switch after the preview keeps its geometry but cancels the old road details`() {

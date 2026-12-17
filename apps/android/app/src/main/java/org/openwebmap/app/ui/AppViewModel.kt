@@ -643,7 +643,12 @@ fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.st
  * `stops` null: no fast charger found for part of the route; `ERROR`: the chargers could not
  * be looked up. `needed` false: the range covers the trip.
  */
-data class EvPlan(val route: Route, val needed: Boolean, val load: Load = Load.LOADING, val stops: List<ChargingStop>? = null)
+data class EvPlan(val route: Route, val needed: Boolean, val load: Load = Load.LOADING, val stops: List<ChargingStop>? = null) {
+    // Keep the range warning when its route stays on screen. An empty list means the
+    // driver's own waypoints already cover the route, independent of the station feed.
+    fun withoutServerSuggestions() =
+        if (!needed || stops?.isEmpty() == true) this else copy(load = Load.ERROR, stops = null)
+}
 
 /** How often the rain radar's frames are asked for again (web: RadarLayer.tsx REFRESH_MS). */
 const val RADAR_REFRESH_MS = 5 * 60_000L
@@ -2614,7 +2619,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         routes = if (interrupted) emptyList() else it.routes,
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
                         // Photo paths on cards and in the street viewer are signed by the old server.
-                        placeExtras = PlaceExtras(), street = null, ev = null,
+                        placeExtras = PlaceExtras(), street = null,
+                        ev = it.ev?.takeIf { plan -> !interrupted && it.route === plan.route }?.withoutServerSuggestions(),
                         query = "", results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE,
                         modeTimes = emptyMap(), modeTimesFor = null,
                         trafficCountries = null, trafficSources = null, trafficSourcesFailed = false,
