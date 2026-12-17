@@ -1376,24 +1376,25 @@ fun ServerField(initial: String, onSave: (String) -> Boolean) {
 internal fun placeIcon(place: Place, @DrawableRes fallback: Int = R.drawable.ic_pin): Int {
     val category = place.category ?: return fallback
     val value = category.substringAfter('=', "")
-    return when {
-        value in setOf("bus_stop", "bus_station") -> R.drawable.ic_bus
-        value == "tram_stop" -> R.drawable.ic_tram
-        isTransitStop(place) || value == "train_station" -> R.drawable.ic_train
-        value in setOf("cafe", "bakery", "ice_cream") -> R.drawable.ic_cafe
-        value in setOf("restaurant", "fast_food", "pub", "bar", "biergarten") -> R.drawable.ic_food
-        value in setOf("supermarket", "convenience", "greengrocer") -> R.drawable.ic_cart
-        value == "fuel" -> R.drawable.ic_fuel
-        value in setOf("parking", "parking_entrance") -> R.drawable.ic_parking
-        value == "pharmacy" -> R.drawable.ic_pharmacy
-        value == "chemist" -> R.drawable.ic_drugstore
-        value in setOf("hotel", "guest_house", "hostel", "motel") -> R.drawable.ic_bed
-        value == "charging_station" -> R.drawable.ic_charging
-        value == "atm" -> R.drawable.ic_atm
-        value == "toilets" -> R.drawable.ic_toilets
-        value in setOf("aerodrome", "airport") -> R.drawable.ic_plane
-        value in setOf("ferry_terminal") -> R.drawable.ic_ferry
-        value in setOf("peak", "mountain_range") -> R.drawable.ic_mountain
+    // Give bus and tram stops their specific icons before the general stop check.
+    if (value == "bus_stop" || value == "bus_station") return R.drawable.ic_bus
+    if (value == "tram_stop") return R.drawable.ic_tram
+    if (isTransitStop(place) || value == "train_station") return R.drawable.ic_train
+    return when (value) {
+        "cafe", "bakery", "ice_cream" -> R.drawable.ic_cafe
+        "restaurant", "fast_food", "pub", "bar", "biergarten" -> R.drawable.ic_food
+        "supermarket", "convenience", "greengrocer" -> R.drawable.ic_cart
+        "fuel" -> R.drawable.ic_fuel
+        "parking", "parking_entrance" -> R.drawable.ic_parking
+        "pharmacy" -> R.drawable.ic_pharmacy
+        "chemist" -> R.drawable.ic_drugstore
+        "hotel", "guest_house", "hostel", "motel" -> R.drawable.ic_bed
+        "charging_station" -> R.drawable.ic_charging
+        "atm" -> R.drawable.ic_atm
+        "toilets" -> R.drawable.ic_toilets
+        "aerodrome", "airport" -> R.drawable.ic_plane
+        "ferry_terminal" -> R.drawable.ic_ferry
+        "peak", "mountain_range" -> R.drawable.ic_mountain
         else -> fallback
     }
 }

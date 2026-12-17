@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +38,7 @@ import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.NavigationIcon
 import org.openwebmap.app.ui.MapEvents
 import org.openwebmap.app.ui.MapSurface
 
@@ -231,6 +233,49 @@ class MapOverlaysTest {
             }
         }
         waitFor { kotlin.math.abs(zoom - 11) < 0.01 }
+    }
+
+    @Test
+    fun navigationImagesLoadOnDemandAndFollowThePositionAcrossStyles() {
+        val car = NavigationIcon.CAR
+        val walk = NavigationIcon.WALK
+        fun MapController.shows(icon: NavigationIcon): Boolean {
+            val area = RectF(0f, 0f, map.width, map.height)
+            return map.queryRenderedFeatures(area, "owm-me-position").any { it.getStringProperty("vehicle") == icon.image }
+        }
+        showMap {
+            follow(COLOGNE, 0.0, 14.0, 0.0, durationMs = 0)
+            setMe(MePuck(COLOGNE, null, null))
+            setStyle(MapStyleKind.LIGHT, "", "en")
+        }
+        waitFor { map.style?.getLayer("owm-me-position") != null && drawn("owm-me-dot") }
+        val light = compose.runOnUiThread {
+            with(checkNotNull(controller)) {
+                val style = checkNotNull(map.style)
+                assertNull(style.getImage(car.image))
+                setMe(MePuck(COLOGNE, null, 90.0, icon = car))
+                style
+            }
+        }
+        waitFor { shows(car) && !drawn("owm-me-dot") }
+        compose.runOnUiThread {
+            assertNull(light.getImage(walk.image))
+            checkNotNull(controller).setMe(MePuck(COLOGNE, null, 90.0, heading = 45.0, icon = walk))
+        }
+        waitFor { shows(walk) && drawn("owm-me-cone") }
+        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.DARK, "", "de") }
+        // The current icon must survive a new style even without another position update.
+        waitFor {
+            val style = map.style
+            style != null && style !== light && style.isFullyLoaded && shows(walk) && drawn("owm-me-cone")
+        }
+        compose.runOnUiThread {
+            with(checkNotNull(controller)) {
+                assertNull(checkNotNull(map.style).getImage(car.image))
+                setMe(null)
+                expect(Property.NONE, "owm-me-position", "owm-me-cone", "owm-me-dot")
+            }
+        }
     }
 
     @Test

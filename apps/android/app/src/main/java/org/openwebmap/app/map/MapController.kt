@@ -354,6 +354,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     private var dragged: Pair<WaypointHit, LngLat>? = null
     private var sketch: List<Sketch> = emptyList()
     private var me: MePuck? = null
+    private val navigationIcons = HashSet<NavigationIcon>()
     private var trafficVisible = true
     private var backdropShown = false
     private var buildingsShown = false
@@ -1173,11 +1174,9 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // hundreds of pixels wide with them; scaled as a whole, the corners of a long ref get a
         // little wider
         style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true)
-        for (icon in NavigationIcon.entries) {
-            style.addImage(icon.image, navigationBitmap(icon.drawable))
-        }
+        navigationIcons.clear()
         style.addImage(IMG_CONE, coneBitmap())
-        val puck = overlay(SRC_ME, meFeatures())
+        val puck = overlay(SRC_ME, meFeatures(style))
         puck.above(
             CircleLayer("owm-me-accuracy", SRC_ME).withProperties(
                 circleColor("#3b82f6"),
@@ -1400,11 +1399,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         },
     )
 
-    private fun meFeatures(): FeatureCollection {
+    private fun meFeatures(style: Style): FeatureCollection {
         val puck = me ?: return FeatureCollection.fromFeatures(emptyList())
         val props = JsonObject()
         puck.bearing?.let { props.addProperty("bearing", it) }
-        puck.icon?.let { props.addProperty("vehicle", it.image) }
+        puck.icon?.let { icon ->
+            // The image must be in this style before the feature references it.
+            // Most maps never need a vehicle. A trip usually needs only one.
+            if (navigationIcons.add(icon)) style.addImage(icon.image, navigationBitmap(icon.drawable))
+            props.addProperty("vehicle", icon.image)
+        }
         puck.heading?.let { props.addProperty("heading", it) }
         puck.accuracyM?.takeIf { it > 15 && puck.bearing == null }?.let { accuracy ->
             // pixels per metre at zoom 0 at this latitude (512 px tiles)
@@ -1487,7 +1491,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     fun setMe(puck: MePuck?) {
         if (puck == me) return
         me = puck
-        overlays[SRC_ME]?.setGeoJson(meFeatures())
+        val loaded = style ?: return
+        overlays[SRC_ME]?.setGeoJson(meFeatures(loaded))
     }
 
     /**
