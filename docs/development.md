@@ -94,16 +94,17 @@ Your shell keeps its own Node: `nvm use` in the worktree when `node -v` isn't th
 ## Shared machine
 
 Several agent threads often work on one machine at once, each in its own worktree, next to
-the Docker stack. What overloads it is CPU, mostly software rendering: measured on a 12-core
-desktop with an RTX 3060, panning the map
+the Docker stack. Software rendering can saturate the CPU. We measured CPU use while
+panning the map on a 12-core desktop with an RTX 3060.
 
 | | software rendering | GPU |
 | --- | --- | --- |
 | an emulator (Pixel 9, the app's map) | 9.2 cores (lavapipe) | 1.9 cores (`-gpu host`) |
 | a headless Chromium (the web app) | 7.7 cores (SwiftShader) | 0.5 cores (ANGLE on the GPU) |
 
-An emulator can take ~5 GB and a Gradle build 3.5–4 GB. Worktrees can share work without
-sharing a running app or a browser session.
+An emulator can take ~5 GB and a Gradle build 3.5–4 GB. On a 16 GiB machine two such
+sessions exhausted RAM and 8 GiB of zram. Gradle and Kotlin daemons can still be using
+memory after a job releases its slot.
 
 - **Checks across worktrees.** On Linux, `pnpm check` always runs lint. It reuses each
   workspace's successful typecheck and Vitest run and the script tests when their inputs
@@ -133,20 +134,27 @@ sharing a running app or a browser session.
   (`OWM_E2E_WORKERS`; CI: Playwright's default). A whole run (desktop + mobile) took 11 of
   12 cores for 6.3 min with SwiftShader and 6 browsers, 9.5 cores for 4 min with the GPU and
   6, 7 cores for 4.8 min with the GPU and 3.
-- **Heavy jobs take a slot**: the e2e suite, Gradle builds and tests, on-device UI tests,
-  Rust builds in Docker. At most 2 run at once across all worktrees, the others wait:
+- **Heavy jobs take a slot.** The e2e suite, Gradle builds and tests, on-device UI tests
+  and Rust builds in Docker share a queue across all worktrees. By default one job runs
+  at a time on Linux machines with up to 16 GiB of RAM, two elsewhere.
 
   ```bash
   scripts/dev/heavy-lock.sh -- pnpm --filter @openwebmap/web test:e2e
-  scripts/dev/heavy-lock.sh -- apps/android/scripts/connected-test.sh emulator-5554
+  scripts/dev/heavy-lock.sh -- apps/android/scripts/light-avd.sh emulator-5580
   ```
 
-  A slot is a `flock` in `$XDG_RUNTIME_DIR/openwebmap-heavy`: free again when the job ends or
-  is killed, gone after a reboot. Waiting jobs queue (a ticket per waiter in `queue/` there): a
-  job never takes a slot an earlier waiting job could have (with plain `flock` a late job could
-  take every freed slot while an early one timed out; two slots freed at once start the two
-  earliest jobs, in either order). While waiting it says which jobs hold the slots and how many wait
-  ahead. Exit status is the job's, 75 when no slot was free within `--timeout` (3600 s). A job
+  The default uses `MemTotal` from `/proc/meminfo`. Simultaneous starts can see the same
+  available memory, and zram itself uses RAM. Any batch can launch Android, so the limit
+  also applies to other heavy jobs. The one-job default holds both slot locks to work
+  with older checkouts. Two old checkouts can still overlap. An explicit `--slots N` or
+  `OWM_HEAVY_SLOTS` overrides the default. Use the same setting across worktrees.
+
+  A slot lock is a `flock` in `$XDG_RUNTIME_DIR/openwebmap-heavy`, free again when the job ends or
+  is killed, gone after a reboot. Waiting jobs queue with a ticket per lock in `queue/`.
+  A job must leave enough slots for earlier waiters. If two slots open at once, the first
+  two jobs can start in either order when each needs just one. While waiting the script
+  says which jobs hold the slots and how many wait ahead. Exit status is the job's,
+  75 when no slot was free within `--timeout` (3600 s). A job
   that left the queue without a slot, by that timeout or killed while it waited (a coding
   agent's harness stops a background command at its own time limit, Claude Code's default is
   30 min), keeps its place for 15 min (`OWM_HEAVY_KEEP`): started again from the same checkout
@@ -166,14 +174,17 @@ sharing a running app or a browser session.
   #!/usr/bin/env bash
   set -e
   pnpm --filter @openwebmap/web exec playwright test e2e/features.e2e.ts -g "search"
-  apps/android/scripts/connected-test.sh emulator-5554
+  apps/android/scripts/light-avd.sh emulator-5580
   EOF
   chmod +x data/verify.sh
   scripts/dev/heavy-lock.sh -- data/verify.sh > data/verify.log 2>&1
   ```
 
-  Inside a slot, `test:e2e`, `connected-test.sh` and other `heavy-lock.sh` calls run at once
-  (`OWM_HEAVY_LOCKED=1`). Light checks need no slot, run them while you work (measured
+  For scripted emulator tests take the slot before booting and shut down your emulator
+  before releasing it. `light-avd.sh` above does both (choose a free even port).
+  `connected-test.sh` targets an already running device. Inside a slot, `test:e2e`,
+  `connected-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
+  Light checks need no slot, run them while you work (measured
   2026-12-09, CPU time): `pnpm lint` 2 s, Biome on a few files, one Vitest file
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
   (~45 s, about one core: most of `pnpm test` is tests that wait), and the Android app's

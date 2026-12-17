@@ -5,10 +5,11 @@
 #
 #   scripts/dev/heavy-lock.sh [--slots N] [--timeout S] -- <command> [args …]
 #
-# Slots: N lock files (default 2, OWM_HEAVY_SLOTS) in $XDG_RUNTIME_DIR/openwebmap-heavy, shared
-# by every checkout of the user. A slot is a flock: it is free again when the job ends, also
-# when the job is killed, and the folder is emptied on reboot, so nothing goes stale.
-# Waiting jobs queue (a ticket per waiter in queue/, see below): a job never takes a slot an
+# By default run one job at a time on Linux with up to 16 GiB of RAM, two otherwise
+# (OWM_HEAVY_SLOTS). The one-job default reserves both locks for older checkouts.
+# The locks in $XDG_RUNTIME_DIR/openwebmap-heavy are shared by every checkout of the user.
+# Each flock is free again when the job ends or is killed. The folder is emptied on reboot.
+# Jobs queue with an entry per lock they need (see below). A job never takes a slot an
 # earlier waiter could have. With flock alone a free slot went to whichever waiter polled
 # first, and a job could wait while later ones started. While waiting it prints which jobs hold the slots and how many wait
 # ahead, once a minute. A job started inside a job (OWM_HEAVY_LOCKED=1, or inside a plain
@@ -37,10 +38,10 @@ usage() {
   exit 64
 }
 
-slots="${OWM_HEAVY_SLOTS:-2}" timeout="${OWM_HEAVY_TIMEOUT:-3600}"
+slots="${OWM_HEAVY_SLOTS:-}" timeout="${OWM_HEAVY_TIMEOUT:-3600}"
 while (($#)); do
   case $1 in
-    --slots) slots=${2:-} && shift ;;
+    --slots) slots=${2:-0} && shift ;;
     --timeout) timeout=${2:-} && shift ;;
     --) shift && break ;;
     *) usage "unknown option $1 (the command goes after --)" ;;
@@ -48,6 +49,18 @@ while (($#)); do
   shift
 done
 (($#)) || usage "no command"
+
+# Two batches can each boot an emulator and start Gradle, even if the command here is
+# just a shell script. Use total RAM: two simultaneous starts see the same free memory,
+# and zram draws on that same RAM. Older worktrees still use two locks, so take both.
+paired=0
+if [[ -z $slots ]]; then
+  slots=2
+  ram_kib=$(awk '/^MemTotal:/ {print $2; exit}' "${OWM_HEAVY_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+  if [[ $ram_kib =~ ^[1-9][0-9]*$ ]] && ((ram_kib <= 16 * 1024 * 1024)); then
+    slots=1 paired=1
+  fi
+fi
 [[ $slots =~ ^[0-9]+$ && $slots -gt 0 ]] || usage "--slots needs a number > 0, got '$slots'"
 [[ $timeout =~ ^[0-9]+$ ]] || usage "--timeout needs whole seconds, got '$timeout'"
 
@@ -74,8 +87,7 @@ done
 # while it waits. A waiter takes a slot only when fewer tickets are ahead of it than slots are
 # free. A ticket whose waiter is gone (killed outright) is removed by whoever sees it first:
 # its pid has ended, or nobody holds its lock. (The lock is taken before the ticket gets its
-# name, so a new ticket never looks abandoned.) An older copy of this script in another
-# worktree doesn't queue: it takes a free slot when it sees one, nothing breaks.
+# name, so a new ticket never looks abandoned.)
 queue="$dir/queue"
 mkdir -p "$queue" || usage "cannot create $queue"
 
@@ -113,16 +125,20 @@ exec {tfd}>"$queue/.new-$$" && flock -n "$tfd" && mv -f "$queue/.new-$$" "$ticke
   usage "cannot queue in $queue"
 # leaving without a slot: the kept place counts from now
 leave_queue() {
-  rm -f "$ticket"
+  rm -f "$ticket" "$ticket-pair-$$"
   touch "$mine" 2>/dev/null
 }
 trap leave_queue EXIT
+# Older two-slot checkouts count ticket names. Reserve both places with one locked
+# inode and one retry record. Both names end in our pid for stale-ticket cleanup.
+if ((paired)); then ln "$ticket" "$ticket-pair-$$" || usage "cannot queue in $queue"; fi
 
-# the live tickets ahead of ours
+# Count live tickets for admission, jobs for the progress message.
 ahead() {
   local t n=0 checked=""
   for t in "$queue"/[0-9]*; do
     [[ -e $t && $t < $ticket ]] || continue
+    [[ ${1:-} == jobs && $t == "$queue"/*-pair-* ]] && continue
     if ! kill -0 "${t##*-}" 2>/dev/null; then
       rm -f "$t"
       continue
@@ -147,15 +163,23 @@ free_slots() {
 }
 
 fd="" slot=""
+if ((paired)); then
+  exec {second}>>"$dir/slot-2.lock" || usage "cannot open $dir/slot-2.lock"
+fi
 take_slot() {
   local i waiting
   for ((i = 1; i <= slots; i++)); do
     exec {fd}>>"$dir/slot-$i.lock" || continue
     if flock -n "$fd"; then
+      if ((paired)) && ! flock -n "$second"; then
+        exec {fd}>&-
+        return 1
+      fi
       # A waiter can reclaim an earlier place between our poll and this lock. Keep the
       # slot only if the other free slots still leave room for everyone ahead.
       waiting=$(ahead)
       if ((waiting > 0)) && ((waiting > $(free_slots))); then
+        if ((paired)); then flock -u "$second"; fi
         exec {fd}>&-
         return 1
       fi
@@ -190,7 +214,8 @@ lock_pid() {
 # while that job is in the slot. A plain `flock` of a slot file writes no .info.
 holders() {
   local i pid info
-  for ((i = 1; i <= slots; i++)); do
+  if ((paired)); then echo "  $((ram_kib / 1024)) MiB RAM: one job uses both slot locks"; fi
+  for ((i = 1; i <= slots + paired; i++)); do
     flock -n "$dir/slot-$i.lock" true 2>/dev/null && continue
     info=$(cat "$dir/slot-$i.info" 2>/dev/null)
     pid=${info#pid } pid=${pid%% *}
@@ -227,7 +252,7 @@ until (($(ahead) < $(free_slots))) && take_slot; do
     exit 75
   fi
   if ((SECONDS >= next_report)); then
-    echo "heavy-lock: waiting for one of $slots slots, $(ahead) jobs ahead in the queue" \
+    echo "heavy-lock: waiting for one of $slots slots, $(ahead jobs) jobs ahead in the queue" \
       "($((SECONDS - start))/${timeout}s):" >&2
     holders >&2
     next_report=$((SECONDS + 60))
@@ -241,6 +266,7 @@ exec {tfd}>&-
 trap - EXIT
 
 echo "pid $$ since $(date +%H:%M:%S) in ${PWD/#"$HOME"/\~}: $*" >"$dir/slot-$slot.info"
+if ((paired)); then echo "pid $$ (reserved with slot 1)" >"$dir/slot-2.info"; fi
 ((SECONDS > start)) && echo "heavy-lock: got slot $slot after $((SECONDS - start))s" >&2
 
 export OWM_HEAVY_LOCKED=1
@@ -262,7 +288,11 @@ trap 'pending+=(INT)' INT
 # a command killed by SIGTERM ("Terminated") from one that called exit 143 ("Exit 143").
 status_file="$dir/slot-$slot.status"
 trap 'LC_ALL=C jobs -l >"$status_file"' CHLD
-"${pdeath[@]}" "$@" {fd}>&- </dev/null &
+if ((paired)); then
+  "${pdeath[@]}" "$@" {fd}>&- {second}>&- </dev/null &
+else
+  "${pdeath[@]}" "$@" {fd}>&- </dev/null &
+fi
 job=$!
 trap '' TSTP
 # A harness can kill the caller's whole group with SIGKILL when its shell exits.
