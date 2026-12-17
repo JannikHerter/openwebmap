@@ -1,6 +1,7 @@
 package org.openwebmap.app.ui
 
 import android.graphics.PointF
+import kotlin.math.abs
 import kotlin.math.hypot
 import org.openwebmap.app.map.WaypointHit
 import android.view.ViewConfiguration
@@ -27,6 +28,13 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapTap
+
+/** Absolute change in distance between the two fingers, in pixels per millisecond. */
+private fun MotionEvent.pinchSpeed(previous: MotionEvent?): Float {
+    if (previous == null || previous.pointerCount != 2 || eventTime <= previous.eventTime) return 0f
+    fun separation(e: MotionEvent) = hypot(e.getX(1) - e.x, e.getY(1) - e.y)
+    return abs(separation(this) - separation(previous)) / (eventTime - previous.eventTime)
+}
 
 /** What the map tells the app. */
 interface MapEvents {
@@ -99,7 +107,20 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                     true
                 }
                 val slop = ViewConfiguration.get(context).scaledTouchSlop
+                val scale = map.gesturesManager.standardScaleGestureDetector
+                val initialSpan = scale.spanSinceStartThreshold
+                // MapLibre's old speed gate is 0.6 dp/ms of detector span (twice the
+                // distance between fingers). Keep short, quick pinches responsive. At
+                // slower speeds, require a clear spread before a pan or tilt can zoom.
+                val quick = 0.3f * resources.displayMetrics.density
+                val slowSpan = maxOf(initialSpan, 3f * slop)
                 setOnTouchListener { _, e ->
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) scale.spanSinceStartThreshold = initialSpan
+                    if (e.actionMasked == MotionEvent.ACTION_MOVE && e.pointerCount == 2 && !scale.isInProgress &&
+                        scale.spanSinceStartThreshold <= slowSpan // leave MapLibre's larger rotation threshold alone
+                    ) {
+                        scale.spanSinceStartThreshold = if (e.pinchSpeed(scale.currentEvent) >= quick) initialSpan else slowSpan
+                    }
                     val hit = drag.hit ?: return@setOnTouchListener false
                     val p = PointF(e.x, e.y)
                     val from = drag.from

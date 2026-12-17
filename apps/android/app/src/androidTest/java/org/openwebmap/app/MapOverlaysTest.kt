@@ -1,8 +1,13 @@
 package org.openwebmap.app
 
 import android.graphics.RectF
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,6 +46,7 @@ class MapOverlaysTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private lateinit var root: View
     private var controller: MapController? = null
 
     private fun waitFor(condition: MapController.() -> Boolean) {
@@ -67,7 +73,10 @@ class MapOverlaysTest {
             override fun onMovedByUser() = Unit
             override fun onIdle(controller: MapController) = Unit
         }
-        compose.setContent { MapSurface(events, Modifier.fillMaxSize()) }
+        compose.setContent {
+            root = LocalView.current
+            MapSurface(events, Modifier.fillMaxSize())
+        }
     }
 
     @Test
@@ -127,6 +136,77 @@ class MapOverlaysTest {
             map.style?.getLayer("owm-routes-hiking") != null && map.style?.getSource("owm-overlays")?.prefetchZoomDelta != 0 &&
                 drawn("owm-routes-hiking") && drawn("owm-routes-cycling")
         }
+    }
+
+    // MapLibre checks the ratio of successive touch pressures. Compose's pinch helper sends
+    // zero pressure, so send finger contacts to the Android view with explicit timestamps.
+    private fun twoFingers(steps: Int, interval: Long = 16, offsetsDp: (Int) -> Pair<Float, Float>) = compose.runOnIdle {
+        val density = root.resources.displayMetrics.density
+        val ids = Array(2) { i ->
+            MotionEvent.PointerProperties().apply {
+                id = i
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }
+        val points = Array(2) { MotionEvent.PointerCoords().apply { pressure = 1f } }
+        val down = SystemClock.uptimeMillis() - steps * interval
+        fun dispatch(action: Int, fingers: Int, step: Int) {
+            val (halfSpan, y) = offsetsDp(step)
+            points[0].x = root.width / 2f - halfSpan * density
+            points[1].x = root.width / 2f + halfSpan * density
+            for (p in points) p.y = root.height / 2f + y * density
+            val event = MotionEvent.obtain(
+                down, down + step * interval, action, fingers, ids, points,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+            )
+            try {
+                root.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        dispatch(MotionEvent.ACTION_DOWN, 1, 0)
+        dispatch(MotionEvent.ACTION_POINTER_DOWN or second, 2, 0)
+        for (i in 1..steps) dispatch(MotionEvent.ACTION_MOVE, 2, i)
+        dispatch(MotionEvent.ACTION_POINTER_UP or second, 2, steps)
+        dispatch(MotionEvent.ACTION_UP, 1, steps)
+    }
+
+    @Test
+    fun aSlowSteadyPinchStartsZooming() {
+        showMap {
+            jumpTo(COLOGNE, 12.0)
+            setStyle(MapStyleKind.LIGHT, "", "en")
+        }
+        waitFor { map.style?.getLayer("owm-route") != null }
+        // Spread by 160 dp in 1.28 s, with no fast movement at the start.
+        twoFingers(80) { i -> 34f + i to 0f }
+        waitFor { zoom > 12.5 }
+    }
+
+    @Test
+    fun aShortFastPinchStillZooms() {
+        showMap {
+            jumpTo(COLOGNE, 12.0)
+            setStyle(MapStyleKind.LIGHT, "", "en")
+        }
+        waitFor { map.style?.getLayer("owm-route") != null }
+        twoFingers(4, interval = 8) { i -> 50f + 1.6f * i to 0f }
+        waitFor { zoom > 12.01 }
+    }
+
+    @Test
+    fun twoFingersCanTiltWithoutAccidentallyZooming() {
+        showMap {
+            follow(COLOGNE, 0.0, 12.0, 22.0, durationMs = 0)
+            setStyle(MapStyleKind.LIGHT, "", "en")
+        }
+        waitFor { map.style?.getLayer("owm-route") != null && map.cameraPosition.tilt > 21.0 }
+        // Drift apart by 8 dp just before moving both fingers down.
+        twoFingers(36) { i -> 60f + minOf(4, i) to -48f + 3f * maxOf(0, i - 4) }
+        waitFor { map.cameraPosition.tilt < 19.0 }
+        compose.runOnIdle { assertEquals(12.0, checkNotNull(controller).zoom, 0.01) }
     }
 
     @Test
