@@ -178,16 +178,43 @@ function toPath([tag, a]: Node): Path {
   }
 }
 
+/**
+ * SVG allows adjacent one-digit arc flags and coordinates (010 means 0 1 0).
+ * Android reads them as one number. Each A/a can contain several seven-argument arcs.
+ */
+function expandArcFlags(d: string): string {
+  const number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
+  return d.replace(/[Aa][\d.,+\seE-]+/g, (arc) => {
+    const args: string[] = [];
+    let rest = arc.slice(1).trim();
+    let compact = false;
+    while (rest) {
+      const index = args.length % 7;
+      const flag = index === 3 || index === 4;
+      const value = (flag ? /^[01]/ : number).exec(rest)?.[0];
+      if (!value) throw new Error(`Invalid SVG arc: ${arc}`);
+      args.push(value);
+      rest = rest.slice(value.length);
+      // Android already splits at a minus sign. Leave those arcs as they are.
+      if (flag && /^[\d.+]/.test(rest)) compact = true;
+      rest = rest.replace(/^[,\s]+/, "");
+    }
+    if (args.length % 7 !== 0) throw new Error(`Incomplete SVG arc: ${arc}`);
+    return compact ? arc.charAt(0) + args.join(" ") : arc;
+  });
+}
+
 /** Black on transparent: the app tints icons (`tint`, `LocalContentColor`). */
 function drawable(paths: Path[]): string {
   const body = paths
     .map((p) => {
+      const d = expandArcFlags(p.d);
       const alpha = p.faded ? '\n        android:strokeAlpha="0.4"' : "";
       if (p.solid)
-        return `    <path\n        android:fillColor="#FF000000"\n        android:pathData="${p.d}"\n        android:strokeColor="#FF000000"\n        android:strokeLineCap="round"\n        android:strokeLineJoin="round"\n        android:strokeWidth="1.75" />`;
+        return `    <path\n        android:fillColor="#FF000000"\n        android:pathData="${d}"\n        android:strokeColor="#FF000000"\n        android:strokeLineCap="round"\n        android:strokeLineJoin="round"\n        android:strokeWidth="1.75" />`;
       return p.filled
-        ? `    <path\n        android:fillColor="#FF000000"\n        android:pathData="${p.d}" />`
-        : `    <path\n        android:pathData="${p.d}"\n        android:strokeColor="#FF000000"\n        android:strokeLineCap="round"\n        android:strokeLineJoin="round"${alpha}\n        android:strokeWidth="1.75" />`;
+        ? `    <path\n        android:fillColor="#FF000000"\n        android:pathData="${d}" />`
+        : `    <path\n        android:pathData="${d}"\n        android:strokeColor="#FF000000"\n        android:strokeLineCap="round"\n        android:strokeLineJoin="round"${alpha}\n        android:strokeWidth="1.75" />`;
     })
     .join("\n");
   return `<?xml version="1.0" encoding="utf-8"?>
