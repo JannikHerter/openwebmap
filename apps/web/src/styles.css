@@ -5698,6 +5698,38 @@ body:has(.measure-bar) .offline-notice {
     font-size: 1.3em;
   }
 
+  /* Street photos can fail alongside live traffic. Use a separate row below
+     navigation on wide screens and above it on narrow ones. */
+  .view-navigating:has(> .street-alert) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .view-navigating:has(> .street-alert) .navigation {
+    grid-row: 1 / 2;
+    row-gap: 4px;
+    padding-block: 4px;
+    font-size: 13px;
+  }
+  .view-navigating:has(> .street-alert) .nav-banner {
+    line-height: 1.15;
+  }
+  .view-navigating:has(> .street-alert) :is(.nav-distance, .nav-main) {
+    display: inline;
+    margin-inline-end: 6px;
+  }
+  .view-navigating .radar-bar.street-alert {
+    position: static;
+    grid-row: 2;
+    justify-self: center;
+    width: auto;
+    margin-inline: 8px 36px;
+    margin-bottom: max(4px, env(safe-area-inset-bottom));
+    padding: 2px 8px;
+    transform: none;
+    line-height: 1.15;
+    font-size: 13px;
+  }
+
   /* Fit map notices beside the turn and above the trip bar, even when it wraps. */
   .nav-footer {
     anchor-name: --trip;
@@ -5767,11 +5799,11 @@ body:has(.measure-bar) .offline-notice {
     inset-block-end: max(76px, anchor(--trip top) + 8px);
   }
 
-  /* The marker needs the middle of the bottom row. Give the warning its own
-     row above both the turn and map buttons, sized to the translated text. */
-  .view-navigating:has(> .traffic-alert) {
+  /* The marker needs the middle of the bottom row. Stack the warnings
+     above both the turn and map buttons, sized to the translated text. */
+  .view-navigating:has(> .traffic-alert, > .street-alert) {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
   }
   .view-navigating .radar-bar.traffic-alert {
     position: static;
@@ -5782,16 +5814,33 @@ body:has(.measure-bar) .offline-notice {
     padding-block: 2px;
     font-size: 13px;
   }
-  .view-navigating:has(> .traffic-alert) .navigation {
-    grid-row: 2 / 3;
+  .view-navigating .radar-bar.street-alert {
+    margin: 4px 8px 0;
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .view-navigating:has(> .traffic-alert, > .street-alert) .navigation {
+    grid-row: 3 / 4;
     padding-block-start: 4px;
   }
-  .view-navigating:has(> .traffic-alert) .map-controls {
-    grid-row: 2 / 3;
+  .view-navigating:has(> .traffic-alert, > .street-alert) .map-controls {
+    grid-row: 3 / 4;
     bottom: 100px;
     max-height: calc(100% - 104px);
   }
-  .view-navigating:has(> .traffic-alert) .nav-banner {
+  /* Two rows of map buttons still fit above the trip bar with both warnings. */
+  .view-navigating:has(> .traffic-alert ~ .street-alert) .map-controls {
+    bottom: 84px;
+    max-height: calc(100% - 88px);
+  }
+  .view-navigating:has(> .street-alert) .navigation {
+    grid-template-rows: minmax(0, 1fr) minmax(64px, max-content);
+  }
+  .view-navigating:has(> .street-alert) .nav-eta {
+    flex-basis: 100%;
+    line-height: 1.15;
+  }
+  .view-navigating:has(> .traffic-alert, > .street-alert) .nav-banner {
     padding-block: 3px;
     font-size: 13px;
   }

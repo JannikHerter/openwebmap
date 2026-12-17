@@ -48,6 +48,10 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     await page.route(/\/api\/traffic\/v1\/(events\?|flow\/)/, (route) =>
       route.fulfill({ status: 503 }),
     );
+    await page.addInitScript(() =>
+      localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true })),
+    );
+    await page.route("**/api/places/v1/street/tiles/**", (route) => route.fulfill({ status: 503 }));
   }
   // Keep the exit within 600 m so its sign and the following turn show together.
   const shape = encodePolyline(
@@ -119,6 +123,9 @@ test("short landscape screens keep both turns, speed and position in view", asyn
       await expect(alert).toBeInViewport({ ratio: 1 });
       await alert.locator("span").click({ trial: true });
       await alert.getByRole("button").click({ trial: true });
+      await page
+        .getByText("Straßenfotos können gerade nicht geladen werden.")
+        .click({ trial: true });
     }
   }
 });
