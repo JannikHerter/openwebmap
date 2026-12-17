@@ -1,4 +1,12 @@
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { ChargePrice } from "@openwebmap/shared";
 import {
@@ -384,16 +392,26 @@ export class OcpdbFeed {
   private save(): void {
     const file = this.cacheFile();
     if (!file) return;
-    const cache: Cache = {
+    const head: Omit<Cache, "sites"> = {
       at: new Date().toISOString(),
       sources: this.sources,
-      sites: this.sites,
       cursor: this.seenTo,
       snapshotAt: this.snapshotAt,
     };
     this.savedAt = Date.now();
     try {
-      writeFileSync(`${file}.part`, JSON.stringify(cache));
+      // in pieces: the 38 MB as one string took 150 to 230 MB more memory at each save
+      const fd = openSync(`${file}.part`, "w");
+      try {
+        appendFileSync(fd, `${JSON.stringify(head).slice(0, -1)},"sites":[`);
+        for (let i = 0; i < this.sites.length; i += 500) {
+          const part = JSON.stringify(this.sites.slice(i, i + 500)).slice(1, -1);
+          appendFileSync(fd, `${i ? "," : ""}${part}`);
+        }
+        appendFileSync(fd, "]}");
+      } finally {
+        closeSync(fd);
+      }
       renameSync(`${file}.part`, file);
     } catch {
       // the cache is a convenience: a read-only or full disk must not cost the fresh data

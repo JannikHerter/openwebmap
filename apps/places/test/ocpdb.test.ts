@@ -857,6 +857,27 @@ describe("OcpdbFeed", () => {
     expect(later?.connectors.every((c) => c.available === undefined)).toBe(true);
   });
 
+  it("keeps every site on disk, also when there are more than one written piece holds", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-"));
+    const [enbw] = locations().filter((l) => l.source === "datex2_enbw");
+    const items = Array.from({ length: 1001 }, (_, i) => ({
+      ...enbw,
+      id: i + 1,
+      evses: enbw?.evses?.map((e, j) => ({ ...e, uid: `${i}-${j}`, evse_id: `DE*EBW*E${i}X${j}` })),
+    }));
+    const { impl } = api();
+    const many = (async (input: string | URL) =>
+      String(input).includes("source_uid=datex2_enbw")
+        ? new Response(JSON.stringify({ items }))
+        : impl(input)) as typeof fetch;
+    const feed = new OcpdbFeed(new ChargingStore("test"), "test", many, dir, { retryMs: 1 });
+    await feed.snapshot();
+    expect(feed.size.sites).toBeGreaterThan(1000);
+    const again = new OcpdbFeed(new ChargingStore("test"), "test", many, dir);
+    expect(again.loadCached()).toBe(true);
+    expect(again.size).toEqual(feed.size);
+  });
+
   it("finishes a snapshot through a short network failure and a server error", async () => {
     const { impl } = api();
     const failures = [
