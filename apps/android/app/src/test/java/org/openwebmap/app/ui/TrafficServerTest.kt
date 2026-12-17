@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -42,6 +43,7 @@ class TrafficServerTest {
     private val a = "https://a.example.org"
     private val b = "https://b.example.org"
     private val sources = "/api/traffic/v1/sources"
+    private val events = "/api/traffic/v1/events"
     private val working = ok("""{"sources":[{"country":"DE","lastSuccessAt":"2026-12-01T10:00:00Z"}]}""")
     private val down = ok("""{"sources":[{"country":"DE","lastSuccessAt":"2026-12-01T10:00:00Z","lastError":"timeout"}]}""")
 
@@ -59,16 +61,81 @@ class TrafficServerTest {
         app.containerOverride = null
     }
 
+    private fun serveMapTraffic() {
+        fun mapAnswer(file: String) =
+            if (app.container.settings.serverUrl == a) ok(fixture("traffic/$file-utrecht.json")) else throw ApiException("offline")
+        http.on(events) { mapAnswer("events-brief") }
+        http.on("/api/traffic/v1/flow/shapes") { mapAnswer("flow-shapes") }
+        http.on("/api/traffic/v1/flow/speeds") { mapAnswer("flow-speeds") }
+    }
+
+    private fun showUtrecht() = vm.onViewChanged(LngLat(5.1, 52.1), 11.0, BBox(4.92, 52.03, 5.27, 52.2))
+    private fun showCologne() = vm.onViewChanged(LngLat(6.9583, 50.9413), 13.0, BBox(6.93, 50.92, 6.99, 50.96))
+
+    private fun assertNoTraffic() {
+        val requests = http.requests.filter { it.path.startsWith("/api/traffic/") }
+        assertTrue(requests.toString(), requests.isEmpty())
+    }
+
+    @Test
+    fun `offline mode stops map traffic and going online refreshes the current view`() {
+        serveMapTraffic()
+        val looper = shadowOf(Looper.getMainLooper())
+        vm.setOfflineMode(true)
+        showCologne()
+        looper.idleFor(61, TimeUnit.SECONDS)
+        showUtrecht()
+        vm.setShowTraffic(false)
+        vm.setShowTraffic(true)
+        looper.idleFor(1, TimeUnit.SECONDS)
+        assertNoTraffic()
+
+        vm.setOfflineMode(false)
+        looper.idle()
+        assertEquals("4.5703,51.6797,5.2734,52.3828", http.to(events).single().param("bbox"))
+        assertTrue(vm.events.value.isNotEmpty() && vm.flow.value.isNotEmpty())
+
+        // The next minute's refresh is still waiting for the server when we go offline.
+        var cancelled = false
+        http.on(events) {
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        looper.idleFor(1, TimeUnit.MINUTES)
+        vm.setOfflineMode(true)
+        looper.idle()
+        assertTrue(cancelled)
+        assertTrue(vm.events.value.isEmpty() && vm.flow.value.isEmpty())
+    }
+
+    @Test
+    fun `traffic waits for both the end of a shared view and the end of offline mode`() {
+        val looper = shadowOf(Looper.getMainLooper())
+        vm.setOfflineMode(true)
+        showUtrecht()
+        vm.watchLive(null)
+        showCologne()
+        vm.setOfflineMode(false)
+        looper.idleFor(1, TimeUnit.SECONDS)
+        vm.setOfflineMode(true)
+        vm.closeLive()
+        looper.idleFor(1, TimeUnit.SECONDS)
+        assertNoTraffic()
+
+        vm.setOfflineMode(false)
+        looper.idle()
+        assertEquals("4.5703,51.6797,5.2734,52.3828", http.to(events).single().param("bbox"))
+    }
+
     @Test
     fun `a car route and the map use only the new server's traffic`() {
         http.on(sources) { if (app.container.settings.serverUrl == a) working else down }
-        fun mapAnswer(file: String) =
-            if (app.container.settings.serverUrl == a) ok(fixture("traffic/$file-utrecht.json")) else throw ApiException("offline")
-        http.on("/api/traffic/v1/events") { mapAnswer("events-brief") }
-        http.on("/api/traffic/v1/flow/shapes") { mapAnswer("flow-shapes") }
-        http.on("/api/traffic/v1/flow/speeds") { mapAnswer("flow-speeds") }
+        serveMapTraffic()
         runBlocking { vm.refreshTrafficSources() }
-        vm.onViewChanged(LngLat(5.1, 52.1), 11.0, BBox(4.92, 52.03, 5.27, 52.2))
+        showUtrecht()
         shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
         assertTrue(vm.events.value.isNotEmpty() && vm.flow.value.isNotEmpty())
         assertTrue(vm.setServerUrl("$a/"))

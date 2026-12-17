@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { nativeName, type Place } from "../search/photon.ts";
-import { publishReview, starsToRating } from "./mangrove.ts";
-import { StarButtons, stars, starsLabel } from "./PlaceReviews.tsx";
+import { publishReview } from "./mangrove.ts";
+import { StarButtons, Stars, starsLabel } from "./PlaceReviews.tsx";
 import { askAfterArrival, osmRef, rememberRated, turnPromptOff } from "./ratings.ts";
 
 /**
@@ -67,10 +67,7 @@ export function ArrivalRating({ place }: { place: Place }) {
       ) : (
         <>
           <span>
-            {question}{" "}
-            <span className="review-stars" role="img" aria-label={starsLabel(picked)}>
-              {stars(starsToRating(picked))}
-            </span>
+            {question} <Stars filled={picked} label={starsLabel(picked)} />
           </span>
           <p className="muted small">{t("arrivalRatePublic")}</p>
           {state === "failed" ? (

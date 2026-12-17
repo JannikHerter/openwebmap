@@ -815,7 +815,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val locationRequests: Flow<Unit> = _locationRequests.receiveAsFlow()
 
     /** Live traffic of the map's view (speeds and reports). */
-    private val trafficFeed = TrafficFeed(viewModelScope, c.traffic, c.compute).also { it.setEnabled(prefs.value.showTraffic) }
+    private val trafficFeed = TrafficFeed(viewModelScope, c.traffic, c.compute)
     val flow: StateFlow<List<FlowSegment>> = trafficFeed.flow
     val events: StateFlow<List<TrafficEvent>> = trafficFeed.events
 
@@ -1120,8 +1120,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (not a place of the timeline's past, nor a watched sharer's: where the app opens next
         // time, and goes to a new phone)
         if (_ui.value.panel != Panel.TIMELINE && _ui.value.liveView == null) c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
-        // (nor a sharer's for the traffic: closing the live view turns it on again, and it would
-        // ask about the view it last heard of right away)
+        // Remember the user's view even offline, but never a sharer's: enabling traffic asks
+        // about the last view right away.
         if (_ui.value.liveView == null) trafficFeed.onView(bounds, zoom)
     }
 
@@ -1219,10 +1219,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- live traffic on the map --------------------------------------------------------------
 
-    fun setShowTraffic(show: Boolean) {
-        c.settings.update { it.copy(showTraffic = show) }
-        // (not while a live location is watched: see `watchLive`)
-        trafficFeed.setEnabled(show && _ui.value.liveView == null)
+    fun setShowTraffic(show: Boolean) = c.settings.update { it.copy(showTraffic = show) }
+
+    private fun syncTraffic() {
+        trafficFeed.setEnabled(prefs.value.showTraffic && !c.offlineActive && _ui.value.liveView == null)
     }
 
     // ---- live location ------------------------------------------------------------------------
@@ -1286,7 +1286,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ?: CameraCommand.Fit(COUNTRIES_BOUNDS, animate = false)
         }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
-        trafficFeed.setEnabled(false)
+        syncTraffic()
         if (link == null) return
         liveJob = viewModelScope.launch {
             var centred = false
@@ -1332,7 +1332,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // as the web does: a flight could stop on the way (a touch), with the sharer still in view
         beforeLive?.let { _camera.trySend(it) }
         beforeLive = null
-        trafficFeed.setEnabled(prefs.value.showTraffic)
+        syncTraffic()
     }
 
     fun openEvent(id: String) {
@@ -3377,6 +3377,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (it.offline == active && it.offlineMap == file && it.offlineCovered == covered) it
             else it.copy(offline = active, offlineMap = file, offlineCovered = covered)
         }
+        syncTraffic()
     }
 
     fun openOffline() {
