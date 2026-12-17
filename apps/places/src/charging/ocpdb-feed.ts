@@ -66,6 +66,9 @@ const STATUS_PAGE = 499;
 const isBulk = (path: string) =>
   /[?&]offset=/.test(path) || Number(/[?&]limit=(\d+)/.exec(path)?.[1] ?? 0) >= 500;
 
+/** An answer that a retry won't change. */
+class HttpError extends Error {}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Page<T> {
@@ -156,7 +159,11 @@ export class OcpdbFeed {
     });
   }
 
-  /** A request that waits out the bulk limit (429) and retries. */
+  /**
+   * A request of the snapshot. It waits out the bulk limit (429) and, for up to ~10 minutes,
+   * server errors and a broken network: a snapshot takes over an hour, and the next one is due
+   * 6 hours later.
+   */
   private async get<T>(path: string): Promise<T> {
     const bulk = isBulk(path);
     for (let attempt = 0; ; attempt++) {
@@ -164,18 +171,24 @@ export class OcpdbFeed {
         const delay = this.nextBulkAt - Date.now();
         if (delay > 0) await sleep(delay);
       }
-      const res = await this.request(path);
-      // the API counts the minute from the end of a request
-      if (bulk) this.nextBulkAt = Date.now() + this.opts.retryMs;
-      if (res.status === 429 && attempt < 10) {
-        // "Requests with offset or limit >= 500 are limited per client … retry later"
+      const last = attempt >= 10;
+      let wait = this.opts.retryMs;
+      try {
+        const res = await this.request(path);
+        if (res.ok) return (await res.json()) as T;
         await res.body?.cancel();
+        // "Requests with offset or limit >= 500 are limited per client … retry later"
+        if (last || (res.status !== 429 && res.status < 500))
+          throw new HttpError(`ocpdb ${path.split("?")[0]}: HTTP ${res.status}`);
         const after = Number(res.headers.get("retry-after")) * 1000;
-        await sleep(after > 0 && after <= 600_000 ? after : this.opts.retryMs);
-        continue;
+        if (after > 0 && after <= 600_000) wait = after;
+      } catch (err) {
+        if (last || err instanceof HttpError) throw err;
+      } finally {
+        // the API counts the minute from the end of a request
+        if (bulk) this.nextBulkAt = Date.now() + this.opts.retryMs;
       }
-      if (!res.ok) throw new Error(`ocpdb ${path.split("?")[0]}: HTTP ${res.status}`);
-      return (await res.json()) as T;
+      await sleep(wait);
     }
   }
 

@@ -857,6 +857,41 @@ describe("OcpdbFeed", () => {
     expect(later?.connectors.every((c) => c.available === undefined)).toBe(true);
   });
 
+  it("finishes a snapshot through a short network failure and a server error", async () => {
+    const { impl } = api();
+    const failures = [
+      () => Promise.reject(new TypeError("fetch failed")),
+      () => Promise.resolve(new Response("down", { status: 503 })),
+      // cut off in the body
+      () => Promise.resolve(new Response('{"items": [')),
+    ];
+    const flaky = (async (input: string | URL) =>
+      (String(input).includes("/v1/locations") && failures.shift()?.()) ||
+      impl(input)) as typeof fetch;
+    const feed = new OcpdbFeed(new ChargingStore("test"), "test", flaky, undefined, { retryMs: 1 });
+    await feed.snapshot();
+    expect(failures).toHaveLength(0);
+    expect(feed.size.sites).toBe(4);
+  });
+
+  it.each([
+    [404, 1],
+    [500, 11],
+  ])("gives up a snapshot on HTTP %i after %i tries", async (status, tries) => {
+    const { impl } = api();
+    let asked = 0;
+    const broken = (async (input: string | URL) => {
+      if (!String(input).includes("/v1/locations")) return impl(input);
+      asked++;
+      return new Response("no", { status });
+    }) as typeof fetch;
+    const feed = new OcpdbFeed(new ChargingStore("test"), "test", broken, undefined, {
+      retryMs: 1,
+    });
+    await expect(feed.snapshot()).rejects.toThrow(`HTTP ${status}`);
+    expect(asked).toBe(tries);
+  });
+
   it.each([503, 429])(
     "shows the states a poll applied even when a later page fails (%i), and gets the rest next time",
     async (status) => {
