@@ -460,13 +460,6 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     }
                 }
                 val imageryCredit = imageryText(imagery).takeIf { imagery is ImageryNote.Credit }
-                if (imageryCredit != null && !imageryCreditDone) {
-                    val accessibility = LocalAccessibilityManager.current
-                    LaunchedEffect(Unit) {
-                        delay(accessibility?.calculateRecommendedTimeoutMillis(5_000L, containsText = true) ?: 5_000L)
-                        imageryCreditDone = true
-                    }
-                }
                 MapButtons(
                     modifier = modifier,
                     prefs = prefs,
@@ -510,6 +503,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     // (offline the dots aren't drawn: no legend for them either)
                     airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
                     imageryCredit = imageryCredit,
+                    onImageryCreditSeen = { imageryCreditDone = true },
                     imageryNote = imageryText(imagery).takeUnless { imageryCredit != null && imageryCreditDone },
                     streetHint = {
                         // Leave the map clear for a place, directions or the area reachable from a place.

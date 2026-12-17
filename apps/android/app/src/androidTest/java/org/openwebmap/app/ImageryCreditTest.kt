@@ -3,6 +3,10 @@ package org.openwebmap.app
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
@@ -11,12 +15,15 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,15 +74,25 @@ class ImageryCreditTest {
     }
 
     @Test
-    fun creditIsBehindTheButtonOnceItLeftTheMap() {
-        showNote(onMap = false)
+    fun creditMovesBehindTheButtonOnceSeen() {
+        showNote()
+        // the layers' sheet covers it: that time doesn't count
+        compose.onNodeWithContentDescription(ApplicationProvider.getApplicationContext<OwmApp>().getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("layersSheet").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(6_000)
+        Espresso.pressBack()
+        compose.onNodeWithTag("layersSheet").assertDoesNotExist()
+        compose.onNodeWithTag("imageryCredit").assertIsDisplayed()
+
+        compose.mainClock.advanceTimeBy(6_000)
         compose.onNodeWithTag("imageryCredit").assertDoesNotExist()
         compose.onNodeWithTag("mapCredits").performClick()
         compose.onNodeWithTag("imageryCreditInView").assertIsDisplayed().assertTextEquals(note)
     }
 
-    private fun showNote(onMap: Boolean = true) {
+    private fun showNote() {
         compose.setContent {
+            var seen by remember { mutableStateOf(false) }
             OwmTheme(ThemeChoice.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
                     MapButtons(
@@ -90,8 +107,9 @@ class ImageryCreditTest {
                         onZoom = {},
                         onTraffic = {},
                         onBaseLayer = {},
-                        imageryNote = note.takeIf { onMap },
+                        imageryNote = note.takeUnless { seen },
                         imageryCredit = note,
+                        onImageryCreditSeen = { seen = true },
                     )
                 }
             }

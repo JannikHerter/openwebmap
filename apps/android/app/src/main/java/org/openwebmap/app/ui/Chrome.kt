@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -81,6 +82,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.IMAGERY_YEARS
@@ -314,12 +316,16 @@ fun MapButtons(
     imageryNote: String? = null,
     /** Whose aerial photos are in view: always behind the ⓘ button. */
     imageryCredit: String? = null,
+    /** The credit stood on the map for 5 seconds: it can leave. */
+    onImageryCreditSeen: () -> Unit = {},
     /** The layers open in a sheet from below, at most this high; null: a menu at the button (beside a side panel). */
     layersMaxHeight: Dp? = Dp.Infinity,
     /** Space inside the map padding. Above a sheet the whole stack can fade away instead. */
     availableHeight: Dp? = null,
 ) {
     var layersOpen by remember(exploring) { mutableStateOf(false) }
+    // (not while the layers' sheet covers it: it stays open when the satellite map is switched on)
+    if (imageryCredit != null && imageryNote == imageryCredit && !layersOpen) CreditTimeout(onImageryCreditSeen)
     val layers = prefs.layers
     val spacing = Arrangement.spacedBy(8.dp)
     // Four 48 dp buttons including north, three gaps, and one row for layer information.
@@ -571,6 +577,16 @@ private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (Stri
                 }
             }
         }
+    }
+}
+
+/** While composed, the photos' credit stands on the map: after 5 seconds it can move behind the ⓘ button. */
+@Composable
+internal fun CreditTimeout(onSeen: () -> Unit) {
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(Unit) {
+        delay(accessibility?.calculateRecommendedTimeoutMillis(5_000L, containsText = true) ?: 5_000L)
+        onSeen()
     }
 }
 
