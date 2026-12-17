@@ -126,7 +126,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   for more movement between the fingers so that tilting or rotating does not also
   zoom. Quick pinches keep the original distance threshold. Run `MapOverlaysTest`
   after upgrading MapLibre. Its three gesture tests use Android touch events with
-  explicit pressure, which the scale detector checks.
+  explicit pressure, which the scale detector checks. In MapLibre 13.8 the private
+  `maplibre_minimum_scale_speed` dimension is read through the library's own
+  `R.dimen` in `MapGestureDetector`. App lint cannot see that use. The override
+  and the unused-resource exception apply only to that dimension.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
 - **A data update on the server doesn't break the map** (`map/ArchiveVersions.kt`). MapLibre
