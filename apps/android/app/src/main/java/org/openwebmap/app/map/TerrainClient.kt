@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.net.toUri
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import org.openwebmap.app.AppContainer
@@ -49,7 +50,7 @@ internal class TerrainClient(
                 if (data == "failed") onFailure() else onView(data)
             }
         })
-        view.postWebMessage(WebMessage(initialCamera, arrayOf(remote)), Uri.parse(STYLE_ORIGIN))
+        view.postWebMessage(WebMessage(initialCamera, arrayOf(remote)), STYLE_ORIGIN.toUri())
     }
 
     fun zoomBy(delta: Double) = port?.postMessage(WebMessage(delta.toString()))
