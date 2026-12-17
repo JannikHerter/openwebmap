@@ -199,7 +199,7 @@ class AppContainer(
     val transit = TransitApi(http) { strings.language }
     val placeInfo = PlacesApi(http) { strings.language }
     val reviewKeys = ReviewKeys(context)
-    val images = Images(http)
+    val images = Images(http) { settings.serverUrl }
     val places = PlaceStore(context, scope)
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
     val heading = HeadingSource(context)

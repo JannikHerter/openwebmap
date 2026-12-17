@@ -702,6 +702,8 @@ fun alongCategories(mode: TravelMode): List<Category> = when (mode) {
 /** Filled in piece by piece as the answers arrive; `id` says which place they are of. */
 data class PlaceExtras(
     val id: String? = null,
+    /** The server that supplied this card's signed image paths. */
+    val server: String = "",
     val media: PlaceMedia? = null,
     val forecast: Forecast? = null,
     /** Official weather warnings at the place. */
@@ -1551,7 +1553,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var extrasJob: Job? = null
-    private var placeServer: String? = null
     private var placePoint: LngLat? = null
     private var weatherJob: Job? = null
     private var placeAirJob: Job? = null
@@ -1561,7 +1562,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         extrasJob?.cancel()
         weatherJob?.cancel()
         placeAirJob?.cancel()
-        placeServer = null
         placePoint = null
     }
 
@@ -1582,20 +1582,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Label ids round to five decimals. Two taps with the same id can
         // still be on opposite sides of a four-decimal forecast boundary.
         val sameId = previous.id == place.id
-        if (sameId && server == placeServer && placePoint == place.lngLat) {
+        if (sameId && server == previous.server && placePoint == place.lngLat) {
             pendingMedia?.cancel()
             return
         }
         extrasJob?.cancel()
-        val from = placePoint?.takeIf { server == placeServer && (sameId || previous.id == resolvedFrom?.id) }
-        placeServer = server
+        val from = placePoint?.takeIf { server == previous.server && (sameId || previous.id == resolvedFrom?.id) }
         placePoint = place.lngLat
         val sameWeather = from != null && c.placeInfo.sameWeatherPoint(from, place.lngLat)
         val sameAir = from != null && c.placeInfo.sameAirPoint(from, place.lngLat)
         if (!sameWeather) weatherJob?.cancel()
         if (!sameAir) placeAirJob?.cancel()
         val extras = PlaceExtras(
-            id = place.id, forecast = if (sameWeather) previous.forecast else null,
+            id = place.id, server = server, forecast = if (sameWeather) previous.forecast else null,
             warnings = if (sameWeather) previous.warnings else emptyList(),
             air = if (sameAir) previous.air else null,
         )
@@ -1839,7 +1838,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun now(): Long = c.clock()
 
     /** A photo of a place card; null if it can't be had. */
-    suspend fun photo(path: String, maxPx: Int) = c.images.load(path, maxPx)
+    suspend fun photo(path: String, maxPx: Int, server: String = c.settings.serverUrl) = c.images.load(path, maxPx, server)
 
     /** Rows' pictures and lines of the session, by what was asked (a filter or another list doesn't ask again). */
     private val rowMediaCache = object : LinkedHashMap<String, RowMedia>() {

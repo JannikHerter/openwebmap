@@ -53,6 +53,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -668,7 +669,7 @@ private fun PlacePanel(
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceMediaSection(vm, media, place.name)
+            PlaceMediaSection(vm, media, place.name, extras.server)
         }
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
@@ -927,7 +928,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         onClick = { vm.showPlace(place) },
                         // from where the list was searched, as it is ordered (web: the search centre)
                         trailing = (near?.lngLat ?: ui.categoryAt ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
-                        action = extra?.thumb?.let { path -> { RowThumb(vm, path) } },
+                        action = extra?.thumb?.let { path -> { RowThumb(vm, path, server) } },
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1004,9 +1005,11 @@ private fun PhotoCredits(credited: List<Pair<Place, RowMedia>>) {
 
 /** A row's photo (56 dp, cropped square); its credit is under the list. Nothing while it loads or when it fails. */
 @Composable
-private fun RowThumb(vm: AppViewModel, path: String) {
+private fun RowThumb(vm: AppViewModel, path: String, server: String) {
     val px = with(LocalDensity.current) { 56.dp.roundToPx() }
-    val image by produceState<ImageBitmap?>(null, path) { value = vm.photo(path, px)?.asImageBitmap() }
+    val image by key(server, path, px) {
+        produceState<ImageBitmap?>(null) { value = vm.photo(path, px, server)?.asImageBitmap() }
+    }
     image?.let {
         Image(it, null, Modifier.padding(start = 12.dp).size(56.dp).clip(MaterialTheme.shapes.small).testTag("rowThumb"), contentScale = ContentScale.Crop)
     }

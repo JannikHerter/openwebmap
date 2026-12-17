@@ -74,7 +74,8 @@ class SearchHttp(
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse = online.send(method, path, body, bearer, server)
 
-    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =
+        online.getBytes(pathAndQuery, maxBytes, server)
 
     /** Whether the next search will be answered by the phone (without asking the server first). */
     fun answersOnPhone(): Boolean = hasIndex() && (offlineFirst() || isDown(serverOf()))

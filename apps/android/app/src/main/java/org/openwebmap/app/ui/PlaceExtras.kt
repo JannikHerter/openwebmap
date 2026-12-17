@@ -126,10 +126,10 @@ internal fun WeekHours(hours: String) {
 
 /** Photos with their credits, and a few sentences about the place. */
 @Composable
-internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String) {
+internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String, server: String) {
     val context = LocalContext.current
-    if (media.photos.isNotEmpty()) key(media.photos) {
-        PlacePhotos(media.photos, name) { vm.photo(it, 640)?.asImageBitmap() }
+    if (media.photos.isNotEmpty()) key(server, media.photos) {
+        PlacePhotos(media.photos, name) { vm.photo(it, 640, server)?.asImageBitmap() }
     }
     media.description?.let { about ->
         var open by remember(about.text) { mutableStateOf(false) }

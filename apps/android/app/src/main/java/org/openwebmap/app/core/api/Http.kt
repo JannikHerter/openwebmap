@@ -28,9 +28,10 @@ interface Http {
 
     /**
      * The bytes behind a path of the gateway with its query ("/api/places/v1/image/…?src=…"),
-     * for images; null when there are none (not found, too large, no connection).
+     * for images. A signed path belongs only to the server that supplied it.
+     * Returns null on a server change, missing image, oversized response or lost connection.
      */
-    suspend fun getBytes(pathAndQuery: String, maxBytes: Int = 6 * 1024 * 1024): ByteArray? = null
+    suspend fun getBytes(pathAndQuery: String, maxBytes: Int = 6 * 1024 * 1024, server: String? = null): ByteArray? = null
 
     /**
      * Bytes `offset` to `offset + length` of a tile archive of the gateway

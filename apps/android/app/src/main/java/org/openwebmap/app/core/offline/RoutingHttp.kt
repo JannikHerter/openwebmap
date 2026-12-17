@@ -49,7 +49,8 @@ class RoutingHttp(
 
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse = online.get(path, query)
 
-    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =
+        online.getBytes(pathAndQuery, maxBytes, server)
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse = online.send(method, path, body, bearer, server)
 

@@ -191,8 +191,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
     override suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse =
         send("POST", path, body, server = server)
 
-    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? {
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
         val base = baseUrl()
+        if (server != null && server != base) return null
         // a path of ours on the configured server, nothing a server's answer could turn elsewhere
         if (base.isEmpty() || !pathAndQuery.startsWith("/api/")) return null
         // … also after the address is read as a URL (`%2e%2e` is `..` to a server)
