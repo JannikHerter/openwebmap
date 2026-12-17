@@ -1,15 +1,16 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChargeLocation } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
 import {
+  evseState,
   newer,
   type OcpdbSource,
   openSources,
   parseOcpdbLocation,
-  parseOcpdbRealtime,
   parseOcpdbTariffs,
+  type RawEvse,
   type RawLocation,
   recount,
   sameOperator,
@@ -19,7 +20,8 @@ import { parseBnetza } from "../src/charging/parse.ts";
 import { ChargingStore } from "../src/charging/store.ts";
 
 // Real, trimmed answers of MobiData BW's OCPDB (api.mobidata-bw.de/ocpdb, 2026-12-06): EnBW
-// (CC BY 4.0), Tesla, chargecloud, e-clearing.net (CC0).
+// (CC BY 4.0), Tesla, chargecloud, e-clearing.net (CC0). The tariffs' time prices are turned into
+// the hourly ones the OCPDB gives since 2.18.1; ocpdb-evses.json (`/v1/evses`) is from 2026-12-17.
 const fixture = (name: string) =>
   JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", name), "utf8"));
 
@@ -28,18 +30,38 @@ const locations = () => fixture("ocpdb-locations.json").items as RawLocation[];
 const byId = (id: string) => locations().find((l) => String(l.id) === id) as RawLocation;
 
 describe("OCPDB sources", () => {
-  it("takes the live sources with an open licence, not the register or unlicensed ones", () => {
+  it("takes the live sources with an open licence, not the register", () => {
     const sources = openSources(fixture("ocpdb-sources.json"));
     expect(sources.map((s) => s.uid).sort()).toEqual([
       "datex2_chargecloud",
       "datex2_e_clearing_net",
       "datex2_enbw",
+      "datex2_eulektro",
       "datex2_tesla",
     ]);
     // named as the licence asks: the contributor, else the source's name
     expect(sources.find((s) => s.uid === "datex2_enbw")).toEqual({ ...enbw, publisher: "EnBW AG" });
     expect(sources.find((s) => s.uid === "datex2_tesla")?.publisher).toBe("Tesla");
     expect(sources.find((s) => s.uid === "datex2_tesla")?.licence).toBe("CC0");
+    // no licence in the API: MobiData BW's for the whole dataset
+    expect(sources.find((s) => s.uid === "datex2_eulektro")).toMatchObject({
+      publisher: "Eulektro GmbH",
+      licence: "dl-de/by-2-0",
+    });
+  });
+
+  it("leaves out an unknown source without a licence, and licences we don't know", () => {
+    const live = { realtime_status: "ACTIVE", attribution_license: null };
+    const sources = openSources({
+      items: [
+        { ...live, uid: "opendata_swiss", name: "OpenData Swiss" },
+        { ...live, uid: "eaaze_pbw", name: "PBW", attribution_license: "all-rights-reserved" },
+        { ...live, uid: "ochp_albwerk", name: "Albwerk" },
+      ],
+    });
+    expect(sources).toEqual([
+      { uid: "ochp_albwerk", publisher: "Albwerk", licence: "dl-de/by-2-0" },
+    ]);
   });
 });
 
@@ -55,7 +77,7 @@ describe("OCPDB tariffs", () => {
           elements: [
             { price_components: [{ type: "ENERGY", price: 0.5, taxes: vat, tax_included: false }] },
             {
-              price_components: [{ type: "TIME", price: 0.0035, taxes: vat, tax_included: false }],
+              price_components: [{ type: "TIME", price: 0.21, taxes: vat, tax_included: false }],
             },
           ],
         },
@@ -96,7 +118,7 @@ describe("OCPDB tariffs", () => {
     });
   });
 
-  it("reads time prices per minute and skips contract tariffs", () => {
+  it("reads the hourly time prices per minute and skips contract tariffs", () => {
     const tariffs = parseOcpdbTariffs({
       items: [
         {
@@ -105,7 +127,7 @@ describe("OCPDB tariffs", () => {
           elements: [
             {
               price_components: [
-                { type: "TIME", price: 0.1, tax_included: true },
+                { type: "TIME", price: 6, tax_included: true },
                 {
                   type: "FLAT",
                   price: 1,
@@ -125,7 +147,7 @@ describe("OCPDB tariffs", () => {
     expect(tariffs.has("c")).toBe(false);
   });
 
-  it("counts restrictions that always hold, and leaves out net prices without a VAT rate", () => {
+  it("counts restrictions that always hold", () => {
     const vat = [{ name: "VAT", percentage: "19" }];
     const tariffs = parseOcpdbTariffs({
       items: [
@@ -142,21 +164,50 @@ describe("OCPDB tariffs", () => {
               restrictions: { min_duration: 0 },
             },
             {
-              price_components: [{ type: "TIME", price: 0.1, taxes: vat, tax_included: false }],
+              price_components: [{ type: "TIME", price: 6, taxes: vat, tax_included: false }],
               restrictions: { min_duration: 14400 },
             },
           ],
         },
-        // e-clearing.net: net, no rate: the consumer price is unknown
-        {
-          original_id: "net",
-          currency: "EUR",
-          elements: [{ price_components: [{ type: "ENERGY", price: 0.38, tax_included: false }] }],
-        },
       ],
     });
     expect(tariffs.get("eco")).toEqual({ currency: "EUR", kWh: 0.5 });
-    expect(tariffs.has("net")).toBe(false);
+  });
+
+  it("adds 19 % to a net price without a rate where that gives whole cents", () => {
+    const net = (id: string, ...parts: Array<[string, number, object?]>) => ({
+      original_id: id,
+      currency: "EUR",
+      elements: parts.map(([type, price, more]) => ({
+        price_components: [{ type, price, tax_included: false, ...more }],
+      })),
+    });
+    const tariffs = parseOcpdbTariffs({
+      items: [
+        // e-clearing.net: €0.45 and €0.99 gross
+        net("gross", ["ENERGY", 0.378], ["TIME", 0], ["FLAT", 0.832]),
+        // 0.6188: somebody entered the gross price
+        net("entered-gross", ["ENERGY", 0.52], ["TIME", 0], ["FLAT", 0]),
+        // one price of the tariff fits, the other doesn't
+        net("mixed", ["ENERGY", 0.378], ["FLAT", 0.5]),
+        // a rate is given, but one we don't understand
+        net("zero-rate", ["ENERGY", 0.378, { taxes: [{ name: "VAT", percentage: "0" }] }]),
+      ],
+    });
+    expect([...tariffs]).toEqual([["gross", { currency: "EUR", kWh: 0.45, session: 0.99 }]]);
+  });
+
+  it("doesn't believe a time price above €2 a minute", () => {
+    const tariff = (id: string, price: number) => ({
+      original_id: id,
+      currency: "EUR",
+      elements: [
+        { price_components: [{ type: "ENERGY", price: 0.5 }] },
+        { price_components: [{ type: "TIME", price }] },
+      ],
+    });
+    const tariffs = parseOcpdbTariffs({ items: [tariff("ok", 6), tariff("per-minute", 360)] });
+    expect([...tariffs.keys()]).toEqual(["ok"]);
   });
 });
 
@@ -208,23 +259,41 @@ describe("OCPDB locations", () => {
     expect(plugs).toEqual(new Set(["ccs", "type2", "chademo"]));
   });
 
-  it("applies new states from the DATEX II status publication", () => {
+  it("reads a record's state: an UNKNOWN keeps its time, other dead states have none", () => {
+    const times = {
+      status_last_updated: "2026-12-17T10:00:00Z",
+      last_updated: "2026-12-17T11:00:00Z",
+      modified_at: "2026-12-17T12:00:00Z",
+    };
+    const modified = Date.parse(times.modified_at) / 1000;
+    const at = times.status_last_updated;
+    expect(evseState({ status: "CHARGING", ...times })).toEqual({
+      status: "CHARGING",
+      at,
+      modified,
+    });
+    expect(evseState({ status: "UNKNOWN", ...times })).toEqual({ at, modified });
+    expect(evseState({ status: "REMOVED", ...times })).toEqual({ modified });
+    expect(evseState({ status: "AVAILABLE", presence: "ABSENT" })).toEqual({});
+  });
+
+  it("counts again with the states of the EVSE list", () => {
     const site = parseOcpdbLocation(byId("308744"), enbw);
     if (!site) throw new Error("no site");
     for (const e of site.evses) e.status = "CHARGING";
     recount(site);
     expect(site.loc.connectors.reduce((n, c) => n + (c.available ?? 0), 0)).toBe(0);
-    const { sites, states } = parseOcpdbRealtime(fixture("ocpdb-realtime.json"));
-    expect(sites).toBe(1);
-    expect(states.length).toBe(4);
-    for (const s of states) {
-      const e = site.evses.find((x) => x.id === s.id);
-      if (e && s.status) e.status = s.status;
-    }
+    const records = (fixture("ocpdb-evses.json").items as RawEvse[]).map((e) => ({
+      uid: e.uid,
+      ...evseState(e),
+    }));
+    for (const e of site.evses)
+      Object.assign(
+        e,
+        records.find((r) => r.uid === e.uid),
+      );
     recount(site);
-    expect(site.loc.connectors.reduce((n, c) => n + (c.available ?? 0), 0)).toBe(
-      states.filter((s) => s.status === "AVAILABLE").length,
-    );
+    expect(site.loc.connectors.reduce((n, c) => n + (c.available ?? 0), 0)).toBe(3);
   });
 
   it("gives a group no count while one of its charge points reports nothing", () => {
@@ -470,8 +539,8 @@ describe("OcpdbFeed", () => {
           JSON.stringify({ items, total_count: items.length, next_offset: null }),
         );
       }
-      if (path.endsWith("/datex/v3.5/json/realtime"))
-        return new Response(JSON.stringify(fixture("ocpdb-realtime.json")));
+      if (path.endsWith("/v1/evses"))
+        return new Response(JSON.stringify(fixture("ocpdb-evses.json")));
       return new Response("not found", { status: 404 });
     }) as unknown as typeof fetch;
     return { impl, calls };
@@ -484,38 +553,24 @@ describe("OcpdbFeed", () => {
     const feed = new OcpdbFeed(store, "test", impl, dir, { retryMs: 1 });
     await feed.snapshot();
     expect(calls.filter((c) => c.startsWith("/ocpi/3.0/tariffs"))).toHaveLength(2);
-    // sources without a licence (eulektro) aren't asked for
-    expect(calls.some((c) => c.includes("eulektro"))).toBe(false);
+    // the register isn't asked for here
+    expect(calls.some((c) => c.includes("bnetza"))).toBe(false);
     expect(feed.size.sites).toBe(4);
     const box = store.inBbox(9.6, 48.7, 9.62, 48.73);
     const enbwSite = box.locations.find((l) => l.id === "ocpdb:308744");
     expect(enbwSite?.connectors.some((c) => c.price?.kWh === 0.79)).toBe(true);
     expect(box.fetched.ocpdb).toBeDefined();
 
-    // the status publication: one small request without offset (no bulk request)
+    // what changed since the snapshot: one small request without offset (no bulk request)
     const loc = enbwSite as NonNullable<typeof enbwSite>;
-    const changed = await feed.poll();
-    expect(changed).toBeGreaterThanOrEqual(0);
-    const poll = calls.find((c) => c.startsWith("/datex/"));
-    expect(poll).toMatch(/evse_status_last_updated_since=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/);
-    expect(poll).toMatch(/limit=499/);
-    expect(poll).not.toMatch(/offset=/);
+    expect(await feed.poll()).toBeGreaterThan(0);
+    const polls = calls.filter((c) => c.startsWith("/v1/evses"));
+    expect(polls).toHaveLength(1);
+    expect(polls[0]).toMatch(/modified_since=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ&sorted_by=modified/);
+    expect(polls[0]).toMatch(/limit=499/);
+    expect(polls[0]).not.toMatch(/offset=/);
     const after = store.inBbox(9.6, 48.7, 9.62, 48.73).locations.find((l) => l.id === loc.id);
-    expect(after?.connectors.reduce((n, c) => n + (c.available ?? 0), 0)).toBe(4);
-
-    // big and late sources on their own (EnBW with a longer look-back), the others together
-    const polls = calls.filter((c) => c.startsWith("/datex/"));
-    const uidsOf = (c: string) => new URL(`http://x${c}`).searchParams.get("source_uids");
-    expect(polls.map(uidsOf).sort()).toEqual([
-      "datex2_chargecloud",
-      "datex2_e_clearing_net,datex2_tesla",
-      "datex2_enbw",
-    ]);
-    const sinceOf = (c: string) =>
-      Date.parse(new URL(`http://x${c}`).searchParams.get("evse_status_last_updated_since") ?? "");
-    const late = polls.find((c) => uidsOf(c) === "datex2_enbw") ?? "";
-    const others = polls.find((c) => uidsOf(c) === "datex2_chargecloud") ?? "";
-    expect(sinceOf(others) - sinceOf(late)).toBeGreaterThanOrEqual(400_000);
+    expect(after?.connectors.reduce((n, c) => n + (c.available ?? 0), 0)).toBe(3);
 
     // a restart starts from the saved snapshot
     const again = new OcpdbFeed(new ChargingStore("test"), "test", impl, dir);
@@ -555,48 +610,184 @@ describe("OcpdbFeed", () => {
     expect(enbwSite()?.connectors.some((c) => c.available !== undefined)).toBe(true);
   });
 
-  it("changes a charge point when its newer state arrives", async () => {
-    const { impl } = api({
-      "/datex/v3.5/json/realtime": {
-        payload: {
-          aegiEnergyInfrastructureStatusPublication: {
-            energyInfrastructureSiteStatus: [
-              {
-                energyInfrastructureStationStatus: [
-                  {
-                    refillPointStatus: [
-                      {
-                        aegiRefillPointStatus: {
-                          reference: { idG: "DE*EBW*E914081*1" },
-                          lastUpdated: "2099-01-01T00:00:00Z",
-                          status: { value: "charging" },
-                        },
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        },
-      },
-    });
+  /** `/v1/evses` as the OCPDB answers it: changes since a second, oldest first, one page. */
+  const evsesOf = (records: RawEvse[], impl: typeof fetch) => {
+    const asked: URLSearchParams[] = [];
+    const served = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith("/v1/evses")) return impl(input, init);
+      const q = url.searchParams;
+      asked.push(q);
+      const since = Date.parse(q.get("modified_since") ?? "");
+      const statuses = q.get("statuses")?.split(",");
+      const items = records
+        .filter((r) => Date.parse(r.modified_at ?? "") >= since)
+        .filter((r) => !statuses || statuses.includes(r.status ?? ""))
+        .sort((x, y) => Date.parse(x.modified_at ?? "") - Date.parse(y.modified_at ?? ""));
+      const limit = Number(q.get("limit"));
+      return new Response(
+        JSON.stringify({ items: items.slice(0, limit), total_count: items.length }),
+      );
+    }) as typeof fetch;
+    return { served, asked };
+  };
+  const soon = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+  /** EnBW's first charge point in Göppingen. */
+  const point = (more: RawEvse): RawEvse => ({
+    uid: "262347500",
+    evse_id: "DE*EBW*E914081*1",
+    status: "CHARGING",
+    status_last_updated: "2026-12-01T00:00:00Z",
+    modified_at: soon(10),
+    ...more,
+  });
+  const others = (n: number, modified_at: string, status = "AVAILABLE"): RawEvse[] =>
+    Array.from({ length: n }, (_, i) => ({
+      uid: `${status}-${modified_at}-${i}`,
+      evse_id: `DE*XYZ*${i}`,
+      status,
+      modified_at,
+    }));
+  const freeAt = (store: ChargingStore) =>
+    store
+      .inBbox(9.6, 48.7, 9.62, 48.73)
+      .locations.find((l) => l.id === "ocpdb:308744")
+      ?.connectors.reduce((n, c) => n + (c.available ?? 0), 0) ?? -1;
+
+  it("changes a charge point when the OCPDB does, however old the operator's report", async () => {
+    const records: RawEvse[] = [];
+    const { served } = evsesOf(records, api().impl);
     const store = new ChargingStore("test");
-    const feed = new OcpdbFeed(store, "test", impl, undefined, { retryMs: 1 });
+    const feed = new OcpdbFeed(store, "test", served, undefined, { retryMs: 1 });
     await feed.snapshot();
-    const free = () =>
-      store
-        .inBbox(9.6, 48.7, 9.62, 48.73)
-        .locations.find((l) => l.id === "ocpdb:308744")
-        ?.connectors.reduce((n, c) => n + (c.available ?? 0), 0) ?? -1;
-    const before = free();
+    const before = freeAt(store);
+    // reported days before the state the snapshot had, but it reached the OCPDB later
+    records.push(point({}));
     expect(await feed.poll()).toBe(1);
-    expect(free()).toBe(before - 1);
-    // the same report again changes nothing
+    expect(freeAt(store)).toBe(before - 1);
+    // the same change again changes nothing
     expect(await feed.poll()).toBe(0);
     // nor does the next snapshot, whose page is older than the state the poll brought
     await feed.snapshot();
-    expect(free()).toBe(before - 1);
+    expect(freeAt(store)).toBe(before - 1);
+    // another record of the same charge point (Eco-Movement's doubles) isn't the one we show
+    records.push(point({ uid: "other-record", status: "AVAILABLE", modified_at: soon(20) }));
+    expect(await feed.poll()).toBe(0);
+    expect(freeAt(store)).toBe(before - 1);
+  });
+
+  it("looks back a minute, and five every tenth time, for changes that show late", async () => {
+    const newest = Math.floor(Date.now() / 1000) + 10;
+    const at = new Date(newest * 1000).toISOString();
+    const { served, asked } = evsesOf([point({ modified_at: at })], api().impl);
+    const feed = new OcpdbFeed(new ChargingStore("test"), "test", served, undefined, {
+      retryMs: 1,
+    });
+    await feed.snapshot();
+    for (let i = 0; i < 12; i++) await feed.poll();
+    const back = asked.map((q) => newest - Date.parse(q.get("modified_since") ?? "") / 1000);
+    expect(back.slice(1)).toEqual([60, 60, 60, 60, 60, 60, 60, 60, 60, 300, 60]);
+  });
+
+  it("goes on from a full page's last change, without an offset", async () => {
+    const records = [
+      ...others(400, soon(1)),
+      ...others(400, soon(3)),
+      ...others(400, soon(5)),
+      point({ modified_at: soon(7) }),
+    ];
+    const { served, asked } = evsesOf(records, api().impl);
+    const store = new ChargingStore("test");
+    const feed = new OcpdbFeed(store, "test", served, undefined, { retryMs: 1 });
+    await feed.snapshot();
+    const before = freeAt(store);
+    await feed.poll();
+    expect(freeAt(store)).toBe(before - 1);
+    expect(asked.length).toBeGreaterThan(2);
+    expect(asked.some((q) => q.has("offset") || Number(q.get("limit")) >= 500)).toBe(false);
+  });
+
+  it("gets past a second with more changes than a page", async () => {
+    const at = soon(5);
+    const records = [
+      ...others(450, at),
+      ...others(300, at, "UNKNOWN"),
+      point({ modified_at: at }),
+      point({
+        uid: "262347501",
+        evse_id: "DE*EBW*E914081*2",
+        status: "OUTOFORDER",
+        modified_at: soon(8),
+      }),
+    ];
+    const { served, asked } = evsesOf(records, api().impl);
+    const store = new ChargingStore("test");
+    const feed = new OcpdbFeed(store, "test", served, undefined, { retryMs: 1 });
+    await feed.snapshot();
+    const before = freeAt(store);
+    expect(await feed.poll()).toBe(2);
+    expect(freeAt(store)).toBe(before - 2);
+    expect(asked.filter((q) => q.has("statuses"))).toHaveLength(3);
+  });
+
+  it("asks for a bigger page when one state alone has more changes in a second", async () => {
+    const at = soon(5);
+    const records = [
+      ...others(700, at, "CHARGING"),
+      point({ modified_at: at }),
+      point({
+        uid: "262347501",
+        evse_id: "DE*EBW*E914081*2",
+        status: "OUTOFORDER",
+        modified_at: soon(8),
+      }),
+    ];
+    const { served, asked } = evsesOf(records, api().impl);
+    let refuse = true;
+    const limited = (async (input: string | URL, init?: RequestInit) =>
+      refuse && String(input).includes("limit=1000&statuses=")
+        ? new Response("Too many bulk requests.", { status: 429 })
+        : served(input, init)) as typeof fetch;
+    const store = new ChargingStore("test");
+    const feed = new OcpdbFeed(store, "test", limited, undefined, { retryMs: 1 });
+    await feed.snapshot();
+    const before = freeAt(store);
+    // refused while a snapshot runs: the poll goes on with later changes …
+    expect(await feed.poll()).toBe(1);
+    expect(freeAt(store)).toBe(before - 1);
+    // … and the next one looks at that second again
+    refuse = false;
+    expect(await feed.poll()).toBe(1);
+    expect(freeAt(store)).toBe(before - 2);
+    expect(asked.filter((q) => q.get("limit") === "1000")).toHaveLength(1);
+  });
+
+  it("starts from an old cache: no hourly price read as one per minute, states by EVSE id", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-"));
+    const { served } = evsesOf([point({})], api().impl);
+    await new OcpdbFeed(new ChargingStore("test"), "test", served, dir, { retryMs: 1 }).snapshot();
+    const file = join(dir, "charging-ocpdb.json");
+    const cache = JSON.parse(readFileSync(file, "utf8"));
+    delete cache.cursor;
+    delete cache.snapshotAt;
+    for (const site of cache.sites) {
+      for (const e of site.evses) for (const key of ["uid", "modified"]) delete e[key];
+      for (const c of site.loc.connectors)
+        c.price = { currency: "EUR", kWh: 0.5, ...(c.plug === "type2" ? { minute: 3 } : {}) };
+    }
+    writeFileSync(file, JSON.stringify(cache));
+    const store = new ChargingStore("test");
+    const feed = new OcpdbFeed(store, "test", served, dir, { retryMs: 1 });
+    expect(feed.loadCached()).toBe(true);
+    const all = store
+      .inBbox(5.5, 47, 15.5, 49)
+      .locations.concat(store.inBbox(5.5, 49, 15.5, 55.5).locations);
+    const prices = all.flatMap((l) => l.connectors.map((c) => [c.plug, c.price?.kWh]));
+    expect(prices).toContainEqual(["type2", undefined]);
+    expect(prices).toContainEqual(["ccs", 0.5]);
+    const before = freeAt(store);
+    expect(await feed.poll()).toBe(1);
+    expect(freeAt(store)).toBe(before - 1);
   });
 
   it("shows a site that two hubs repeat once, the one with prices", async () => {
@@ -666,84 +857,38 @@ describe("OcpdbFeed", () => {
     expect(later?.connectors.every((c) => c.available === undefined)).toBe(true);
   });
 
-  it.each([
-    [503, /503/],
-    [429, /refused/],
-  ])(
-    "shows the states a poll applied even when a later request fails (%i)",
-    async (status, error) => {
-      // EnBW's group reports a charge point now charging, the last group's request fails
-      const charging = {
-        payload: {
-          aegiEnergyInfrastructureStatusPublication: {
-            energyInfrastructureSiteStatus: [
-              {
-                energyInfrastructureStationStatus: [
-                  {
-                    refillPointStatus: [
-                      {
-                        aegiRefillPointStatus: {
-                          reference: { idG: "DE*EBW*E914081*1" },
-                          lastUpdated: "2099-01-01T00:00:00Z",
-                          status: { value: "charging" },
-                        },
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        },
-      };
-      const { impl } = api({ "/datex/v3.5/json/realtime": charging });
-      let failing = false;
-      const flaky = (async (input: string | URL, init?: RequestInit) => {
-        const url = new URL(String(input));
-        if (
-          failing &&
-          url.pathname.endsWith("/realtime") &&
-          url.searchParams.get("source_uids")?.includes("datex2_tesla")
-        )
-          return new Response("unavailable", { status });
-        return impl(input, init);
-      }) as typeof fetch;
+  it.each([503, 429])(
+    "shows the states a poll applied even when a later page fails (%i), and goes on there",
+    async (status) => {
+      const records = [
+        point({ modified_at: soon(1) }),
+        ...others(498, soon(100)),
+        point({
+          uid: "262347501",
+          evse_id: "DE*EBW*E914081*2",
+          status: "BLOCKED",
+          modified_at: soon(200),
+        }),
+      ];
+      const { served, asked } = evsesOf(records, api().impl);
+      let failing = true;
+      const flaky = (async (input: string | URL, init?: RequestInit) =>
+        failing && String(input).includes("/v1/evses") && asked.length === 1
+          ? new Response("unavailable", { status })
+          : served(input, init)) as typeof fetch;
       const store = new ChargingStore("test");
       const feed = new OcpdbFeed(store, "test", flaky, undefined, { retryMs: 1 });
       await feed.snapshot();
-      const free = () =>
-        store
-          .inBbox(9.6, 48.7, 9.62, 48.73)
-          .locations.find((l) => l.id === "ocpdb:308744")
-          ?.connectors.reduce((n, c) => n + (c.available ?? 0), 0) ?? -1;
-      const before = free();
-      failing = true;
-      await expect(feed.poll()).rejects.toThrow(error);
-      expect(free()).toBe(before - 1);
+      const before = freeAt(store);
+      await expect(feed.poll()).rejects.toThrow(String(status));
+      expect(freeAt(store)).toBe(before - 1);
+      failing = false;
+      expect(await feed.poll()).toBe(1);
+      expect(freeAt(store)).toBe(before - 2);
+      // the next poll went on near the last page's newest change, not from the start
+      expect(Date.parse(asked[1]?.get("modified_since") ?? "")).toBeGreaterThan(
+        Date.parse(soon(0)),
+      );
     },
   );
-
-  it("doesn't wait for a refused second page of state changes", async () => {
-    const full = fixture("ocpdb-realtime.json");
-    const pub = full.payload.aegiEnergyInfrastructureStatusPublication;
-    const site = pub.energyInfrastructureSiteStatus[0];
-    pub.energyInfrastructureSiteStatus = Array.from({ length: 499 }, () => site);
-    const { impl } = api({ "/datex/v3.5/json/realtime": full });
-    const refused: string[] = [];
-    const refusing = (async (input: string | URL, init?: RequestInit) => {
-      if (String(input).includes("/datex/") && String(input).includes("offset=")) {
-        refused.push(String(input));
-        return new Response("Too many bulk requests.", { status: 429 });
-      }
-      return impl(input, init);
-    }) as typeof fetch;
-    const feed = new OcpdbFeed(new ChargingStore("test"), "test", refusing, undefined, {
-      retryMs: 1,
-    });
-    await feed.snapshot();
-    await feed.poll();
-    // one refused second page per request group (3), none tried again
-    expect(refused).toHaveLength(3);
-    expect(new Set(refused).size).toBe(3);
-  });
 });

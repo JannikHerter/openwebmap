@@ -25,7 +25,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.20168067,
+              "price": 12.1008402,
               "taxes": [
                 {
                   "name": "VAT",
@@ -69,7 +69,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.10084034,
+              "price": 6.0504204,
               "taxes": [
                 {
                   "name": "VAT",
@@ -163,7 +163,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.05
+              "price": 3.0
             }
           ]
         },
@@ -171,7 +171,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.05
+              "price": 3.0
             }
           ]
         },
@@ -179,7 +179,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.1
+              "price": 6.0
             }
           ],
           "restrictions": {
@@ -190,7 +190,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.1
+              "price": 6.0
             }
           ],
           "restrictions": {
@@ -259,7 +259,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.1
+              "price": 6.0
             }
           ],
           "restrictions": {
@@ -270,7 +270,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.1
+              "price": 6.0
             }
           ],
           "restrictions": {
@@ -303,7 +303,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.45
+              "price": 27.0
             }
           ]
         },
@@ -311,7 +311,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.45
+              "price": 27.0
             }
           ]
         }
@@ -360,7 +360,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.05
+              "price": 3.0
             }
           ],
           "restrictions": {
@@ -371,7 +371,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.05
+              "price": 3.0
             }
           ],
           "restrictions": {
@@ -414,7 +414,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.05
+              "price": 3.0
             }
           ]
         },
@@ -422,7 +422,7 @@
           "price_components": [
             {
               "type": "TIME",
-              "price": 0.05
+              "price": 3.0
             }
           ]
         }

@@ -419,6 +419,7 @@ on the box (which would compile Rust and bundle the app next to the running serv
   OWM_ANDROID_CERT_SHA256=F6:57:…:45:48             # the Android release key (docs/android.md#release-signing)
   TRAFFIC_UPSTREAM=traffic:8090                   # without these two the gateway looks for
   PLACES_UPSTREAM=places:8091                     # dev servers on the host: 502 for traffic/places
+  PLACES_USER_AGENT="OpenWebMap/0.1 (+https://openwebmap.org; hello@openwebmap.org)"   # publishers ask for a contact
   ```
 
   Then, for every deploy:
