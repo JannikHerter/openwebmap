@@ -103,13 +103,14 @@ jobs:
             test -s "$screen.png"
           done
       # Keep the pair from one runner so the debug signing keys match.
-      - if: matrix.device == 'phone'
+      - id: apks
+        if: always() && matrix.device == 'phone'
         working-directory: apps/android/app/build/outputs/apk
         run: |
           test -s debug/app-debug.apk
           test -s androidTest/debug/app-debug-androidTest.apk
       - uses: actions/upload-artifact@v7
-        if: matrix.device == 'phone'
+        if: always() && steps.apks.outcome == 'success'
         with:
           name: android-debug-apks
           retention-days: 3

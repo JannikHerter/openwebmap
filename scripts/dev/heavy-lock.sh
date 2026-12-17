@@ -109,7 +109,9 @@ if [[ -r /proc/self/cgroup ]]; then
     if ((limit)); then
       props=(-p "MemoryMax=${limit}M" -p MemorySwapMax=0 -p "CPUQuota=$cpu%")
     fi
-    exec systemd-run --user --scope -q --expand-environment=no --unit="owm-heavy-$$.scope" \
+    # Keep T3's aggregate limit and keep argv out of the journal's unit description.
+    exec systemd-run --user --scope --slice-inherit -q --expand-environment=no \
+      --unit="owm-heavy-$$.scope" --description="OpenWebMap heavy job ($profile)" \
       "${props[@]}" -- bash "$0" "${original[@]}"
   fi
 fi

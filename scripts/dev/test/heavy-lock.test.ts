@@ -149,9 +149,15 @@ describe("heavy-lock.sh", () => {
     const attempt = ["--timeout", "0", "--", "echo", "private-argument"];
     try {
       // The scope is optional on CI. Without it even a small job must take both locks.
-      const capped = readFileSync(`/proc/${holder.child.pid}/cgroup`, "utf8").includes(
-        "owm-heavy-",
-      );
+      const group = readFileSync(`/proc/${holder.child.pid}/cgroup`, "utf8").trim().split("0::")[1];
+      const memory = join("/sys/fs/cgroup", group ?? "", "memory.max");
+      const cpu = join("/sys/fs/cgroup", group ?? "", "cpu.max");
+      const capped =
+        group?.endsWith(`/owm-heavy-${holder.child.pid}.scope`) &&
+        existsSync(memory) &&
+        Number(readFileSync(memory, "utf8")) === 4096 * 1024 ** 2 &&
+        existsSync(cpu) &&
+        !readFileSync(cpu, "utf8").startsWith("max");
       expect((await run(["--profile", "focused", ...attempt], small)).code).toBe(capped ? 0 : 75);
       expect((await run(["--profile", "android", ...attempt], small)).code).toBe(75);
       expect(
