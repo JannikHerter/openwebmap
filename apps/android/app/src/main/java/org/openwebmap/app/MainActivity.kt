@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -23,6 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -206,9 +210,27 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * Closes a keyboard that comes up when nothing takes text any more. A slow one does, after
+     * a place was picked right after opening search: Compose asks to hide it when the search
+     * field goes, which is lost while it is still starting (seen on Android 11). It stayed over
+     * the place card and lifted the sheet: a tap meant for "Directions" could open a photo's page.
+     */
+    private fun closeStrayKeyboard() {
+        val ime = WindowInsetsCompat.Type.ime()
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(android.R.id.content)) { view, insets ->
+            // (without the window's focus it is the keyboard of a dialog, or of another app beside this one)
+            if (insets.isVisible(ime) && hasWindowFocus() && currentFocus?.onCheckIsTextEditor() != true) {
+                WindowCompat.getInsetsController(window, view).hide(ime)
+            }
+            insets
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        closeStrayKeyboard()
         // only a fresh start reads its intent: after a rotation it was handled already
         if (savedInstanceState == null) handleIntent(intent)
         hadLocalNetwork = hasLocalNetwork()
