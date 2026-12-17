@@ -375,6 +375,7 @@ export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
   fromAlongRoute?: true;
+  nearbyList?: AppState["nearbyList"];
   categories?: AppState["categories"];
   brand?: AppState["brand"];
   anchor?: AppState["anchor"];
@@ -404,6 +405,8 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   };
   if (state.place) snap.place = state.place;
   if (state.view === "place" && state.fromAlongRoute) snap.fromAlongRoute = true;
+  if ((state.view === "place" || state.view === "category") && state.nearbyList)
+    snap.nearbyList = state.nearbyList;
   if (state.categories.length) snap.categories = state.categories;
   if (state.brand) snap.brand = state.brand;
   if (state.anchor) snap.anchor = state.anchor;

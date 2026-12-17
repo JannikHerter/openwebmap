@@ -627,6 +627,52 @@ test("typing a category word (in German) offers the nearby category", async ({ p
   );
 });
 
+test("Back from a nearby pharmacy returns to the filtered list at its original centre", async ({
+  page,
+}) => {
+  const centres = new Set<string>();
+  await page.route("**/api/search/reverse?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.getAll("osm_tag").includes("amenity:pharmacy")) return route.fallback();
+    centres.add(`${params.get("lon")},${params.get("lat")}`);
+    const features = ["Markt-Apotheke", "Park-Apotheke"].map((name, i) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [9.48 + i * 0.005, 48.276] },
+      properties: {
+        osm_type: "N",
+        osm_id: i + 1,
+        osm_key: "amenity",
+        osm_value: "pharmacy",
+        name,
+        extra: { opening_hours: i === 0 ? "off" : "24/7" },
+      },
+    }));
+    return route.fulfill({ json: { type: "FeatureCollection", features } });
+  });
+  await page.goto("/#map=15/48.276/9.478");
+  await page.getByRole("combobox").fill("Apotheke");
+  await page.getByRole("option").filter({ hasText: "Pharmacies" }).click();
+  const names = page.locator(".category .result-name");
+  await expect(names).toHaveText(["Markt-Apotheke", "Park-Apotheke"]);
+  const open = page.getByRole("button", { name: "Open now", exact: true });
+  await open.click();
+  await expect(names).toHaveText(["Park-Apotheke"]);
+  await names.click();
+  await expect(page.locator(".place-card h2")).toHaveText("Park-Apotheke");
+  await page.locator(".search-bar").getByRole("button", { name: "Back" }).click();
+  await expect(open).toHaveAttribute("aria-pressed", "true");
+  await expect(names).toHaveText(["Park-Apotheke"]);
+  // The card is still reachable with Forward. Escape follows the same path as its arrow.
+  await page.goForward();
+  await expect(page.locator(".place-card h2")).toHaveText("Park-Apotheke");
+  await page.keyboard.press("Escape");
+  await expect(names).toHaveText(["Park-Apotheke"]);
+  expect(centres.size).toBe(1);
+  // One step back from the list leaves it, without reopening the same card.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
+});
+
 test("typing a chain's name offers all its stores, nearest first (IKEA)", async ({ page }) => {
   // the geocoder's /brand (stubbed: the dev gateway may not pass it on yet)
   const store = (id: number, city: string, lon: number, lat: number) => ({
