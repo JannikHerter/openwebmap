@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.assertIsNotSelected
@@ -844,6 +846,37 @@ class AppFlowTest {
             """{"station":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","type":"wrongPriceE10","price":1.709}""",
             sent,
         )
+    }
+
+    @Test
+    fun fuelReportKeepsThePriceInView() {
+        org.junit.Assume.assumeFalse("the recorded station", live)
+        launch()
+        val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
+        val model = vm()
+        compose.runOnIdle { model.showPlace(station) }
+        waitForTag("fuelReport")
+        scrollToInSheet("fuelReport").performClick()
+        waitForTag("fuelReportDialog")
+        val field = compose.onNodeWithTag("fuelReportValue")
+        val fullHeight = field.assertIsDisplayed().fetchSemanticsNode().size.height
+        field.performTextInput("1,709")
+
+        // Shrink just the dialog as a numeric keyboard would on a short, wide screen.
+        val available = with(compose.density) { 336.dp.roundToPx() }
+        val root = field.fetchSemanticsNode().root as ViewRootForTest
+        compose.runOnIdle {
+            val window = (root.view.parent as DialogWindowProvider).window
+            // Centering the shortened window puts part of it behind the tablet's real keyboard.
+            window.setGravity(android.view.Gravity.TOP)
+            window.setLayout(window.attributes.width, available)
+        }
+        compose.waitUntil("dialog resized", 5_000) {
+            compose.onNodeWithTag("fuelReportDialog").fetchSemanticsNode().size.height <= available
+        }
+        assertEquals(fullHeight.toFloat(), field.fetchSemanticsNode().boundsInRoot.height, 1f)
+        compose.onNodeWithText(app.getString(R.string.fuelReportHint)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
     }
 
     @Test
