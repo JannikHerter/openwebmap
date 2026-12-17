@@ -95,10 +95,11 @@ It includes the app's typing delay, processing and the UI tests' simulated laten
 (30 ms for search, 300 ms for the first route). The original typing delay was
 250 ms. From three characters onward the app now waits 120 ms and keeps request
 starts at least 250 ms apart. A complete repeat can come from the same search
-field's cache for up to a minute. The test skips touch input and
-typing on the keyboard. It cannot tell when the panel actually appeared on the
-display. The place fixture supplies no photo bytes.
-Traffic timing ends when events and speeds are available, before drawing them.
+field's cache for up to a minute. The test skips keyboard input and cannot
+tell when the panel appeared. The place fixture supplies no photo bytes.
+Traffic timing starts when the test calls `TrafficFeed.onView`. It includes the
+delay for combining successive camera stops, shortened from 300 to 80 ms, and
+30 ms per simulated request. It ends when events and speeds are ready to draw.
 The routing fixture always returns the same full trip, including for a mode estimate
 that only asks for the summary. The replay therefore cannot measure the smaller reply
 or the server time saved by skipping turn instructions. The separate alternative
