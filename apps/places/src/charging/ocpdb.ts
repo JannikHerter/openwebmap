@@ -270,6 +270,9 @@ export function parseOcpdbLocation(
       (groups[i] as ChargeConnectors).total += 1;
       evse.groups.push(i);
     }
+    // a copy has no spare room: a list that was pushed to keeps space for 17 entries (for all
+    // ~145,000 charge points ~20 MB, twice while a snapshot downloads)
+    evse.groups = evse.groups.slice();
     if (evse.groups.length) evses.push(evse);
   }
   if (!evses.length) return undefined;
@@ -289,7 +292,7 @@ export function parseOcpdbLocation(
   const place = [clean(raw.postal_code), clean(raw.city)].filter(Boolean).join(" ");
   const address = [street, place].filter(Boolean).join(", ");
   if (address) loc.address = address;
-  const site = { loc, evses };
+  const site = { loc, evses: evses.slice() };
   recount(site);
   return site;
 }

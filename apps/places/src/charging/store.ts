@@ -7,13 +7,17 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { createGunzip } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
 import { sameOperator } from "./ocpdb.ts";
 import {
   BnetzaParser,
+  DotNlParser,
   type FeedLocation,
   parseBnetzaBytes,
   parseChargy,
@@ -36,9 +40,11 @@ interface Feed {
   parse: (body: Buffer) => FeedLocation[];
   /**
    * For big files: the same parse, fed piece by piece, so neither the download nor the cached
-   * file has to be in memory at once.
+   * file has to be in memory at once. `known`: the source's locations so far.
    */
-  parser?: () => { push(chunk: Uint8Array): void; end(): FeedLocation[] };
+  parser?: (known: FeedLocation[]) => { push(chunk: Uint8Array): void; end(): FeedLocation[] };
+  /** The file is gzipped, and `parser` takes it unpacked (`parse` as it is). */
+  gzip?: boolean;
   /** Seconds between fetches (the feeds update every few minutes). */
   everyS: number;
 }
@@ -50,8 +56,10 @@ export const FEEDS: Feed[] = [
   {
     source: "ndw",
     url: "https://opendata.ndw.nu/charging_point_locations.geojson.gz",
-    // 5 MB gzipped: read whole, but parsed feature by feature (37 MB of JSON)
+    // 5 MB gzipped, 37 MB of JSON: unpacked and parsed feature by feature as it arrives
     parse: (body) => parseDotNlGzip(body),
+    parser: (known) => new DotNlParser(known),
+    gzip: true,
     everyS: 300,
   },
   {
@@ -105,14 +113,36 @@ export class ChargingStore {
     const mtime = statSync(file).mtime;
     if (Date.now() - mtime.getTime() > maxAgeMs) return false;
     try {
-      const locations = feed.parser
-        ? readInPieces(file, feed.parser())
-        : feed.parse(readFileSync(file));
+      // a gzipped file is unpacked in one go here: zlib reads pieces only asynchronously
+      const locations =
+        feed.parser && !feed.gzip
+          ? readInPieces(file, feed.parser([]))
+          : feed.parse(readFileSync(file));
       if (!locations.length) return false;
       this.set(feed.source, locations, mtime);
+      this.loadEtag(file);
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * The saved download's address and ETag, next to it: after a restart an unchanged file isn't
+   * downloaded and parsed again (the German register: 60 MB, ~85 MB of heap while parsed).
+   */
+  private loadEtag(file: string): void {
+    if (!existsSync(`${file}.etag`)) return;
+    const [url, etag] = readFileSync(`${file}.etag`, "utf8").split("\n");
+    if (url && etag) this.etags.set(url, etag);
+  }
+
+  private saveEtag(file: string, url: string, etag: string | null): void {
+    try {
+      if (etag) writeFileSync(`${file}.etag`, `${url}\n${etag}`);
+      else rmSync(`${file}.etag`, { force: true });
+    } catch {
+      // without it the next start downloads the file again
     }
   }
 
@@ -326,17 +356,26 @@ export class ChargingStore {
     }
     if (!res.ok) throw new Error(`${feed.source}: HTTP ${res.status}`);
     const file = this.cacheFile(feed);
+    let saved = false;
     // the cache is a convenience: a read-only or full disk must not cost the fresh data
     if (feed.parser && res.body) {
       // parsed as it arrives and written to the cache next to it; kept only if it parses
-      const parser = feed.parser();
+      const parser = feed.parser(this.bySource.get(feed.source) ?? []);
       const part = file ? CachePart.open(file) : undefined;
       let locations: FeedLocation[];
       try {
-        for await (const chunk of res.body) {
-          parser.push(chunk);
-          part?.write(chunk);
-        }
+        const body = res.body;
+        const download = async function* () {
+          for await (const chunk of body) {
+            part?.write(chunk);
+            yield chunk;
+          }
+        };
+        const parse = async (chunks: AsyncIterable<Uint8Array>) => {
+          for await (const chunk of chunks) parser.push(chunk);
+        };
+        if (feed.gzip) await pipeline(download, createGunzip(), parse);
+        else await parse(download());
         locations = parser.end();
         if (!locations.length) throw new Error(`${feed.source}: no locations parsed`);
       } catch (err) {
@@ -344,7 +383,7 @@ export class ChargingStore {
         throw err;
       }
       this.set(feed.source, locations);
-      part?.commit();
+      saved = part?.commit() ?? false;
     } else {
       const body = Buffer.from(await res.arrayBuffer());
       const locations = feed.parse(body);
@@ -352,10 +391,11 @@ export class ChargingStore {
       this.set(feed.source, locations);
       const part = file ? CachePart.open(file) : undefined;
       part?.write(body);
-      part?.commit();
+      saved = part?.commit() ?? false;
     }
     const newTag = res.headers.get("etag");
     if (newTag) this.etags.set(url, newTag);
+    if (file && saved) this.saveEtag(file, url, newTag);
   }
 
   /** Polls every feed on its own schedule; errors keep the previous data. */
@@ -441,14 +481,17 @@ class CachePart {
     }
   }
 
-  commit(): void {
-    if (this.fd === undefined) return;
+  /** Whether the download is the cached file now. */
+  commit(): boolean {
+    if (this.fd === undefined) return false;
     try {
       closeSync(this.fd);
       this.fd = undefined;
       renameSync(`${this.file}.part`, this.file);
+      return true;
     } catch {
       this.discard();
+      return false;
     }
   }
 

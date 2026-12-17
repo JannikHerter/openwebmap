@@ -194,9 +194,10 @@ services:
       # an address). Empty: the project's page on GitHub
       PLACES_USER_AGENT: "${PLACES_USER_AGENT:-}"
       # V8 heap cap (MB). Live heap ~210 MB, mostly the charging feeds, ~300 MB while the
-      # German live charging snapshot downloads (every 6 h; docs/hosting.md); the Swiss charge
-      # points add ~5 MB, and ~40 MB for the second their file (every 6 h) is parsed
-      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"
+      # German live charging snapshot downloads (every 6 h). Garbage fills the heap up to the
+      # cap, and up to ~240 MB come on top of it: at 512 the container went over its 768 MB and
+      # was killed (docs/hosting.md#places-memory)
+      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-432}"
     volumes:
       - ../data/places-cache:/data/places-cache
       # the map data, read-only, at the path the gateway has it
