@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChargeLocation } from "@openwebmap/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   evseState,
   newer,
@@ -566,7 +566,9 @@ describe("OcpdbFeed", () => {
     expect(await feed.poll()).toBeGreaterThan(0);
     const polls = calls.filter((c) => c.startsWith("/v1/evses"));
     expect(polls).toHaveLength(1);
-    expect(polls[0]).toMatch(/modified_since=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ&sorted_by=modified/);
+    expect(polls[0]).toMatch(
+      /modified_since=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ&sorted_by=last_updated/,
+    );
     expect(polls[0]).toMatch(/limit=499/);
     expect(polls[0]).not.toMatch(/offset=/);
     const after = store.inBbox(9.6, 48.7, 9.62, 48.73).locations.find((l) => l.id === loc.id);
@@ -610,7 +612,7 @@ describe("OcpdbFeed", () => {
     expect(enbwSite()?.connectors.some((c) => c.available !== undefined)).toBe(true);
   });
 
-  /** `/v1/evses` as the OCPDB answers it: changes since a second, oldest first, one page. */
+  /** `/v1/evses` as the OCPDB answers it: one page of the changes, by report time. */
   const evsesOf = (records: RawEvse[], impl: typeof fetch) => {
     const asked: URLSearchParams[] = [];
     const served = (async (input: string | URL, init?: RequestInit) => {
@@ -619,11 +621,11 @@ describe("OcpdbFeed", () => {
       const q = url.searchParams;
       asked.push(q);
       const since = Date.parse(q.get("modified_since") ?? "");
-      const statuses = q.get("statuses")?.split(",");
+      const reported = (r: RawEvse) => Date.parse(r.last_updated ?? "");
+      const after = Date.parse(q.get("last_updated_since") ?? "1970-01-01T00:00:00Z");
       const items = records
-        .filter((r) => Date.parse(r.modified_at ?? "") >= since)
-        .filter((r) => !statuses || statuses.includes(r.status ?? ""))
-        .sort((x, y) => Date.parse(x.modified_at ?? "") - Date.parse(y.modified_at ?? ""));
+        .filter((r) => Date.parse(r.modified_at ?? "") >= since && reported(r) > after)
+        .sort((x, y) => reported(x) - reported(y));
       const limit = Number(q.get("limit"));
       return new Response(
         JSON.stringify({ items: items.slice(0, limit), total_count: items.length }),
@@ -638,15 +640,20 @@ describe("OcpdbFeed", () => {
     evse_id: "DE*EBW*E914081*1",
     status: "CHARGING",
     status_last_updated: "2026-12-01T00:00:00Z",
+    last_updated: "2026-12-01T00:00:00Z",
     modified_at: soon(10),
     ...more,
   });
-  const others = (n: number, modified_at: string, status = "AVAILABLE"): RawEvse[] =>
+  /** Points we don't have, all changed at once, `perSecond` of them reported in each second. */
+  const others = (n: number, perSecond: number): RawEvse[] =>
     Array.from({ length: n }, (_, i) => ({
-      uid: `${status}-${modified_at}-${i}`,
+      uid: `other-${i}`,
       evse_id: `DE*XYZ*${i}`,
-      status,
-      modified_at,
+      status: "AVAILABLE",
+      last_updated: new Date(
+        Date.UTC(2026, 11, 2) + Math.floor(i / perSecond) * 1000,
+      ).toISOString(),
+      modified_at: soon(5),
     }));
   const freeAt = (store: ChargingStore) =>
     store
@@ -676,48 +683,36 @@ describe("OcpdbFeed", () => {
     expect(freeAt(store)).toBe(before - 1);
   });
 
-  it("looks back a minute, and five every tenth time, for changes that show late", async () => {
-    const newest = Math.floor(Date.now() / 1000) + 10;
-    const at = new Date(newest * 1000).toISOString();
-    const { served, asked } = evsesOf([point({ modified_at: at })], api().impl);
-    const feed = new OcpdbFeed(new ChargingStore("test"), "test", served, undefined, {
-      retryMs: 1,
-    });
-    await feed.snapshot();
-    for (let i = 0; i < 12; i++) await feed.poll();
-    const back = asked.map((q) => newest - Date.parse(q.get("modified_since") ?? "") / 1000);
-    expect(back.slice(1)).toEqual([60, 60, 60, 60, 60, 60, 60, 60, 60, 300, 60]);
+  it("finds a change that showed late with the half-hourly look back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const records = [...others(1, 1)];
+      const { served } = evsesOf(records, api().impl);
+      const store = new ChargingStore("test");
+      const feed = new OcpdbFeed(store, "test", served, undefined, { retryMs: 1 });
+      await feed.snapshot();
+      const before = freeAt(store);
+      await feed.poll();
+      // written four minutes before the newest change we saw, visible only now
+      records.push(point({ modified_at: soon(-235) }));
+      expect(await feed.poll()).toBe(0);
+      vi.setSystemTime(Date.now() + 31 * 60_000);
+      expect(await feed.poll()).toBe(1);
+      expect(freeAt(store)).toBe(before - 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("goes on from a full page's last change, without an offset", async () => {
+  it("gets all pages of a burst, without an offset", async () => {
     const records = [
-      ...others(400, soon(1)),
-      ...others(400, soon(3)),
-      ...others(400, soon(5)),
-      point({ modified_at: soon(7) }),
-    ];
-    const { served, asked } = evsesOf(records, api().impl);
-    const store = new ChargingStore("test");
-    const feed = new OcpdbFeed(store, "test", served, undefined, { retryMs: 1 });
-    await feed.snapshot();
-    const before = freeAt(store);
-    await feed.poll();
-    expect(freeAt(store)).toBe(before - 1);
-    expect(asked.length).toBeGreaterThan(2);
-    expect(asked.some((q) => q.has("offset") || Number(q.get("limit")) >= 500)).toBe(false);
-  });
-
-  it("gets past a second with more changes than a page", async () => {
-    const at = soon(5);
-    const records = [
-      ...others(450, at),
-      ...others(300, at, "UNKNOWN"),
-      point({ modified_at: at }),
+      ...others(1400, 90),
+      point({}),
       point({
         uid: "262347501",
         evse_id: "DE*EBW*E914081*2",
         status: "OUTOFORDER",
-        modified_at: soon(8),
+        last_updated: "2026-12-03T00:00:00Z",
       }),
     ];
     const { served, asked } = evsesOf(records, api().impl);
@@ -727,39 +722,44 @@ describe("OcpdbFeed", () => {
     const before = freeAt(store);
     expect(await feed.poll()).toBe(2);
     expect(freeAt(store)).toBe(before - 2);
-    expect(asked.filter((q) => q.has("statuses"))).toHaveLength(3);
+    expect(asked.some((q) => q.has("offset") || Number(q.get("limit")) >= 500)).toBe(false);
   });
 
-  it("asks for a bigger page when one state alone has more changes in a second", async () => {
-    const at = soon(5);
-    const records = [
-      ...others(700, at, "CHARGING"),
-      point({ modified_at: at }),
-      point({
-        uid: "262347501",
-        evse_id: "DE*EBW*E914081*2",
-        status: "OUTOFORDER",
-        modified_at: soon(8),
-      }),
-    ];
-    const { served, asked } = evsesOf(records, api().impl);
-    let refuse = true;
-    const limited = (async (input: string | URL, init?: RequestInit) =>
-      refuse && String(input).includes("limit=1000&statuses=")
-        ? new Response("Too many bulk requests.", { status: 429 })
-        : served(input, init)) as typeof fetch;
-    const store = new ChargingStore("test");
-    const feed = new OcpdbFeed(store, "test", limited, undefined, { retryMs: 1 });
-    await feed.snapshot();
-    const before = freeAt(store);
-    // refused while a snapshot runs: the poll goes on with later changes …
-    expect(await feed.poll()).toBe(1);
-    expect(freeAt(store)).toBe(before - 1);
-    // … and the next one looks at that second again
-    refuse = false;
-    expect(await feed.poll()).toBe(1);
-    expect(freeAt(store)).toBe(before - 2);
-    expect(asked.filter((q) => q.get("limit") === "1000")).toHaveLength(1);
+  it("gets a new site's changes from while the snapshot that brought it was downloading", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const records: RawEvse[] = [];
+      const { impl } = api();
+      const { served } = evsesOf(records, impl);
+      const store = new ChargingStore("test");
+      let first = true;
+      let feed: OcpdbFeed;
+      const slow = (async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/v1/locations") && url.includes("datex2_enbw")) {
+          // EnBW's site is new in the second snapshot; an hour passes after its page was made,
+          // with polls that see its change and later ones
+          if (first) return new Response(JSON.stringify({ items: [], next_offset: null }));
+          const page = await served(input, init);
+          records.push(point({ modified_at: soon(60) }));
+          vi.setSystemTime(Date.now() + 3600_000);
+          records.push(...others(1, 1));
+          await feed.poll();
+          return page;
+        }
+        return served(input, init);
+      }) as typeof fetch;
+      feed = new OcpdbFeed(store, "test", slow, undefined, { retryMs: 1 });
+      await feed.snapshot();
+      expect(freeAt(store)).toBe(-1);
+      first = false;
+      await feed.snapshot();
+      const before = freeAt(store);
+      expect(await feed.poll()).toBe(1);
+      expect(freeAt(store)).toBe(before - 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("starts from an old cache: no hourly price read as one per minute, states by EVSE id", async () => {
@@ -858,23 +858,23 @@ describe("OcpdbFeed", () => {
   });
 
   it.each([503, 429])(
-    "shows the states a poll applied even when a later page fails (%i), and goes on there",
+    "shows the states a poll applied even when a later page fails (%i), and gets the rest next time",
     async (status) => {
       const records = [
-        point({ modified_at: soon(1) }),
-        ...others(498, soon(100)),
+        point({}),
+        ...others(600, 1),
         point({
           uid: "262347501",
           evse_id: "DE*EBW*E914081*2",
           status: "BLOCKED",
-          modified_at: soon(200),
+          last_updated: "2026-12-03T00:00:00Z",
         }),
       ];
       const { served, asked } = evsesOf(records, api().impl);
       let failing = true;
       const flaky = (async (input: string | URL, init?: RequestInit) =>
-        failing && String(input).includes("/v1/evses") && asked.length === 1
-          ? new Response("unavailable", { status })
+        failing && asked.length === 1
+          ? new Response("no", { status })
           : served(input, init)) as typeof fetch;
       const store = new ChargingStore("test");
       const feed = new OcpdbFeed(store, "test", flaky, undefined, { retryMs: 1 });
@@ -885,10 +885,6 @@ describe("OcpdbFeed", () => {
       failing = false;
       expect(await feed.poll()).toBe(1);
       expect(freeAt(store)).toBe(before - 2);
-      // the next poll went on near the last page's newest change, not from the start
-      expect(Date.parse(asked[1]?.get("modified_since") ?? "")).toBeGreaterThan(
-        Date.parse(soon(0)),
-      );
     },
   );
 });

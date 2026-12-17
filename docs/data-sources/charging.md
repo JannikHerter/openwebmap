@@ -61,25 +61,27 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   (the polls update the first). It is kept on disk
   (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes; where a status poll
   brought a newer state during the download, that one is kept.
-- **States**, every minute: `/v1/evses?source_uids=…&modified_since=…&sorted_by=modified&limit=499`,
+- **States**, every minute: `/v1/evses?source_uids=…&modified_since=…&sorted_by=last_updated&limit=499`,
   the charge points the OCPDB **changed** since the last poll (the filter exists since OCPDB
   2.18.0, 2026-12-15; we had asked for it). `modified_at` is the OCPDB's time, so a report that
   arrives late isn't missed, as it was with the filter by report time that we used before
   (`evse_status_last_updated_since`): of 9,000 points that changed within ten minutes on
   2026-12-17, 23 % had another state in our data, and 45 % of those were reports more than an
   hour old. The OCPDB's record replaces ours, whatever the operator's report time says.
-  - A full page goes on from its last `modified_at`. An `offset` or a `limit` ≥ 500 would be a
-    bulk request, and the one slot for those belongs to the snapshot. About once a minute the
-    OCPDB writes more than 499 points in one second (Eco-Movement's imports, up to ~1,000): that
-    second is asked for in three parts by `statuses`, and a part that is still full once with
-    `limit=1000`, a bulk request that is refused while a snapshot runs (the next polls look at
-    the second again).
+  - The pages follow the report time: the next one asks for `last_updated_since` the last entry
+    (a second earlier: the filter is "later than"). An `offset` or a `limit` ≥ 500 would be a
+    bulk request, and the snapshot needs those. Paging by `modified_at` doesn't work: the OCPDB
+    writes up to ~1,000 points in one second (Eco-Movement's imports), more than a page, while
+    at most ~100 share a report second.
   - Changes show when their transaction is done: 0.7 % of them more than a minute after
     `modified_at`, at most 4 minutes (measured over 5 minutes). So a poll looks back a minute
-    from the newest change it has seen, and every tenth one 5 minutes.
-  - About 2,000 points change a minute in the daytime: ~10 requests of ~25 kB gzip a minute.
-    MobiData BW's limit is 600 requests a minute over all endpoints, next to the bulk limit; its
-    own [access guide](https://github.com/binary-butterfly/ocpdb/blob/main/docs/access_strategies.md)
+    from the newest change it has seen, and every half hour one goes back to the last such look
+    and 5 minutes more. The first poll after a snapshot gets everything since the download
+    began: points that are new in it have missed the polls meanwhile.
+  - About 2,000 points change a minute in the daytime: ~10 requests of ~25 kB gzip a minute
+    (an hour's changes: ~110 requests). MobiData BW's limit is 600 requests a minute over all
+    endpoints, next to the bulk limit (counted from the end of the last bulk request); its own
+    [access guide](https://github.com/binary-butterfly/ocpdb/blob/main/docs/access_strategies.md)
     recommends the EVSE list every minute with a look-back of 5–15 minutes.
   - MobiData BW asks for a User-Agent with a contact address: set `PLACES_USER_AGENT` in
     `infra/.env` ([hosting.md](../hosting.md#deploying)).
