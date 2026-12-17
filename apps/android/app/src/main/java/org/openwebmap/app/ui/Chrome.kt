@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -585,6 +586,8 @@ private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (Stri
 /** While composed, the photos' credit stands on the map: after 5 seconds it can move behind the ⓘ button. */
 @Composable
 internal fun CreditTimeout(onSeen: () -> Unit) {
+    // (not in the background, nor under a full-screen dialog: it counts anew afterwards)
+    if (!LocalWindowInfo.current.isWindowFocused) return
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(Unit) {
         delay(accessibility?.calculateRecommendedTimeoutMillis(5_000L, containsText = true) ?: 5_000L)

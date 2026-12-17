@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -84,8 +85,8 @@ class ImageryCreditTest {
         compose.onNodeWithTag("layersSheet").assertDoesNotExist()
         compose.onNodeWithTag("imageryCredit").assertIsDisplayed()
 
-        compose.mainClock.advanceTimeBy(6_000)
-        compose.onNodeWithTag("imageryCredit").assertDoesNotExist()
+        // (the window takes a moment to have the focus back: no fixed advance of the clock)
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("imageryCredit").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("mapCredits").performClick()
         compose.onNodeWithTag("imageryCreditInView").assertIsDisplayed().assertTextEquals(note)
     }
