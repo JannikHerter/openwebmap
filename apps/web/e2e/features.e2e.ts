@@ -39,8 +39,16 @@ test("navigation shows the speed limit and the current speed", async ({ page, is
   }
 });
 
-test("short landscape screens keep both turns, speed and position in view", async ({ page }) => {
+test("short landscape screens keep both turns, speed and position in view", async ({
+  page,
+  isMobile,
+}) => {
   await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+  if (isMobile) {
+    await page.route(/\/api\/traffic\/v1\/(events\?|flow\/)/, (route) =>
+      route.fulfill({ status: 503 }),
+    );
+  }
   // Keep the exit within 600 m so its sign and the following turn show together.
   const shape = encodePolyline(
     [
@@ -79,7 +87,10 @@ test("short landscape screens keep both turns, speed and position in view", asyn
   await expect(page.locator(".nav-main")).toContainText("Zoobrücke", { timeout: 20_000 });
   await expect(page.locator(".speed-sign")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".nav-then")).toBeVisible();
+  const alert = page.locator(".traffic-alert");
+  if (isMobile) await expect(alert).toBeVisible();
   for (const viewport of [
+    { width: 750, height: 338 },
     { width: 320, height: 256 },
     { width: 450, height: 350 },
     { width: 568, height: 320 },
@@ -102,6 +113,12 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     expect(marker.x + marker.width).toBeLessThanOrEqual(footer.x);
     for (const button of await page.locator(".nav-footer button").all()) {
       await button.click({ trial: true });
+    }
+    if (isMobile) {
+      // The warning can be in the viewport but hidden behind the turn banner.
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await alert.locator("span").click({ trial: true });
+      await alert.getByRole("button").click({ trial: true });
     }
   }
 });

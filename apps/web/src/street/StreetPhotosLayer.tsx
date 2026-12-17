@@ -145,7 +145,7 @@ export function StreetPhotosLayer() {
     );
   if (failed)
     return (
-      <div className="radar-bar traffic-alert" role="status">
+      <div className="radar-bar street-alert" role="status">
         <span>{t("streetPhotosUnavailable")}</span>
       </div>
     );
