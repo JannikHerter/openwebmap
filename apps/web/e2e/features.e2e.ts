@@ -13,16 +13,46 @@ function routeBodies(page: Page): Array<Record<string, unknown>> {
   return bodies;
 }
 
-test("navigation shows the speed limit and the current speed", async ({ page }) => {
+test("navigation shows the speed limit and the current speed", async ({ page, isMobile }) => {
+  if (isMobile) {
+    await page.setViewportSize({ width: 338, height: 750 });
+    // The warning waits for both requests, even when the events request fails.
+    await page.route(
+      (url) =>
+        url.pathname === "/api/traffic/v1/events" ||
+        url.pathname.startsWith("/api/traffic/v1/flow/"),
+      (route) => route.fulfill({ status: 503 }),
+    );
+  }
   await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=1&")}`);
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
   await expect(page.locator(".navigation .speed-sign")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".navigation .speed-sign")).toHaveText(/^\d+$/);
   await expect(page.locator(".navigation .speedometer")).toContainText("km/h");
+  if (isMobile) {
+    // The sign used to cover the last line of the traffic warning on narrow phones.
+    const alert = page.locator(".traffic-alert");
+    await expect(alert).toContainText("Live traffic can't be loaded");
+    const bottom = await alert.evaluate((el) => el.getBoundingClientRect().bottom);
+    const top = await page.locator(".nav-speed").evaluate((el) => el.getBoundingClientRect().top);
+    expect(bottom).toBeLessThanOrEqual(top);
+  }
 });
 
-test("short landscape screens keep the turn, next turn and speed in view", async ({ page }) => {
+test("short landscape screens keep both turns, speed and position in view", async ({
+  page,
+  isMobile,
+}) => {
   await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+  if (isMobile) {
+    await page.route(/\/api\/traffic\/v1\/(events\?|flow\/)/, (route) =>
+      route.fulfill({ status: 503 }),
+    );
+    await page.addInitScript(() =>
+      localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true })),
+    );
+    await page.route("**/api/places/v1/street/tiles/**", (route) => route.fulfill({ status: 503 }));
+  }
   // Keep the exit within 600 m so its sign and the following turn show together.
   const shape = encodePolyline(
     [
@@ -61,9 +91,13 @@ test("short landscape screens keep the turn, next turn and speed in view", async
   await expect(page.locator(".nav-main")).toContainText("Zoobrücke", { timeout: 20_000 });
   await expect(page.locator(".speed-sign")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".nav-then")).toBeVisible();
+  const alert = page.locator(".traffic-alert");
+  if (isMobile) await expect(alert).toBeVisible();
   for (const viewport of [
+    { width: 750, height: 338 },
     { width: 320, height: 256 },
     { width: 450, height: 350 },
+    { width: 568, height: 320 },
   ]) {
     await page.setViewportSize(viewport);
     for (const selector of [".nav-main", ".nav-sign", ".nav-then", ".speed-sign", ".speedometer"]) {
@@ -72,6 +106,27 @@ test("short landscape screens keep the turn, next turn and speed in view", async
     const turn = await page.locator(".nav-then").boundingBox();
     const speed = await page.locator(".nav-speed").boundingBox();
     expect(turn && speed && turn.y + turn.height <= speed.y).toBe(true);
+    // Inside the viewport can still mean behind the banner or trip bar.
+    const banner = await page.locator(".nav-banner").boundingBox();
+    const footer = await page.locator(".nav-footer").boundingBox();
+    await expect(page.locator(".nav-position")).toBeInViewport({ ratio: 1 });
+    const marker = await page.locator(".nav-position").boundingBox();
+    if (!banner || !speed || !footer || !marker) throw new Error("Missing navigation overlay");
+    expect(marker.y >= banner.y + banner.height || marker.x >= banner.x + banner.width).toBe(true);
+    expect(marker.x).toBeGreaterThanOrEqual(speed.x + speed.width);
+    expect(marker.x + marker.width).toBeLessThanOrEqual(footer.x);
+    for (const button of await page.locator(".nav-footer button").all()) {
+      await button.click({ trial: true });
+    }
+    if (isMobile) {
+      // The warning can be in the viewport but hidden behind the turn banner.
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await alert.locator("span").click({ trial: true });
+      await alert.getByRole("button").click({ trial: true });
+      await page
+        .getByText("Straßenfotos können gerade nicht geladen werden.")
+        .click({ trial: true });
+    }
   }
 });
 
@@ -579,6 +634,52 @@ test("typing a category word (in German) offers the nearby category", async ({ p
   );
 });
 
+test("Back from a nearby pharmacy returns to the filtered list at its original centre", async ({
+  page,
+}) => {
+  const centres = new Set<string>();
+  await page.route("**/api/search/reverse?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.getAll("osm_tag").includes("amenity:pharmacy")) return route.fallback();
+    centres.add(`${params.get("lon")},${params.get("lat")}`);
+    const features = ["Markt-Apotheke", "Park-Apotheke"].map((name, i) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [9.48 + i * 0.005, 48.276] },
+      properties: {
+        osm_type: "N",
+        osm_id: i + 1,
+        osm_key: "amenity",
+        osm_value: "pharmacy",
+        name,
+        extra: { opening_hours: i === 0 ? "off" : "24/7" },
+      },
+    }));
+    return route.fulfill({ json: { type: "FeatureCollection", features } });
+  });
+  await page.goto("/#map=15/48.276/9.478");
+  await page.getByRole("combobox").fill("Apotheke");
+  await page.getByRole("option").filter({ hasText: "Pharmacies" }).click();
+  const names = page.locator(".category .result-name");
+  await expect(names).toHaveText(["Markt-Apotheke", "Park-Apotheke"]);
+  const open = page.getByRole("button", { name: "Open now", exact: true });
+  await open.click();
+  await expect(names).toHaveText(["Park-Apotheke"]);
+  await names.click();
+  await expect(page.locator(".place-card h2")).toHaveText("Park-Apotheke");
+  await page.locator(".search-bar").getByRole("button", { name: "Back" }).click();
+  await expect(open).toHaveAttribute("aria-pressed", "true");
+  await expect(names).toHaveText(["Park-Apotheke"]);
+  // The card is still reachable with Forward. Escape follows the same path as its arrow.
+  await page.goForward();
+  await expect(page.locator(".place-card h2")).toHaveText("Park-Apotheke");
+  await page.keyboard.press("Escape");
+  await expect(names).toHaveText(["Park-Apotheke"]);
+  expect(centres.size).toBe(1);
+  // One step back from the list leaves it, without reopening the same card.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
+});
+
 test("typing a chain's name offers all its stores, nearest first (IKEA)", async ({ page }) => {
   // the geocoder's /brand (stubbed: the dev gateway may not pass it on yet)
   const store = (id: number, city: string, lon: number, lat: number) => ({
@@ -680,7 +781,14 @@ test("nearby cuisine searches by name while the radius is still being decided", 
       return route.fulfill({ json: { features: [] } });
     const restaurant = (id: number, name: string, offset: number) => ({
       geometry: { coordinates: [Number(params.get("lon")) + offset, Number(params.get("lat"))] },
-      properties: { osm_type: "N", osm_id: id, osm_key: "amenity", osm_value: "restaurant", name },
+      properties: {
+        osm_type: "N",
+        osm_id: id,
+        osm_key: "amenity",
+        osm_value: "restaurant",
+        name,
+        ...(id === 1 ? { city: "Köln" } : { locality: "Kalk" }),
+      },
     });
     if (url.pathname.endsWith("/reverse")) {
       asked.add("radius");
@@ -706,8 +814,14 @@ test("nearby cuisine searches by name while the radius is still being decided", 
     .getByRole("option", { name: /Nearby/ })
     .first()
     .click();
+  const pizza = page.getByRole("button", { name: "Pizza", exact: true });
   try {
     await expect.poll(() => [...asked].sort()).toEqual(["pizza", "pizzeria", "radius"]);
+    // On phones the sheet used to grow under the pointer, moving the filter away mid-click.
+    if (isMobile) {
+      await pizza.hover();
+      await page.mouse.down();
+    }
   } finally {
     release();
   }
@@ -715,7 +829,11 @@ test("nearby cuisine searches by name while the radius is still being decided", 
     "Pizza Napoli",
     "Pizzeria Roma",
   ]);
-  if (devBuild && !isMobile) {
+  await expect(page.locator(".category .result-address")).toHaveText([/Köln · /, /Kalk · /]);
+  if (isMobile) {
+    await page.mouse.up();
+    await expect(pizza).toHaveAttribute("aria-pressed", "false");
+  } else if (devBuild) {
     const highlighted = () =>
       page.evaluate(() => {
         const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
@@ -748,7 +866,8 @@ test("natural-language search: modifiers become filters, words OSM can't answer 
   const terrace = page.getByRole("button", { name: "Outdoor seating", pressed: true });
   await expect(terrace).toBeVisible();
   await expect(page.locator(".intent-note")).toContainText("Prices aren't in OpenStreetMap");
-  // The mobile sheet grows when results arrive, moving the button mid-click.
+  // The pizza test clicks as results arrive. Here, switch the filter off after the search,
+  // even when no cafés are open.
   await expect(page.locator(".category").getByText("Searching…", { exact: true })).toBeHidden({
     timeout: 20_000,
   });

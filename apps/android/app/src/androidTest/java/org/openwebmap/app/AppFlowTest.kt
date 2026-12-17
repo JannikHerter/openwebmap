@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.graphics.Insets
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -1090,6 +1092,42 @@ class AppFlowTest {
     }
 
     @Test
+    fun fuelReportKeepsThePriceInView() {
+        org.junit.Assume.assumeFalse("the recorded station", live)
+        launch()
+        val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
+        val model = vm()
+        compose.runOnIdle { model.showPlace(station) }
+        waitForTag("fuelReport")
+        scrollToInSheet("fuelReport").performClick()
+        waitForTag("fuelReportDialog")
+        val field = compose.onNodeWithTag("fuelReportValue")
+        val node = field.assertIsDisplayed().fetchSemanticsNode()
+        val fullHeight = node.size.height
+        // A late keyboard inset can resize the dialog again after we scroll to the hint.
+        // Keep the field focused and simulate the keyboard with a single window resize.
+        val root = node.root as ViewRootForTest
+        val window = compose.runOnIdle {
+            (root.view.parent as DialogWindowProvider).window.apply {
+                addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            }
+        }
+        field.performTextInput("1,709")
+
+        val available = with(compose.density) { 336.dp.roundToPx() }
+        compose.runOnIdle {
+            window.setGravity(android.view.Gravity.TOP)
+            window.setLayout(window.attributes.width, available)
+        }
+        compose.waitUntil("dialog resized", 5_000) {
+            compose.onNodeWithTag("fuelReportDialog").fetchSemanticsNode().size.height <= available
+        }
+        assertEquals(fullHeight.toFloat(), field.assertIsFocused().fetchSemanticsNode().boundsInRoot.height, 1f)
+        compose.onNodeWithText(app.getString(R.string.fuelReportHint)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+    }
+
+    @Test
     fun openNowLooksFurtherWhenTheNearbyPlacesAreAllClosed() {
         launch()
         // around a place: 3 km first (around the view it depends on the zoom)
@@ -2050,6 +2088,8 @@ class AppFlowTest {
         waitForTag("addPlacePanel")
         compose.onNodeWithTag("addPlaceSend").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("addPlaceName").performScrollTo().performTextInput("Physio Müller")
+        // The keyboard can move the sheet between Compose locating the kind button and tapping it.
+        Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("addPlaceKind").performScrollTo().performClick()
         compose.onNodeWithTag("addPlaceKind:physiotherapist").performScrollTo().performClick()
         compose.onNodeWithTag("addPlacePhone").performScrollTo().performTextInput("0221 123456")

@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -31,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ComplaintResult
@@ -162,7 +166,7 @@ private fun FuelReportDialog(vm: AppViewModel, station: FuelStation, onClose: ()
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.fuelReport)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(listOfNotNull(station.name, station.address).joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (result == ComplaintResult.SENT) {
                     Text(stringResource(R.string.fuelReportSent), Modifier.padding(top = 8.dp).testTag("fuelReportSent"))
@@ -224,6 +228,8 @@ private fun FuelReportDialog(vm: AppViewModel, station: FuelStation, onClose: ()
             }
         },
         dismissButton = { if (result != ComplaintResult.SENT) TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
-        modifier = Modifier.testTag("fuelReportDialog"),
+        // Let Compose handle the keyboard insets so the body keeps the focused field in view.
+        properties = DialogProperties(decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding().testTag("fuelReportDialog"),
     )
 }

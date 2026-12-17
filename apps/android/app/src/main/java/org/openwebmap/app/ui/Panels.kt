@@ -924,7 +924,8 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                 Box(Modifier.animateItem()) {
                     PlaceRow(
                         place,
-                        (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin,
+                        // its own kind's icon: a drugstore among the pharmacies isn't one
+                        placeIcon(place, (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin),
                         onClick = { vm.showPlace(place) },
                         // from where the list was searched, as it is ordered (web: the search centre)
                         trailing = (near?.lngLat ?: ui.categoryAt ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
@@ -1371,20 +1372,21 @@ fun ServerField(initial: String, onSave: (String) -> Boolean) {
     }
 }
 
-/** An icon for what a place is (by its OpenStreetMap tag), the pin for anything else. */
-internal fun placeIcon(place: Place): Int {
-    val category = place.category ?: return R.drawable.ic_pin
+/** An icon for what a place is (by its OpenStreetMap tag), [fallback] for anything else. */
+internal fun placeIcon(place: Place, @DrawableRes fallback: Int = R.drawable.ic_pin): Int {
+    val category = place.category ?: return fallback
     val value = category.substringAfter('=', "")
     return when {
         value in setOf("bus_stop", "bus_station") -> R.drawable.ic_bus
         value == "tram_stop" -> R.drawable.ic_tram
         isTransitStop(place) || value == "train_station" -> R.drawable.ic_train
-        value in setOf("cafe", "ice_cream") -> R.drawable.ic_cafe
-        value in setOf("restaurant", "fast_food", "bakery", "pub", "bar", "biergarten") -> R.drawable.ic_food
+        value in setOf("cafe", "bakery", "ice_cream") -> R.drawable.ic_cafe
+        value in setOf("restaurant", "fast_food", "pub", "bar", "biergarten") -> R.drawable.ic_food
         value in setOf("supermarket", "convenience", "greengrocer") -> R.drawable.ic_cart
         value == "fuel" -> R.drawable.ic_fuel
         value in setOf("parking", "parking_entrance") -> R.drawable.ic_parking
         value == "pharmacy" -> R.drawable.ic_pharmacy
+        value == "chemist" -> R.drawable.ic_drugstore
         value in setOf("hotel", "guest_house", "hostel", "motel") -> R.drawable.ic_bed
         value == "charging_station" -> R.drawable.ic_charging
         value == "atm" -> R.drawable.ic_atm
@@ -1392,6 +1394,6 @@ internal fun placeIcon(place: Place): Int {
         value in setOf("aerodrome", "airport") -> R.drawable.ic_plane
         value in setOf("ferry_terminal") -> R.drawable.ic_ferry
         value in setOf("peak", "mountain_range") -> R.drawable.ic_mountain
-        else -> R.drawable.ic_pin
+        else -> fallback
     }
 }

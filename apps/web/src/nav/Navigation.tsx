@@ -1,5 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
 import {
@@ -30,6 +31,7 @@ import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { gpsLost, usablePosition } from "./gps.ts";
+import { positionIcons } from "./positionIcons.ts";
 import {
   remainingTime,
   snapAhead,
@@ -376,6 +378,42 @@ function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?:
   );
 }
 
+function positionIcon(costing: string, wheelchair: boolean) {
+  switch (costing) {
+    case "bicycle":
+      return positionSvg("bike", t("bike"));
+    case "pedestrian":
+      return wheelchair
+        ? positionSvg("wheelchair", t("wheelchair"))
+        : positionSvg("walk", t("walk"));
+    case "motorcycle":
+      return positionSvg("motorcycle", t("vehicleMotorcycle"));
+    case "motor_scooter":
+      return positionSvg("moped", t("vehicleScooterShort"));
+    case "truck":
+      return positionSvg("truck", t("vehicleTruckShort"));
+    default:
+      return positionSvg("car", t("car"));
+  }
+}
+
+function positionSvg(name: keyof typeof positionIcons, label: string) {
+  return (
+    <svg role="img" aria-label={label} viewBox="0 0 48 48" width="48" height="48">
+      {positionIcons[name].map(({ fill, d, outline }) => (
+        <path
+          key={fill + d}
+          fill={fill}
+          d={d}
+          stroke={outline ? fill : "none"}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+      ))}
+    </svg>
+  );
+}
+
 export function Navigation() {
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
@@ -405,6 +443,11 @@ export function Navigation() {
   const [following, setFollowing] = useState(true);
   const spoken = useRef(new Set<string>());
   const marker = useRef<maplibregl.Marker | null>(null);
+  const [markerElement] = useState(() => {
+    const el = document.createElement("div");
+    el.className = "marker nav-position";
+    return el;
+  });
   const shape = route?.shape;
   const cum = useMemo(() => (shape ? cumulative(shape) : []), [shape]);
   const total = cum[cum.length - 1] ?? 0;
@@ -527,24 +570,42 @@ export function Navigation() {
     const position =
       progress && progress.snap.distanceM < OFF_ROUTE_M ? progress.snap.point : fix.lngLat;
     if (!marker.current) {
-      const el = document.createElement("div");
-      el.className = "marker nav-position";
-      marker.current = new gl.Marker({ element: el, rotationAlignment: "map" })
+      marker.current = new gl.Marker({
+        element: markerElement,
+        rotationAlignment: "map",
+        pitchAlignment: "viewport",
+      })
         .setLngLat(position)
         .addTo(map);
     }
     marker.current.setLngLat(position).setRotation(progress?.bearing ?? 0);
     if (!following) return;
     const fast = (fix.speedMps ?? 0) > 22;
-    map.easeTo({
-      center: position,
-      bearing: progress?.bearing ?? map.getBearing(),
-      pitch: 50,
-      zoom: fast ? 15.5 : 17,
-      padding: { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
-      duration: 900,
-    });
-  }, [map, fix, progress, following]);
+    const follow = (duration: number) => {
+      // Narrow landscape: the bottom row leaves a gap for the marker in its centre.
+      const landscape = matchMedia("(max-height: 480px) and (orientation: landscape)").matches;
+      const compact = landscape && matchMedia("(max-width: 540px)").matches;
+      map.easeTo({
+        center: position,
+        bearing: progress?.bearing ?? map.getBearing(),
+        pitch: 50,
+        zoom: fast ? 15.5 : 17,
+        padding: compact
+          ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
+          : { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
+        // The marker moves immediately on each fix. Easing across a turn would
+        // put it behind the buttons until the camera caught up.
+        duration: landscape ? 0 : duration,
+      });
+    };
+    follow(900);
+    // Rotation can move the controls even with no new GPS fix.
+    const resize = () => follow(0);
+    map.on("resize", resize);
+    return () => {
+      map.off("resize", resize);
+    };
+  }, [map, fix, progress, following, markerElement]);
 
   // the way driven in another colour than the way ahead; up to where the marker is (off the
   // route: the last spot on it)
@@ -952,6 +1013,7 @@ export function Navigation() {
 
   return (
     <section className="navigation" aria-label={t("start")}>
+      {route && createPortal(positionIcon(route.costing, options.wheelchair), markerElement)}
       <div className="nav-banner" aria-live="polite">
         {gps.problem ? (
           <div className="nav-gps" role="alert">

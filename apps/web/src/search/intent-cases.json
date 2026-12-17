@@ -60,6 +60,8 @@
   },
   { "q": "atm near me", "intent": { "categories": ["atm"], "nearMe": true } },
   { "q": "gas station open 24 hours", "intent": { "categories": ["fuel"], "filters": ["allDay"] } },
+  { "q": "charging stations", "intent": { "categories": ["charging"] } },
+  { "q": "charging stations near me", "intent": { "categories": ["charging"], "nearMe": true } },
   {
     "q": "takeaway pizza",
     "intent": { "categories": ["restaurant"], "cuisine": "pizza", "filters": ["takeaway"] }

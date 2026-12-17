@@ -52,6 +52,9 @@ if (
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",
     "apps/android/scripts/light-avd.sh",
+    // download-addresses.sh runs the real converter and its register parsers.
+    "apps/geocoder/addresses/convert.ts",
+    "apps/geocoder/addresses/registers.ts",
     // the Overture categories are POI kinds of the map's, and the apps' sources the SQL's
     "apps/web/src/map/basemap/pois.ts",
     "apps/web/src/place/overture.ts",

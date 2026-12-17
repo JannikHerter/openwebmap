@@ -16,6 +16,7 @@ import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.navigationPuck
 import kotlin.math.roundToInt
 
 /**
@@ -310,7 +311,7 @@ class CarMap(
         }
         // on the route with its direction while navigating, the device's own position otherwise
         val puck = if (nav != null) {
-            nav.position?.let { MePuck(it, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0) }
+            nav.navigationPuck()
         } else {
             fix?.let { MePuck(it.lngLat, it.accuracyM, null) }
         }

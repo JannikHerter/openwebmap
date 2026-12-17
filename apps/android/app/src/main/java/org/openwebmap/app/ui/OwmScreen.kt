@@ -112,6 +112,7 @@ import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.location.declinationAt
 import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.map.WaypointHit
@@ -890,7 +891,7 @@ private fun MotionEffects(
     PositionEffects(c, nav, shownFix, headingState, following)
 }
 
-/** A compass update should only move the dot. On foot it shows which way the phone points. */
+/** Compass updates move the beam independently of the vehicle or walking direction. */
 @Composable
 private fun PositionEffects(c: MapController, nav: NavState?, shownFix: State<Fix?>, headingState: State<Double?>, following: Boolean) {
     val fix = if (nav == null) shownFix.value else null
@@ -900,12 +901,7 @@ private fun PositionEffects(c: MapController, nav: NavState?, shownFix: State<Fi
         if (here != null && heading != null) declinationAt(here) else 0.0
     }
     val compass = heading?.let { (it + declination).mod(360.0) }
-    val puck = when {
-        here == null -> null
-        nav == null -> MePuck(here, fix?.accuracyM, null, compass)
-        compass != null -> MePuck(here, null, null, compass)
-        else -> MePuck(here, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0)
-    }
+    val puck = if (nav != null) nav.navigationPuck(compass) else fix?.let { MePuck(it.lngLat, it.accuracyM, null, compass) }
     LaunchedEffect(c, puck) { c.setMe(puck) }
     // (a fix that holds the dot where it is doesn't move the camera either)
     LaunchedEffect(c, fix?.lngLat, following) {

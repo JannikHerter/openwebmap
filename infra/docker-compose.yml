@@ -313,6 +313,12 @@ services:
       # Plain TCP listeners. Go listens with Multipath TCP by default, and the kernel ignores
       # tcp_notsent_lowat (below) for the connections of such a listener
       GODEBUG: "multipathtcp=0"
+      # Caddy normally sets Go's soft memory limit to 90% of the container's limit.
+      # Go doesn't count mapped code, the file cache or sockets. At 128 MiB, parallel
+      # compressed responses left so little room that the gateway kept rereading its
+      # own code and even its local health check timed out. Collect earlier, at a
+      # 64 MiB target on that profile (scripts/bench/gateway-compression.sh).
+      AUTOMEMLIMIT: "0.5"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # What the gateway's sockets may hold of what they send (this container's own network

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { type APIResponse, test as base, type Page, type Route } from "@playwright/test";
 
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
@@ -19,7 +20,8 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    itinerary), is answered here with "no connection". The transit service allows a client
  *    30 plans, then one every 2 s, and all tests are one client: the car and bike tests used
  *    that up, and a public transport test got a 429 depending on what ran before it. Now only
- *    the tests about public transport use it.
+ *    the tests about public transport use it. Real plans wait out the daily timetable swap
+ *    and any rate limits hit when two suites run together.
  * 4. The places service's lookups and the traffic service's requests that their rate limits
  *    refused are asked again until they are answered (`withoutRateLimit`): the tests about the
  *    places service's live feeds (car parks, weather, charging stops) got a 429 depending on
@@ -77,11 +79,7 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
           return response;
         };
       }
-      await page.route(
-        (url) =>
-          url.pathname === "/api/transit/v6/plan" && url.searchParams.get("numItineraries") === "1",
-        (route) => route.fulfill({ json: { itineraries: [], direct: [] } }),
-      );
+      await page.route((url) => url.pathname === "/api/transit/v6/plan", transitPlan);
       await page.route(
         (url) => PLACES_LIMITED.test(url.pathname) || url.pathname.startsWith(TRAFFIC_API),
         (route) => withoutRateLimit(route),
@@ -119,6 +117,34 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
 });
 
 const PATCHED = Symbol("owm:settles-navigations");
+
+/**
+ * swap-staged.sh marks the swap before restarting MOTIS and transit. A plan already in
+ * flight can get a 500 when transit loses MOTIS, or a 502 while transit itself is down.
+ * Retry those errors only during a swap. A 429 can happen any time both e2e slots share
+ * the quota. It refills by one plan every 2 s. Stay within the app's 15 s deadline.
+ */
+async function transitPlan(route: Route): Promise<void> {
+  const request = route.request();
+  if (request.method() !== "GET") return route.fallback();
+  if (new URL(request.url()).searchParams.get("numItineraries") === "1")
+    return route.fulfill({ json: { itineraries: [], direct: [] } });
+
+  const deadline = Date.now() + 12_000;
+  let response = await route.fetch();
+  while (
+    Date.now() < deadline &&
+    (response.status() === 429 ||
+      ((response.status() === 500 || response.status() === 502) &&
+        existsSync(new URL("../../../data/transit/live.swapping", import.meta.url))))
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    // Save the quota for the replacement if the app cancelled this plan.
+    if (request.failure()) return route.abort("aborted");
+    response = await route.fetch();
+  }
+  return route.fulfill({ response });
+}
 
 /**
  * The places service's lookups that count against a client's `lookups` and `charging` limits

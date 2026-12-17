@@ -9,6 +9,10 @@ import org.junit.Test
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.map.NavigationIcon
+import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.car.RecordingRenderer.Camera
 
 class CarMapTest : CarTest() {
@@ -27,6 +31,7 @@ class CarMapTest : CarTest() {
         assertEquals(COLOGNE, renderer.me?.at)
         assertEquals(30.0, renderer.me?.accuracyM)
         assertNull(renderer.me?.bearing)
+        assertNull(renderer.me?.icon)
         // idle: above the position, north up, flat, and there at once on a new map
         assertEquals(Camera.Follow(COLOGNE, 0.0, 15.0, 0.0, animate = false), renderer.camera)
     }
@@ -147,6 +152,26 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `the trip sets the icon even at the same position, with compass direction only on foot`() {
+        renderer.ready()
+        startTrip()
+        val trip = container.navigation.state.value!!
+        val truck = trip.copy(options = trip.options.copy(vehicle = Vehicle.TRUCK))
+        map.onNav(truck)
+        assertEquals(NavigationIcon.TRUCK, renderer.me?.icon)
+        val bike = truck.copy(route = trip.route.copy(mode = TravelMode.BIKE))
+        map.onNav(bike)
+        assertEquals(NavigationIcon.BIKE, renderer.me?.icon)
+        assertNull(bike.navigationPuck(45.0)?.heading)
+        val walk = trip.copy(route = trip.route.copy(mode = TravelMode.WALK))
+        assertEquals(NavigationIcon.WALK, walk.navigationPuck()?.icon)
+        val chair = walk.copy(options = walk.options.copy(wheelchair = true)).navigationPuck(45.0)!!
+        assertEquals(NavigationIcon.WHEELCHAIR, chair.icon)
+        assertEquals(walk.progress!!.bearingDeg, chair.bearing!!, 1e-9)
+        assertEquals(45.0, chair.heading)
+    }
+
+    @Test
     fun `a trip is followed from behind, tilted, further out when fast`() {
         renderer.ready(800, 480, Rect(300, 0, 800, 400))
         assertEquals(listOf(300, 0, 0, 80), renderer.padding)
@@ -156,7 +181,7 @@ class CarMapTest : CarTest() {
         val state = container.navigation.state.value!!
         assertEquals(listOf(state.route), renderer.routes)
         assertEquals(listOf(RUDOLFPLATZ to "destination"), renderer.markers)
-        // the position as an arrow along the route
+        assertEquals(NavigationIcon.CAR, renderer.me?.icon)
         assertEquals(state.position, renderer.me?.at)
         assertEquals(state.progress!!.bearingDeg, renderer.me!!.bearing!!, 1e-9)
         assertEquals(17.0, follow.zoom, 1e-9)

@@ -28,6 +28,12 @@ function env(extra: Record<string, string> = {}) {
   return e;
 }
 
+function machine(mib: number) {
+  const meminfo = join(dir, `meminfo-${mib}`);
+  writeFileSync(meminfo, `MemTotal:    ${mib * 1024} kB\nSwapTotal:    8388604 kB\n`);
+  return { OWM_HEAVY_SLOTS: "", OWM_HEAVY_MEMINFO: meminfo };
+}
+
 /** Runs the script; `onStderr` sees its messages as they come. */
 function run(
   args: string[],
@@ -110,6 +116,53 @@ function alive(pid: number) {
 }
 
 describe("heavy-lock.sh", () => {
+  it("queues a second batch on a 16 GiB machine, including one from a two-slot checkout", async () => {
+    const small = machine(15629);
+    const holder = await holdSlot(small);
+    const marker = join(dir, "ran");
+    const attempt = ["--timeout", "0", "--", "touch", marker];
+    try {
+      const second = await run(attempt, small);
+      expect(second.code).toBe(75);
+      expect(second.out).toContain("15629 MiB");
+      expect((await run(["--slots", "2", ...attempt], small)).code).toBe(75);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      await holder.release();
+    }
+    const retry = await run(attempt, small);
+    expect(retry.code).toBe(0);
+    expect(retry.out).toContain("back in the queue");
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it("waits for an older job in slot 2 even when slot 1 is free", async () => {
+    const small = machine(16384);
+    const twoSlots = { ...small, OWM_HEAVY_SLOTS: "2" };
+    const first = await holdSlot(twoSlots);
+    const second = await holdSlot(twoSlots).finally(first.release);
+    try {
+      const result = await run(["--timeout", "0", "--", "true"], small);
+      expect(result.code).toBe(75);
+      expect(result.out).toContain("slot 2: pid");
+    } finally {
+      await second.release();
+    }
+  });
+
+  it("keeps two slots on larger machines and respects explicit slot counts", async () => {
+    const large = machine(32768);
+    const holder = await holdSlot(large);
+    const attempt = ["--timeout", "0", "--", "true"];
+    try {
+      expect((await run(attempt, large)).code).toBe(0);
+      expect((await run(["--slots", "1", ...attempt], large)).code).toBe(75);
+      expect((await run(["--slots", "2", ...attempt], machine(15629))).code).toBe(0);
+    } finally {
+      await holder.release();
+    }
+  });
+
   it("runs the command and passes on its exit status and output", async () => {
     const r = await run(["--", "bash", "-c", "echo hello; exit 3"]);
     expect(r.code).toBe(3);
@@ -231,9 +284,13 @@ describe("heavy-lock.sh", () => {
       expect(readdirSync(join(dir, "kept"))).toEqual([]);
     });
 
-    it.each([1, 2])(
-      "keeps its place after --timeout during another waiter’s poll (%i slots)",
-      async (slots) => {
+    it.each([
+      { slots: 1, paired: false },
+      { slots: 2, paired: false },
+      { slots: 2, paired: true },
+    ])(
+      "keeps its place after --timeout during another waiter’s poll ($slots slots, paired: $paired)",
+      async ({ slots, paired }) => {
         const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
         const { a, b } = checkouts();
         // Stop each waiter at its first slot probe, leaving ticket locks alone.
@@ -256,7 +313,7 @@ describe("heavy-lock.sh", () => {
           const pause = { BASH_ENV: hook, OWM_HEAVY_SLOTS: String(slots) };
           const other = start("b", b, "0", pause);
           await waitForFile(join(b, "probing"));
-          const again = start("a2", a, "0", pause);
+          const again = start("a2", a, "0", paired ? { ...pause, ...machine(15629) } : pause);
           await waitForFile(join(a, "probing"));
           expect(tickets().sort()[0]).toMatch(new RegExp(`-${again.child.pid}$`));
           await holder.release();
@@ -264,9 +321,10 @@ describe("heavy-lock.sh", () => {
           const result = await other.exited;
           again.child.stdin.end("\n");
           expect(await again.exited).toBe(0);
-          // b must yield the only slot, but may run if a2 still has a free slot.
-          expect(order()).toEqual(slots === 1 ? ["a2"] : ["b", "a2"]);
-          expect(result).toBe(slots === 1 ? 75 : 0);
+          // b can run only if it leaves enough free slots for a2.
+          const spare = slots === 2 && !paired;
+          expect(order()).toEqual(spare ? ["b", "a2"] : ["a2"]);
+          expect(result).toBe(spare ? 0 : 75);
         } finally {
           await holder.release();
         }
@@ -278,10 +336,11 @@ describe("heavy-lock.sh", () => {
       const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
       const { a, b } = checkouts();
       try {
-        const first = start("a1", a);
+        const first = start("a1", a, "30", machine(15629));
         await first.waiting();
         const other = start("b", b);
         await other.waiting();
+        expect(other.err()).toMatch(/\b1 jobs? ahead/);
         first.child.kill("SIGKILL");
         await first.exited;
         const again = start("a2", a);
@@ -293,6 +352,7 @@ describe("heavy-lock.sh", () => {
         await holder.release();
       }
       expect(order()).toEqual(["a2", "b"]);
+      expect(tickets()).toEqual([]);
     });
 
     it("queues at the back once the kept place has expired, or from another checkout", async () => {
@@ -335,19 +395,16 @@ describe("heavy-lock.sh", () => {
 
   it.each([0, 143])("doesn't disturb a daemon when the job calls exit %i", async (status) => {
     const daemonPid = join(dir, "daemon.pid");
+    const small = machine(15629);
     // the job starts a long-lived background process (like a Gradle daemon) and ends
-    const first = await run([
-      "--slots",
-      "1",
-      "--",
-      "bash",
-      "-c",
-      `sleep 30 >/dev/null 2>&1 & echo $! > ${daemonPid}; exit ${status}`,
-    ]);
+    const first = await run(
+      ["--", "bash", "-c", `sleep 30 >/dev/null 2>&1 & echo $! > ${daemonPid}; exit ${status}`],
+      small,
+    );
     const daemon = Number(readFileSync(daemonPid, "utf8"));
     try {
       expect(first.code).toBe(status);
-      const second = await run(["--slots", "1", "--timeout", "2", "--", "echo", "free"]);
+      const second = await run(["--timeout", "2", "--", "echo", "free"], small);
       expect(second.code).toBe(0);
       expect(second.out).toContain("free");
       expect(alive(daemon)).toBe(true);
@@ -512,14 +569,12 @@ while :; do sleep 0.1; done`;
       shellArgs.length ? "bash" : SCRIPT,
       [
         ...shellArgs,
-        "--slots",
-        "1",
         "--",
         "bash",
         "-c",
         `echo $$ > ${jobPid}; sh -c "${cleanup}" > ${dir}/worker.log 2>&1; echo not reached`,
       ],
-      { env: env(), stdio: "ignore", detached: outer },
+      { env: env(machine(15629)), stdio: "ignore", detached: outer },
     );
     const exited = exitOf(child);
     let cleaner = 0;
@@ -544,13 +599,14 @@ while :; do sleep 0.1; done`;
       }
       // the job has ended, its child is still cleaning up
       await waitUntil(() => !alive(job), "the job didn't end");
-      const during = await run(["--slots", "1", "--timeout", "0", "--", "true"]);
+      // Even a two-slot checkout must wait while the worker is cleaning up.
+      const during = await run(["--slots", "2", "--timeout", "0", "--", "true"]);
       expect(during.code).toBe(75);
       await waitForFile(stopping);
       expect(child.exitCode).toBe(null);
       writeFileSync(releaseFile, "");
       if (outer) {
-        const after = await run(["--slots", "1", "--timeout", "5", "--", "true"]);
+        const after = await run(["--timeout", "5", "--", "true"], machine(15629));
         expect(after.code).toBe(0);
       } else expect(await exited).toBe(143);
       expect(existsSync(marker)).toBe(true);

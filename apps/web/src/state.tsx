@@ -1,4 +1,5 @@
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
+import type { ChargerFilter } from "./charging/filters.ts";
 import {
   DEFAULT_ROUTE_OPTIONS,
   type Route,
@@ -8,9 +9,10 @@ import {
 import type { LngLat } from "./lib/geo.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { OutingSettings } from "./outing/outing.ts";
-import type { QueryIntent } from "./search/intent.ts";
+import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
 import type { TransitItinerary } from "./transit/motis.ts";
+import type { FilterKey } from "./ui/nearbyRank.ts";
 
 export type CategoryId =
   | "restaurant"
@@ -39,6 +41,19 @@ export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
   cuisine?: QueryIntent["cuisine"];
   nearest?: true;
 };
+
+/** Local controls of the list a card was opened from. Reload the results and live data on return. */
+export interface NearbyList {
+  center: LngLat;
+  openOnly: boolean;
+  askCuisine?: CuisineId;
+  askFilters: FilterId[];
+  chargerFilters: ReadonlySet<ChargerFilter>;
+  filters: ReadonlySet<FilterKey>;
+  nearestFirst: boolean;
+  cheapestFirst: boolean;
+  scrollTop: number;
+}
 
 export type View =
   | "home"
@@ -78,6 +93,8 @@ export interface AppState {
   place?: Place;
   /** This card was opened from an along-route result. Back resumes the trip. */
   fromAlongRoute?: boolean;
+  /** The list being resumed, or the one immediately behind a result's card in history. */
+  nearbyList?: NearbyList;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
   /**
@@ -172,7 +189,13 @@ export const REACH_MINUTES = [10, 15, 30, 60] as const;
 export type Action =
   | { type: "home" }
   /** `lookingUp`: its tags are being looked up (a tapped map label: its photos wait for them). */
-  | { type: "showPlace"; place: Place; lookingUp?: true; fromAlongRoute?: true }
+  | {
+      type: "showPlace";
+      place: Place;
+      lookingUp?: true;
+      fromAlongRoute?: true;
+      fromNearby?: NearbyList;
+    }
   | { type: "closePlace" }
   /** Open the nearby view with one category, optionally around a place. */
   | {
@@ -414,6 +437,7 @@ function home(state: AppState): AppState {
   const {
     place: _place,
     fromAlongRoute: _along,
+    nearbyList: _nearby,
     anchor: _anchor,
     areaCenter: _area,
     areaFrom: _from,
@@ -496,6 +520,7 @@ export function reducer(state: AppState, action: Action): AppState {
         view: "place",
         place: action.place,
         fromAlongRoute: action.fromAlongRoute ?? false,
+        nearbyList: state.view === "category" ? action.fromNearby : undefined,
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
       };
     }
@@ -518,6 +543,7 @@ export function reducer(state: AppState, action: Action): AppState {
         areaFrom: _from,
         brand: _brand,
         nearbyIntent: _intent,
+        nearbyList: _nearby,
         ...rest
       } = state;
       return {
@@ -532,12 +558,12 @@ export function reducer(state: AppState, action: Action): AppState {
     case "dropCategoryAnchor": {
       // a new page for history (`pageKey`): Back returns to the list around the place (the
       // first area searched remembers it, a second one keeps it)
-      const { anchor, ...rest } = state;
+      const { anchor, nearbyList: _nearby, ...rest } = state;
       const areaFrom = anchor ? { place: anchor, categories: state.categories } : state.areaFrom;
       return { ...rest, areaCenter: action.center, ...(areaFrom ? { areaFrom } : {}) };
     }
     case "backFromArea": {
-      const { areaCenter: _area, areaFrom, ...rest } = state;
+      const { areaCenter: _area, areaFrom, nearbyList: _nearby, ...rest } = state;
       if (!areaFrom) return state;
       // (a new array: the list's chips start over, as on Android)
       return {
@@ -553,7 +579,8 @@ export function reducer(state: AppState, action: Action): AppState {
       const categories = has
         ? state.categories.filter((c) => c !== action.category)
         : [...state.categories, action.category];
-      return { ...rest, view: "category", categories };
+      const nearbyList = state.nearbyList && { ...state.nearbyList, filters: new Set<FilterKey>() };
+      return { ...rest, view: "category", categories, nearbyList };
     }
     case "showBrand": {
       const {
@@ -561,6 +588,7 @@ export function reducer(state: AppState, action: Action): AppState {
         areaCenter: _area,
         areaFrom: _from,
         nearbyIntent: _intent,
+        nearbyList: _nearby,
         ...rest
       } = state;
       return {
@@ -717,6 +745,8 @@ export function reducer(state: AppState, action: Action): AppState {
       const from = addPlace?.from ?? "home";
       if (from === "home" || ((from === "place" || from === "reach") && !rest.place))
         return home(rest);
+      // A new card entry now follows the cancelled form, not the nearby list.
+      if (from === "place") return { ...rest, view: from, nearbyList: undefined };
       return { ...rest, view: from };
     }
     case "stopMeasure": {
@@ -890,6 +920,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: action.snapshot.view,
         fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
+        nearbyList: action.snapshot.nearbyList,
         waypoints: action.snapshot.waypoints,
         mode: action.snapshot.mode,
         options,

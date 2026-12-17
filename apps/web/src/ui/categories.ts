@@ -203,7 +203,7 @@ const ICON_BY_VALUE: Record<string, string> = {
   parking: "parking",
   parking_garage: "parking",
   pharmacy: "pharmacy",
-  chemist: "pharmacy",
+  chemist: "drugstore",
   hospital: "hospital",
   hotel: "bed",
   hostel: "bed",
@@ -233,11 +233,10 @@ const ICON_BY_VALUE: Record<string, string> = {
   monument: "camera",
 };
 
-/** Icon for an OSM "key=value" category. */
-export function categoryIcon(category: string | undefined): string {
-  if (!category) return "pin";
-  const value = category.split("=")[1] ?? "";
-  return ICON_BY_VALUE[value] ?? "pin";
+/** Icon for an OSM "key=value" category, `fallback` for a kind without one of its own. */
+export function categoryIcon(category: string | undefined, fallback = "pin"): string {
+  const value = category?.split("=")[1] ?? "";
+  return ICON_BY_VALUE[value] ?? fallback;
 }
 
 /**
@@ -316,6 +315,7 @@ export const CATEGORY_TERMS: Record<CategoryId, string[]> = {
     "ladesaulen",
     "charging",
     "charging station",
+    "charging stations",
     "ev charging",
     "laadpaal",
     "laadpalen",

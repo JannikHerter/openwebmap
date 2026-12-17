@@ -478,6 +478,38 @@ test("a #map= link opened right after a move goes there", async ({ page, devBuil
   expect(await page.evaluate(() => window.location.hash)).toContain("map=12/50.7753/6.0839");
 });
 
+test("the navigation marker shows the selected travel mode and turns with the map", async ({
+  page,
+  devBuild,
+}) => {
+  for (const [mode, label] of [
+    ["auto", "Car"],
+    ["bicycle", "Bike"],
+    ["auto&veh=truck", "Truck"],
+    ["pedestrian&wc=1", "Wheelchair access"],
+  ] as const) {
+    await page.goto(`/?simulate=1&dir=6.9603,50.9375;6.9411,50.9367&mode=${mode}`);
+    await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
+    const icon = page.locator(".nav-position").getByRole("img", { name: label });
+    await expect(icon).toBeVisible();
+    if (devBuild && mode === "auto") {
+      // Check the vehicle itself. Previously only the rim turned when the map rotated.
+      const turn = await icon.evaluate((svg) => {
+        const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+        const angle = () => {
+          const matrix = (svg as SVGSVGElement).getScreenCTM();
+          if (!matrix) throw new Error("Missing marker transform");
+          return Math.atan2(matrix.b, matrix.a);
+        };
+        const before = angle();
+        map.jumpTo({ bearing: map.getBearing() + 90 });
+        return Math.sin(angle() - before);
+      });
+      expect(turn).toBeCloseTo(-1);
+    }
+  }
+});
+
 test("the route stays in the URL while navigating", async ({ page }) => {
   await page.goto(
     "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
@@ -653,8 +685,10 @@ test("a map label the index doesn't know asks for its photos as soon as the sear
   devBuild,
 }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.clock.install({ time: new Date("2026-03-10T12:00:00Z") });
   await page.goto("/#map=18/50.9411/6.9575");
   await mapIdle(page);
+  await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
   const target = await page.evaluate(() => {
     const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
     const f = map
@@ -666,39 +700,48 @@ test("a map label the index doesn't know asks for its photos as soon as the sear
   });
   test.skip(target === null, "no café or restaurant label in view");
   if (!target) return;
-  // the index has nothing by that name: no tags will follow, nothing to wait for
-  let answered = 0;
-  await page.route("**/api/search/api**", (route) => {
-    answered = Date.now();
+  // Hold all the search replies while the card opens.
+  let answer = () => {};
+  const pending = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let searched = false;
+  await page.route("**/api/search/api**", async (route) => {
+    searched = true;
+    await pending;
     return route.fulfill({ json: { type: "FeatureCollection", features: [] } });
   });
-  let asked = 0;
+  // The request can reach Playwright after fastForward returns. Compare network events
+  // so even a request already in flight when we release the replies fails the test.
+  let answered = false;
+  page.on("response", (response) => {
+    if (response.url().includes("/api/search/api?")) answered = true;
+  });
+  let askedAfterAnswer: boolean | undefined;
   await page.route("**/api/places/v1/media?*", (route) => {
-    asked ||= Date.now();
+    askedAfterAnswer ??= answered;
     return route.fulfill({ json: { photos: [] } });
   });
   await page.mouse.click(target.x, target.y);
   const card = page.getByRole("article", { name: target.name });
   await expect(card).toBeVisible();
-  await expect.poll(() => asked).toBeGreaterThan(0);
-  // after the search (a request before it would be the throwaway one)…
-  expect(answered).toBeGreaterThan(0);
-  expect(asked).toBeGreaterThanOrEqual(answered);
-  // …and not after the fallback wait for tags that don't come (PROVISIONAL_WAIT_MS, 0.8 s)
-  expect(asked - answered).toBeLessThan(600);
+  await expect.poll(() => searched).toBe(true);
+  // No throwaway request while tags could still arrive. Keep the clock short of the
+  // 800 ms fallback from here on: only the empty search result should release the request.
+  await page.clock.fastForward(500);
+  answer();
+  await expect.poll(() => askedAfterAnswer).toBe(true);
   // saved, and opened again from the list: nothing looks its tags up, nothing to wait for
   await card.getByRole("button", { name: "Save", exact: true }).click();
   await page.keyboard.press("Escape");
-  asked = 0;
-  const opened = Date.now();
+  askedAfterAnswer = undefined;
   await page
     .locator(".place-list")
     .getByRole("button", { name: target.name, exact: true })
     .first()
     .click();
   await expect(card).toBeVisible();
-  await expect.poll(() => asked).toBeGreaterThan(0);
-  expect(asked - opened).toBeLessThan(600);
+  await expect.poll(() => askedAfterAnswer).toBe(true);
 });
 
 test("a POI saved while search can't answer keeps its star, and becomes the place once it can", async ({
