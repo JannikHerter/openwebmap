@@ -30,6 +30,37 @@ class EvTest {
     )
 
     @Test
+    fun `a detour can come back to the same charger and either end of the window can win`() {
+        val line = shape + shape.reversed()
+        val metres = cumulative(line)
+        val station = charger("both", shape[74].lon, 150.0)
+        fun position(from: Double, to: Double) = pickCharger(listOf(station), line, metres, from, to)?.alongM
+        val first = metres[74]
+        val second = metres[line.lastIndex - 74]
+        // The same nearest point twice. Keep the earlier one on an exact tie.
+        assertEquals(first, position(0.0, metres.last()))
+        assertEquals(first, position(0.0, first))
+        assertEquals(second, position(second, metres.last()))
+        assertEquals(second, position(first + 1.0, second))
+        assertEquals(first, alongOf(line, station.at), 0.0)
+        assertNull(position(first + 1.0, first + 2.0))
+        assertNull(position(metres.last() + 1.0, metres.last() + 2.0))
+        assertNull(pickCharger(listOf(station), emptyList(), doubleArrayOf(), 0.0, 100.0))
+    }
+
+    @Test
+    fun `the nearest vertex still decides the 1500 metre detour limit`() {
+        val line = listOf(LngLat(1.0, 0.0), LngLat(0.0, 0.0), LngLat(-1.0, 0.0))
+        val metres = cumulative(line)
+        fun stop(detourM: Double): ChargingStop? {
+            val candidate = charger("edge", 0.0, 100.0).copy(lngLat = listOf(0.0, Math.toDegrees(detourM / 6_371_008.8)))
+            return pickCharger(listOf(candidate), line, metres, 0.0, metres.last())
+        }
+        assertEquals(metres[1], stop(1499.999)?.alongM)
+        assertNull(stop(1500.001))
+    }
+
+    @Test
     fun `takes a high-power charger over a slower one further along, near the route`() {
         val stop = pickCharger(
             listOf(
@@ -88,7 +119,9 @@ class EvTest {
 
     @Test
     fun `asks for fast chargers near the stretch before the range runs out, and stops at the best`() = runTest {
+        val server = "https://first.example/maps"
         http.on("/api/places/v1/charging/along") { r ->
+            assertEquals(server, r.server)
             // the stretch asked: from 60 % of the usable range to all of it, as a line
             val line = decodePolyline(r.param("line")!!, 5)
             assertTrue(line.first().lon > 6 + 0.0142 * 115 && line.last().lon < 6 + 0.0142 * 205)
@@ -97,7 +130,7 @@ class EvTest {
             assertEquals("ndw,chargy,ocpdb,bnetza,bfe,ecomovement", r.param("sources"))
             ok("""{"locations":[{"id":"x","lngLat":[${6 + 0.0142 * 180},50.941],"connectors":[{"plug":"ccs","powerKw":150,"dc":true,"total":4}],"source":"ndw"}],"fetched":{}}""")
         }
-        val stops = planChargingStops(charging, long, 250)!!
+        val stops = planChargingStops(charging, long, 250, server = server)!!
         assertEquals(listOf("x"), stops.map { it.location.id })
         assertEquals(150.0, stops[0].powerKw, 0.0)
         assertTrue(stops[0].alongM in 175_000.0..185_000.0)

@@ -2595,6 +2595,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 rowMediaCache.clear()
                 stopPlaceLoading()
                 streetJob?.cancel()
+                evJob?.cancel()
                 // A provisional station can already be open under Settings. The
                 // old feed mustn't finish the list and send its ratings request
                 // to the new server. Back should wait for an explicit retry.
@@ -2613,7 +2614,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         routes = if (interrupted) emptyList() else it.routes,
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
                         // Photo paths on cards and in the street viewer are signed by the old server.
-                        placeExtras = PlaceExtras(), street = null,
+                        placeExtras = PlaceExtras(), street = null, ev = null,
                         query = "", results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE,
                         modeTimes = emptyMap(), modeTimesFor = null,
                         trafficCountries = null, trafficSources = null, trafficSourcesFailed = false,
@@ -3818,11 +3819,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _ui.update { it.copy(ev = EvPlan(route, needed = true)) }
+        val server = c.settings.serverUrl
         evJob = viewModelScope.launch {
             val plan = try {
-                c.computeForUi {
+                c.computeForServer(server) {
                     val chargedAt = s.via.filter { it.category == "amenity=charging_station" }.map { alongOf(route.shape, it.lngLat) }
-                    EvPlan(route, true, Load.DONE, planChargingStops(c.charging, route.shape, options.evRangeKm, chargedAt))
+                    EvPlan(route, true, Load.DONE, planChargingStops(c.charging, route.shape, options.evRangeKm, chargedAt, server))
                 }
             } catch (e: CancellationException) {
                 throw e
