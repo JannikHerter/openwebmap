@@ -211,6 +211,14 @@ function useParkingAvailability(places: Array<Place & { def: CategoryDef | undef
   return byId;
 }
 
+/** Cover matches up to 200 m away for chargers and 150 m for fuel, even at the list's edges. */
+function stationBounds(stations: Place[]): [number, number, number, number] {
+  const [w, s, e, n] = bboxOf(stations.map((p) => p.lngLat));
+  const dLat = 0.002; // about 222 m
+  const dLon = dLat / Math.cos((Math.max(Math.abs(s), Math.abs(n)) * Math.PI) / 180);
+  return [w - dLon, s - dLat, e + dLon, n + dLat];
+}
+
 /**
  * Live "2 of 4 free" for the charging stations in the list (NL, LU, DE, CH feeds), asked again
  * every two minutes while the list is shown: the service drops counts that got old.
@@ -225,23 +233,13 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef | unde
   useEffect(() => {
     setById(new Map());
     if (!chargers.length) return;
-    const xs = chargers.map((p) => p.lngLat[0]);
-    const ys = chargers.map((p) => p.lngLat[1]);
-    const pad = 0.002;
+    const bounds = stationBounds(chargers);
     const controller = new AbortController();
     let okAt = Date.now();
     let loadedAt = 0;
     const load = () => {
       loadedAt = Date.now();
-      return fetchCharging(
-        [
-          Math.min(...xs) - pad,
-          Math.min(...ys) - pad,
-          Math.max(...xs) + pad,
-          Math.max(...ys) + pad,
-        ],
-        controller.signal,
-      )
+      return fetchCharging(bounds, controller.signal)
         .then((res) => {
           okAt = Date.now();
           const map = new Map<
@@ -407,14 +405,8 @@ function useFuelPrices(places: Array<Place & { def: CategoryDef | undefined }>) 
   useEffect(() => {
     setState({ byId: new Map(), max: [] });
     if (!stations.length) return;
-    const xs = stations.map((p) => p.lngLat[0]);
-    const ys = stations.map((p) => p.lngLat[1]);
-    const pad = 0.002;
     const controller = new AbortController();
-    fetchFuel(
-      [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
-      controller.signal,
-    )
+    fetchFuel(stationBounds(stations), controller.signal)
       .then((res) => {
         // feed stations added to the list carry their own id: theirs, and not an OSM one's
         const listed = new Set(stations.map((p) => p.id));
