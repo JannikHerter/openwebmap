@@ -1,13 +1,23 @@
 package org.openwebmap.app
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
@@ -28,9 +38,31 @@ class WeatherLegendTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val frames = RadarFrames(listOf(RadarFrame("now", "2026-11-20T17:45:00Z"), RadarFrame("next")), now = "now")
+
+    @Test
+    fun largeRadarTimeLeavesRoomForAllEightRainColours() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en-US"))) {
+                CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 1.5f)) {
+                    // A 600 dp window minus the 270 dp place panel and two 16 dp margins.
+                    Box(Modifier.requiredWidth(298.dp)) {
+                        OwmTheme(ThemeChoice.LIGHT) { RadarBar(RadarUi(frames), {}, {}, {}) }
+                    }
+                }
+            }
+        }
+        val pixels = compose.onNodeWithContentDescription("Rain from light to heavy").captureToImage().toPixelMap()
+        // Ignore the neutral labels and background. At density 1, allow at least 8 px per colour.
+        val width = (0 until pixels.width).count { x ->
+            val c = pixels[x, pixels.height / 2]
+            maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) > 0.2f
+        }
+        assertTrue("Rain gradient only $width dp wide", width >= 64)
+    }
+
     @Test
     fun darkLegendsDrawLightLabelsAndPlaybackIcon() {
-        val frames = RadarFrames(listOf(RadarFrame("now"), RadarFrame("next")), now = "now")
         compose.setContent {
             OwmTheme(ThemeChoice.DARK) {
                 Column {

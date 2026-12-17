@@ -323,17 +323,26 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
                         )
                     }
                     Column(Modifier.weight(1f)) {
-                        val timeLabel = stringResource(R.string.radarTime)
-                        Slider(
-                            value = index.toFloat(),
-                            onValueChange = { v -> list.getOrNull(v.roundToInt())?.let { onPick(it.id) } },
-                            valueRange = 0f..(list.size - 1).coerceAtLeast(1).toFloat(),
-                            steps = (list.size - 2).coerceAtLeast(0),
-                            modifier = Modifier.height(28.dp).testTag("radarSlider").semantics {
-                                contentDescription = timeLabel
-                                stateDescription = label
-                            },
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val timeLabel = stringResource(R.string.radarTime)
+                            Slider(
+                                value = index.toFloat(),
+                                onValueChange = { v -> list.getOrNull(v.roundToInt())?.let { onPick(it.id) } },
+                                valueRange = 0f..(list.size - 1).coerceAtLeast(1).toFloat(),
+                                steps = (list.size - 2).coerceAtLeast(0),
+                                modifier = Modifier.weight(1f).height(28.dp).testTag("radarSlider").semantics {
+                                    contentDescription = timeLabel
+                                    stateDescription = label
+                                },
+                            )
+                            // Wrap long forecast labels to leave at least 74 dp for the slider in a 298 dp bar.
+                            Text(
+                                label,
+                                Modifier.widthIn(max = 160.dp).padding(start = 8.dp).testTag("radarTime"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (current?.forecast == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         val legend = stringResource(R.string.radarLegend)
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics { contentDescription = legend }) {
                             Text(stringResource(R.string.radarLight), style = MaterialTheme.typography.labelSmall)
@@ -344,12 +353,6 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
                             Text(stringResource(R.string.radarHeavy), style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Text(
-                        label,
-                        Modifier.padding(start = 8.dp).testTag("radarTime"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (current?.forecast == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
                 }
             }
         }
