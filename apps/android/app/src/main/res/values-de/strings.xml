@@ -610,6 +610,7 @@
     <string name="transferNone">Dieser Link enthält keine neuen Orte.</string>
     <string name="placeNotFound">Der Ort wurde nicht gefunden.</string>
     <string name="exportFailed">Die Datei konnte nicht gespeichert werden.</string>
+    <string name="terrainUnavailable">3D-Gelände nicht verfügbar. Die Karte wird geneigt angezeigt.</string>
     <string name="layerTerrain">Gelände</string>
     <string name="layerTransit">Öffentlicher Verkehr</string>
     <string name="ptRail">Zug</string>

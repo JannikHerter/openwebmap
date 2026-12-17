@@ -139,7 +139,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
-private const val STYLE_ORIGIN = "https://owm.invalid"
+internal const val STYLE_ORIGIN = "https://owm.invalid"
 
 /** The server's tile archives in a style (`pmtiles://https://…/tiles/basemap.pmtiles"`). */
 private val ARCHIVE_URL = Regex("pmtiles://(https?://[^\"?]+\\.pmtiles)\"")
@@ -153,7 +153,7 @@ internal fun withArchiveTokens(json: String, token: (String) -> String): String 
         val url = m.groupValues[1]
         "pmtiles://$url?$ARCHIVE_TOKEN=${token(url)}\""
     }
-private const val STYLE_LANG = "name:xx"
+internal const val STYLE_LANG = "name:xx"
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 private const val LABELS_START_LAYER = "water_waterway_label"
@@ -1523,6 +1523,12 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         }
         intent = go
         go(true)
+    }
+
+    /** Return to the ordinary map at the last viewpoint in the terrain viewer. */
+    fun leaveTerrain(at: LngLat, zoom: Double, bearing: Double) {
+        intent = null
+        move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom).bearing(bearing).tilt(0.0), 0)
     }
 
     fun jumpTo(at: LngLat, zoom: Double) {

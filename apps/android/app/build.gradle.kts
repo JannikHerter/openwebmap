@@ -1,5 +1,6 @@
 import java.net.URI
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -47,6 +48,30 @@ val signingFile = file(
 )
 val signingProps = signingFile.takeIf { it.isFile }?.let { f ->
     Properties().apply { f.inputStream().use { load(it) } }
+}
+
+// Only the terrain viewer needs GL JS. The two distribution modules already bundle their
+// dependencies. Leave the sources, development build and source maps out of the APK.
+val terrainRenderer = configurations.create("terrainRenderer") { isTransitive = false }
+
+abstract class TerrainAssets : DefaultTask() {
+    @get:Classpath abstract val renderer: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction fun extract() {
+        val dir = output.dir("terrain").get().asFile.apply { mkdirs() }
+        ZipFile(renderer.singleFile).use { jar ->
+            for (file in listOf("dist/maplibre-gl.mjs", "dist/maplibre-gl-worker.mjs", "LICENSE.txt")) {
+                val entry = jar.entries().asSequence().single { it.name.endsWith("/$file") }
+                jar.getInputStream(entry).use { input -> dir.resolve(file.substringAfterLast('/')).outputStream().use { input.copyTo(it) } }
+            }
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val assets = tasks.register<TerrainAssets>("${variant.name}TerrainAssets") { renderer.from(terrainRenderer) }
+    variant.sources.assets?.addGeneratedSourceDirectory(assets, TerrainAssets::output)
 }
 
 android {
@@ -261,6 +286,7 @@ dependencies {
     implementation(libs.androidx.car.app)
     // the map; its OkHttp is also our HTTP client
     implementation(libs.maplibre)
+    terrainRenderer(libs.maplibreGlJs)
     implementation(libs.okhttp)
     // routes computed on the phone, from a downloaded region (offline): Valhalla itself
     implementation(libs.valhalla.mobile)

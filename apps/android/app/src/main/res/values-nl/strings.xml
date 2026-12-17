@@ -610,6 +610,7 @@
     <string name="transferNone">Geen nieuwe plekken in deze link.</string>
     <string name="placeNotFound">De plek is niet gevonden.</string>
     <string name="exportFailed">Het bestand kon niet worden opgeslagen.</string>
+    <string name="terrainUnavailable">3D-reliëf is niet beschikbaar. De kaart wordt gekanteld weergegeven.</string>
     <string name="layerTerrain">Reliëf</string>
     <string name="layerTransit">Openbaar vervoer</string>
     <string name="ptRail">Trein</string>

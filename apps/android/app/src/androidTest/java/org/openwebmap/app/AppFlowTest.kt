@@ -1792,6 +1792,21 @@ class AppFlowTest {
     }
 
     @Test
+    fun satelliteTerrainOpensWithLiveElevationAndImageryCredits() {
+        org.junit.Assume.assumeTrue(live)
+        app.container.settings.update { it.copy(camera = Triple(11.10, 47.482, 13.0), showTraffic = false) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        for (tag in listOf("layerSatellite", "layerTerrain", "layer3d")) {
+            compose.onNodeWithTag(tag).performScrollTo().performClick()
+        }
+        waitForTag("terrainViewer")
+        waitForTag("terrainCredit", 25_000)
+        compose.onNodeWithTag("closeTerrain").performClick()
+        compose.onNodeWithTag("terrainViewer").assertDoesNotExist()
+    }
+
+    @Test
     fun changingLayersWhileContoursLoadKeepsTheMapOpen() {
         org.junit.Assume.assumeFalse("holds terrain requests", live)
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 15.0)) }

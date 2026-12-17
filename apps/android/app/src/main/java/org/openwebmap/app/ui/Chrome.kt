@@ -302,6 +302,7 @@ fun MapButtons(
     onLayers: (MapLayers) -> Unit = {},
     /** The map is tilted: buildings in 3D. */
     tilted: Boolean = false,
+    exploring: Boolean = false,
     on3d: () -> Unit = {},
     /** The indoor maps' levels in view (a picker from two on), and the one shown. */
     indoorLevels: List<String> = emptyList(),
@@ -316,7 +317,7 @@ fun MapButtons(
     /** Space inside the map padding. Above a sheet the whole stack can fade away instead. */
     availableHeight: Dp? = null,
 ) {
-    var layersOpen by remember { mutableStateOf(false) }
+    var layersOpen by remember(exploring) { mutableStateOf(false) }
     val layers = prefs.layers
     val spacing = Arrangement.spacedBy(8.dp)
     // Four 48 dp buttons including north, three gaps, and one row for layer information.
@@ -614,7 +615,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, o
 
 /** A round white button over the map, with the shadow of the search bar and the chips. */
 @Composable
-private fun MapButton(
+internal fun MapButton(
     @DrawableRes icon: Int,
     label: String,
     onClick: () -> Unit,
@@ -636,7 +637,7 @@ private fun MapButton(
 
 /** Zooming in and out: one pill, as on other maps (wide windows only: phones pinch). */
 @Composable
-private fun ZoomButtons(onZoom: (Double) -> Unit) {
+internal fun ZoomButtons(onZoom: (Double) -> Unit) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = MAP_ELEVATION) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
