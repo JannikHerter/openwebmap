@@ -283,8 +283,11 @@ class AppFlowTest {
     private fun scrollToInSheet(tag: String): SemanticsNodeInteraction {
         val node = compose.onNodeWithTag(tag).performScrollTo()
         if (!node.isDisplayed()) {
-            compose.onNodeWithContentDescription(app.getString(R.string.expandPanel)).performClick()
-            node.performScrollTo()
+            // A keyboard resize can clip the target after the first scroll. If the
+            // sheet is already fully open, its grip would fold it.
+            val expand = compose.onNodeWithContentDescription(app.getString(R.string.expandPanel))
+            if (expand.isDisplayed()) expand.performClick()
+            compose.waitUntil("$tag visible in the panel", 5_000) { node.performScrollTo().isDisplayed() }
         }
         return node.assertIsDisplayed()
     }
