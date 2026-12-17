@@ -13,12 +13,57 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import java.io.File
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PlaceMediaDispatchTest : ViewModelTestBase() {
     override val worker = StandardTestDispatcher()
+
+    @Test
+    fun `a server switch cancels the next street photo and closes the old viewer`() {
+        val first = "https://first.example"
+        val second = "https://second.example/maps"
+        val path = "/api/places/v1/street"
+        val response = ok(fixture("places/street-koeln.json"))
+        http.on(path) { response }
+        container.settings.update { it.copy(serverUrl = first) }
+        idle()
+        vm.openStreetPhotos(LngLat(6.9583, 50.9413))
+        idle()
+        worker.scheduler.runCurrent()
+        idle()
+        val viewer = checkNotNull(vm.ui.value.street)
+        assertEquals(first, viewer.server)
+        assertEquals(first, http.to(path).single().server)
+        val picture = checkNotNull(viewer.picture)
+        val prev = checkNotNull(picture.prev)
+        val step = "$path/${prev.collection}/${prev.id}"
+        val reply = CompletableDeferred<Unit>()
+        var cancelled = false
+        http.on(step) {
+            try {
+                reply.await()
+            } finally {
+                cancelled = !reply.isCompleted
+            }
+            response
+        }
+        vm.streetStep(prev)
+        idle()
+        worker.scheduler.runCurrent()
+        assertEquals(first, http.to(step).single().server)
+        container.settings.update { it.copy(serverUrl = second) }
+        idle()
+        worker.scheduler.runCurrent()
+        idle()
+        assertTrue(cancelled)
+        assertNull(vm.ui.value.street)
+        vm.streetStep(prev)
+        worker.scheduler.runCurrent()
+        assertEquals(1, http.to(step).size)
+    }
 
     @Test
     fun `a switch before the worker starts drops the map lookup and its place details`() {

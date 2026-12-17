@@ -287,7 +287,7 @@ data class AddPlaceUi(
  * The street photo viewer (web: street/StreetViewer.tsx): near `at` (a place's name, or null
  * from the map's layer); `load` DONE without a picture: none near.
  */
-data class StreetUi(val at: LngLat, val name: String? = null, val picture: StreetPicture? = null, val load: Load = Load.LOADING)
+data class StreetUi(val at: LngLat, val server: String, val name: String? = null, val picture: StreetPicture? = null, val load: Load = Load.LOADING)
 
 /** "Reachable within 15 min by bike" around a place (web: reach/ReachPanel.tsx). */
 data class ReachUi(
@@ -1838,7 +1838,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun now(): Long = c.clock()
 
     /** A photo of a place card; null if it can't be had. */
-    suspend fun photo(path: String, maxPx: Int, server: String = c.settings.serverUrl) = c.images.load(path, maxPx, server)
+    suspend fun photo(path: String, maxPx: Int, server: String) = c.images.load(path, maxPx, server)
 
     /** Rows' pictures and lines of the session, by what was asked (a filter or another list doesn't ask again). */
     private val rowMediaCache = object : LinkedHashMap<String, RowMedia>() {
@@ -2594,6 +2594,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 closeSearch()
                 rowMediaCache.clear()
                 stopPlaceLoading()
+                streetJob?.cancel()
                 // A provisional station can already be open under Settings. The
                 // old feed mustn't finish the list and send its ratings request
                 // to the new server. Back should wait for an explicit retry.
@@ -2611,8 +2612,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     it.withoutServerList().copy(
                         routes = if (interrupted) emptyList() else it.routes,
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
-                        // Photo paths on a resolved card are signed by the old server too.
-                        placeExtras = PlaceExtras(),
+                        // Photo paths on cards and in the street viewer are signed by the old server.
+                        placeExtras = PlaceExtras(), street = null,
                         query = "", results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE,
                         modeTimes = emptyMap(), modeTimesFor = null,
                         trafficCountries = null, trafficSources = null, trafficSourcesFailed = false,
@@ -2990,14 +2991,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The street photo nearest to `at`; `name`: whose (a place's), null from the map. */
     fun openStreetPhotos(at: LngLat, name: String? = null) {
-        _ui.update { it.copy(street = StreetUi(at, name)) }
-        loadStreet { c.placeInfo.streetPicture(at) }
+        _ui.update { it.copy(street = StreetUi(at, c.settings.serverUrl, name)) }
+        loadStreet { server -> c.placeInfo.streetPicture(at, server) }
     }
 
     /** The one before or after in its sequence. */
     fun streetStep(ref: StreetPictureRef?) {
-        if (ref == null || _ui.value.street == null) return
-        loadStreet { c.placeInfo.streetPicture(ref) }
+        if (ref == null) return
+        loadStreet { server -> c.placeInfo.streetPicture(ref, server) }
     }
 
     fun closeStreetPhotos() {
@@ -3005,11 +3006,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(street = null) }
     }
 
-    private fun loadStreet(ask: suspend () -> StreetResult) {
+    private fun loadStreet(ask: suspend (String) -> StreetResult) {
+        val server = _ui.value.street?.server ?: return
         streetJob?.cancel()
         _ui.update { it.copy(street = it.street?.copy(load = Load.LOADING)) }
         streetJob = viewModelScope.launch {
-            val result = ask()
+            val result = c.computeForServer(server) { ask(server) }
             _ui.update { s ->
                 val street = s.street ?: return@update s
                 s.copy(

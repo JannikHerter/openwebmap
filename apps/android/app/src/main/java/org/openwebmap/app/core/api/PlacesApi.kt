@@ -429,23 +429,17 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, WEATHER_DIGITS), "lon" to coord(at.lon, WEATHER_DIGITS)))?.takeIf { it.hours.isNotEmpty() }
 
     /** The street photo nearest to `at` (web: StreetViewer's first request). */
-    suspend fun streetPicture(at: LngLat): StreetResult =
-        street("/api/places/v1/street", listOf("lat" to coord(at.lat, 6), "lon" to coord(at.lon, 6)))
+    suspend fun streetPicture(at: LngLat, server: String = http.serverUrl): StreetResult =
+        street("/api/places/v1/street", listOf("lat" to coord(at.lat, 6), "lon" to coord(at.lon, 6)), server)
 
     /** The one before or after in its sequence. */
-    suspend fun streetPicture(ref: StreetPictureRef): StreetResult {
+    suspend fun streetPicture(ref: StreetPictureRef, server: String = http.serverUrl): StreetResult {
         if (!STREET_ID.matches(ref.collection) || !STREET_ID.matches(ref.id)) return StreetResult.Failed
-        return street("/api/places/v1/street/${ref.collection}/${ref.id}", emptyList())
+        return street("/api/places/v1/street/${ref.collection}/${ref.id}", emptyList(), server)
     }
 
-    private suspend fun street(path: String, query: List<Pair<String, String>>): StreetResult {
-        val res = try {
-            http.get(path, query)
-        } catch (_: ApiException) {
-            return StreetResult.Failed
-        }
-        if (!res.ok) return StreetResult.Failed
-        val answer = runCatching { lenientJson.decodeFromString<StreetPictureResponse>(res.body) }.getOrNull() ?: return StreetResult.Failed
+    private suspend fun street(path: String, query: List<Pair<String, String>>, server: String): StreetResult {
+        val answer = get<StreetPictureResponse>(path, query, server) ?: return StreetResult.Failed
         val picture = answer.picture ?: return StreetResult.None
         // only images of our own proxy, and pages to open only over https
         if (!isProxiedImage(picture.url) || !picture.sourceUrl.startsWith("https://")) return StreetResult.Failed
