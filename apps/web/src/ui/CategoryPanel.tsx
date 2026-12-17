@@ -15,6 +15,7 @@ import {
   freshStatus,
   locationFor,
   namesOperator,
+  nearestLocation,
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
@@ -104,7 +105,13 @@ function openStatesOf(places: Place[]): Promise<Map<string, OpenState>> {
 }
 
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
-type Nearby = Place & { distance: number; def: CategoryDef | undefined };
+type Nearby = Place & {
+  distance: number;
+  def: CategoryDef | undefined;
+  /** Station feeds give the town as part of a formatted address. */
+  feedAddress?: string;
+  addressSource?: ChargeLocation["source"];
+};
 
 /** A chain's stores listed at most ("IKEA · All locations"), nearest first. */
 const BRAND_LIMIT = 30;
@@ -742,6 +749,15 @@ export function CategoryPanel() {
             controller.signal,
           ).catch(() => undefined);
           const known = list.filter((p) => p.def?.id === "charging");
+          // Match against the whole area, before filters narrow the live counts' lookup.
+          for (const p of known) {
+            if (p.addr?.city || !feed) continue;
+            const loc = nearestLocation(feed.locations, p.lngLat, 40, p.name);
+            if (loc?.address) {
+              p.feedAddress = loc.address;
+              p.addressSource = loc.source;
+            }
+          }
           for (const loc of feed?.locations ?? []) {
             const at: LngLat = [loc.lngLat[0], loc.lngLat[1]];
             const distance = distanceM(center, at);
@@ -802,9 +818,9 @@ export function CategoryPanel() {
             controller.signal,
           ).catch(() => undefined);
           const known = list.filter((p) => p.def?.id === "fuel");
-          const matched = new Set(
-            [...assignStations(known, feed?.stations ?? []).values()].map((s) => s.id),
-          );
+          const stations = assignStations(known, feed?.stations ?? []);
+          for (const p of known) p.feedAddress = stations.get(p.id)?.address;
+          const matched = new Set([...stations.values()].map((s) => s.id));
           for (const station of feed?.stations ?? []) {
             const distance = distanceM(center, station.lngLat);
             if (matched.has(station.id) || distance > radiusKm * 1000) continue;
@@ -888,7 +904,9 @@ export function CategoryPanel() {
   // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
   // counts, and the feeds' own stations also without a live count
   const chargingSources = visible.flatMap((p) =>
-    [charging.get(p.id)?.source, feedSourceOf(p.id)].filter((s) => s !== undefined),
+    [charging.get(p.id)?.source, feedSourceOf(p.id), p.addressSource].filter(
+      (s) => s !== undefined,
+    ),
   );
   const fuelSources = kind
     ? [
@@ -1149,11 +1167,16 @@ export function CategoryPanel() {
             kind && own === undefined && p.def?.id === "fuel"
               ? maxPricesAt(p, fuel.max)?.prices[kind]
               : undefined;
+          const location =
+            p.addr?.city ??
+            p.feedAddress ??
+            (feedSourceOf(p.id) || p.id.startsWith("mtsk:") ? p.address : undefined);
           const detail = [
             // a chain's stores are all of one kind: where each one is tells them apart
             brand ? shortAddress(p.address) : kindLabel(p.category),
             cuisineLabel(p.tags?.cuisine),
             hotelStarsLabel(p.category, p.tags?.stars),
+            !brand && location !== p.name && location,
           ]
             .filter(Boolean)
             .join(" · ");
