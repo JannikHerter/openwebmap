@@ -5,6 +5,7 @@ import { withTimeout } from "../lib/http.ts";
 import { locale, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { nativeName, type Place } from "../search/photon.ts";
+import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { publishReview, ratingToStars } from "./mangrove.ts";
 import { osmRef, ratedHere, rememberRated, reviewable } from "./ratings.ts";
@@ -12,11 +13,17 @@ import { osmRef, ratedHere, rememberRated, reviewable } from "./ratings.ts";
 /** "1 star", "4 stars", "3.5 stars" */
 export const starsLabel = (n: number) => tn("reviewStars", n, { n: formatDecimal(n) });
 
-/** Mangrove ratings: 0 is one star, 100 is five. */
-export const stars = (rating: number) => {
-  const full = Math.max(1, Math.min(5, Math.round(ratingToStars(rating))));
-  return "★".repeat(full) + "☆".repeat(5 - full);
-};
+/** How many of five stars are filled. Mangrove ratings: 0 is one star, 100 is five. */
+const filledStars = (rating: number) => Math.max(1, Math.min(5, Math.round(ratingToStars(rating))));
+
+/** A rating as five small stars, read as `label`. */
+export const Stars = ({ filled, label }: { filled: number; label: string }) => (
+  <span className="review-stars" role="img" aria-label={label}>
+    {[1, 2, 3, 4, 5].map((n) => (
+      <Icon key={n} name="star" size={16} filled={n <= filled} />
+    ))}
+  </span>
+);
 
 /** Who wrote it and when: "Anna, Nov 2026". */
 const meta = (r: ReviewsResponse["reviews"][number]) =>
@@ -114,15 +121,12 @@ export function PlaceReviews({ place }: { place: Place }) {
       <h3>
         {t("reviews")}{" "}
         {data.average !== undefined ? (
-          <span
-            className="review-stars"
-            role="img"
-            aria-label={t("reviewAverage", {
+          <Stars
+            filled={filledStars(data.average)}
+            label={t("reviewAverage", {
               n: formatDecimal(Math.round(ratingToStars(data.average) * 10) / 10),
             })}
-          >
-            {stars(data.average)}
-          </span>
+          />
         ) : null}
         {data.count ? <span className="muted"> · {data.count}</span> : null}
       </h3>
@@ -132,14 +136,11 @@ export function PlaceReviews({ place }: { place: Place }) {
             // biome-ignore lint/suspicious/noArrayIndexKey: reviews have no stable id here
             <li key={i}>
               {r.rating !== undefined ? (
-                <span
-                  className="review-stars"
-                  role="img"
-                  aria-label={starsLabel(Math.round(ratingToStars(r.rating) * 10) / 10)}
-                >
-                  {stars(r.rating)}{" "}
-                </span>
-              ) : null}
+                <Stars
+                  filled={filledStars(r.rating)}
+                  label={starsLabel(Math.round(ratingToStars(r.rating) * 10) / 10)}
+                />
+              ) : null}{" "}
               {r.opinion ? <span>{r.opinion}</span> : null}
               {meta(r) ? (
                 <span className="muted">
@@ -177,7 +178,7 @@ export function StarButtons({
           title={starsLabel(n)}
           onClick={() => onPick(n)}
         >
-          <span aria-hidden>★</span>
+          <Icon name="star" size={24} />
         </button>
       ))}
     </fieldset>
@@ -239,7 +240,7 @@ function ReviewForm({
               onChange={() => setRating(n)}
               aria-label={starsLabel(n)}
             />
-            <span aria-hidden>★</span>
+            <Icon name="star" size={24} filled={rating !== undefined && n <= rating} />
           </label>
         ))}
       </fieldset>

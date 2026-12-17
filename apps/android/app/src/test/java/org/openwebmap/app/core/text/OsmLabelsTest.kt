@@ -8,7 +8,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.ui.addPhotoUrl
 import org.openwebmap.app.ui.editUrl
 import org.openwebmap.app.ui.osmUrl
-import org.openwebmap.app.ui.starText
+import org.openwebmap.app.ui.filledStars
 
 /** Pins the port to the web app's place/osmLabels.ts (and its osmLabels.test.ts). */
 class OsmLabelsTest {
@@ -117,8 +117,8 @@ class OsmLabelsTest {
 
     @Test
     fun `shows ratings as five stars`() {
-        assertEquals("★☆☆☆☆", starText(0.0))
-        assertEquals("★★★★☆", starText(75.0))
-        assertEquals("★★★★★", starText(100.0))
+        assertEquals(1, filledStars(0.0))
+        assertEquals(4, filledStars(75.0))
+        assertEquals(5, filledStars(100.0))
     }
 }

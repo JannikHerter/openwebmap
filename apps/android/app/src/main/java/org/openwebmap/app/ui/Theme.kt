@@ -39,6 +39,8 @@ private val Light = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFDCFCE7),
     onSecondaryContainer = Color(0xFF14532D),
+    // the stars of ratings (web: --star)
+    tertiary = Color(0xFFA16207),
     background = Color.White,
     onBackground = Color(0xFF111827),
     surface = Color.White,
@@ -71,6 +73,7 @@ private val Dark = darkColorScheme(
     onSecondary = Color(0xFF0B1E4A),
     secondaryContainer = Color(0xFF14361F),
     onSecondaryContainer = Color(0xFFBBF7D0),
+    tertiary = Color(0xFFFBBF24),
     background = Color(0xFF111418),
     onBackground = Color(0xFFE5E7EB),
     surface = Color(0xFF1B1F24),
