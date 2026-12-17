@@ -2946,6 +2946,15 @@ details[open] > summary:not(.plain)::after {
     display: none;
   }
 
+  /* Keep the filters under the user's finger as nearby results arrive or disappear. */
+  .panel:not(.collapsed):has(.category) {
+    block-size: 50%;
+  }
+
+  .panel-body:has(.category) {
+    flex: 1;
+  }
+
   .directions-panel {
     max-height: 55%;
   }
