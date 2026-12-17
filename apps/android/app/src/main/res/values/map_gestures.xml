@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- MapLibre compares the change in span per millisecond. Its default 0.6 dp
          ignores a slow, deliberate pinch. MapSurface guards against finger drift. -->
-    <dimen name="maplibre_minimum_scale_speed">0.08dp</dimen>
+    <dimen name="maplibre_minimum_scale_speed" tools:override="true">0.08dp</dimen>
 </resources>
