@@ -331,6 +331,7 @@ export class OcpdbFeed {
   private async applyChanges(from: number): Promise<number> {
     const iso = (s: number) => new Date(s * 1000).toISOString().replace(".000Z", "Z");
     const query = `/v1/evses?source_uids=${this.sources.map((s) => s.uid).join(",")}&modified_since=${iso(from)}&sorted_by=last_updated&limit=${STATUS_PAGE}`;
+    const startedAt = Math.floor(Date.now() / 1000);
     let changed = 0;
     let newest = 0;
     let after = 0;
@@ -352,7 +353,8 @@ export class OcpdbFeed {
       // the store's grid holds the same location objects: they change in place
       for (const site of touched) recount(site);
       if (items.length < STATUS_PAGE) {
-        this.newest = Math.max(this.newest, newest);
+        // a change from during a long walk can have been on a page before the ones left
+        this.newest = Math.max(this.newest, Math.min(newest, startedAt));
         return changed;
       }
       // the filter is "later than", and others of the page's last second may be missing
