@@ -477,8 +477,13 @@ private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Bo
 /** How long the far and native-name queries may hold up suggestions. */
 private const val OPTIONAL_DEADLINE_MS = 1200L
 
-/** Places found, and whether the phone found them (its downloaded regions: no server asked). */
-class Found(val places: List<Place>, val fromPhone: Boolean = false, val brand: BrandMatch? = null)
+/** Partial suggestions are useful now, but the next search should retry the missing matches. */
+class Found(
+    val places: List<Place>,
+    val fromPhone: Boolean = false,
+    val brand: BrandMatch? = null,
+    val complete: Boolean = true,
+)
 
 /** Most `osm_tag` values one nearby question takes (geocoder server.rs / OfflineGeocoder `MAX_LIST`). */
 const val MAX_OSM_TAGS = 16
@@ -563,20 +568,23 @@ class Geocoder(
         }
         if (phoneAnswers()) {
             val local = search(base + bias)
-            return if (local.fromPhone) phoneMode(local) else local
+            // If the server answered after all, we skipped its other queries.
+            return if (local.fromPhone) phoneMode(local) else Found(local.places, complete = false)
         }
-        // the unbiased queries are best effort: if they fail or take long, local results show.
-        // Only the server's (`serverOnly`): the phone's would mix the two searches.
-        suspend fun bestEffort(params: List<Pair<String, String>>): List<Place> =
+        // A successful empty answer is different from a missing one (null).
+        suspend fun optional(fetch: suspend () -> List<Place>?): List<Place>? =
             withTimeoutOrNull(OPTIONAL_DEADLINE_MS) {
                 try {
-                    search(params, via = serverOnly).takeUnless { it.fromPhone }?.places ?: emptyList()
+                    fetch()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    emptyList()
+                    null
                 }
-            } ?: emptyList()
+            }
+        suspend fun bestEffort(params: List<Pair<String, String>>) = optional {
+            search(params, via = serverOnly).takeUnless { it.fromPhone }?.places
+        }
         // far and native-name matches need a few letters to mean anything
         val wide = query.trim().length >= 3
         return coroutineScope {
@@ -601,15 +609,7 @@ class Geocoder(
             // already name one: "dm")
             val stores = async {
                 if (brands && query.trim().length >= 2) {
-                    withTimeoutOrNull(OPTIONAL_DEADLINE_MS) {
-                        try {
-                            brandStores(q, near, BRAND_STORES)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                    } ?: emptyList()
+                    optional { brandStores(q, near, BRAND_STORES) }
                 } else {
                     emptyList()
                 }
@@ -623,19 +623,21 @@ class Geocoder(
                 stores.cancel()
                 return@coroutineScope phoneMode(mine)
             }
-            val all = global.await()
+            var complete = true
+            fun List<Place>?.matches() = this ?: emptyList<Place>().also { complete = false }
+            val all = global.await().matches()
             // no chain when a city of that name is what the search found first ("Essen" the city,
             // whatever a chain is called): its stores would push the city's other places out
             val city = all.firstOrNull()
             val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
             val view = SearchView(near, radiusKm)
-            val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await()
+            val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await().matches()
             val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
             val places = mergeResults(
                 mine.places, all, q, limit, view,
-                native.await(), airports.await(), chain,
+                native.await().matches(), airports.await().matches(), chain,
             )
-            Found(places, brand = brandMatch(q, chain))
+            Found(places, brand = brandMatch(q, chain), complete = complete)
         }
     }
 

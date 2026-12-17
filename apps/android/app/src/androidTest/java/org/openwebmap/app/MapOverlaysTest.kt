@@ -105,9 +105,9 @@ class MapOverlaysTest {
             checkNotNull(controller).follow(at, 0.0, zoom, tilt, durationMs = 0)
         }
         waitFor { roadsAndSigns(COLOGNE.lon) && map.style?.getSource("owm-overlays")?.prefetchZoomDelta == 0 }
-        // No region installed. Read the cached roads' own numbers when the shield
-        // archive cannot be requested, then use the server's tiles again online.
-        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.LIGHT, server, "en", offline = true) }
+        // Opening a different style offline, without a region, reads the cached roads'
+        // own numbers. Opening the light map online uses the server's tiles again.
+        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.DARK, server, "en", offline = true) }
         waitFor {
             map.style?.getSource("owm-shields") == null && map.style?.getLayer("roads_shields_de") != null &&
                 roadsAndSigns(COLOGNE.lon) && drawn("roads_shields_de")
@@ -305,6 +305,14 @@ class MapOverlaysTest {
         waitFor { drawn("owm-route") && drawn("owm-route-prefix") && drawn("owm-route-traveled") && drawn(LAYER_EVENT_LINES) }
         compose.runOnUiThread {
             with(checkNotNull(controller)) {
+                // Traffic leaves and returns with connectivity. Its layer must still respond
+                // immediately on the same map while following a route without a region.
+                setStyle(MapStyleKind.LIGHT, "", "en", offline = true)
+                setTrafficVisible(false)
+                expect(Property.NONE, LAYER_EVENT_LINES, "owm-flow")
+                setStyle(MapStyleKind.LIGHT, "", "en")
+                setTrafficVisible(true)
+                expect(Property.VISIBLE, LAYER_EVENT_LINES, "owm-flow")
                 setEvents(emptyList())
                 expect(Property.NONE, LAYER_EVENT_LINES, LAYER_EVENT_POINTS)
                 expect(Property.VISIBLE, "owm-flow")

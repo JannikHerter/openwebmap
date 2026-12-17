@@ -69,7 +69,7 @@ class OwmCarSessionTest : CarTest() {
     }
 
     @Test
-    fun `the car switches shield sources even when there is no region on the phone`() {
+    fun `the car receives the offline state for new styles even without a downloaded region`() {
         connect()
         assertNull(renderer.offlineMap)
         assertFalse(renderer.offline)

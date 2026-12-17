@@ -1458,7 +1458,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val places = if (plus == null || town == null) found.places
                 else listOfNotNull(firstSettlement(found.places)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
-                suggestions.remember(request, places, found.fromPhone)
+                suggestions.remember(request, found, places)
                 _ui.update { it.copy(results = places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             } catch (e: CancellationException) {
                 throw e

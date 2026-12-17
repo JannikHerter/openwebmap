@@ -45,9 +45,9 @@ internal class SuggestionSession(private val nowMs: () -> Long) {
         return entry.places.takeIf { key() == entry.key }
     }
 
-    fun remember(key: SuggestionKey, places: List<Place>, fromPhone: Boolean) {
+    fun remember(key: SuggestionKey, answer: Found, places: List<Place> = answer.places) {
         recent.remove(key.text)
-        if (places.isEmpty() || fromPhone) return
+        if (places.isEmpty() || answer.fromPhone || !answer.complete) return
         recent[key.text] = Entry(key, places, nowMs())
         if (recent.size > 12) recent.remove(recent.keys.first())
     }

@@ -36,7 +36,7 @@ class SuggestionSessionTest {
         var now = 0L
         val session = SuggestionSession { now }
         assertNull(session.cached("R") { error("no need to read location") })
-        session.remember(key, results, false)
+        session.remember(key, Found(results))
         assertSame(results, session.cached(key.text) { key })
         assertNull(session.cached(key.text) { null }) // offline
         assertNull(session.cached(key.text) { key.copy(center = null) })
@@ -51,12 +51,12 @@ class SuggestionSessionTest {
     @Test
     fun `discards empty and on-device answers and bounds memory even for a long session`() {
         val session = SuggestionSession { 0L }
-        session.remember(key, emptyList(), false)
+        session.remember(key, Found(emptyList()))
         assertNull(session.cached(key.text) { key })
-        session.remember(key, results, true)
+        session.remember(key, Found(results, fromPhone = true))
         assertNull(session.cached(key.text) { key })
-        session.remember(key, results, false)
-        repeat(12) { session.remember(key.copy(text = "R$it"), results, false) }
+        session.remember(key, Found(results))
+        repeat(12) { session.remember(key.copy(text = "R$it"), Found(results)) }
         assertNull(session.cached(key.text) { key })
     }
 }

@@ -56,6 +56,13 @@ The second overall figure sets the repeat-search ratio to one to show how much
 the result depends on the in-memory cache. The separate p95 figures show the long
 gaps between frames.
 
+Report the waits alongside the score. Two of the three navigation metrics time
+computations in isolation. For example, spending 1 ms instead of 8 ms on a GPS
+fix saves CPU time but need not change how often the screen updates. Compare
+the whole elapsed sequence separately when reporting the effects of animations,
+network delays or other work between those waits. Keep debug and release builds
+separate.
+
 The **sum of map-to-route waits** gives another view in milliseconds. It adds the
 median delays for opening the map, settling after a pan and a zoom, typing a new
 query, opening a place and getting the first route. It excludes the programmed
@@ -84,8 +91,11 @@ shields. It also checks offline results and route alternatives. Search, place
 details and the first route call the view model directly. Once the data is ready,
 the test requests the next frame callback. Timing stops when the test resumes
 on the main thread. This can include other work on that thread during the frame.
-It includes the app's debounce, processing and the UI tests' simulated latency
-(30 ms for search, 300 ms for the first route). The test skips touch input and
+It includes the app's typing delay, processing and the UI tests' simulated latency
+(30 ms for search, 300 ms for the first route). The original typing delay was
+250 ms. From three characters onward the app now waits 120 ms and keeps request
+starts at least 250 ms apart. A complete repeat can come from the same search
+field's cache for up to a minute. The test skips touch input and
 typing on the keyboard. It cannot tell when the panel actually appeared on the
 display. The place fixture supplies no photo bytes.
 Traffic timing ends when events and speeds are available, before drawing them.

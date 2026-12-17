@@ -477,11 +477,13 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     ) {
         // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
         restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
-        // Without a download, cached roads can still be drawn. A disconnected
-        // MapLibre won't request the shield archive, so no HTTP fallback can fire.
-        val localShields = offline || offlineMap != null || archives.useLocalShields(serverUrl)
-        val key = "$kind|$serverUrl|$language|$offlineMap|$localShields|${layers.styleSelection}|${archives.generation}"
+        // A signal drop alone must leave the map and guidance overlays in place.
+        // A different region file or a failed shield archive still needs a new style.
+        val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
+        val key = "$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
+        // When opening offline, draw the signs from the roads in the cache or download.
+        val localShields = offline || offlineMap != null || missingShields
         preparing?.cancel()
         val request = ++styleRequest
         styleKey = key

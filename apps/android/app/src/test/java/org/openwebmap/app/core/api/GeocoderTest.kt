@@ -770,7 +770,9 @@ class GeocoderTest {
                 else -> ok("<html>")
             }
         }
-        val results = geocoder.searchPlaces("Kölner Dom", near = amsterdam)
+        val answer = geocoder.find("Kölner Dom", near = amsterdam)
+        assertFalse(answer.complete)
+        val results = answer.places
         // the local answer alone: what has both words in the name it is shown with comes first
         assertEquals("Kölner Dom - Zentralkasse", results[0].name)
         assertTrue(results.any { it.name == "Cologne Cathedral" })
@@ -778,15 +780,25 @@ class GeocoderTest {
     }
 
     @Test
-    fun `a slow optional question holds the results up for 1,2 seconds at most`() = runTest {
+    fun `show partial suggestions after 1,2 seconds but retry the missing matches on retyping`() = runTest {
         http.on("/api/search/api") { request ->
             if (request.kind() != "local") delay(30_000)
             koelnerDom(request)
         }
-        val results = geocoder.searchPlaces("Kölner Dom", near = amsterdam)
+        val key = SuggestionKey("Kölner Dom", amsterdam, 12.0, "en", "https://example.org")
+        val session = SuggestionSession { currentTime }
+        suspend fun type() = session.cached(key.text) { key } ?: geocoder.find(key.text, key.center).let { answer ->
+            session.remember(key, answer)
+            answer.places
+        }
+        val results = type()
         assertEquals(1_200L, currentTime)
         assertEquals("Kölner Dom - Zentralkasse", results[0].name)
         assertTrue(results.any { it.name == "Cologne Cathedral" })
+        http.on("/api/search/api", ::koelnerDom)
+        assertEquals("Cologne Cathedral", type().first().name)
+        assertEquals(8, searches().size)
+        assertEquals("Cologne Cathedral", session.cached(key.text) { key }?.first()?.name)
     }
 
     @Test

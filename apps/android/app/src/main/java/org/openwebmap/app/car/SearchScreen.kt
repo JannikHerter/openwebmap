@@ -99,7 +99,7 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
                     val found = result.places.take(request.limit)
                     val places = if (plus == null || town == null) found
                     else listOfNotNull(firstSettlement(found)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { pinPlace(it, "${plus.code} ${t.name}") } })
-                    suggestions.remember(request, places, result.fromPhone)
+                    suggestions.remember(request, result, places)
                     State.Found(places)
                 } catch (e: CancellationException) {
                     throw e
