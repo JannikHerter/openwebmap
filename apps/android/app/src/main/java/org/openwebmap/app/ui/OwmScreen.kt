@@ -79,6 +79,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
