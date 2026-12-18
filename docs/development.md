@@ -213,13 +213,14 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e`, desktop + mobile, split over 8 runners)
-  with this commit's app and openwebmap.org as its backend: the stack's data don't fit a
-  hosted runner. Here run only the specs your change touches (`test:e2e e2e/<file>.e2e.ts
-  -g <name>`, seconds to 2 min) and read CI's result; its `web-e2e-report` artifact is the
-  HTML report with a trace of every failure (`playwright show-report <unzipped folder>`).
-  A test that needs a backend change of the same PR fails there until the change is
-  deployed: run that one here against the local stack.
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 8
+  runners) when the web app changes, with this commit's app and openwebmap.org as its
+  backend: the stack's data don't fit a hosted runner. Here run only the specs your change
+  touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
+  its `web-e2e-report` artifact is the HTML report with a trace of every failure
+  (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
+  same PR fails there until the change is deployed (on main too): run that one here against
+  the local stack. The job isn't required; only the required jobs decide whether main is red.
 - **Run data experiments remotely.** For a development graph, push your branch and run
   `gh workflow run dev-routing.yml --ref "$(git branch --show-current)" -f country=luxembourg`.
   The workflow offers five single-country extracts with a fallback mirror. It builds without elevation, checks

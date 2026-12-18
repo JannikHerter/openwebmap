@@ -171,7 +171,22 @@ function precompress(): Plugin {
 // `pnpm infra:up` (see infra/docker-compose.yml). Override with OWM_GATEWAY, e.g.
 // https://openwebmap.org (CI's e2e job): its Host header then names that site, not localhost.
 const gateway = process.env.OWM_GATEWAY ?? "http://127.0.0.1:8080";
-const toGateway = { target: gateway, changeOrigin: true };
+const toGateway = {
+  target: gateway,
+  changeOrigin: true,
+  // A gateway on another machine may be production's: no OSM note, review or fuel price
+  // complaint from a test that forgot to intercept it. Refused with a 404.
+  ...(!/^https?:\/\/(127\.|localhost[:/]|\[::1\])/.test(`${gateway}/`) && {
+    bypass: (req: { method?: string; url?: string }) => {
+      const path = req.url?.split("?")[0] ?? "";
+      if (req.method !== "POST" || !PUBLIC_WRITES.test(path)) return undefined;
+      console.warn(`not sent to ${gateway}: POST ${path}`);
+      return false;
+    },
+  }),
+};
+/** What the places service passes on to others: OSM notes, Mangrove reviews, fuel price complaints. */
+const PUBLIC_WRITES = /^\/api\/places\/v1\/(notes|reviews|fuel\/complaints)$/;
 // Public transport goes through the gateway too (it only lets the endpoints the app uses
 // through). Set OWM_TRANSIT to talk to a MOTIS directly, e.g. http://127.0.0.1:8095, and
 // OWM_TRANSIT_PLAN for plans (MOTIS has no street graph: plans from coordinates need the

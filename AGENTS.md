@@ -151,9 +151,10 @@ build, update-region) only there: through the links they change what the Docker 
   diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
 - Web app changes: run only the e2e specs your change touches here
   (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
-  The whole suite (desktop + mobile) is CI's `web-e2e` job, against openwebmap.org's backend:
-  read its result and its `web-e2e-report` artifact (traces) on your PR. Run the whole suite
-  here only when the change needs a backend that isn't deployed yet. In dev builds the map
+  The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
+  openwebmap.org's backend: read its result and its `web-e2e-report` artifact (traces) on
+  your PR. Run the whole suite here only when the change needs a backend that isn't deployed
+  yet. In dev builds the map
   instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
