@@ -129,7 +129,33 @@ const PLACES: Fixture[] = [
     at: [6.964, 50.948],
     hierarchy: ["health_care", "hospital"],
   },
-  { id: "ov-factory", name: "Fabrik GmbH", at: [6.965, 50.949], hierarchy: ["manufacturer"] },
+  { id: "ov-school", name: "Grundschule Nord", at: [6.965, 50.949], hierarchy: ["school"] },
+  // a firm: found in search, not drawn (SEARCH_ONLY), as Sailer GmbH in Ehingen
+  {
+    id: "ov-factory",
+    name: "Maschinenbau Fabrik GmbH",
+    at: [6.9655, 50.9495],
+    hierarchy: [
+      "services_and_business",
+      "b2b_service",
+      "manufacturer",
+      "machinery_and_tool_manufacturer",
+      "industrial_equipment_manufacturer",
+    ],
+  },
+  // a narrower category under a broad one is drawn; so is a trade
+  {
+    id: "ov-agency",
+    name: "Werbeagentur Blau",
+    at: [6.9665, 50.9535],
+    hierarchy: ["services_and_business", "professional_service", "advertising_agency"],
+  },
+  {
+    id: "ov-electrician",
+    name: "Elektro Funke",
+    at: [6.9685, 50.9545],
+    hierarchy: ["services_and_business", "home_service", "electrician"],
+  },
   // a dropped category below a listed one: dropped too, not drawn as its parent
   {
     id: "ov-delivery",
@@ -159,6 +185,21 @@ const PLACES: Fixture[] = [
     at: [6.9702, 50.9501],
     hierarchy: ["hair_salon"],
     confidence: 0.8,
+  },
+  // … but one of a narrow category beats a surer search-only one: the bank stays on the map
+  {
+    id: "ov-bank",
+    name: "Volksbank Mitte",
+    at: [6.972, 50.952],
+    hierarchy: ["services_and_business", "financial_service", "bank_or_credit_union"],
+    confidence: 0.8,
+  },
+  {
+    id: "ov-bank-broad",
+    name: "Volksbank Mitte",
+    at: [6.9721, 50.9521],
+    hierarchy: ["services_and_business", "financial_service"],
+    confidence: 0.95,
   },
 ];
 
@@ -232,11 +273,36 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
   it("keeps only what OSM lacks, of the places Overture is sure of", () => {
     const names = lines("places.geojsonl").map((f) => f.properties.name);
     expect(names.sort()).toEqual([
+      "Elektro Funke",
       "Friseur Haarscharf",
       "Pizzeria Bella",
       "Reifendienst Ehrenfeld",
+      "Volksbank Mitte",
+      "Werbeagentur Blau",
       "Zahnarztpraxis Dr. Mehring",
     ]);
+  });
+
+  it("puts the broad categories' firms into search only", () => {
+    const search = lines("places.jsonl").map((l) => l.content[0]);
+    expect(search.map((c) => c.name.name).sort()).toEqual([
+      "Elektro Funke",
+      "Friseur Haarscharf",
+      "Maschinenbau Fabrik GmbH",
+      "Pizzeria Bella",
+      "Reifendienst Ehrenfeld",
+      "Volksbank Mitte",
+      "Werbeagentur Blau",
+      "Zahnarztpraxis Dr. Mehring",
+    ]);
+    const tag = (name: string) => {
+      const c = search.find((s) => s.name.name === name);
+      return `${c?.osm_key}=${c?.osm_value}`;
+    };
+    expect(tag("Maschinenbau Fabrik GmbH")).toBe("office=company");
+    expect(tag("Werbeagentur Blau")).toBe("office=advertising_agency");
+    expect(tag("Elektro Funke")).toBe("craft=electrician");
+    expect(tag("Volksbank Mitte")).toBe("amenity=bank");
   });
 
   it("draws them as our POI kinds, with the source for the credit", () => {
@@ -291,10 +357,10 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
 
   it("counts per source", () => {
     const csv = readFileSync(join(out(), "stats.csv"), "utf8").trim().split("\n");
-    expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added");
-    expect(csv).toContain("meta,10,6,1,3");
-    expect(csv).toContain("BrightQuery,1,0,0,1");
-    expect(csv).toContain("NewSource,1,0,0,0");
+    expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added,search_only");
+    expect(csv).toContain("meta,15,6,2,7,1");
+    expect(csv).toContain("BrightQuery,1,0,0,1,0");
+    expect(csv).toContain("NewSource,1,0,0,0,0");
   });
 });
 
