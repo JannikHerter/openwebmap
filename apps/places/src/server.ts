@@ -30,6 +30,7 @@ import {
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
+import type { CorridorKind, OfflineCorridors } from "./offline-corridor.ts";
 import type { OfflineFiles } from "./offline-files.ts";
 
 export { clientKey, isPrivateAddress };
@@ -140,7 +141,9 @@ export function createApp(
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
     /** The Android app's offline region files that are recipes (offline-files.ts). */
-    offline?: Pick<OfflineFiles, "serve" | "head">;
+    offline?: Pick<OfflineFiles, "serve" | "head" | "serveRecipe">;
+    /** The area around a route for the Android app (offline-corridor.ts); needs `offline`. */
+    corridors?: Pick<OfflineCorridors, "info" | "file">;
     /** Shared place links' previews in messengers; without it /v1/preview/* answers 404. */
     previews?: Pick<LinkPreviews, "address" | "image">;
     /**
@@ -303,6 +306,41 @@ export function createApp(
       await offline.serve(c.req.param("name"), env.incoming, env.outgoing);
       return RESPONSE_ALREADY_SENT;
     });
+
+    /**
+     * The area around a route (offline-corridor.ts): `<cells>.json` says what it is made of
+     * now (its build and sizes); `<built>/<cells>.pmtiles` and `.routing.tar.gz` are its files.
+     */
+    const corridors = deps.corridors;
+    if (corridors) {
+      app.get("/v1/offline/corridor/:file", limited(limits.lookups), async (c) => {
+        const m = /^([0-9a-z-]+)\.json$/.exec(c.req.param("file"));
+        const info = m ? await corridors.info(m[1] as string) : null;
+        // (another build tomorrow: never from a cache)
+        if (!info) return c.json({ error: "no such area" }, 404, { "cache-control": "no-cache" });
+        return c.json(info, 200, { "cache-control": "no-cache" });
+      });
+      app.get("/v1/offline/corridor/:built/:file", async (c) => {
+        const env = c.env as { incoming?: IncomingMessage; outgoing?: ServerResponse } | undefined;
+        const m = /^([0-9a-z-]+)\.(pmtiles|routing\.tar\.gz)$/.exec(c.req.param("file"));
+        const built = c.req.param("built");
+        if (!env?.incoming || !env.outgoing || !m || !/^[0-9a-f]{16}$/.test(built))
+          return c.text("Not found", 404);
+        const [, cells, kind] = m as unknown as [string, string, CorridorKind];
+        const recipe = await corridors.file(built, cells, kind).catch((e: Error) => {
+          logUpstream("offline corridor", e);
+          return null;
+        });
+        if (!recipe) return c.text("Not found", 404);
+        const name = `${cells}.${built}.${kind}`;
+        if (env.incoming.method === "HEAD") {
+          const { status, headers } = await offline.head(name, env.incoming, recipe);
+          return new Response(null, { status, headers });
+        }
+        await offline.serveRecipe(name, recipe, env.incoming, env.outgoing);
+        return RESPONSE_ALREADY_SENT;
+      });
+    }
   }
 
   /**
