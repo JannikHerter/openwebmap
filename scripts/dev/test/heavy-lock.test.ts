@@ -205,7 +205,8 @@ describe("heavy-lock.sh", () => {
     // The side slot needs enforced limits (a systemd user scope), optional on CI.
     const memoryMax = "cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max";
     const limits = await run(["--profile", "focused", "--", "bash", "-c", memoryMax], small);
-    const capped = limits.out.trim() === String(3072 * 1024 ** 2);
+    // The output has the script's own messages too: the number is on a line of its own.
+    const capped = limits.out.split("\n").includes(String(3072 * 1024 ** 2));
     const attempt = ["--timeout", "0", "--", "true"];
     const android = await holdSlot(small, "android");
     let side: Awaited<ReturnType<typeof holdSlot>> | undefined;
