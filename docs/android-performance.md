@@ -132,3 +132,6 @@ Each operation warms up for 2 s, then runs in 15 batches of at least 200 ms. The
 gives the median milliseconds per operation, a result to compare for correctness and
 the individual samples. Use them to find expensive Kotlin work. Host timings do not
 enter the Android score.
+
+There is no CI job for these yet. A proposal to time them A/B on CI, as the web app's
+`web-perf` job does, is in [research/2026-12-android-perf-ci.md](research/2026-12-android-perf-ci.md).

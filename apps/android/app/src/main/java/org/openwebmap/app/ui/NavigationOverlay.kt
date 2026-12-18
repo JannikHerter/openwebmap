@@ -328,6 +328,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             else if (state.turnShown == TurnShown.LIVE) state.lanes?.let { Lanes(it, compact = false) }
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
+                else if (state.route.passesClosure) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routePassesClosure))
                 when (val notice = state.notice) {
                     is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
                     NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))

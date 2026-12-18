@@ -396,7 +396,7 @@ export class TrafficState {
    */
   eventsAlong(
     index: LineIndex,
-    opts: { activeOnly?: boolean; plannedAt?: number } = {},
+    opts: { activeOnly?: boolean; plannedAt?: number; closingOnly?: boolean } = {},
   ): EventsResponse {
     const features: EventsResponse["features"] = [];
     for (const s of this.sources.values())
@@ -405,6 +405,9 @@ export class TrafficState {
         const stored = s.events[k] as StoredEvent;
         const item = stored.props;
         if (opts.activeOnly && !item.active) continue;
+        // the closures the router applies now: blocked, or avoided where it can be
+        if (opts.closingOnly && !(item.active && (item.blocking || item.penalized === true)))
+          continue;
         if (opts.plannedAt !== undefined && !plannedAt(item, opts.plannedAt)) continue;
         if (!nearLine(index, stored.coords)) continue;
         features.push({

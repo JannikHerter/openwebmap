@@ -228,6 +228,9 @@ export default defineConfig({
     // one port per checkout (dev-server.ts); taken by another server: fail instead of moving on
     port: devPort,
     strictPort: true,
+    // not "localhost", which is only ::1 on some machines: test:e2e reaches a dev server that
+    // runs already from its own network over IPv4 (scripts/dev/own-network.sh). `preview` too.
+    host: "127.0.0.1",
     proxy: {
       // before "/api" (the first matching prefix wins)
       ...(transitPlan || transit

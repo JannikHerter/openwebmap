@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- The UI tests' keyboard: it never opens (NoKeyboard.kt). Only the test APK has it. -->
+        <service
+            android:name="org.openwebmap.app.NoKeyboard"
+            android:exported="true"
+            android:label="OpenWebMap tests: no keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/no_keyboard" />
+        </service>
+    </application>
+</manifest>

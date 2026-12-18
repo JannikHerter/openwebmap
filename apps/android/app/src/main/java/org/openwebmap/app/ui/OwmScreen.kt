@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import org.openwebmap.app.core.outing.outingLegs
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -204,6 +205,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val dark = isDark(prefs.theme)
     val density = LocalDensity.current
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val resources = LocalResources.current
 
@@ -529,6 +531,20 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         explainGap -> stringResource(R.string.offlineNoMapHere)
                         else -> stringResource(R.string.offlineBadge)
                     },
+                    // offline by choice, with a connection: a tap goes back online; offline mode
+                    // sits deep in the settings, so a stray tap can be taken back
+                    onGoOnline = if (ui.canGoOnline) ({
+                        vm.setOfflineMode(false)
+                        snackbar.currentSnackbarData?.dismiss()
+                        scope.launch {
+                            val answer = snackbar.showSnackbar(
+                                resources.getString(R.string.offlineModeOff),
+                                actionLabel = resources.getString(R.string.undo),
+                                duration = SnackbarDuration.Long,
+                            )
+                            if (answer == SnackbarResult.ActionPerformed) vm.setOfflineMode(true)
+                        }
+                    }) else null,
                 )
             }
             when (layout) {

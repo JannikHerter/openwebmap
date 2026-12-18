@@ -139,6 +139,13 @@ private fun parseEvents(body: String): List<TrafficEvent> {
 private const val MAX_DISTANCE_M = 40.0
 
 /**
+ * A closure the router applies now: blocked, or (a long one) avoided where it can be. Not a
+ * recommendation, nor what is only planned.
+ */
+fun closesRoad(e: TrafficEvent): Boolean =
+    e.kind == TrafficEventKind.CLOSURE && e.active && !e.advisory && (e.blocking || e.penalized)
+
+/**
  * Whether an event lies on the route and points in the same direction. A closure the route
  * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
  * points on the route, in driving order.
@@ -234,7 +241,7 @@ class TrafficApi(private val http: Http) {
      * Active traffic events near a route, in full (the service checks each event against the
      * line). The shape is simplified to 20 m and sent in pieces if it is long.
      */
-    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100, at: Long? = null): List<TrafficEvent> = coroutineScope {
+    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100, at: Long? = null, closing: Boolean = false): List<TrafficEvent> = coroutineScope {
         val line = simplifyLine(shape, 20.0)
         val pieces = ArrayList<List<LngLat>>()
         var i = 0
@@ -253,6 +260,8 @@ class TrafficApi(private val http: Http) {
                         // that trips planned for the same time share the HTTP cache)
                         if (at == null) add("active" to "1")
                         else add("at" to java.time.Instant.ofEpochMilli(at / 60_000 * 60_000).toString())
+                        // only the closures the router applies (and then up to 5 km around)
+                        if (closing) add("closing" to "1")
                     },
                 )
                 if (!res.ok) throw ApiException("traffic events along: HTTP ${res.status}")
@@ -260,6 +269,13 @@ class TrafficApi(private val http: Http) {
             }
         }.awaitAll().flatten().distinctBy { it.id }
     }
+
+    /**
+     * The closures in force within `withinM` of a route: those a detour could run into. (A
+     * server from before `closing` looks only 500 m around it and answers every report there.)
+     */
+    suspend fun closuresAround(shape: List<LngLat>, withinM: Int): List<TrafficEvent> =
+        eventsAlong(shape, withinM, closing = true).filter(::closesRoad)
 
     /**
      * The reports that matter for driving a route now: active, on the route in its direction,

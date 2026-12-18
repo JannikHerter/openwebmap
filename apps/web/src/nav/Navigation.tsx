@@ -867,9 +867,9 @@ export function Navigation() {
           // navigation ended (or the route changed) while asking: nothing to switch
           if (controller.signal.aborted) return;
           if (!now || tripRef.current.routeStatus !== "ready") return;
-          // a way that is closed to cars at this hour is never one to switch to unasked
-          // (the Android app's NavigationSession has the same rule)
-          if (candidate.timeRestricted) return;
+          // a way that is closed to cars at this hour, or through a closure, is never one to
+          // switch to unasked (the Android app's NavigationSession has the same rule)
+          if (candidate.timeRestricted || candidate.passesClosure) return;
           // the position was lost while asking: the answer starts where the car no longer is
           if (gpsProblemRef.current) return;
           // … or the car left the route, or is at or past where the other way branches off:

@@ -108,10 +108,11 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         // room on the map; the phone app has the full credits)
         CarToast.makeText(carContext, R.string.attribution, CarToast.LENGTH_LONG).show()
         lifecycleScope.launch {
-            // navigation had to take a road that is closed to cars at this hour: on every host,
-            // also muted (the line beside the arrival needs a newer host)
-            env.drives.map { it?.route?.takeIf { r -> r.timeRestricted } }.distinctUntilChanged().collect { route ->
-                if (route != null) CarToast.makeText(carContext, R.string.routeTimeRestricted, CarToast.LENGTH_LONG).show()
+            // navigation had to take a road that is closed to cars at this hour, or through a
+            // closure: on every host, also muted (the line beside the arrival needs a newer host)
+            env.drives.map { it?.route?.takeIf { r -> restrictionText(r) != null } }.distinctUntilChanged().collect { route ->
+                val text = route?.let(::restrictionText)
+                if (text != null) CarToast.makeText(carContext, text, CarToast.LENGTH_LONG).show()
             }
         }
         lifecycleScope.launch {

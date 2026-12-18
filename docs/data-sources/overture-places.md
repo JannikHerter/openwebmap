@@ -8,7 +8,7 @@ the **Overture Maps Foundation**'s places theme, without the ones OSM has (ADR 0
 |---|---|
 | Publisher | Overture Maps Foundation, https://overturemaps.org |
 | Data | the places theme, `s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/*` (GeoParquet, public, read anonymously; ~1 GB read for our region) |
-| Refresh | monthly releases (2026-11-18.0 at the time of writing); `build-overture.sh` takes the latest, once a month with the other data (`update-region.sh` step `overture`) |
+| Refresh | monthly releases; `build-overture.sh` takes the one in its `RELEASE` (2026-11-18.0), which a person moves on after a look at the new one ([below](#a-new-release)), once a month with the other data (`update-region.sh` step `overture`) |
 | Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel …), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
 | Attribution | map: "© OpenStreetMap, Overture Maps Foundation" (the overlays source); place card: "Overture Maps Foundation · <source> (<licence>)"; legal notice and the Android app's About: the sources, the licences, the Foursquare NOTICE (`apps/web/public/foursquare-places-notice.txt`; the app links it on GitHub) |
 
@@ -53,17 +53,21 @@ What we checked (2026-12), with the texts it rests on:
    the release's places straight from S3: the region's box, an address in one of our
    countries (`OVERTURE_COUNTRIES` in `regions.sh`), Overture's `confidence` ≥ 0.77, not
    closed, with a name and a category.
-2. **Category → OSM tag** (`scripts/data/overture-categories.ts`, ~230 rows): the deepest
+2. **Category → OSM tag** (`scripts/data/overture-categories.ts`, ~280 rows): the deepest
    category of a place's taxonomy that the table lists, as `key=value` (and a cuisine for
    the icon). Hospitals are dropped (too important for a guess), and so are holiday flats,
-   ATMs, delivery services; places none of whose categories is listed (factories, trades
-   that come to you, schools, churches, transport, parks: OSM has them, or they are no
-   place to go to) too. Only the sources whose licence we checked are taken (a list in
+   ATMs, delivery services; places none of whose categories is listed (schools, churches,
+   transport, parks, fuel: OSM has them; events, clubs, parcel lockers, the bare
+   `shopping`: no place to go to, or a junk drawer) too. Firms and trades are listed
+   ([below](#firms-and-trades)), the broad firm categories only for search (`SEARCH_ONLY`).
+   Only the sources whose licence we checked are taken (a list in
    `overture-places.sql`): a new one is left out, with a warning in the log, until it is
    added there. Every value is a POI kind the map draws in its extra layer (test).
 3. **Leaving out what OSM has**: OSM's named shops, amenities, offices, health places,
    crafts, tourism, leisure and clubs (also `disused:shop`/`disused:amenity`: a shop OSM
-   knows is closed isn't open in Overture either), as points with every name they go by
+   knows is closed isn't open in Overture either), factory sites (`man_made=works`,
+   `industrial=*`) and named industrial, commercial and retail land (a firm is often OSM's
+   "Liebherr-Werk Ehingen" area), as points with every name they go by
    (`overture-osm.ts`): `name`, `alt_name`, `official_name`, `short_name`, `old_name` and
    `disused:name` (a renamed shop, `name=Neu` with `old_name=Alt`, is often still "Alt" in
    Overture; a closed one's name is often `disused:name` or `old_name` by then). An
@@ -78,7 +82,8 @@ What we checked (2026-12), with the texts it rests on:
    is also "… Wiedikon"). Then Overture's own doubles (the same name within
    50 m, mostly one place from two of its sources): the surer one stays.
 4. **Out**: `data/overture/places.geojsonl` (points: `kind`, `kind_detail`, `name`, `overture`
-   = the source; id = a hash × 10 + 4, which no OSM point of the layer has) and
+   = the source; id = a hash × 10 + 4, which no OSM point of the layer has; not the
+   search-only places) and
    `data/overture/search/places.jsonl` (Photon dump lines without an OSM id: the tag, name,
    one-line address as the street, city, postcode, website, phone, `overture:id`,
    `overture:source`). A result with < 80 % of the last one's places is refused (a changed
@@ -98,6 +103,91 @@ has built this month's places: it takes those of the run before (fetched to
 `data/overture/search/`), so for a month a new place is on the map but not yet found, and a
 click on it opens a card from the map label (name, kind and the source's credit).
 `SEARCH_ON=build` keeps them in step.
+
+## Firms and trades
+
+Until 2026-12 the table left out firms and trades, so a search for "Sailer GmbH" in Ehingen
+(Donau), a machinery manufacturer that OSM has only as an unnamed building, found nothing,
+although Overture has it (Microsoft, confidence 0.98). Of the places Overture is sure of,
+1.9M in our region were dropped for their category, more than for any other reason. The
+ones people look up by name, now listed:
+
+- **Trades** (147k before leaving out OSM's): builders, electricians, joiners, painters,
+  heating, roofers, plumbers, tilers, gardeners, as `craft=*`, on the map at zoom 17.
+- **Offices of a kind**: IT, engineers, architects, designers, advertising agencies,
+  consultants, translators, surveyors, publishers, logistics, wholesalers, on the map.
+  Temp agencies are `office=company`: `office=employment_agency` is the Arbeitsagentur's
+  kind (tier 3, a town hall icon).
+- **Search only** (`SEARCH_ONLY`): the broad categories, `b2b_service`, `manufacturer`,
+  `professional_service`, `corporate_or_business_office`, `legal_service`,
+  `real_estate_service` … as `office=company` (process servers and developers aren't
+  lawyers or estate agents, who have categories of their own), `financial_service` as
+  `office=financial` and `building_or_construction_service` as `office=construction_company`.
+  They hold factories like Sailer, but also one-person businesses registered at home and
+  more wrongly filed places ("Wirhd"); as briefcases all over industrial estates and housing
+  they would clutter the map. A narrower listed category under them wins, with its map,
+  and so does a place of a narrower category over the same place from another source in a
+  broad one.
+
+Left out still: `printing_service` (mostly clubs and associations in a sample), event
+planning, the bare `shopping` (closed department stores among real shops), farms.
+
+Measured with `overture-places.sql` on four areas (release 2026-11-18.0, OSM from Overpass
+with the build's tags, 2026-12-18):
+
+| Area | Added before | After | of them search only | Left out as OSM's factory site or land |
+|---|---:|---:|---:|---:|
+| Ehingen (Donau) + Alb-Donau (9.55,48.18–9.95,48.40) | 859 | 1,471 | 264 | 35 |
+| Ulm (9.93,48.36–10.05,48.43) | 1,383 | 2,258 | 375 | 20 |
+| Deventer (6.12,52.22–6.21,52.28) | 597 | 1,017 | 190 | 1 |
+| Wels (13.98,48.13–14.08,48.19) | 570 | 871 | 188 | 32 |
+
+That is 65 % more places in search and 35 % more on the map there; towns are richer in
+firms than the region. For the region: 731k more places of our kinds before leaving out
+OSM's (382k of them for the map, 349k search only), so an estimate of ~0.55–0.62M more in
+search and ~0.3M more on the map once 75–85 % of them remain, the search index ~0.35 GB
+bigger (going by the first Overture places' +0.6 GB for +0.95M). The first full build
+tells; check there too that `in_osm` of the kinds listed before doesn't drop (a word in
+more names stops counting as rare).
+
+Of the 87 places left out as OSM's factory site or land in Ehingen, Ulm and Wels, nearly all
+were right (Liebherr-Werk, Uzin Utz, ZwickRoell, Fronius); one was wrong ("Ulrich
+Werbeagentur" next to "ulrich medical"). Named buildings would leave out ~4 % more (the
+firm's building, "Werz Zerspanungstechnik"), but taking every building into
+the OSM pass is too heavy (osmium would write out all the region's buildings): a firm and
+its named building can both come up in search. So can a big works whose middle is more than
+200 m from Overture's point (Liebherr-Werk Ehingen: OSM's area and Overture's
+"Liebherr-Werk Ehingen GmbH" at the gate); comparing with the area itself instead of its
+middle would catch them.
+
+## A new release
+
+The build takes the release in `RELEASE` (`build-overture.sh`), not the latest. A release
+can change a source's data a lot: in 2026-12-16.0 Foursquare's places in our region grew
+from 380k to 1.46M, of any category (around Ehingen 221 → 1,031), all with the one
+confidence Overture gives every Foursquare place, 0.77, which our threshold lets through.
+Most of the new ones are real local businesses from directory-style listings ("Bader Jürgen
+Schreinerei"), but with more wrong categories (a mosque association as a country club, a
+pharmacy with a hairdresser's website). Taking the latest release would have put them on the
+map unseen.
+
+The log names a newer release when there is one. To take it:
+
+1. Build with `OVERTURE_RELEASE=<new> scripts/data/build-overture.sh` and compare
+   `data/overture/stats.csv` with the table under Numbers below: a source that grew or shrank
+   by more than a few percent changed its data.
+2. Look at a sample of such a source's new places (name, category, address) and decide whether
+   the threshold or the category table needs a change for it.
+3. Put the release into `RELEASE`, with the new numbers here, in a pull request.
+
+Step 1 replaces the places in `data/overture`, which the next search import and overlays build
+read. Not taking the release: `OVERTURE_ALLOW_SHRINK=1 scripts/data/build-overture.sh` brings
+the pinned release's places back (a source that shrinks back would trip the 80 % check).
+
+S3 keeps a release for about 60 days (two releases), so a pinned release lasts until about two
+months after its date: look at each new one within a month. Once `RELEASE` is gone, the build
+fails with a message saying so, and the last places stay (STALE above) until a newer one is
+taken.
 
 ## Numbers (release 2026-11-18.0, OSM extract 2026-12-11)
 

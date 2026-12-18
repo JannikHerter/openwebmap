@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { POI_KINDS } from "../../apps/web/src/map/basemap/pois.ts";
-import { CATEGORIES, categoriesCsv, parseCategory } from "./overture-categories.ts";
+import { CATEGORIES, categoriesCsv, parseCategory, SEARCH_ONLY } from "./overture-categories.ts";
 import { NAME_KEYS, osmPlace } from "./overture-osm.ts";
 
 describe("Overture categories", () => {
@@ -27,9 +27,25 @@ describe("Overture categories", () => {
   });
 
   it("prints the table as CSV, a dropped category without a key", () => {
-    expect(categoriesCsv({ pizza_restaurant: "amenity=restaurant;pizza", hospital: null })).toBe(
-      "category,key,value,detail\npizza_restaurant,amenity,restaurant,pizza\nhospital,,,\n",
+    expect(
+      categoriesCsv(
+        {
+          pizza_restaurant: "amenity=restaurant;pizza",
+          hospital: null,
+          manufacturer: "office=company",
+        },
+        new Set(["manufacturer"]),
+      ),
+    ).toBe(
+      "category,key,value,detail,search_only\npizza_restaurant,amenity,restaurant,pizza,false\n" +
+        "hospital,,,,false\nmanufacturer,office,company,,true\n",
     );
+  });
+
+  it("lists only mapped categories as search-only", () => {
+    for (const category of SEARCH_ONLY) {
+      expect(CATEGORIES[category], category).toEqual(expect.any(String));
+    }
   });
 });
 

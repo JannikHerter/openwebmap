@@ -74,6 +74,7 @@ pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
 pnpm --filter @openwebmap/web bench <urlA> <urlB>   # load, zoom, search, click times, A/B (docs/development.md#measuring-speed)
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
+pnpm --filter @openwebmap/web build && pnpm budgets   # bundle sizes, style size/layers vs. their budgets (CI's budgets job)
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
 scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
@@ -163,9 +164,10 @@ then every thread pays for reruns and a fix of its own.
   own (60 s, like `basemap.test.ts` and the scripts project) instead of Vitest's 5 s default.
 - Web e2e specs import `test` and `expect` from `./fixtures.ts`, never `@playwright/test`:
   the fixture waits until the dev build's lazily loaded code is there (#189).
-- Android UI tests: close the keyboard before scrolling or tapping in a form, because it
-  resizes the form under the tap (#351, #377). Don't assume a control is on screen: the phone
-  and tablet emulators lay out the sheet differently (#115).
+- Android UI tests: a keyboard resizes the form under the tap (#351, #377), so `AppFlowTest`
+  runs with one that never opens (`KeyboardRule`) and types with `enterText`. Don't assume a
+  control is on screen: the phone and tablet emulators lay out the sheet differently (#115);
+  tap panel controls with `tap`, which scrolls and opens the sheet first (docs/android.md#writing-a-device-test).
 
 ## Verifying changes
 
@@ -179,7 +181,9 @@ then every thread pays for reruns and a fix of its own.
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
   openwebmap.org's backend: read its result and its `web-e2e-report` artifact (traces) on
   your PR. Run the whole suite here only when the change needs a backend that isn't deployed
-  yet. In dev builds the map
+  yet. CI's `web-perf` job ("Web speed", `web-perf.yml`, advisory) times the PR's build
+  against main's on one runner and fails when it is clearly slower. Its summary has the table
+  (docs/development.md#measuring-speed). In dev builds the map
   instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
@@ -200,7 +204,13 @@ then every thread pays for reruns and a fix of its own.
   `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
-- Run `test:e2e` directly. It starts and stops its own server inside the slot. For manual
+- Performance budgets: CI's `budgets` job compares sizes and counts (web bundle, map style,
+  APK) with `scripts/ci/perf-budgets.json` and lists each against main. Over budget: shrink
+  it, or raise the budget in a commit of its own with the reason in the PR
+  (docs/development.md#performance-budgets).
+- Run `test:e2e` directly, not `playwright test`: it starts and stops its own server inside
+  the slot, in a network namespace of its own (`scripts/dev/own-network.sh`, needs `pasta`),
+  where other worktrees' Docker containers can't make Chrome drop requests. For manual
   agent work use `pnpm dev:web:agent`, close it when done, and open http://localhost:5173 (in a worktree: the URL `dev-url`
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 

@@ -183,6 +183,7 @@
     <string name="offlineOffer">Offline kaart · %1$s</string>
     <string name="offlineSearchNeedsApp">%1$s · zoeken vraagt een nieuwere app</string>
     <string name="offlineDownloading">%1$s van %2$s</string>
+    <string name="offlineGoOnline">Online gaan</string>
     <string name="offlineFailed">De download is gestopt. Tik op Downloaden om verder te gaan.</string>
     <string name="offlineInstalled">Op dit toestel</string>
     <string name="offlineInBackground">Een download gaat ook op de achtergrond door; een afgebroken download gaat verder waar hij was gebleven.</string>
@@ -192,6 +193,7 @@
     <string name="offlineMaps">Offline-kaarten</string>
     <string name="offlineMapsHint">Regio\'s op dit toestel, voor als er geen verbinding is</string>
     <string name="offlineMode">Offline-modus</string>
+    <string name="offlineModeOff">Offline-modus is uit</string>
     <string name="offlineModeHint">Kaarten en routes van dit toestel, ook met verbinding. Ritten buiten zijn regio\'s vraagt de app nog bij je server aan.</string>
     <string name="offlineNoMapHere">Offline: voor dit deel van de kaart is geen regio gedownload.</string>
     <string name="offlineNoneInstalled">Nog geen regio gedownload.</string>
@@ -247,6 +249,8 @@
     <string name="routeOnPhone">Op de telefoon berekend: zonder actueel verkeer en afsluitingen.</string>
     <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>
     <string name="routeTimeRestrictedShort">Deel van de route op dit tijdstip dicht voor auto\'s</string>
+    <string name="routePassesClosure">Er is geen weg om een wegafsluiting heen: deze route gaat erdoor. De weg is mogelijk niet berijdbaar.</string>
+    <string name="routePassesClosureShort">De route gaat door een wegafsluiting</string>
     <string name="routeTooFar">Te ver voor deze manier van reizen (hoogstens %1$s hemelsbreed). Probeer een andere.</string>
     <string name="routing">Routes zoeken…</string>
     <string name="save">Opslaan</string>

@@ -6,6 +6,8 @@
   Node 25.0.0 crashes the Vite dev server under load ("Lazy deopt after a fast API call…" in
   `Buffer.byteLength`), which e2e runs then see as `ERR_CONNECTION_REFUSED`.
 - Docker with the Compose plugin (`docker compose version`)
+- On Linux, `pasta` (package `passt`, often installed with Podman): the web e2e tests run in
+  a network namespace of their own ([E2e and Docker](#e2e-and-docker))
 - ~75 GB free disk (~100 GB with public transport), 16 GB RAM (32 GB recommended while building the routing graph)
 
 ## First-time setup
@@ -270,7 +272,7 @@ memory after a job releases its slot.
   cat > data/verify.sh <<'EOF'
   #!/usr/bin/env bash
   set -e
-  pnpm --filter @openwebmap/web exec playwright test e2e/features.e2e.ts -g "search"
+  pnpm --filter @openwebmap/web test:e2e e2e/features.e2e.ts -g "search"
   apps/android/scripts/light-avd.sh emulator-5580
   EOF
   chmod +x data/verify.sh
@@ -578,6 +580,134 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 (`https://openwebmap.org`), its numbers are the ones users see. Results go to
 `apps/web/.bench/` (git-ignored).
 
+### On CI: the web-perf job
+
+`.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
+fails when it is clearly slower. It is advisory, not a required check. It runs on PRs that
+change the app (`apps/web`, `packages/shared`, the lockfile) once they are ready for review,
+on a draft with the `perf` label, and by hand (Actions → Web speed → Run workflow: a branch
+against its merge base with main). A run takes about 15 minutes on one runner. The repository
+is public, so the minutes are free, and a newer push cancels the older run.
+
+How it measures (`scripts/ci/bench-ab.sh`):
+
+- **One runner, both builds.** CI's runners differ by up to 70 % in absolute times (load
+  until the map is drawn: 1.7–3.0 s on six runners), so there are no absolute limits. The
+  job builds main (the merge commit's first parent) and the PR, and `bench` times them in
+  turns, 10 rounds each with the same city and query for both, so a slow moment of the
+  runner slows both alike.
+- **Recorded backend.** `apps/web/scripts/bench-server.ts` serves both builds the way the
+  gateway does (HTTP/2 over TLS, the Brotli copies, the same cache headers, the service
+  worker) with 40 ms before every answer as the network's round trip. It answers every
+  `/api`, `/tiles` and `/map-assets` request from one cache. A warm-up pass of the same
+  bench fills that cache from openwebmap.org. The measured pass then compares the builds
+  and not production's load or the internet. 2–3 % of its requests are new and go to
+  openwebmap.org. Most of them are tile ranges and search prefixes that depend on when a
+  frame or a key came. Whichever build asks first in a round waits for openwebmap.org, and
+  the order alternates by round. The job's summary counts them, and
+  `server.log` in the artifact lists them. A PR that needs a backend change that isn't
+  deployed yet is timed against the deployed backend, as in `web-e2e`.
+- **Software rendering.** The runners have no GPU, so the map is drawn by SwiftShader on the
+  CPU. The job uses the full map (`bench --full-map`, as the e2e tests do), not the lite map
+  the app would pick there. Frame times say little without a GPU: 4–8 frames a second, in
+  steps of 16.7 ms, dominated by SwiftShader. So pan and zoom aren't run. The job times
+  load (cold and warm: first paint, search box, map drawn, long tasks), a jump to another
+  city, search (first suggestion, place card, map there) and a click on a place (its card).
+- **Verdict** (`apps/web/scripts/bench-verdict.ts`). Per metric, the rounds are compared in
+  pairs. A gated metric is *slower* only when the median of the paired differences is above
+  both its limit in percent and its limit in ms, and the PR was slower in enough rounds
+  (one-sided sign test, p < 0.05: 9 of 10). The other metrics are shown but never fail
+  the job.
+
+The limits come from 12 A/A jobs: main against a second build of main, 10 rounds each,
+2026-12-18. The first six also ran pan and zoom. The table shows the largest paired change of
+any of the 12 jobs:
+
+| metric | A/A max | limit |
+| --- | ---: | ---: |
+| load-cold fcp | 6.2 %, 8 ms | 10 % and 25 ms |
+| load-cold searchBox | 3.3 %, 7 ms | 10 % and 25 ms |
+| load-cold mapDrawn | 5.2 %, 98 ms | 10 % and 150 ms |
+| load-cold longTaskMs | 8.0 %, 155 ms | 15 % and 200 ms |
+| load-warm fcp | 11.1 %, 12 ms | 10 % and 25 ms |
+| load-warm searchBox | 2.8 %, 4 ms | 10 % and 25 ms |
+| load-warm mapDrawn | 2.1 %, 33 ms | 10 % and 150 ms |
+| load-warm longTaskMs | 3.6 %, 64 ms | 10 % and 200 ms |
+| jump toSharpMs | 14.1 %, 263 ms | 20 % and 300 ms |
+| search firstSuggestMs | 7.7 %, 13 ms | 15 % and 30 ms |
+| search cardMs | 1.7 %, 0 ms | 25 % and 30 ms |
+| search mapThereMs | 2.8 %, 56 ms | 10 % and 150 ms |
+| click placeCardMs | 34.3 %, 7 ms | 25 % and 30 ms |
+
+None of the A/A jobs called a metric slower. Most paired changes stay within a few percent.
+The large relative ones are short times (the place card) or noisy ones (the jump), and those
+were never slower in most rounds.
+
+In the proof run (PR #414), a 250 ms block at the app's start failed all three jobs. In
+every job the search box (cold and warm) was about 250 ms slower in 10 of 10 rounds. Long
+tasks and the drawn map were slower in most jobs too. A change well below the limits passes
+unnoticed, for example 50 ms more on a 2 s load.
+
+The job's summary shows the table for main and the PR. The artifact `web-perf-<n>` holds the
+raw rounds of both passes (`warmup.json`, `measured.json`), the logs, the backend cache's
+counts and the requests that went to openwebmap.org (`server.log`).
+
+To measure the noise again, for example after a change to `bench`, run the workflow by hand
+with `aa` checked and `repeats` set to `[1,2,3,4,5,6]`. Download the `web-perf-*` artifacts
+and run `node apps/web/scripts/bench-compare.ts web-perf-*/measured.json`. It prints the
+table above for those runs.
+
+Locally the same script compares two builds on a quiet machine:
+`scripts/ci/bench-ab.sh <dist A> <dist B> <out folder>`. Its timings on a busy machine say
+nothing.
+
+### Performance budgets
+
+CI's `budgets` job guards what can be counted instead of timed: the same commit gives the
+same numbers on every machine, so it doesn't flake on a busy runner. Each metric has a budget
+in `scripts/ci/perf-budgets.json`, and the job fails when one is more than its budget plus the
+tolerance (2 % of the budget unless the metric sets its own; 0 for counts that should only
+change on purpose). Its log and the run's summary list every metric with its value, its
+budget and the change against main's commit the PR builds on.
+
+| metric | what |
+|---|---|
+| `web.initial.js`, `web.initial.css` | what the app's page loads before anything else (its scripts, preloads and stylesheets, MapLibre and its worker included), in Brotli as the gateway sends it |
+| `web.initial.files` | the number of those files: requests before the map can start |
+| `web.app.total` | all the app's files: every view, every language, the sprite (the service worker keeps them all once an area is saved for offline use) |
+| `web.embed.initial` | the embedded map's page (`embed.html`), which should load none of the app's UI |
+| `map.style.bytes`, `map.style.android.bytes` | the style MapLibre parses and compiles in every worker, the web map's and the Android app's (docs/map-style.md) |
+| `map.style.layers`, `map.style.layers.all` | the style's layers, by default and with every map layer switched on |
+| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't) |
+
+The first load is an English visitor's: in another language the app also waits for that
+language's dictionary (about 15 kB more), which grows in step with the English texts.
+
+The job builds nothing itself: it measures the web build of the `check` job and the APK size
+of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,
+saved by every push to main; without them the column shows –.
+
+To see the web metrics here (seconds, no browser):
+
+```bash
+pnpm --filter @openwebmap/web build && pnpm budgets
+```
+
+When a metric is over its budget, first look for what grew (`vite build` prints every
+chunk): a library imported eagerly that a view could load on first use, a layer that could
+share another's. If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
+of its own and give the reason in the PR, so the review sees the trade. A budget far above its
+value guards little: the job says when a value is 10 % or more below, lower the budget then.
+A new metric needs a budget too, or the job fails.
+
+Left out, because they can't be counted the same on every run: requests per action in the
+browser (a search, a route; debouncing, cancellations and camera animations decide them, and
+the e2e job's backend is production's, whose data change), the tiles for a fixed view
+(MapLibre picks them from the viewport and the sources; a new source shows in the style's
+size), and work per query of the services (where it fits, a unit test counts it already, as
+`apps/transit/test/gbfs-store.test.ts` does for the candidates a query looks at). Times are
+the bench's, above.
+
 ## Tests
 
 ```bash
@@ -601,12 +731,11 @@ changes format, refresh the fixture and fix the parser.
 
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
-loaded all of its lazily loaded code (and loads the page again when the network dropped one
-of its modules), so an assertion's 5 s only wait for the app, however busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
+loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
+busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
 clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
-tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (seen
-in bursts while other worktrees ran Docker containers), or a service's rate limit answered
-429.
+tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (only
+outside a network of its own, below), or a service's rate limit answered 429.
 
 All tests of all worktrees are one client to the services: the Docker host's address,
 through the gateway. A test got a 429 when the tests before it, or a full run in the other
@@ -620,6 +749,50 @@ an hour, all worktrees together: the live-location test starts two shares per ru
 reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
 recreate the containers afterwards with the `-f` files the stack runs with
 ([The Docker stack](#the-docker-stack)).
+
+### E2e and Docker
+
+Chrome aborts every request still waiting for a connection, with `net::ERR_NETWORK_CHANGED`,
+when any interface of the machine gains or loses an address. Chrome has no switch for it. On
+a machine where other worktrees use Docker, that happens all the time:
+
+- a container that runs for more than a moment, at its start and at its end: its veth gets an
+  IPv6 link-local address (`fe80::…`) and loses it again (one that exits at once doesn't);
+- `docker network create` and `docker network rm` (a bridge's address).
+
+Only the requests queued behind Chrome's six connections per host fail, so the dev server,
+which serves the app as hundreds of modules, was hit hardest: a dropped module that
+`src/main.tsx` imports left the page on its boot screen, a dropped view never appeared.
+`e2e/fixtures.ts` used to load the page again when that happened.
+
+So `test:e2e` and `test:e2e:prod` run Playwright, its test server and Chrome in a network
+namespace of their own (`scripts/dev/own-network.sh`: `unshare`, connected by `pasta`).
+Inside, the network is a copy taken at the start, which nothing on the host changes. The
+host's TCP ports listening on 127.0.0.1 are forwarded in (the gateway on :8080, a dev server
+that runs already: Vite listens there), and the internet works through pasta. Ports that open
+inside aren't forwarded out. Without pasta or
+unprivileged user namespaces the script says so and runs the tests on the machine's network.
+CI needs none: nothing there starts containers during a run. `OWM_OWN_NETWORK=0` turns it off.
+A plain `playwright test` doesn't go through it; the tests warn then.
+
+Measured on 2026-12-18 (`smoke` and `keyboard`, desktop, one worker, while a loop started and
+stopped a container every ~5 s):
+
+| Run | Requests aborted | Tests failed |
+|---|---|---|
+| dev server, the fixture reloading pages (before) | 60, in 5 tests | 0 (5 tests needed a reload) |
+| dev server, no reload, machine's network | 48, in 2 tests | 2 |
+| dev server, own network | 0 | 0 |
+| test bundle, own network | 0 | 0 |
+
+The test bundle (the default on Linux) makes far fewer requests at once: on the machine's
+network it lost none in that run, but a lazy chunk or a tile could still be dropped. A page
+that kept 40 requests in flight lost 34 of them at each container start or stop on the
+machine's network, and none of 1195 in a minute in its own. The whole suite (desktop and
+mobile, 221 containers during the run) had no request dropped in its own network.
+
+The namespace's interface has no IPv6: its link-local address would appear a moment after
+the tests started, and Chrome would drop their first requests for it.
 
 ## Troubleshooting
 

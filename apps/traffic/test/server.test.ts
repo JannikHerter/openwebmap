@@ -464,6 +464,37 @@ describe("brief events for the map", () => {
     expect((await app.request("/v1/events/along?line=")).status).toBe(400);
   });
 
+  it("answers the closures a few kilometres around a route with closing=1", async () => {
+    // ~5.5 km north of the closure: beyond the 500 m of a plain lookup
+    const far = encodePolyline(
+      [
+        [5.0, 52.05],
+        [5.01, 52.05],
+      ],
+      5,
+    );
+    const along = async (query: string) =>
+      (
+        (await (await app.request(`/v1/events/along?line=${far}&${query}`)).json()) as {
+          features: Array<{ id: string }>;
+        }
+      ).features.map((f) => f.id);
+    expect(await along("within=6000")).toEqual([]);
+    // (5,000 m at most: 6,000 asked is 5,000)
+    expect(await along("within=6000&closing=1")).toEqual([]);
+    const nearer = encodePolyline(
+      [
+        [5.0, 52.03],
+        [5.01, 52.03],
+      ],
+      5,
+    );
+    const res = await app.request(`/v1/events/along?line=${nearer}&within=5000&closing=1`);
+    expect(
+      ((await res.json()) as { features: Array<{ id: string }> }).features.map((f) => f.id),
+    ).toEqual(["ndw:a/1"]);
+  });
+
   it("answers one event in full by id, 404 when it is gone", async () => {
     const res = await app.request(`/v1/events/${encodeURIComponent("ndw:a/1")}`);
     expect(res.status).toBe(200);

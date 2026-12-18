@@ -56,7 +56,9 @@ import org.openwebmap.app.data.LivePrefs
 import org.openwebmap.app.data.ReviewKeys
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.TransitApi
+import org.openwebmap.app.core.nav.KnownTraffic
 import org.openwebmap.app.core.nav.NavigationSession
+import org.openwebmap.app.core.nav.phoneExclusions
 import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
 import org.openwebmap.app.data.RequestServer
@@ -206,6 +208,9 @@ class AppContainer(
     /** The server's search alone, never the phone's regions: what the user asks the server for explicitly (a timeline visit's name). */
     val serverGeocoder = Geocoder(searchHttp.serverOnly, nearStreet = strings::nearStreet) { strings.language }
     val traffic = TrafficApi(http)
+
+    /** The traffic last heard of around a trip: shown and avoided while nothing is heard. */
+    private val knownTraffic = KnownTraffic()
     val router = Router(
         RoutingHttp(
             http,
@@ -214,6 +219,7 @@ class AppContainer(
             engine = offlineEngine,
             offlineFirst = { offlineActive },
             serverOf = { settings.serverUrl },
+            avoid = { from -> phoneExclusions(knownTraffic.closures(), from) },
         ),
         { strings.locale },
         traffic,
@@ -243,7 +249,7 @@ class AppContainer(
     private val voice = TtsVoice(context) { strings.locale }
     /** The maps on the screens, for landmarks at turns. */
     val mapPois = org.openwebmap.app.map.MapPois()
-    private val navigationSession = NavigationSession(scope, router, traffic, strings, voice) { !offlineActive }.also { it.landmarks = mapPois }
+    private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }
     val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
 
     /** The live location share this phone runs (ADR 0009). */

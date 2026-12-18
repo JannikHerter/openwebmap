@@ -4,8 +4,10 @@
 # (docs/data-sources/overture-places.md, ADR 0020). Writes
 #   data/overture/search/places.jsonl  Photon dump lines for the search index
 #                                       (import-geocoder.sh; remote-build.sh ships this folder)
-#   data/overture/places.geojsonl       points for the map's extra POI layer (build-overlays.sh)
-#   data/overture/stats.csv             per source: places, already in OSM, doubles, added
+#   data/overture/places.geojsonl       points for the map's extra POI layer (build-overlays.sh),
+#                                       without the search-only ones (SEARCH_ONLY)
+#   data/overture/stats.csv             per source: places, already in OSM, doubles, added,
+#                                       of them search only
 # Licence: the result is a derivative database of OSM (it is what OSM lacks), so ODbL, with
 # the sources' credits (Overture: CDLA-Permissive-2.0, Foursquare Apache-2.0, AllThePlaces
 # CC0); this script is the "method of making" ODbL 4.6 asks to offer.
@@ -13,7 +15,7 @@
 #   scripts/data/build-overture.sh      (~5 min, ~4 GB RAM; reads ~1 GB of Overture's files
 #                                        from S3; needs data/valhalla/region.osm.pbf)
 #
-# Env: OVERTURE_RELEASE (default: the latest on S3, e.g. 2026-11-18.0), OVERTURE_PLACES (the
+# Env: OVERTURE_RELEASE (default: RELEASE below, e.g. to try a newer one), OVERTURE_PLACES (the
 #      place files, a parquet glob; default the release's on S3), OVERTURE_MEMORY (DuckDB's
 #      limit, default 4GB), OVERTURE_ALLOW_SHRINK=1 (take a result with < 80 % of the last
 #      one's places), OWM_DATA (another data folder).
@@ -25,6 +27,11 @@ source "$ROOT/scripts/data/regions.sh"
 OUT="$DATA/overture"
 WORK="$DATA/overture-build"
 IMAGE="openwebmap/datatools:local"
+# The release we take, not simply the latest: a release can change a source's data a lot
+# (2026-12-16.0: Foursquare's places in our region ×4, all at the confidence our threshold lets
+# through), and someone looks at a new one before it goes on the map
+# (docs/data-sources/overture-places.md#a-new-release)
+RELEASE="2026-11-18.0"
 DUCKDB_VERSION="2.0.1"
 DUCKDB_SHA256="b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca"
 DUCKDB="$DATA/bin/duckdb"
@@ -49,11 +56,24 @@ fi
 
 # ---- the release ----
 if [[ -z ${OVERTURE_PLACES:-} ]]; then
-  release="${OVERTURE_RELEASE:-$(curl -fsS "$BUCKET/?list-type=2&prefix=release/&delimiter=/" |
-    grep -o 'release/[0-9][0-9.-]*/' | sort -V | tail -1 | cut -d/ -f2)}"
-  [[ -n $release ]] || { echo "no Overture release found on S3" >&2; exit 1; }
+  release="${OVERTURE_RELEASE:-$RELEASE}"
+  releases="$(curl -fsS "$BUCKET/?list-type=2&prefix=release/&delimiter=/" |
+    grep -o 'release/[0-9][0-9.-]*/' | cut -d/ -f2 | sort -V)" ||
+    { echo "Overture's bucket doesn't answer" >&2; exit 1; }
+  if ! grep -qxF "$release" <<<"$releases"; then
+    # (S3 keeps a release for about 60 days, two releases)
+    echo "Overture release $release isn't on S3 (there: $(tr '\n' ' ' <<<"$releases")):" \
+      "look at a newer one and put it into RELEASE" \
+      "(docs/data-sources/overture-places.md#a-new-release)" >&2
+    exit 1
+  fi
   OVERTURE_PLACES="s3://overturemaps-us-west-2/release/$release/theme=places/type=place/*"
-  log "Overture release $release"
+  newest="$(tail -1 <<<"$releases")"
+  newer=""
+  if [[ $newest != "$release" ]]; then
+    newer=" (newer: $newest, docs/data-sources/overture-places.md#a-new-release)"
+  fi
+  log "Overture release $release$newer"
 fi
 
 # ---- OSM's named places, to leave out what OSM has ----
@@ -63,10 +83,13 @@ run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -w /data/overture-build "$IMAGE" "$@"
 }
 # (disused:*: a closed shop OSM still knows of isn't Overture's open one either; its name is
-# often disused:name or old_name by then. The name tags: NAME_KEYS in overture-osm.ts.)
+# often disused:name or old_name by then. Factory sites and industrial land: a firm Overture
+# lists is often OSM's "Liebherr-Werk Ehingen" as man_made=works or a named landuse area. The
+# name tags: NAME_KEYS in overture-osm.ts.)
 run osmium tags-filter /data/valhalla/region.osm.pbf nwr/shop nwr/amenity nwr/office \
   nwr/healthcare nwr/craft nwr/tourism nwr/leisure nwr/club nwr/disused:shop \
-  nwr/disused:amenity -o pois.osm.pbf --overwrite
+  nwr/disused:amenity nwr/man_made=works nwr/industrial \
+  nwr/landuse=industrial,commercial,retail -o pois.osm.pbf --overwrite
 run osmium tags-filter pois.osm.pbf nwr/name nwr/alt_name nwr/official_name nwr/short_name \
   nwr/old_name nwr/disused:name nwr/brand -o named.osm.pbf --overwrite
 run osmium export named.osm.pbf -f geojsonseq --geometry-types=point,polygon \
@@ -112,4 +135,4 @@ mv "$WORK/out/places.geojsonl" "$WORK/out/stats.csv" "$OUT/"
 rm -rf "$WORK"
 # (the places are out already: a host without column only prints the table plainer)
 column -s, -t <"$OUT/stats.csv" || cat "$OUT/stats.csv"
-log "$added Overture places OSM doesn't have: $OUT"
+log "$(wc -l <"$OUT/search/places.jsonl") Overture places OSM doesn't have, $added of them on the map: $OUT"

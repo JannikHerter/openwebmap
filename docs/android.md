@@ -112,6 +112,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
   keeps the warning on the screen. The web app has the same rule for faster ways.
+- **Closures with no way round** (roadworks on the only road into a village): before
+  ignoring the time, the router is asked again with `ignore_closures` (still timed, so the
+  jams count) and the route is marked `passesClosure`. It is handled like the above, with its
+  own warning ("There is no way round a road closure"). The first answer had no path, so
+  the route passes at least one closure. With closures ignored it may also cross one that a
+  detour would have avoided (as the try without the time always could).
 - **Where the web app differs for now:** it does not call a reroute off when the driver is
   back on the route (its routes are loaded by the directions state, not by navigation), so
   its banner keeps the old route's next turn while a new route is on its way; it asks for a
@@ -708,6 +714,26 @@ posture (`adb emu posture 1|2|3`: closed, half-opened, opened).
 Emulators without GPS (the Pixel Tablet profile has `hw.gps=no`) never get a position: the app
 then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
 
+### Writing a device test
+
+`AppFlowTest` failed now and then for three reasons, fixed one test at a time until they were
+fixed where every test goes through (the helpers at the top of the class):
+
+- **No keyboard.** A real keyboard is another app: on an emulator drawing in software it opens
+  seconds late and resizes the window under a tap the test aimed elsewhere, or takes the tap
+  itself. `KeyboardRule` selects `NoKeyboard`, a keyboard of the test APK that never opens, and
+  gives the device its own back afterwards. Text goes in through the fields' semantics
+  (`enterText`). Only a test about the keyboard asks for the device's with `@RealKeyboard`.
+- **Every screen size.** On a phone the sheet clips what lies below its edge, so a control CI's
+  phone shows can be out of reach on a taller or shorter one. Click with `tap(tag)` and assert
+  with `scrollToInSheet(tag)`: they scroll to the control and open the sheet when needed, as a
+  user would. Not `performScrollTo().performClick()`.
+- **Time.** Compose's clock moves only while the test waits through Compose: `Thread.sleep`
+  stops the app's frames and effects. Wait for a condition (`waitForTag`, `compose.waitUntil`),
+  or let time pass with `settle(ms)`. Tap the map through the system (`tapScreen`, as MapLibre
+  gets touches) at `dotOnScreen`, which waits until the map has drawn the feature and stopped
+  moving there.
+
 ### When a device test fails
 
 Things that cost runs before:
@@ -729,6 +755,9 @@ Things that cost runs before:
   (`androidx.compose.ui.test.junit4.v2.*`): they run it on the main thread, as the app does.
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
+- **"keyboard … not selected"** at a test's start: the device wouldn't select the test APK's
+  keyboard (`ime set`, `KeyboardRule`). Check `adb shell ime list -a` for
+  `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
   rendering in software cause most of that load: start them with `-gpu host`, and run heavy
@@ -1035,13 +1064,23 @@ still asked of the server. A route the phone computed by car says so on the dire
 ("without live traffic and closures", `Route.onPhone`; by bike and on foot, where live
 traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
-takes such a route as "faster": its time has no jams in it, the current route's has. While
-the app is offline, navigation does not look for a faster way at all, and the traffic shown
-before (on the map, and ahead on the route) is hidden: it is not of now. Navigation reroutes the same way, so a trip that began
-online goes on in a dead zone. When the map centre falls outside the downloaded regions
+takes such a route as "faster": its time has no jams in it, the current route's has.
+
+Navigation keeps what it heard of the traffic for while it hears nothing (`KnownTraffic`):
+the reports on the route, and the closures within 5 km of it (`/v1/events/along?closing=1`,
+every ten minutes while online). Offline, a closure or roadworks still hold until their end
+time (at most a day after they were heard of); a jam's report and the busy stretches of the
+route line for a quarter of an hour, then they are hidden: they are not of now. The phone's
+router avoids the closures known of on a route by a motor vehicle (the 40 nearest its start,
+as `exclude_locations`; long ones too, which the server only avoids where it can); if that
+leaves no way, as for a destination behind one, it gives the way through. Offline,
+navigation looks for another way only round a closure ahead it knows of, never a "faster"
+one. Navigation reroutes the same way, so a trip that began online goes on in a dead zone.
+The map's traffic layer (phone and car) is still empty while offline. When the map centre falls outside the downloaded regions
 while offline, the badge explains the gap for five seconds (longer if requested in Android's
 accessibility settings), then shrinks to "Offline". It explains again after coverage returns
-and is lost or a new offline session starts.
+and is lost or a new offline session starts. With offline mode on and a connection, the
+badge adds "Go online": a tap switches offline mode off, and a snackbar can undo it.
 
 Sizes: routing tiles are large (a city region ~250 MB, a federal state 1–2 GB with its map).
 Downloads resume where they stopped but run only while the app is open. Valhalla maps a
@@ -1184,6 +1223,35 @@ Unpacking keeps up with ~440 Mbit/s, more than a phone's network, so on a real n
 hides behind the download, and what counts is the 1077 MB not downloaded: 7.2 min at
 20 Mbit/s, 2.9 min at 50 Mbit/s, 1.4 min at 100 Mbit/s for Bayern (all regions: about 9 GB less,
 of 15 GB). Both downloads gave the same file (same SHA-256).
+
+### The area around a route
+
+A trip that no downloaded region covers is lost when the connection goes: the phone can't
+find a way round a closure, nor back to the route. The places service therefore also makes
+the files of the area around a route, from the same archives as the regions
+(`apps/places/src/offline-corridor.ts`, served under `/tiles/offline/corridor/`):
+
+- **Cells.** The area is a set of 0.25° cells, Valhalla's level-2 tiles (about 28 × 18 km
+  here; at most 256: a straight route with the cells within 5 km of it takes one about
+  every 12 km, so some 2,500 km). Their file name is
+  their ids in base 36, ascending, joined by `-` (one name per set of cells).
+- **`<cells>.json`** says what they are made of now: `built` (a hash of the archives'
+  names, sizes and times: another graph or map is another build), the cells' box, and
+  `mapBytes`, `routingBytes` (the tar) and `routingGzBytes`. Never from a cache.
+- **`<built>/<cells>.pmtiles`**, the basemap's tiles over the cells up to zoom 14: the same
+  tiles, in the same order, as `offline-virtual.py map` takes for a box (a port of it; Node's
+  zlib packs the directories into other bytes). About 4.5 MB per cell (Ehingen's four cells:
+  17.9 MB, 1,145 tiles).
+- **`<built>/<cells>.routing.tar.gz`**, the cells' routing tiles and the level-0 and level-1
+  tiles over them (motorways and main roads are only there, 27 and 18 MB unpacked near
+  Ulm), taken from the packed store as they are (each tile is a gzip member there, with its
+  tar header), then the tar's end. It unpacks to the tar `offline-virtual.py routing` would
+  write for the same tiles; only the packed file is offered.
+
+A build's files never change; once the archives are replaced, a download of the old build
+ends with 404 and starts over with the new one (as a region's does). Range requests,
+If-Range and HEAD work as for the regions' files. The recipes are made on request (the map's
+reads the basemap's directories, ~20 ms) and the last 16 maps' are kept.
 
 ## Not in the app yet
 

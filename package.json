@@ -19,6 +19,7 @@
     "lint": "biome check .",
     "fix": "biome check --write .",
     "check": "pnpm lint && node scripts/dev/check.ts",
+    "budgets": "node scripts/ci/perf-budgets.ts",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",

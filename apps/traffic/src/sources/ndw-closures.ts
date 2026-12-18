@@ -38,6 +38,8 @@ export interface NdwClosure {
   /** All linear locations of the record (each matched separately). */
   lines: Position[][];
   rampOnly: boolean;
+  /** The speed of a penalized one (not blocking), if not `PENALTY_SPEED_KPH`. */
+  penaltyKph?: number;
 }
 
 export function parsePosList(text: string | undefined): Position[] {
@@ -77,6 +79,12 @@ export const TITLES: Record<string, string> = {
 /** Speed for closures we avoid but don't treat as impassable (see `trustOf`). */
 export const PENALTY_SPEED_KPH = 5;
 
+/**
+ * … for those that are probably real: the slowest speed the traffic archive holds short of
+ * closed (it stores 2 km/h steps).
+ */
+export const STRONG_PENALTY_SPEED_KPH = 2;
+
 const DAY_MS = 86_400_000;
 
 export type ClosureTrust = "hard" | "soft";
@@ -91,6 +99,9 @@ export type ClosureTrust = "hard" | "soft";
  *   - Rijkswaterstaat (national road authority, incl. its open-ended incident closures): hard
  *   - other publishers: hard only if the overall period is shorter than a year, and for
  *     "publicEvent" shorter than a week; otherwise soft (penalty, still routable)
+ *   - `longIsReal`: a feed whose long closures are real works (the German road authorities':
+ *     docs/research/2026-12-long-closures.md, 15 of 15 checked were): hard however long,
+ *     except a "publicEvent" of a week or more
  */
 export function trustOf(
   recordId: string,
@@ -98,12 +109,13 @@ export function trustOf(
   cause: string | undefined,
   start: number,
   end: number,
+  longIsReal = false,
 ): ClosureTrust {
   const national = /^(NL)?RWS/.test(recordId) || /\bRWS\b/.test(sourceName ?? "");
   if (national) return "hard";
   const durationMs =
     Number.isFinite(end) && Number.isFinite(start) ? end - start : Number.POSITIVE_INFINITY;
-  if (durationMs >= 365 * DAY_MS) return "soft";
+  if (!longIsReal && durationMs >= 365 * DAY_MS) return "soft";
   if (cause === "publicEvent" && durationMs >= 7 * DAY_MS) return "soft";
   return "hard";
 }
@@ -206,7 +218,7 @@ export async function closureEdges(
   const result: ClosureEdges = { edges: new Map(), applied: false, errors: 0 };
   const speed: EdgeSpeed = closure.event.blocking
     ? { speedKph: 0, closed: true, origin: closure.event.id }
-    : { speedKph: PENALTY_SPEED_KPH, origin: closure.event.id };
+    : { speedKph: closure.penaltyKph ?? PENALTY_SPEED_KPH, origin: closure.event.id };
   const keep = (e: MatchedEdge) => !closure.rampOnly || isRamp(e);
 
   for (const line of closure.lines) {
