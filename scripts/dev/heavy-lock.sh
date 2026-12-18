@@ -3,7 +3,8 @@
 # Docker) once one of a few machine-wide slots is free, so agent threads in different
 # worktrees don't all load the machine at once (docs/development.md#shared-machine).
 #
-#   scripts/dev/heavy-lock.sh [--profile NAME] [--slots N] [--timeout S] -- <command> [args …]
+#   scripts/dev/heavy-lock.sh [--profile NAME] [--slots N] [--timeout S] [--max-hold MIN]
+#                             [--idle MIN] -- <command> [args …]
 #
 # By default run one unrestricted job at a time on Linux with up to 16 GiB of RAM, two otherwise
 # (OWM_HEAVY_SLOTS). The one-job default reserves both locks for older checkouts.
@@ -28,24 +29,32 @@
 # harness does with a background command at its time limit) keeps its place in the queue for
 # 15 min (OWM_HEAVY_KEEP, seconds): a job started again from the same checkout in that time
 # queues where the first one stood, not at the back (kept/, see below).
+# A watchdog frees the slot of a job that no longer needs it, see "The watchdog" below:
+# SIGTERM to the job's group (SIGKILL after the grace time) once the job has held the slot
+# longer than --max-hold (OWM_HEAVY_MAX_HOLD; default 30 min focused, 60 web, 90 others), or
+# after --idle minutes without CPU or I/O (OWM_HEAVY_IDLE, default 20, 0 = never).
 # Exit status: the command's; 75 no slot was free within --timeout (default 3600 s,
 # OWM_HEAVY_TIMEOUT); 64 wrong usage.
 set -uo pipefail
 
 usage() {
   echo "$*" >&2
-  echo "usage: heavy-lock.sh [--profile NAME] [--slots N] [--timeout S] -- <command> [args …]" >&2
+  echo "usage: heavy-lock.sh [--profile NAME] [--slots N] [--timeout S] [--max-hold MIN]" \
+    "[--idle MIN] -- <command> [args …]" >&2
   exit 64
 }
 
 original=("$@")
 profile=auto
 slots="${OWM_HEAVY_SLOTS:-}" timeout="${OWM_HEAVY_TIMEOUT:-3600}"
+max_hold="${OWM_HEAVY_MAX_HOLD:-}" idle="${OWM_HEAVY_IDLE:-20}"
 while (($#)); do
   case $1 in
     --profile) profile=${2:-} && shift ;;
     --slots) slots=${2:-0} && shift ;;
     --timeout) timeout=${2:-} && shift ;;
+    --max-hold) max_hold=${2:-} && shift ;;
+    --idle) idle=${2:-} && shift ;;
     --) shift && break ;;
     *) usage "unknown option $1 (the command goes after --)" ;;
   esac
@@ -54,6 +63,9 @@ done
 (($#)) || usage "no command"
 
 [[ $timeout =~ ^[0-9]+$ ]] || usage "--timeout needs whole seconds, got '$timeout'"
+[[ -z $max_hold || $max_hold =~ ^[1-9][0-9]*$ ]] ||
+  usage "--max-hold needs whole minutes > 0, got '$max_hold'"
+[[ $idle =~ ^[0-9]+$ ]] || usage "--idle needs whole minutes (0: never), got '$idle'"
 
 [[ ${OWM_HEAVY_LOCKED:-} == 1 ]] && exec "$@"
 
@@ -94,6 +106,16 @@ case $profile in
   android|batch) ;;
   *) usage "unknown profile: $profile" ;;
 esac
+# How long a job may hold its slot. Long enough for the slowest normal run of its kind
+# (a whole e2e suite takes ~8 min under load, a Gradle build or an emulator test 10–30 min).
+# A longer job asks for more with --max-hold, which waiters see in the queue listing.
+if [[ -z $max_hold ]]; then
+  case $profile in
+    focused) max_hold=30 ;;
+    web) max_hold=60 ;;
+    *) max_hold=90 ;;
+  esac
+fi
 
 # A scope keeps the wrapper, guard and descendants together. Re-exec before
 # taking any locks. Preserve argv verbatim (including dollar signs in bash -c).
@@ -302,9 +324,10 @@ record() {
     peak=$(<"$cg/memory.peak")
     cpu_us=$(( $(cpu_used) - before ))
   fi
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$profile" "$((began-start))" \
-    "$((SECONDS-began))" "$peak" "$cpu_us" "$1" >>"$metrics"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$profile" "$((began-start))" \
+    "$((SECONDS-began))" "$peak" "$cpu_us" "$1" "$stopped_by" "$max_hold" >>"$metrics"
 }
+stopped_by=0
 start=$SECONDS next_report=$SECONDS
 until (($(ahead) < $(free_slots))) && take_slot; do
   touch "$mine" 2>/dev/null
@@ -331,9 +354,17 @@ rm -f "$mine"
 exec {tfd}>&-
 trap - EXIT
 
-echo "pid $$ since $(date +%H:%M:%S) in ${PWD/#"$HOME"/\~}: $*" >"$dir/slot-$slot.info"
+# The watchdog's minute in seconds: shorter only in tests.
+minute=${OWM_HEAVY_MINUTE:-60}
+[[ $minute =~ ^[1-9][0-9]*$ ]] || usage "OWM_HEAVY_MINUTE needs whole seconds, got '$minute'"
+deadline=$(($(date +%s) + max_hold * minute))
+until=$(date -d "@$deadline" +%H:%M)
+echo "pid $$ since $(date +%H:%M:%S), at most until $until, in ${PWD/#"$HOME"/\~}: $*" \
+  >"$dir/slot-$slot.info"
 if ((paired)); then echo "pid $$ (reserved with slot 1)" >"$dir/slot-2.info"; fi
-((SECONDS > start)) && echo "heavy-lock: got slot $slot after $((SECONDS - start))s" >&2
+got="slot $slot"
+((SECONDS > start)) && got="slot $slot after $((SECONDS - start))s"
+echo "heavy-lock: got $got, until $until at most ($max_hold min, --max-hold MIN for more)" >&2
 
 began=$SECONDS before=$(cpu_used)
 export OWM_HEAVY_LOCKED=1
@@ -366,16 +397,102 @@ trap '' TSTP
 # setpriv then stops only the batch leader. This coprocess has its own group (set -m)
 # and another copy of the slot fd. Only the wrapper can write to its pipe: EOF means
 # the wrapper died before it could tell us how the job ended.
+#
+# The watchdog runs in the guard, too: it holds the slot, has a group of its own and outlives
+# the wrapper. Once a minute it looks at the job: its cgroup (the scope, without the wrapper and
+# the guard), or else its process group. A job is idle in a minute where it used less than 1% of
+# one core and read or wrote less than 64 KiB (rchar + wchar: files, pipes and sockets), and no
+# process of it started. That counts a download (socket reads), an emulator booting (CPU) and
+# a batch that waits for a device or a server (its polls start processes) as working. It doesn't
+# see the CPU of a Docker container: a `docker run` that prints nothing for --idle minutes looks
+# idle. A job idle for --idle minutes in a row, or past its --max-hold, gets SIGTERM, SIGKILL
+# after the grace time. Its exit status tells the wrapper why (1 idle, 2 limit).
 coproc GUARD {
-  # A signal sent to the whole process tree mustn't end the guard before the job.
-  trap '' INT TERM
-  if ! TMOUT=0 read -r action; then
+  # A signal sent to the whole process tree mustn't end the guard before the job, nor a
+  # stderr that has gone away (a harness that stopped reading) its messages.
+  trap '' INT TERM PIPE
+  grace=${OWM_HEAVY_GRACE:-30} stopped=0 idle_for=0 first=1 clk=$(getconf CLK_TCK 2>/dev/null)
+  [[ $clk =~ ^[1-9][0-9]*$ ]] || clk=100
+  declare -A cpu_of=() io_of=()
+  linger() {
+    local end=$((SECONDS + grace))
+    while kill -0 -- "-$job" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
+  }
+  # whether the job did something since the last look (builtins only: a child of ours
+  # would count as the job's in its cgroup)
+  active() {
+    local pids=() p f line fields cpu=0 io=0 c b k v n=0
+    if [[ -n $cg ]]; then
+      mapfile -t pids 2>/dev/null <"$cg/cgroup.procs"
+    else
+      for f in /proc/[0-9]*/stat; do
+        read -r line 2>/dev/null <"$f" || continue
+        read -ra fields <<<"${line##*) }"
+        [[ ${fields[2]} == "$job" ]] && p=${f#/proc/} && pids+=("${p%/stat}")
+      done
+    fi
+    local -A seen=()
+    for p in "${pids[@]}"; do
+      [[ $p == "$$" || $p == "$BASHPID" ]] && continue
+      read -r line 2>/dev/null <"/proc/$p/stat" || continue
+      read -ra fields <<<"${line##*) }"
+      # utime, stime, and those of its children that have ended
+      c=$((fields[11] + fields[12] + fields[13] + fields[14])) b=0
+      while read -r k v; do
+        [[ $k == rchar: || $k == wchar: ]] && b=$((b + v))
+      done 2>/dev/null <"/proc/$p/io"
+      # A process new since the last look is activity in itself (a poll of a device).
+      if [[ -n ${cpu_of[$p]+1} ]]; then
+        cpu=$((cpu + c - cpu_of[$p])) io=$((io + b - io_of[$p]))
+      elif ((${#cpu_of[@]})); then
+        io=$((io + 65536))
+      fi
+      seen[$p]=1 cpu_of[$p]=$c io_of[$p]=$b n=$((n + 1))
+    done
+    for p in "${!cpu_of[@]}"; do
+      [[ ${seen[$p]:-} ]] || unset "cpu_of[$p]" "io_of[$p]"
+    done
+    # Not a single process of the job to look at: we can't tell, so it isn't idle.
+    ((!n || cpu * 100 >= minute * clk || io >= 65536))
+  }
+  # 0 to let the job run on, 1 idle, 2 over its time
+  check() {
+    local now
+    printf -v now '%(%s)T' -1
+    ((now >= deadline)) && return 2
+    ((idle)) || return 0
+    if active || ((first)); then idle_for=0; else idle_for=$((idle_for + 1)); fi
+    first=0
+    ((idle_for < idle)) || return 1
+  }
+  stop() {
+    stopped=$1
+    if ((stopped == 1)); then
+      echo "heavy-lock: the job has used no CPU or I/O for $idle min: stopping it to free" \
+        "slot $slot (--idle MIN for another limit, 0 for none)" >&2
+    else
+      echo "heavy-lock: the job has held slot $slot for its limit of $max_hold min: stopping" \
+        "it (--max-hold MIN for a longer job)" >&2
+    fi
     kill -TERM -- "-$job" 2>/dev/null
-  elif [[ $action == done ]]; then
-    exit 0
-  fi
-  end=$((SECONDS + ${OWM_HEAVY_GRACE:-30}))
-  while kill -0 -- "-$job" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
+    linger
+    if kill -KILL -- "-$job" 2>/dev/null; then
+      echo "heavy-lock: the job was still running ${grace}s after SIGTERM: killed it" >&2
+    fi
+  }
+  action=""
+  while :; do
+    TMOUT=0 read -r -t "$minute" action
+    status=$?
+    ((status == 0)) && break
+    # end of input: the wrapper died before it could tell us how the job ended
+    ((status > 128)) || { action=gone && break; }
+    ((stopped)) && continue
+    check || stop $?
+  done
+  if [[ $action == gone ]]; then kill -TERM -- "-$job" 2>/dev/null; fi
+  if [[ $action != done ]]; then linger; fi
+  exit "$stopped"
 }
 guard=$!
 # Job control only for those forks. Stop tracking changes like SIGSTOP from now on.
@@ -422,5 +539,7 @@ else
   echo done
 fi >&"${GUARD[1]}"
 wait_for_exit "$guard"
+stopped_by=$?
+((stopped_by <= 2)) || stopped_by=0
 record "$rc"
 exit "$rc"
