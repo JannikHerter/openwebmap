@@ -645,7 +645,13 @@ roads osr rides on (Stuttgart's Neue Weinsteige): there whole-trip rides can pas
 the Kiel Förde and on forest tracks above Heidelberg. Not rebuilt: wheelchair profiles, elevators and indoor levels from osr (the app
 doesn't use them).
 
-Comparison scripts and raw results: `data/experiments/transit/` (git-ignored).
+Comparison scripts and raw results were in `data/experiments/transit/` (git-ignored), and
+the old setup's data in `data/transit.street-graph`; neither is kept any more (the latter
+deleted on 2026-12-18). Only `apps/transit/scripts/walkcmp.ts` is left (MOTIS with osr on
+:18101, without on :18102). To compare again, the old setup has to be built anew with
+`TRANSIT_STREET_GRAPH=1` ([Import](#import)) into a `data/transit` of its own:
+`import-transit.sh` always writes into `data/transit` (in a worktree, a link to the main
+checkout's), and its default target swaps the result into the running stack.
 
 ## Local and regional transport only
 

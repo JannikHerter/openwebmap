@@ -78,7 +78,7 @@ worktree and never changes the main checkout.
 
 | `data/` folder | In a worktree |
 | --- | --- |
-| `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `transit.street-graph`, `bin` | link to the main checkout's |
+| `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `bin` | link to the main checkout's |
 | `assets` | T3 Code makes its own git worktree of it; linked when missing |
 | `traffic` (match cache), `places-cache` | the worktree's own, empty: a branch may change what its service writes there |
 | everything else (`geocoder-eval`, `offline-search`, logs, screenshots, …) | not set up: their tools write reports, indexes and control files there. Read an input of the main checkout's by its absolute path (e.g. `--queries`, `index=` of the offline eval server) |
@@ -439,7 +439,9 @@ docker volume rm "owm-geocoder-target-$(printf %s /path/to/worktree/apps/geocode
 
 Changing the ranking: rerun the evaluation and compare with Photon per category (start
 Photon with `docker compose -f infra/docker-compose.yml --profile photon up -d photon`, it
-listens on :2323):
+listens on :2323). The main checkout keeps only the Photon dumps, not Photon's index
+(`data/photon/photon_data`): build it first, in the main checkout, with
+`scripts/dev/heavy-lock.sh --profile research -- env PHOTON_HEAP=8g scripts/data/import-photon.sh`:
 
 ```bash
 node apps/geocoder/eval/gen.ts --dumps data/photon       # query set (~7 min), data/geocoder-eval/
