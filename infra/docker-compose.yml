@@ -116,10 +116,10 @@ services:
       VALHALLA_URL: "http://valhalla:8002"
       TRAFFIC_TAR: "/data/valhalla/traffic.tar"
       TRAFFIC_STATE_DIR: "/data/traffic"
-      # Rate limits per client, except for clients on the local or private network: here
-      # every e2e test of every worktree is one client, the Docker host (docs/development.md#e2e).
-      # compose.images.yml (deployments) limits them too
-      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-0}"
+      # 0: no per-client rate limits for clients on the local or private network, for a
+      # development machine's infra/.env, whose e2e tests are all one client, the Docker host
+      # (docs/development.md#tests). Never on a server: there it can be every visitor
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
       # V8 heap cap (MB). ~3.5 × the live heap (`memory.heap.used_heap_size` in /v1/sources:
       # ~145 MB for DE+NL+BE+LU before the flow sources of 2026-12-09, ~220 MB estimated with
       # them); raise it with more sources or countries (docs/hosting.md)
@@ -162,8 +162,8 @@ services:
       PLACES_CACHE_DIR: "/data/places-cache"
       PLACES_OFFLINE_DIR: "/srv/tiles/offline"
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
-      # as for traffic: no rate limits for the e2e tests here, but in deployments
-      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-0}"
+      # as for traffic
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
       # where "Report a problem" notes go (ADR 0006): OSM's dev API, so that a test from this
       # stack never creates a real, public note. compose.images.yml (deployments) sets the
       # live API, https://api.openstreetmap.org
@@ -279,13 +279,13 @@ services:
       TRANSIT_RT_HOST_GAP_S: "${TRANSIT_RT_HOST_GAP_S:-30}"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
       TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
-      # per-client limits (apps/transit/src/config.ts), for public clients only here (below)
+      # per-client limits (apps/transit/src/config.ts)
       TRANSIT_PLAN_BURST: "${TRANSIT_PLAN_BURST:-30}"
       TRANSIT_PLAN_RATE: "${TRANSIT_PLAN_RATE:-0.5}"
       TRANSIT_SHARING_BURST: "${TRANSIT_SHARING_BURST:-10}"
       TRANSIT_SHARING_RATE: "${TRANSIT_SHARING_RATE:-0.1}"
-      # as for traffic: no rate limits for the e2e tests here, but in deployments
-      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-0}"
+      # as for traffic
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
       NODE_OPTIONS: "--max-old-space-size=${TRANSIT_HEAP_MB:-256}"
     volumes:
       - ../data/transit:/transit:ro

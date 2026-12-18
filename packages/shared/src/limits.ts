@@ -7,11 +7,11 @@ export const SWEEP_MS = 60_000;
 
 /**
  * Whether clients on a loopback or private network are rate limited too: yes, unless
- * `RATE_LIMIT_PRIVATE_CLIENTS=0`. The development stack (infra/docker-compose.yml) sets that:
- * there every e2e test of every worktree is one client, the machine's own address, and tests
- * failed on 429s that other tests had caused. Deployments keep it on
- * (infra/compose.images.yml): there a private client is a whole LAN, or everyone behind a
- * proxy the gateway doesn't trust.
+ * `RATE_LIMIT_PRIVATE_CLIENTS=0`, which a development machine sets (infra/.env): there every
+ * e2e test of every worktree is one client, the Docker host's address, and tests failed on
+ * 429s that other tests had caused. Never on a server: there a private client can be a whole
+ * LAN, every IPv6 visitor (through Docker's userland proxy) or everyone behind a proxy the
+ * gateway doesn't trust.
  */
 export function limitsPrivateClients(env: Record<string, string | undefined> = process.env) {
   return env.RATE_LIMIT_PRIVATE_CLIENTS !== "0";

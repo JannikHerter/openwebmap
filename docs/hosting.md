@@ -498,9 +498,7 @@ Without a registry the old way still works: leave `compose.images.yml` out and c
 builds the images on the box (`up -d --build`). Then also set
 `PLACES_OSM_API=https://api.openstreetmap.org` in `infra/.env`: without
 `compose.images.yml`, "Report a problem" notes go to OSM's dev API (ADR 0006), where no
-mapper sees them. And set `RATE_LIMIT_PRIVATE_CLIENTS=1`: without it, the services don't
-rate-limit clients on a private network, and behind a proxy on the box that the gateway
-doesn't trust (`TRUSTED_PROXIES`) that is everyone.
+mapper sees them.
 
 ## Monitoring
 
@@ -576,9 +574,10 @@ of the static files is the answer.
   `/v1` requests to a burst of 180 then 3 / s, and the sources list (the Traffic panel) on its
   own to 60 then 1 / s, so map moves don't take the panel's list away.
 - These per-client limits (places, traffic, transit) count clients on the local or private
-  network too: `infra/compose.images.yml` sets `RATE_LIMIT_PRIVATE_CLIENTS=1`.
-  `infra/docker-compose.yml` alone sets 0, for the development stack, where every e2e test is
-  one client, the Docker host.
+  network too. Never set `RATE_LIMIT_PRIVATE_CLIENTS=0` on a server: it is for development
+  machines, whose e2e tests are all one client. On a box, every IPv6 visitor reaches the
+  gateway as the Docker bridge's address (below), and behind a proxy the gateway doesn't
+  trust every visitor has the proxy's address.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
   build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops, 300 km
   by bike and on foot, measured as the crow flies). The web and Android apps keep a copy of these

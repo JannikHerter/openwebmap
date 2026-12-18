@@ -523,11 +523,12 @@ in bursts while other worktrees ran Docker containers), or a service's rate limi
 429.
 
 All tests of all worktrees are one client to the services: the Docker host's address,
-through the gateway. So the development stack doesn't rate-limit clients on the local or
-private network (`RATE_LIMIT_PRIVATE_CLIENTS=0` in `infra/docker-compose.yml`, for the
-traffic, places and transit services; `infra/compose.images.yml` turns the limits back on for
-deployments). Before that, a test got a 429 when the tests before it, or a full run in the
-other slot, had used up a limit. Still limited: live shares, `LIVE_SHARES_PER_HOUR` (10 by
+through the gateway. A test got a 429 when the tests before it, or a full run in the other
+slot, had used up a per-client limit. So on a development machine, put
+`RATE_LIMIT_PRIVATE_CLIENTS=0` in `infra/.env` (and in `.env` for `pnpm dev:traffic` and the
+other services run on the host): then the traffic, places and transit services don't
+rate-limit clients on the local or private network. Never on a server, where that can be
+every visitor (docs/hosting.md). Still limited: live shares, `LIVE_SHARES_PER_HOUR` (10 by
 default; raise it in `infra/.env` when the machine runs the whole suite more than five times
 an hour, all worktrees together: the live-location test starts two shares per run), notes and
 reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;

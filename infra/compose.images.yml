@@ -15,9 +15,6 @@ services:
     image: "${OWM_IMAGES:?set OWM_IMAGES, e.g. ghcr.io/owner/openwebmap}/geocoder:${OWM_VERSION:?set OWM_VERSION to the commit to run}"
   traffic:
     image: "${OWM_IMAGES}/traffic:${OWM_VERSION}"
-    environment:
-      # rate limits for every client; docker-compose.yml spares the local network's (its e2e tests)
-      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
   valhalla:
     image: "${OWM_IMAGES}/valhalla:${OWM_VERSION}"
   places:
@@ -25,12 +22,8 @@ services:
     environment:
       # notes go to the live OSM API here; docker-compose.yml sends them to the dev API
       PLACES_OSM_API: "${PLACES_OSM_API:-https://api.openstreetmap.org}"
-      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
   transit:
     image: "${OWM_IMAGES}/transit:${OWM_VERSION}"
-    environment:
-      # rate limits for every client; docker-compose.yml spares the local network's (its e2e tests)
-      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
   gateway:
     image: "${OWM_IMAGES}/gateway:${OWM_VERSION}"
     # the Caddyfile and the web app are in the image: no mounts from the checkout (which
