@@ -1012,7 +1012,8 @@ screen; without it Android freezes the process soon after the app leaves the scr
 notification shows the progress and a "Stop"; when the download arrives or fails, a
 notification says so. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
 the download goes on only while the app is open. If Android ends the process anyway, what
-arrived stays and the next tap goes on from there.
+arrived stays and the next tap goes on from there. Google Play asks for the `dataSync` type to
+be declared (App content → Foreground service types), as for `location`.
 
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. Offline mode covers the map and routes by car, bike and on foot; a trip that no

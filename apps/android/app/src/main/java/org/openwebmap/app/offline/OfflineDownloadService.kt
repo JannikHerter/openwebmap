@@ -26,6 +26,12 @@ import org.openwebmap.app.data.OfflineDownload
 
 private const val CHANNEL = "downloads"
 private const val NOTIFICATION_ID = 20
+
+/**
+ * How the download ended: an id of its own, as Android removes the service's notification on
+ * its own time after the service leaves the foreground (that could take this one along).
+ */
+private const val RESULT_ID = 22
 internal const val ACTION_STOP_DOWNLOAD = "org.openwebmap.app.STOP_DOWNLOAD"
 
 /** What the notification shows: whole percents, so it isn't posted for every few kilobytes. */
@@ -91,6 +97,8 @@ class OfflineDownloadService : LifecycleService() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
             )
             promoted = true
+            // (what was said of the last download is over now)
+            manager.cancel(RESULT_ID)
         } catch (e: RuntimeException) {
             // Android 15+: the day's time for such services is used up (6 hours), or the start
             // came from the background. The download goes on while the app is on the screen.
@@ -126,17 +134,11 @@ class OfflineDownloadService : LifecycleService() {
             // stopped by the user: nothing to say
             else -> null
         }
-        if (ended != null) runCatching { manager.notify(NOTIFICATION_ID, ended(ended.first, ended.second)) }
+        if (ended != null) runCatching { manager.notify(RESULT_ID, ended(ended.first, ended.second)) }
         this.region = null
         // not a plain stopSelf(): if the next download's start is already on its way,
         // stopping it now would crash the app ("did not then call startForeground")
         stopSelfResult(lastStartId)
-    }
-
-    override fun onDestroy() {
-        // a progress that is no longer true doesn't stay in the notification shade
-        if (promoted) manager.cancel(NOTIFICATION_ID)
-        super.onDestroy()
     }
 
     private fun shown(download: OfflineDownload?): Shown? {
