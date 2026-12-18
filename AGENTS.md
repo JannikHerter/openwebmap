@@ -218,7 +218,10 @@ but its fix. Never `--admin` (docs/development.md#merging).
 - **The machine is shared** with other agent threads (docs/development.md#shared-machine).
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own; `test:e2e` and
-  `connected-test.sh` take a slot by themselves. Run focused web tests directly with
+  `connected-test.sh` take a slot by themselves. A job is stopped after 90 min in its slot
+  (30 focused, 60 web; web tests also after 20 idle): ask for more with `--max-hold MIN`
+  (docs/development.md).
+  Run focused web tests directly with
   `OWM_E2E_WORKERS=1`. Never classify Android, Docker or mixed batches as bounded jobs.
   Prefer the dev-routing workflow for data trials or a separate build host for full regions
   (docs/development.md#shared-machine). Research data builds and long benchmarks go through

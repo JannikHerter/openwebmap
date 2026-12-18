@@ -177,8 +177,9 @@ memory after a job releases its slot.
   `${XDG_STATE_HOME:-$HOME/.local/state}/openwebmap/heavy.tsv` (under
   `OWM_HEAVY_DIR` for isolated tests). Columns are finish time (Unix seconds), profile,
   queue seconds for this attempt, run seconds, peak bytes including page cache, CPU
-  microseconds and exit code or `timeout`. The two cgroup measurements are `-` without
-  a scope. They cover the wrapper and its descendants up to job exit. Check recent runs with
+  microseconds, exit code or `timeout`, whether the watchdog stopped the job (0 no, 1 idle,
+  2 at its hold limit) and its hold limit in minutes. The two cgroup measurements are `-`
+  without a scope. They cover the wrapper and its descendants up to job exit. Check recent runs with
   `tail "${XDG_STATE_HOME:-$HOME/.local/state}/openwebmap/heavy.tsv"`.
 
   A slot lock is a `flock` in `$XDG_RUNTIME_DIR/openwebmap-heavy`, free again when the job ends or
@@ -196,6 +197,30 @@ memory after a job releases its slot.
   `flock ~/.cache/openwebmap/heavy.lock`): a second lock doesn't limit anything. Where that
   file is a link to `slot-1.lock`, such a job holds slot 1 outside the queue: a waiting job
   names it as "a plain flock", and a `heavy-lock.sh` inside it runs at once.
+- **A job holds its slot for a limited time.** A watchdog in `heavy-lock.sh` frees the slot
+  of a job that no longer uses it. One whose owner had stopped (an emulator that ignored its
+  shutdown, its thread at a usage limit) once blocked every heavy job for 2–3 hours. Single
+  jobs of 4–6 hours made others wait more than 7 hours for a 10-minute test.
+  - **Hold limit:** 30 min for `focused`, 60 for `web`, 90 for the others, counted from
+    taking the slot. Then the job gets SIGTERM, SIGKILL after 30 s (`OWM_HEAVY_GRACE`).
+    A longer job asks for its time: `heavy-lock.sh --max-hold 300 -- <command>`, or
+    `OWM_HEAVY_MAX_HOLD=300` through a script that calls `heavy-lock.sh` itself
+    (`light-avd.sh`). Waiters see each holder's limit: `slot 1: pid … since 18:02:11, at
+    most until 19:32, in …`. A `docker run` without `--init` can leave its container
+    running when its job is stopped: run it with `--init`.
+  - **Idle:** a web test (`web`, `focused`) is stopped after 20 idle minutes (`--idle MIN`,
+    `OWM_HEAVY_IDLE`, 0 = never): minutes in which it used less than 1% of one core, read
+    and wrote less than 64 KiB (files and pipes) and started no process. It looks at the
+    job's cgroup (the scope), or without one its process group. A download (the bytes it
+    writes), a browser (CPU) and a script polling a server (each poll starts a process)
+    count as working. Other profiles have no idle limit by default: a reused Gradle daemon
+    or a Docker container does their work outside the job's processes, and a busy build
+    would look idle.
+  - **Not used:** whether the job's owner is still there. The caller's process may end
+    while its job runs on (`nohup … &`), and a harness whose agent has stopped keeps its
+    processes alive: neither says whether the job is still needed. A harness that kills the
+    wrapper stops the job already (see above). Holders started by a checkout from before the
+    watchdog don't have it.
 - **Batch a change's checks into one slot.** Queueing each check separately waits once per
   check (about 30 queued jobs and 20–60 min waits were seen with ~27 threads). Write one
   script that runs them in sequence and take the slot once (after `pnpm check`, which needs
