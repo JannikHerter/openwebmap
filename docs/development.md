@@ -520,13 +520,19 @@ of its modules), so an assertion's 5 s only wait for the app, however busy the m
 clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
 tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (seen
 in bursts while other worktrees ran Docker containers), or a service's rate limit answered
-429 (all tests are one client; raise `TRANSIT_PLAN_BURST` in `infra/.env` for `--repeat-each`
-runs of the transit tests, and `LIVE_SHARES_PER_HOUR`, 10 by default, when the machine runs the
-whole suite more than five times an hour, all worktrees together: the live-location test starts
-two shares per run). Compose reads these two only from `infra/.env`, not from the repo `.env`;
-recreate their containers afterwards (`docker compose -f infra/docker-compose.yml up -d places
-transit`,
-with the same `-f` files the stack runs with, e.g. `-f infra/compose.16gb.yml`).
+429.
+
+All tests of all worktrees are one client to the services: the Docker host's address,
+through the gateway. So the development stack doesn't rate-limit clients on the local or
+private network (`RATE_LIMIT_PRIVATE_CLIENTS=0` in `infra/docker-compose.yml`, for the
+traffic, places and transit services; `infra/compose.images.yml` turns the limits back on for
+deployments). Before that, a test got a 429 when the tests before it, or a full run in the
+other slot, had used up a limit. Still limited: live shares, `LIVE_SHARES_PER_HOUR` (10 by
+default; raise it in `infra/.env` when the machine runs the whole suite more than five times
+an hour, all worktrees together: the live-location test starts two shares per run), notes and
+reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
+recreate the containers afterwards (`docker compose -f infra/docker-compose.yml up -d places
+transit`, with the same `-f` files the stack runs with, e.g. `-f infra/compose.16gb.yml`).
 
 ## Troubleshooting
 

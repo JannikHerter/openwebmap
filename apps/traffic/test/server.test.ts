@@ -381,6 +381,27 @@ describe("rate limits", () => {
     expect((await app.request("/v1/events", { headers: other })).status).toBe(200);
     expect((await app.request("/v1/events", { headers: other })).status).toBe(200);
   });
+
+  it("leaves the development stack's own tests alone (RATE_LIMIT_PRIVATE_CLIENTS=0)", async () => {
+    const dev = createApp({
+      state: new TrafficState(),
+      live: { status: { enabled: false, edgesWithTraffic: 0, closedEdges: 0 } } as never,
+      matcher: { stats: {} } as never,
+      limits: {
+        requests: new RateLimiter(2, 0.001, false),
+        sources: new RateLimiter(2, 0.001, false),
+      },
+    });
+    // the Docker host, as the gateway sees the e2e tests of every worktree
+    const host = { "x-client-ip": "172.18.0.1" };
+    for (let i = 0; i < 5; i++) {
+      expect((await dev.request("/v1/events", { headers: host })).status).toBe(200);
+      expect((await dev.request("/v1/sources", { headers: host })).status).toBe(200);
+    }
+    await dev.request("/v1/events", { headers });
+    await dev.request("/v1/events", { headers });
+    expect((await dev.request("/v1/events", { headers })).status).toBe(429);
+  });
 });
 
 describe("brief events for the map", () => {
