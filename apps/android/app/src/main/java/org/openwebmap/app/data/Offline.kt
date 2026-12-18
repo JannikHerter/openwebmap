@@ -481,10 +481,11 @@ class OfflineStore(
     /**
      * Makes room for `bytes`: Android clears caches of other apps for it if it has to (counting
      * on room that is only there once cleared would end in a full storage halfway). False if
-     * there is not that much. Where Android can't say, the plain free space.
+     * there is not that much. Where Android can't say, the plain free space. (Also for the areas
+     * around routes, on the same storage.)
      */
     @SuppressLint("UsableSpace")
-    private fun reserve(bytes: Long): Boolean {
+    fun reserve(bytes: Long): Boolean {
         // which storage the folder is on: where Android can't say, the plain free space
         val storage = context.getSystemService(StorageManager::class.java)
         val uuid = try {

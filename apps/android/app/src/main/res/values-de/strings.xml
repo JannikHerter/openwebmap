@@ -207,7 +207,7 @@
     <string name="routeAreasHint">Beginnt eine Fahrt mit dem Auto außerhalb deiner Regionen, wird das Gebiet um ihre Route heruntergeladen: im WLAN von selbst, mit mobilen Daten nach Rückfrage. Es bleibt 8 Tage nach seiner letzten Fahrt, höchstens drei.</string>
     <string name="routeArea">Gebiet um eine Route</string>
     <string name="routeAreaKept">%1$s · bleibt bis %2$s</string>
-    <string name="routeAreaFailed">Angehalten. Geht weiter, sobald die Verbindung zurück ist (mit mobilen Daten nach Rückfrage).</string>
+    <string name="routeAreaFailed">Unterbrochen. Geht während der Fahrt weiter, sobald die Verbindung zurück ist.</string>
     <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>

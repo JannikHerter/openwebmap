@@ -207,7 +207,7 @@
     <string name="routeAreasHint">Begint een autorit buiten je regio\'s, dan wordt het gebied rond de route gedownload: op wifi vanzelf, met mobiele data na het vragen. Het blijft 8 dagen na de laatste rit, hooguit drie.</string>
     <string name="routeArea">Gebied rond een route</string>
     <string name="routeAreaKept">%1$s · blijft tot %2$s</string>
-    <string name="routeAreaFailed">Gestopt. Gaat verder zodra de verbinding terug is (met mobiele data na het vragen).</string>
+    <string name="routeAreaFailed">Onderbroken. Gaat tijdens de rit verder zodra de verbinding terug is.</string>
     <string name="routeAreaDelete">Gebied rond een route verwijderen</string>
     <string name="openingHours">Openingstijden</string>
     <string name="openNow">Nu geopend</string>

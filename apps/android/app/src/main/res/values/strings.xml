@@ -213,7 +213,7 @@
     <string name="routeAreasHint">When a trip by car starts outside your regions, the area around its route is downloaded: by itself on Wi-Fi, after asking on mobile data. Kept for 8 days after its last trip, three at most.</string>
     <string name="routeArea">Area around a route</string>
     <string name="routeAreaKept">%1$s · kept until %2$s</string>
-    <string name="routeAreaFailed">Stopped. It goes on when the connection is back (on mobile data after asking).</string>
+    <string name="routeAreaFailed">Interrupted. It goes on during the trip once the connection is back.</string>
     <string name="routeAreaDelete">Delete the area around a route</string>
     <string name="openingHours">Opening hours</string>
     <string name="openNow">Open now</string>

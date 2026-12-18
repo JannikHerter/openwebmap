@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 
 class RouteAreasTest {
@@ -71,7 +72,10 @@ class RouteAreasTest {
         val route = listOf(LngLat(9.6, 48.3), LngLat(9.9, 48.3))
         val bw = OfflineRegion("bw", "BW", listOf(7.5, 47.5, 10.5, 49.8), mapBytes = 1, routingBytes = 1, built = "b1")
         val area = areaRegion(cellsAlong(route), info())!!
-        assertSame(area, coveredBy(listOf(bw, area), route))
+        assertSame(area, coveredBy(listOf(area), route))
+        // a region first, though the area is smaller (all its roads, its extra POIs)
+        assertSame(bw, coveredBy(listOf(area, bw), route))
+        assertSame(bw, regionAt(listOf(area, bw), route[0]))
         assertSame(bw, coveredBy(listOf(bw, area), route + LngLat(10.4, 49.0)))
         assertNull(coveredBy(listOf(area), route + LngLat(10.4, 49.0)))
         assertNull(coveredBy(listOf(bw), emptyList()))
@@ -94,6 +98,13 @@ class RouteAreasTest {
         )!!
         assertFalse(list.single().isArea)
         assertTrue(list.single().contains(ehingen))
+    }
+
+    /** A cell's box (the server's `cellBox`). */
+    private fun cellBox(id: Int): BBox {
+        val west = (id % 1440) * CELL_DEG - 180
+        val south = (id / 1440) * CELL_DEG - 90
+        return BBox(west, south, west + CELL_DEG, south + CELL_DEG)
     }
 
     private fun info() = AreaInfo(built = "0123456789abcdef", bbox = listOf(9.75, 48.25, 10.25, 48.75), mapBytes = 10, routingBytes = 20, routingGzBytes = 8)

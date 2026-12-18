@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.offline
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -102,19 +103,39 @@ class RouteAreaStoreTest {
         serve(ehingen)
         unmetered = false
         val store = store()
-        store.prepare(ehingen, emptyList())
+        val asked = async { store.prepare(ehingen, emptyList()) }
         advanceUntilIdle()
         val offer = store.offer.value!!
         assertEquals(5 + 4L, offer.bytes)
         assertTrue(files.asked.isEmpty())
         store.decline()
-        advanceUntilIdle()
+        assertFalse(asked.await())
         assertNull(store.offer.value)
         assertTrue(store.areas.value.isEmpty())
-        store.prepare(ehingen, emptyList())
+        // the connection comes back during the trip: not asked again
+        assertFalse(store.prepare(ehingen, emptyList()))
+        assertNull(store.offer.value)
+        // the next trip is
+        store.tripEnded()
+        val again = async { store.prepare(ehingen, emptyList()) }
         advanceUntilIdle()
         store.accept()
-        advanceUntilIdle()
+        assertFalse(again.await())
+        assertEquals(1, store.areas.value.size)
+    }
+
+    @Test
+    fun `a download stopped is not started again in the same trip`() = runTest {
+        serve(ehingen)
+        val store = store()
+        files.cutAfter = 3
+        assertTrue(store.prepare(ehingen, emptyList()))
+        store.cancel()
+        files.cutAfter = null
+        assertFalse(store.prepare(ehingen, emptyList()))
+        assertNull(store.download.value)
+        store.tripEnded()
+        assertFalse(store.prepare(ehingen, emptyList()))
         assertEquals(1, store.areas.value.size)
     }
 
@@ -173,14 +194,18 @@ class RouteAreaStoreTest {
         serve(ehingen)
         val store = store()
         files.cutAfter = 3
-        store.prepare(ehingen, emptyList())
+        unmetered = false
+        val first = async { store.prepare(ehingen, emptyList()) }
         advanceUntilIdle()
+        store.accept()
+        // worth trying again
+        assertTrue(first.await())
         assertTrue(store.download.value!!.failed)
         assertTrue(store.areas.value.isEmpty())
-        // the connection is back
+        // the connection is back: the download the user wanted goes on without asking again
         files.cutAfter = null
-        store.prepare(ehingen, emptyList())
-        advanceUntilIdle()
+        assertFalse(store.prepare(ehingen, emptyList()))
+        assertNull(store.offer.value)
         assertEquals(1, store.areas.value.size)
         assertEquals(listOf(0L, 3L), files.asked.filter { it.first.endsWith(".pmtiles") }.map { it.second })
         assertEquals("map!!", store.mapFile(store.areas.value.single().region).readText())
@@ -189,8 +214,8 @@ class RouteAreaStoreTest {
     @Test
     fun `a server without areas leaves everything as it is`() = runTest {
         val store = store()
-        store.prepare(ehingen, emptyList())
-        advanceUntilIdle()
+        // (and isn't asked again: nothing will come)
+        assertFalse(store.prepare(ehingen, emptyList()))
         assertNull(store.download.value)
         assertNull(store.offer.value)
         assertTrue(store.areas.value.isEmpty())

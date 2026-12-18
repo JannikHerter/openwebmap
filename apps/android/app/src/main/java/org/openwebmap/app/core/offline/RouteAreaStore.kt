@@ -2,6 +2,7 @@ package org.openwebmap.app.core.offline
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -9,6 +10,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -53,7 +55,8 @@ class RouteAreaStore(
     private val serverOf: () -> String = { "" },
     /** Whether the connection costs nothing per byte (Wi-Fi): then no need to ask. */
     private val unmetered: () -> Boolean = { true },
-    private val freeBytes: () -> Long = { dir.usableSpace },
+    /** Makes room for that many bytes on the storage, false if there isn't that much (`OfflineStore.reserve`). */
+    private val reserve: (Long) -> Boolean = { true },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val list = File(dir, "areas.json")
@@ -75,7 +78,10 @@ class RouteAreaStore(
 
     /** The list and the files it names change together. */
     private val lock = Mutex()
-    private var job: Job? = null
+    @Volatile private var job: Job? = null
+
+    /** The cells of this trip's area the user said no to, or stopped: not asked for again in this trip. */
+    @Volatile private var declined: List<Int>? = null
 
     init {
         dir.mkdirs()
@@ -128,36 +134,67 @@ class RouteAreaStore(
     }
 
     /**
-     * A trip by car starts (or the connection came back during one) along `shape`: if no region
-     * or area on the phone holds it, its area is downloaded (on Wi-Fi) or offered (on mobile
-     * data); if an area holds it, that one counts as used now. `regions`: the regions on the
-     * phone. Returns the work (a test waits for it).
+     * A trip by car (with a connection) along `shape`: if no region or area on the phone holds
+     * it, its area is downloaded (on Wi-Fi) or offered (on mobile data: this waits for the
+     * answer); if an area holds it, that one counts as used now. `regions`: the regions on the
+     * phone. Returns when the area is on the phone, not wanted or not to be had, or its download
+     * failed: true if it is worth trying again (no answer from the server, a download cut off in
+     * a dead zone that Android still counts as connected).
      */
-    fun prepare(shape: List<LngLat>, regions: List<OfflineRegion>): Job = scope.launch(io) {
+    suspend fun prepare(shape: List<LngLat>, regions: List<OfflineRegion>): Boolean = withContext(io) { prepareHere(shape, regions) }
+
+    private suspend fun prepareHere(shape: List<LngLat>, regions: List<OfflineRegion>): Boolean {
         prune()
         val covering = coveredBy(regions + _areas.value.map { it.region }, shape)
         if (covering != null) {
             if (covering.isArea) touch(covering)
-            return@launch
+            return false
         }
         val cells = cellsAlong(shape)
-        if (cells.isEmpty()) return@launch
-        val running = _download.value
-        // this area is on its way already
-        if (running != null && !running.failed && running.area.cells == cells) return@launch
+        if (cells.isEmpty() || cells == declined) return false
+        // a route longer than an area: its area is that of its beginning
+        _areas.value.firstOrNull { it.region.cells == cells }?.let {
+            touch(it.region)
+            return false
+        }
+        val running = _download.value?.takeIf { it.area.cells == cells }
+        // on its way already
+        if (running != null && !running.failed) return downloadFailed(cells)
         val server = serverOf()
         val res = try {
             http.get("/tiles/offline/corridor/${cellsName(cells)}.json")
         } catch (e: CancellationException) {
             throw e
         } catch (_: ApiException) {
-            return@launch
+            return true
         }
         // (a server without areas, or with no routing tiles there: nothing to download)
-        if (!res.ok || server != serverOf()) return@launch
-        val info = runCatching { json.decodeFromString(AreaInfo.serializer(), res.body) }.getOrNull() ?: return@launch
-        val area = areaRegion(cells, info) ?: return@launch
-        if (unmetered()) start(area) else _offer.value = AreaOffer(area, missingBytes(area))
+        if (!res.ok || server != serverOf()) return false
+        val info = runCatching { json.decodeFromString(AreaInfo.serializer(), res.body) }.getOrNull() ?: return false
+        val area = areaRegion(cells, info) ?: return false
+        // (a download that failed was wanted: it goes on without asking again)
+        if (unmetered() || running != null) {
+            start(area)
+        } else {
+            val offer = AreaOffer(area, missingBytes(area))
+            _offer.value = offer
+            // the answer: a yes starts the download
+            _offer.first { it !== offer }
+            if (_download.value?.area?.cells != cells) return false
+        }
+        return downloadFailed(cells)
+    }
+
+    /** Waits for the download of `cells` to end: true if it failed. */
+    private suspend fun downloadFailed(cells: List<Int>): Boolean {
+        val end = _download.first { it == null || it.failed || it.area.cells != cells }
+        return end != null && end.failed && end.area.cells == cells
+    }
+
+    /** A trip ended or another began: what was asked or said no to in the last one is over. */
+    fun tripEnded() {
+        declined = null
+        _offer.value = null
     }
 
     /** What is still to download of an area: the map, and the routing tiles packed. */
@@ -177,6 +214,7 @@ class RouteAreaStore(
 
     /** Not now: the area isn't downloaded (asked again on the next trip). */
     fun decline() {
+        declined = _offer.value?.area?.cells
         _offer.value = null
     }
 
@@ -195,20 +233,23 @@ class RouteAreaStore(
         _offer.value = null
         _download.value = AreaDownload(area)
         val server = serverOf()
-        job = scope.launch(io) {
+        // (started once it is `job`: a failure at once is then still shown)
+        val next = scope.launch(io, CoroutineStart.LAZY) {
             val me = coroutineContext[Job]
             fun failed(done: Long) {
                 if (job === me) _download.value = AreaDownload(area, done, failed = true)
             }
+            val map = part(mapFile(area))
+            val routing = part(routingFile(area))
             // what was begun of another area's download: of no use now
-            val mine = setOf(part(mapFile(area)).name, part(routingFile(area)).name)
+            val mine = setOf(map.name, routing.name)
             dir.listFiles()?.filter { it.name.endsWith(".part") && it.name !in mine }?.forEach {
                 it.delete()
                 resumeNote(it).delete()
             }
-            if (freeBytes() < area.mapBytes + area.routingBytes + SPARE_BYTES) return@launch failed(0)
+            val missing = (area.mapBytes - map.length()).coerceAtLeast(0) + (area.routingBytes - routing.length()).coerceAtLeast(0)
+            if (!reserve(missing + SPARE_BYTES)) return@launch failed(0)
             val base = "/tiles/offline/corridor/${area.built}/${cellsName(area.cells)}"
-            val map = part(mapFile(area))
             if (map.length() > area.mapBytes) map.delete()
             if (map.length() < area.mapBytes &&
                 !downloads.download("$base.pmtiles", map, area.mapBytes, server) { d -> progress(me, area, d) }
@@ -220,7 +261,6 @@ class RouteAreaStore(
                 map.delete()
                 return@launch failed(0)
             }
-            val routing = part(routingFile(area))
             val ok = downloads.downloadPacked("$base.routing.tar.gz", routing, area.routingBytes, area.routingGzBytes, server) { d ->
                 progress(me, area, area.mapBytes + d)
             }
@@ -236,14 +276,20 @@ class RouteAreaStore(
             }
             if (job === me) _download.value = null
         }
+        job = next
+        next.start()
     }
 
     private fun progress(me: Job?, area: OfflineRegion, done: Long) {
         if (job === me) _download.update { it?.copy(doneBytes = done) }
     }
 
-    /** Stops the download of an area (what arrived is thrown away with the app's next start). */
+    /**
+     * Stops the download of an area (what arrived is thrown away with the app's next start); not
+     * started again in this trip.
+     */
     fun cancel() {
+        declined = _download.value?.area?.cells
         job?.cancel()
         job = null
         _download.value = null

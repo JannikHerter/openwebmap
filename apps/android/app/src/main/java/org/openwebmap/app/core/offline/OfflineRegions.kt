@@ -150,8 +150,14 @@ fun encodeRegions(regions: List<OfflineRegion>): String = lenient.encodeToString
 private fun area(r: OfflineRegion): Double = if (r.isArea) r.cells.size * CELL_DEG * CELL_DEG
 else r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE
 
+/**
+ * Regions before the areas around routes (a region has all its roads and its extra POIs, an area
+ * only a strip; and a map that changes at every cell's edge would reload), each the smallest first.
+ */
+private val preferred = compareBy<OfflineRegion>({ it.isArea }, ::area)
+
 /** The region to draw the map from at a point: the smallest downloaded one that contains it. */
-fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions.filter { it.contains(at) }.minByOrNull(::area)
+fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions.filter { it.contains(at) }.minWithOrNull(preferred)
 
 /**
  * The region to draw the map from when there is no connection: the one at the point, or the
@@ -173,7 +179,7 @@ fun regionNear(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regio
  */
 fun regionsFor(regions: List<OfflineRegion>, points: List<LngLat>): List<OfflineRegion> {
     if (points.isEmpty()) return emptyList()
-    return regions.filter { r -> points.all(r::contains) }.sortedBy(::area)
+    return regions.filter { r -> points.all(r::contains) }.sortedWith(preferred)
 }
 
 private fun point(e: JsonElement): LngLat? {

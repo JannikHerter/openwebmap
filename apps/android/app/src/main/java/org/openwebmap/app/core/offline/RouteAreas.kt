@@ -1,7 +1,6 @@
 package org.openwebmap.app.core.offline
 
 import kotlinx.serialization.Serializable
-import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.densify
 import java.security.MessageDigest
@@ -21,7 +20,10 @@ const val CELL_DEG = 0.25
 private const val CELL_COLS = 1440
 private const val CELL_ROWS = 720
 
-/** The server makes an area of at most this many cells (some 450 km of route). */
+/**
+ * The server makes an area of at most this many cells: about 2,500 km of a straight route (one
+ * cell every 12 km, with those within 5 km beside it). More than one trip in the region.
+ */
 const val MAX_AREA_CELLS = 256
 
 /** How far either side of the route the area reaches: a detour round a closure, a wrong turn. */
@@ -29,6 +31,9 @@ const val AREA_AROUND_M = 5_000.0
 
 /** How many areas the phone keeps: the least recently used goes when another arrives. */
 const val AREAS_KEPT = 3
+
+/** How long to wait during a trip before asking again for an area the server didn't give or the download didn't finish. */
+const val AREA_RETRY_MS = 60_000L
 
 /** An area not used for this long is deleted. */
 const val AREA_KEEP_MS = 8L * 24 * 60 * 60 * 1000
@@ -38,13 +43,6 @@ fun cellAt(p: LngLat): Int {
     val col = floor((p.lon + 180) / CELL_DEG).toInt().coerceIn(0, CELL_COLS - 1)
     val row = floor((p.lat + 90) / CELL_DEG).toInt().coerceIn(0, CELL_ROWS - 1)
     return row * CELL_COLS + col
-}
-
-/** A cell's box. */
-fun cellBox(id: Int): BBox {
-    val west = (id % CELL_COLS) * CELL_DEG - 180
-    val south = (id / CELL_COLS) * CELL_DEG - 90
-    return BBox(west, south, west + CELL_DEG, south + CELL_DEG)
 }
 
 /** The cells' part of the server's file names: their ids in base 36, ascending, joined by "-". */
@@ -114,8 +112,7 @@ data class RouteArea(val region: OfflineRegion, val usedAtMs: Long)
  * The region or area on the phone that holds the whole route (the router on the phone needs
  * one with all of it), the smallest first; null if none does.
  */
-fun coveredBy(regions: List<OfflineRegion>, shape: List<LngLat>): OfflineRegion? =
-    if (shape.isEmpty()) null else regionsFor(regions, shape).firstOrNull()
+fun coveredBy(regions: List<OfflineRegion>, shape: List<LngLat>): OfflineRegion? = regionsFor(regions, shape).firstOrNull()
 
 /**
  * Which areas stay: none unused for `AREA_KEEP_MS`, and of the rest the `kept` used most
