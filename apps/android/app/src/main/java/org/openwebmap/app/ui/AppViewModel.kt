@@ -495,6 +495,8 @@ data class UiState(
     val collapsed: Boolean = false,
     /** Maps and routes come from the phone: offline mode is on, or there is no connection. */
     val offline: Boolean = false,
+    /** Offline mode is on and there is a connection: the map's offline badge can switch it off. */
+    val canGoOnline: Boolean = false,
     /** The file of the downloaded region the map is drawn from while offline (none on the phone: null). */
     val offlineMap: String? = null,
     /** That region contains the middle of the view (else it is the nearest one, beside the view). */
@@ -1058,7 +1060,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // everything of the panels goes; what the map is drawn from does not change with them
         _ui.update {
             UiState(
-                following = it.following, offline = it.offline, offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
+                following = it.following, offline = it.offline, canGoOnline = it.canGoOnline,
+                offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
                 offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
                 trafficCountries = it.trafficCountries,
             )
@@ -3364,9 +3367,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val region = if (active && at != null) regionNear(c.offline.installed.value, at) else null
         val file = region?.let { c.offline.mapFile(it).path }
         val covered = region != null && at != null && region.contains(at)
+        val canGoOnline = c.settings.prefs.value.offline && c.connectivity.online.value
         _ui.update {
-            if (it.offline == active && it.offlineMap == file && it.offlineCovered == covered) it
-            else it.copy(offline = active, offlineMap = file, offlineCovered = covered)
+            if (it.offline == active && it.canGoOnline == canGoOnline && it.offlineMap == file && it.offlineCovered == covered) it
+            else it.copy(offline = active, canGoOnline = canGoOnline, offlineMap = file, offlineCovered = covered)
         }
         syncTraffic()
     }

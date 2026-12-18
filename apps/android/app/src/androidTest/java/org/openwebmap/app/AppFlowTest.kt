@@ -2709,10 +2709,13 @@ class AppFlowTest {
         waitForOfflineBadge()
         saveScreen("offline-badge")
 
-        // With a connection, switching back to automatic clears the badge and resets the hint.
-        app.container.settings.update { it.copy(offline = false) }
+        // With a connection, a tap on the badge goes back online: it clears the badge and resets the hint.
+        compose.onNodeWithTag("offlineBadge").performClick()
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.offline }
         compose.waitUntil(5_000) { shown("offlineBadge") == 0 }
-        app.container.settings.update { it.copy(offline = true) }
+        // … and its snackbar takes the stray tap back
+        compose.onNodeWithText(app.getString(R.string.undo)).performClick()
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.offline }
         waitForText(app.getString(R.string.offlineNoMapHere))
     }
 
@@ -2735,6 +2738,8 @@ class AppFlowTest {
         launch()
         assertFalse(app.container.settings.prefs.value.offline)
         waitForOfflineBadge()
+        // without a connection there is nothing to switch: no "Go online"
+        compose.onNodeWithText(app.getString(R.string.offlineGoOnline)).assertDoesNotExist()
         app.container.offline.delete(region.id)
         waitForText(app.getString(R.string.offlineNoMapHere))
         waitForOfflineBadge()

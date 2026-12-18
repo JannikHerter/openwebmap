@@ -578,6 +578,53 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 (`https://openwebmap.org`), its numbers are the ones users see. Results go to
 `apps/web/.bench/` (git-ignored).
 
+### Performance budgets
+
+CI's `budgets` job guards what can be counted instead of timed: the same commit gives the
+same numbers on every machine, so it doesn't flake on a busy runner. Each metric has a budget
+in `scripts/ci/perf-budgets.json`, and the job fails when one is more than its budget plus the
+tolerance (2 % of the budget unless the metric sets its own; 0 for counts that should only
+change on purpose). Its log and the run's summary list every metric with its value, its
+budget and the change against main's commit the PR builds on.
+
+| metric | what |
+|---|---|
+| `web.initial.js`, `web.initial.css` | what the app's page loads before anything else (its scripts, preloads and stylesheets, MapLibre and its worker included), in Brotli as the gateway sends it |
+| `web.initial.files` | the number of those files: requests before the map can start |
+| `web.app.total` | all the app's files: every view, every language, the sprite (the service worker keeps them all once an area is saved for offline use) |
+| `web.embed.initial` | the embedded map's page (`embed.html`), which should load none of the app's UI |
+| `map.style.bytes`, `map.style.android.bytes` | the style MapLibre parses and compiles in every worker, the web map's and the Android app's (docs/map-style.md) |
+| `map.style.layers`, `map.style.layers.all` | the style's layers, by default and with every map layer switched on |
+| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't) |
+
+The first load is an English visitor's: in another language the app also waits for that
+language's dictionary (about 15 kB more), which grows in step with the English texts.
+
+The job builds nothing itself: it measures the web build of the `check` job and the APK size
+of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,
+saved by every push to main; without them the column shows –.
+
+To see the web metrics here (seconds, no browser):
+
+```bash
+pnpm --filter @openwebmap/web build && pnpm budgets
+```
+
+When a metric is over its budget, first look for what grew (`vite build` prints every
+chunk): a library imported eagerly that a view could load on first use, a layer that could
+share another's. If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
+of its own and give the reason in the PR, so the review sees the trade. A budget far above its
+value guards little: the job says when a value is 10 % or more below, lower the budget then.
+A new metric needs a budget too, or the job fails.
+
+Left out, because they can't be counted the same on every run: requests per action in the
+browser (a search, a route; debouncing, cancellations and camera animations decide them, and
+the e2e job's backend is production's, whose data change), the tiles for a fixed view
+(MapLibre picks them from the viewport and the sources; a new source shows in the style's
+size), and work per query of the services (where it fits, a unit test counts it already, as
+`apps/transit/test/gbfs-store.test.ts` does for the candidates a query looks at). Times are
+the bench's, above.
+
 ## Tests
 
 ```bash

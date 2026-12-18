@@ -74,6 +74,7 @@ pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
 pnpm --filter @openwebmap/web bench <urlA> <urlB>   # load, zoom, search, click times, A/B (docs/development.md#measuring-speed)
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
+pnpm --filter @openwebmap/web build && pnpm budgets   # bundle sizes, style size/layers vs. their budgets (CI's budgets job)
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
 scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
@@ -145,6 +146,28 @@ build, update-region) only there: through the links they change what the Docker 
   languages too (`apps/web/public`, German is binding): change them together. New CSS uses
   logical properties (`inset-inline-start`, not `left`): Arabic is right-to-left.
 
+## Writing tests
+
+Tests run on a shared machine that is often overloaded (load averages of 50–100 on 12 cores),
+next to other worktrees' runs. A test that depends on how fast the machine is fails there, and
+then every thread pays for reruns and a fix of its own.
+
+- No wall-clock limits (`expect(ms).toBeLessThan(…)`) in unit or e2e tests. To guard against
+  slow code, count the work instead: property reads, requests, candidates looked at
+  (`apps/web/src/map/basemap/basemap.test.ts`, `apps/transit/test/gbfs-store.test.ts`).
+  Measuring speed is the job of `bench`, `perf` and the Android benchmarks, not of a test.
+- No fixed sleeps to wait for something (`sleep 2`, `waitForTimeout`, "look again after
+  300 ms"). Wait for the thing itself: an element, a log line, `mapIdle()`, or a lock the test
+  holds until the code says it is waiting (#259, #262). When a test moves time, use a fake clock
+  (`page.clock`, Vitest's fake timers) and let pending timers run before the jump (#165).
+- A test that is slow by nature (big fixtures, a generator) sets a generous timeout of its
+  own (60 s, like `basemap.test.ts` and the scripts project) instead of Vitest's 5 s default.
+- Web e2e specs import `test` and `expect` from `./fixtures.ts`, never `@playwright/test`:
+  the fixture waits until the dev build's lazily loaded code is there (#189).
+- Android UI tests: close the keyboard before scrolling or tapping in a form, because it
+  resizes the form under the tap (#351, #377). Don't assume a control is on screen: the phone
+  and tablet emulators lay out the sheet differently (#115).
+
 ## Verifying changes
 
 - `pnpm check` must pass — run the full command, not only the tests (Biome catches things
@@ -178,6 +201,10 @@ build, update-region) only there: through the links they change what the Docker 
   `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
+- Performance budgets: CI's `budgets` job compares sizes and counts (web bundle, map style,
+  APK) with `scripts/ci/perf-budgets.json` and lists each against main. Over budget: shrink
+  it, or raise the budget in a commit of its own with the reason in the PR
+  (docs/development.md#performance-budgets).
 - Run `test:e2e` directly. It starts and stops its own server inside the slot. For manual
   agent work use `pnpm dev:web:agent`, close it when done, and open http://localhost:5173 (in a worktree: the URL `dev-url`
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.

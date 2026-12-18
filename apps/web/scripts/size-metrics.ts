@@ -1,0 +1,114 @@
+/**
+ * The web app's sizes and the map style's counts for the performance budgets
+ * (scripts/ci/perf-budgets.ts): numbers that don't depend on time, so the same commit
+ * measures the same on every machine. Reads a production build (`vite build`).
+ *
+ * Bytes are Brotli at the build's own quality (vite.config.ts `precompress`): what the
+ * gateway sends.
+ */
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { brotliCompressSync, constants } from "node:zlib";
+import { buildStyle, type StyleOptions } from "../src/map/style.ts";
+
+export type Metrics = Record<string, number>;
+
+const TEXT = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
+
+/**
+ * What the gateway sends for one file of the build: its Brotli copy (written by the build for
+ * text files of 1 kB or more), the file compressed the same way, or the file itself.
+ */
+function sentBytes(dist: string, file: string, cache: Map<string, number>): number {
+  let size = cache.get(file);
+  if (size === undefined) {
+    size = existsSync(join(dist, `${file}.br`))
+      ? statSync(join(dist, `${file}.br`)).size
+      : compressed(readFileSync(join(dist, file)), file);
+    cache.set(file, size);
+  }
+  return size;
+}
+
+function compressed(raw: Buffer, file: string): number {
+  if (!TEXT.test(file)) return raw.length;
+  return brotliCompressSync(raw, {
+    params: {
+      [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+      [constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+    },
+  }).length;
+}
+
+/** `/assets/x.js` → `assets/x.js`; other sites' URLs → undefined. */
+const local = (url: string) => (url.startsWith("/") ? url.slice(1) : undefined);
+
+/**
+ * The JS and CSS files a page of the build loads on its own: its scripts, module preloads
+ * and stylesheets, and what those scripts import statically (Vite lists those in the page,
+ * the map's files are added by vite.config.ts; followed here as well so none goes uncounted).
+ * Not the views loaded on first use (`import()`).
+ */
+export function pageFiles(dist: string, page: string): string[] {
+  const html = readFileSync(join(dist, page), "utf8");
+  const files = new Set<string>();
+  const add = (file: string | undefined) => {
+    if (!file || files.has(file) || !/\.(?:m?js|css)$/.test(file)) return;
+    files.add(file);
+    if (file.endsWith(".css")) return;
+    const code = readFileSync(join(dist, file), "utf8");
+    const dir = file.slice(0, file.lastIndexOf("/") + 1);
+    // `import"./x.js"`, `import{a}from"./x.js"`, `export{a}from"./x.js"`; not `import("./x.js")`
+    for (const m of code.matchAll(/\b(?:import|from)\s*"\.\/([^"]+)"/g)) add(`${dir}${m[1]}`);
+  };
+  for (const tag of html.matchAll(/<(?:script|link)\b[^>]*>/g)) {
+    const text = tag[0];
+    if (/\btype="application\/json"/.test(text)) continue;
+    const rel = /\brel="([^"]+)"/.exec(text)?.[1];
+    if (text.startsWith("<link") && rel !== "modulepreload" && rel !== "stylesheet") continue;
+    const url = /\b(?:src|href)="([^"]+)"/.exec(text)?.[1];
+    add(url && local(url));
+  }
+  return [...files].sort();
+}
+
+/** The files the service worker keeps after the first visit (vite.config.ts `listAppFiles`). */
+export function appFiles(dist: string): string[] {
+  const html = readFileSync(join(dist, "index.html"), "utf8");
+  const json = /<script type="application\/json" id="owm-app-files">([^<]*)<\/script>/.exec(html);
+  if (!json?.[1]) throw new Error(`no owm-app-files list in ${dist}/index.html`);
+  return (JSON.parse(json[1]) as string[]).map((url) => local(url) ?? url);
+}
+
+export function webMetrics(dist: string): Metrics {
+  const cache = new Map<string, number>();
+  const sum = (files: string[]) => files.reduce((n, f) => n + sentBytes(dist, f, cache), 0);
+  const initial = pageFiles(dist, "index.html");
+  return {
+    "web.initial.js": sum(initial.filter((f) => !f.endsWith(".css"))),
+    "web.initial.css": sum(initial.filter((f) => f.endsWith(".css"))),
+    "web.initial.files": initial.length,
+    "web.app.total": sum(appFiles(dist)),
+    "web.embed.initial": sum(pageFiles(dist, "embed.html")),
+  };
+}
+
+export function styleMetrics(): Metrics {
+  const light: StyleOptions = {
+    dark: false,
+    base: "map",
+    terrain: false,
+    terrain3d: false,
+    origin: "https://owm.test",
+    // not the machine's language
+    lang: "en",
+  };
+  const all = { ...light, hiking: true, cycling: true, indoor: true, transit: true };
+  return {
+    "map.style.bytes": JSON.stringify(buildStyle(light)).length,
+    "map.style.android.bytes": JSON.stringify(buildStyle({ ...light, shields: "expressions" }))
+      .length,
+    "map.style.layers": buildStyle(light).layers.length,
+    "map.style.layers.all": buildStyle(all).layers.length,
+  };
+}

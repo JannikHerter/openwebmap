@@ -1,7 +1,12 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { lineLengthM } from "../polyline.ts";
-import { closureEdges, type NdwClosure, trustOf } from "./ndw-closures.ts";
+import {
+  closureEdges,
+  type NdwClosure,
+  STRONG_PENALTY_SPEED_KPH,
+  trustOf,
+} from "./ndw-closures.ts";
 import {
   emptySnapshot,
   mapConcurrent,
@@ -188,7 +193,31 @@ export function parseGipodFeature(f: GipodFeature, now: number): NdwClosure | un
   if (p.ZoneType === "WerfZone") event.cause = "roadworks";
   if (p.HindranceStart) event.startsAt = p.HindranceStart;
   if (p.HindranceEnd) event.endsAt = p.HindranceEnd;
-  return { event, lines, rampOnly: false };
+  const closure: NdwClosure = { event, lines, rampOnly: false };
+  if (event.penalized && !localAccess && probablyReal(p, lines, now))
+    closure.penaltyKph = STRONG_PENALTY_SPEED_KPH;
+  return closure;
+}
+
+/** Phased works, working hours, or "shorter than the period asked for": a permit's window. */
+const PERMIT_WINDOW = /\b(fase|fases|werkuren|korter)\b/i;
+const HALF_YEAR_MS = 182 * 86_400_000;
+
+/**
+ * A zone of a year or more that is probably closed for real (docs/research/2026-12-long-
+ * closures.md): short (1 km at most), changed within half a year, its text no permit's window.
+ * Those get the strongest penalty, the rest the usual one (GIPOD's long periods are often
+ * permits for phased works along a long zone).
+ */
+function probablyReal(p: GipodProperties, lines: Position[][], now: number): boolean {
+  const lengthM = lines.reduce((sum, l) => sum + lineLengthM(l), 0);
+  const changed = Date.parse(p.HindranceLastModifiedOn ?? "");
+  return (
+    lengthM <= 1_000 &&
+    Number.isFinite(changed) &&
+    now - changed <= HALF_YEAR_MS &&
+    !PERMIT_WINDOW.test(p.HindranceDescription ?? "")
+  );
 }
 
 /** Server-side filter: closures to motor traffic that are in force at `now`. */

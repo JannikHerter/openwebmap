@@ -20,6 +20,7 @@ app/src/main/java/org/openwebmap/app
   data/        Settings (SharedPreferences), PlaceStore (JSON file), OkHttp client, strings
   location/    LocationProvider: the platform's LocationManager; HeadingSource: the compass
   nav/         NavigationController, the foreground service, text-to-speech
+  offline/     the service that keeps a region's download going in the background
   map/         MapController: our layers on a MapLibre map (phone and car)
   ui/          Compose screens, AppViewModel, the layout rules for phones/tablets/foldables
   car/         Android Auto: session, screens, the map on the car's surface
@@ -869,7 +870,7 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn. Navigation works without.
+  next turn, and when a region starts downloading, for its progress. Both work without.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
@@ -1011,6 +1012,15 @@ that turns out to be of another size than `regions.json` says is not written bey
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
 
+A download goes on with the app in the background: `offline/OfflineDownloadService`, a
+foreground service of type `dataSync`, runs while it does (started by the tap on the app's
+screen; without it Android freezes the process soon after the app leaves the screen). Its
+notification shows the progress and a "Stop"; when the download arrives or fails, a
+notification says so. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
+the download goes on only while the app is open. If Android ends the process anyway, what
+arrived stays and the next tap goes on from there. Google Play asks for the `dataSync` type to
+be declared (App content → Foreground service types), as for `location`.
+
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. Offline mode covers the map and routes by car, bike and on foot; a trip that no
 downloaded region covers is still asked of the server while there is a connection (and
@@ -1037,7 +1047,8 @@ before (on the map, and ahead on the route) is hidden: it is not of now. Navigat
 online goes on in a dead zone. When the map centre falls outside the downloaded regions
 while offline, the badge explains the gap for five seconds (longer if requested in Android's
 accessibility settings), then shrinks to "Offline". It explains again after coverage returns
-and is lost or a new offline session starts.
+and is lost or a new offline session starts. With offline mode on and a connection, the
+badge adds "Go online": a tap switches offline mode off, and a snackbar can undo it.
 
 Sizes: routing tiles are large (a city region ~250 MB, a federal state 1–2 GB with its map).
 Downloads resume where they stopped but run only while the app is open. Valhalla maps a
@@ -1137,6 +1148,35 @@ Unpacking keeps up with ~440 Mbit/s, more than a phone's network, so on a real n
 hides behind the download, and what counts is the 1077 MB not downloaded: 7.2 min at
 20 Mbit/s, 2.9 min at 50 Mbit/s, 1.4 min at 100 Mbit/s for Bayern (all regions: about 9 GB less,
 of 15 GB). Both downloads gave the same file (same SHA-256).
+
+### The area around a route
+
+A trip that no downloaded region covers is lost when the connection goes: the phone can't
+find a way round a closure, nor back to the route. The places service therefore also makes
+the files of the area around a route, from the same archives as the regions
+(`apps/places/src/offline-corridor.ts`, served under `/tiles/offline/corridor/`):
+
+- **Cells.** The area is a set of 0.25° cells, Valhalla's level-2 tiles (about 28 × 18 km
+  here; at most 256: a straight route with the cells within 5 km of it takes one about
+  every 12 km, so some 2,500 km). Their file name is
+  their ids in base 36, ascending, joined by `-` (one name per set of cells).
+- **`<cells>.json`** says what they are made of now: `built` (a hash of the archives'
+  names, sizes and times: another graph or map is another build), the cells' box, and
+  `mapBytes`, `routingBytes` (the tar) and `routingGzBytes`. Never from a cache.
+- **`<built>/<cells>.pmtiles`**, the basemap's tiles over the cells up to zoom 14: the same
+  tiles, in the same order, as `offline-virtual.py map` takes for a box (a port of it; Node's
+  zlib packs the directories into other bytes). About 4.5 MB per cell (Ehingen's four cells:
+  17.9 MB, 1,145 tiles).
+- **`<built>/<cells>.routing.tar.gz`**, the cells' routing tiles and the level-0 and level-1
+  tiles over them (motorways and main roads are only there, 27 and 18 MB unpacked near
+  Ulm), taken from the packed store as they are (each tile is a gzip member there, with its
+  tar header), then the tar's end. It unpacks to the tar `offline-virtual.py routing` would
+  write for the same tiles; only the packed file is offered.
+
+A build's files never change; once the archives are replaced, a download of the old build
+ends with 404 and starts over with the new one (as a region's does). Range requests,
+If-Range and HEAD work as for the regions' files. The recipes are made on request (the map's
+reads the basemap's directories, ~20 ms) and the last 16 maps' are kept.
 
 ## Not in the app yet
 

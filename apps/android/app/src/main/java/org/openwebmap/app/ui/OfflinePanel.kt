@@ -128,7 +128,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                     }
                 }
                 Text(
-                    stringResource(R.string.offlineKeepOpen),
+                    stringResource(R.string.offlineInBackground),
                     Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

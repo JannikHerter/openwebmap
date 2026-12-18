@@ -14,6 +14,8 @@ pub struct View {
     pub local: Option<String>,
     /// the names in the other indexed languages (normalized)
     pub others: Vec<String>,
+    /// former names (old_name, normalized, split at ';')
+    pub old: Vec<String>,
     pub housenumber: Option<String>,
     pub street: Option<String>,
     /// city, state, county, district (request language), postcode (+ without space), city,
@@ -171,7 +173,12 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
         if r.secondary.iter().chain(&r.others).any(|n| query == n) {
             return 0.95;
         }
-        for n in r.secondary.iter().chain(&r.others) {
+        // a name the place no longer has: not an exact match, or a well-known place far away
+        // once called "Löwen" comes before the hotel "Löwen" next to the map
+        if r.old.iter().any(|n| query == n) {
+            return crate::search::weights().old_exact;
+        }
+        for n in r.secondary.iter().chain(&r.others).chain(&r.old) {
             if let Some(rest) = n.strip_prefix(query) {
                 if rest.starts_with(' ') {
                     return 0.85;
@@ -279,6 +286,18 @@ mod tests {
         let v2 = View { name: Some("hofbrauhaus am platzl".into()), local: Some("hofbrauhaus".into()), ..Default::default() };
         assert_eq!(rerank(&Query::new("Hofbräuhaus"), &v2), 0.999);
         assert_eq!(rerank(&Query::new("Museumsinsel,"), &v), rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v }));
+    }
+
+    #[test]
+    fn old_names() {
+        let v = View {
+            name: Some(norm_phrase("Institut für theatrale Zukunftsforschung")),
+            old: vec![norm_phrase("Löwen")],
+            ..Default::default()
+        };
+        // below an exact match (0.95 and up), as a current name that starts with the query
+        assert_eq!(rerank(&Query::new("Löwen"), &v), 0.9);
+        assert_eq!(rerank(&Query::new("Löw"), &v), 0.75);
     }
 
     #[test]
