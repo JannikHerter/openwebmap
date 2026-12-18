@@ -7,7 +7,9 @@ import {
   BnetzaParser,
   CsvRows,
   csvRows,
+  DotNlParser,
   forEachJsonArrayItem,
+  JsonArrayItems,
   parseBnetza,
   parseBnetzaBytes,
   parseChargy,
@@ -18,10 +20,18 @@ import { ChargingStore } from "../src/charging/store.ts";
 
 const bytes = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name));
 
-/** All items of `key`, parsed. */
+/** All items of `key`, parsed; the same for the text in one piece and cut into small ones. */
 function items(json: string, key: string): unknown[] {
   const out: unknown[] = [];
   forEachJsonArrayItem(Buffer.from(json), key, (t) => out.push(JSON.parse(t)));
+  for (const size of [1, 2, 3, 7, 50]) {
+    const cut: unknown[] = [];
+    const reader = new JsonArrayItems(key, (t) => cut.push(JSON.parse(t)));
+    const all = Buffer.from(json);
+    for (let i = 0; i < all.length; i += size) reader.push(all.subarray(i, i + size));
+    reader.end();
+    expect(cut).toEqual(out);
+  }
   return out;
 }
 
@@ -34,7 +44,7 @@ describe("reading big feeds in pieces", () => {
       features: [
         {
           id: 1,
-          properties: { text: 'a "quoted" } ] , text \\ with \\u00e9 escapes', list: [1, [2]] },
+          properties: { text: 'a "quoted" } ] , text \\ with \\u00e9 escapes, é', list: [1, [2]] },
         },
         null,
         12.5,
@@ -57,6 +67,9 @@ describe("reading big feeds in pieces", () => {
     expect(() => items(json.slice(0, -3), "features")).toThrow();
     expect(() => items(json.slice(0, 20), "features")).toThrow();
     expect(() => items(`${json} x`, "features")).toThrow();
+    const cut = new JsonArrayItems("features", () => {});
+    cut.push(Buffer.from(json.slice(0, -5))); // in the middle of the last item
+    expect(() => cut.end()).toThrow();
   });
 
   it("parses the gzipped DOT-NL file feature by feature, as the whole document", () => {
@@ -161,6 +174,109 @@ describe("reading big feeds in pieces", () => {
       expect(restarted.inBbox(lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01).locations).toEqual(
         store.inBbox(lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01).locations,
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("unpacks a gzipped feed as it arrives, and keeps the old data when it is cut off", async () => {
+    const text = bytes("dotnl-locations.geojson");
+    const file = gzipSync(text);
+    const dir = mkdtempSync(join(tmpdir(), "owm-charging-gzip-"));
+    try {
+      let body = file;
+      const fakeFetch = (async () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              for (let i = 0; i < body.length; i += 100) c.enqueue(body.subarray(i, i + 100));
+              c.close();
+            },
+          }),
+          { status: 200 },
+        )) as unknown as typeof fetch;
+      const feed = {
+        source: "ndw" as const,
+        url: "https://example.org/locations.geojson.gz",
+        parse: (b: Buffer) => parseDotNlGzip(b),
+        parser: () => new DotNlParser(),
+        gzip: true,
+        everyS: 300,
+      };
+      const expected = parseDotNl(JSON.parse(text.toString()));
+      const all = (s: ChargingStore) =>
+        s.inBbox(3, 50, 8, 54).locations.sort((a, b) => a.id.localeCompare(b.id));
+      const store = new ChargingStore("test", fakeFetch, dir);
+      await store.refresh(feed);
+      expect(all(store)).toEqual(expected.sort((a, b) => a.id.localeCompare(b.id)));
+      expect(readFileSync(join(dir, "charging-ndw.bin"))).toEqual(file); // as downloaded
+      body = file.subarray(0, file.length / 2);
+      await expect(store.refresh(feed)).rejects.toThrow();
+      expect(all(store)).toEqual(expected);
+      expect(readdirSync(dir)).toEqual(["charging-ndw.bin"]);
+      const restarted = new ChargingStore("test", fakeFetch, dir);
+      expect(restarted.loadCached(feed)).toBe(true);
+      expect(all(restarted)).toEqual(expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the unchanged locations of the file before, not their new copies", () => {
+    const doc = JSON.parse(bytes("dotnl-locations.geojson").toString()) as {
+      features: Array<{ properties: { availabilities: Array<{ available: number }> } }>;
+    };
+    const before = parseDotNl(doc as never);
+    for (const a of doc.features[0]?.properties.availabilities ?? []) a.available = 0;
+    const parser = new DotNlParser(before);
+    parser.push(Buffer.from(JSON.stringify(doc)));
+    const after = parser.end();
+    expect(after).toStrictEqual(parseDotNl(doc as never));
+    expect(after[0]).not.toBe(before[0]);
+    expect(after[0]).not.toEqual(before[0]);
+    expect(after.slice(1).every((l, i) => l === before[i + 1])).toBe(true);
+  });
+
+  it("asks for a saved file by its ETag after a restart, and for another address without", async () => {
+    const file = bytes("bnetza-register.csv");
+    const dir = mkdtempSync(join(tmpdir(), "owm-charging-etag-"));
+    try {
+      const asked: Array<[string, string | null]> = [];
+      let etag: string | null = '"v1"';
+      const fakeFetch = (async (url: string, init: RequestInit) => {
+        const tag = new Headers(init.headers).get("if-none-match");
+        asked.push([url, tag]);
+        return tag && tag === etag
+          ? new Response(null, { status: 304 })
+          : new Response(new Uint8Array(file), { headers: etag ? { etag } : {} });
+      }) as unknown as typeof fetch;
+      const feed = (url: string) => ({
+        source: "bnetza" as const,
+        url,
+        parse: (b: Buffer) => parseBnetzaBytes(b),
+        parser: () => new BnetzaParser(),
+        everyS: 86_400,
+      });
+      const restart = async (url: string) => {
+        const store = new ChargingStore("test", fakeFetch, dir);
+        const cached = store.loadCached(feed(url));
+        await store.refresh(feed(url));
+        return [cached, store.inBbox(5, 47, 16, 56).locations.length];
+      };
+      const n = parseBnetzaBytes(file).length;
+      expect(await restart("https://example.org/a.csv")).toEqual([false, n]);
+      expect(await restart("https://example.org/a.csv")).toEqual([true, n]); // 304
+      expect(await restart("https://example.org/b.csv")).toEqual([true, n]);
+      etag = null; // a server that stopped sending one: the old tag must not stay
+      expect(await restart("https://example.org/b.csv")).toEqual([true, n]);
+      expect(await restart("https://example.org/b.csv")).toEqual([true, n]);
+      expect(asked).toEqual([
+        ["https://example.org/a.csv", null],
+        ["https://example.org/a.csv", '"v1"'],
+        ["https://example.org/b.csv", null],
+        ["https://example.org/b.csv", '"v1"'],
+        ["https://example.org/b.csv", null],
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

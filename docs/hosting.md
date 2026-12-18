@@ -12,7 +12,7 @@ re-architecting.
 | Search | geocoder service | see `research/2026-11-cost-reduction.md` | more replicas |
 | Valhalla | C++ service | ~3 GB RAM: 1–1.5 GB process ([with jemalloc](#valhalla-memory)) + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
-| Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.3–0.6 GB RAM (heap cap 512 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
+| Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
@@ -53,19 +53,10 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   2026-12-09: Verkehrslage Hamburg adds an estimated ~70 MB of live heap, ~20k segments and
   their flow, and ~80 MB more while it parses its full download every 30 min; MIV and CITA
   ~5 MB), places
-  ~0.3–0.4 GB (peak ~0.6 GB while the German live charging snapshot downloads, every 6 hours,
-  and ~0.7 GB for a few seconds while the charging register downloads: after every start, and
-  on the days it publishes a new file; measured 2026-12-09: live heap 104 MB without it, 213
-  MB with it, ~300 MB at the snapshot's peak, peak RSS 699 MiB after a start; the Swiss
-  charge points, 2026-12-11: ~5 MB kept; for the second their 27 MB file is parsed ~40 MB
-  of heap, ~110 MB of RSS with the file, when it is downloaded every 6 hours, and from the
-  cache at each start, before the register's download gets far; the radar's Swiss and
-  Austrian layers while someone watches the radar: ~30 MB kept, dropped after 10 idle
-  minutes; RSS 87 → at most 200 MB in a 36-minute run against the real publishers with the
-  384 MB heap cap, 143 MB after; the 8 GB file turns them off, `PLACES_RADAR_FOREIGN=0`).
-  The two can
-  add up when a new register file arrives late in a snapshot (~0.8 GB, over the 768 MB
-  limit: a restart; rare, the register changes every few weeks). Places also reads the big
+  ~0.5 GB, up to ~0.7 GB during the German live charging snapshot, every 6 hours ([Places
+  memory](#places-memory)); the radar's Swiss and Austrian layers while someone watches the
+  radar: ~30 MB kept, dropped after 10 idle minutes (the 8 GB file turns them off,
+  `PLACES_RADAR_FOREIGN=0`). Places also reads the big
   archives now: the terrain for a place's ground height (ADR 0017) and, while a phone
   downloads an offline region, the basemap, the routing tar and the packed graph (ADR 0018).
   Their page cache is charged to its container, which then sits at its limit and gives
@@ -74,13 +65,13 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   answers (photos, charging, weather) behave during such a download. If their p95 rises
   then, raise `PLACES_MEMORY`.
   - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 768, 512 on the 8 GB box;
-    `PLACES_HEAP_MB`, default 512, 384 on 8 GB; set in the shell or `.env` for compose). Rule
+    `PLACES_HEAP_MB`, default 432, 384 on 8 GB; set in the shell or `.env` for compose). Rule
     of thumb: **cap ≈ 3.5 × the live heap**.
     Much tighter and the polls get expensive (traffic: 384 MB doubled the CPU of a poll,
     256 MB made it ~8×); too small and V8 stops the process (traffic then resets its live
     traffic until the next polls).
-    Places' cap of 512 MB is less (live heap 213 MB): it is set by the 302 MB peak during the
-    German live charging snapshot, every 6 hours.
+    Places' cap doesn't follow the rule: it is set by its snapshot and its container limit
+    ([Places memory](#places-memory)).
   - The live heap of traffic is in `/v1/sources` (`memory.heap.used_heap_size`, after a poll;
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
     segments: raise the cap when adding countries or another NDW-sized source. For places
@@ -360,6 +351,50 @@ near 1.5 GB. Every deploy restarts Valhalla (its image is tagged with the commit
 To see it on the box, as the user the stack runs as:
 `grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
 again, set `LD_PRELOAD: ""` in its environment.
+
+### Places memory
+
+Between 2026-12-12 and 2026-12-17 places was killed seven times at its 768 MB limit
+(anonymous memory 763–770 MB). The three kills with logs all came 1–1.5 hours into a
+snapshot of German live charging (OCPDB), when the old and the new data are both in memory.
+The feeds don't leak: the lowest memory stayed the same over ~8 replayed hours.
+The process has three parts, and together they didn't fit:
+
+- **JS heap.** Garbage fills it up to the cap before V8 collects it all. At the old cap of
+  512 MB the heap alone could take two thirds of the container. `PLACES_HEAP_MB` is now 432.
+- **Buffers outside the heap** (downloads, radar images): up to ~180 MB for moments.
+- **malloc.** When a big buffer is freed, glibc raises the size from which it gives memory
+  back to the system (128 kB at first, up to 32 MB). Later buffers come from the malloc heap,
+  whose holes stay with the process: ~90 MB. `MALLOC_MMAP_THRESHOLD_=131072` in
+  `infra/places/Dockerfile` keeps the size fixed. (For Valhalla that cost throughput, above;
+  places used no more CPU.)
+
+The lower cap needs less live data at the peaks, or V8 stops the process: the NDW file is
+parsed while it downloads and keeps the objects of unchanged locations, the unchanged German
+register isn't parsed again after a restart (its ETag is on disk), and the parsed OCPDB sites
+have no spare array slots.
+
+Measured with production's feed files in a container with 768 MB and no swap, clock 15 times
+faster, two snapshots in 31 minutes, and visitors who load the whole radar animation every
+15 s, ten map views of chargers and car parks a second and a link preview a second. Peak of
+anonymous memory after the first minute:
+
+| | Cap | Peak | |
+|---|---|---|---|
+| Before | 512 | 733 MB | killed after 4 min |
+| Code changes and cap only | 432 | 724 MB | killed after 2 min |
+| malloc setting and cap only | 432 | 688 MB | |
+| | 400 | 687 MB | V8 out of heap in the second snapshot |
+| All three | 400 | 641 MB | |
+| | **432** | **667 MB** | |
+
+The cap has a lower bound too: without visitors the service ran out of heap at 320 MB and not
+at 352. When the charging data grows (it is ~210 MB of live heap, twice the OCPDB's share
+during a snapshot), raise `PLACES_HEAP_MB` and `PLACES_MEMORY` together, the limit ~310 MB
+above the cap.
+
+To see it on the box: `docker stats`, and `docker inspect -f '{{.RestartCount}}'` of the
+places container. A kill is in the host's `journalctl -k | grep -i oom`.
 
 ## Setting up the server
 

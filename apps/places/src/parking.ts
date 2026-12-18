@@ -269,25 +269,24 @@ export class ParkingStore {
     const publisher = new Map(
       (sources.items ?? []).map((s) => [s.id, s.attribution_contributor?.trim() || s.uid || ""]),
     );
-    const all: MobiDataSite[] = [];
+    // each page is parsed as it arrives: the raw sites of all 28 pages took ~30 MB, for ~60
+    const sites: ParkingSite[] = [];
     let start: number | undefined;
     let page = 0;
     for (; page < MOBIDATA_MAX_PAGES; page++) {
       const url = `${MOBIDATA}?purpose=CAR&limit=1000${start !== undefined ? `&start=${start}` : ""}`;
       const data: { items?: MobiDataSite[]; next_id?: number } = await this.json(url);
-      all.push(...(data.items ?? []));
+      for (const raw of data.items ?? []) {
+        if (raw.source_id === undefined || !open.has(raw.source_id)) continue;
+        const by = publisher.get(raw.source_id);
+        for (const site of parseMobiData([raw]))
+          sites.push(by ? { ...site, publisher: by.slice(0, 120) } : site);
+      }
       // next_path is relative to the API's root, not to /park-api: page by next_id
       if (data.next_id === undefined || data.next_id === null || !data.items?.length) break;
       start = data.next_id;
     }
-    const kept = all.filter((s) => s.source_id !== undefined && open.has(s.source_id));
-    const byId = new Map(kept.map((s) => [String(s.id), publisher.get(s.source_id ?? -1) ?? ""]));
-    this.de = dedupeSites(
-      parseMobiData(kept).map((site) => {
-        const by = byId.get(site.id.replace(/^mobidata-bw:/, ""));
-        return by ? { ...site, publisher: by.slice(0, 120) } : site;
-      }),
-    );
+    this.de = dedupeSites(sites);
     const now = Date.now();
     this.history?.record(
       this.de.map((s) => withoutStale(s, now)),
