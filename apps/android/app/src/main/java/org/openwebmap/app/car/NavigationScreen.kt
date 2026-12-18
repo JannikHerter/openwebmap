@@ -171,8 +171,8 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         if (env.container.navigation.serviceRefused.value) {
             return carContext.getString(R.string.navServiceRefused).forCar(110) to carContext.icon(R.drawable.ic_warning)
         }
-        if (state.route.timeRestricted) {
-            return carContext.getString(R.string.routeTimeRestricted).forCar(110) to carContext.icon(R.drawable.ic_warning)
+        restrictionText(state.route)?.let { text ->
+            return carContext.getString(text).forCar(110) to carContext.icon(R.drawable.ic_warning)
         }
         if (env.container.navigation.voiceUnavailable.value && !state.muted) {
             return carContext.getString(R.string.noLocalVoiceShort) to carContext.icon(R.drawable.ic_volume_off)
@@ -189,15 +189,17 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
 
     private fun actions(state: NavState?): ActionStrip {
         val strip = ActionStrip.Builder()
-        // a route over a road closed to cars at this hour: the line beside the arrival needs a
-        // newer host and a position, a spoken warning an unmuted trip. This stays, on every
-        // host, for as long as that route is driven; tapping it says what it means.
-        if (state != null && !state.arrived && state.route.timeRestricted) {
+        // a route over a road closed to cars at this hour (or through a closure): the line
+        // beside the arrival needs a newer host and a position, a spoken warning an unmuted
+        // trip. This stays, on every host, for as long as that route is driven; tapping it says
+        // what it means.
+        val restriction = state?.route?.let(::restrictionText)
+        if (state != null && !state.arrived && restriction != null) {
             strip.addAction(
                 Action.Builder()
                     .setIcon(carContext.icon(R.drawable.ic_warning))
                     .setOnClickListener {
-                        CarToast.makeText(carContext, R.string.routeTimeRestricted, CarToast.LENGTH_LONG).show()
+                        CarToast.makeText(carContext, restriction, CarToast.LENGTH_LONG).show()
                     }
                     .build(),
             )

@@ -50,6 +50,7 @@ class AndroidStrings(private val context: Context) : AppStrings {
     override val arrived: String get() = context.getString(R.string.arrived)
     override val closedAheadSpoken: String get() = context.getString(R.string.closedAheadSpoken)
     override val routeTimeRestricted: String get() = context.getString(R.string.routeTimeRestricted)
+    override val routePassesClosure: String get() = context.getString(R.string.routePassesClosure)
     override val measureRamp: String get() = context.getString(R.string.measureRamp)
 
     override fun arriveAtStop(n: Int): String = context.getString(R.string.arriveAtStop, n.toString())

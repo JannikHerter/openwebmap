@@ -121,6 +121,8 @@ internal data class VAlternate(val trip: VTrip? = null)
 internal data class VResponse(
     /** Set by us: the car route only exists outside the time restrictions in force now. */
     @kotlinx.serialization.Transient val ignoredTime: Boolean = false,
+    /** Set by us: the car route only exists through a live closure. */
+    @kotlinx.serialization.Transient val passesClosure: Boolean = false,
     /** Set by us: the phone's own router answered (`HttpResponse.local`). */
     @kotlinx.serialization.Transient val local: Boolean = false,
     val trip: VTrip? = null,
@@ -710,6 +712,8 @@ class Router(
         elevation: Boolean = false,
         /** A truck's stops on a road nearby (`TRUCK_NEARBY_M`). */
         nearby: Boolean = false,
+        /** Live closures don't stop the route (it still keeps the jams). */
+        throughClosures: Boolean = false,
     ): VResponse {
         currentCoroutineContext().ensureActive()
         val costing = costingFor(mode, options)
@@ -746,11 +750,12 @@ class Router(
             val costingOptions = costingOptions(mode, options, live)
             put(
                 "costing_options",
-                if (weights.isEmpty()) costingOptions
+                if (weights.isEmpty() && !throughClosures) costingOptions
                 else buildJsonObject {
                     putJsonObject(costing) {
                         costingOptions[costing]?.jsonObject?.forEach { (k, v) -> put(k, v) }
                         weights.forEach { (k, v) -> put(k, v) }
+                        if (throughClosures) put("ignore_closures", true)
                     }
                 },
             )
@@ -808,15 +813,26 @@ class Router(
         // the try without the time below (which tries nearby again itself)
         if (data.error_code == 442 && costing == "truck" && !nearby) {
             val near = try {
-                request(waypoints, mode, options, live, alternates, timed = timed, headingDeg = headingDeg, exclude = exclude, purpose = purpose, planned = planned, weights = weights, elevation = elevation, nearby = true)
+                request(waypoints, mode, options, live, alternates, timed = timed, headingDeg = headingDeg, exclude = exclude, purpose = purpose, planned = planned, weights = weights, elevation = elevation, nearby = true, throughClosures = throughClosures)
             } catch (_: RoutingException) {
                 null
             }
             if (near?.trip != null) return near
         }
+        // the only way there is closed (roadworks on the one road into a village): the way
+        // through the closure, still timed with today's jams, and said so. Before the try without
+        // the time, which would ignore the closure too, but say "at this hour" (web: valhalla.ts)
+        if (data.error_code == 442 && mode == TravelMode.CAR && timed && live && purpose != Purpose.ALTERNATIVE && !nearby && !throughClosures) {
+            val through = try {
+                request(waypoints, mode, options, live, alternates, timed = true, headingDeg = headingDeg, exclude = exclude, purpose = purpose, planned = planned, weights = weights, elevation = elevation, throughClosures = true)
+            } catch (_: RoutingException) {
+                null
+            }
+            if (through?.trip != null) return through.copy(passesClosure = true)
+        }
         // a start or destination in a pedestrian zone only open to cars at certain hours: no
         // path now. The route outside those hours beats "no route found".
-        if (data.error_code == 442 && mode == TravelMode.CAR && timed && purpose != Purpose.ALTERNATIVE && !nearby) {
+        if (data.error_code == 442 && mode == TravelMode.CAR && timed && purpose != Purpose.ALTERNATIVE && !nearby && !throughClosures) {
             val untimed = try {
                 request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude, purpose = purpose, planned = planned, weights = weights, elevation = elevation)
             } catch (_: RoutingException) {
@@ -928,6 +944,7 @@ class Router(
             val route = toRoute(trip, "r$i", mode, costing, arriveAtStop)
             route.copy(
                 timeRestricted = live.ignoredTime,
+                passesClosure = live.passesClosure,
                 onPhone = live.local,
                 departAt = plannedCar?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
                 plannedAvoided = if (plannedCar != null && options.avoidPlanned && !avoidFailed) avoid.closures else null,
@@ -1064,7 +1081,7 @@ class Router(
         val best = listed.firstOrNull()
         // only when the router gave one route (over 500 km it gives a choice itself)
         if (best == null || waypoints.size != 2 || listed.size != 1 ||
-            best.timeRestricted || best.onPhone || (planned != null && options.avoidPlanned)
+            best.timeRestricted || best.passesClosure || best.onPhone || (planned != null && options.avoidPlanned)
         ) {
             return@coroutineScope emptyList()
         }
@@ -1142,7 +1159,7 @@ class Router(
         // a reroute in a wheelchair goes round steps as the first route did
         if (mode == TravelMode.WALK && options.wheelchair) data = withoutSteps(data, waypoints, mode, options)
         return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)
-            .copy(timeRestricted = data.ignoredTime, onPhone = data.local)
+            .copy(timeRestricted = data.ignoredTime, passesClosure = data.passesClosure, onPhone = data.local)
     }
 
     /**

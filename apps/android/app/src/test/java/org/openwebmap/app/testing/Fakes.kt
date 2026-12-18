@@ -150,6 +150,7 @@ open class EnglishStrings : AppStrings {
     override val arrived = "You have arrived"
     override val closedAheadSpoken = "The road ahead is closed. Taking another route."
     override val routeTimeRestricted = "Part of this route is closed to cars at this time."
+    override val routePassesClosure = "There is no way round a road closure: this route passes it."
     override val measureRamp = "ramp"
 
     override fun arriveAtStop(n: Int) = "Arrive at stop $n"

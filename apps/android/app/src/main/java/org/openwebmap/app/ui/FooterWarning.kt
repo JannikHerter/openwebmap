@@ -5,6 +5,9 @@ internal enum class FooterKind {
     /** Part of the route is closed to cars at this time (the route is the one outside it). */
     TIME_RESTRICTED,
 
+    /** No way round a closure: the route passes it. */
+    PASSES_CLOSURE,
+
     /** Steps or an escalator on a step-free walk. */
     STEPS,
 
@@ -40,6 +43,7 @@ internal enum class FooterKind {
  */
 internal fun pickFooterWarning(
     timeRestricted: Boolean,
+    passesClosure: Boolean,
     stepsOnStepFree: Boolean,
     plannedImpossible: Boolean,
     closure: Boolean,
@@ -49,6 +53,7 @@ internal fun pickFooterWarning(
     zone: Boolean,
 ): FooterKind? = when {
     timeRestricted -> FooterKind.TIME_RESTRICTED
+    passesClosure -> FooterKind.PASSES_CLOSURE
     stepsOnStepFree -> FooterKind.STEPS
     plannedImpossible -> FooterKind.PLANNED_IMPOSSIBLE
     closure -> FooterKind.CLOSURE

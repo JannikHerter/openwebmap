@@ -623,8 +623,10 @@ describe("fetchRoutes: a truck's stop that only low or closed roads lead to", ()
    * Answers "no path" unless `finds` says the request finds one; returns the requests with
    * live traffic (the route; the one without is the comparison).
    */
-  function answer(finds: (body: { date_time?: unknown; nearby: boolean }) => boolean) {
-    const asked: Array<{ timed: boolean; nearby: boolean }> = [];
+  function answer(
+    finds: (body: { date_time?: unknown; nearby: boolean; through: boolean }) => boolean,
+  ) {
+    const asked: Array<{ timed: boolean; nearby: boolean; through?: true }> = [];
     vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
       if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
       const text = init.body as string;
@@ -635,8 +637,10 @@ describe("fetchRoutes: a truck's stop that only low or closed roads lead to", ()
       const nearby = body.locations.every(
         (l) => l.radius === 150 && l.search_filter?.exclude_tunnel === true,
       );
-      if (text.includes('"current"')) asked.push({ timed: !!body.date_time, nearby });
-      if (finds({ date_time: body.date_time, nearby }))
+      const through = text.includes('"ignore_closures":true');
+      if (text.includes('"current"'))
+        asked.push({ timed: !!body.date_time, nearby, ...(through && { through }) });
+      if (finds({ date_time: body.date_time, nearby, through }))
         return new Response(JSON.stringify({ trip: recorded.trip }));
       const noPath = { error_code: 442, error: "No path could be found for input" };
       return new Response(JSON.stringify(noPath), { status: 400 });
@@ -659,9 +663,12 @@ describe("fetchRoutes: a truck's stop that only low or closed roads lead to", ()
     const asked = answer((r) => r.nearby && !r.date_time);
     const routes = await fetchRoutes([berlinHbf, potsdamHbf], "auto", truck);
     expect(routes[0]?.timeRestricted).toBe(true);
+    expect(routes[0]?.passesClosure).toBeFalsy();
     expect(asked).toEqual([
       { timed: true, nearby: false },
       { timed: true, nearby: true },
+      { timed: true, nearby: false, through: true },
+      { timed: true, nearby: true, through: true },
       { timed: false, nearby: false },
       { timed: false, nearby: true },
     ]);
@@ -675,6 +682,33 @@ describe("fetchRoutes: a truck's stop that only low or closed roads lead to", ()
       noRoute: true,
     });
     expect(asked.some((r) => r.nearby)).toBe(false);
+  });
+
+  it("passes a closure that is the only way, timed, before trying without the time", async () => {
+    const asked = answer((r) => r.through);
+    const routes = await fetchRoutes([berlinHbf, potsdamHbf], "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(routes).toHaveLength(1);
+    expect(routes[0]?.passesClosure).toBe(true);
+    expect(routes[0]?.timeRestricted).toBeFalsy();
+    expect(asked).toEqual([
+      { timed: true, nearby: false },
+      { timed: true, nearby: false, through: true },
+    ]);
+  });
+
+  it("a planned trip has no live closures to pass", async () => {
+    const asked = answer((r) => !r.date_time);
+    const later = { time: Date.UTC(2026, 11, 20, 9), arriveBy: false };
+    const routes = await fetchRoutes(
+      [berlinHbf, potsdamHbf],
+      "auto",
+      DEFAULT_ROUTE_OPTIONS,
+      undefined,
+      later,
+    );
+    expect(routes[0]?.passesClosure).toBeFalsy();
+    expect(routes[0]?.timeRestricted).toBe(true);
+    expect(asked).toEqual([]);
   });
 });
 

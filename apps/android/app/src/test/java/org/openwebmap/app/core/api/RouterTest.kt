@@ -70,6 +70,10 @@ class RouterTest {
     private fun Request.wants() = json.at("filters", "attributes")!!.jsonArray.map { it.text }
     private val Request.live get() = speedTypes()?.contains("current") == true
 
+    /** Asked to pass live closures (the only way there is closed). */
+    private val Request.through
+        get() = json["costing_options"]!!.jsonObject.values.any { it.jsonObject["ignore_closures"].text == "true" }
+
     private fun routeRequests() = http.to("/api/route/route")
     private fun traceRequests() = http.to("/api/route/trace_attributes")
 
@@ -311,8 +315,10 @@ class RouterTest {
         val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).single()
         assertEquals(450.0, route.baselineTimeS)
         assertTrue(route.timeRestricted)
+        assertFalse(route.passesClosure)
         assertTrue(route.maneuvers.isNotEmpty())
-        assertEquals(listOf(null, null), routeRequests().filter { it.live }.map { it.json["directions_type"].text })
+        // timed, through closures (still timed), untimed
+        assertEquals(listOf(null, null, null), routeRequests().filter { it.live }.map { it.json["directions_type"].text })
         assertEquals(listOf("none", "none"), routeRequests().filterNot { it.live }.map { it.json["directions_type"].text })
     }
 
@@ -712,7 +718,10 @@ class RouterTest {
         val asked = answerTruck { it.nearby && !it.timed }
         val route = router.routes(listOf(berlinHbf, potsdamHbf), TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK)).first()
         assertTrue(route.timeRestricted)
-        assertEquals(listOf(true to false, true to true, false to false, false to true), asked())
+        assertFalse(route.passesClosure)
+        // (the second pair: through live closures)
+        assertEquals(listOf(true to false, true to true, true to false, true to true, false to false, false to true), asked())
+        assertEquals(listOf(false, false, true, true, false, false), routeRequests().filter { it.live }.map { it.through })
     }
 
     @Test
@@ -1099,7 +1108,33 @@ class RouterTest {
         assertTrue(e.noRoute)
         assertFalse(e.tooFar)
         assertEquals("No path could be found for input", e.message)
-        assertEquals(listOf("""{"type":0}""", null), routeRequests().map { it.json["date_time"]?.toString() })
+        // timed, through live closures (timed too: today's jams), untimed
+        assertEquals(listOf("""{"type":0}""", """{"type":0}""", null), routeRequests().map { it.json["date_time"]?.toString() })
+        assertEquals(listOf(false, true, false), routeRequests().map { it.through })
+    }
+
+    @Test
+    fun `the only way through a closure is taken with today's traffic, and said`() = runTest {
+        http.on("/api/route/route") { request ->
+            if (request.live && !request.through) error(442) else ok(fixture("route/koeln-car.json"))
+        }
+        val route = router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "live-1")
+        assertTrue(route.passesClosure)
+        assertFalse(route.timeRestricted)
+        assertEquals(listOf(true, true), routeRequests().map { it.timed })
+        // the previews warn too
+        val routes = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        assertTrue(routes.all { it.passesClosure && !it.timeRestricted })
+    }
+
+    @Test
+    fun `a trip planned ahead has no live closures to pass`() = runTest {
+        http.on("/api/route/route") { request -> if (request.timed) error(442) else ok(fixture("route/koeln-car.json")) }
+        val later = PlannedTime(atMs = 1_800_000_000_000, arriveBy = false)
+        val route = router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "live-1", planned = later)
+        assertTrue(route.timeRestricted)
+        assertFalse(route.passesClosure)
+        assertTrue(routeRequests().none { it.through })
     }
 
     @Test
