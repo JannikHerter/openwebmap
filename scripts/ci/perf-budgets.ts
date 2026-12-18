@@ -88,9 +88,9 @@ export function change(row: Row): string {
   const d = row.value - row.main;
   if (d === 0) return "±0";
   const abs = row.unit === "count" ? String(Math.abs(d)) : format(Math.abs(d), row.unit);
-  const pct = row.main
-    ? ` (${d > 0 ? "+" : "−"}${((Math.abs(d) / row.main) * 100).toFixed(1)} %)`
-    : "";
+  // (not when it rounds to 0.0 %)
+  const percent = row.main ? ((Math.abs(d) / row.main) * 100).toFixed(1) : "0.0";
+  const pct = percent === "0.0" ? "" : ` (${d > 0 ? "+" : "−"}${percent} %)`;
   return `${d > 0 ? "+" : "−"}${abs}${pct}`;
 }
 

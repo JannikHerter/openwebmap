@@ -40,6 +40,8 @@ describe("performance budgets", () => {
         `${BUDGETS_FILE} and give the reason in the PR.`,
     ]);
     expect(change(rows[0] as (typeof rows)[0])).toBe("+31.0 kB (+31.3 %)");
+    const tiny = evaluate(budgets, { "web.initial.js": 999_600 }, { "web.initial.js": 1e6 });
+    expect(change(tiny[0] as (typeof tiny)[0])).toBe("−0.4 kB");
     expect(textTable(rows)).toContain("OVER BUDGET");
     expect(markdownTable(rows)).toContain("| ❌ | `web.initial.js` | 130.0 kB | 100.0 kB |");
   });
