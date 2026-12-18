@@ -330,14 +330,24 @@ class AppFlowTest {
     private fun scrollToInSheet(tag: String): SemanticsNodeInteraction = scrollToInSheet(hasTestTag(tag), tag)
 
     private fun scrollToInSheet(matcher: SemanticsMatcher, name: String = matcher.description): SemanticsNodeInteraction {
-        val node = compose.onNode(matcher).performScrollTo()
+        val node = compose.onNode(matcher).scrollIntoView()
         if (!node.isDisplayed()) {
             // (if the sheet is already fully open, its grip would fold it)
             val expand = compose.onNodeWithContentDescription(app.getString(R.string.expandPanel))
             if (expand.isDisplayed()) expand.performClick()
-            compose.waitUntil("$name visible in the panel", 5_000) { node.performScrollTo().isDisplayed() }
+            compose.waitUntil("$name visible in the panel", 5_000) { node.scrollIntoView().isDisplayed() }
         }
         return node.assertIsDisplayed()
+    }
+
+    /** `performScrollTo` where the node is in something that scrolls (it throws elsewhere). */
+    private fun SemanticsNodeInteraction.scrollIntoView(): SemanticsNodeInteraction {
+        var parent = fetchSemanticsNode().parent
+        while (parent != null) {
+            if (SemanticsActions.ScrollBy in parent.config) return performScrollTo()
+            parent = parent.parent
+        }
+        return this
     }
 
     /** Waits for a control, brings it into view ([scrollToInSheet]) and clicks it. */
