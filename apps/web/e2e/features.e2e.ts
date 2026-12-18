@@ -86,6 +86,8 @@ test("short landscape screens keep both turns, speed and position in view", asyn
   await page.route("**/api/route/trace_attributes", (route) =>
     route.fulfill({ json: { edges: [{ speed_limit: 50, length: 1.3 }] } }),
   );
+  // the page's clock, to stop the simulated drive below
+  await page.clock.install();
   await page.goto("/?simulate=1&dir=6.958,50.943;6.946,50.947&names=Start|Ziel&mode=auto");
   await page.locator(".start-button").click({ timeout: 20_000 });
   await expect(page.locator(".nav-main")).toContainText("Zoobrücke", { timeout: 20_000 });
@@ -93,6 +95,10 @@ test("short landscape screens keep both turns, speed and position in view", asyn
   await expect(page.locator(".nav-then")).toBeVisible();
   const alert = page.locator(".traffic-alert");
   if (isMobile) await expect(alert).toBeVisible();
+  // `?simulate=1` reaches the exit ~12 s after Start, and its sign goes. A CPU-rendered
+  // browser (CI) took longer than that for the viewports below: the page's time stops here
+  // and goes on by a second (one step of the drive, 40 m) for the map to follow each size.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   for (const viewport of [
     { width: 750, height: 338 },
     { width: 320, height: 256 },
@@ -100,6 +106,7 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     { width: 568, height: 320 },
   ]) {
     await page.setViewportSize(viewport);
+    await page.clock.runFor(1000);
     for (const selector of [".nav-main", ".nav-sign", ".nav-then", ".speed-sign", ".speedometer"]) {
       await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
     }
