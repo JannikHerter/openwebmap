@@ -293,7 +293,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   each sits where the web app puts it. Offline only the region's map is drawn. A tap on a
   hiking or cycle route, or a transit line, lists the routes or lines there with their network (`core/model/WaymarkedRoutes.kt`,
   web: `map/RoutePopups.tsx`); on the satellite map a line beside the ⓘ button names the
-  publishers of the aerial photos in view, or says to zoom in or that the area has none
+  publishers of the aerial photos in view for 5 seconds after the layer comes on or the app
+  starts (then they are behind the button), or says to zoom in or that the area has none
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
 - **3D terrain** (online, on the phone or tablet). Turn on Terrain and 3D in Layers, in either
   order. The full-screen viewer opens at the current location. Switch between the map and

@@ -100,6 +100,7 @@ internal fun TerrainViewer(
         return
     }
     var credit by remember { mutableStateOf<ImageryNote?>(null) }
+    var creditSeen by remember(satellite) { mutableStateOf(false) }
     LaunchedEffect(camera, satellite) {
         val view = camera ?: return@LaunchedEffect
         if (satellite) {
@@ -172,12 +173,16 @@ internal fun TerrainViewer(
                     }
                     if (!ready) CircularProgressIndicator(Modifier.align(Alignment.Center))
                     Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.Bottom) {
-                        if (satellite) imageryText(credit)?.let {
+                        val note = imageryText(credit).takeIf { satellite }
+                        val inView = note.takeIf { credit is ImageryNote.Credit }
+                        // (as on the flat map: whole at first, then behind the button)
+                        if (inView != null && ready && !creditSeen) CreditTimeout { creditSeen = true }
+                        note?.takeUnless { inView != null && creditSeen }?.let {
                             Surface(Modifier.weight(1f, fill = false).testTag("terrainCredit"), shape = LabelShape) {
                                 Text(licensed(it), Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        MapCreditsButton(satellite)
+                        MapCreditsButton(satellite, imagery = inView)
                     }
                 }
             }

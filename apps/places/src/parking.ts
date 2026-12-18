@@ -21,6 +21,11 @@ const MOBIDATA_SOURCES = "https://api.mobidata-bw.de/park-api/api/public/v3/sour
 const RDW = "https://npropendata.rdw.nl/parkingdata/v2/";
 const GENT =
   "https://data.stad.gent/api/explore/v2.1/catalog/datasets/bezetting-parkeergarages-real-time/records?limit=100";
+/**
+ * Pages of 1000 sites read from MobiData BW per refresh. The list had ~27,500 car sites on 28
+ * pages in December 2026; the ceiling only guards against a list that never ends.
+ */
+export const MOBIDATA_MAX_PAGES = 100;
 const LIVE_TTL_MS = 5 * 60_000;
 const PARALLEL = 4;
 /** Facilities whose live count one request may fetch (a city view has a few dozen). */
@@ -256,7 +261,8 @@ export class ParkingStore {
     return (await res.json()) as T;
   }
 
-  async refreshGermany(): Promise<void> {
+  /** `cut`: the list went on past `MOBIDATA_MAX_PAGES`, its rest is missing. */
+  async refreshGermany(): Promise<{ cut: boolean }> {
     const sources: { items?: MobiDataSource[] } = await this.json(MOBIDATA_SOURCES);
     const open = openSources(sources.items ?? []);
     // CC BY and DL-DE ask to name the publisher, per site
@@ -265,7 +271,8 @@ export class ParkingStore {
     );
     const all: MobiDataSite[] = [];
     let start: number | undefined;
-    for (let page = 0; page < 30; page++) {
+    let page = 0;
+    for (; page < MOBIDATA_MAX_PAGES; page++) {
       const url = `${MOBIDATA}?purpose=CAR&limit=1000${start !== undefined ? `&start=${start}` : ""}`;
       const data: { items?: MobiDataSite[]; next_id?: number } = await this.json(url);
       all.push(...(data.items ?? []));
@@ -286,6 +293,8 @@ export class ParkingStore {
       this.de.map((s) => withoutStale(s, now)),
       now,
     );
+    // the loop only runs out (no break) while the list still has a next page
+    return { cut: page === MOBIDATA_MAX_PAGES };
   }
 
   async refreshGhent(): Promise<void> {
@@ -421,7 +430,13 @@ export class ParkingStore {
     }
     const de = () =>
       this.refreshGermany()
-        .then(() => log(`parking mobidata-bw: ${this.de.length} car parks with live counts`))
+        .then(({ cut }) => {
+          log(`parking mobidata-bw: ${this.de.length} car parks with live counts`);
+          if (cut)
+            log(
+              `parking mobidata-bw: the list goes on past ${MOBIDATA_MAX_PAGES} pages, the rest is left out: raise MOBIDATA_MAX_PAGES`,
+            );
+        })
         .catch((err: unknown) => log(`parking mobidata-bw failed: ${String(err)}`));
     const nl = () =>
       this.refreshNetherlands()
