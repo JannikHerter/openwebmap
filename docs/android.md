@@ -1129,7 +1129,8 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
   first route decides the area: a reroute doesn't make another one.
 
 Not with areas: offline search (areas have no index) and public transport. The car's
-"offline map" notice goes by the area's box, not its cells.
+"No offline map here" goes by the area's cells, not its box: on a diagonal route, much of the
+box has no map.
 
 ### Packed routing tiles
 
