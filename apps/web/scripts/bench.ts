@@ -16,7 +16,10 @@
  *                         the service worker: its requests would escape the emulation
  *     --cpu=4             slows the CPU down this many times (a mid-range phone ≈ 4)
  *     --mobile            a phone's screen and touch (Pixel 7)
- *     --out=file.json     also writes the raw numbers
+ *     --full-map          the full map where the app would pick the lite one (no GPU: CI),
+ *                         as the e2e tests do (full-map.ts)
+ *     --out=file.json     also writes the raw numbers, the n-th sample of each URL from
+ *                         the same round (bench-compare.ts pairs them)
  *
  * Examples: `bench https://openwebmap.org`, `bench https://localhost:16xxx --rtt=40`
  * (scripts/dev/bench-gateway.sh serves this checkout's build like production: HTTP/2, TLS,
@@ -39,6 +42,7 @@ import {
   type Page,
   type Request,
 } from "@playwright/test";
+import { fullMapStorage } from "./full-map.ts";
 
 const args = new Map(
   process.argv
@@ -66,6 +70,15 @@ const only = args.get("only")?.split(",");
 const rtt = Number(args.get("rtt") ?? 0);
 const cpu = Number(args.get("cpu") ?? 1);
 const mobile = args.has("mobile");
+const fullMap = args.has("full-map");
+/** Settings → map detail → full on every URL's origin (full-map.ts). */
+const fullMapState = {
+  cookies: [],
+  origins: targets.flatMap((t) => {
+    const state = fullMapStorage(t);
+    return typeof state === "object" ? state.origins : [];
+  }),
+};
 const want = (name: string) => !only || only.includes(name);
 
 /** Unseen places for each run (a run in a place the tile cache has would measure nothing). */
@@ -202,7 +215,8 @@ async function localCertificate(url: URL): Promise<string | undefined> {
       {
         host: url.hostname,
         port: Number(url.port || 443),
-        servername: url.hostname,
+        // no name for an address (bench-server.ts): TLS has none for it
+        ...(url.hostname === "localhost" ? { servername: url.hostname } : {}),
         rejectUnauthorized: false,
       },
       () => {
@@ -226,6 +240,7 @@ const browser: Browser = await chromium.launch({
 async function newPage(): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     ...(mobile ? devices["Pixel 7"] : { viewport: { width: 1600, height: 1000 } }),
+    ...(fullMap ? { storageState: fullMapState } : {}),
     locale: "en-US",
     // the service worker's own requests don't get the emulated latency (see --rtt)
     serviceWorkers: rtt ? "block" : "allow",
@@ -721,6 +736,18 @@ async function benchSearch() {
       const firstKey = keys[0] ?? 0;
       const lastKey = keys[keys.length - 1] ?? 0;
       const typing = await stopFrames(page);
+      if (!seen.match) {
+        console.log(`  ${label(target)} search    no suggestion matched ${query.expect}`);
+        record(target, "search", {
+          firstSuggestMs: seen.first ? seen.first - firstKey : -1,
+          afterLastKeyMs: -1,
+          keyInputMax: typing.inputMax,
+          cardMs: -1,
+          mapThereMs: -1,
+        });
+        await page.keyboard.press("Escape");
+        return;
+      }
       // pick it: the place card, then the camera's flight and the map drawn there
       const option = page.getByRole("option").filter({ hasText: query.expect }).first();
       const clicked = await now(page);
@@ -786,6 +813,8 @@ async function benchClick() {
       });
       if (!spot) {
         console.log(`  ${label(target)} click     no named place in view at ${city.name}`);
+        // no times, but a sample: the n-th sample of every URL stays the same round
+        record(target, "click", { placeCardMs: -1, photoMs: -1, clickInputMs: -1 });
         return;
       }
       await startFrames(page);
@@ -819,6 +848,8 @@ async function benchClick() {
   });
 }
 
+/** The browser's protocol and renderer, for --out. */
+let setup = "";
 try {
   const { page, context } = await newPage();
   await page.goto(`${targets[0]}/#map=12/50.94/6.95`);
@@ -835,6 +866,7 @@ try {
   );
   await context.close();
   for (const target of targets) console.log(`${label(target)}: ${target}`);
+  setup = `${protocol}, ${renderer}${fullMap ? ", full map" : ""}`;
   console.log(
     `${protocol}, ${renderer}${rtt ? `, +${rtt} ms per request` : ""}${cpu > 1 ? `, CPU ÷${cpu}` : ""}${mobile ? ", Pixel 7" : ""}, ${runs} runs`,
   );
@@ -878,6 +910,6 @@ if (out) {
   );
   writeFileSync(
     out,
-    JSON.stringify({ targets, rtt, cpu, mobile, runs, summary, results: raw }, null, 2),
+    JSON.stringify({ targets, setup, rtt, cpu, mobile, runs, summary, results: raw }, null, 2),
   );
 }
