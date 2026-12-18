@@ -20,6 +20,7 @@ app/src/main/java/org/openwebmap/app
   data/        Settings (SharedPreferences), PlaceStore (JSON file), OkHttp client, strings
   location/    LocationProvider: the platform's LocationManager; HeadingSource: the compass
   nav/         NavigationController, the foreground service, text-to-speech
+  offline/     the service that keeps a region's download going in the background
   map/         MapController: our layers on a MapLibre map (phone and car)
   ui/          Compose screens, AppViewModel, the layout rules for phones/tablets/foldables
   car/         Android Auto: session, screens, the map on the car's surface
@@ -863,7 +864,7 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn. Navigation works without.
+  next turn, and when a region starts downloading, for its progress. Both work without.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
@@ -1004,6 +1005,15 @@ caches if needed): "Not enough space" rather than a download that fails halfway.
 that turns out to be of another size than `regions.json` says is not written beyond that
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
+
+A download goes on with the app in the background: `offline/OfflineDownloadService`, a
+foreground service of type `dataSync`, runs while it does (started by the tap on the app's
+screen; without it Android freezes the process soon after the app leaves the screen). Its
+notification shows the progress and a "Stop"; when the download arrives or fails, a
+notification says so. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
+the download goes on only while the app is open. If Android ends the process anyway, what
+arrived stays and the next tap goes on from there. Google Play asks for the `dataSync` type to
+be declared (App content → Foreground service types), as for `location`.
 
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. Offline mode covers the map and routes by car, bike and on foot; a trip that no
