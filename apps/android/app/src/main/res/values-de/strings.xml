@@ -185,7 +185,9 @@
     <string name="offlineDownloading">%1$s von %2$s</string>
     <string name="offlineFailed">Der Download wurde unterbrochen. Zum Fortsetzen erneut auf Herunterladen tippen.</string>
     <string name="offlineInstalled">Auf diesem Gerät</string>
-    <string name="offlineKeepOpen">Die App während des Downloads geöffnet lassen; ein unterbrochener Download wird dort fortgesetzt, wo er aufgehört hat.</string>
+    <string name="offlineInBackground">Ein Download läuft auch im Hintergrund weiter; ein unterbrochener Download wird dort fortgesetzt, wo er aufgehört hat.</string>
+    <string name="offlineDone">Heruntergeladen: auch ohne Verbindung nutzbar.</string>
+    <string name="channelDownloads">Downloads von Offline-Karten</string>
     <string name="offlineListFailed">Die Liste der Regionen kann gerade nicht geladen werden.</string>
     <string name="offlineMaps">Offline-Karten</string>
     <string name="offlineMapsHint">Regionen auf diesem Gerät, für unterwegs ohne Verbindung</string>

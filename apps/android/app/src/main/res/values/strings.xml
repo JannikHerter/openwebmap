@@ -191,7 +191,9 @@
     <string name="offlineDownloading">%1$s of %2$s</string>
     <string name="offlineFailed">The download stopped. Tap Download to go on.</string>
     <string name="offlineInstalled">On this phone</string>
-    <string name="offlineKeepOpen">Keep the app open while a region downloads; a download that was cut off goes on where it stopped.</string>
+    <string name="offlineInBackground">A download goes on with the app in the background; one that was cut off goes on where it stopped.</string>
+    <string name="offlineDone">Downloaded: ready for use without a connection.</string>
+    <string name="channelDownloads">Offline map downloads</string>
     <string name="offlineListFailed">The list of regions can\'t be loaded right now.</string>
     <string name="offlineMaps">Offline maps</string>
     <string name="offlineMapsHint">Regions on this phone, for when there is no connection</string>

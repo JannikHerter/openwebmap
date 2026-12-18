@@ -1,0 +1,123 @@
+package org.openwebmap.app.offline
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.openwebmap.app.AppContainer
+import org.openwebmap.app.OwmApp
+import org.openwebmap.app.car.FakeLocation
+import org.openwebmap.app.core.api.FileDownloads
+import org.openwebmap.app.core.api.Http
+import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.testing.FakeHttp
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import java.io.File
+
+/** The service that keeps a region's download going while the app is in the background. */
+@RunWith(RobolectricTestRunner::class)
+class OfflineDownloadServiceTest {
+    private val app: OwmApp get() = ApplicationProvider.getApplicationContext()
+    private val koeln = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), mapBytes = 5, routingBytes = 7, built = "20261128T130623Z")
+    private val manager get() = app.getSystemService(NotificationManager::class.java)
+
+    /** The server of the region's files: each arrives once `arrive` is completed (false: it fails). */
+    private class Server : Http by FakeHttp(), FileDownloads {
+        val arrive = CompletableDeferred<Boolean>()
+
+        override suspend fun download(path: String, to: File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean {
+            onProgress(0)
+            if (!arrive.await()) return false
+            to.writeBytes(ByteArray(bytes.toInt()))
+            onProgress(bytes)
+            return true
+        }
+
+        override suspend fun downloadPacked(path: String, to: File, bytes: Long, packedBytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean =
+            download(path, to, bytes, server, onProgress)
+    }
+
+    private val server = Server()
+    private val container = AppContainer(
+        app, server, FakeLocation(at = null), onlineOverride = true,
+        offlineDirOverride = File(app.cacheDir, "offline-service-test").apply { mkdirs() },
+    ).also { app.containerOverride = it }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun waitFor(done: () -> Boolean) = runBlocking {
+        withTimeout(10_000) { container.offline.download.first { done() } }
+    }
+
+    /** The download begins (as a tap does): the service it asks for is started. */
+    private fun begin() = run {
+        container.offline.start(koeln)
+        idle()
+        val started = shadowOf(app).nextStartedService
+        assertEquals(OfflineDownloadService::class.java.name, started.component?.className)
+        Robolectric.buildService(OfflineDownloadService::class.java, started).create().startCommand(0, 1).also { idle() }
+    }
+
+    private fun shown(): Notification = manager.activeNotifications.single().notification
+    private fun Notification.title() = extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+    private fun Notification.text() = extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+    private val Notification.ongoing get() = flags and Notification.FLAG_ONGOING_EVENT != 0
+
+    @After
+    fun tearDown() {
+        app.containerOverride = null
+    }
+
+    @Test
+    fun `shows the download's progress while it runs, and says when it arrived`() {
+        val service = begin()
+        val progress = shown()
+        assertEquals("Köln", progress.title())
+        assertTrue(progress.ongoing)
+        assertEquals("Stop", progress.actions.single().title.toString())
+
+        server.arrive.complete(true)
+        waitFor { container.offline.download.value == null }
+        idle()
+        assertEquals(listOf(koeln), container.offline.installed.value)
+        val done = shown()
+        assertEquals("Köln", done.title())
+        assertEquals("Downloaded: ready for use without a connection.", done.text())
+        assertTrue(!done.ongoing)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun `says when the download failed`() {
+        val service = begin()
+        server.arrive.complete(false)
+        waitFor { container.offline.download.value?.problem != null }
+        idle()
+        assertEquals("The download stopped. Tap Download to go on.", shown().text())
+        assertTrue(!shown().ongoing)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun `its Stop stops the download, and nothing more is shown`() {
+        val service = begin()
+        service.withIntent(Intent(app, OfflineDownloadService::class.java).setAction(ACTION_STOP_DOWNLOAD)).startCommand(0, 2)
+        idle()
+        assertEquals(null, container.offline.download.value)
+        assertEquals(0, manager.activeNotifications.size)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        server.arrive.complete(true)
+    }
+}

@@ -185,7 +185,9 @@
     <string name="offlineDownloading">%1$s van %2$s</string>
     <string name="offlineFailed">De download is gestopt. Tik op Downloaden om verder te gaan.</string>
     <string name="offlineInstalled">Op dit toestel</string>
-    <string name="offlineKeepOpen">Houd de app open tijdens het downloaden; een afgebroken download gaat verder waar hij was gebleven.</string>
+    <string name="offlineInBackground">Een download gaat ook op de achtergrond door; een afgebroken download gaat verder waar hij was gebleven.</string>
+    <string name="offlineDone">Gedownload: ook zonder verbinding te gebruiken.</string>
+    <string name="channelDownloads">Downloads van offline kaarten</string>
     <string name="offlineListFailed">De lijst met regio\'s kan nu niet worden geladen.</string>
     <string name="offlineMaps">Offline-kaarten</string>
     <string name="offlineMapsHint">Regio\'s op dit toestel, voor als er geen verbinding is</string>
