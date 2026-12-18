@@ -86,6 +86,21 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @openwebmap/web exec playwright install --with-deps chromium
+      # The app's `system-ui` in Noto Sans, as on the machines that run single specs: the
+      # runner's DejaVu Sans is wider and wrapped texts that fit there (short landscape screens).
+      - run: |
+          sudo apt-get install -y --no-install-recommends fonts-noto-core
+          mkdir -p ~/.config/fontconfig
+          cat > ~/.config/fontconfig/fonts.conf <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>
+            <alias><family>system-ui</family><prefer><family>Noto Sans</family></prefer></alias>
+          </fontconfig>
+          EOF
+          fc-match system-ui
+          fc-match sans-serif
       # --fully-parallel: shards split by test, not by file (features.e2e.ts alone is a third).
       # A retry records a trace: every failure has one in the report.
       - run: |
