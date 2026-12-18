@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.model.MapLayers
@@ -17,6 +18,41 @@ class StyleLayersTest {
 
     private fun ids(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("layers").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }
     private fun sources(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("sources").jsonObject.keys
+
+    @Test
+    fun `a second map shares the template until the theme, style layers or shield source changes`() {
+        val cache = StyleTemplates()
+        val first = cache.get("light", MapLayers(), false, ::asset)
+        val overlays = MapLayers(contours = true, streetPhotos = true, air = true)
+        assertSame(first, cache.get("light", overlays, false) { error("reread $it") })
+        assertEquals(styleWithLayers(asset("dark"), overlays), cache.get("dark", overlays, false, ::asset))
+        val terrain = overlays.copy(terrain = true)
+        val online = cache.get("dark", terrain, false, ::asset)
+        assertTrue("owm-dem" in sources(online))
+        val local = cache.get("dark", terrain, true, ::asset)
+        assertFalse("owm-shields" in sources(local))
+        assertEquals(online, cache.get("dark", terrain, false, ::asset))
+    }
+
+    @Test
+    fun `precomputed shields online and the same place in the layer order without their tiles`() {
+        val local = asset("local-shields")
+        val options = MapLayers(transit = true, cycling = true)
+        for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
+            val online = styleWithLayers(asset(name), options)
+            val offline = styleWithLayers(asset(name), options, local)
+            val before = ids(online)
+            val after = ids(offline)
+            assertTrue("owm-shields" in sources(online))
+            assertFalse("owm-shields" in sources(offline))
+            assertTrue("roads_shields_1" in before && "roads_shields_de" !in before)
+            assertTrue("roads_shields_1" !in after && "roads_shields_de" in after)
+            assertEquals(1, after.count { it == "backdrop-roads_shields" })
+            assertEquals(before.filterNot { "roads_shields" in it }, after.filterNot { "roads_shields" in it })
+            assertEquals(before.indexOf("roads_shields_3"), after.indexOf("roads_shields_de_3"))
+            assertEquals("asset://offline/fonts/{fontstack}/{range}.pbf", Json.parseToJsonElement(online).jsonObject.getValue("glyphs").jsonPrimitive.content)
+        }
+    }
 
     @Test
     fun `without layers none of the optional ones nor their sources`() {

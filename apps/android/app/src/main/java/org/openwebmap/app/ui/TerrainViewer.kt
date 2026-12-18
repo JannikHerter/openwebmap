@@ -74,9 +74,11 @@ internal fun TerrainViewer(
     val context = LocalContext.current
     val app = (context.applicationContext as OwmApp).container
     val archives = app.archiveVersions
-    val generation by produceState(archives.generation, archives) {
-        val changed = { value = archives.generation }
+    fun styleVersion() = archives.generation to archives.useLocalShields(prefs.serverUrl)
+    val version by produceState(styleVersion(), archives, prefs.serverUrl) {
+        val changed = { value = styleVersion() }
         archives.onChange(changed)
+        changed()
         awaitDispose { archives.removeListener(changed) }
     }
     var camera by remember { mutableStateOf<TerrainView?>(null) }
@@ -91,8 +93,8 @@ internal fun TerrainViewer(
         if (failed) onFailure() else onClose()
     }
     val close = { finish(false) }
-    // A replacement archive has a new token. Discard its old directories and rendered tiles together.
-    val renderer = remember(satellite, generation) { runCatching { WebView(context) }.getOrNull() }
+    // Rebuild for a replacement archive or a server that needs shields drawn from the roads.
+    val renderer = remember(satellite, version) { runCatching { WebView(context) }.getOrNull() }
     if (renderer == null) {
         LaunchedEffect(Unit) { finish(true) }
         return
@@ -109,7 +111,7 @@ internal fun TerrainViewer(
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize().testTag("terrainViewer")) {
-            key(satellite, generation) {
+            key(satellite, version) {
                 val kind = when {
                     satellite -> if (dark) MapStyleKind.SATELLITE_DARK else MapStyleKind.SATELLITE
                     dark -> MapStyleKind.DARK

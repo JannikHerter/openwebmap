@@ -50,6 +50,7 @@ if (
     "apps/web/public",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
+    "apps/android/scripts/compare-performance.ts",
     "apps/android/scripts/light-avd.sh",
     // download-addresses.sh runs the real converter and its register parsers.
     "apps/geocoder/addresses/convert.ts",

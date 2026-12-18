@@ -80,8 +80,9 @@ internal class TerrainClient(
             path in setOf("/terrain.mjs", "/maplibre-gl.mjs", "/maplibre-gl-worker.mjs") ->
                 WebResourceResponse("text/javascript", "utf-8", assets.open("terrain$path"))
             path == "/style.json" -> {
-                val style = assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }
-                json(styleWithLayers(style, layers).replace(STYLE_LANG, "name:$language"))
+                // WebView can only fetch bundled fonts through the local HTTPS origin.
+                val style = assets.baseStyle(kind, layers, app.archiveVersions.useLocalShields(server))
+                json(style.replace("asset://offline/fonts/", "$STYLE_ORIGIN/map-assets/fonts/").replace(STYLE_LANG, "name:$language"))
             }
             path.startsWith("/map-sprites/") -> {
                 val type = if (path.endsWith(".png")) "image/png" else "application/json"

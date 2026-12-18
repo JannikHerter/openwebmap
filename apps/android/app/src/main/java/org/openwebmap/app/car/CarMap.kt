@@ -30,8 +30,8 @@ import kotlin.math.roundToInt
 interface CarMapRenderer {
     var listener: Listener?
 
-    /** `offlineMap`: the file of a downloaded region to draw the map from (no connection). */
-    fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null)
+    /** There can be cached map tiles while offline even without a downloaded region. */
+    fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null, offline: Boolean = false)
     fun setRoutes(routes: List<Route>, selected: Int)
     fun setCongestion(spans: List<CongestionSpan>)
 
@@ -49,7 +49,7 @@ interface CarMapRenderer {
     fun setPadding(left: Int, top: Int, right: Int, bottom: Int)
     fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean)
     fun fit(box: BBox, animate: Boolean)
-    fun zoomBy(delta: Double, focus: PointF?)
+    fun zoomBy(delta: Double, focus: PointF?, animate: Boolean)
 
     /** The session ended: nothing may be drawn or kept after this. */
     fun destroy()
@@ -87,6 +87,7 @@ class CarMap(
     private val offlineMap: () -> String? = { null },
     /** Where the map looks once it rests (the session asks the traffic of that view). */
     private val onView: (BBox, Double) -> Unit = { _, _ -> },
+    private val offlineActive: () -> Boolean = { settings.prefs.value.offline },
     private val language: () -> String,
 ) : CarMapRenderer.Listener {
 
@@ -141,7 +142,7 @@ class CarMap(
 
     /** The server or the language changed on the phone. */
     fun applyStyle() {
-        if (ready) renderer.setStyle(dark, settings.serverUrl, language(), offlineMap())
+        if (ready) renderer.setStyle(dark, settings.serverUrl, language(), offlineMap(), offlineActive())
     }
 
     /** The trip, from the session shared with the phone (null: none). */
@@ -209,7 +210,7 @@ class CarMap(
     }
 
     /** The zoom buttons of the map action strip. */
-    fun zoomBy(delta: Double) = onZoomedByUser(delta, null)
+    fun zoomBy(delta: Double) = zoom(delta, null, animate = true)
 
     override fun onMapReady() {
         ready = true
@@ -246,18 +247,22 @@ class CarMap(
         following = false
     }
 
-    override fun onZoomedByUser(delta: Double, focus: PointF?) {
+    // The host sends incremental scale changes throughout a pinch, including when
+    // it has no focus point. Each one needs to reach the camera before the next.
+    override fun onZoomedByUser(delta: Double, focus: PointF?) = zoom(delta, focus, animate = false)
+
+    private fun zoom(delta: Double, focus: PointF?, animate: Boolean) {
         when {
             // a following camera is set anew with every fix: change the zoom it is set to
             following && shownNav?.arrived == false -> {
                 navZoomDelta = (navZoomDelta + delta).coerceIn(-5.0, 2.0)
-                moveCamera(animate = true)
+                moveCamera(animate)
             }
             following && nav == null && preview == null && fix != null -> {
                 idleZoom = (idleZoom + delta).coerceIn(5.0, 19.0)
-                moveCamera(animate = true)
+                moveCamera(animate)
             }
-            else -> renderer.zoomBy(delta, focus)
+            else -> renderer.zoomBy(delta, focus, animate)
         }
     }
 
@@ -332,7 +337,12 @@ class CarMap(
                 renderer.follow(at, bearing, (if (fast) 15.5 else 17.0) + navZoomDelta, 50.0, animate)
             }
             preview != null && preview.routes.isNotEmpty() -> {
-                if (sameRoutes(preview.routes, fittedRoutes)) return true
+                // Road labels and the usual-time comparison can arrive after the line.
+                // Keep the driver's view when only that metadata has changed.
+                val fitted = fittedRoutes
+                if (fitted != null && fitted.size == preview.routes.size &&
+                    fitted.indices.all { fitted[it].shape === preview.routes[it].shape }
+                ) return true
                 fittedRoutes = preview.routes
                 renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + preview.destination.lngLat), animate)
             }

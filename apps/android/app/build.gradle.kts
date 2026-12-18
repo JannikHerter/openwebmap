@@ -105,6 +105,9 @@ android {
     // needed to strip the debug symbols off that native code (127 MB per processor otherwise)
     ndkVersion = "29.0.14206865"
 
+    // The device benchmark replays the same routes and traffic as the JVM tests.
+    sourceSets.getByName("androidTest").assets.directories.add("src/test/resources")
+
     signingConfigs {
         if (signingProps != null) {
             create("release") {

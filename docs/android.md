@@ -121,6 +121,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   its retry rebuilds the trip as it is); and beside the route it shows the
   nearest turn where the Android app says "make your way to the route". Without a
   position, and for what is spoken, it follows the rules above.
+- **Pinch to zoom.** MapLibre can ignore a steady pinch below its minimum speed. The
+  app lowers that speed in `map_gestures.xml`. For slow touches, `MapSurface` waits
+  for more movement between the fingers so that tilting or rotating does not also
+  zoom. Quick pinches keep the original distance threshold. Run `MapOverlaysTest`
+  after upgrading MapLibre. Its three gesture tests use Android touch events with
+  explicit pressure, which the scale detector checks. In MapLibre 13.8 the private
+  `maplibre_minimum_scale_speed` dimension is read through the library's own
+  `R.dimen` in `MapGestureDetector`. App lint cannot see that use. The override
+  and the unused-resource exception apply only to that dimension.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
 - **A data update on the server doesn't break the map** (`map/ArchiveVersions.kt`). MapLibre
@@ -129,8 +138,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   app ends. After the server replaced `basemap.pmtiles`, 0.5.0 read the new file with the old
   one's header: garbage tiles ("unknown pbf field type") and an empty map until the next start.
   So each archive's URL in the style names its build (`basemap.pmtiles?v=<token>`; the server
-  ignores the query), and the map's HTTP client compares every answer's ETag with the build
-  the token stands for. An answer from another build is refused, so it never lands among the
+  ignores the query), and the map's HTTP client compares the ETag of each success or 304
+  with the build the token stands for. A smaller archive can return 416 for an old tile.
+  The client checks its ETag only when `Content-Range` confirms the request starts past
+  the end of the file. Other error pages cannot trigger a style reload with their ETags.
+  An answer from another build is refused, so it never lands among the
   old build's cache entries. The archive gets a new token and the maps load their style
   again. The web app does the same in its range reader (`apps/web/src/map/pmtiles.ts`).
 - **Map style and icons are exported from the web app** and checked in:
@@ -179,6 +191,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
   "Optimise stop order" (Valhalla's `optimized_route`).
+- **Time to the first route**. The app asks for the selected route first. It can show
+  the route with its turns and start guidance while the extra road labels and usual
+  travel time are still loading. The other modes' times and the traffic comparison use
+  Valhalla's `directions_type: "none"`, which keeps the line, length and time. A custom
+  motorway speed still needs the individual turns to adjust their times.
 - **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the
   usual traffic of that time instead of today's (Valhalla's `date_time`), the roadworks and
   closures scheduled then on the route, and "route around planned closures" (the closures the
@@ -599,6 +616,9 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
 a README, `app/src/androidTest/assets/fixtures`).
 
+For repeatable map frame timings, search, routing, loading and navigation replays, see
+[Measuring Android performance](android-performance.md).
+
 ### Core tests without Gradle
 
 A Gradle run is a heavy job: on the shared machine it waits for a slot
@@ -893,17 +913,18 @@ or `adb -s <serial> emu geo fix <lon> <lat>` every few seconds, then open the da
 
 ## Offline
 
-A region is three files from the server, downloaded under Settings → Offline maps (or from the
+A region contains three or four files from the server, downloaded under Settings → Offline maps (or from the
 card the map shows, zoomed in on a place a region of the server covers that is not on the
 phone: "Herunterladen"; each region is offered in one run of the app only, the next start
 doesn't show it again, and closing it hides it at once) and kept in
 the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
-  server's). MapLibre draws it from the file (`pmtiles://file://…`); fonts come from the
-  app (the sprite always does, online too) (`assets/offline`, copied by `scripts/copy-offline-assets.sh`: every glyph
-  range of the style's three fonts, ~6 MB in the app. A range that is missing is a failed
-  request, which can hold up all the labels of a map tile, so a subset is not enough).
+  server's). MapLibre draws it from the file (`pmtiles://file://…`) with
+  [road shields](map-style.md#road-shields) derived from its roads. Both online and
+  offline the app supplies the sprite and every glyph range of the style's three fonts
+  (`assets/offline`, copied by `scripts/copy-offline-assets.sh`, ~6 MB in the app).
+  A missing range can hold up all the labels of a map tile.
 - `<id>.<build>.pois.pmtiles`, the region's extra POIs (the offices and healthcare places the
   basemap leaves out and the Overture places OSM lacks, the style's `pois_extra`; cut from
   `data/tiles/pois.pmtiles`, 15.8 MB for Nordrhein-Westfalen, 2.5 MB of them OSM's), listed
@@ -1048,7 +1069,8 @@ touch data/offline-search/eval-server.stop
 Not offline: public transport, live traffic, photos and weather, aerial photos, the world
 overview outside the region, trips across two regions, places outside the downloaded regions. The routing engine on the phone is the server's of a
 slightly older version (3.9.2 against 3.9.3); the device test `OfflineRoutingTest` routes on
-real tiles and is the check to run after a Valhalla update on either side:
+real tiles and compares the three mode estimates with the routes the phone computes.
+Run it after a Valhalla update on either side.
 
 ```bash
 REGION=$'koeln\tKöln\t6.8,50.85,7.1,51.05' scripts/data/build-offline.sh koeln

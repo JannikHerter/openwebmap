@@ -258,8 +258,12 @@ class DownloadTest {
 
     @Test
     fun `photos come from the image proxy also on a server under a path`() = runBlocking {
-        val prefixed = OkHttpApi { "http://127.0.0.1:${server.address.port}/maps" }
-        assertArrayEquals(byteArrayOf(1, 2, 3), prefixed.getBytes("/api/places/v1/image/abc"))
+        val base = "http://127.0.0.1:${server.address.port}/maps"
+        val prefixed = OkHttpApi { base }
+        val path = "/api/places/v1/image/abc"
+        assertNull(prefixed.getBytes(path, server = "$base/old"))
+        assertTrue(ranges.isEmpty())
+        assertArrayEquals(byteArrayOf(1, 2, 3), prefixed.getBytes(path, server = base))
         // … and still nothing outside it
         assertNull(prefixed.getBytes("/api/places/v1/image/../../route/route"))
         assertNull(prefixed.getBytes("/api/search/api?q=x"))

@@ -1,6 +1,7 @@
 package org.openwebmap.app.map
 
 import android.content.Context
+import android.content.res.AssetManager
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -18,6 +19,12 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.google.gson.JsonObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.module.http.HttpRequestUtil
@@ -107,7 +114,6 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.nav.LANDMARK_KINDS
 import org.openwebmap.app.core.offline.poisOf
 import org.openwebmap.app.core.nav.MapPoi
-import org.openwebmap.app.core.nav.traveledPart
 import org.maplibre.geojson.Polygon
 import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.TransitLeg
@@ -138,6 +144,14 @@ import kotlin.math.roundToInt
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
 internal const val STYLE_ORIGIN = "https://owm.invalid"
+private val SPRITE_URL = Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/")
+private val templates = StyleTemplates()
+
+/** Both renderers use the same style, with different URLs for the bundled fonts and sprites. */
+internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: Boolean): String =
+    templates.get(kind.asset, layers, localShields) { name ->
+        open("style/$name.json").bufferedReader().use { it.readText() }
+    }
 
 /** The server's tile archives in a style (`pmtiles://https://…/tiles/basemap.pmtiles"`). */
 private val ARCHIVE_URL = Regex("pmtiles://(https?://[^\"?]+\\.pmtiles)\"")
@@ -199,6 +213,7 @@ private const val SRC_ROUTES = "owm-routes"
 private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
 /** While navigating, the part of the route already driven: over the route and its traffic. */
 private const val SRC_ROUTE_TRAVELED = "owm-route-traveled"
+private const val SRC_ROUTE_PREFIX = "owm-route-prefix"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
 private const val SRC_SKETCH = "owm-sketch"
@@ -315,8 +330,14 @@ fun NavState.navigationPuck(heading: Double? = null): MePuck? {
  * satellite): the data is kept and put back when the new style has loaded.
  */
 class MapController(private val context: Context, val map: MapLibreMap, private val archives: ArchiveVersions) {
+    private val scope = MainScope()
+    private var preparing: Job? = null
     private var style: Style? = null
+    private val overlays = HashMap<String, MapOverlay>()
     private var styleKey: String? = null
+    // The same key can be selected again before MapLibre delivers an older callback.
+    private var styleRequest = 0L
+    private var styleLayers = MapLayers()
     /** The last `setStyle`, again when a tile archive on the server has a new build. */
     private var restyle: (() -> Unit)? = null
     private val onArchiveChange: () -> Unit = { mainHandler.post { restyle?.invoke() } }
@@ -332,16 +353,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     private var transitLegs: List<TransitLeg> = emptyList()
     private var selectedRoute = 0
     private var congestion: List<CongestionSpan> = emptyList()
-    /** The route whose driven part is drawn, and that part. */
-    private var traveledShape: List<LngLat>? = null
-    private var traveled: List<LngLat>? = null
+    private val traveled = TraveledLine()
     private var markers: List<Pair<Place, String>> = emptyList()
     /** A pin being moved by a finger, where it is now (until the trip says where it is). */
     private var dragged: Pair<WaypointHit, LngLat>? = null
     private var sketch: List<Sketch> = emptyList()
     private var me: MePuck? = null
+    private val navigationIcons = HashSet<NavigationIcon>()
     private var trafficVisible = true
-    private var backdropShown: Boolean? = null
+    private var backdropShown = false
+    private var buildingsShown = false
 
     init {
         map.uiSettings.apply {
@@ -392,8 +413,11 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     /** The map is going away (the scans stop, and their thread with them). */
     fun destroy() {
         archives.removeListener(onArchiveChange)
+        scope.cancel()
         restyle = null
         styleKey = null
+        styleRequest++
+        overlays.clear()
         style = null
         partsScan++
         partsWorker.shutdownNow()
@@ -401,9 +425,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
     /**
      * Finds the outlines that have parts among the loaded buildings (off the main thread: tens of
-     * thousands in a city) and draws them flat, while the buildings stand up. The web app marks
-     * them with feature-state, which MapLibre Native has no API for: the extrusion's height
-     * leaves out these ids instead.
+     * thousands in a city) and draws them flat, while the buildings stand up. The extrusion's
+     * height leaves out these ids.
      */
     private fun scanBuildingParts() {
         val style = style ?: return
@@ -415,6 +438,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         if (tiles == partsTiles) return
         partsTiles = tiles
         val layer = style.getLayer(BUILDINGS_3D_LAYER) as? FillExtrusionLayer ?: return
+        if (zoom < layer.minZoom) return
         val source = style.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
         val kinds = match(get("kind"), literal(false), stop("building", true), stop("building_part", true))
         val features = source.querySourceFeatures(arrayOf("buildings"), kinds)
@@ -424,6 +448,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 features.map { f ->
                     TileBuilding(f.id()?.toLongOrNull(), f.getStringProperty("kind") == "building_part", polygonsOf(f.geometry()))
                 },
+                Point::longitude,
+                Point::latitude,
             )
             mainHandler.post {
                 if (scan != partsScan || this.style !== style || styleLoading || !style.isFullyLoaded || ids == flatOutlines) return@post
@@ -439,49 +465,90 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         }
     }
 
-    private fun polygonsOf(g: Geometry?): List<List<List<LngLat>>> {
-        fun rings(r: List<List<Point>>) = r.map { ring -> ring.map { LngLat(it.longitude(), it.latitude()) } }
-        return when (g) {
-            is Polygon -> listOf(rings(g.coordinates()))
-            is MultiPolygon -> g.coordinates().map(::rings)
-            else -> emptyList()
-        }
+    private fun polygonsOf(g: Geometry?): List<List<List<Point>>> = when (g) {
+        is Polygon -> listOf(g.coordinates())
+        is MultiPolygon -> g.coordinates()
+        else -> emptyList()
     }
 
     /**
      * Loads the style for a server, look and label language. Does nothing if that is what is
      * shown already.
      */
-    fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null, layers: MapLayers = MapLayers()) {
+    fun setStyle(
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
+        layers: MapLayers = MapLayers(), offline: Boolean = false,
+    ) {
         // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
-        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers) }
-        val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false, contours = false, air = false)}|${archives.generation}"
+        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
+        // A signal drop alone must leave the map and guidance overlays in place.
+        // A different region file or a failed shield archive still needs a new style.
+        val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
+        val key = "$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
+        // When opening offline, draw the signs from the roads in the cache or download.
+        val localShields = offline || offlineMap != null || missingShields
+        preparing?.cancel()
+        val request = ++styleRequest
         styleKey = key
         styleLoading = true
         styleKind = kind
         labelLanguage = language
+        overlays.clear()
         style = null
         // MapLibre asks for nothing while Android reports no network. A server on this device
         // (or forwarded to it with `adb reverse`) is reachable all the same: the phone's
         // connectivity says nothing about it.
         val host = runCatching { java.net.URI(serverUrl).host }.getOrNull()
         MapLibre.setConnected(if (host == "localhost" || host == "127.0.0.1") true else null)
-        var json = styleWithLayers(context.assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }, layers)
+        // Reading the assets and building JSON can take several frames, particularly with a
+        // region's local shield expressions. Only MapLibre calls belong on the main thread.
+        preparing = scope.launch {
+            val json = withContext(Dispatchers.IO) {
+                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields)
+            }
+            map.setStyle(Style.Builder().fromJson(json)) ready@{ loaded ->
+                // A later setStyle won, or the map went away.
+                if (request != styleRequest) return@ready
+                style = loaded
+                styleLoading = false
+                styleLayers = layers
+                // Only hiking and cycling have data below z15 in overlays.pmtiles.
+                // The normal four-level prefetch would download routes and junctions
+                // that can't supply any of the POIs or rooms drawn here.
+                if (!layers.hiking && !layers.cycling) {
+                    loaded.getSource(SRC_OVERLAYS)?.prefetchZoomDelta = 0
+                }
+                // Both groups start hidden in every export.
+                backdropShown = false
+                buildingsShown = false
+                flatOutlines = emptySet()
+                partsTiles = null
+                addOverlays(loaded)
+                poisFilters = emptyMap()
+                poisFiltered = false
+                if (layers.indoor) syncIndoor(loaded)
+                if (radar != null) syncRadar(loaded)
+                if (airStations != null) syncAir(loaded)
+                if (streetTiles != null) syncStreetPhotos(loaded)
+                if (contourTiles != null) syncContours(loaded)
+                syncBackdrop()
+                syncBuildings()
+            }
+        }
+    }
+
+    private fun prepareStyle(
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: Boolean,
+    ): String {
+        var json = context.assets.baseStyle(kind, layers, localShields)
             // The sprite always from the app: the one its styles were exported with. The server
             // keeps only its current version (the folder is the sprite's content hash).
-            .replace(Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/"), "asset://offline/sprites/")
+            .replace(SPRITE_URL, "asset://offline/sprites/")
         if (offlineMap != null) {
-            // Without a connection: the map of a downloaded region from its file, its extra POIs
-            // (`pois_extra`) from theirs where it has them (a build from before them has none),
-            // the fonts from the app itself. Everything else of the style (the world overview,
-            // aerial photos, our routes and indoor maps) stays with the server and simply does
-            // not load.
-            json = json
-                .replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
-                .replace("$STYLE_ORIGIN/map-assets/fonts/", "asset://offline/fonts/")
-            // (the overlays' source then has only its `pois` layer: the layers of the others are
-            // off without a connection, OwmScreen)
+            // The region's map comes from its file. The world overview stays with the server.
+            json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
+            // Older regions predate the optional overlay of extra POIs.
             val pois = poisOf(offlineMap)
             if (java.io.File(pois).isFile) {
                 json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/overlays.pmtiles", "pmtiles://file://$pois")
@@ -490,28 +557,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
-        if (serverUrl.isNotEmpty()) json = withArchiveTokens(json, archives::token)
-        map.setStyle(Style.Builder().fromJson(json)) { loaded ->
-            // a later setStyle won: this one is being replaced
-            if (key != styleKey) return@setStyle
-            style = loaded
-            styleLoading = false
-            backdropShown = null
-            flatOutlines = emptySet()
-            partsTiles = null
-            addOverlays(loaded)
-            // (as MapLibre gives it back: its converter reads a `match` label list as a call, and
-            // writes the same array again; fine for the string labels our style has)
-            poisFilters = POI_LAYERS.associateWith { (loaded.getLayer(it) as? SymbolLayer)?.filter }
-            poisFiltered = false
-            syncIndoor(loaded)
-            syncRadar(loaded)
-            syncAir(loaded)
-            syncStreetPhotos(loaded)
-            syncContours(loaded)
-            syncBackdrop()
-            syncBuildings()
-        }
+        return if (serverUrl.isNotEmpty()) withArchiveTokens(json, archives::token) else json
     }
 
     // ---- landmarks at turns (web: Navigation.tsx `useLandmark`) -------------------------------
@@ -636,6 +682,11 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val dimmed = indoorPicking && indoorLevel?.toDoubleOrNull()?.let { it != 0.0 } == true
         style.getLayer(INDOOR_DIM_LAYER)?.setProperties(visibility(if (dimmed) Property.VISIBLE else Property.NONE))
         if (indoorHidden.isNotEmpty() || poisFiltered) {
+            // Ask MapLibre to convert the two large POI filters only when we first change
+            // them for a building with several floors, then keep the originals to restore.
+            if (poisFilters.isEmpty()) {
+                poisFilters = POI_LAYERS.associateWith { (style.getLayer(it) as? SymbolLayer)?.filter }
+            }
             for (id in POI_LAYERS) {
                 val pois = style.getLayer(id) as? SymbolLayer ?: continue
                 val base = poisFilters[id] ?: literal(true)
@@ -862,17 +913,27 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     }
 
     private fun addOverlays(style: Style) {
-        fun below(layer: Layer) {
-            if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(layer, LABELS_START_LAYER)
-            else style.addLayer(layer)
+        fun overlay(id: String, data: FeatureCollection, enabled: Boolean = true): MapOverlay =
+            MapOverlay(id, data, enabled).also {
+                overlays[id] = it
+                style.addSource(it.source)
+            }
+        val hasLabels = style.getLayer(LABELS_START_LAYER) != null
+        fun MapOverlay.below(layer: Layer) {
+            attach(layer)
+            if (hasLabels) style.addLayerBelow(layer, LABELS_START_LAYER) else style.addLayer(layer)
+        }
+        fun MapOverlay.above(layer: Layer) {
+            attach(layer)
+            style.addLayer(layer)
         }
         val width = { scale: Float ->
             interpolate(linear(), zoom(), stop(6, 4f * scale), stop(14, 8f * scale), stop(18, 14f * scale))
         }
 
-        style.addSource(GeoJsonSource(SRC_FLOW, flowFeatures()))
+        val speed = overlay(SRC_FLOW, flowFeatures(), trafficVisible)
         // a dark outline keeps the colours apart from the road tints below (ADR 0015)
-        below(
+        speed.below(
             LineLayer(LAYER_FLOW_CASING, SRC_FLOW).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -881,7 +942,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineOpacity(0.5f),
             ),
         )
-        below(
+        speed.below(
             LineLayer("owm-flow", SRC_FLOW).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -897,10 +958,10 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ),
         )
 
-        style.addSource(GeoJsonSource(SRC_EVENTS, eventFeatures()))
+        val reports = overlay(SRC_EVENTS, eventFeatures(), trafficVisible)
         // only what is in force now: a closure that starts tomorrow doesn't close the road
         // today (as the web app; its dot stays, dimmed)
-        below(
+        reports.below(
             LineLayer(LAYER_EVENT_LINES, SRC_EVENTS).withProperties(
                 lineColor(match(get("kind"), literal("#f97316"), stop("closure", "#b91c1c"))),
                 lineWidth(interpolate(linear(), zoom(), stop(6, 2f), stop(12, 4f), stop(16, 7f))),
@@ -910,8 +971,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).apply { minZoom = 9f },
         )
 
-        style.addSource(GeoJsonSource(SRC_ROUTES, routeFeatures()))
-        below(
+        val route = overlay(SRC_ROUTES, routeFeatures())
+        route.below(
             LineLayer(LAYER_ROUTE_ALT, SRC_ROUTES).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -920,7 +981,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineOpacity(0.9f),
             ).withFilter(eq(get("selected"), literal(false))),
         )
-        below(
+        route.below(
             LineLayer("owm-route-casing", SRC_ROUTES).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -928,7 +989,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineWidth(width(1.4f)),
             ).withFilter(eq(get("selected"), literal(true))),
         )
-        below(
+        route.below(
             LineLayer("owm-route", SRC_ROUTES).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -937,8 +998,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(eq(get("selected"), literal(true))),
         )
         // a public transport connection: each leg in the colour of its line, walks dashed
-        style.addSource(GeoJsonSource(SRC_TRANSIT, transitFeatures()))
-        below(
+        val transit = overlay(SRC_TRANSIT, transitFeatures())
+        transit.below(
             LineLayer("owm-transit-casing", SRC_TRANSIT).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -946,7 +1007,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineWidth(width(1.3f)),
             ).withFilter(eq(get("kind"), literal("ride"))),
         )
-        below(
+        transit.below(
             LineLayer("owm-transit", SRC_TRANSIT).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -954,7 +1015,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineWidth(width(0.9f)),
             ).withFilter(eq(get("kind"), literal("ride"))),
         )
-        below(
+        transit.below(
             LineLayer("owm-transit-walk", SRC_TRANSIT).withProperties(
                 lineColor("#3b82f6"),
                 lineWidth(width(0.6f)),
@@ -962,7 +1023,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineCap(Property.LINE_CAP_ROUND),
             ).withFilter(eq(get("kind"), literal("walk"))),
         )
-        below(
+        transit.below(
             CircleLayer("owm-transit-stops", SRC_TRANSIT).withProperties(
                 circleRadius(interpolate(linear(), zoom(), stop(8, 3f), stop(14, 5.5f))),
                 circleColor("#ffffff"),
@@ -970,8 +1031,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 circleStrokeWidth(2f),
             ).withFilter(eq(get("kind"), literal("stop"))),
         )
-        style.addSource(GeoJsonSource(SRC_ROUTE_TRAFFIC, congestionFeatures()))
-        below(
+        val delays = overlay(SRC_ROUTE_TRAFFIC, congestionFeatures())
+        delays.below(
             LineLayer("owm-route-traffic", SRC_ROUTE_TRAFFIC).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -981,23 +1042,22 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ),
         )
         // the way driven in grey, as wide as the route with its casing: the way ahead stands out
-        style.addSource(GeoJsonSource(SRC_ROUTE_TRAVELED, traveledFeatures()))
-        below(
-            LineLayer("owm-route-traveled-casing", SRC_ROUTE_TRAVELED).withProperties(
-                lineCap(Property.LINE_CAP_ROUND),
-                lineJoin(Property.LINE_JOIN_ROUND),
-                lineColor("#6b7280"),
-                lineWidth(width(1.4f)),
-            ),
-        )
-        below(
-            LineLayer("owm-route-traveled", SRC_ROUTE_TRAVELED).withProperties(
-                lineCap(Property.LINE_CAP_ROUND),
-                lineJoin(Property.LINE_JOIN_ROUND),
-                lineColor("#9ca3af"),
-                lineWidth(width(1f)),
-            ),
-        )
+        val prefix = overlay(SRC_ROUTE_PREFIX, traveledFeatures(traveled.prefix))
+        val end = overlay(SRC_ROUTE_TRAVELED, traveledFeatures(traveled.end))
+        // Both casings under both lines, so there is no seam where the two parts meet.
+        for (casing in listOf(true, false)) {
+            for (part in listOf(prefix, end)) {
+                val id = part.id
+                part.below(
+                    LineLayer(if (casing) "$id-casing" else id, id).withProperties(
+                        lineCap(Property.LINE_CAP_ROUND),
+                        lineJoin(Property.LINE_JOIN_ROUND),
+                        lineColor(if (casing) "#6b7280" else "#9ca3af"),
+                        lineWidth(width(if (casing) 1.4f else 1f)),
+                    ),
+                )
+            }
+        }
 
         // above the labels: what the user is looking for must not hide under a street name
         // closures from zoom 9 (as the web app); the many roadworks and warnings only closer
@@ -1006,7 +1066,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // own dot where it starts (eventFeatures)
         val isPoint = eq(Expression.geometryType(), literal("Point"))
         val eventDotOpacity = Expression.switchCase(eq(get("active"), literal(true)), literal(1f), literal(0.55f))
-        style.addLayer(
+        reports.above(
             CircleLayer(LAYER_EVENT_POINTS, SRC_EVENTS).withProperties(
                 circleColor("#b91c1c"),
                 circleRadius(interpolate(linear(), zoom(), stop(9, 5f), stop(14, 8f))),
@@ -1016,7 +1076,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 circleStrokeOpacity(eventDotOpacity),
             ).withFilter(Expression.all(isPoint, eq(get("kind"), literal("closure")))).apply { minZoom = 9f },
         )
-        style.addLayer(
+        reports.above(
             CircleLayer(LAYER_EVENT_POINTS_MINOR, SRC_EVENTS).withProperties(
                 circleColor("#f97316"),
                 circleRadius(interpolate(linear(), zoom(), stop(12, 5f), stop(15, 8f))),
@@ -1027,14 +1087,14 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(Expression.all(isPoint, Expression.neq(get("kind"), literal("closure")))).apply { minZoom = 12f },
         )
         // what a tool draws: a route's traffic lights, a measured line, the reachable area
-        style.addSource(GeoJsonSource(SRC_SKETCH, sketchFeatures()))
-        below(
+        val drawing = overlay(SRC_SKETCH, sketchFeatures())
+        drawing.below(
             FillLayer("owm-sketch-fill", SRC_SKETCH).withProperties(
                 PropertyFactory.fillColor(get("color")),
                 PropertyFactory.fillOpacity(get("opacity")),
             ).withFilter(eq(Expression.geometryType(), literal("Polygon"))),
         )
-        style.addLayer(
+        drawing.above(
             LineLayer("owm-sketch-line", SRC_SKETCH).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -1043,7 +1103,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(Expression.neq(get("kind"), literal("measure"))),
         )
         // the measured line: dashed and dark, in a white casing that keeps it seen on the dark map and on imagery
-        style.addLayer(
+        drawing.above(
             LineLayer("owm-sketch-measure-casing", SRC_SKETCH).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -1052,7 +1112,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineOpacity(0.9f),
             ).withFilter(Expression.all(eq(get("kind"), literal("measure")), eq(Expression.geometryType(), literal("LineString")))),
         )
-        style.addLayer(
+        drawing.above(
             LineLayer("owm-sketch-measure", SRC_SKETCH).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -1061,7 +1121,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineDasharray(arrayOf(2f, 1.5f)),
             ).withFilter(Expression.all(eq(get("kind"), literal("measure")), eq(Expression.geometryType(), literal("LineString")))),
         )
-        style.addLayer(
+        drawing.above(
             CircleLayer("owm-sketch-dots", SRC_SKETCH).withProperties(
                 circleColor("#ffffff"),
                 circleRadius(6f),
@@ -1070,7 +1130,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")))),
         )
         // traffic lights as the web app's: small red dots ringed in yellow, from zoom 13
-        style.addLayer(
+        drawing.above(
             CircleLayer("owm-sketch-signals", SRC_SKETCH).withProperties(
                 circleColor("#dc2626"),
                 circleRadius(interpolate(linear(), zoom(), stop(13, 3f), stop(17, 6f))),
@@ -1078,8 +1138,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 circleStrokeWidth(interpolate(linear(), zoom(), stop(13, 1f), stop(17, 2f))),
             ).withFilter(eq(get("kind"), literal("signal"))).apply { minZoom = 13f },
         )
-        style.addSource(GeoJsonSource(SRC_MARKERS, markerFeatures()))
-        style.addLayer(
+        val pins = overlay(SRC_MARKERS, markerFeatures())
+        pins.above(
             CircleLayer(LAYER_MARKERS, SRC_MARKERS).withProperties(
                 circleColor(
                     match(
@@ -1094,7 +1154,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ),
         )
 
-        style.addLayer(
+        pins.above(
             SymbolLayer("owm-markers-n", SRC_MARKERS).withProperties(
                 PropertyFactory.textField(get("n")),
                 PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
@@ -1109,12 +1169,10 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // hundreds of pixels wide with them; scaled as a whole, the corners of a long ref get a
         // little wider
         style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true)
-        for (icon in NavigationIcon.entries) {
-            style.addImage(icon.image, navigationBitmap(icon.drawable))
-        }
+        navigationIcons.clear()
         style.addImage(IMG_CONE, coneBitmap())
-        style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
-        style.addLayer(
+        val puck = overlay(SRC_ME, meFeatures(style))
+        puck.above(
             CircleLayer("owm-me-accuracy", SRC_ME).withProperties(
                 circleColor("#3b82f6"),
                 circleOpacity(0.15f),
@@ -1124,7 +1182,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(Expression.has("r0")),
         )
         // the way the phone points: under the dot, flat on the map
-        style.addLayer(
+        puck.above(
             SymbolLayer("owm-me-cone", SRC_ME).withProperties(
                 iconImage(IMG_CONE),
                 iconRotate(get("heading")),
@@ -1134,7 +1192,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 iconIgnorePlacement(true),
             ).withFilter(Expression.has("heading")),
         )
-        style.addLayer(
+        puck.above(
             CircleLayer("owm-me-dot", SRC_ME).withProperties(
                 circleColor("#2563eb"),
                 circleRadius(7f),
@@ -1142,7 +1200,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 circleStrokeWidth(3f),
             ).withFilter(Expression.not(Expression.has("bearing"))),
         )
-        style.addLayer(
+        puck.above(
             SymbolLayer("owm-me-position", SRC_ME).withProperties(
                 iconImage(get("vehicle")),
                 iconRotate(get("bearing")),
@@ -1152,7 +1210,6 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 iconIgnorePlacement(true),
             ).withFilter(Expression.has("vehicle")),
         )
-        applyTrafficVisibility()
     }
 
     /**
@@ -1274,8 +1331,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         return FeatureCollection.fromFeatures(features)
     }
 
-    private fun traveledFeatures() = FeatureCollection.fromFeatures(
-        listOfNotNull(traveled?.takeIf { it.size >= 2 }?.let { Feature.fromGeometry(line(it)) }),
+    private fun traveledFeatures(part: List<LngLat>) = FeatureCollection.fromFeatures(
+        listOfNotNull(part.takeIf { it.size >= 2 }?.let { Feature.fromGeometry(line(it)) }),
     )
 
     private fun congestionFeatures() = FeatureCollection.fromFeatures(
@@ -1337,11 +1394,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         },
     )
 
-    private fun meFeatures(): FeatureCollection {
+    private fun meFeatures(style: Style): FeatureCollection {
         val puck = me ?: return FeatureCollection.fromFeatures(emptyList())
         val props = JsonObject()
         puck.bearing?.let { props.addProperty("bearing", it) }
-        puck.icon?.let { props.addProperty("vehicle", it.image) }
+        puck.icon?.let { icon ->
+            // The image must be in this style before the feature references it.
+            // Most maps never need a vehicle. A trip usually needs only one.
+            if (navigationIcons.add(icon)) style.addImage(icon.image, navigationBitmap(icon.drawable))
+            props.addProperty("vehicle", icon.image)
+        }
         puck.heading?.let { props.addProperty("heading", it) }
         puck.accuracyM?.takeIf { it > 15 && puck.bearing == null }?.let { accuracy ->
             // pixels per metre at zoom 0 at this latitude (512 px tiles)
@@ -1352,45 +1414,45 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         return FeatureCollection.fromFeatures(listOf(Feature.fromGeometry(Point.fromLngLat(puck.at.lon, puck.at.lat), props)))
     }
 
-    private fun source(id: String) = style?.getSourceAs<GeoJsonSource>(id)
-
     fun setFlow(segments: List<FlowSegment>) {
+        if (segments === flow) return
         flow = segments
-        source(SRC_FLOW)?.setGeoJson(flowFeatures())
+        overlays[SRC_FLOW]?.setGeoJson(flowFeatures())
     }
 
     fun setEvents(list: List<TrafficEvent>) {
+        if (list === events) return
         events = list
-        source(SRC_EVENTS)?.setGeoJson(eventFeatures())
+        overlays[SRC_EVENTS]?.setGeoJson(eventFeatures())
     }
 
     fun setTrafficVisible(visible: Boolean) {
+        if (visible == trafficVisible) return
         trafficVisible = visible
-        applyTrafficVisibility()
-    }
-
-    private fun applyTrafficVisibility() {
-        val value = if (trafficVisible) Property.VISIBLE else Property.NONE
-        for (id in listOf(LAYER_FLOW_CASING, "owm-flow", LAYER_EVENT_LINES, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR)) {
-            style?.getLayer(id)?.setProperties(visibility(value))
-        }
+        overlays[SRC_FLOW]?.enable(visible)
+        overlays[SRC_EVENTS]?.enable(visible)
     }
 
     fun setRoutes(list: List<Route>, selected: Int) {
+        // A via label or the time without live traffic can arrive after the line. The line
+        // and its hit target change only with the geometry, order or selection.
+        val same = selected == selectedRoute && sameRouteLines(routes, list)
         routes = list
         selectedRoute = selected
-        source(SRC_ROUTES)?.setGeoJson(routeFeatures())
+        if (!same) overlays[SRC_ROUTES]?.setGeoJson(routeFeatures())
     }
 
     /** The legs of a public transport connection (none: nothing drawn). */
     fun setTransit(legs: List<TransitLeg>) {
+        if (legs === transitLegs) return
         transitLegs = legs
-        source(SRC_TRANSIT)?.setGeoJson(transitFeatures())
+        overlays[SRC_TRANSIT]?.setGeoJson(transitFeatures())
     }
 
     fun setCongestion(spans: List<CongestionSpan>) {
+        if (spans === congestion) return
         congestion = spans
-        source(SRC_ROUTE_TRAFFIC)?.setGeoJson(congestionFeatures())
+        overlays[SRC_ROUTE_TRAFFIC]?.setGeoJson(congestionFeatures())
     }
 
     /**
@@ -1399,30 +1461,33 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      * no `shape`: none.
      */
     fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
-        if (shape !== traveledShape) {
-            traveledShape = shape
-            traveled = null
-        }
-        if (shape != null && snap != null) traveled = traveledPart(shape, snap)
-        source(SRC_ROUTE_TRAVELED)?.setGeoJson(traveledFeatures())
+        val prefix = traveled.prefix
+        val end = traveled.end
+        traveled.update(shape, snap)
+        if (prefix !== traveled.prefix) overlays[SRC_ROUTE_PREFIX]?.setGeoJson(traveledFeatures(traveled.prefix))
+        if (end !== traveled.end) overlays[SRC_ROUTE_TRAVELED]?.setGeoJson(traveledFeatures(traveled.end))
     }
 
     /** Places to mark, each with its role: "selected", "destination", "start", "stop" or "result". */
     fun setMarkers(list: List<Pair<Place, String>>) {
+        if (dragged == null && list == markers) return
         markers = list
         dragged = null
-        source(SRC_MARKERS)?.setGeoJson(markerFeatures())
+        overlays[SRC_MARKERS]?.setGeoJson(markerFeatures())
     }
 
     /** What a tool draws on the map (none: nothing). */
     fun setSketch(items: List<Sketch>) {
+        if (items === sketch) return
         sketch = items
-        source(SRC_SKETCH)?.setGeoJson(sketchFeatures())
+        overlays[SRC_SKETCH]?.setGeoJson(sketchFeatures())
     }
 
     fun setMe(puck: MePuck?) {
+        if (puck == me) return
         me = puck
-        source(SRC_ME)?.setGeoJson(meFeatures())
+        val loaded = style ?: return
+        overlays[SRC_ME]?.setGeoJson(meFeatures(loaded))
     }
 
     /**
@@ -1441,8 +1506,11 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
     /** Extruded buildings only while the map is tilted (flat, the outlines are enough). */
     private fun syncBuildings() {
+        val style = style ?: return
         val tilted = map.cameraPosition.tilt > TILT_3D
-        style?.getLayer(BUILDINGS_3D_LAYER)?.setProperties(visibility(if (tilted) Property.VISIBLE else Property.NONE))
+        if (tilted == buildingsShown) return
+        buildingsShown = tilted
+        style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(visibility(if (tilted) Property.VISIBLE else Property.NONE))
     }
 
     val center: LngLat get() = map.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) } ?: LngLat(10.0, 51.0)
@@ -1466,6 +1534,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     /** The user moved the map by hand: the camera is theirs now. */
     fun onUserMoved() {
         intent = null
+        zoomStep = null
     }
 
     /** Room the panels take from the map: the camera keeps what it shows clear of them. */
@@ -1485,6 +1554,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      * a moment, its tiles with their other labels, with every new position (the web app eases).
      */
     private fun move(position: CameraPosition.Builder, durationMs: Int, fly: Boolean = false) {
+        zoomStep = null
         val update = CameraUpdateFactory.newCameraPosition(position.padding(padding).build())
         when {
             durationMs <= 0 -> map.moveCamera(update)
@@ -1580,17 +1650,34 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         move(CameraPosition.Builder().bearing(0.0).tilt(0.0), 400)
     }
 
-    /** `focus`: the point on the screen that stays where it is (a pinch); the middle otherwise. */
-    fun zoomBy(delta: Double, focus: PointF? = null) {
+    // Two quick button taps should move two full levels, even while the first is
+    // still animating. A late cancellation must only clear the step it belonged to.
+    private var zoomStep: ZoomStep? = null
+    private inner class ZoomStep(val level: Double) : MapLibreMap.CancelableCallback {
+        override fun onFinish() { if (zoomStep === this) zoomStep = null }
+        override fun onCancel() = onFinish()
+    }
+
+    /** A pinch tracks the focus point immediately. Buttons ease around the centre. */
+    fun zoomBy(delta: Double, focus: PointF? = null, animate: Boolean = true) {
         intent = null
-        val update = if (focus == null) CameraUpdateFactory.zoomBy(delta)
-        else CameraUpdateFactory.zoomBy(delta, android.graphics.Point(focus.x.toInt(), focus.y.toInt()))
-        map.animateCamera(update, 250)
+        if (!animate || focus != null) {
+            zoomStep = null
+            val update = if (focus == null) CameraUpdateFactory.zoomBy(delta)
+            else CameraUpdateFactory.zoomBy(delta, android.graphics.Point(focus.x.toInt(), focus.y.toInt()))
+            map.moveCamera(update)
+            return
+        }
+        val target = ((zoomStep?.level ?: zoom) + delta).coerceIn(map.minZoomLevel, map.maxZoomLevel)
+        val step = ZoomStep(target)
+        zoomStep = step
+        map.easeCamera(CameraUpdateFactory.zoomTo(target), 180, step)
     }
 
     /** Moves the map by pixels, as a finger dragging it would (the car's screen sends no touches). */
     fun scrollBy(dx: Float, dy: Float, durationMs: Long = 0) {
         intent = null
+        zoomStep = null
         map.scrollBy(dx, dy, durationMs)
     }
 
@@ -1598,6 +1685,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
     /** The start, stop or destination pin under a finger, if there is one. */
     fun waypointAt(point: PointF): WaypointHit? {
+        if (markers.isEmpty()) return null
         val slop = 14 * context.resources.displayMetrics.density
         val box = RectF(point.x - slop, point.y - slop, point.x + slop, point.y + slop)
         return map.queryRenderedFeatures(box, LAYER_MARKERS).firstNotNullOfOrNull { f ->
@@ -1610,20 +1698,24 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     /** Moves a pin with the finger (`at` null: back where it was, the drag was called off). */
     fun dragMarker(hit: WaypointHit, at: LngLat?) {
         dragged = at?.let { hit to it }
-        source(SRC_MARKERS)?.setGeoJson(markerFeatures())
+        overlays[SRC_MARKERS]?.setGeoJson(markerFeatures())
     }
 
     /** What is under a tap: our own things first, then a named place of the basemap. */
     fun hitTest(point: PointF): MapTap {
         val slop = 14 * context.resources.displayMetrics.density
         val box = RectF(point.x - slop, point.y - slop, point.x + slop, point.y + slop)
-        map.queryRenderedFeatures(box, LAYER_MARKERS).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Marker(it) }
-        if (trafficVisible) {
+        if (markers.isNotEmpty()) {
+            map.queryRenderedFeatures(box, LAYER_MARKERS).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Marker(it) }
+        }
+        if (trafficVisible && events.isNotEmpty()) {
             map.queryRenderedFeatures(box, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR, LAYER_EVENT_LINES).firstOrNull()
                 ?.getStringProperty("id")?.let { return MapTap.Event(it) }
         }
-        map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()
-            ?.getNumberProperty("index")?.let { return MapTap.AlternativeRoute(it.toInt()) }
+        if (routes.size > 1) {
+            map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()
+                ?.getNumberProperty("index")?.let { return MapTap.AlternativeRoute(it.toInt()) }
+        }
         if (airStations != null) {
             map.queryRenderedFeatures(box, LAYER_AIR).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Air(it) }
         }
@@ -1638,12 +1730,20 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // the waymarked routes and transit lines there (their layers are only in the style
         // while switched on); transit lines only right under the finger: buses run along most
         // streets, a tap next to one means the spot
-        val near = 4 * context.resources.displayMetrics.density
-        val lineBox = RectF(point.x - near, point.y - near, point.x + near, point.y + near)
-        val features = map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling") +
-            map.queryRenderedFeatures(lineBox, "owm-pt-urban", "owm-pt-rail", "owm-pt-bus")
-        val routes = waymarkedRoutes(features.map { f -> ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) } })
-        if (routes.isNotEmpty()) return MapTap.Routes(routes, toLngLat(point))
+        if (styleLayers.hiking || styleLayers.cycling || styleLayers.transit) {
+            val features = buildList {
+                if (styleLayers.hiking || styleLayers.cycling) {
+                    addAll(map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling"))
+                }
+                if (styleLayers.transit) {
+                    val near = 4 * context.resources.displayMetrics.density
+                    val lineBox = RectF(point.x - near, point.y - near, point.x + near, point.y + near)
+                    addAll(map.queryRenderedFeatures(lineBox, "owm-pt-urban", "owm-pt-rail", "owm-pt-bus"))
+                }
+            }
+            val named = waymarkedRoutes(features.map { f -> ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) } })
+            if (named.isNotEmpty()) return MapTap.Routes(named, toLngLat(point))
+        }
         // a town's name: only where it is drawn (with room around it, a tap next to a big label
         // meant the spot)
         for (f in map.queryRenderedFeatures(point, *PLACE_LABELS)) {

@@ -25,10 +25,10 @@ class SearchScreenTest : CarTest() {
         screen.type("Rud")
         idle(100)
         screen.type("Rudolf")
-        idle(200)
+        idle(100)
         // still typing: nothing asked yet
         assertTrue(http.requests.isEmpty())
-        idle(60)
+        idle(25)
         val loading = screen.template()
         assertFalse(loading.isLoading)
         assertEquals("Searching…", loading.itemList!!.noItemsMessage.toString())
@@ -48,6 +48,19 @@ class SearchScreenTest : CarTest() {
         rows.first().click()
         idle()
         assertTrue(screens.screensPushed.last() is RoutePreviewScreen)
+    }
+
+    @Test
+    fun `returning to a spelling immediately shows its rows without another request`() {
+        val screen = show(SearchScreen(env))
+        screen.type("Rudolf")
+        idle(1_000)
+        val requests = http.requests.size
+        screen.type("")
+        screen.type("Rudolf")
+        assertEquals("Rudolfplatz", screen.template().itemList!!.rows.first().title.toString())
+        idle(1_000)
+        assertEquals(requests, http.requests.size)
     }
 
     @Test

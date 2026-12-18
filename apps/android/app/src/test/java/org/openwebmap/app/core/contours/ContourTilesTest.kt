@@ -1,5 +1,8 @@
 package org.openwebmap.app.core.contours
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -105,6 +108,21 @@ class ContourTilesTest {
         val before = asked
         assertEquals(emptyList<ContourLine>(), tiles.lines(10, 531, 342))
         assertEquals(before, asked)
+    }
+
+    @Test
+    fun `overzoomed neighbours and adjacent tiles share a single pending DEM read`() = runTest {
+        var asked = 0
+        val tiles = ContourTiles({ z, x, y ->
+            asked++
+            delay(10)
+            cone(z, x, y)
+        })
+        // All 3 by 3 neighbourhoods fit in the same 8 by 8 block of 12/2127/1371.
+        val lines = listOf(17017, 17018, 17017).map { x -> async { tiles.lines(15, x, 10969) } }.awaitAll()
+        assertEquals(1, asked)
+        assertTrue(lines[0].isNotEmpty())
+        assertTrue(lines[0] === lines[2])
     }
 
     @Test

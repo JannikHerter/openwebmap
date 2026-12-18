@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.firstSegment
 import org.openwebmap.app.core.model.Place
 import kotlin.math.abs
 import kotlin.math.max
@@ -90,6 +91,32 @@ fun chargingMinutes(stops: List<ChargingStop>, totalM: Double, usableM: Double):
 private fun powerTier(kw: Double) = if (kw >= 150) 0 else if (kw >= 100) 1 else 2
 
 /**
+ * Return the nearest vertex in the inclusive search window, keeping the first on a tie.
+ * Between two vertices the distance to the charger can shrink by at most the length
+ * of road travelled. Skip stretches too short to get within range or beat the best
+ * distance so far. Leave a metre for rounding and still check the boundary vertex.
+ */
+private fun nearestVertex(
+    shape: List<LngLat>, cum: DoubleArray, point: LngLat,
+    fromM: Double = 0.0, toM: Double = Double.POSITIVE_INFINITY, maxDistance: Double = Double.POSITIVE_INFINITY,
+): Int {
+    var best = Double.POSITIVE_INFINITY
+    var index = -1
+    var i = firstSegment(cum, fromM)
+    if (i < shape.size && cum[i] < fromM) i++
+    while (i < shape.size && cum[i] <= toM) {
+        val d = distanceM(shape[i], point)
+        if (d < best) {
+            best = d
+            index = i
+        }
+        val skip = d - min(best, maxDistance) - 1.0
+        i = if (skip > 0) max(i + 1, firstSegment(cum, cum[i] + skip)) else i + 1
+    }
+    return if (best <= maxDistance) index else -1
+}
+
+/**
  * Picks the charger to stop at among `candidates` near the route, within `fromM`..`toM` along
  * it: one with a free point before a full one, then the more powerful class, then the one
  * furthest along (`middle` false, to cover the most distance) or nearest the middle of the
@@ -109,20 +136,9 @@ fun pickCharger(candidates: List<ChargeLocation>, shape: List<LngLat>, cum: Doub
     for (loc in candidates) {
         val powerKw = fastestPower(loc)
         if (powerKw < MIN_POWER_KW) continue
-        // nearest route vertex within the window
-        var alongM = -1.0
-        var nearest = Double.POSITIVE_INFINITY
-        for (i in shape.indices) {
-            val at = cum[i]
-            if (at < fromM || at > toM) continue
-            val d = distanceM(shape[i], loc.at)
-            if (d < nearest) {
-                nearest = d
-                alongM = at
-            }
-        }
-        if (nearest > MAX_DETOUR_M || alongM < 0) continue
-        val stop = ChargingStop(loc, alongM, powerKw)
+        val index = nearestVertex(shape, cum, loc.at, fromM, toM, MAX_DETOUR_M)
+        if (index < 0) continue
+        val stop = ChargingStop(loc, cum[index], powerKw)
         if (best == null || better(stop, best)) best = stop
     }
     return best
@@ -134,7 +150,10 @@ fun pickCharger(candidates: List<ChargeLocation>, shape: List<LngLat>, cum: Doub
  * throws ChargersUnavailableException when the service didn't answer for one.
  * `chargedAt`: charging stations already on the route (metres along it): the car charges there.
  */
-suspend fun planChargingStops(charging: ChargingApi, shape: List<LngLat>, rangeKm: Int, chargedAt: List<Double> = emptyList()): List<ChargingStop>? {
+suspend fun planChargingStops(
+    charging: ChargingApi, shape: List<LngLat>, rangeKm: Int,
+    chargedAt: List<Double> = emptyList(), server: String? = null,
+): List<ChargingStop>? {
     val cum = cumulative(shape)
     val total = cum.lastOrNull() ?: 0.0
     val reach = rangeKm * 1000 * EV_USABLE
@@ -159,9 +178,10 @@ suspend fun planChargingStops(charging: ChargingApi, shape: List<LngLat>, rangeK
         var piece = ArrayList<LngLat>()
         var pieceFrom = windowFrom
         var lastAt = Double.NEGATIVE_INFINITY
-        for (i in shape.indices) {
+        for (i in firstSegment(cum, windowFrom) until shape.size) {
             val at = cum[i]
-            if (at < windowFrom || at > windowTo) continue
+            if (at < windowFrom) continue
+            if (at > windowTo) break
             if (at - lastAt < POINT_EVERY_M && i + 1 < cum.size && cum[i + 1] <= windowTo) continue
             lastAt = at
             piece.add(shape[i])
@@ -176,7 +196,7 @@ suspend fun planChargingStops(charging: ChargingApi, shape: List<LngLat>, rangeK
             pieces.map { line ->
                 async {
                     try {
-                        charging.along(line, MIN_POWER_KW, ALONG_M)
+                        charging.along(line, MIN_POWER_KW, ALONG_M, server)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -216,14 +236,5 @@ fun rangeCovers(totalM: Double, rangeKm: Int, chargedAt: List<Double>): Boolean 
 /** Where along the route a point sits (its nearest vertex), to put charging stops between the stops in order. */
 fun alongOf(shape: List<LngLat>, at: LngLat): Double {
     val cum = cumulative(shape)
-    var best = 0.0
-    var bestD = Double.POSITIVE_INFINITY
-    for (i in shape.indices) {
-        val d = distanceM(shape[i], at)
-        if (d < bestD) {
-            bestD = d
-            best = cum[i]
-        }
-    }
-    return best
+    return cum.getOrElse(nearestVertex(shape, cum, at)) { 0.0 }
 }

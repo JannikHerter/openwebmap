@@ -19,8 +19,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * the next start (0.5.0 after the update of 2026-12-11).
  *
  * So the style names the build in each archive's URL, `basemap.pmtiles?v=<token>` (the server
- * ignores the query): each build has cache entries of its own. Every answer of the server passes
- * [accepts] (`mapHttpClient`): an ETag other than the one the token stands for is a new build.
+ * ignores the query): each build has cache entries of its own. Successful replies, 304s and
+ * byte ranges past the end of a smaller file pass [accepts] (`mapHttpClient`). A different
+ * ETag on one of them means a new build.
  * That answer is refused, so it never lands among the old build's entries; the archive gets a
  * new token and the maps load their style again ([onChange]). The web app checks the ETag in its
  * own range reader (apps/web/src/map/pmtiles.ts, `RangeSource`).
@@ -43,6 +44,22 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
         }
     }
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val missingShields = HashSet<String>()
+
+    /**
+     * The web map's shield archive came after the basemap. Try it without waiting for a
+     * separate probe. If this server cannot supply it, both maps use their local expressions
+     * for the rest of the process. A change of server (including a path prefix) is independent.
+     */
+    internal fun useLocalShields(serverUrl: String): Boolean = synchronized(this) {
+        missingShields.isNotEmpty() && archiveKey(serverUrl + SHIELDS_PATH) in missingShields
+    }
+
+    internal fun shieldsUnavailable(url: HttpUrl) {
+        if (synchronized(this) { missingShields.add(archiveKey(url)) }) {
+            for (listener in listeners) listener()
+        }
+    }
 
     /** Counts the builds that replaced another one: part of a map's style key. */
     @Volatile var generation = 0
@@ -94,6 +111,8 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
     }
 
     companion object {
+        internal const val SHIELDS_PATH = "/tiles/shields.pmtiles"
+
         /** The archive's URL without its query: one entry per archive and server. */
         fun archiveKey(url: HttpUrl): String = url.newBuilder().query(null).fragment(null).build().toString()
 

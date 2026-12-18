@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -48,7 +49,7 @@ class TrafficServerTest {
 
     @Before
     fun setUp() {
-        app.containerOverride = AppContainer(app, http, onlineOverride = true)
+        app.containerOverride = AppContainer(app, http, onlineOverride = true, compute = Dispatchers.Main.immediate)
         vm = AppViewModel(app)
         assertTrue(vm.setServerUrl(a))
     }

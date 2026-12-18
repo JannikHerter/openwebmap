@@ -3,8 +3,12 @@ package org.openwebmap.app
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -49,6 +53,7 @@ import org.openwebmap.app.core.api.TransitApi
 import org.openwebmap.app.core.nav.NavigationSession
 import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
+import org.openwebmap.app.data.RequestServer
 import org.openwebmap.app.data.PlaceStore
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.location.HeadingSource
@@ -69,7 +74,33 @@ class AppContainer(
     /** Tests: the connection as they need it, and their own folder of downloaded regions. */
     onlineOverride: Boolean? = null,
     offlineDirOverride: java.io.File? = null,
+    /** CPU work for the UI. Car tests run it on Robolectric's virtual clock. */
+    val compute: CoroutineDispatcher = Dispatchers.Default,
 ) {
+    internal suspend fun ensureServer(server: String) {
+        currentCoroutineContext().ensureActive()
+        if (server != settings.serverUrl) throw CancellationException("Request belongs to a previous server")
+    }
+
+    /**
+     * A worker can start, send another request or finish before the UI observes a change
+     * of server. Check both ends of the dispatch and carry the server through child calls.
+     * An exception can still reach Main after a new keystroke or trip cancels the old job.
+     */
+    internal suspend fun <T> computeForServer(server: String, work: suspend CoroutineScope.() -> T): T {
+        val result = try {
+            withContext(compute + RequestServer(server)) {
+                ensureServer(server)
+                work()
+            }
+        } catch (e: Exception) {
+            ensureServer(server)
+            throw e
+        }
+        ensureServer(server)
+        return result
+    }
+
     /**
      * An error nobody expected (an answer in a shape we didn't foresee) ends the job it
      * happened in, not the app: a trip under way keeps its route and its voice.
@@ -168,7 +199,7 @@ class AppContainer(
     val transit = TransitApi(http) { strings.language }
     val placeInfo = PlacesApi(http) { strings.language }
     val reviewKeys = ReviewKeys(context)
-    val images = Images(http)
+    val images = Images(http) { settings.serverUrl }
     val places = PlaceStore(context, scope)
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
     val heading = HeadingSource(context)

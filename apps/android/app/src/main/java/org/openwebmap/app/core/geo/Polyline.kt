@@ -13,9 +13,9 @@ import kotlin.math.roundToLong
  * traffic service 5 (packages/shared/src/polyline.ts).
  */
 
-fun decodePolyline(encoded: String, precision: Int): List<LngLat> {
+fun decodePolyline(encoded: String, precision: Int, limit: Int = Int.MAX_VALUE): List<LngLat> {
     val factor = 10.0.pow(precision)
-    val coords = ArrayList<LngLat>(encoded.length / 4)
+    val coords = ArrayList<LngLat>(min(encoded.length / 4, limit))
     var index = 0
     var lat = 0L
     var lon = 0L
@@ -30,7 +30,7 @@ fun decodePolyline(encoded: String, precision: Int): List<LngLat> {
         } while (byte >= 0x20 && index < encoded.length)
         return if (result and 1L != 0L) (result shr 1).inv() else result shr 1
     }
-    while (index < encoded.length) {
+    while (index < encoded.length && coords.size < limit) {
         lat += next()
         // a truncated string ends between the two numbers of a pair: drop the half pair
         if (index >= encoded.length) break

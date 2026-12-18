@@ -23,30 +23,53 @@ import kotlin.math.min
  * The web app's contour lines (apps/web/src/map/contours.ts) are computed with it.
  */
 
-private class Fragment(var start: Int, var end: Int) {
-    val points = ArrayList<Int>()
+private class Fragments {
+    val byStart = LinkedHashMap<Int, Fragment>()
+    val byEnd = HashMap<Int, Fragment>()
+}
 
-    /** JavaScript's Math.round: halves go up. */
-    private fun round(v: Double) = floor(v + 0.5).toInt()
+/** A line grows at either end. Leave room at both ends so prepending a point is constant
+ * time on average, and keep the coordinates as unboxed ints all the way to the result. */
+private class Fragment(var end: Int) {
+    private var points = IntArray(16)
+    private var from = points.size / 2
+    private var to = from
 
-    fun append(x: Double, y: Double) {
-        points.add(round(x))
-        points.add(round(y))
+    private fun grow(extra: Int) {
+        val size = to - from
+        val larger = IntArray(2 * max(points.size, size + extra))
+        val start = (larger.size - size) / 2
+        points.copyInto(larger, start, from, to)
+        points = larger
+        from = start
+        to = start + size
     }
 
-    fun prepend(x: Double, y: Double) {
-        points.add(0, round(y))
-        points.add(0, round(x))
+    fun add(x: Double, y: Double, prepend: Boolean) {
+        val offset: Int
+        if (prepend) {
+            if (from < 2) grow(2)
+            from -= 2
+            offset = from
+        } else {
+            if (to + 2 > points.size) grow(2)
+            offset = to
+            to += 2
+        }
+        // JavaScript's Math.round: halves go up.
+        points[offset] = floor(x + 0.5).toInt()
+        points[offset + 1] = floor(y + 0.5).toInt()
     }
-
-    val isEmpty get() = points.size < 2
 
     fun appendFragment(other: Fragment) {
-        points.addAll(other.points)
+        val size = other.to - other.from
+        if (to + size > points.size) grow(size)
+        other.points.copyInto(points, to, other.from, other.to)
+        to += size
         end = other.end
     }
 
-    fun lineString(): IntArray = points.toIntArray()
+    fun lineString(): IntArray = points.copyOfRange(from, to)
 }
 
 /** Marching squares: for each of the 16 corner cases, the segments as pairs of edge points. */
@@ -88,15 +111,14 @@ fun generateIsolines(interval: Double, tile: HeightTile, extent: Int = 4096, buf
     var r: Int
     var c = 0
     val segments = LinkedHashMap<Double, MutableList<IntArray>>()
-    val fragmentByStartByLevel = LinkedHashMap<Double, LinkedHashMap<Int, Fragment>>()
-    val fragmentByEndByLevel = LinkedHashMap<Double, LinkedHashMap<Int, Fragment>>()
+    val fragments = LinkedHashMap<Double, Fragments>()
 
-    fun interpolate(r: Int, point: IntArray, threshold: Double, accept: (Double, Double) -> Unit) {
+    fun interpolate(r: Int, point: IntArray, threshold: Double, line: Fragment, prepend: Boolean = false) {
         when {
-            point[0] == 0 -> accept(multiplier * (c - 1), multiplier * (r - ratio(bld, threshold, tld))) // left
-            point[0] == 2 -> accept(multiplier * c, multiplier * (r - ratio(brd, threshold, trd))) // right
-            point[1] == 0 -> accept(multiplier * (c - ratio(trd, threshold, tld)), multiplier * (r - 1)) // top
-            else -> accept(multiplier * (c - ratio(brd, threshold, bld)), multiplier * r) // bottom
+            point[0] == 0 -> line.add(multiplier * (c - 1), multiplier * (r - ratio(bld, threshold, tld)), prepend) // left
+            point[0] == 2 -> line.add(multiplier * c, multiplier * (r - ratio(brd, threshold, trd)), prepend) // right
+            point[1] == 0 -> line.add(multiplier * (c - ratio(trd, threshold, tld)), multiplier * (r - 1), prepend) // top
+            else -> line.add(multiplier * (c - ratio(brd, threshold, bld)), multiplier * r, prepend) // bottom
         }
     }
 
@@ -131,49 +153,43 @@ fun generateIsolines(interval: Double, tile: HeightTile, extent: Int = 4096, buf
                 val bl = bld > threshold
                 val br = brd > threshold
                 for (segment in CASES[(if (tl) 8 else 0) or (if (tr) 4 else 0) or (if (br) 2 else 0) or (if (bl) 1 else 0)]) {
-                    val fragmentByStart = fragmentByStartByLevel.getOrPut(threshold) { LinkedHashMap() }
-                    val fragmentByEnd = fragmentByEndByLevel.getOrPut(threshold) { LinkedHashMap() }
+                    val level = fragments.getOrPut(threshold) { Fragments() }
                     val start = segment[0]
                     val stop = segment[1]
                     val startIndex = index(tile.width, c, r, start)
                     val endIndex = index(tile.width, c, r, stop)
-                    val f = fragmentByEnd[startIndex]
+                    val f = level.byEnd.remove(startIndex)
                     if (f != null) {
-                        fragmentByEnd.remove(startIndex)
-                        val g = fragmentByStart[endIndex]
+                        val g = level.byStart.remove(endIndex)
                         if (g != null) {
-                            fragmentByStart.remove(endIndex)
                             if (f === g) {
                                 // closing a ring
-                                interpolate(r, stop, threshold, f::append)
-                                if (!f.isEmpty) segments.getOrPut(threshold) { ArrayList() }.add(f.lineString())
+                                interpolate(r, stop, threshold, f)
+                                segments.getOrPut(threshold) { ArrayList() }.add(f.lineString())
                             } else {
                                 // connecting two segments
                                 f.appendFragment(g)
-                                f.end = g.end
-                                fragmentByEnd[f.end] = f
+                                level.byEnd[f.end] = f
                             }
                         } else {
                             // adding to the end of f
-                            interpolate(r, stop, threshold, f::append)
+                            interpolate(r, stop, threshold, f)
                             f.end = endIndex
-                            fragmentByEnd[endIndex] = f
+                            level.byEnd[endIndex] = f
                         }
                     } else {
-                        val h = fragmentByStart[endIndex]
+                        val h = level.byStart.remove(endIndex)
                         if (h != null) {
-                            fragmentByStart.remove(endIndex)
                             // extending the start of h
-                            interpolate(r, start, threshold, h::prepend)
-                            h.start = startIndex
-                            fragmentByStart[startIndex] = h
+                            interpolate(r, start, threshold, h, prepend = true)
+                            level.byStart[startIndex] = h
                         } else {
                             // starting a new fragment
-                            val fresh = Fragment(startIndex, endIndex)
-                            interpolate(r, start, threshold, fresh::append)
-                            interpolate(r, stop, threshold, fresh::append)
-                            fragmentByStart[startIndex] = fresh
-                            fragmentByEnd[endIndex] = fresh
+                            val fresh = Fragment(endIndex)
+                            interpolate(r, start, threshold, fresh)
+                            interpolate(r, stop, threshold, fresh)
+                            level.byStart[startIndex] = fresh
+                            level.byEnd[endIndex] = fresh
                         }
                     }
                 }
@@ -184,9 +200,9 @@ fun generateIsolines(interval: Double, tile: HeightTile, extent: Int = 4096, buf
         r++
     }
 
-    for ((level, fragmentByStart) in fragmentByStartByLevel) {
-        for (value in fragmentByStart.values) {
-            if (!value.isEmpty) segments.getOrPut(level) { ArrayList() }.add(value.lineString())
+    for ((level, open) in fragments) {
+        for (value in open.byStart.values) {
+            segments.getOrPut(level) { ArrayList() }.add(value.lineString())
         }
     }
     return segments

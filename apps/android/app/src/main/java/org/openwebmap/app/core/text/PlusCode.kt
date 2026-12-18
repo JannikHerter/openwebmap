@@ -225,6 +225,7 @@ data class FoundPlusCode(val code: String, val full: Boolean, val near: String =
  * codes need 4 digits before "+" here: "22+33" is more likely something else.
  */
 fun findPlusCode(text: String): FoundPlusCode? {
+    if (SEPARATOR !in text) return null
     val m = CODE_IN_TEXT.find(text) ?: return null
     val group = m.groups[1] ?: return null
     val code = group.value.uppercase(Locale.ROOT)

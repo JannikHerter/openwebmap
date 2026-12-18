@@ -16,6 +16,18 @@ import java.io.File
 /** Ports apps/web/src/search/intent.test.ts, against the same eval set. */
 class QueryIntentTest {
     @Test
+    fun `normalizes phrases across punctuation, spacing and accents`() {
+        assertEquals("station service", normalizeQuery(" STATION-Service "))
+        assertEquals("ouvert 24h/24", normalizeQuery("Ouvert 24h/24"))
+        assertEquals("pres d'ici", normalizeQuery("Pres d'ici"))
+        assertEquals("station service", normalizeQuery("station -- service"))
+        assertEquals("open now", normalizeQuery(" open\t now\n"))
+        assertEquals("cafe strasse", normalizeQuery("Café–Straße"))
+        assertEquals("", normalizeQuery("  -- "))
+        assertEquals("", normalizeQuery(""))
+    }
+
+    @Test
     fun `understands the queries of the eval set as the web app does`() {
         val cases = Json.parseToJsonElement(File("../../web/src/search/intent-cases.json").readText()) as JsonArray
         assertTrue(cases.size >= 80)

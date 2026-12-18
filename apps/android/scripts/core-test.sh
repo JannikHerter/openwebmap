@@ -5,6 +5,7 @@
 # test". Gradle stays the check before a commit (docs/android.md#core-tests-without-gradle).
 #
 #   apps/android/scripts/core-test.sh [<test> …]
+#   apps/android/scripts/core-test.sh --bench [<scenario prefix> …]   # host timings, not device tests
 #
 # <test>: a test class (NavigationSessionTest or org.openwebmap.app.core.nav.NavigationSessionTest),
 # a test file, or a folder of tests (app/src/test/java/org/openwebmap/app/core/nav). Without
@@ -147,6 +148,12 @@ mapfile -t main_files < <(plain_files "$main_src/core")
 
 # the chosen test files and the test packages they are in
 chosen=() classes=()
+bench=()
+if [[ ${1:-} == --bench ]]; then
+  bench=(org.openwebmap.app.benchmarks.RunnerKt "${@:2}")
+  main_files+=("$main_src/map/StyleLayers.kt" app/src/androidTest/java/org/openwebmap/app/RouteReplay.kt benchmarks/*.kt)
+  set -- "$test_src/testing/Fakes.kt"
+fi
 class_of() { # <test file>: its class name
   local pkg
   pkg="$(sed -n 's/^package \([a-zA-Z0-9_.]*\).*/\1/p' "$1" | head -1)"
@@ -181,7 +188,7 @@ for f in "${test_files[@]}"; do compiled[$f]=1; done
 for f in "${chosen[@]}"; do
   [[ -n ${compiled[$f]:-} ]] && grep -q '@Test' "$f" && classes+=("$(class_of "$f")")
 done
-((${#classes[@]})) || die "no test class to run here among: $*"
+((${#classes[@]} + ${#bench[@]})) || die "no test class to run here among: $*"
 
 # --- compile -----------------------------------------------------------------------------
 args=(-nowarn -no-stdlib -no-reflect -jvm-target 17 -module-name app -Xplugin="$plugin" -cp "$libs_cp")
@@ -228,4 +235,7 @@ exec 8>&-
 
 # --- run ---------------------------------------------------------------------------------
 cd app
+if ((${#bench[@]})); then
+  exec java -Xms512m -Xmx512m -cp "$jar:src/test/resources:src/main/assets:$libs_cp" "${bench[@]}"
+fi
 exec java -cp "$jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"

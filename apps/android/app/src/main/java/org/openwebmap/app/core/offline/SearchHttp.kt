@@ -8,8 +8,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.CheckedSearchResponse
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.PhotonResponse
+import org.openwebmap.app.core.api.lenientJson
 import org.openwebmap.app.core.offline.search.GeocoderAnswer
 
 /** Search on the phone: answers the geocoder's requests ("/api/search/api", "…/reverse") from the regions' indexes. */
@@ -71,7 +74,8 @@ class SearchHttp(
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse = online.send(method, path, body, bearer, server)
 
-    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =
+        online.getBytes(pathAndQuery, maxBytes, server)
 
     /** Whether the next search will be answered by the phone (without asking the server first). */
     fun answersOnPhone(): Boolean = hasIndex() && (offlineFirst() || isDown(serverOf()))
@@ -125,29 +129,25 @@ class SearchHttp(
         } catch (_: ApiException) {
             null
         }
-        return answer?.takeIf(::fromGeocoder)
+        return answer?.let(::fromGeocoder)
     }
 
     /**
-     * Whether this is the geocoder's word: its FeatureCollection, or its 400 with a message (a
+     * The geocoder's word: its FeatureCollection, or its 400 with a message (a
      * request it refuses, which the phone would refuse too). Not a gateway's error page, a
      * proxy's "blocked" or some JSON a box in between made up.
      */
-    private fun fromGeocoder(answer: HttpResponse): Boolean {
-        if (!answer.ok && answer.status != 400) return false
-        if (!answer.body.trimStart().startsWith("{")) return false
-        val top = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull() ?: return false
-        return if (answer.ok) {
-            val features = top["features"] as? JsonArray ?: return false
-            (top["type"] as? JsonPrimitive)?.content == "FeatureCollection" && features.all(::isFeature) && readable(answer.body)
-        } else {
-            (top["message"] as? JsonPrimitive)?.isString == true
-        }
+    private fun fromGeocoder(answer: HttpResponse): HttpResponse? {
+        if (!answer.ok && answer.status != 400) return null
+        if (!answer.body.trimStart().startsWith("{")) return null
+        val top = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull() ?: return null
+        if (!answer.ok) return answer.takeIf { (top["message"] as? JsonPrimitive)?.isString == true }
+        val features = top["features"] as? JsonArray ?: return null
+        if ((top["type"] as? JsonPrimitive)?.content != "FeatureCollection" || !features.all(::isFeature)) return null
+        // Check the property types with the same decoder Geocoder uses, then hand it that result.
+        val data = runCatching { lenientJson.decodeFromString<PhotonResponse>(answer.body) }.getOrNull() ?: return null
+        return CheckedSearchResponse(answer, data)
     }
-
-    /** What `Geocoder` makes of it reads: the same decoder (a property of the wrong type is no answer). */
-    private fun readable(body: String): Boolean =
-        runCatching { org.openwebmap.app.core.api.lenientJson.decodeFromString<org.openwebmap.app.core.api.PhotonResponse>(body) }.isSuccess
 
     /** A feature the app can read (Geocoder.kt `PhotonFeature`): properties, and a point with two numbers. */
     private fun isFeature(f: kotlinx.serialization.json.JsonElement): Boolean {

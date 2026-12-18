@@ -38,6 +38,9 @@ class PolylineTest {
         val shape = fixtureJson("route/koeln-car.json")["trip"]!!.jsonObject["legs"]!!.jsonArray[0].jsonObject["shape"].text!!
         val line = decodePolyline(shape, 6)
         assertEquals(273, line.size)
+        assertEquals(line.take(2), decodePolyline(shape, 6, limit = 2))
+        assertEquals(line, decodePolyline(shape, 6, limit = 300))
+        assertEquals(emptyList<LngLat>(), decodePolyline(shape, 6, limit = 0))
         // Köln-Ehrenfeld to the trade fair in Deutz
         assertEquals(LngLat(6.918302, 50.951226), line.first())
         assertEquals(LngLat(6.980496, 50.942301), line.last())

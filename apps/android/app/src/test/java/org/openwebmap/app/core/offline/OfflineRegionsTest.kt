@@ -10,13 +10,19 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.Router
+import org.openwebmap.app.core.api.ValidatedRouteResponse
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import java.io.File
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class OfflineRegionsTest {
     private val nrw = OfflineRegion("nordrhein-westfalen", "Nordrhein-Westfalen", listOf(5.8, 50.3, 9.5, 52.6), 900, 800, "20261128T130000Z")
     private val koeln = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 12, 240, "20261128T130623Z")
@@ -193,6 +199,8 @@ class OfflineRegionsTest {
     private val serverRoute
         get() = """{"trip":{"legs":[{"shape":"$line","maneuvers":[{"type":1,"instruction":"Go.","length":0.1,"time":10,"begin_shape_index":0,"end_shape_index":1}]}],"summary":{"length":0.1,"time":10}}}"""
 
+    private val serverSummary
+        get() = """{"trip":{"legs":[{"shape":"$line"}],"summary":{"length":0.1,"time":10}}}"""
     private val request = """{"locations":[{"lon":6.9583,"lat":50.9413},{"lon":6.94,"lat":50.936}],"costing":"auto"}"""
     private val farRequest = """{"locations":[{"lon":6.9583,"lat":50.9413},{"lon":13.4,"lat":52.52}],"costing":"auto"}"""
     private val http = FakeHttp()
@@ -217,7 +225,9 @@ class OfflineRegionsTest {
     @Test
     fun `with a connection the server answers`() = runTest {
         http.on("/api/route/route") { ok("""$serverRoute""") }
-        assertEquals("""$serverRoute""", routing.postJson("/api/route/route", request).body)
+        val response = routing.postJson("/api/route/route", request)
+        assertEquals("""$serverRoute""", response.body)
+        assertEquals(dom, (response as ValidatedRouteResponse).decoded.trip!!.legs.single().points.first())
         assertEquals(emptyList<String>(), asked)
         assertFalse(routing.postJson("/api/route/route", request).local)
         // "no route" is an answer too: not one to ask the phone about
@@ -430,6 +440,125 @@ class OfflineRegionsTest {
         // the next route: the server's, its router being fine
         assertFalse(routing.postJson("/api/route/route", request).local)
         assertEquals(1, http.to("/api/route/route").size)
+    }
+
+    @Test
+    fun `a covered estimate needs a line and real metrics while a route to drive also needs turns`() = runTest {
+        val path = "/api/route/route"
+        val estimate = request.dropLast(1) + ""","directions_type":"none"}"""
+        http.on(path) { ok(serverSummary) }
+        val response = routing.postJson(path, estimate) as ValidatedRouteResponse
+        assertEquals(10.0, response.decoded.trip!!.summary.time, 0.0)
+        assertTrue(routing.postJsonToServer(path, estimate) is ValidatedRouteResponse)
+        assertTrue(asked.isEmpty())
+        assertTrue(routing.postJson(path, request).local)
+
+        for (invalid in listOf(
+            serverSummary.replace(line, "??"),
+            serverSummary.replace("0.1", "\"0.1\""),
+            serverSummary.replace("\"time\":10", "\"time\":-1"),
+            serverSummary.replace("\"time\":10", "\"time\":null"),
+        )) {
+            now += RoutingHttp.SERVER_DOWN_MS + 1
+            http.on(path) { ok(invalid) }
+            assertTrue(routing.postJson(path, estimate).local)
+        }
+    }
+
+    @Test
+    fun `mode estimates can come from an offline region without spoken instructions`() = runTest {
+        val engine = RoutingHttp(
+            http, regions = { listOf(koeln) }, tilesOf = { tiles },
+            engine = { _, _, body ->
+                assertTrue("\"directions_type\":\"none\"" in body)
+                ok(serverSummary)
+            },
+            offlineFirst = { true },
+        )
+        val router = Router(engine, { "en" }) { "" }
+        val times = router.modeDurations(listOf(dom, LngLat(6.94, 50.936)), RouteOptions(), skip = TravelMode.CAR)
+        assertEquals(mapOf(TravelMode.WALK to 10.0, TravelMode.BIKE to 10.0), times)
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `a covered comparison keeps validation and the deadline without failing over or marking the server down`() = runTest {
+        val path = "/api/route/route"
+        for (slow in listOf(false, true)) {
+            http.on(path) {
+                if (slow) delay(RoutingHttp.PATIENCE_MS + 1)
+                ok(if (slow) serverRoute else """{"trip":{}}""")
+            }
+            try {
+                routing.postJsonToServer(path, request)
+                fail("expected the comparison to be unavailable")
+            } catch (_: ApiException) {
+                assertEquals(if (slow) RoutingHttp.PATIENCE_MS else 0L, testScheduler.currentTime)
+            }
+            http.on(path) { ok(serverRoute) }
+            assertTrue(routing.postJson(path, request) is ValidatedRouteResponse)
+            assertTrue(asked.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a failed motorway speed match cannot mix graphs or queue a comparison on the phone`() = runTest {
+        val end = LngLat(6.94, 50.936)
+        val km = distanceM(dom, end) / 1000
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        val router = Router(routing, { "en" }) { "" }
+        http.on("/api/route/route") { ok(serverRoute.replace("\"summary\":{", "\"summary\":{\"has_highway\":true,")) }
+        val path = "/api/route/trace_attributes"
+        for (retry in listOf(false, true)) {
+            var attempts = 0
+            http.on(path) {
+                val body = it.body.orEmpty()
+                if ("edge.road_class" !in body || "date_time" in body) return@on ok("""{"edges":[{"length":$km}]}""")
+                attempts++
+                if (retry && "walk_or_snap" in body) HttpResponse(400, """{"error_code":443}""")
+                else HttpResponse(503, "")
+            }
+            val route = router.routes(listOf(dom, end), TravelMode.CAR, options).single()
+            assertEquals(if (retry) 2 else 1, attempts)
+            assertFalse(route.speedIncomplete)
+            assertNull(route.baselineTimeS)
+            // A failed comparison must not make the next real match skip the server.
+            assertFalse(routing.postJson(path, """{"encoded_polyline":"$line"}""").local)
+            assertTrue(asked.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a live ETA that only the server can give never queues behind offline routing`() = runTest {
+        val path = "/api/route/trace_route"
+        val shape = listOf(dom, LngLat(6.94, 50.936))
+        val router = Router(routing, { "en" }) { "" }
+        http.on(path) { HttpResponse(503, "") }
+        assertNull(router.liveTimeS(shape, TravelMode.CAR, RouteOptions()))
+        http.on(path) { ok(serverRoute) }
+        assertEquals(10.0, router.liveTimeS(shape, TravelMode.CAR, RouteOptions()))
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun `the phone computes an offline route once and still supplies road labels without a traffic comparison`() = runTest {
+        val engine = RoutingHttp(
+            http,
+            regions = { listOf(koeln) },
+            tilesOf = { tiles },
+            engine = { _, path, _ ->
+                asked += path
+                ok(if (path.endsWith("/route")) serverRoute else """{"edges":[{"names":["B 55"],"length":0.1}]}""")
+            },
+            offlineFirst = { true },
+        )
+        val route = Router(engine, { "en" }) { "" }
+            .routes(listOf(dom, LngLat(6.94, 50.936)), TravelMode.CAR, RouteOptions()).single()
+        assertTrue(route.onPhone)
+        assertNull(route.baselineTimeS)
+        assertEquals(listOf("B55"), route.via)
+        assertEquals(listOf("/api/route/route", "/api/route/trace_attributes"), asked)
+        assertTrue(http.requests.isEmpty())
     }
 
     @Test

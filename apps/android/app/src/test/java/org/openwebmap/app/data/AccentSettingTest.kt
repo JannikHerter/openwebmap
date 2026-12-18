@@ -21,6 +21,18 @@ class AccentSettingTest {
     }
 
     @Test
+    fun `idle camera saves preserve other settings including when both change together`() {
+        val settings = Settings(context)
+        val camera = Triple(6.96, 50.94, 13.0)
+        settings.update { it.copy(camera = camera) }
+        assertEquals(setOf("camera"), context.getSharedPreferences("settings", Context.MODE_PRIVATE).all.keys)
+        assertEquals(camera, Settings(context).prefs.value.camera)
+        settings.update { it.copy(accent = Accent.PURPLE, camera = camera.copy(third = 17.0)) }
+        settings.update { it.copy(camera = null) }
+        assertEquals(settings.prefs.value, Settings(context).prefs.value)
+    }
+
+    @Test
     fun `green without the device's colours until chosen, then kept`() {
         val first = Settings(context)
         assertEquals(Accent.GREEN, first.prefs.value.accent)

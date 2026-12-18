@@ -10,6 +10,8 @@ private const val DMS = """(\d{1,3})°\s*(?:(\d{1,2})['′]\s*)?(?:(\d{1,2}(?:[.
 private const val HDM = """([NSEWO])\s*(\d{1,3})°?\s+(\d{1,2}(?:[.,]\d+)?)['′]?"""
 
 private val DECIMAL = Regex("^$NUM\\s*[,; ]\\s*$NUM$")
+private val DECIMAL_COMMA = Regex("(\\d),(\\d)")
+private val FRACTION = Regex("[.,]\\d")
 private val DMS_PART = Regex(DMS)
 private val HDM_PAIR = Regex("^$HDM\\s*[,;]?\\s*$HDM$")
 
@@ -27,14 +29,15 @@ private fun dms(deg: String, min: String, sec: String, hemi: String): Double {
  * search/coords.ts.
  */
 fun parseCoordinates(text: String): LngLat? {
+    if (text.none { it.isDigit() }) return null
     val t = text.trim().uppercase(Locale.ROOT)
     // as written first ("52.5163,13.3777", which many apps copy without a space), then with
     // decimal commas turned into points ("52,5163 13,3777")
-    for (candidate in listOf(t, t.replace(Regex("(\\d),(\\d)"), "$1.$2"))) {
+    for (candidate in if (',' in t) listOf(t, t.replace(DECIMAL_COMMA, "$1.$2")) else listOf(t)) {
         val m = DECIMAL.find(candidate) ?: continue
         val (a, b) = m.destructured
         // both need decimals: "12 34" is more likely a house number search
-        if (!Regex("[.,]\\d").containsMatchIn(a) || !Regex("[.,]\\d").containsMatchIn(b)) continue
+        if (!FRACTION.containsMatchIn(a) || !FRACTION.containsMatchIn(b)) continue
         LngLat(num(b), num(a)).takeIf { it.isValid }?.let { return it }
     }
     val parts = DMS_PART.findAll(t).toList()

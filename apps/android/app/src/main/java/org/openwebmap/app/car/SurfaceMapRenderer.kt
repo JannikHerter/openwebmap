@@ -185,13 +185,13 @@ class SurfaceMapRenderer(
         if (notice.bounds != null) notice.onCamera(current.center, current.zoom)
     }
 
-    override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?) {
+    override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?, offline: Boolean) {
         val current = controller ?: return
-        val offline = (carContext.applicationContext as OwmApp).container.offline
-        val region = offlineMap?.let { path -> offline.installed.value.find { offline.mapFile(it).path == path } }
+        val store = (carContext.applicationContext as OwmApp).container.offline
+        val region = offlineMap?.let { path -> store.installed.value.find { store.mapFile(it).path == path } }
         notice?.setRegion(region?.bounds, carContext.getString(R.string.carNoOfflineMap))
         updateNotice()
-        current.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language, offlineMap)
+        current.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language, offlineMap, offline = offline)
     }
 
     override fun setRoutes(routes: List<Route>, selected: Int) {
@@ -231,8 +231,8 @@ class SurfaceMapRenderer(
         controller?.fit(box, (FIT_MARGIN_DP * density).roundToInt(), animate)
     }
 
-    override fun zoomBy(delta: Double, focus: PointF?) {
-        controller?.zoomBy(delta, focus)
+    override fun zoomBy(delta: Double, focus: PointF?, animate: Boolean) {
+        controller?.zoomBy(delta, focus, animate)
     }
 
     override fun destroy() {

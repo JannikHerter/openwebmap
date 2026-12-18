@@ -84,6 +84,21 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `a continuous pinch keeps up with the fingers even without a focus point`() {
+        renderer.ready()
+        map.onFix(Fix(COLOGNE))
+        repeat(4) { map.onZoomedByUser(0.25, null) }
+        assertEquals(16.0, follow.zoom, 1e-9)
+        assertFalse(follow.animate)
+        map.onMovedByUser()
+        map.zoomBy(1.0)
+        assertTrue(renderer.zoomAnimated)
+        repeat(4) { map.onZoomedByUser(-0.25, null) }
+        assertFalse(renderer.zoomAnimated)
+        assertEquals(0.0, renderer.zoomedBy, 1e-9)
+    }
+
+    @Test
     fun `the preview shows the offered routes and fits them`() {
         renderer.ready()
         map.onFix(Fix(COLOGNE))

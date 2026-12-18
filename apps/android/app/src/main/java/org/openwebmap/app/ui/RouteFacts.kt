@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.BreakdownPart
 import org.openwebmap.app.core.api.LezZone
@@ -50,6 +52,13 @@ import kotlin.math.roundToInt
  * What a route is made of (web: directions/RoadBreakdown.tsx) and the low-emission zones it
  * passes through (web: lez/RouteZones.tsx), under the routes of the directions panel.
  */
+
+/** A route's labels and usual time arrive later. Its immutable geometry is shared across those
+ * copies, while even an identical route from a manual refresh has new lists. */
+internal class IdentityKey<T : Any>(val value: T) {
+    override fun equals(other: Any?) = other is IdentityKey<*> && value === other.value
+    override fun hashCode() = System.identityHashCode(value)
+}
 
 private val LABELS = mapOf(
     "paved" to R.string.surfacePaved,
@@ -127,11 +136,15 @@ private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Loca
  * map; on a hike (`hikeDifficulty`: its SAC limit) also the hardest path and the distance per grade.
  */
 @Composable
-fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, hikeDifficulty: Int? = null) {
-    val data by produceState<RoadBreakdown?>(null, route, hikeDifficulty) { value = vm.roadBreakdown(route, hikeDifficulty) }
+fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: String, hikeDifficulty: Int? = null) {
+    val line = IdentityKey(route.shape)
+    // Reset the chart and its signal markers together when the requested trace changes.
+    val data by key(line, IdentityKey(route.maneuvers), route.costing, hikeDifficulty, server) {
+        produceState<RoadBreakdown?>(null) { value = vm.roadBreakdown(route, server, hikeDifficulty) }
+    }
     val walking = route.costing == "pedestrian"
     // the lights as small dots on the map (from zoom 13), while the route is shown
-    DisposableEffect(data, route) {
+    DisposableEffect(data, line, walking) {
         val signals = data?.signals.orEmpty()
         if (signals.isNotEmpty() && !walking) {
             val cum = cumulative(route.shape)
@@ -177,9 +190,9 @@ internal fun lezRuleOf(z: LezZone): Int = when {
 
 /** "Passes through Umweltzone Köln · green sticker required" (cars). */
 @Composable
-fun RouteZones(vm: AppViewModel, route: Route) {
+fun RouteZones(vm: AppViewModel) {
     val context = LocalContext.current
-    val zones by produceState(emptyList<LezZone>(), route) { value = vm.routeZones(route) }
+    val zones by vm.routeZones.collectAsStateWithLifecycle()
     if (zones.isEmpty()) return
     val title = stringResource(R.string.lowEmissionZones)
     // (a list with a name, as the web app's aria-label)

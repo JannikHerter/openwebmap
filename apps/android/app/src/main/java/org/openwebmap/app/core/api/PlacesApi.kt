@@ -339,10 +339,13 @@ const val STREET_TILES_MIN_ZOOM = 10
 /** How often a stop's card asks for its departures while it is on the screen. */
 const val DEPARTURES_REFRESH_MS = 60_000L
 
+private const val WEATHER_DIGITS = 4
+private const val AIR_DIGITS = 5
+
 class PlacesApi(private val http: Http, private val language: () -> String) {
-    private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>): T? {
+    private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>, server: String? = null): T? {
         val res = try {
-            http.get(path, query)
+            if (server == null) http.get(path, query) else http.getFromServer(path, query, server)
         } catch (_: ApiException) {
             return null
         }
@@ -352,8 +355,16 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     private fun coord(v: Double, digits: Int) = String.format(Locale.ROOT, "%.${digits}f", v)
 
+    // A tile and the search index can represent the same spot at slightly different
+    // coordinates. Compare what each service actually receives, including rounding.
+    private fun samePoint(a: LngLat, b: LngLat, digits: Int) =
+        a == b || (coord(a.lon, digits) == coord(b.lon, digits) && coord(a.lat, digits) == coord(b.lat, digits))
+
+    internal fun sameWeatherPoint(a: LngLat, b: LngLat) = samePoint(a, b, WEATHER_DIGITS)
+    internal fun sameAirPoint(a: LngLat, b: LngLat) = samePoint(a, b, AIR_DIGITS)
+
     /** Photos and a short description; null when the service has no answer. */
-    suspend fun media(place: Place): PlaceMedia? {
+    suspend fun media(place: Place, server: String = http.serverUrl): PlaceMedia? {
         val query = buildList {
             add("lat" to coord(place.lngLat.lat, 6))
             add("lon" to coord(place.lngLat.lon, 6))
@@ -368,7 +379,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             listOfNotNull(place.name, place.tags["name"]).filter { it.isNotBlank() }.distinct()
                 .joinToString(" / ").takeIf { it.isNotEmpty() }?.let { add("name" to it) }
         }
-        val media = get<PlaceMedia>("/api/places/v1/media", query) ?: return null
+        val media = get<PlaceMedia>("/api/places/v1/media", query, server) ?: return null
         // only images of our own proxy, and pages to open only over https
         return media.copy(
             photos = media.photos.filter { isProxiedImage(it.url) && (it.smallUrl == null || isProxiedImage(it.smallUrl)) && it.sourceUrl.startsWith("https://") },
@@ -382,9 +393,9 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
      * A nearby list row's thumbnail and one line (`brief=1`: no street photos, no travel guide;
      * web: CategoryPanel.tsx `rowMedia`). Null when the service has no answer (asked again next time).
      */
-    suspend fun rowMedia(tags: Map<String, String>): RowMedia? {
+    suspend fun rowMedia(tags: Map<String, String>, server: String = http.serverUrl): RowMedia? {
         val query = listOf("lang" to language(), "brief" to "1") + mediaQuery(tags)
-        return get<PlaceMedia>("/api/places/v1/media", query)?.let(::rowMediaOf)
+        return get<PlaceMedia>("/api/places/v1/media", query, server)?.let(::rowMediaOf)
     }
 
     /**
@@ -394,7 +405,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
      */
     suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
         if (points.isEmpty()) return emptyList()
-        val q = points.joinToString(";") { "${coord(it.lon, 4)},${coord(it.lat, 4)}" }
+        val q = points.joinToString(";") { "${coord(it.lon, WEATHER_DIGITS)},${coord(it.lat, WEATHER_DIGITS)}" }
         return get<WarningsResponse>(
             "/api/places/v1/warnings",
             listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
@@ -403,7 +414,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
     suspend fun air(at: LngLat): AirQuality? =
-        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, 5), "lon" to coord(at.lon, 5)))?.air
+        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.air
 
     /** The stations with a recent reading (Germany, Belgium); null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
@@ -415,26 +426,20 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The weather of the next days at a spot; null when there is none to be had. */
     suspend fun forecast(at: LngLat): Forecast? =
-        get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, 4), "lon" to coord(at.lon, 4)))?.takeIf { it.hours.isNotEmpty() }
+        get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, WEATHER_DIGITS), "lon" to coord(at.lon, WEATHER_DIGITS)))?.takeIf { it.hours.isNotEmpty() }
 
     /** The street photo nearest to `at` (web: StreetViewer's first request). */
-    suspend fun streetPicture(at: LngLat): StreetResult =
-        street("/api/places/v1/street", listOf("lat" to coord(at.lat, 6), "lon" to coord(at.lon, 6)))
+    suspend fun streetPicture(at: LngLat, server: String = http.serverUrl): StreetResult =
+        street("/api/places/v1/street", listOf("lat" to coord(at.lat, 6), "lon" to coord(at.lon, 6)), server)
 
     /** The one before or after in its sequence. */
-    suspend fun streetPicture(ref: StreetPictureRef): StreetResult {
+    suspend fun streetPicture(ref: StreetPictureRef, server: String = http.serverUrl): StreetResult {
         if (!STREET_ID.matches(ref.collection) || !STREET_ID.matches(ref.id)) return StreetResult.Failed
-        return street("/api/places/v1/street/${ref.collection}/${ref.id}", emptyList())
+        return street("/api/places/v1/street/${ref.collection}/${ref.id}", emptyList(), server)
     }
 
-    private suspend fun street(path: String, query: List<Pair<String, String>>): StreetResult {
-        val res = try {
-            http.get(path, query)
-        } catch (_: ApiException) {
-            return StreetResult.Failed
-        }
-        if (!res.ok) return StreetResult.Failed
-        val answer = runCatching { lenientJson.decodeFromString<StreetPictureResponse>(res.body) }.getOrNull() ?: return StreetResult.Failed
+    private suspend fun street(path: String, query: List<Pair<String, String>>, server: String): StreetResult {
+        val answer = get<StreetPictureResponse>(path, query, server) ?: return StreetResult.Failed
         val picture = answer.picture ?: return StreetResult.None
         // only images of our own proxy, and pages to open only over https
         if (!isProxiedImage(picture.url) || !picture.sourceUrl.startsWith("https://")) return StreetResult.Failed

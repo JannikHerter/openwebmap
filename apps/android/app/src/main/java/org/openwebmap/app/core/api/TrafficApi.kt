@@ -12,13 +12,13 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.simplifyLine
-import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
@@ -143,21 +143,25 @@ private const val MAX_DISTANCE_M = 40.0
  * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
  * points on the route, in driving order.
  */
-fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>): Boolean {
+fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>): Boolean =
+    eventOnRoute(geometry, LineIndex(route))
+
+internal fun eventOnRoute(geometry: EventGeometry, route: LineIndex): Boolean {
     val coords = geometry.points
-    if (coords.isEmpty() || route.size < 2) return false
-    val on = coords.mapIndexedNotNull { i, p ->
-        snapToLine(route, p)?.takeIf { it.distanceM <= MAX_DISTANCE_M }?.let { i to it }
+    // Only the first and last matches decide. A jam can follow the same road for hundreds
+    // of vertices between them, none of which needs a nearest-point search.
+    for (i in coords.indices) {
+        val first = route.near(coords[i], MAX_DISTANCE_M) ?: continue
+        if (coords.size == 1) return true
+        val last = (coords.lastIndex downTo i + 1).firstNotNullOfOrNull { route.near(coords[it], MAX_DISTANCE_M) }
+            ?: return false
+        if (last.alongM <= first.alongM) return false
+        // Same driving direction (excludes the opposite carriageway).
+        val eventBearing = bearingDeg(coords[i], coords[i + 1])
+        val routeBearing = bearingDeg(route.shape[first.index], route.shape[first.index + 1])
+        return angleDiff(eventBearing, routeBearing) < 60
     }
-    if (coords.size < 2) return on.isNotEmpty()
-    val a = on.firstOrNull() ?: return false
-    val b = on.last()
-    if (a === b) return false
-    // same driving direction (excludes the opposite carriageway)
-    if (b.second.alongM <= a.second.alongM) return false
-    val eventBearing = bearingDeg(coords[a.first], coords[a.first + 1])
-    val routeBearing = bearingDeg(route[a.second.index], route[a.second.index + 1])
-    return angleDiff(eventBearing, routeBearing) < 60
+    return false
 }
 
 /** Up to this many points per request (the service takes 20,000 characters of polyline). */
@@ -190,6 +194,8 @@ data class SourcesResponse(val sources: List<SourceStatus> = emptyList(), val li
 const val SOURCES_REFRESH_MS = 30_000L
 
 class TrafficApi(private val http: Http) {
+    internal val serverUrl: String get() = http.serverUrl
+
     private fun bboxParam(b: BBox) =
         listOf(b.west, b.south, b.east, b.north).joinToString(",") { "%.4f".format(Locale.ROOT, it) }
 
@@ -259,9 +265,11 @@ class TrafficApi(private val http: Http) {
      * The reports that matter for driving a route now: active, on the route in its direction,
      * and not plain roadworks notices (the web app's "traffic on this route").
      */
-    suspend fun eventsOnRoute(shape: List<LngLat>): List<TrafficEvent> =
-        eventsAlong(shape).filter {
-            it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, shape)
+    suspend fun eventsOnRoute(shape: List<LngLat>): List<TrafficEvent> = eventsOnRoute(LineIndex(shape))
+
+    internal suspend fun eventsOnRoute(line: LineIndex): List<TrafficEvent> =
+        eventsAlong(line.shape).filter {
+            it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, line)
         }
 
     /**
@@ -269,8 +277,12 @@ class TrafficApi(private val http: Http) {
      * piece can't be looked up: an incomplete check must not read as "none" (web:
      * useRouteIncidents.ts, planned).
      */
-    suspend fun plannedOnRoute(shape: List<LngLat>, at: Long): List<TrafficEvent> =
-        eventsAlong(shape, at = at).filter { eventOnRoute(it.geometry, shape) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
+    suspend fun plannedOnRoute(shape: List<LngLat>, at: Long): List<TrafficEvent> {
+        val events = eventsAlong(shape, at = at)
+        if (events.isEmpty()) return emptyList()
+        val line = LineIndex(shape)
+        return events.filter { eventOnRoute(it.geometry, line) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
+    }
 
     private fun flowQuery(bbox: BBox, zoom: Double) =
         listOf("bbox" to bboxParam(bbox), "zoom" to floor(zoom).toInt().toString())
@@ -295,12 +307,14 @@ class TrafficApi(private val http: Http) {
      * date for these speeds (the service restarted, or sources added measuring sites): fetch
      * them again.
      */
-    suspend fun flow(bbox: BBox, zoom: Double, shapes: FlowShapes): List<FlowSegment>? {
+    suspend fun flow(bbox: BBox, zoom: Double, shapes: FlowShapes): List<FlowSegment>? =
+        joinFlow(shapes, flowSpeeds(bbox, zoom))
+
+    internal suspend fun flowSpeeds(bbox: BBox, zoom: Double): FlowSpeedsResponse {
         val res = http.get("/api/traffic/v1/flow/speeds", flowQuery(bbox, zoom))
         if (!res.ok) throw ApiException("traffic flow speeds: HTTP ${res.status}")
-        val speeds = runCatching { lenientJson.decodeFromString<FlowSpeedsResponse>(res.body) }.getOrNull()
+        return runCatching { lenientJson.decodeFromString<FlowSpeedsResponse>(res.body) }.getOrNull()
             ?: throw ApiException("traffic flow speeds: unreadable answer")
-        return joinFlow(shapes, speeds)
     }
 }
 

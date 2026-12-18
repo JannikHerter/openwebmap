@@ -18,17 +18,20 @@ import org.openwebmap.app.core.contours.DemTile
 import org.openwebmap.app.core.contours.contourVectorTile
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The contour tiles the map's HTTP client computes instead of asking a server. */
 class ContourCallsTest {
     private val slope = DemSource { _, x, _ -> DemTile(64, 64, FloatArray(64 * 64) { (x * 64 + it % 64) % 1000f }) }
-    private val request = Request.Builder().url(
-        contourTilesUrl("https://example.org/maps").replace("{z}", "13").replace("{x}", "4254").replace("{y}", "2742"),
+    private fun request(x: Int) = Request.Builder().url(
+        contourTilesUrl("https://example.org/maps").replace("{z}", "13").replace("{x}", "$x").replace("{y}", "2742"),
     ).build()
+    private val request = request(4254)
 
     private fun Call.start() = CompletableFuture<Response>().also { answer ->
         enqueue(object : Callback {
@@ -63,26 +66,34 @@ class ContourCallsTest {
 
     @Test
     fun `a cancelled tile ends its terrain reads and makes room for the next`() {
-        val reading = CountDownLatch(4 * 9)
-        val stopped = CountDownLatch(4 * 9)
+        // Four tiles far enough apart to share no terrain tile: requests for the same tile share
+        // their reads, so only different tiles fill all four places.
+        val tiles = List(4) { request(4254 + 10 * it) }
+        val reached = ConcurrentHashMap.newKeySet<Int>()
+        val reading = CountDownLatch(tiles.size)
+        val began = AtomicInteger()
+        val ended = AtomicInteger()
         val held = AtomicBoolean(true)
         val calls = ContourCalls(OkHttpClient()) {
             DemSource { z, x, y ->
                 if (!held.get()) return@DemSource slope.dem(z, x, y)
-                reading.countDown()
-                try { awaitCancellation() } finally { stopped.countDown() }
+                began.incrementAndGet()
+                if (reached.add(x / 5)) reading.countDown()
+                try { awaitCancellation() } finally { ended.incrementAndGet() }
             }
         }
-        val started = List(4) { calls.newCall(request) }
+        val started = tiles.map { calls.newCall(it) }
         val answers = started.map { it.start() }
         assertTrue(reading.await(10, TimeUnit.SECONDS))
         held.set(false)
         started.forEach(Call::cancel)
-        assertTrue(stopped.await(10, TimeUnit.SECONDS))
         for (answer in answers) {
             val e = runCatching { answer.get(10, TimeUnit.SECONDS) }.exceptionOrNull()
             assertTrue((e as ExecutionException).cause is IOException)
         }
+        // a call fails only once its coroutine is done, terrain reads included
+        assertTrue(began.get() >= tiles.size)
+        assertEquals(began.get(), ended.get())
         assertEquals(200, calls.newCall(request).start().get(10, TimeUnit.SECONDS).code)
     }
 }

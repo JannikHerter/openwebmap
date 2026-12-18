@@ -72,7 +72,7 @@ fun fold(s: String): String {
                 'đ'.code, 'Đ'.code -> out.append('d')
                 'ł'.code, 'Ł'.code -> out.append('l')
                 'ı'.code -> out.append('i')
-                else -> out.append(lowercase(c))
+                else -> if (c < 0x80) out.append(Character.toLowerCase(c.toChar())) else out.append(lowercase(c))
             }
         }
     }
@@ -83,20 +83,26 @@ fun fold(s: String): String {
 private fun lowercase(c: Int): String = String(Character.toChars(c)).lowercase(java.util.Locale.ROOT)
 
 /** Lucene's GermanNormalizationFilter: "ae", "oe", "ue" lose the "e" unless after a diphthong. */
-private fun germanDigraphs(s: CharSequence): String {
-    val out = StringBuilder(s.length)
+private fun germanDigraphs(s: StringBuilder): String {
+    // This pass only drops letters. Move the rest down in the existing buffer.
+    var end = 0
     // 0: none, 1: after a vowel that takes an umlaut, 2: after another vowel
     var st = 0
-    for (c in s) {
-        when (c) {
-            'a', 'o' -> { st = 1; out.append(c) }
-            'u' -> { st = if (st == 0) 1 else 2; out.append(c) }
-            'e' -> { if (st != 1) out.append(c); st = 2 }
-            'i', 'q', 'y' -> { st = 2; out.append(c) }
-            else -> { st = 0; out.append(c) }
+    for (i in s.indices) {
+        val c = s[i]
+        if (c != 'e' || st != 1) {
+            if (end != i) s[end] = c
+            end++
+        }
+        st = when (c) {
+            'a', 'o' -> 1
+            'u' -> if (st == 0) 1 else 2
+            'e', 'i', 'q', 'y' -> 2
+            else -> 0
         }
     }
-    return out.toString()
+    s.setLength(end)
+    return s.toString()
 }
 
 /**
@@ -104,42 +110,36 @@ private fun germanDigraphs(s: CharSequence): String {
  * alphanumerics) splits the word, and the joined form follows its parts when `joined`.
  */
 fun wordsFolded(s: String, joined: Boolean): List<String> {
-    val out = ArrayList<String>()
-    val cur = StringBuilder()
-    val parts = ArrayList<String>()
-    fun flush() {
-        if (cur.isNotEmpty()) {
-            parts += cur.toString()
-            cur.setLength(0)
+    val out = ArrayList<String>(4)
+    var start = -1
+    var firstPart = -1
+    fun flush(at: Int, inner: Boolean = false) {
+        if (inner && firstPart < 0) firstPart = out.size
+        if (start >= 0) out += s.substring(start, at)
+        start = -1
+        if (!inner && firstPart >= 0) {
+            if (out.size > firstPart + 1) out += out.subList(firstPart, out.size).joinToString("")
+            firstPart = -1
         }
-        if (parts.size > 1 && joined) {
-            val j = parts.joinToString("")
-            out.addAll(parts)
-            out += j
-        } else {
-            out.addAll(parts)
-        }
-        parts.clear()
     }
-    val cps = s.codePoints().toArray()
-    for ((i, c) in cps.withIndex()) {
+    var i = 0
+    while (i < s.length) {
+        val c = s.codePointAt(i)
+        val next = i + Character.charCount(c)
         if (isCjk(c)) {
-            flush()
-            out += String(Character.toChars(c))
+            flush(i)
+            out += s.substring(i, next)
         } else if (isAlphanumeric(c) || isCombiningMark(c)) {
-            cur.appendCodePoint(c)
+            if (start < 0) start = i
         } else {
-            val inner = (c == '-'.code || c == '\''.code || c == '’'.code || c == '.'.code || c == '/'.code) &&
-                cur.isNotEmpty() && cps.getOrNull(i + 1)?.let(::isAlphanumeric) == true
-            if (inner) {
-                parts += cur.toString()
-                cur.setLength(0)
-            } else {
-                flush()
-            }
+            val inner = joined && start >= 0 &&
+                (c == '-'.code || c == '\''.code || c == '’'.code || c == '.'.code || c == '/'.code) &&
+                next < s.length && isAlphanumeric(s.codePointAt(next))
+            flush(i, inner)
         }
+        i = next
     }
-    flush()
+    flush(i)
     return out
 }
 
@@ -147,17 +147,21 @@ fun wordsFolded(s: String, joined: Boolean): List<String> {
 fun words(s: String): List<String> = wordsFolded(fold(s), true)
 
 /** House numbers compare without spaces and case: "12 a" = "12A". */
-fun normHousenumber(s: String): String = buildString {
+fun normHousenumber(s: String): String = if (s.all { it in '0'..'9' }) s else buildString {
     s.codePoints().forEach { c -> if (!Character.isWhitespace(c) && !isRustWhitespace(c)) append(lowercase(c)) }
 }
 
 /** Postcodes compare without spaces and dashes: "1012 AB" = "1012ab". */
-fun normPostcode(s: String): String = buildString {
+fun normPostcode(s: String): String = if (s.all { it in '0'..'9' }) s else buildString {
     s.codePoints().forEach { c -> if (isAlphanumeric(c)) append(lowercase(c)) }
 }
 
 /** Folded text with words separated by single spaces (for whole-string comparisons). */
-fun normPhrase(s: String): String = wordsFolded(fold(s), false).joinToString(" ")
+fun normPhrase(s: String): String {
+    val folded = fold(s)
+    if (folded.all { it in 'a'..'z' || it in '0'..'9' }) return folded
+    return wordsFolded(folded, false).joinToString(" ")
+}
 
 /** Rust's `char::is_whitespace` (White_Space), which Java's isWhitespace misses for no-break spaces. */
 private fun isRustWhitespace(c: Int): Boolean =

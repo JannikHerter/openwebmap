@@ -31,6 +31,8 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -47,6 +49,9 @@ class FakeHttp(private val context: Context) : Http {
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         // (when it is sent, as a server would see it: one cancelled during the latency too)
         if (path.startsWith("/api/traffic/v1/")) query.firstOrNull { it.first == "bbox" }?.let { trafficBoxes += it.second }
+        when (path) {
+            "/api/places/v1/forecast", "/api/places/v1/warnings", "/api/places/v1/air" -> weatherRequests += path.substringAfterLast('/')
+        }
         // a little latency, as a network has: loading states get shown
         delay(30)
         if (path == "/api/search/api") searchAsked += query.toMap()
@@ -154,6 +159,14 @@ class FakeHttp(private val context: Context) : Http {
     /** While set, the router's answers wait for it: a test looks at the screen meanwhile. */
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile
+    var routeFixture = "route-car.json"
+
+    /** Optional road labels can be much slower than the actual directions. */
+    @Volatile
+    var labelsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    val labelsRequested = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val labelsCancelled = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     /** The live location relay: while `liveForgets`, it no longer knows a share (it has ended). */
     @Volatile
@@ -194,8 +207,18 @@ class FakeHttp(private val context: Context) : Http {
         // long enough to see the screen while routes load
         delay(if (path == "/api/route/route") 300 else 30)
         if (path == "/api/route/route") routesHeld?.await()
+        if (path == "/api/route/trace_attributes" && "\"edge.names\"" in body) labelsHeld?.let { gate ->
+            labelsRequested.complete(Unit)
+            try {
+                gate.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (e !is kotlinx.coroutines.TimeoutCancellationException) labelsCancelled.complete(Unit)
+                throw e
+            }
+            return HttpResponse(200, """{"edges":[{"names":["Teststraße"],"length":1.0}]}""")
+        }
         return when (path) {
-            "/api/route/route" -> HttpResponse(200, fixture("route-car.json"))
+            "/api/route/route" -> HttpResponse(200, fixture(routeFixture))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
