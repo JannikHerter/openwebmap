@@ -1064,10 +1064,19 @@ still asked of the server. A route the phone computed by car says so on the dire
 ("without live traffic and closures", `Route.onPhone`; by bike and on foot, where live
 traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
-takes such a route as "faster": its time has no jams in it, the current route's has. While
-the app is offline, navigation does not look for a faster way at all, and the traffic shown
-before (on the map, and ahead on the route) is hidden: it is not of now. Navigation reroutes the same way, so a trip that began
-online goes on in a dead zone. When the map centre falls outside the downloaded regions
+takes such a route as "faster": its time has no jams in it, the current route's has.
+
+Navigation keeps what it heard of the traffic for while it hears nothing (`KnownTraffic`):
+the reports on the route, and the closures within 5 km of it (`/v1/events/along?closing=1`,
+every ten minutes while online). Offline, a closure or roadworks still hold until their end
+time (at most a day after they were heard of); a jam's report and the busy stretches of the
+route line for a quarter of an hour, then they are hidden: they are not of now. The phone's
+router avoids the closures known of on a route by a motor vehicle (the 40 nearest its start,
+as `exclude_locations`; long ones too, which the server only avoids where it can); if that
+leaves no way, as for a destination behind one, it gives the way through. Offline,
+navigation looks for another way only round a closure ahead it knows of, never a "faster"
+one. Navigation reroutes the same way, so a trip that began online goes on in a dead zone.
+The map's traffic layer (phone and car) is still empty while offline. When the map centre falls outside the downloaded regions
 while offline, the badge explains the gap for five seconds (longer if requested in Android's
 accessibility settings), then shrinks to "Offline". It explains again after coverage returns
 and is lost or a new offline session starts. With offline mode on and a connection, the

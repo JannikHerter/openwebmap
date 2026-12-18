@@ -4,14 +4,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.validatedRoute
+import org.openwebmap.app.core.geo.LngLat
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /** A router on the phone: answers Valhalla's requests from a region's routing tiles. */
 fun interface RouteEngine {
@@ -40,6 +45,11 @@ class RoutingHttp(
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** The server set: one that gave no answer says nothing of the next one set. */
     private val serverOf: () -> String = { "" },
+    /**
+     * Where a route by a motor vehicle that the phone finds must not go, from where it starts:
+     * the closures last heard of (`KnownTraffic`), which the server's router knows by itself.
+     */
+    private val avoid: (from: LngLat) -> List<ExcludedSpot> = { emptyList() },
 ) : Http {
     /**
      * Until when the server counts as not answering, per server and endpoint: the road names of
@@ -68,7 +78,15 @@ class RoutingHttp(
      * The phone's answer: the first region's that is a route (or whatever was asked for); if
      * none has one, what the first said (its "no path" is the answer then).
      */
-    private suspend fun phone(tiles: List<File>, path: String, body: String): HttpResponse = withContext(engineThread) {
+    private suspend fun phone(tiles: List<File>, path: String, body: String): HttpResponse {
+        // round the closures known of; if that leaves no way (the destination lies behind
+        // one), the way through: the server's router, too, only avoids a closure where it can
+        val avoiding = avoiding(path, body) ?: return engine(tiles, path, body)
+        val round = engine(tiles, path, avoiding)
+        return if (round.ok) round else engine(tiles, path, body)
+    }
+
+    private suspend fun engine(tiles: List<File>, path: String, body: String): HttpResponse = withContext(engineThread) {
         var first: HttpResponse? = null
         for (file in tiles) {
             val answer = engine.answer(file, path, body)
@@ -77,6 +95,29 @@ class RoutingHttp(
         }
         val no = first ?: HttpResponse(400, """{"error":"offline routing failed","error_code":0}""")
         HttpResponse(no.status, no.body, local = true)
+    }
+
+    /**
+     * A route request by a motor vehicle with the closures to avoid added to its own
+     * `exclude_locations`; null when there are none, or for any other request (a trace follows
+     * a line that was driven, a bike or a walker may pass a closure for cars).
+     */
+    private fun avoiding(path: String, body: String): String? {
+        if (path.substringAfterLast('/') != "route") return null
+        val request = top(body) ?: return null
+        if ((request["costing"] as? JsonPrimitive)?.contentOrNull !in MOTOR_COSTINGS) return null
+        val from = requestPoints(body).firstOrNull() ?: return null
+        val spots = avoid(from).ifEmpty { return null }
+        val own = (request["exclude_locations"] as? JsonArray).orEmpty()
+        val added = spots.take(MAX_PHONE_EXCLUDED - own.size).map { spot ->
+            buildJsonObject {
+                put("lon", spot.lon)
+                put("lat", spot.lat)
+                spot.heading?.let { put("heading", it) }
+                spot.headingTolerance?.let { put("heading_tolerance", it) }
+            }
+        }.ifEmpty { return null }
+        return JsonObject(request + ("exclude_locations" to JsonArray(own + added))).toString()
     }
 
     /** The answer as a JSON object, or null for anything else. */
@@ -145,6 +186,12 @@ class RoutingHttp(
 
     companion object {
         private val SUMMARY_REQUEST = Regex("\"directions_type\"\\s*:\\s*\"none\"")
+
+        /** Valhalla's costings that closures for traffic apply to. */
+        private val MOTOR_COSTINGS = setOf("auto", "motorcycle", "motor_scooter", "truck", "bus", "taxi")
+
+        /** `max_exclude_locations` of valhalla-offline.json. */
+        private const val MAX_PHONE_EXCLUDED = 150
 
         // what Valhalla's answers have in them
         private val ROUTER_ERROR = Regex("\"error_code\"\\s*:\\s*[0-9]")

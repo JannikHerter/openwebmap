@@ -94,14 +94,24 @@ class NavigationSessionTest {
     /** The traffic service's answer for the route: the reports near it. */
     private var reports: List<JsonObject> = emptyList()
 
+    /** Its answer for the closures around the route (`closing=1`); null: the same as `reports`. */
+    private var closuresAround: List<JsonObject>? = null
+
+    /** What the session heard of the traffic (on the test's virtual time). */
+    private lateinit var known: KnownTraffic
+
+    /** The lookups of the reports on the route (not of the closures around it). */
+    private fun onRouteLookups() = http.to("/api/traffic/v1/events/along").filter { it.param("closing") == null }
+
     /** Virtual time of each route request (reroutes and "is there a faster way"). */
     private val routeRequestsAt = ArrayList<Long>()
     private var now: () -> Long = { 0 }
 
     @Before
     fun server() {
-        http.on("/api/traffic/v1/events/along") {
-            ok(buildJsonObject { put("type", "FeatureCollection"); putJsonArray("features") { reports.forEach { add(it) } } }.toString())
+        http.on("/api/traffic/v1/events/along") { request ->
+            val answer = if (request.param("closing") == "1") closuresAround ?: reports else reports
+            ok(buildJsonObject { put("type", "FeatureCollection"); putJsonArray("features") { answer.forEach { add(it) } } }.toString())
         }
         http.on("/api/route/trace_attributes") { request ->
             val wanted = request.json.at("filters", "attributes")!!.jsonArray.map { it.text }
@@ -154,8 +164,9 @@ class NavigationSessionTest {
         // the scope the app gives the session: it outlives the screens, here the test ends it
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
         now = { testScheduler.currentTime }
+        known = KnownTraffic { testScheduler.currentTime }
         try {
-            Nav(this, NavigationSession(scope, router, traffic, strings, voice) { trafficKnown }).block()
+            Nav(this, NavigationSession(scope, router, traffic, strings, voice, known) { trafficKnown }).block()
         } finally {
             scope.cancel()
         }
@@ -187,7 +198,17 @@ class NavigationSessionTest {
      * A report of the traffic service on the route, between two distances along it: the recorded
      * closure of traffic/event-autobahn-closure.json, moved onto this route.
      */
-    private fun report(id: String, kind: String, fromM: Double, toM: Double, blocking: Boolean = false, title: String = "A57 – Stau"): JsonObject {
+    private fun report(
+        id: String,
+        kind: String,
+        fromM: Double,
+        toM: Double,
+        blocking: Boolean = false,
+        title: String = "A57 – Stau",
+        /** A long closure the router only avoids where it can. */
+        penalized: Boolean = false,
+        endsAt: String? = null,
+    ): JsonObject {
         val recorded = fixtureJson("traffic/event-autobahn-closure.json")
         val from = cum.indexOfFirst { it >= fromM }
         val to = cum.indexOfFirst { it >= toM }
@@ -196,7 +217,8 @@ class NavigationSessionTest {
             "kind" to JsonPrimitive(kind),
             "title" to JsonPrimitive(title),
             "blocking" to JsonPrimitive(blocking),
-        )
+            "penalized" to JsonPrimitive(penalized),
+        ) + listOfNotNull(endsAt?.let { "endsAt" to JsonPrimitive(it) })
         val geometry = buildJsonObject {
             put("type", "LineString")
             putJsonArray("coordinates") {
@@ -900,18 +922,18 @@ class NavigationSessionTest {
         settle()
         // no live speeds on these roads when the answer was recorded
         assertEquals(emptyList<Any>(), state.congestion)
-        assertEquals(1, http.to("/api/traffic/v1/events/along").size)
+        assertEquals(1, onRouteLookups().size)
 
         congestion = "trace/utrecht-a27-congestion.json"
         advance(119_999)
         assertEquals(emptyList<Any>(), state.congestion)
         advance(1)
         assertEquals(listOf(CongestionLevel.MODERATE, CongestionLevel.JAM), state.congestion.map { it.level })
-        assertEquals(2, http.to("/api/traffic/v1/events/along").size)
+        assertEquals(2, onRouteLookups().size)
     }
 
     @Test
-    fun `gone offline, the jams of before go with the next position`() = navTest {
+    fun `gone offline, the jams of before stay a while and then go with the next position`() = navTest {
         http.on("/api/route/trace_attributes") { request ->
             val wanted = request.json.at("filters", "attributes")!!.jsonArray.map { it.text }
             if ("edge.speeds_non_faded" in wanted) ok(fixture("trace/utrecht-a27-congestion.json")) else null
@@ -919,8 +941,15 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions())
         settle()
         assertTrue(state.congestion.isNotEmpty())
-        // no connection any more: not two minutes later, but now
+        // no connection any more: what was heard a moment ago still holds
         trafficKnown = false
+        session.onFix(fix(onRoute(100.0)))
+        assertTrue(state.congestion.isNotEmpty())
+        // heard of a quarter of an hour ago: not of now. Gone with the position, not only
+        // with the next look of the loop
+        advance(LIVE_REPORT_KEEP_MS - 60_000)
+        assertTrue(state.congestion.isNotEmpty())
+        advance(60_001)
         session.onFix(fix(onRoute(100.0)))
         assertEquals(emptyList<Any>(), state.congestion)
     }
@@ -1177,21 +1206,97 @@ class NavigationSessionTest {
     }
 
     @Test
-    fun `gone offline in a tunnel, the jams of before go at once`() = navTest {
+    fun `gone offline in a tunnel, the jams of before go with a look of the loop, without a position`() = navTest {
         http.on("/api/route/trace_attributes") { request ->
             val wanted = request.json.at("filters", "attributes")!!.jsonArray.map { it.text }
             if ("edge.speeds_non_faded" in wanted) ok(fixture("trace/utrecht-a27-congestion.json")) else null
         }
         session.start(route, trip, RouteOptions())
         settle()
-        assertTrue(state.congestion.isNotEmpty())
-        // no position comes (a tunnel), and the connection goes
         trafficKnown = false
         session.onTrafficKnownChanged()
+        assertTrue(state.congestion.isNotEmpty())
+        // the loop's looks every two minutes: the first one after a quarter of an hour drops them
+        advance(16 * 60_000L)
         assertEquals(emptyList<Any>(), state.congestion)
-        // the next look of the loop draws nothing again
-        advance(120_000)
-        assertEquals(emptyList<Any>(), state.congestion)
+    }
+
+    @Test
+    fun `offline, a closure ahead stays until its end, a jam for a quarter of an hour`() = navTest {
+        val endsAt = java.time.Instant.ofEpochMilli(30 * 60_000L).toString()
+        reports = listOf(
+            report("jam", "jam", fromM = 3_000.0, toM = 3_300.0),
+            report("closed", "closure", fromM = 5_000.0, toM = 5_300.0, blocking = true, endsAt = endsAt),
+        )
+        session.start(route, trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(1_000.0)))
+        assertEquals("jam", state.ahead?.event?.id)
+        // the connection goes: the jam was heard of a moment ago
+        trafficKnown = false
+        session.onTrafficKnownChanged()
+        session.onFix(fix(onRoute(1_000.0)))
+        assertEquals("jam", state.ahead?.event?.id)
+        // a quarter of an hour later the jam says nothing; the closure still holds
+        driveOn(LIVE_REPORT_KEEP_MS + 1_000)
+        session.onFix(fix(onRoute(1_000.0)))
+        assertEquals("closed", state.ahead?.event?.id)
+        // until its end
+        driveOn(30 * 60_000L - LIVE_REPORT_KEEP_MS)
+        session.onFix(fix(onRoute(1_000.0)))
+        assertNull(state.ahead)
+    }
+
+    @Test
+    fun `offline, the phone's router is asked for a way round a closure ahead`() = navTest {
+        reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true))
+        // the phone's own answer (no traffic in it)
+        http.on("/api/route/route") { HttpResponse(200, otherWay(timeS = 1_500.0), local = true) }
+        http.on("/api/route/trace_route") { HttpResponse(200, withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0), local = true) }
+        session.start(route, trip, RouteOptions())
+        settle()
+        trafficKnown = false
+        session.onTrafficKnownChanged()
+        session.onFix(fix(onRoute(30.0)))
+        assertEquals("closed", state.ahead?.event?.id)
+        driveOn(180_000)
+        assertSameLine(otherWayShape(), state.route.shape)
+        assertEquals(NavNotice.ClosedAhead, state.notice)
+    }
+
+    @Test
+    fun `offline, a long closure ahead is gone round too, which the server only avoids where it can`() = navTest {
+        reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, penalized = true))
+        http.on("/api/route/route") { HttpResponse(200, otherWay(timeS = 1_500.0), local = true) }
+        http.on("/api/route/trace_route") { HttpResponse(200, withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0), local = true) }
+        session.start(route, trip, RouteOptions())
+        settle()
+        // online it is the server's to weigh: no way round is asked for
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        assertSame(route, state.route)
+        trafficKnown = false
+        session.onTrafficKnownChanged()
+        driveOn(180_000)
+        assertEquals(NavNotice.ClosedAhead, state.notice)
+    }
+
+    @Test
+    fun `the closures around the route are looked up for the phone's router, every ten minutes`() = navTest {
+        val near = report("near", "closure", fromM = 2_000.0, toM = 2_200.0, blocking = true)
+        closuresAround = listOf(near)
+        session.start(route, trip, RouteOptions())
+        settle()
+        val around = http.to("/api/traffic/v1/events/along").filter { it.param("closing") == "1" }
+        assertEquals(1, around.size)
+        assertEquals("5000", around.single().param("within"))
+        assertEquals(listOf("near"), known.closures().map { it.id })
+        // lifted meanwhile: forgotten with the next lookup, ten minutes on
+        closuresAround = emptyList()
+        advance(9 * 60_000L)
+        assertEquals(listOf("near"), known.closures().map { it.id })
+        advance(2 * 60_000L)
+        assertEquals(emptyList<String>(), known.closures().map { it.id })
     }
 
     @Test
@@ -1756,7 +1861,7 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions(), simulation = Simulation())
         drive(30)
         assertNotNull(state.fix)
-        val firstTripAsked = http.to("/api/traffic/v1/events/along").size
+        val firstTripAsked = onRouteLookups().size
         assertEquals(1, firstTripAsked)
 
         val other = routeFixture(throughTheCentre, id = "r1")
@@ -1776,7 +1881,7 @@ class NavigationSessionTest {
         // the first trip's simulation and lookups are gone: no positions, one lookup per round
         assertNull(state.fix)
         assertEquals(GpsProblem.WAITING, state.gps)
-        assertEquals(firstTripAsked + 2, http.to("/api/traffic/v1/events/along").size)
+        assertEquals(firstTripAsked + 2, onRouteLookups().size)
         assertEquals(said, voice.said.size)
         assertSame(other, state.route)
     }

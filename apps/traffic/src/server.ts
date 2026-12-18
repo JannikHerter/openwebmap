@@ -45,6 +45,9 @@ const MAX_PLANNED_AREA = 30;
  */
 const MAX_SUMMARY_AREA = 16;
 
+/** How far from a route `/v1/events/along?closing=1` looks: a detour's width. */
+const MAX_CLOSING_WITHIN_M = 5_000;
+
 export function createApp(deps: {
   state: TrafficState;
   live: LiveTrafficWriter;
@@ -168,6 +171,9 @@ export function createApp(deps: {
   /**
    * Events near a route: `line` is an encoded polyline (precision 5, up to ~1,500 km;
    * simplify it first), `within` metres (≤ 500). `active=1` and `at=<ISO time>` as above.
+   * `closing=1`: only the closures the router applies now (blocked or penalized), and then
+   * `within` up to 5,000 m: the closures a detour could run into, which the app's own router
+   * avoids when it routes without a connection.
    */
   app.get("/v1/events/along", (c) => {
     const encoded = c.req.query("line") ?? "";
@@ -187,12 +193,17 @@ export function createApp(deps: {
     for (let i = 1; i < line.length; i++)
       lengthM += distanceM(line[i - 1] as [number, number], line[i] as [number, number]);
     if (lengthM > 1_500_000) return c.json({ error: "line too long" }, 400);
-    const within = Math.max(20, Math.min(500, Number(c.req.query("within") ?? 100) || 100));
+    const closing = c.req.query("closing") === "1";
+    const within = Math.max(
+      20,
+      Math.min(closing ? MAX_CLOSING_WITHIN_M : 500, Number(c.req.query("within") ?? 100) || 100),
+    );
     const at = Date.parse(c.req.query("at") ?? "");
     c.header("cache-control", "public, max-age=60");
     return c.json(
       state.eventsAlong(new LineIndex(line, within), {
         activeOnly: c.req.query("active") === "1",
+        closingOnly: closing,
         ...(Number.isFinite(at) ? { plannedAt: at } : {}),
       }),
     );

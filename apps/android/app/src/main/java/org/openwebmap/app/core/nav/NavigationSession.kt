@@ -16,6 +16,8 @@ import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
 import org.openwebmap.app.core.api.TrafficApi
+import org.openwebmap.app.core.api.closesRoad
+import org.openwebmap.app.core.api.eventOnRoute
 import org.openwebmap.app.core.api.snapAhead
 import org.openwebmap.app.core.api.speedLimitAt
 import org.openwebmap.app.core.api.stopShapeIndices
@@ -35,6 +37,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
+import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
@@ -115,6 +118,9 @@ private val RETRY_MS = longArrayOf(5_000, 10_000, 20_000, 40_000, 60_000)
 
 /** Traffic reports on the route are looked up again this often while driving. */
 private const val INCIDENTS_REFRESH_MS = 120_000L
+
+/** The closures around the route (`CLOSURES_AROUND_M`) are looked up again this often: they are planned. */
+private const val CLOSURES_AROUND_REFRESH_MS = 600_000L
 
 /** How often a faster way is looked for (sooner in the simulation, to try it out). */
 private const val FASTER_CHECK_MS = 180_000L
@@ -276,9 +282,15 @@ class NavigationSession(
     private val strings: AppStrings,
     private val voice: Voice,
     /**
+     * What was heard of the traffic around the trip, for while nothing is heard: the closures
+     * hold until their end, a jam's report for a while. The phone's router avoids its closures.
+     */
+    private val known: KnownTraffic = KnownTraffic(),
+    /**
      * Whether routes come with the traffic of now. False while the app is offline (routes are
      * the phone's own, see `RoutingHttp`): then nothing is known that could make another way
-     * faster, and asking the phone's router every few minutes only costs battery.
+     * faster, and asking the phone's router every few minutes only costs battery. Only a
+     * closure ahead that is still known of is a reason to ask it (it avoids those).
      */
     private val trafficKnown: () -> Boolean = { true },
 ) {
@@ -374,6 +386,9 @@ class NavigationSession(
     private var laneMap: Map<Int, List<Lane>>? = null
     private var onRoute: List<PlacedEvent> = emptyList()
     private var allAhead: List<EventAhead> = emptyList()
+
+    /** When the route's busy stretches were last heard of (`known`'s clock); null: not yet. */
+    private var congestionAtMs: Long? = null
 
     // per trip
     /** Traffic reports announced already (kept across reroutes: the same jam once). */
@@ -475,6 +490,7 @@ class NavigationSession(
         laneMap = null
         onRoute = emptyList()
         allAhead = emptyList()
+        congestionAtMs = null
         routeJob?.cancel()
         routeJob = if (!route.mode.motorised) null else scope.launch {
             launch {
@@ -497,24 +513,44 @@ class NavigationSession(
             }
             launch {
                 val line = LineIndex(route.shape, cum)
+                // when the closures around the route were last looked up (`known`'s clock)
+                var aroundAtMs: Long? = null
                 while (true) {
                     if (!trafficKnown()) {
-                        // offline: what was known of the traffic before is not of now
-                        onRoute = emptyList()
-                        _state.update { if (it?.route === route) it.copy(congestion = emptyList()) else it }
+                        // offline: what still holds of what was heard (also on a route the
+                        // phone found meanwhile, round the closures it knows of)
+                        if (_state.value?.route === route) {
+                            onRoute = placeEvents(
+                                known.usable().filter { it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, line) },
+                                line,
+                            )
+                            dropStale()
+                        }
                         delay(INCIDENTS_REFRESH_MS)
                         continue
                     }
                     // a failed lookup keeps the last answer
                     try {
                         val found = traffic.eventsOnRoute(line)
+                        known.remember(found)
                         if (trafficKnown() && _state.value?.route === route) onRoute = placeEvents(found, line)
                     } catch (_: ApiException) {
+                    }
+                    // the closures a detour could run into, for when the phone has to find it
+                    if (aroundAtMs.let { it == null || known.now() - it >= CLOSURES_AROUND_REFRESH_MS }) {
+                        try {
+                            known.rememberClosuresAround(line, CLOSURES_AROUND_M.toDouble(), traffic.closuresAround(route.shape, CLOSURES_AROUND_M))
+                            aroundAtMs = known.now()
+                        } catch (_: ApiException) {
+                        }
                     }
                     try {
                         val spans = router.congestion(route)
                         // gone offline while asking: not drawn again
-                        if (trafficKnown()) _state.update { if (it?.route === route) it.copy(congestion = spans) else it }
+                        if (trafficKnown()) {
+                            congestionAtMs = known.now()
+                            _state.update { if (it?.route === route) it.copy(congestion = spans) else it }
+                        }
                     } catch (_: ApiException) {
                     }
                     delay(INCIDENTS_REFRESH_MS)
@@ -525,14 +561,29 @@ class NavigationSession(
     }
 
     /**
-     * The app went offline (or online): offline, the traffic known of before is not of now.
-     * Gone at once, not with the next position (a tunnel has none).
+     * The app went offline (or online). Offline, what was heard of the traffic stays only while
+     * it holds: a closure until its end, a jam's report and the busy stretches for
+     * `LIVE_REPORT_KEEP_MS`. What no longer does goes at once, not with the next position (a
+     * tunnel has none).
      */
     fun onTrafficKnownChanged() {
         if (trafficKnown()) return
-        onRoute = emptyList()
-        allAhead = emptyList()
-        _state.update { s -> s?.takeIf { it.congestion.isNotEmpty() || it.ahead != null }?.copy(congestion = emptyList(), ahead = null) ?: s }
+        dropStale()
+    }
+
+    /** Offline: drops what was heard of the traffic and no longer holds. */
+    private fun dropStale() {
+        onRoute = onRoute.filter { known.holds(it.event.id) }
+        val kept = onRoute.mapTo(HashSet()) { it.event.id }
+        allAhead = allAhead.filter { it.event.id in kept }
+        val jamsOld = congestionAtMs.let { it == null || known.now() - it > LIVE_REPORT_KEEP_MS }
+        _state.update { s ->
+            if (s == null) return@update null
+            var out = s
+            if (jamsOld && out.congestion.isNotEmpty()) out = out.copy(congestion = emptyList())
+            if (out.ahead != null && out.ahead.event.id !in kept) out = out.copy(ahead = null)
+            out
+        }
     }
 
     /** A fix from the device or the simulation. */
@@ -548,10 +599,12 @@ class NavigationSession(
         }
         val progress = progressAt(route, fix)
         if (!trafficKnown()) {
-            // gone offline since the last look: the reports and the jams of before are not
-            // of now, from this position on (not only from the next look in two minutes)
-            onRoute = emptyList()
-            if (s.congestion.isNotEmpty()) s = s.copy(congestion = emptyList())
+            // offline: of the reports and the jams heard of, only what still holds, from this
+            // position on (not only from the next look in two minutes)
+            onRoute = onRoute.filter { known.holds(it.event.id) }
+            if (s.congestion.isNotEmpty() && congestionAtMs.let { it == null || known.now() - it > LIVE_REPORT_KEEP_MS }) {
+                s = s.copy(congestion = emptyList())
+            }
         }
         allAhead = progress?.let { eventsAhead(onRoute, it.snap.alongM) } ?: emptyList()
         val shown = shownAhead(allAhead, route.shape)
@@ -976,11 +1029,12 @@ class NavigationSession(
             if (s.fix == null || s.status != RouteStatus.READY || !p.onRoute || s.arrived) continue
             // no position right now: the last one says nothing about where the car is
             if (s.gps != null) continue
-            // offline: no jams and no closures to know of
-            if (!trafficKnown()) continue
+            val online = trafficKnown()
             // a closure on the way ahead: any way round it, whatever the times say; also close
-            // to the end
-            val closures = closuresAhead(allAhead)
+            // to the end. Offline the phone's router avoids the long ones too (the server only
+            // where it can), and it is asked for nothing else: it knows no jams.
+            val closures = if (online) closuresAhead(allAhead) else allAhead.filter { closesRoad(it.event) && it.aheadM > 0 }.map { it.event }
+            if (!online && closures.isEmpty()) continue
             if (closures.isEmpty() && p.remainingM < FASTER_MIN_REMAINING_M) continue
             val rest = tripFrom(here(p.snap.point), s.waypoints, reachedStops)
             val reachedAsked = reachedStops
@@ -1020,8 +1074,9 @@ class NavigationSession(
                 soon = closures.isNotEmpty()
                 continue
             }
-            // gone offline while asking: the closures and times asked with are of before
-            if (!trafficKnown()) continue
+            // gone offline (or back online) while asking: the closures and times asked with
+            // are of before
+            if (trafficKnown() != online) continue
             // the position was lost while asking: the answer starts where the car no longer is
             if (now.gps != null) continue
             // … or the car left the route, or is at or past where the other way branches off:
