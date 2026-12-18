@@ -58,10 +58,11 @@ class OfflineMapNoticeTest {
         val gap = LngLat(9.1, 48.4)
         val area = OfflineRegion("area-1", bbox = listOf(9.0, 48.0, 9.5, 48.5), cells = listOf(cellAt(onRoute), cellAt(LngLat(9.4, 48.4))).sorted())
         notice.setRegion(area, message)
-        notice.onCamera(onRoute, 15.0)
-        val label = ArrayList<View>().also { map.findViewsWithText(it, message, View.FIND_VIEWS_WITH_TEXT) }.single()
-        assertEquals(View.GONE, label.visibility)
+        // (the label is found only while it shows)
         notice.onCamera(gap, 15.0)
+        val label = ArrayList<View>().also { map.findViewsWithText(it, message, View.FIND_VIEWS_WITH_TEXT) }.single()
         assertEquals(View.VISIBLE, label.visibility)
+        notice.onCamera(onRoute, 15.0)
+        assertEquals(View.GONE, label.visibility)
     }
 }
