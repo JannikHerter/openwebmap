@@ -183,6 +183,7 @@
     <string name="offlineOffer">Offline-Karte · %1$s</string>
     <string name="offlineSearchNeedsApp">%1$s · die Suche braucht eine neuere App</string>
     <string name="offlineDownloading">%1$s von %2$s</string>
+    <string name="offlineGoOnline">Online gehen</string>
     <string name="offlineFailed">Der Download wurde unterbrochen. Zum Fortsetzen erneut auf Herunterladen tippen.</string>
     <string name="offlineInstalled">Auf diesem Gerät</string>
     <string name="offlineInBackground">Ein Download läuft auch im Hintergrund weiter; ein unterbrochener Download wird dort fortgesetzt, wo er aufgehört hat.</string>
@@ -192,6 +193,7 @@
     <string name="offlineMaps">Offline-Karten</string>
     <string name="offlineMapsHint">Regionen auf diesem Gerät, für unterwegs ohne Verbindung</string>
     <string name="offlineMode">Offline-Modus</string>
+    <string name="offlineModeOff">Offline-Modus ist aus</string>
     <string name="offlineModeHint">Karten und Routen vom Gerät, auch mit Verbindung. Fahrten außerhalb seiner Regionen fragt die App weiter beim Server an.</string>
     <string name="offlineNoMapHere">Offline: Für diesen Kartenausschnitt ist keine Region heruntergeladen.</string>
     <string name="offlineNoneInstalled">Noch keine Region heruntergeladen.</string>
