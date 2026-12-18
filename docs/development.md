@@ -283,6 +283,16 @@ before this was added. Speed-ups built in:
 - no copy-on-write (`chattr +C`) for the build directories on btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
+For a larger region, `OSM_KEEP_EXTRACTS=0` keeps the merged PBF and frees the new
+country downloads once the merge succeeds. Run `scripts/data/download.sh osm` again
+with the same option to resume after a failure. Existing country caches stay in place.
+On Btrfs, `VALHALLA_BUILD_STORAGE=btrfs-zstd` enables compression for the temporary
+routing files and removes the loose tiles once the archives are complete.
+`VALHALLA_BUILD_HARD_CACHE=1` makes each graph reader evict old tiles as it
+loads new ones. Leave room for the largest tile in `VALHALLA_BUILD_CACHE_MB`
+(200 by default) and allow for other working memory on top of the caches. See the
+[measurements and build commands](research/2026-12-routing-build-capacity.md).
+
 The geocoder import (≤ 6 GB, container limit `GEOCODER_BUILD_MEMORY`) and the Valhalla build
 (~10–12 GB) at the same time peak at ~18 GB RAM; with Photon's import instead it was ~25 GB.
 On a 32 GB machine that fits; on a smaller one add swap/zram as a safety net (e.g.
@@ -339,6 +349,25 @@ node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --engine new=http://localhost:2322
 ```
 
+For an expansion, also run the following check on the local dumps before
+releasing them. It reads each configured file once, including shared files
+such as Switzerland and Liechtenstein. Install `zstd` for the streaming reader.
+
+```bash
+node apps/geocoder/eval/region.ts --dumps data/photon --per-kind 96 --seed 42
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
+  --engine new=http://localhost:2322 --by-country --out data/geocoder-eval/region-report.json
+```
+
+Each country gets up to 96 names, their five-character prefixes where possible,
+and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+sample counts and fails if a country has no usable samples. Alternate queries
+in each group use a map location 2 km away. To check for regressions in the
+existing countries, generate the set with the old region and run that same file
+against both indexes. Keep the four-country suite above for its other categories,
+including reverse lookup. Store the generated files locally as they include
+addresses and coordinates.
+
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 
@@ -378,9 +407,18 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   `COUNTRY_RELATIONS` (`regions.sh`), fetched from the OSM API (cached 30 days, ~55 MB).
   Geofabrik extracts cut boundary relations at their edge, and Valhalla drops a country
   whose outline doesn't close: the Netherlands' relation (2323309) includes the Caribbean
-  islands, so NL roads had no country until 2026-11-20. Check:
-  `sqlite3 data/valhalla/admins.sqlite "select name from admins where admin_level=2"` —
-  `build-routing.sh` warns when a country is missing.
+  islands, so NL roads had no country until 2026-11-20. A new graph build now fails
+  if a configured country is missing from
+  `sqlite3 data/valhalla/admins.sqlite "select iso_code from admins where admin_level=2"`.
+  The build also checks that `data/valhalla/region.inputs` lists the configured extracts
+  in order. Run `scripts/data/download.sh osm` after changing the region or if the stamp
+  is missing. This also handles older checkouts with a cached merge.
+  For a large region, set `OSM_BOUNDARY_OVERPASS` on the build host to the HTTPS URL
+  of an Overpass interpreter with historical data. The [local outline check](research/2026-12-twenty-country-trial.md#completing-the-borders)
+  uses the merged extract first and asks only for missing pieces. Use
+  `OSM_BOUNDARY_OVERPASS=offline` to require complete local borders without a request.
+  Set it for both download and routing, or pass it in `BUILD_ENV` for the whole build.
+  Other inputs such as elevation may still need the network.
 - **Elevation** — `use_hills` for bike/foot and `elevation_interval` on routes (the
   profiles): the build samples Skadi tiles from the public AWS bucket `elevation-tiles-prod`
   (kept in `data/valhalla-elevation`) and stores the heights in the graph, so the running
@@ -388,6 +426,17 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   card's ground height and the hiking Stages' climb come from the terrain archive
   (`packages/shared/src/terrain`).
   `BUILD_ELEVATION=0 scripts/data/build-routing.sh` builds without.
+
+For a one-country experiment with a populated checkout, the benchmark accepts a
+single PBF without changing `regions.sh`. It reuses the current admin database, time
+zones, speed defaults and local elevation tiles, so choose an area those files cover.
+The following replaces only `data/research/valhalla-build/lu` and leaves the running
+graph alone.
+
+```bash
+scripts/dev/heavy-lock.sh -- env CONFIG_EXTRA='{"mjolnir":{"max_cache_size":200000000}}' \
+  scripts/bench/valhalla-build/run.sh lu data/osm/luxembourg-latest.osm.pbf 3 1536m image
+```
 
 ## Useful things
 

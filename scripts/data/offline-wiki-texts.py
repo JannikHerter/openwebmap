@@ -28,13 +28,20 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from collections.abc import Iterable, Iterator
+from contextlib import closing
+from itertools import islice
 
 USER_AGENT = os.environ.get("WIKI_USER_AGENT", "offline-region-builder/1.0 (python-urllib)")
 DELAY_S = float(os.environ.get("WIKI_DELAY_S", "0.5"))
-# the country's languages (Photon's country codes) and English
-LANGUAGES = {"de": ["de"], "at": ["de"], "ch": ["de", "fr"], "nl": ["nl"], "be": ["nl", "fr"], "lu": ["fr", "de"], "fr": ["fr"]}
+# Article languages by Photon country code. English is always included.
+LANGUAGES = {
+    "de": ["de"], "at": ["de"], "ch": ["de", "fr"], "li": ["de"],
+    "nl": ["nl"], "be": ["nl", "fr"], "lu": ["fr", "de"], "fr": ["fr"],
+}
 WIKIDATA_BATCH = 50
 EXTRACT_BATCH = 20  # the API's limit for intros
+CACHE_BATCH = 500  # leave room for the timestamp under SQLite's older limit of 999 parameters
 SENTENCE_END = re.compile(r"[.!?](?:\s|$)")
 QID = re.compile(r"^Q[1-9][0-9]{0,11}$")
 WIKIPEDIA_TAG = re.compile(r"^([a-z-]{2,12}):(.+)$")
@@ -91,17 +98,23 @@ def open_cache(path: str) -> sqlite3.Connection:
     return db
 
 
-def fetch_entities(cache: sqlite3.Connection, qids: list[str], langs: set[str], fresh: float) -> None:
+def cached_rows(cache: sqlite3.Connection, sql: str, keys: Iterable[str], fresh: float) -> Iterator[tuple]:
+    """Look up just this region's keys in the shared cache. Only placeholders go into the SQL."""
+    it = iter(keys)
+    while batch := list(islice(it, CACHE_BATCH)):
+        placeholders = ",".join("?" for _ in batch)
+        yield from cache.execute(sql.format(keys=placeholders), (fresh, *batch))
+
+
+def fetch_entities(cache: sqlite3.Connection, qids: list[str], langs: set[str], fresh: float) -> dict[str, dict[str, str]]:
     """Sitelinks (article titles per language) of Wikidata items, into the cache.
 
     Asked for every language of LANGUAGES at once (the same request): an item cached for one
     country's build is cached for the others'.
     """
     asked = sorted({l for ls in LANGUAGES.values() for l in ls} | {"en"} | langs)
-    known = {
-        q for (q, had) in cache.execute("SELECT qid, sites FROM entity WHERE fetched >= ?", (fresh,))
-        if langs <= set(had.split())
-    }
+    rows = cached_rows(cache, "SELECT qid, sitelinks, sites FROM entity WHERE fetched >= ? AND qid IN ({keys})", qids, fresh)
+    known = {q: json.loads(links) for q, links, had in rows if langs <= set(had.split())}
     todo = [q for q in qids if q not in known]
     sites = "|".join(f"{l}wiki" for l in asked)
     for i in range(0, len(todo), WIKIDATA_BATCH):
@@ -115,6 +128,7 @@ def fetch_entities(cache: sqlite3.Connection, qids: list[str], langs: set[str], 
         for qid in batch:
             entity = body.get("entities", {}).get(qid, {})
             links = {k[: -len("wiki")]: v.get("title") for k, v in entity.get("sitelinks", {}).items() if v.get("title")}
+            known[qid] = links
             cache.execute(
                 "INSERT OR REPLACE INTO entity(qid, sitelinks, fetched, sites) VALUES (?, ?, ?, ?)",
                 (qid, json.dumps(links, ensure_ascii=False), now, " ".join(asked)),
@@ -123,12 +137,17 @@ def fetch_entities(cache: sqlite3.Connection, qids: list[str], langs: set[str], 
         print(f"    wikidata {min(i + WIKIDATA_BATCH, len(todo))}/{len(todo)}", file=sys.stderr, end="\r")
     if todo:
         print(file=sys.stderr)
+    return known
 
 
-def fetch_extracts(cache: sqlite3.Connection, lang: str, titles: list[str], fresh: float) -> None:
+def fetch_extracts(cache: sqlite3.Connection, lang: str, titles: list[str], fresh: float) -> dict[str, tuple[str, str] | None]:
     """Intros of Wikipedia articles of one language, into the cache (None: none, or a disambiguation)."""
-    known = {k for (k,) in cache.execute("SELECT key FROM extract WHERE key LIKE ? AND fetched >= ?", (f"{lang}:%", fresh))}
-    todo = [t for t in titles if f"{lang}:{t}" not in known]
+    prefix = f"{lang}:"
+    keys = (prefix + t for t in titles)
+    rows = cached_rows(cache, "SELECT key, text, title FROM extract WHERE fetched >= ? AND key IN ({keys})", keys, fresh)
+    # A cached negative answer counts as known until it expires.
+    known = {k.removeprefix(prefix): (text, title) if text is not None else None for k, text, title in rows}
+    todo = [t for t in titles if t not in known]
     for i in range(0, len(todo), EXTRACT_BATCH):
         batch = todo[i : i + EXTRACT_BATCH]
         q = urllib.parse.urlencode({
@@ -149,24 +168,20 @@ def fetch_extracts(cache: sqlite3.Connection, lang: str, titles: list[str], fres
             page = pages.get(to[t], {})
             text = page.get("extract") or ""
             ok = text and not page.get("missing") and "disambiguation" not in page.get("pageprops", {})
+            intro = (short(text), page.get("title")) if ok else None
+            known[t] = intro
             cache.execute(
                 "INSERT OR REPLACE INTO extract VALUES (?, ?, ?, ?)",
-                (f"{lang}:{t}", short(text) if ok else None, page.get("title") if ok else None, now),
+                (prefix + t, *(intro or (None, None)), now),
             )
         cache.commit()
         print(f"    {lang}.wikipedia {min(i + EXTRACT_BATCH, len(todo))}/{len(todo)}", file=sys.stderr, end="\r")
     if todo:
         print(file=sys.stderr)
+    return known
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("region")
-    ap.add_argument("--cache", default="data/offline-wiki/cache.sqlite")
-    ap.add_argument("--max-age-days", type=float, default=90)
-    args = ap.parse_args()
-    fresh = time.time() - args.max_age_days * 86400
-    region = sqlite3.connect(args.region)
+def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: float) -> None:
     block = int(dict(region.execute("SELECT k, v FROM meta"))["doc_block"])
 
     # the places with a tag, and the languages wanted for each
@@ -187,10 +202,9 @@ def main() -> None:
             wanted[b * block + i] = (langs, titles, qid)
     print(f"==> {len(wanted)} places with Wikipedia or Wikidata tags", file=sys.stderr)
 
-    cache = open_cache(args.cache)
     all_langs = {l for langs, _, _ in wanted.values() for l in langs}
-    fetch_entities(cache, sorted({q for _, _, q in wanted.values() if q}), all_langs, fresh)
-    sitelinks = {q: json.loads(s) for q, s in cache.execute("SELECT qid, sitelinks FROM entity")}
+    qids = sorted({q for _, _, q in wanted.values() if q})
+    sitelinks = fetch_entities(cache, qids, all_langs, fresh)
     per_lang: dict[str, set[str]] = {l: set() for l in all_langs}
     for langs, titles, qid in wanted.values():
         links = sitelinks.get(qid, {}) if qid else {}
@@ -199,9 +213,8 @@ def main() -> None:
             if t:
                 titles[l] = t
                 per_lang[l].add(t)
-    for l, titles in sorted(per_lang.items()):
-        fetch_extracts(cache, l, sorted(titles), fresh)
-    extracts = {k: (t, p) for k, t, p in cache.execute("SELECT key, text, title FROM extract WHERE text IS NOT NULL")}
+    del qids, sitelinks
+    extracts = {l: fetch_extracts(cache, l, sorted(titles), fresh) for l, titles in sorted(per_lang.items())}
 
     region.execute("DROP TABLE IF EXISTS wiki")
     region.execute("CREATE TABLE wiki(id INTEGER PRIMARY KEY, z BLOB NOT NULL)")
@@ -210,7 +223,7 @@ def main() -> None:
     for id, (langs, titles, _) in sorted(wanted.items()):
         texts = {}
         for l in langs:
-            got = extracts.get(f"{l}:{titles.get(l)}") if titles.get(l) else None
+            got = extracts[l].get(titles[l]) if titles.get(l) else None
             if got:
                 texts[l] = {"t": got[0], "p": got[1]}
         if texts:
@@ -221,8 +234,18 @@ def main() -> None:
     region.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('wiki_texts', ?)", (str(n),))
     region.commit()
     region.execute("VACUUM")
-    region.close()
     print(f"==> {n} places with a text, {size / 1e6:.1f} MB", file=sys.stderr)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("region")
+    ap.add_argument("--cache", default="data/offline-wiki/cache.sqlite")
+    ap.add_argument("--max-age-days", type=float, default=90)
+    args = ap.parse_args()
+    fresh = time.time() - args.max_age_days * 86400
+    with closing(sqlite3.connect(args.region)) as region, closing(open_cache(args.cache)) as cache:
+        add_texts(region, cache, fresh)
 
 
 if __name__ == "__main__":

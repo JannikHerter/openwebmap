@@ -16,8 +16,8 @@ EXTRA_TAGS="name,opening_hours,opening_hours:kitchen,phone,contact:phone,website
 LANGUAGES="de,nl,en,fr"
 
 files=()
-for country in "${PHOTON_COUNTRIES[@]}"; do
-  files+=("/photon/$(basename "$country").jsonl.zst")
+for f in "${PHOTON_INPUTS[@]}"; do
+  files+=("/photon/$f")
 done
 
 # No copy-on-write for the index on btrfs (OpenSearch rewrites segments constantly)

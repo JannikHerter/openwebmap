@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mergeEdgeSpeeds } from "../src/live-traffic.ts";
+import type { MatchRequest } from "../src/matcher.ts";
+import { toPositions } from "../src/polyline.ts";
 import { germanTime, parseSchedule, scheduleActive } from "../src/schedule.ts";
 import { type AutobahnItem, parseAutobahnItem } from "../src/sources/autobahn.ts";
 import {
@@ -418,6 +420,86 @@ describe("Autobahn: a road whose request fails", () => {
 });
 
 describe("NDW flow polls", () => {
+  it("keeps precise site coordinates, lengths and offsets when matching both feeds", async () => {
+    const { vi } = await import("vitest");
+    const { gzipSync } = await import("node:zlib");
+    const { createNdwSpeedSource, createNdwTravelTimeSource } = await import(
+      "../src/sources/ndw.ts"
+    );
+    const sites = (await records("ndw-sites.xml", "measurementSiteRecord")).map(parseSiteRecord);
+    const point = sites.find((s) => s?.kind === "point");
+    const itinerary = sites.find((s) => s?.kind === "itinerary");
+    if (!point || !itinerary) throw new Error("missing NDW fixture sites");
+    // The sample measurements refer to sites outside our trimmed table.
+    const files: Record<string, string> = {
+      "measurement_current.xml.gz": readFileSync(fixture("ndw-sites.xml"), "utf8"),
+      "trafficspeed.xml.gz": readFileSync(fixture("ndw-trafficspeed.xml"), "utf8").replace(
+        "PZH01_MST_0065_00",
+        point.id,
+      ),
+      "traveltime.xml.gz": readFileSync(fixture("ndw-traveltime.xml"), "utf8").replace(
+        "PUT03_GUH-Hoofdstraat-01-Li",
+        itinerary.id,
+      ),
+    };
+    vi.stubGlobal("fetch", async (url: string) => {
+      const file = files[url.slice(url.lastIndexOf("/") + 1)];
+      if (!file) throw new Error(url);
+      return new Response(gzipSync(file));
+    });
+    const seen: MatchRequest[] = [];
+    const shape: [number, number][] = [
+      [4.477334, 52.031807],
+      [4.478, 52.0319],
+      [4.481, 52.03195],
+      [4.487986, 52.031982],
+    ];
+    const ctx = {
+      userAgent: "test",
+      matcher: {
+        cached: (req: MatchRequest) => {
+          seen.push(req);
+          return {
+            shape,
+            edges: [100, 230, 400].map((lengthM, i) => ({
+              id: i + 1,
+              speedKph: i === 2 ? 110 : 85,
+              lengthM,
+              beginShapeIndex: i,
+              endShapeIndex: i + 1,
+            })),
+          };
+        },
+      },
+      log: () => {},
+      now: () => Date.parse("2026-11-19T14:33:00Z"),
+    } as never;
+    try {
+      const speed = await createNdwSpeedSource().poll(ctx);
+      const travel = await createNdwTravelTimeSource().poll(ctx);
+      expect(seen).toHaveLength(2);
+      const options = { searchRadiusM: 30, breakageDistanceM: 8000 };
+      expect(seen[0]?.coords).toStrictEqual(point.line);
+      expect(seen[0]?.options).toEqual(options);
+      expect(seen[0]?.expectedLengthM).toBeUndefined();
+      expect(seen[1]?.coords).toStrictEqual(itinerary.line);
+      expect(seen[1]?.options).toEqual(options);
+      expect(seen[1]?.expectedLengthM).toBe(itinerary.lengthM);
+      // The loop is 523 m along the road. Only the last two edges fall within 400 m.
+      expect(speed.flow.map((s) => toPositions(s.coords))).toEqual([shape.slice(1)]);
+      expect([...speed.edgeSpeeds.keys()]).toEqual([2, 3]);
+      expect(travel.flow.map((s) => toPositions(s.coords))).toEqual([shape]);
+      expect([...travel.edgeSpeeds.keys()]).toEqual([1, 2, 3]);
+      const ratio = 17.437681 / 24.645947;
+      const origin = `ndw-traveltime:${itinerary.id}`;
+      expect(travel.edgeSpeeds.get(1)).toEqual({ speedKph: 85 * ratio, freeFlowKph: 85, origin });
+      expect(travel.edgeSpeeds.get(2)).toBe(travel.edgeSpeeds.get(1));
+      expect(travel.edgeSpeeds.get(3)).toEqual({ speedKph: 110 * ratio, freeFlowKph: 110, origin });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("drop measurements older than 15 minutes", async () => {
     const { vi } = await import("vitest");
     const { gzipSync } = await import("node:zlib");

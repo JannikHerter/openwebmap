@@ -19,6 +19,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { countries, photonInputs } from "./region-config.ts";
+
 const SCRIPTS = resolve(import.meta.dirname, "..");
 
 let root = "";
@@ -56,14 +58,6 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
-/** The dumps regions.sh lists ("europe/luxemburg" → "luxemburg"): the script wants each one. */
-const PHOTON_DUMPS = [
-  ...(
-    /^PHOTON_COUNTRIES=\(([^)]*)\)/m.exec(readFileSync(join(SCRIPTS, "regions.sh"), "utf8"))?.[1] ??
-    ""
-  ).matchAll(/"[^"]*\/([^"/]+)"/g),
-].map((m) => m[1]);
-
 const stub = (path: string, body: string) => {
   writeFileSync(path, `#!/bin/sh\n${body}`);
   chmodSync(path, 0o755);
@@ -73,11 +67,11 @@ beforeEach(() => {
   rejectNew = false;
   root = mkdtempSync(join(tmpdir(), "owm-import-geocoder-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  for (const f of ["import-geocoder.sh", "regions.sh"]) {
+  for (const f of ["import-geocoder.sh", "regions.sh", "check-search-index.py"]) {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   }
   mkdirSync(join(root, "data/photon"), { recursive: true });
-  for (const c of PHOTON_DUMPS) writeFileSync(join(root, `data/photon/${c}.jsonl.zst`), "");
+  for (const f of photonInputs) writeFileSync(join(root, "data/photon", f), "");
   // the live index: format 1, served by the image that reads format 1
   mkdirSync(join(G(), "index"), { recursive: true });
   writeFileSync(
@@ -114,7 +108,9 @@ case "$1" in
         geo=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/data .*/\\1/p')
         format=$(resolve "\${STUB_IMAGE:-openwebmap/geocoder:local}" | sed 's/sha256:v//')
         mkdir -p "$geo/new"
-        printf '{\\n  "version": %s,\\n  "docs": 100,\\n  "build": "new"\\n}\\n' "$format" >"$geo/new/meta.json" ;;
+        codes='${JSON.stringify(countries)}'
+        [ -z "$STUB_COUNTRIES" ] || codes="$STUB_COUNTRIES"
+        printf '{\\n  "version": %s,\\n  "docs": 100,\\n  "country_codes": %s,\\n  "country_docs": %s,\\n  "housenumbers": 100,\\n  "country_housenumbers": %s,\\n  "build": "new"\\n}\\n' "$format" "$codes" "\${STUB_COUNTS:-[]}" "\${STUB_HOUSES:-[]}" >"$geo/new/meta.json" ;;
       *) echo '{"features":[{"type":"Feature"}]}' ;;
     esac ;;
 esac
@@ -164,6 +160,61 @@ function importGeocoder(env: Record<string, string> = {}): Promise<{ code: numbe
 }
 
 describe("import-geocoder.sh", () => {
+  it("rejects a missing country even when the total stays the same", async () => {
+    const r = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      STUB_COUNTRIES: JSON.stringify(countries.filter((c) => c !== "li")),
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("no documents for li");
+    expect(build("index")).toBe("old");
+    expect(build("index.next")).toBeUndefined();
+  });
+
+  it("checks each country's count against its own previous count, in either order", async () => {
+    const counts = (codes: string[], li: number) =>
+      codes.map((c) => (c === "li" ? li : c === "de" ? 100 - li - (codes.length - 2) : 1));
+    const previous = [...countries].reverse();
+    writeFileSync(
+      join(G(), "index/meta.json"),
+      JSON.stringify(
+        {
+          version: 1,
+          build: "old",
+          docs: 100,
+          country_codes: previous,
+          country_docs: counts(previous, 10),
+          housenumbers: 100,
+          country_housenumbers: counts(previous, 10),
+        },
+        null,
+        2,
+      ),
+    );
+    const r = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      STUB_COUNTS: JSON.stringify(counts(countries, 8)),
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("li has 8 documents");
+    expect(build("index.next")).toBeUndefined();
+    const missing = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      STUB_COUNTS: JSON.stringify(counts(countries, 10)),
+      STUB_HOUSES: JSON.stringify(counts(countries, 8)),
+    });
+    expect(missing.code).not.toBe(0);
+    expect(missing.out).toContain("li has 8 house numbers");
+    expect(build("index.next")).toBeUndefined();
+    const ok = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      STUB_COUNTS: JSON.stringify(counts(countries, 9)),
+      STUB_HOUSES: JSON.stringify(counts(countries, 9)),
+    });
+    expect(ok.code, ok.out).toBe(0);
+    expect(build("index.next")).toBe("new");
+  });
+
   it("swaps the new index in and recreates the geocoder on the new image", async () => {
     const r = await importGeocoder();
     expect(r.code, r.out).toBe(0);

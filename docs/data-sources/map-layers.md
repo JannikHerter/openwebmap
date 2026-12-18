@@ -42,9 +42,13 @@ more than the 6 stops of a normal trip. Numbers repeat across a country; a junct
 several nodes is fine (the nearest wins). The route between two junctions is Valhalla's bike or
 walking route, which usually but not always follows the signposted network link.
 
-- `region.osm.pbf` joins four country extracts, so objects on the borders are in it twice:
-  the build sorts and merges the filtered file first (`osmium sort` + `osmium merge`), and
-  GDAL runs with `OSM_USE_CUSTOM_INDEXING=NO`.
+- `download.sh` [merges](https://docs.osmcode.org/osmium/latest/osmium-merge.html)
+  the country extracts in OSM order, including shared border objects once.
+  [Tag filtering](https://docs.osmcode.org/osmium/latest/osmium-tags-filter.html)
+  preserves this order. Both the overlay and transport builders check the filtered
+  file with `osmium fileinfo` and only [sort](https://docs.osmcode.org/osmium/latest/osmium-sort.html)
+  it if needed. This saves two temporary copies and the memory for a decoded
+  copy of the entire file. GDAL runs with `OSM_USE_CUSTOM_INDEXING=NO`.
 - The web app shows them as the "Hiking routes", "Cycling routes" and "Indoor maps" layers,
   and the extra POIs always, from zoom 16 (so it always loads this archive there; in central
   Köln its zoom-15 tiles are 2.6 kB on average and at most 10 kB with the POIs, the
@@ -104,6 +108,16 @@ the others shift by half a width. Orders that minimise crossings over the whole 
 what [LOOM](https://github.com/ad-freiburg/loom) (Uni Freiburg, GPL-3.0, also reads OSM)
 computes; it would be the next step if the simple order looks too tangled somewhere.
 
+For large regions the builder reads the relations twice. The first pass finds
+the route masters and colours. The second associates each way with its lines
+in a temporary SQLite database under `WORK`. The builder joins ways that
+carry the same lines in their original order, works out directions from the
+chain endpoints and reads full-precision coordinates as it writes each
+feature. Memory still depends on the number of lines, the largest set of
+ways carrying the same lines and the number of chains in the largest group.
+The builder removes its `.transit-lines-*` directory on success or error.
+A forced stop can leave this directory behind.
+
 | Layer | Content | Zooms |
 |---|---|---|
 | `lines` | `g=rail`: regional and long-distance trains, one feature per chain with `refs` ("RE1 · RE5 · ICE"), `ld=1` if long-distance. `g=urban`: S-Bahn, U-Bahn, Stadtbahn, tram, monorail, one feature per line and chain with `m` (mode), `ref`, `c` (colour), `cd` (colour on the dark map: very dark lines lightened), `tc`/`tcd` (badge text black or white), `o`, `n` (lines in the bundle), `name`. `g=bus`: one feature per chain with `refs` and `n`. `g=ferry`. | long-distance 5, regional 7, S-Bahn 8, U-Bahn/Stadtbahn 9, tram 10, ferry 8, bus 12 |
@@ -124,9 +138,11 @@ computes; it would be the next step if the simple order looks too tangled somewh
 - A click on a line lists the lines there (`RoutePopups`, like the hiking and cycling routes).
   A POI under the click wins (the stops sit on their lines), and in directions the click fills
   the next field as usual: most main roads carry a bus.
-- Size (2026-12): 78 MB, the largest tile 41 kB (zoom 5); 13,400 lines over 2 million ways,
-  11k rail, 7k urban and 350k bus chains, 23k stops. The bundling takes 30 s and 2.3 GB of
-  RAM, the whole build about 20 minutes (osmium filtering the 7 GB extract is most of it).
+- The four-country layer in December 2026 took 78 MB. Its largest tile was
+  41 kB (zoom 5). It covered 13,400 lines over 2 million ways, 11k rail,
+  7k urban and 350k bus chains and 23k stops. Before the SQLite change the
+  bundling took 30 s and 2.3 GB of RAM. The whole build took about 20 minutes,
+  mostly filtering the 7 GB extract.
 - Try tiles built elsewhere without replacing data/tiles: `OWM_TILES=<folder> pnpm dev:web`
   serves `/tiles/<file>` from that folder when it has the file.
 

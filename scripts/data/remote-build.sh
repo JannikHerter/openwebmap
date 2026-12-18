@@ -19,8 +19,8 @@
 #           that checks its size against the free disk (DISK_MARGIN_GB left), into
 #           data/tiles/.next (not served: the gateway hides dot paths); data/tiles/.next/.done
 #           lists the files once complete. Runs alongside the build when build comes later;
-#           fetch waits for it. The terrain is kept while the served one is younger than 90
-#           days (FORCE=1 refreshes it), staged files younger than 7 days are reused.
+#           fetch waits for it. Terrain covering the requested area and zooms is kept for
+#           90 days (FORCE=1 refreshes it), staged files younger than 7 days are reused.
 #           TERRAIN_MAXZOOM and TERRAIN_URL are passed on; TILES_REGION is refused.
 #   search  (SEARCH_ON=serve, the default) the serve host builds the search index itself:
 #           the Photon dumps (download.sh photon) and the address registers
@@ -38,15 +38,16 @@
 #           X.next.partial and renames each to X.next once its rsync succeeded; tiles are
 #           renamed into data/tiles at the end (rsync --delay-updates, temporary files
 #           outside data/tiles). Checks the free disk space on the serve host first.
-#   swap    (first waits for the search phase's job, see wait_search)
-#   swap    swap-staged.sh on the serve host (detached): the tiles of the tiles phase are
+#           The receiver allows only one uploader at a time, including local pushes.
+#   swap    after waiting for search, run swap-staged.sh on the serve host (detached).
+#           The tiles of the tiles phase are
 #           renamed from data/tiles/.next into data/tiles (first, before search and routing);
 #           search index, routing graph and MOTIS data are renamed into place and their
 #           service restarted, health-checked and rolled back if unhealthy; the previous
 #           version is deleted once healthy
 #
-# Re-running a phase continues a detached job that is still running instead of starting a
-# second one. If the build fails, nothing is fetched; re-run single phases with a narrower
+# Re-running a phase follows an identical detached job. If another request is still
+# running, wait for it to finish and retry. After a failed build, re-run phases with a narrower
 # STEPS, e.g.  STEPS=routing scripts/data/remote-build.sh build-box serve-box fetch swap
 #
 # Building on this machine: pass "local" as <build-host>. The build then runs in this
@@ -81,10 +82,15 @@
 #                overture: the Overture places for search are fetched too, for the serve
 #                host's next search import (this run's started before the build: it takes
 #                the previous run's; SEARCH_ON=build takes this run's)
+#   UPDATE_SERIAL=1  finish each job before starting the next. With the default phases,
+#                stage search first so its temporary files are gone before the large tile
+#                downloads. Passed to update-region.sh on the build host too.
 #   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
 #                host) or build (imported on the build host and fetched, as before)
+#   SEARCH_KEEP_DUMPS=0  download into data/photon/.import on the serve host. Keep for a
+#                retry on failure, release after a checked import. Existing caches stay.
 #   SEARCH_BUILD_ENV  extra environment for import-geocoder.sh on the serve host, e.g.
 #                "GEOCODER_THREADS=4 GEOCODER_BUILD_MEMORY=5g"; SEARCH_MIN_MEM_GB (7: the
 #                RAM the serve host must have available before the import starts)
@@ -144,7 +150,12 @@ usage() {
 BUILD=$1 SERVE=$2
 shift 2
 PHASES=("$@")
-[[ ${#PHASES[@]} -gt 0 ]] || PHASES=(push seed tiles search build fetch swap)
+serial=${UPDATE_SERIAL:-0}
+[[ $serial == 0 || $serial == 1 ]] || { echo "UPDATE_SERIAL must be 0 or 1" >&2; exit 1; }
+if [[ ${#PHASES[@]} == 0 ]]; then
+  if [[ $serial == 1 ]]; then PHASES=(push seed search tiles build fetch swap)
+  else PHASES=(push seed tiles search build fetch swap); fi
+fi
 for p in "${PHASES[@]}"; do
   [[ $p =~ ^(push|seed|tiles|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
@@ -164,6 +175,7 @@ if [[ $TILES_ON == serve ]]; then
 fi
 SEARCH_ON="${SEARCH_ON:-serve}"
 [[ $SEARCH_ON =~ ^(serve|build)$ ]] || { echo "SEARCH_ON must be serve or build, not $SEARCH_ON" >&2; exit 1; }
+[[ ${SEARCH_KEEP_DUMPS:-1} =~ ^[01]$ ]] || { echo "SEARCH_KEEP_DUMPS must be 0 or 1" >&2; exit 1; }
 [[ $SEARCH_ON == serve ]] && BUILD_STEPS="${BUILD_STEPS// search / }"
 LOCAL=0
 [[ $BUILD == local ]] && LOCAL=1
@@ -233,7 +245,8 @@ peek() { ON_READONLY=1 on "$@"; }
 
 # job build|serve <name> <dir> <script>: runs the script detached (setsid nohup) in <dir>
 # on the host, with its output in <dir>/data/jobs/<name>.log, and follows it until it ends.
-# If a job of that name still runs (e.g. after a dropped connection), it is followed instead.
+# Follow a running job on reconnect only if the generated command still matches.
+# In particular a swap waiting for an offline build may belong to another region.
 # JOB_START_ONLY=1: only start it (or leave the running one), don't follow it.
 job() {
   local which=$1 name=$2 dir=$3 script=$4
@@ -242,14 +255,21 @@ job() {
     printf '[dry-run] detached job %s on %s, script:\n%s\n' "$name" "$which" "$script" | sed 's/^/    /'
     return 0
   fi
+  local digest
+  digest=$(printf '%s\n' "$script" | sha256sum | cut -d' ' -f1)
   on "$which" "set -e; cd; mkdir -p $(q "$j"); J=\$(cd $(q "$j") && pwd)
-    if [ -f \"\$J/$name.pid\" ] && kill -0 \"\$(cat \"\$J/$name.pid\")\" 2>/dev/null; then
+    exec 8>>\"\$J/$name.start.lock\"; flock 8
+    if [ ! -f \"\$J/$name.exit\" ] && [ -f \"\$J/$name.pid\" ] && kill -0 \"\$(cat \"\$J/$name.pid\")\" 2>/dev/null; then
+      if ! (cd \"\$J\" && echo '$digest  $name.sh' | sha256sum --status -c -); then
+        echo 'a different $name job is still running. Wait for it to finish and retry' >&2
+        exit 1
+      fi
       echo '==> job $name is still running there: following it'; exit 0
     fi
     rm -f \"\$J/$name.exit\"; : > \"\$J/$name.log\"
     printf '%s\n' $(q "$script") > \"\$J/$name.sh\"
-    J=\"\$J\" setsid nohup bash -c 'cd; bash \"\$J/$name.sh\" >> \"\$J/$name.log\" 2>&1; echo \$? > \"\$J/$name.exit\"' </dev/null >/dev/null 2>&1 &
-    echo \$! > \"\$J/$name.pid\""
+    J=\"\$J\" setsid nohup bash -c 'cd; bash \"\$J/$name.sh\" >> \"\$J/$name.log\" 2>&1; echo \$? > \"\$J/$name.exit\"' 8>&- </dev/null >/dev/null 2>&1 &
+    echo \$! > \"\$J/$name.pid\"" || return 1
   if [[ ${JOB_START_ONLY:-0} == 1 ]]; then
     log "job $name runs detached on the $which host (log: $j/$name.log)"
     return 0
@@ -257,8 +277,15 @@ job() {
   local offset=0 out size code text
   while :; do
     # exit code first, then the log up to its current size: nothing is missed at the end
-    if out="$(on "$which" "cd; cd $(q "$j") && e=\$(cat $name.exit 2>/dev/null || true); n=\$(wc -c < $name.log)
+    if out="$(on "$which" "cd; cd $(q "$j") || exit 1
+        exec 8>>$name.start.lock; flock -s 8
+        echo '$digest  $name.sh' | sha256sum --status -c - || { echo @@replaced; exit 0; }
+        e=\$(cat $name.exit 2>/dev/null || true); n=\$(wc -c < $name.log)
         echo \"@@size \$n\"; tail -c +$((offset + 1)) $name.log | head -c \$((n - $offset)); echo; echo \"@@exit \$e\"")"; then
+      if [[ $out == @@replaced ]]; then
+        echo "$name job on the $which host was replaced by a different request. Check the log and retry" >&2
+        return 1
+      fi
       size="${out%%$'\n'*}" size="${size#@@size }"
       text="${out#*$'\n'}" text="${text%$'\n'@@exit*}"
       [[ -n $text ]] && printf '%s\n' "$text"
@@ -387,11 +414,28 @@ echo seeded"
   job serve seed "$SERVE_DIR" "$script"
 }
 
+# send_scripts leaves a running job alone. If that job ended between the
+# upload and job(), refuse to start with another checkout's files.
+check_bundle() {
+  local dir=$1
+  shift
+  (( $# )) || return 0
+  cat <<EOF
+if ! (cd $(q "$SERVE_DIR/data/jobs/$dir") && sha256sum --quiet -c - <<'BUNDLE_SUMS'
+$(cd "$ROOT" && sha256sum "$@")
+BUNDLE_SUMS
+); then
+  echo '$dir changed during upload: run the phase again' >&2
+  exit 1
+fi
+EOF
+}
+
 # TILES_ON=serve: the serve host downloads the pure downloads itself, with this checkout's
 # scripts (so the region and the tile schema are this checkout's, whatever its own checkout
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
-TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
+TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh scripts/data/check-coverage.py)
 # the road shields are built there from the new basemap, by the builder bundled here: the serve
 # host has no Node (build-shields.sh runs it in a container)
 if [[ " ${SERVE_TILES[*]} " == *" shields.pmtiles "* ]]; then
@@ -413,8 +457,12 @@ tiles_script() {
   done
   cat <<EOF
 set -euo pipefail
+$(check_bundle tile-scripts "${TILE_SCRIPTS[@]}")
 cd $(q "$SERVE_DIR"); D=\$PWD/data; S=\$D/$TILES_STAGE
 X=\$D/jobs/tile-scripts/scripts/data
+# Downloads and imports can overlap. A swap needs the stage to stay
+# unchanged from its first validation through the last service restart.
+exec 6>>"\$D/.region-stage.lock"; flock -s 6
 # each extract first checks (a dry run) that it fits and leaves DISK_MARGIN_GB free
 export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}")$env
 # complete only once listed in .done; pmtiles can't resume a cut-off .tmp
@@ -434,11 +482,14 @@ if [ \$basemap = 1 ]; then
   fi
 fi
 if [ \$terrain = 1 ]; then
-  if [ $(q1 "${FORCE:-0}") != 1 ] && fresh "\$D/tiles/terrain.pmtiles" 90; then
+  covers() { python3 -I "\$X/check-coverage.py" --terrain "\$1"; }
+  if [ $(q1 "${FORCE:-0}") != 1 ] && fresh "\$D/tiles/terrain.pmtiles" 90 && covers "\$D/tiles/terrain.pmtiles"; then
     echo '==> terrain: the served one is younger than 90 days (kept; FORCE=1 refreshes it)'; terrain=0
   else
     files+=(terrain.pmtiles)
-    if fresh "\$S/terrain.pmtiles" 7; then echo '==> terrain: downloaded in the last 7 days (kept)'; terrain=0; fi
+    if fresh "\$S/terrain.pmtiles" 7 && covers "\$S/terrain.pmtiles"; then
+      echo '==> terrain: downloaded in the last 7 days (kept)'; terrain=0
+    fi
   fi
 fi
 # the live services first (ionice only works with the bfq/cfq I/O schedulers)
@@ -457,7 +508,7 @@ EOF
 # data/jobs/<dir>, at their paths below the checkout; not while <job> runs there (it still has
 # to open some of them)
 send_scripts() {
-  local dir="$SERVE_DIR/data/jobs/$1" pid="$SERVE_DIR/data/jobs/$2.pid"
+  local dir="$SERVE_DIR/data/jobs/$1" job="$SERVE_DIR/data/jobs/$2"
   shift 2
   local files=("$@")
   if [[ $DRY_RUN == 1 ]]; then
@@ -465,7 +516,9 @@ send_scripts() {
     return 0
   fi
   tar -C "$ROOT" -cf - "${files[@]}" | "${SSH[@]}" "$SERVE" "set -e; cd
-    if [ -f $(q "$pid") ] && kill -0 \"\$(cat $(q "$pid"))\" 2>/dev/null; then cat >/dev/null; exit 0; fi
+    mkdir -p $(q "$SERVE_DIR/data/jobs")
+    exec 8>>$(q1 "$job.start.lock"); flock 8
+    if [ ! -f $(q "$job.exit") ] && [ -f $(q "$job.pid") ] && kill -0 \"\$(cat $(q "$job.pid"))\" 2>/dev/null; then cat >/dev/null; exit 0; fi
     rm -rf $(q "$dir.new"); mkdir -p $(q "$dir.new"); tar -xf - -C $(q "$dir.new")
     rm -rf $(q "$dir"); mv -T $(q "$dir.new" "$dir")"
 }
@@ -477,11 +530,8 @@ tiles() {
     return 0
   fi
   # alongside the build if that comes later: fetch waits for it
-  local p after=0 start_only=0
-  for p in "${PHASES[@]}"; do
-    [[ $p == tiles ]] && after=1
-    [[ $after == 1 && $p == build ]] && start_only=1
-  done
+  local start_only=0
+  phase_before_build tiles && start_only=1
   log "tiles: $SERVE downloads ${SERVE_TILES[*]} into data/$TILES_STAGE"
   send_tile_scripts
   JOB_START_ONLY=$start_only job serve tiles "$SERVE_DIR" "$(tiles_script)"
@@ -503,15 +553,28 @@ wait_tiles() {
 # SEARCH_ON=serve: the serve host builds the search index itself, with this checkout's scripts
 # (sent to data/jobs/search-scripts) and the geocoder image it serves with, and stages it as
 # data/geocoder/index.next for swap-staged.sh
-SEARCH_FILES=(scripts/data/import-geocoder.sh scripts/data/download.sh scripts/data/download-addresses.sh
-  scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts
+SEARCH_INPUTS=(scripts/data/import-geocoder.sh scripts/data/check-search-index.py
+  scripts/data/download.sh scripts/data/download-addresses.sh
+  scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts)
+SEARCH_FILES=("${SEARCH_INPUTS[@]}"
   apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html apps/web/public/impressum.html
   apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml)
+# The inode identifies a build. A recent stage can still predate the new
+# region, address registers, import rules or explicitly chosen images.
+search_request() {
+  (cd "$ROOT" && sha256sum "${SEARCH_INPUTS[@]}" &&
+   printf '%s\0' "${SEARCH_OSM_ONLY:-0}" "${ADDRESSES_ALLOW_MISSING:-0}" "${SEARCH_BUILD_ENV:-}" \
+     "${SEARCH_IMAGE:-}" "${ADDRESSES_IMAGE:-node:24-bookworm}") | sha256sum | cut -c1-16
+}
 search_script() {
   cat <<EOF
 set -euo pipefail
+$(check_bundle search-scripts "${SEARCH_FILES[@]}")
 cd $(q "$SERVE_DIR"); D=\$PWD/data; X=\$D/jobs/search-scripts
 export OWM_DATA=\$D
+exec 7>>"\$D/.region-search.lock"
+flock -n 7 || { echo 'a search index is already being staged on this host' >&2; exit 1; }
+exec 6>>"\$D/.region-stage.lock"; flock -s 6
 G=\$((1024 ** 3))
 # the image the geocoder serves with (the running container's, else infra/.env's as
 # build-offline.sh picks it): the restarted geocoder then reads the new index's format
@@ -553,13 +616,20 @@ avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
 echo "==> disk: the import needs \$((need / G)) GB (margin included), \$((avail / G)) GB free"
 [ \$need -le \$avail ] || { echo 'not enough disk on the serve host (DISK_MARGIN_GB): delete e.g. data/valhalla-old or an old *.failed' >&2; exit 1; }
 low=(nice -n 19 ionice -c 3)
+source "\$X/scripts/data/regions.sh"
+keep_dumps=${SEARCH_KEEP_DUMPS:-1}
+export GEOCODER_DUMPS="\$D/photon"
+if [ "\$keep_dumps" = 0 ]; then
+  GEOCODER_DUMPS+=/.import
+  [ ! -L "\$GEOCODER_DUMPS" ] || { echo "refusing to clean up a link: \$GEOCODER_DUMPS" >&2; exit 1; }
+fi
 "\${low[@]}" bash "\$X/scripts/data/download.sh" photon
 # The same check again from the dumps, now that they are here: an import of many more
 # countries than the live index holds is sized by them. On the four countries (3.4 GB of
 # dumps) format 3's files peak at 1.3x the dumps with the index in them, plus 0.8x for an
 # OSM-only index: 2.5x asked for; format 2's at 9x (docs/research/2026-12-search-index-size.md).
-# Every dump in the folder counts, also one of a country taken out of the region: delete it
-dumps=\$(du -sbc "\$D"/photon/*.jsonl.zst 2>/dev/null | tail -n 1 | cut -f1 || true)
+# Only the configured inputs are imported. Other caches already reduce df's available space.
+dumps=\$(cd "\$GEOCODER_DUMPS" && du -scbl -- "\${PHOTON_INPUTS[@]}" | tail -n 1 | cut -f1)
 if [ "\${fmt:-2}" -ge 3 ]; then
   need=\$((\${dumps:-0} * 5 / 2 + ${DISK_MARGIN_GB:-5} * G))
 else
@@ -599,8 +669,12 @@ fi
   "\${low[@]}" bash "\$X/scripts/data/import-geocoder.sh" || rc=\$?
 # which build this job staged (a rename keeps the directory's inode): swap tells by it
 # whether that build is live, staged or was rolled back
-[ \$rc != 0 ] || stat -c %i "\$D/$SEARCH_DATA.next" > "\$D/jobs/search.staged"
+[ \$rc != 0 ] || stat -c '%i $(search_request)' "\$D/$SEARCH_DATA.next" > "\$D/jobs/search.staged"
 exec 9>&-
+if [ "\$rc" = 0 ] && [ "\$keep_dumps" = 0 ]; then
+  echo '==> search: releasing the private Photon downloads'
+  for f in "\${PHOTON_INPUTS[@]}"; do rm -f -- "\$GEOCODER_DUMPS/\$f" "\$GEOCODER_DUMPS/\$f.part"; done
+fi
 export XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}
 last=\$(systemctl --user show owm-transit-refresh.timer -p LastTriggerUSec --value 2>/dev/null || true)
 if [ -n "\$last" ] && [ "\$(date -d "\$last" +%s 2>/dev/null || echo 0)" -ge "\$since" ]; then
@@ -614,6 +688,7 @@ EOF
 # phase_before_build <phase>: the build comes later in this run (the phase then only starts
 # its job, which runs alongside)
 phase_before_build() {
+  [[ $serial == 0 ]] || return 1
   local p after=0
   for p in "${PHASES[@]}"; do
     [[ $p == "$1" ]] && after=1
@@ -644,16 +719,18 @@ wait_search() {
     echo "[dry-run] wait for the search job on serve (or run it): data/$SEARCH_DATA.next"
     return 0
   fi
-  local j="$SERVE_DIR/data/jobs" d="$SERVE_DIR/data/$SEARCH_DATA" state
+  local j="$SERVE_DIR/data/jobs" d="$SERVE_DIR/data/$SEARCH_DATA" state want
+  want=$(search_request)
   # by the build the last good job staged (search.staged: its directory's inode)
   state="$(on serve "$(search_running_fn)
-    ino() { stat -c %i \"\$1\" 2>/dev/null; }; b=\$(cat $(q1 "$j/search.staged") 2>/dev/null)
+    ino() { stat -c %i \"\$1\" 2>/dev/null; }; read -r b request 2>/dev/null < $(q1 "$j/search.staged") || true
     if search_running; then echo running
     elif test ! -f $(q1 "$j/search.exit"); then echo again
     elif test \"\$(cat $(q1 "$j/search.exit"))\" != 0; then echo failed
     elif test -z \"\$b\"; then echo again
     elif test -f $(q1 "$d.swapping"); then echo staged
     elif test -f $(q1 "$d.restore") || { test ! -e $(q1 "$d") && test -d $(q1 "$d.old"); }; then echo repair
+    elif test \"\$request\" != $want; then echo changed
     elif test \"\$(ino $(q1 "$d.next"))\" = \"\$b\" && test -n \"\$(find $(q1 "$d.next") -maxdepth 0 -mtime -7)\"; then echo staged
     elif test \"\$(ino $(q1 "$d"))\" = \"\$b\"; then echo live
     elif test \"\$(ino $(q1 "$d.failed"))\" = \"\$b\"; then echo rejected
@@ -675,8 +752,12 @@ wait_search() {
       return 1 ;;
     running)
       log "search: waiting for $SERVE's import"
-      job serve search "$SERVE_DIR" "$(search_script)"
-      return ;;
+      job serve search "$SERVE_DIR" "$(search_script)" || return 1
+      # This may have followed a job started by another checkout.
+      if on serve "grep -q ' $want\$' $(q1 "$j/search.staged")"; then return 0; fi
+      log "search: completed import was for another region, run the search phase again"
+      return 1 ;;
+    changed) log "search: previous import used different countries or address settings, scripts or images" ;;
   esac
   log "search: $SERVE builds the search index now"
   start_search
@@ -686,20 +767,20 @@ wait_search() {
 # runs (its scripts must then not be replaced under it)
 search_running_fn() {
   local j="$SERVE_DIR/data/jobs"
-  echo "search_running() { test -f $(q1 "$j/search.pid") && kill -0 \"\$(cat $(q1 "$j/search.pid"))\" 2>/dev/null; }"
+  echo "search_running() { test ! -f $(q1 "$j/search.exit") && test -f $(q1 "$j/search.pid") && kill -0 \"\$(cat $(q1 "$j/search.pid"))\" 2>/dev/null; }"
 }
 
 # start_search [start-only]: sends the scripts (not under a running job: that one is
 # followed) and starts or follows the job
 start_search() {
-  send_scripts search-scripts search "${SEARCH_FILES[@]}"
+  send_scripts search-scripts search "${SEARCH_FILES[@]}" || return 1
   JOB_START_ONLY=${1:-0} job serve search "$SERVE_DIR" "$(search_script)"
 }
 
 build() {
   [[ -n ${BUILD_STEPS// /} ]] || { log "build: nothing to build for these STEPS"; return 0; }
   log "build on $BUILD (STEPS:${BUILD_STEPS% }; logs in $BUILD_DIR/data/logs/)"
-  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 STEPS=$(q "${BUILD_STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
+  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 UPDATE_SERIAL=$serial STEPS=$(q "${BUILD_STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
 }
 
 # What fetch copies, as "kind source target" (below data/ on each host):
@@ -720,19 +801,39 @@ transfers() {
   fi
 }
 
+# A partial tar can be almost the size of the whole graph. rsync writes
+# its replacement beside it, so credit only files its default quick check
+# skips (same relative path, length and mtime to the second). Keep paths
+# zero-terminated. Only do this extra work on a tight disk.
+reused_bytes() {
+  local LC_ALL=C kind src dst size bytes=0
+  local scan='find "$dir" -name valhalla_tiles -prune -o -type f ! -name region.osm.pbf -printf "%s %Ts %P\0"'
+  export LC_ALL
+  while read -r kind src dst; do
+    [[ $kind == dir ]] || continue
+    while IFS=' ' read -r -d '' size _; do
+      [[ $size =~ ^[0-9]+$ ]] && bytes=$((bytes + size))
+    done < <(comm -z -12 \
+      <(peek build "dir=$(q1 "$BUILD_DIR/data/$src"); [ ! -d \"\$dir\" ] || $scan" </dev/null | sort -z) \
+      <(peek serve "dir=$(q1 "$SERVE_DIR/data/$dst"); [ ! -d \"\$dir.partial\" ] || dir=\$dir.partial
+         [ ! -d \"\$dir\" ] || $scan" </dev/null | sort -z))
+  done < <(transfers)
+  echo "$bytes"
+}
+
 # Serve-host disk: everything is staged next to the live data before the swap
 check_disk() {
-  local srcs=() kind src dst need avail staged
+  local srcs=() kind src dst need avail staged=0
   while read -r kind src dst; do srcs+=("$src"); done < <(transfers)
   has_tiles && for f in "${TILE_FILES[@]}"; do srcs+=("tiles/$f"); done
   [[ ${#srcs[@]} -gt 0 ]] || return 0
-  need="$(peek build "cd $(q "$BUILD_DIR/data") && du -scb --exclude=region.osm.pbf --exclude=valhalla_tiles $(q "${srcs[@]}") 2>/dev/null | tail -1 | cut -f1")" || need=0
+  need="$(peek build "cd $(q "$BUILD_DIR/data") && du -scbl --exclude=region.osm.pbf --exclude=valhalla_tiles $(q "${srcs[@]}") 2>/dev/null | tail -1 | cut -f1")" || return 1
   avail="$(peek serve "mkdir -p $(q "$SERVE_DIR/data") && df -B1 --output=avail $(q "$SERVE_DIR/data") | tail -1")" || avail=0
-  # what the fetch replaces (not the serve host's own search import)
-  local keep=""
-  serve_search && keep="$(q "--exclude=./$SEARCH_DATA.next")"
-  staged="$(peek serve "cd $(q "$SERVE_DIR/data") && du -scb $keep./*.partial ./*/*.partial ./*.next ./*/*.next ./valhalla-next 2>/dev/null | tail -1 | cut -f1")" || staged=0
   local gb=$((1024 ** 3)) margin=$((${DISK_MARGIN_GB:-5} * 1024 ** 3))
+  # Custom rsync options may force copies even on a quick-check match.
+  if [[ -z ${RSYNC_OPTS:-} ]] && ((${need:-0} + margin > ${avail:-0})); then
+    staged=$(reused_bytes)
+  fi
   log "disk: fetch needs $((${need:-0} / gb)) GB, serve host has $((${avail:-0} / gb)) GB free (+ $((${staged:-0} / gb)) GB already staged)"
   if ((${need:-0} + margin > ${avail:-0} + ${staged:-0})); then
     echo "not enough disk on the serve host (keep DISK_MARGIN_GB=${DISK_MARGIN_GB:-5} free); delete e.g. data/valhalla-old or an old *.failed" >&2
@@ -759,15 +860,38 @@ fetch() {
   fi
   # names below are fixed relative paths without spaces (transfers, TILE_FILES)
   script="$header
-# into <target>.partial (a finished but not yet swapped <target> is reused as the basis),
-# renamed to <target> only once rsync succeeded
+$(cat <<'FETCH'
+# A local push runs on its own build host. Hold one writer lock on the
+# receiver until the whole fetch finishes, including rsync. Run the renames
+# through that same shell so a lost connection cannot publish a stage.
+coproc WRITER { at_target 'flock -n .region-fetch.lock bash -ec "echo locked; exec bash -se"'; }
+if [[ -z ${WRITER[0]:-} ]] || ! read -r reply <&"${WRITER[0]}" || [[ $reply != locked ]]; then
+  echo 'cannot lock the receiver, another fetch may still be running' >&2
+  exit 1
+fi
+writer=$WRITER_PID
+target() {
+  local ack
+  printf '%s\necho ok\n' "$1" >&"${WRITER[1]}"
+  read -r ack <&"${WRITER[0]}" && [[ $ack == ok ]] || { echo 'fetch lost the receiver' >&2; exit 1; }
+}
+# A swap takes the exclusive lock. Only the two renames need it here.
+stage_dir() { target "flock -s .region-stage.lock bash -ec '$1'"; }
+# Reuse a finished but unswapped directory as the transfer's starting point.
 pull_dir() {
-  local src=\$1 name=\$2; shift 2
-  at_target \"if [ -d \$name ]; then if [ -d \$name.partial ]; then rm -rf \$name; else mv \$name \$name.partial; fi; fi; mkdir -p \$name.partial\"
-  echo \"==> \$src/ → data/\$name\"
-  \"\${RS[@]}\" --delete \"\$@\" \"\$(from \"\$src\")/\" \"\$(to \"\$name.partial\")/\"
-  at_target \"mv -T \$name.partial \$name\"
-}"
+  local src=$1 name=$2; shift 2
+  stage_dir "if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial"
+  echo "==> $src/ → data/$name"
+  "${RS[@]}" --delete "$@" "$(from "$src")/" "$(to "$name.partial")/"
+  stage_dir "mv -T $name.partial $name"
+}
+FETCH
+)"
+  if built search; then
+    # Both SEARCH_ON modes write index.next.
+    script+="
+target 'exec 7>>.region-search.lock; flock -n 7 || { echo search import already running >&2; exit 1; }'"
+  fi
   if has_tiles; then
     # into data/tiles at the very end; until then the new files wait in data/.incoming-tiles,
     # which the gateway doesn't serve (only data/tiles is mounted there)
@@ -775,7 +899,7 @@ pull_dir() {
     for f in "${TILE_FILES[@]}"; do inc+=("--include=$f"); done
     script+="
 echo '==> tiles → data/tiles'
-at_target 'mkdir -p tiles .incoming-tiles'
+target 'mkdir -p tiles .incoming-tiles'
 \"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to tiles)/\""
   fi
   while read -r kind src dst; do
@@ -790,10 +914,12 @@ pull_dir $(q "$src" "$dst" "${extra[@]}")" ;;
       files)
         script+="
 echo '==> $src/ → data/$dst/'
-at_target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates \"\$(from $src)/\" \"\$(to $dst)/\"" ;;
+target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates \"\$(from $src)/\" \"\$(to $dst)/\"" ;;
     esac
   done < <(transfers)
   script+="
+echo exit >&\"\${WRITER[1]}\"
+wait \"\$writer\"
 echo fetched"
   local code=0
   if [[ $LOCAL == 1 ]]; then
@@ -806,7 +932,7 @@ echo fetched"
 }
 
 swap() {
-  local parts=() script request="" search_failed=0
+  local parts=() checks=() script request="" search_failed=0
   # a failed import keeps the live index: the rest is swapped all the same
   if ! wait_search; then
     echo "search: the import on $SERVE failed (log: $SERVE_DIR/data/jobs/search.log): the live index stays" >&2
@@ -819,11 +945,35 @@ swap() {
     request="STAGED_TILES_REQUEST=$(tiles_request)"
   fi
   { has_tiles || [[ ${#SERVE_TILES[@]} -gt 0 ]]; } && parts+=(tiles)
-  has search && [[ $search_failed == 0 && $SEARCH_SWAP == 1 ]] && parts+=(search)
-  has routing && parts+=(routing)
+  if has search && [[ $search_failed == 0 && $SEARCH_SWAP == 1 ]]; then
+    parts+=(search)
+    if serve_search; then
+      request+=" STAGED_SEARCH_REQUEST=$(search_request)"
+      if [[ " ${SEARCH_BUILD_ENV:-} " == *" GEOCODER_ALLOW_SHRINK=1 "* ]]; then
+        request+=" GEOCODER_ALLOW_SHRINK=1"
+      fi
+    fi
+    if [[ $SEARCH_SERVICE == geocoder ]]; then
+      # The build machine can have a different live index. Even an import
+      # here may have run before an interrupted swap restored the live one.
+      local codes
+      codes=$(source "$ROOT/scripts/data/regions.sh"; echo "${COUNTRY_CODES[*]}")
+      checks+=(scripts/data/check-search-index.py)
+      request+=" STAGED_SEARCH_COUNTRIES=$(q1 "$codes")"
+    fi
+  fi
+  if has routing; then
+    parts+=(routing)
+    local inputs
+    inputs=$(source "$ROOT/scripts/data/regions.sh"; echo "${OSM_INPUTS[*]}")
+    request+=" STAGED_ROUTING_INPUTS=$(q1 "$inputs")"
+    checks+=(scripts/data/check-coverage.py scripts/data/regions.sh)
+  fi
+  if ((${#checks[@]})); then send_scripts swap-scripts swap "${checks[@]}"; fi
   has transit && parts+=(transit)
   # swap-staged.sh is sent along, so the serve host's checkout may be older than this one
-  script="cat > $(q "$SERVE_DIR/data/jobs/swap-staged.sh") <<'SWAP_STAGED_EOF'
+  script="$(check_bundle swap-scripts "${checks[@]}")
+cat > $(q "$SERVE_DIR/data/jobs/swap-staged.sh") <<'SWAP_STAGED_EOF'
 $(cat "$ROOT/scripts/data/swap-staged.sh")
 SWAP_STAGED_EOF
 env DRY_RUN=$DRY_RUN SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA $request \\

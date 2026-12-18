@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { setImmediate } from "node:timers/promises";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LatLon, METRES_PER_DEG_LAT, metresPerDegLon } from "./geo.ts";
 import type { Motis } from "./motis.ts";
@@ -33,6 +34,7 @@ export interface HikingRouteRow {
 }
 
 interface Route {
+  index: number;
   id: string;
   name: string;
   ref?: string;
@@ -127,10 +129,50 @@ export function decodeCoords(encoded: string): Float32Array {
   return out;
 }
 
-/** At most this many cells in the grid (4 bytes each): Europe at 0.01° would be 24 M. */
-const MAX_CELLS = 32_000_000;
-/** A segment in a cell: its route and index in one small integer. */
-const SEGMENT_BITS = 15;
+/**
+ * New builds put each route on its own line inside the same JSON array. Keep the UTF-8 bytes
+ * outside V8's heap and parse one row at a time: the whole string plus all decoded routes
+ * no longer fit in 256 MB during a reload. Old files have no line breaks.
+ */
+type Rows = Pick<HikingRouteRow[], "length" | "at">;
+function routeRows(data: Buffer): Rows {
+  const header = '{"routes":[\n';
+  const footer = "\n]}";
+  const end = data.length - footer.length;
+  if (data.toString("utf8", 0, header.length) !== header || data.toString("utf8", end) !== footer) {
+    const parsed = JSON.parse(data.toString()) as { routes?: HikingRouteRow[] };
+    return Array.isArray(parsed.routes) ? parsed.routes : [];
+  }
+  const separator = ",\n";
+  const offsets: number[] = [];
+  for (let i = header.length; i < end; ) {
+    offsets.push(i);
+    const next = data.indexOf(separator, i);
+    if (next === -1) break;
+    i = next + separator.length;
+  }
+  return {
+    length: offsets.length,
+    at(i) {
+      const start = offsets[i];
+      if (start === undefined) return;
+      const next = offsets[i + 1];
+      const stop = next === undefined ? end : next - separator.length;
+      return JSON.parse(data.toString("utf8", start, stop)) as HikingRouteRow;
+    },
+  };
+}
+
+/** A 16 × 16 block of 0.01° cells. Even at the poles there are fewer than 4096 block rows. */
+const blockKey = (x: number, y: number) => (x >> 4) * 4096 + (y >> 4);
+const cellOf = (x: number, y: number) => (x & 15) * 16 + (y & 15);
+/** One range of 256 segment numbers per short route, more for longer routes. */
+const RANGE = 256;
+/** A bad jump in a line mustn't allocate the whole rectangle between two countries. */
+const MAX_SEGMENT_CELLS = 4096;
+/** Keep decoded lines local to the latest queries, including a limit for very short routes. */
+const CACHE_POINTS = 250_000;
+const CACHE_ROUTES = 5_000;
 
 /** DIN 33466: 4 km/h on the flat, 300 m up or 500 m down an hour; the longer plus half the shorter (web: outing.ts). */
 export function din33466S(distanceM: number, ascentM: number, descentM: number): number {
@@ -180,138 +222,214 @@ export function climb(heights: number[]): { ascentM: number; descentM: number } 
   return { ascentM: Math.round(ascentM), descentM: Math.round(descentM) };
 }
 
+/**
+ * Only blocks with routes in them get a grid. Block[c] and block[c+1] bound cell c's list.
+ * Each entry holds the first segment number and how many more consecutive ones touch that
+ * cell, up to 256 segments. A path winding inside a cell costs one entry.
+ *
+ * A segment's number identifies its route through a small table, one entry per RANGE
+ * consecutive numbers. No fixed split of the 32 bits between route and position: a long
+ * trail spans several ranges, and adding short trails doesn't use up their segment numbers.
+ */
+function* buildGrid(rows: Rows) {
+  const byId = new Map<string, number>();
+  const rowNumbers: number[] = [];
+  const blocks = new Map<number, Uint32Array>();
+  const longSegments: Array<{
+    segment: number;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  }> = [];
+  const routeOfRange: number[] = [];
+  const firstSegment: number[] = [];
+
+  // Count once, then fill straight into the final array. No lists of JS numbers per cell.
+  function* scan(fill?: { segments: Uint32Array; extra: Uint8Array }) {
+    let r = 0;
+    let first = 0;
+    for (let j = 0; j < rows.length; j++) {
+      if (j > 0 && j % 512 === 0) yield;
+      const row = rows.at(j);
+      if (typeof row?.id !== "string" || typeof row.line !== "string") continue;
+      const coords = decodeCoords(row.line);
+      const n = coords.length / 2;
+      if (n < 2 || !coords.every((v, i) => Math.abs(v) <= (i % 2 ? 90 : 180))) continue;
+      const next = first + Math.ceil((n - 1) / RANGE) * RANGE;
+      if (!fill) {
+        if (next > 2 ** 32) throw new Error("hiking routes: too many segments");
+        byId.set(row.id, r);
+        rowNumbers.push(j);
+        firstSegment.push(first);
+        for (let k = first; k < next; k += RANGE) routeOfRange.push(r);
+      }
+      let x0 = Math.floor((coords[0] as number) / CELL);
+      let y0 = Math.floor((coords[1] as number) / CELL);
+      let prevMinX = 0,
+        prevMaxX = -1,
+        prevMinY = 0,
+        prevMaxY = -1;
+      for (let i = 1; i < n; i++) {
+        const x1 = Math.floor((coords[2 * i] as number) / CELL);
+        const y1 = Math.floor((coords[2 * i + 1] as number) / CELL);
+        const minX = Math.min(x0, x1),
+          maxX = Math.max(x0, x1);
+        const minY = Math.min(y0, y1),
+          maxY = Math.max(y0, y1);
+        x0 = x1;
+        y0 = y1;
+        if ((maxX - minX + 1) * (maxY - minY + 1) > MAX_SEGMENT_CELLS) {
+          if (!fill) longSegments.push({ segment: first + i - 1, minX, maxX, minY, maxY });
+          prevMinX = Number.POSITIVE_INFINITY;
+          continue;
+        }
+        for (let x = minX; x <= maxX; x++) {
+          for (let y = minY; y <= maxY; y++) {
+            const key = blockKey(x, y);
+            let block = blocks.get(key);
+            if (!block) {
+              block = new Uint32Array(16 * 16 + 1);
+              blocks.set(key, block);
+            }
+            const c = cellOf(x, y) + 1;
+            const at = block[c] as number;
+            // If the previous segment touched this cell, extend its run. Start a new
+            // one at every RANGE boundary so the length fits in a byte.
+            if (
+              (i - 1) % RANGE &&
+              x >= prevMinX &&
+              x <= prevMaxX &&
+              y >= prevMinY &&
+              y <= prevMaxY
+            ) {
+              if (fill) fill.extra[at - 1] = (fill.extra[at - 1] as number) + 1;
+              continue;
+            }
+            if (fill) fill.segments[at] = first + i - 1;
+            block[c] = at + 1;
+          }
+        }
+        prevMinX = minX;
+        prevMaxX = maxX;
+        prevMinY = minY;
+        prevMaxY = maxY;
+      }
+      first = next;
+      r++;
+    }
+  }
+  yield* scan();
+  // Each counter becomes a write cursor, then the end of that cell's run. The untouched
+  // slot 0 holds the first cell's start. No second grid needed, even while loading.
+  let entries = 0;
+  for (const block of blocks.values())
+    for (let i = 0; i < block.length; i++) {
+      const count = block[i] as number;
+      block[i] = entries;
+      entries += count;
+    }
+  if (entries > 2 ** 32 - 1) throw new Error("hiking routes: too many grid entries");
+  const segments = new Uint32Array(entries);
+  const extra = new Uint8Array(entries);
+  yield* scan({ segments, extra });
+  return { blocks, segments, extra, byId, rowNumbers, longSegments, routeOfRange, firstSegment };
+}
+
+/** For small in-memory inputs. File loads use the same generator in batches. */
+function buildNow(rows: Rows) {
+  const build = buildGrid(rows);
+  for (;;) {
+    const step = build.next();
+    if (step.done) return step.value;
+  }
+}
+
 /** The waymarked hiking routes, with a grid to find those near a point. */
 export class HikingRoutes {
-  readonly routes: Route[];
-  private readonly byId = new Map<string, number>();
-  /**
-   * The grid over the routes' box, a cell (x, y) at `(x - x0) * rows + (y - y0)`: each segment
-   * (route << SEGMENT_BITS | index) listed under every cell its box touches, the cells' runs
-   * one after another in `segments`; `starts[c]` where cell c's begins (one more at the end).
-   * Built in passes into typed arrays (counted, then filled): building it with lists of
-   * numbers took more memory than the service has.
-   */
-  private readonly x0: number = 0;
-  private readonly y0: number = 0;
-  private readonly columns: number = 0;
-  private readonly rows: number = 0;
-  private readonly starts: Uint32Array;
-  private readonly segments: Int32Array;
+  private readonly rows: Rows;
+  private readonly grid: ReturnType<typeof buildNow>;
+  private readonly decoded = new Map<number, Route>();
+  private cachedPoints = 0;
 
-  constructor(rows: HikingRouteRow[]) {
-    this.routes = [];
-    // the route's index takes the bits above SEGMENT_BITS of a 32-bit integer
-    if (rows.length >= 1 << (31 - SEGMENT_BITS))
-      throw new Error(`hiking routes: ${rows.length}, at most ${(1 << (31 - SEGMENT_BITS)) - 1}`);
-    let [x0, y0, x1, y1] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, -1e9, -1e9];
-    for (const r of rows) {
-      if (typeof r?.id !== "string" || typeof r.line !== "string") continue;
-      const coords = decodeCoords(r.line);
-      const n = coords.length / 2;
-      // longer lines can't be addressed in a cell (none is: 1,000 km at ~100 m a point)
-      if (n < 2 || n >= 1 << SEGMENT_BITS) continue;
-      for (let i = 0; i < n; i++) {
-        const x = Math.floor((coords[2 * i] as number) / CELL);
-        const y = Math.floor((coords[2 * i + 1] as number) / CELL);
-        x0 = Math.min(x0, x);
-        x1 = Math.max(x1, x);
-        y0 = Math.min(y0, y);
-        y1 = Math.max(y1, y);
-      }
-      const along = new Float32Array(n);
-      const route: Route = {
-        id: r.id,
-        name: r.name,
-        ref: r.ref,
-        network: r.network,
-        coords,
-        along,
-      };
-      for (let i = 1; i < n; i++)
-        along[i] = (along[i - 1] as number) + distanceM(pointOf(route, i - 1), pointOf(route, i));
-      this.byId.set(r.id, this.routes.length);
-      this.routes.push(route);
-    }
-    if (!this.routes.length) {
-      this.starts = new Uint32Array(1);
-      this.segments = new Int32Array(0);
-      return;
-    }
-    this.x0 = x0;
-    this.y0 = y0;
-    this.columns = x1 - x0 + 1;
-    this.rows = y1 - y0 + 1;
-    if (this.columns * this.rows > MAX_CELLS)
-      throw new Error(`hiking routes: a grid of ${this.columns} × ${this.rows} cells is too big`);
-    // every cell each segment's box touches, handed to `visit`
-    const eachEntry = (visit: (cell: number, segment: number) => void) => {
-      for (const [index, route] of this.routes.entries())
-        for (let i = 1; i < pointCount(route); i++) {
-          const a = pointOf(route, i - 1);
-          const b = pointOf(route, i);
-          const segment = (index << SEGMENT_BITS) | i;
-          const xb = Math.floor(Math.max(a.lon, b.lon) / CELL);
-          const yb = Math.floor(Math.max(a.lat, b.lat) / CELL);
-          for (let x = Math.floor(Math.min(a.lon, b.lon) / CELL); x <= xb; x++)
-            for (let y = Math.floor(Math.min(a.lat, b.lat) / CELL); y <= yb; y++)
-              visit((x - x0) * this.rows + (y - y0), segment);
-        }
-    };
-    // counted, the runs placed one after another, then filled
-    const starts = new Uint32Array(this.columns * this.rows + 1);
-    eachEntry((cell) => {
-      starts[cell + 1] = (starts[cell + 1] as number) + 1;
-    });
-    for (let c = 1; c < starts.length; c++)
-      starts[c] = (starts[c] as number) + (starts[c - 1] as number);
-    const segments = new Int32Array(starts[starts.length - 1] as number);
-    const next = starts.slice(0, -1);
-    eachEntry((cell, segment) => {
-      const at = next[cell] as number;
-      segments[at] = segment;
-      next[cell] = at + 1;
-    });
-    this.starts = starts;
-    this.segments = segments;
-  }
-
-  /** The segments listed under a cell. */
-  private cell(x: number, y: number): Int32Array {
-    if (x < this.x0 || y < this.y0 || x >= this.x0 + this.columns || y >= this.y0 + this.rows)
-      return this.segments.subarray(0, 0);
-    const c = (x - this.x0) * this.rows + (y - this.y0);
-    return this.segments.subarray(this.starts[c], this.starts[c + 1]);
+  constructor(rows: Rows, grid = buildNow(rows)) {
+    this.rows = rows;
+    this.grid = grid;
   }
 
   get size(): number {
-    return this.routes.length;
+    return this.grid.rowNumbers.length;
   }
 
   route(id: string): Route | undefined {
-    const i = this.byId.get(id);
-    return i === undefined ? undefined : this.routes[i];
+    const i = this.grid.byId.get(id);
+    return i === undefined ? undefined : this.at(i);
+  }
+
+  /** Materialize the exact same Float32 points and cumulative distances on the first hit. */
+  at(index: number): Route {
+    const known = this.decoded.get(index);
+    if (known) return known;
+    const r = this.rows.at(this.grid.rowNumbers[index] as number) as HikingRouteRow;
+    const coords = decodeCoords(r.line);
+    const along = new Float32Array(coords.length / 2);
+    const route = { index, id: r.id, name: r.name, ref: r.ref, network: r.network, coords, along };
+    for (let i = 1; i < along.length; i++)
+      along[i] = (along[i - 1] as number) + distanceM(pointOf(route, i - 1), pointOf(route, i));
+    if (this.cachedPoints + along.length > CACHE_POINTS || this.decoded.size >= CACHE_ROUTES) {
+      this.decoded.clear();
+      this.cachedPoints = 0;
+    }
+    this.decoded.set(index, route);
+    this.cachedPoints += along.length;
+    return route;
   }
 
   /** The routes passing within `radiusM` of `p`: for each its index and the nearest point on it. */
   near(p: LatLon, radiusM: number): Map<number, { alongM: number; offM: number }> {
     const out = new Map<number, { alongM: number; offM: number }>();
-    const dx = radiusM / metresPerDegLon(p.lat);
+    const kx = metresPerDegLon(p.lat);
+    const dx = radiusM / kx;
     const dy = radiusM / METRES_PER_DEG_LAT;
-    const seen = new Set<number>();
-    for (let x = Math.floor((p.lon - dx) / CELL); x <= Math.floor((p.lon + dx) / CELL); x++)
-      for (let y = Math.floor((p.lat - dy) / CELL); y <= Math.floor((p.lat + dy) / CELL); y++)
-        for (const segment of this.cell(x, y)) {
-          if (seen.has(segment)) continue;
-          seen.add(segment);
-          const r = segment >> SEGMENT_BITS;
-          const hit = nearestOnSegment(
-            p,
-            this.routes[r] as Route,
-            segment & ((1 << SEGMENT_BITS) - 1),
-          );
-          const best = out.get(r);
-          if (hit.offM <= radiusM && (!best || hit.offM < best.offM)) out.set(r, hit);
+    const visit = (first: number, extra: number) => {
+      const r = this.grid.routeOfRange[Math.floor(first / RANGE)] as number;
+      const start = this.grid.firstSegment[r] as number;
+      const route = this.at(r);
+      const hit = nearestOnRun(p, route, first - start + 1, extra, kx, radiusM, out.get(r));
+      if (hit) out.set(r, hit);
+    };
+    const minX = Math.floor(Math.max(-180, p.lon - dx) / CELL);
+    const maxX = Math.floor(Math.min(180, p.lon + dx) / CELL);
+    const minY = Math.floor((p.lat - dy) / CELL);
+    const maxY = Math.floor((p.lat + dy) / CELL);
+    // Merge a large jump into the first cell where the dense grid would have found it.
+    // Visit order decides both ties on a retraced trail and the order of returned routes.
+    let jumps: Map<number, number[]> | undefined;
+    const height = maxY - minY + 1;
+    for (const s of this.grid.longSegments) {
+      if (s.minX > maxX || s.maxX < minX || s.minY > maxY || s.maxY < minY) continue;
+      const key = Math.max(minX, s.minX) * height + Math.max(minY, s.minY);
+      jumps ??= new Map();
+      const ids = jumps.get(key) ?? [];
+      ids.push(s.segment);
+      jumps.set(key, ids);
+    }
+    for (let x = minX; x <= maxX; x++) {
+      for (let y = minY; y <= maxY; y++) {
+        const block = this.grid.blocks.get(blockKey(x, y));
+        const ids = jumps?.get(x * height + y);
+        if (!block && !ids) continue;
+        const c = cellOf(x, y);
+        const end = block?.[c + 1] ?? 0;
+        let i = 0;
+        for (let j = block?.[c] ?? 0; j < end; j++) {
+          const first = this.grid.segments[j] as number;
+          while (ids && i < ids.length && (ids[i] as number) < first) visit(ids[i++] as number, 0);
+          visit(first, this.grid.extra[j] as number);
         }
+        if (ids) for (; i < ids.length; i++) visit(ids[i] as number, 0);
+      }
+    }
     return out;
   }
 
@@ -349,8 +467,14 @@ export class HikingRoutes {
     log: (message: string) => void = console.error,
   ): Promise<HikingRoutes> {
     try {
-      const data = JSON.parse(await readFile(file, "utf8")) as { routes?: HikingRouteRow[] };
-      return new HikingRoutes(Array.isArray(data.routes) ? data.routes : []);
+      const rows = routeRows(await readFile(file));
+      const build = buildGrid(rows);
+      for (;;) {
+        const step = build.next();
+        if (step.done) return new HikingRoutes(rows, step.value);
+        // Keep serving requests on the old grid while loading a new region in the background.
+        await setImmediate();
+      }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") log(`hikes: ${file}: ${e}`);
       return new HikingRoutes([]);
@@ -358,21 +482,47 @@ export class HikingRoutes {
   }
 }
 
-function nearestOnSegment(p: LatLon, route: Route, i: number): { alongM: number; offM: number } {
-  const a = pointOf(route, i - 1);
-  const b = pointOf(route, i);
-  const kx = metresPerDegLon(p.lat);
-  const ax = (a.lon - p.lon) * kx;
-  const ay = (a.lat - p.lat) * METRES_PER_DEG_LAT;
-  const bx = (b.lon - p.lon) * kx;
-  const by = (b.lat - p.lat) * METRES_PER_DEG_LAT;
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-  const offM = Math.hypot(ax + t * dx, ay + t * dy);
-  const start = route.along[i - 1] as number;
-  return { alongM: start + t * ((route.along[i] as number) - start), offM };
+/** Find only improvements. A repeated segment in an adjacent cell cannot beat itself. */
+function nearestOnRun(
+  p: LatLon,
+  route: Route,
+  first: number,
+  extra: number,
+  kx: number,
+  radiusM: number,
+  best?: { offM: number },
+): { alongM: number; offM: number } | undefined {
+  let offM = best?.offM ?? Number.POSITIVE_INFINITY;
+  let alongM: number | undefined;
+  const { coords, along } = route;
+  let bx = ((coords[2 * first - 2] as number) - p.lon) * kx;
+  let by = ((coords[2 * first - 1] as number) - p.lat) * METRES_PER_DEG_LAT;
+  for (let i = first; i <= first + extra; i++) {
+    const ax = bx,
+      ay = by;
+    bx = ((coords[2 * i] as number) - p.lon) * kx;
+    by = ((coords[2 * i + 1] as number) - p.lat) * METRES_PER_DEG_LAT;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    const x = ax + t * dx;
+    const y = ay + t * dy;
+    // Either component alone can rule out the projected point. Keep exact distances for hits.
+    if (
+      Math.abs(x) > radiusM ||
+      Math.abs(y) > radiusM ||
+      Math.abs(x) >= offM ||
+      Math.abs(y) >= offM
+    )
+      continue;
+    const d = Math.hypot(x, y);
+    if (d > radiusM || d >= offM) continue;
+    const start = along[i - 1] as number;
+    alongM = start + t * ((along[i] as number) - start);
+    offM = d;
+  }
+  return alongM === undefined ? undefined : { alongM, offM };
 }
 
 function pointAt(route: Route, m: number): LatLon {
@@ -406,28 +556,55 @@ interface Candidate {
 const CLIMB_FACTOR = 3;
 
 /**
- * The pairs of stops on one route whose stretch on the flat is no longer than `maxS` and not
- * much shorter than `minS` (heights only make a hike longer: DIN decides after). `score`:
- * the smaller, the better.
+ * Score all feasible pairs in stop order. A long route can have hundreds of reachable
+ * stops. Only the best three pairs per route reach discovery, or 24 for a picked route.
+ * Keep just those, plus each length band's best pair for the latter. A non-finite score
+ * rejects the pair. Among equal scores the first pair wins, as in a full stable sort.
  */
-
 export function candidates(
   r: number,
   accesses: Access[],
   minS: number,
   maxS: number,
   score: (from: Access, to: Access, lengthM: number) => number,
+  mode: "discovery" | "route" = "discovery",
 ): Candidate[] {
-  const out: Candidate[] = [];
+  type Ranked = Candidate & { order: number };
+  const limit = mode === "route" ? TIMED : PER_ROUTE;
+  const best: Ranked[] = [];
+  const byLength = new Map<number, Ranked>();
+  let order = 0;
   for (const from of accesses)
     for (const to of accesses) {
       if (from.stopId === to.stopId) continue;
       const lengthM = Math.abs(to.alongM - from.alongM);
       const flatS = lengthM / DIN_FLAT;
       if (flatS > maxS || flatS < minS / CLIMB_FACTOR) continue;
-      out.push({ r, from, to, lengthM, score: score(from, to, lengthM) });
+      const value = score(from, to, lengthM);
+      if (!Number.isFinite(value)) continue;
+      const top = best.length < limit || value < (best[limit - 1] as Ranked).score;
+      const band = Math.floor(lengthM / (1800 * DIN_FLAT));
+      const winner =
+        mode === "route" && value < (byLength.get(band)?.score ?? Number.POSITIVE_INFINITY);
+      if (!top && !winner) continue;
+      const c = { r, from, to, lengthM, score: value, order: order++ };
+      if (winner) byLength.set(band, c);
+      if (top) {
+        let i = best.length;
+        while (i && (best[i - 1] as Ranked).score > value) i--;
+        best.splice(i, 0, c);
+        if (best.length > limit) best.pop();
+      }
     }
-  return out;
+  if (mode === "discovery") return best;
+  // Near a town the best-centred pairs can all be short. Reserve one per half hour
+  // on the flat (2 km), then fill the remaining height lookups in stable score order.
+  const chosen = new Set(byLength.values());
+  for (const c of best) {
+    if (chosen.size >= TIMED) break;
+    chosen.add(c);
+  }
+  return [...chosen].sort((a, b) => a.score - b.score || a.order - b.order).slice(0, TIMED);
 }
 
 /** The candidates timed with heights (DIN 33466); those within [minS, maxS], best first. */
@@ -441,7 +618,7 @@ async function timed(
 ): Promise<Stage[]> {
   const stages = await Promise.all(
     list.slice(0, TIMED).map(async (c) => {
-      const route = routes.routes[c.r] as Route;
+      const route = routes.at(c.r);
       const line = routes.slice(route, c.from.alongM, c.to.alongM);
       // a failed request: left out, its time would be the flat one
       const heights = await heightsOf(resample(line, HEIGHT_STEP_M), signal).catch(() => undefined);
@@ -544,11 +721,7 @@ export async function discoverHikes(
     for (const r of list) {
       const travelS = walkS + r.minutes * 60;
       const known = reach.get(r.stop.stopId);
-      if (!known || travelS < known.travelS)
-        reach.set(r.stop.stopId, {
-          stop: { stopId: r.stop.stopId, name: r.stop.name, lat: r.stop.lat, lon: r.stop.lon },
-          travelS,
-        });
+      if (!known || travelS < known.travelS) reach.set(r.stop.stopId, { stop: r.stop, travelS });
     }
   }
   // the routes those stops are on; one stop of a name per route (a station's platforms)
@@ -564,26 +737,16 @@ export async function discoverHikes(
   // in the ones timed
   const ranks: Candidate[][] = Array.from({ length: PER_ROUTE }, () => []);
   for (const [r, stops] of perRoute) {
-    const network = deps.hikingRoutes.routes[r]?.network;
-    const list = candidates(
-      r,
-      [...stops.values()],
-      minS,
-      maxS,
-      (a, b, lengthM) =>
-        // there + back, the bigger networks a little ahead; a stretch shorter than asked on
-        // the flat only counts with heights: behind those that are long enough already
-        (a.travelS ?? 0) +
-        (b.travelS ?? 0) +
-        networkPenalty(network) +
-        2 * Math.max(0, minS - lengthM / DIN_FLAT),
-    )
-      // from the stop reached first: the Return from the other end is the longer trip
-      .filter((c) => (c.from.travelS ?? 0) <= (c.to.travelS ?? 0))
-      .filter((c) => (c.from.travelS ?? 0) >= minTravelS)
-      .sort((a, b) => a.score - b.score);
-    // a few per route: heights can make the best on the flat too long or too short
-    for (const [i, c] of list.slice(0, PER_ROUTE).entries()) ranks[i]?.push(c);
+    const penalty = networkPenalty(deps.hikingRoutes.at(r).network);
+    const list = candidates(r, [...stops.values()], minS, maxS, (a, b, lengthM) => {
+      // From the stop reached first. The Return from the other end is the longer trip.
+      const fromS = a.travelS ?? 0;
+      const toS = b.travelS ?? 0;
+      if (fromS > toS || fromS < minTravelS) return Number.POSITIVE_INFINITY;
+      // The bigger networks a little ahead. A short stretch needs enough climb to qualify.
+      return fromS + toS + penalty + 2 * Math.max(0, minS - lengthM / DIN_FLAT);
+    });
+    for (const [i, c] of list.entries()) ranks[i]?.push(c);
   }
   const best = ranks.flatMap((rank) => rank.sort((a, b) => a.score - b.score));
   const stages = await timed(deps.hikingRoutes, heightsOf(deps), best, minS, maxS, signal);
@@ -605,26 +768,6 @@ export async function discoverHikes(
 }
 
 /**
- * Close to a town, the best-centred pairs can all be short walks between nearby stops.
- * Reserve one pair per half hour on the flat (2 km), then fill the remaining height lookups
- * in score order. Keep short pairs too: the climb can make them a full day's hike.
- */
-function routeCandidates(ranked: Candidate[]): Candidate[] {
-  if (ranked.length <= TIMED) return ranked;
-  const byLength = new Map<number, Candidate>();
-  for (const c of ranked) {
-    const band = Math.floor(c.lengthM / (1800 * DIN_FLAT));
-    if (!byLength.has(band)) byLength.set(band, c);
-  }
-  const chosen = new Set(byLength.values());
-  for (const c of ranked) {
-    if (chosen.size >= TIMED) break;
-    chosen.add(c);
-  }
-  return ranked.filter((c) => chosen.has(c));
-}
-
-/**
  * Stages of one route around a point on it (a route picked on the map): between two stops
  * on it, one before and one after the point, DIN time within [minS, maxS], the stretch
  * centred on the point first.
@@ -639,7 +782,7 @@ export async function stagesOfRoute(
 ): Promise<Stage[] | undefined> {
   const route = deps.hikingRoutes.route(id);
   if (!route) return undefined;
-  const r = deps.hikingRoutes.routes.indexOf(route);
+  const r = route.index;
   const hit = deps.hikingRoutes.near(at, 2000).get(r);
   if (!hit) return [];
   // the stops along the stretch a Stage can reach: circles every 2.5 km along it, each wide
@@ -660,15 +803,19 @@ export async function stagesOfRoute(
         const known = stops.get(s.name);
         if (!known || access.offM < known.offM) stops.set(s.name, access);
       }
-  const ranked = candidates(r, [...stops.values()], minS, maxS, (a, b) => {
-    // the point within the stretch, near its middle
-    const [x, y] = [Math.min(a.alongM, b.alongM), Math.max(a.alongM, b.alongM)];
-    if (hit.alongM < x || hit.alongM > y) return Number.POSITIVE_INFINITY;
-    return Math.abs((x + y) / 2 - hit.alongM) + a.offM + b.offM;
-  })
-    .filter((c) => Number.isFinite(c.score) && c.from.alongM < c.to.alongM)
-    .sort((a, b) => a.score - b.score);
-  const list = routeCandidates(ranked);
+  const list = candidates(
+    r,
+    [...stops.values()],
+    minS,
+    maxS,
+    (a, b) => {
+      // The point within the stretch, near its middle.
+      if (a.alongM >= b.alongM || hit.alongM < a.alongM || hit.alongM > b.alongM)
+        return Number.POSITIVE_INFINITY;
+      return Math.abs((a.alongM + b.alongM) / 2 - hit.alongM) + a.offM + b.offM;
+    },
+    "route",
+  );
   // a village's stops are one place: Stages from and to the same places once
   const out: Stage[] = [];
   for (const stage of await timed(deps.hikingRoutes, heightsOf(deps), list, minS, maxS, signal)) {

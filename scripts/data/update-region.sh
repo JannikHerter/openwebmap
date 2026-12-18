@@ -21,10 +21,11 @@
 #      Each step swaps its result in when done; the old data keeps serving until then.
 #
 # The geocoder import and the Valhalla build together peak at ~18 GB RAM (with Photon's
-# import instead ~25 GB); keep some swap/zram as a safety net (docs/development.md), or run
-# them one after the other with STEPS, e.g. STEPS="tiles search" then STEPS=routing.
+# import instead ~25 GB). UPDATE_SERIAL=1 runs one step at a time when the machine
+# fits each build individually. It keeps all the same inputs, outputs and checks.
 #
 #   scripts/data/update-region.sh                 everything except transit
+#   UPDATE_SERIAL=1 scripts/data/update-region.sh   one step at a time
 #   STEPS="search routing" scripts/data/update-region.sh
 #   STEPS="download tiles terrain overture search routing overlays transit" ...   with transit
 #   SWAP=0 scripts/data/update-region.sh          build host (remote-build.sh): leave the
@@ -46,6 +47,8 @@ if [[ -z "${OWM_NO_SLEEP:-}" ]] && command -v systemd-inhibit >/dev/null &&
 fi
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+serial=${UPDATE_SERIAL:-0}
+[[ $serial == 0 || $serial == 1 ]] || { echo "UPDATE_SERIAL must be 0 or 1" >&2; exit 1; }
 LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS"
 rm -f "$LOGS"/.*.result
@@ -76,8 +79,12 @@ step() { # name, command...
   return $code
 }
 
-# step results from background jobs come back through files
-run_bg() { (step "$@"; echo "${took[$1]} ${status[$1]}" >"$LOGS/.$1.result") & }
+# Use the same result files and final status in both modes. Keep the subshell
+# in serial mode too, so no step inherits another step's changes.
+run_bg() {
+  (step "$@"; echo "${took[$1]} ${status[$1]}" >"$LOGS/.$1.result") &
+  if [[ $serial == 1 ]]; then wait "$!"; fi
+}
 
 total=$SECONDS
 if has download; then

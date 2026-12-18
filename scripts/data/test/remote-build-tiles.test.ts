@@ -23,17 +23,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { archive, bounds, tilesBbox } from "./region-config.ts";
+
 const SCRIPTS = resolve(import.meta.dirname, "..");
-/** The region's box, as regions.sh has it. */
-const TILES_BBOX = /^TILES_BBOX="([^"]+)"/m.exec(
-  readFileSync(join(SCRIPTS, "regions.sh"), "utf8"),
-)?.[1];
 
 let root = "";
 const serveData = () => join(root, "serve/openwebmap/data");
 const tile = (name: string) => {
   const f = join(serveData(), "tiles", name);
-  return existsSync(f) ? readFileSync(f, "utf8").trim() : undefined;
+  if (!existsSync(f)) return;
+  const content = readFileSync(f);
+  return content.toString("utf8", name === "terrain.pmtiles" ? 127 : 0).trim();
 };
 const pmtilesCalls = () => {
   const f = join(root, "pmtiles.log");
@@ -68,15 +68,22 @@ cd "$HOME" && exec bash -c "$*"
     `echo "pmtiles $*" >>"${join(root, "pmtiles.log")}"
 case "$1 $*" in
   *--dry-run*) echo "Extract transferred 2.0 MB (overfetch 0.05) for an archive size of 2.0 MB" ;;
+  *mapterhorn*) cp "${join(root, "terrain.next")}" "$3" ;;
   extract*) echo "new from $2" >"$3" ;;
   convert*) echo "converted $(basename "$2")" >"$3" ;;
+  verify*) [[ -s "$2" && ! -f "${join(root, "bad-shields")}" ]] || { echo "invalid shield archive" >&2; exit 1; } ;;
   show*) echo "version 4.4.0" ;;
 esac
 `,
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
   stub(join(bin, "docker"), `echo "docker $*" >>"${join(root, "docker.log")}"`);
-  for (const f of ["basemap", "shields", "world-low", "terrain", "overlays"]) {
+  writeFileSync(join(serveData(), "tiles/terrain.pmtiles"), archive("old terrain"));
+  writeFileSync(
+    join(root, "terrain.next"),
+    archive("new from https://download.mapterhorn.com/planet.pmtiles"),
+  );
+  for (const f of ["basemap", "shields", "world-low", "overlays"]) {
     writeFileSync(join(serveData(), `tiles/${f}.pmtiles`), `old ${f}\n`);
   }
 });
@@ -124,6 +131,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("overlays.pmtiles")).toBe("old overlays");
     // the road shields from the new basemap, by the builder sent along, in a Node container
     expect(tile("shields.pmtiles")).toBe("converted shields.mbtiles");
+    expect(pmtilesCalls()).toMatch(/pmtiles verify .*\/shields\.pmtiles/);
     const docker = readFileSync(join(root, "docker.log"), "utf8");
     expect(docker).toMatch(
       /-v \S+\/tiles\/\.next\/basemap\.pmtiles\.tmp:\/in\/basemap\.pmtiles:ro/,
@@ -138,9 +146,19 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       readdirSync(join(serveData(), "tiles/.next")).filter((f) => f.endsWith(".pmtiles")),
     ).toEqual([]);
     // the region of this checkout, sent along
-    expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${TILES_BBOX}`);
+    expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${tilesBbox}`);
     // the fetch leaves them out (the build host's would be old)
     expect(r.out).not.toContain("include=basemap.pmtiles");
+  });
+
+  it("keeps the previous basemap and shields if conversion produced an invalid archive", async () => {
+    writeFileSync(join(root, "bad-shields"), "");
+    const r = await remoteBuild({}, ["tiles"]);
+    expect(r.code, r.out).not.toBe(0);
+    expect(pmtilesCalls()).toMatch(/pmtiles verify .*\/shields\.pmtiles/);
+    expect(tile("basemap.pmtiles")).toBe("old basemap");
+    expect(tile("shields.pmtiles")).toBe("old shields");
+    expect(existsSync(join(serveData(), "tiles/.next/shields.pmtiles"))).toBe(false);
   });
 
   it("runs the tiles job again at the fetch when it failed", async () => {
@@ -166,6 +184,40 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(other.code, other.out).toBe(0);
     expect(pmtilesCalls()).toContain("basemap.pmtiles.tmp");
     expect(tile("terrain.pmtiles")).toBe("old terrain");
+  });
+
+  it("replaces fresh terrain when the region grew, even if an old stage exists", async () => {
+    const smaller = archive("before expansion", [2.5, 47.2, 15.1, 55.1]);
+    writeFileSync(join(serveData(), "tiles/terrain.pmtiles"), smaller);
+    const args = { STEPS: "terrain" };
+    const first = await remoteBuild(args, ["tiles"]);
+    expect(first.code, first.out).toBe(0);
+    expect(pmtilesCalls()).toContain("mapterhorn");
+    writeFileSync(join(serveData(), "tiles/.next/terrain.pmtiles"), smaller);
+    writeFileSync(join(root, "pmtiles.log"), "");
+    const again = await remoteBuild(args, ["tiles", "swap"]);
+    expect(again.code, again.out).toBe(0);
+    expect(pmtilesCalls()).toContain("mapterhorn");
+    expect(tile("terrain.pmtiles")).toMatch(/^new from/);
+  });
+
+  it("keeps the previous file if an extract lacks detail or is truncated", async () => {
+    const live = join(serveData(), "tiles/terrain.pmtiles");
+    const previous = archive("z11", bounds, 11);
+    writeFileSync(live, previous);
+    writeFileSync(join(root, "terrain.next"), archive("cut off").subarray(0, 128));
+    const env = { OWM_DATA: serveData() };
+    const invalid = await run("download-terrain.sh", [], env);
+    expect(invalid.code).not.toBe(0);
+    expect(invalid.out).toContain("truncated");
+    expect(readFileSync(live)).toEqual(previous);
+    writeFileSync(join(root, "terrain.next"), archive("z12"));
+    const valid = await run("download-terrain.sh", [], env);
+    expect(valid.code, valid.out).toBe(0);
+    expect(tile("terrain.pmtiles")).toBe("z12");
+    writeFileSync(join(root, "pmtiles.log"), "");
+    expect((await run("download-terrain.sh", [], env)).code).toBe(0);
+    expect(pmtilesCalls()).toBe("");
   });
 
   it("swaps only its own stage in, and a second swap is a no-op", async () => {

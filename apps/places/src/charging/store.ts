@@ -75,11 +75,15 @@ export const FEEDS: Feed[] = [
   },
 ];
 
+type Source = ChargeLocation["source"];
+type Grid = Map<string, FeedLocation[]>;
+type PointLookup = Pick<ReadonlyMap<string, FeedLocation>, "get">;
+
 export class ChargingStore {
-  private bySource = new Map<ChargeLocation["source"], FeedLocation[]>();
-  /** Charge point ids (`evseKey`) per live source, to leave out their register entries. */
-  private liveEvses = new Map<ChargeLocation["source"], Map<string, FeedLocation>>();
-  private grid = new Map<string, FeedLocation[]>();
+  private bySource = new Map<Source, FeedLocation[]>();
+  /** Use the live feed's existing charge point index when matching register entries. */
+  private liveEvses: PointLookup | undefined;
+  private grids = new Map<Source, Grid>();
   private fetched: ChargingResponse["fetched"] = {};
   private etags = new Map<string, string>();
 
@@ -124,21 +128,36 @@ export class ChargingStore {
     source: ChargeLocation["source"],
     locations: FeedLocation[],
     at = new Date(),
-    evseIds?: Map<string, FeedLocation>,
+    evseIds?: PointLookup,
   ): void {
     this.bySource.set(source, locations);
-    if (evseIds) this.liveEvses.set(source, evseIds);
+    if (source === "ocpdb") this.liveEvses = evseIds;
     this.fetched[source] = at.toISOString();
     if (source === "bnetza" || source === "ocpdb") this.hidden = this.registerDuplicates();
-    this.grid = new Map();
-    for (const list of this.bySource.values())
-      for (const loc of list) {
-        if (this.hidden.has(loc)) continue;
-        const key = cellKey(loc.lngLat[0], loc.lngLat[1]);
-        const cell = this.grid.get(key);
-        if (cell) cell.push(loc);
-        else this.grid.set(key, [loc]);
-      }
+    this.index(source, locations);
+    // Only the German register depends on another feed. A Swiss status update
+    // should never have to visit the hundreds of thousands of other locations.
+    const register = this.bySource.get("bnetza");
+    if (source === "ocpdb" && register) this.index("bnetza", register);
+  }
+
+  private index(source: Source, locations: FeedLocation[]): void {
+    const grid: Grid = new Map();
+    for (const loc of locations) {
+      if (this.hidden.has(loc)) continue;
+      const key = cellKey(loc.lngLat[0], loc.lngLat[1]);
+      const cell = grid.get(key);
+      if (cell) cell.push(loc);
+      else grid.set(key, [loc]);
+    }
+    this.grids.set(source, grid);
+  }
+
+  /** Preserve the previous cell then source order, including ties at the result limit. */
+  private visible(sources?: ReadonlySet<string>): Grid[] {
+    const grids: Grid[] = [];
+    for (const [source, grid] of this.grids) if (!sources || sources.has(source)) grids.push(grid);
+    return grids;
   }
 
   /** Register entries left out: a live feed has them. */
@@ -164,7 +183,7 @@ export class ChargingStore {
     const register = this.bySource.get("bnetza");
     const live = this.bySource.get("ocpdb");
     if (!register?.length || !live?.length) return out;
-    const ids = this.liveEvses.get("ocpdb");
+    const ids = this.liveEvses;
     const FINE = 0.001; // ~110 m north–south, ~70 m east–west: neighbours cover 50 m
     const key = (x: number, y: number) => `${x}:${y}`;
     const fine = new Map<string, FeedLocation[]>();
@@ -224,18 +243,21 @@ export class ChargingStore {
     sources?: ReadonlySet<string>,
   ): ChargingResponse {
     const found: Array<{ loc: FeedLocation; d: number }> = [];
+    const grids = this.visible(sources);
     const cx = (w + e) / 2;
     const cy = (s + n) / 2;
     const kx = Math.cos((cy * Math.PI) / 180);
     for (let x = Math.floor(w / CELL); x <= Math.floor(e / CELL); x++)
-      for (let y = Math.floor(s / CELL); y <= Math.floor(n / CELL); y++)
-        for (const loc of this.grid.get(`${x}:${y}`) ?? []) {
-          const [lon, lat] = loc.lngLat;
-          if (lon < w || lon > e || lat < s || lat > n) continue;
-          if (sources && !sources.has(loc.source)) continue;
-          if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
-          found.push({ loc, d: ((lon - cx) * kx) ** 2 + (lat - cy) ** 2 });
-        }
+      for (let y = Math.floor(s / CELL); y <= Math.floor(n / CELL); y++) {
+        const cell = `${x}:${y}`;
+        for (const grid of grids)
+          for (const loc of grid.get(cell) ?? []) {
+            const [lon, lat] = loc.lngLat;
+            if (lon < w || lon > e || lat < s || lat > n) continue;
+            if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
+            found.push({ loc, d: ((lon - cx) * kx) ** 2 + (lat - cy) ** 2 });
+          }
+      }
     if (found.length > limit) found.sort((a, b) => a.d - b.d);
     return {
       locations: found.slice(0, limit).map((f) => publicLocation(f.loc)),
@@ -292,13 +314,14 @@ export class ChargingStore {
       return best;
     };
     const found: Array<{ loc: FeedLocation; d: number }> = [];
+    const grids = this.visible(sources);
     for (const cell of cells)
-      for (const loc of this.grid.get(cell) ?? []) {
-        if (sources && !sources.has(loc.source)) continue;
-        if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
-        const d = toLine(loc.lngLat);
-        if (d <= withinM) found.push({ loc, d });
-      }
+      for (const grid of grids)
+        for (const loc of grid.get(cell) ?? []) {
+          if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
+          const d = toLine(loc.lngLat);
+          if (d <= withinM) found.push({ loc, d });
+        }
     found.sort((a, b) => a.d - b.d);
     return {
       locations: found.slice(0, limit).map((f) => publicLocation(f.loc)),

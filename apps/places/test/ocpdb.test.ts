@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChargeLocation } from "@openwebmap/shared";
@@ -433,6 +433,25 @@ describe("register entries next to a live location", () => {
     expect(store.hiddenRegister).toBe(3);
   });
 
+  it("reindexes only dependent feeds and keeps cell order after replacing a source", () => {
+    const store = new ChargingStore("test");
+    const box = () => store.inBbox(9.59, 48.69, 9.61, 48.71).locations.map((l) => l.id);
+    const line: [number, number][] = [[9.6, 48.7]];
+    const nearby = () => store.along(line, 100, 0, 2).locations.map((l) => l.id);
+    store.set("bnetza", [at("static", "bnetza", 0)]);
+    store.set("bfe", [{ ...at("swiss", "ocpdb", 0), source: "bfe" }]);
+    store.set("ocpdb", [at("live", "ocpdb", 0)]);
+    expect(box()).toEqual(["swiss", "live"]);
+    store.set("bfe", [{ ...at("update", "ocpdb", 0), source: "bfe" }]);
+    expect(nearby()).toEqual(["update", "live"]);
+    expect(store.along(line, 100, 0, 2, new Set(["ocpdb"])).locations.map((l) => l.id)).toEqual([
+      "live",
+    ]);
+    store.set("ocpdb", []);
+    expect(box()).toEqual(["static", "update"]);
+    expect(nearby()).toEqual(["static", "update"]);
+  });
+
   it("keeps a register fast charger next to a live location without DC", () => {
     const store = new ChargingStore("test");
     store.set("ocpdb", [at("live-ac", "ocpdb", 0, "Stadtwerke")], new Date(), new Map());
@@ -521,6 +540,46 @@ describe("OcpdbFeed", () => {
     const again = new OcpdbFeed(new ChargingStore("test"), "test", impl, dir);
     expect(again.loadCached()).toBe(true);
     expect(again.size.sites).toBe(4);
+  });
+
+  it("accepts exactly one complete, paged or legacy UTF-8 snapshot", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-pages-"));
+    try {
+      const file = join(dir, "charging-ocpdb.json");
+      const template = byId("308744");
+      const items = Array.from({ length: 1001 }, (_, i) => ({
+        ...template,
+        id: i,
+        name: `Ladesäule ${i} 🚗`,
+        evses: template.evses?.map((e, j) => ({ ...e, evse_id: `DE*${i}*${j}` })),
+      }));
+      const { impl } = api({ "/v1/locations": { items } });
+      const fresh = new OcpdbFeed(new ChargingStore("test"), "test", impl, dir, { retryMs: 1 });
+      await fresh.snapshot();
+      expect(fresh.size.sites).toBe(items.length);
+      const text = readFileSync(file, "utf8");
+      expect(text.length).toBeGreaterThan(256 * 1024);
+      const old = JSON.parse(text);
+      expect(old.sites.at(-1).loc.name).toBe("Ladesäule 1000 🚗");
+      for (const payload of [text, JSON.stringify(old)]) {
+        writeFileSync(file, `${payload}\n`);
+        const store = new ChargingStore("test");
+        const restored = new OcpdbFeed(store, "test", impl, dir);
+        expect(restored.loadCached()).toBe(true);
+        expect(restored.size).toEqual(fresh.size);
+        expect(store.inBbox(9.6, 48.7, 9.62, 48.73, 1100).locations.at(-1)?.name).toBe(
+          "Ladesäule 1000 🚗",
+        );
+      }
+      for (const payload of [text.slice(0, -2), `${text}\n{}`, `${JSON.stringify(old)}\n{}`]) {
+        writeFileSync(file, payload);
+        const broken = new OcpdbFeed(new ChargingStore("test"), "test", impl, dir);
+        expect(broken.loadCached()).toBe(false);
+        expect(broken.size.sites).toBe(0);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("shows no live count for a source that stopped sending states, until a snapshot after it restarts", async () => {

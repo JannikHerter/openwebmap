@@ -10,14 +10,24 @@
       Departure time: 07:30 Berlin time on the first Wednesday at least 3 days after the
       timetable starts (DATA_DIR/timetable_metrics.json, e.g. data/transit/live), so runs on
       the same data use the same time; without DATA_DIR the next Wednesday from today.
-  scripts/data/bench-transit.py direct [--per-feed N] MOTIS_API OUT_DIR DATA_DIR TAG=FEED …
+  scripts/data/bench-transit.py direct [--per-feed N] [--raptor] MOTIS_API OUT_DIR DATA_DIR TAG=FEED …
       Straight to MOTIS (e.g. http://localhost:8095/api), for comparing two imports of the
       same feeds: plans between stops (stop ids, no street legs, so no transit service or
       Valhalla needed), the trips of their itineraries and departures. The stops are drawn
       from each feed's stops.txt (FEED: the .gtfs.zip or an unpacked folder; TAG: its dataset
       name in the MOTIS config) with a fixed seed: N plans and N departures per feed (default
       40), plus 5 plans for each pair of feeds.
+      --raptor also exercises both directions with 0, 1 and 2 via stops for RAPTOR and PONG,
+      plus one-to-all (the CPU scratch-space patch in transit-motis/).
       Saves and times one response per query like `run`.
+  scripts/data/bench-transit.py pad OUT_DIR [--stops 700000] [--first-day YYYY-MM-DD]
+      Generate a separate GTFS dataset of disconnected lines for an isolated import.
+      Each trip serves 100 distinct stops. Choose a window that overlaps the real feed.
+  scripts/data/bench-transit.py load [--profile pong|direct|mixed] [--clients 4] [--details FILE] MOTIS_API OUT_FILE DATA_DIR TAG=FEED
+      Run the --raptor queries for one real feed concurrently. Saves ordered response
+      digests, excluding debugOutput, for comparison with cmp. Use a private server.
+      --details saves each request path, timing, itinerary digests and debugOutput
+      separately to distinguish changed journeys from a different page cursor.
   scripts/data/bench-transit.py compare [--ignore-source] DIR_A DIR_B
       Compares two runs (same files, same departure time); only `debugOutput` (timings)
       may differ. --ignore-source: also each leg's and stop time's `source` (the GTFS file
@@ -30,8 +40,12 @@ Results only compare between servers with the same data and without realtime/GBF
 (TRANSIT_GBFS_SNAPSHOT, apps/transit/scripts/gbfs-snapshot.ts --save).
 """
 
+import argparse
+import concurrent.futures
 import csv
 import datetime as dt
+import hashlib
+import http.client
 import io
 import json
 import os
@@ -40,9 +54,11 @@ import time
 import urllib.error
 import urllib.parse
 import random
+import statistics
 import urllib.request
 import zipfile
 import zoneinfo
+from pathlib import Path
 
 # plans that may legitimately find nothing (the 15 min walk reaches no stop; the
 # plan-long-village query covers the same start with 45 min)
@@ -128,7 +144,8 @@ def get(url):
             body, status = r.read(), r.status
     except urllib.error.HTTPError as e:
         body, status = e.read(), e.code
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (OSError, http.client.HTTPException) as e:
+        # A server at its memory limit can close a socket mid-response.
         body, status = str(e).encode(), 0
     return time.perf_counter() - t, status, body
 
@@ -214,7 +231,133 @@ def feed_stations(path):
                   if r.get("location_type", "0") in ("", "0", "1") and not r.get("parent_station"))
 
 
-def direct(base, out, data_dir, feeds, per_feed=40):
+def raptor_queries(base, t, tag, ids):
+    """Alternate the number of via stops and the search direction on one timetable."""
+    for i in range(0, min(len(ids), 16) - 3, 4):
+        a, b, via, via2 = ids[i:i + 4]
+        for arrive in ("false", "true"):
+            label = f"{tag}-{i}-{arrive}"
+            q = dict(one=a, time=t, maxTravelTime=30, arriveBy=arrive)
+            # Hike discovery uses the v1 response format.
+            yield f"all-{label}", f"{base}/v1/one-to-all?{urllib.parse.urlencode(q)}"
+            for algo in ("RAPTOR", "PONG"):
+                for n, stops in enumerate([[], [via], [via, via2]]):
+                    q = dict(fromPlace=a, toPlace=b, time=t, numItineraries="3",
+                             searchWindow="1800", detailedTransfers="false", language="en",
+                             arriveBy=arrive, algorithm=algo)
+                    if stops:
+                        q["via"] = ",".join(stops)
+                        if i >= 8:
+                            q["viaMinimumStay"] = "5" if n == 1 else "5,0"
+                    key = f"plan-{algo}-{label}-{n}"
+                    yield key, f"{base}/v6/plan?{urllib.parse.urlencode(q)}"
+
+
+def algorithm_error(key, result):
+    # PONG can fall back to RAPTOR. Check the algorithm that actually answered.
+    if key.startswith(("plan-RAPTOR-", "plan-PONG-")):
+        algo = key.split("-")[1]
+        actual = result.get("debugOutput", {}).get("algorithm")
+        if actual != {"RAPTOR": 0, "PONG": 1}[algo]:
+            return f"{key}: expected {algo}, got algorithm {actual}"
+
+
+def pad(out, stops, first_day):
+    """Increase location count without adding edges to the real network."""
+    if stops < 100 or stops > 8_000_000 or stops % 100:
+        sys.exit("--stops must be a multiple of 100 between 100 and 8000000")
+    # More than a year so that the usual 60-day import fits inside the calendar.
+    last_day = first_day + dt.timedelta(days=456)
+    if out.exists():
+        sys.exit(f"choose a new GTFS directory, {out} already exists")
+    out.mkdir(parents=True)
+    (out / "agency.txt").write_text(
+        "agency_id,agency_name,agency_url,agency_timezone\n1,Padding,https://example.org,Etc/UTC\n")
+    (out / "calendar.txt").write_text(
+        "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+        f"1,1,1,1,1,1,1,1,{first_day:%Y%m%d},{last_day:%Y%m%d}\n")
+    with ((out / "stops.txt").open("w") as places, (out / "routes.txt").open("w") as routes,
+          (out / "trips.txt").open("w") as trips, (out / "stop_times.txt").open("w") as times):
+        places.write("stop_id,stop_name,stop_lat,stop_lon\n")
+        routes.write("route_id,agency_id,route_short_name,route_type\n")
+        trips.write("route_id,service_id,trip_id,trip_headsign\n")
+        times.write("trip_id,arrival_time,departure_time,stop_id,stop_sequence\n")
+        for trip in range(stops // 100):
+            routes.write(f"{trip},1,R{trip},3\n")
+            trips.write(f"{trip},1,T{trip},S{trip * 100 + 99}\n")
+            for j in range(100):
+                i = trip * 100 + j
+                places.write(f"S{i},Padding {i},{i // 1000 / 100:.2f},{-36 + (i % 1000) / 100:.2f}\n")
+                t = f"{6 + j // 30:02d}:{(j * 2) % 60:02d}:00"
+                times.write(f"T{trip},{t},{t},S{i},{j}\n")
+
+
+def load(base, out, data_dir, feed, clients, profile, details=None):
+    if clients < 1:
+        sys.exit("--clients must be positive")
+    if out.exists():
+        sys.exit(f"choose a new output file, {out} already exists")
+    if details and (details.exists() or details.resolve() == out.resolve()):
+        sys.exit("choose a new, separate --details file")
+    if "=" not in feed:
+        sys.exit("expected TAG=FEED")
+    tag, path = feed.split("=", 1)
+    stations = feed_stations(path)
+    if len(stations) < 16:
+        sys.exit("load needs at least 16 stations")
+    # Match the first feed of "direct --raptor" with the default 40 plans.
+    sample = random.Random(20261210).sample(stations, min(80, len(stations)))
+    ids = [f"{tag}_{s}" for s in sample]
+    qs = list(raptor_queries(base.rstrip("/"), departure(data_dir), tag, ids))
+    if profile == "direct":
+        qs = [q for q in qs if q[0].endswith("-0") or q[0].startswith("all-")]
+    elif profile == "pong":
+        qs = [q for q in qs if q[0].startswith("plan-PONG-") and q[0].endswith("-0")] * 4
+
+    def digest(value):
+        data = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(data.encode()).hexdigest()
+
+    def one(query):
+        key, url = query
+        seconds, status, body = get(url)
+        if not status:
+            sys.exit(f"{key}: no response from MOTIS ({body[:200].decode(errors='replace')})")
+        if status != 200:
+            sys.exit(f"{key}: HTTP {status}")
+        try:
+            result = json.loads(body)
+        except ValueError:
+            sys.exit(f"{key}: invalid JSON response")
+        if failure := algorithm_error(key, result):
+            sys.exit(failure)
+        debug = result.pop("debugOutput", None) if isinstance(result, dict) else None
+        ms = seconds * 1000
+        detail = None
+        if details:
+            parts = urllib.parse.urlsplit(url)
+            detail = dict(key=key, request=parts.path + "?" + parts.query, ms=ms, debugOutput=debug)
+            if key.startswith("plan-"):
+                detail["itineraries"] = [digest(it) for it in result["itineraries"]]
+                detail["previous"] = result.get("previousPageCursor")
+                detail["next"] = result.get("nextPageCursor")
+        return key, ms, digest(result), detail
+
+    start = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=clients) as workers:
+        rows = list(workers.map(one, qs))
+    elapsed = time.monotonic() - start
+    with out.open("x") as f:
+        json.dump([[key, digest] for key, _, digest, _ in rows], f)
+    if details:
+        with details.open("x") as f:
+            json.dump([detail for _, _, _, detail in rows], f, indent=2)
+    xs = [ms for _, ms, _, _ in rows]
+    print(f"{profile} {clients} clients: {len(xs)} responses p50={statistics.median(xs):.1f}"
+          f" p95={pct(xs, 95):.1f} max={max(xs):.1f} ms total={elapsed:.2f}s")
+
+
+def direct(base, out, data_dir, feeds, per_feed=40, raptor=False):
     os.makedirs(out, exist_ok=True)
     base = base.rstrip("/")
     t = departure(data_dir)
@@ -234,6 +377,10 @@ def direct(base, out, data_dir, feeds, per_feed=40):
         for i, s in enumerate(ids[:per_feed]):
             q = dict(stopId=s, time=t, n="20", language="en")
             qs[f"stop-{tag}-{i:02d}"] = f"{base}/v6/stoptimes?{urllib.parse.urlencode(q)}"
+        if raptor:
+            qs.update(raptor_queries(base, t, tag, ids))
+    if raptor and not any(k.startswith("all-") for k in qs):
+        sys.exit("--raptor needs at least four stations in a feed and --per-feed >= 2")
     tags = sorted(picked)
     for a in tags:  # across feeds (cross-border trips, merged duplicates)
         for b in tags:
@@ -252,6 +399,8 @@ def direct(base, out, data_dir, feeds, per_feed=40):
             failures.append(f"{k}: HTTP {status}")
             continue
         j = json.loads(body)
+        if raptor and (failure := algorithm_error(k, j)):
+            failures.append(failure)
         if k.startswith("plan-") and j.get("itineraries"):
             found += 1
             tid = next((leg["tripId"] for leg in j["itineraries"][0]["legs"]
@@ -267,7 +416,7 @@ def direct(base, out, data_dir, feeds, per_feed=40):
               indent=1)
     n_plans = sum(k.startswith("plan-") for k in qs)
     print(f"{len(times)} answers: {found} of {n_plans} plans with itineraries")
-    for kind in ("plan-", "stop-", "trip-"):
+    for kind in ("plan-", "stop-", "trip-", "all-"):
         xs = [x for k, v in times.items() if k.startswith(kind) for x in v]
         if xs:
             print(f"{kind:9} n={len(xs):3} p50={pct(xs, 50) * 1000:7.1f} ms"
@@ -331,10 +480,31 @@ if __name__ == "__main__":
         ok = run(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 3,
                  sys.argv[5] if len(sys.argv) > 5 else None)
         sys.exit(0 if ok else 1)
-    elif len(sys.argv) >= 8 and sys.argv[1:3] == ["direct", "--per-feed"]:
-        sys.exit(0 if direct(*sys.argv[4:7], sys.argv[7:], per_feed=int(sys.argv[3])) else 1)
-    elif len(sys.argv) >= 6 and sys.argv[1] == "direct":
-        sys.exit(0 if direct(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]) else 1)
+    elif sys.argv[1:2] == ["direct"]:
+        parser = argparse.ArgumentParser(prog=f"{sys.argv[0]} direct")
+        parser.add_argument("--per-feed", type=int, default=40)
+        parser.add_argument("--raptor", action="store_true")
+        parser.add_argument("base")
+        parser.add_argument("out")
+        parser.add_argument("data_dir")
+        parser.add_argument("feeds", nargs="+", metavar="TAG=FEED")
+        sys.exit(0 if direct(**vars(parser.parse_args(sys.argv[2:]))) else 1)
+    elif sys.argv[1:2] == ["pad"]:
+        parser = argparse.ArgumentParser(prog=f"{sys.argv[0]} pad")
+        parser.add_argument("out", type=Path)
+        parser.add_argument("--stops", type=int, default=700_000)
+        parser.add_argument("--first-day", type=dt.date.fromisoformat, default="2026-10-01")
+        pad(**vars(parser.parse_args(sys.argv[2:])))
+    elif sys.argv[1:2] == ["load"]:
+        parser = argparse.ArgumentParser(prog=f"{sys.argv[0]} load")
+        parser.add_argument("--clients", type=int, default=4)
+        parser.add_argument("--details", type=Path)
+        parser.add_argument("--profile", choices=["pong", "direct", "mixed"], default="mixed")
+        parser.add_argument("base")
+        parser.add_argument("out", type=Path)
+        parser.add_argument("data_dir")
+        parser.add_argument("feed", metavar="TAG=FEED")
+        load(**vars(parser.parse_args(sys.argv[2:])))
     elif len(sys.argv) == 4 and sys.argv[1] == "compare":
         sys.exit(0 if compare(sys.argv[2], sys.argv[3]) else 1)
     elif len(sys.argv) == 5 and sys.argv[1:3] == ["compare", "--ignore-source"]:

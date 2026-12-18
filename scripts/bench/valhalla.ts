@@ -10,6 +10,9 @@
 //       Valhalla answers with 200. With --traffic-cache data/traffic/match-cache.sqlite (a
 //       copy: the service writes the original) the traffic service's matches are the real
 //       feeds' stretches.
+//       --countries all (or e.g. --countries at,ch,li) samples around the coverage probes
+//       with equal weight. Includes a checked car route in every selected country. Without
+//       the flag, reproduce the original four-country sample.
 //   node scripts/bench/valhalla.ts run --url http://localhost:8012 --requests <file> \
 //       [--clients 1,4,8] [--seconds 120] [--warmup] [--container <name>] [--label <text>] [--out <file.jsonl>]
 //       closed loop: each client sends the next request when the last one answered. One line
@@ -22,8 +25,9 @@
 //
 // scripts/bench/valhalla-variant.sh starts a second Valhalla for a variant (allocator settings).
 // Run a comparison on a quiet machine: on a busy one the latencies measure the other jobs.
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { type Memory, readMemory } from "./valhalla-memory.ts";
@@ -35,9 +39,11 @@ import {
   carRoute,
   carTrip,
   decodePolyline,
+  distanceM,
   isochrone,
   type Kind,
   type LngLat,
+  MIX,
   percentile,
   rng,
   trafficMatch,
@@ -55,6 +61,7 @@ const { positionals, values: opts } = parseArgs({
     out: { type: "string" },
     seed: { type: "string", default: "1" },
     total: { type: "string", default: "600" },
+    countries: { type: "string" },
     clients: { type: "string", default: "1,4,8" },
     seconds: { type: "string", default: "120" },
     hours: { type: "string", default: "6" },
@@ -218,6 +225,47 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function buildRequests() {
   const rand = rng(Number(opts.seed));
   const total = Number(opts.total);
+  const probes: BenchRequest[] = [];
+  let cities: Array<{ name: string; at: LngLat; weight: number }> | undefined;
+  if (opts.countries !== undefined) {
+    const trips: Array<{ name: string; at: LngLat; end: LngLat }> = JSON.parse(
+      execFileSync(
+        "python3",
+        [
+          "-I",
+          resolve(import.meta.dirname, "../data/check-coverage.py"),
+          "--trips",
+          opts.countries,
+        ],
+        { encoding: "utf8" },
+      ),
+    );
+    if (!Number.isSafeInteger(total) || Math.round(total * MIX.car) < trips.length)
+      throw new Error("Increase --total to include a car trip in each selected country");
+    cities = trips.map(({ name, at }) => ({ name, at, weight: 1 }));
+    // The usual random sample drops failed requests. Never silently omit
+    // an entire country because the graph is missing or out of date.
+    for (const { name, at, end } of trips) {
+      const req = carRoute([at, end]);
+      const { status, json } = await sendJson(req);
+      // Valhalla can still return 200 by snapping to distant streets.
+      const shape = decodePolyline(
+        (json as { trip?: { legs?: Array<{ shape: string }> } })?.trip?.legs?.[0]?.shape ?? "",
+      );
+      const first = shape[0];
+      const last = shape.at(-1);
+      if (
+        status !== 200 ||
+        !first ||
+        !last ||
+        distanceM(at, first) > 600 ||
+        distanceM(end, last) > 600
+      )
+        throw new Error(`No route through ${name} (HTTP ${status})`);
+      probes.push(req);
+    }
+    console.log("Verified routes through", cities.map((c) => c.name).join(", "));
+  }
   const pool: BenchRequest[] = [];
   const count = (k: Kind) => pool.filter((r) => r.kind === k).length;
   // car trips until there are enough of every follow-up kind
@@ -228,7 +276,7 @@ async function buildRequests() {
     tries < total * 3
   ) {
     tries++;
-    const trip = carTrip(rand);
+    const trip = carTrip(rand, cities);
     const req = carRoute(trip);
     const { status, json } = await sendJson(req);
     const legs = (json as { trip?: { legs?: Array<{ shape: string }> } } | undefined)?.trip?.legs;
@@ -239,8 +287,17 @@ async function buildRequests() {
     if (tries % 25 === 0) process.stderr.write(`  ${tries} car trips, ${pool.length} requests\n`);
   }
   for (let i = 0; i < total * 0.3; i++) {
-    pool.push(bikeRoute(rand), walkRoute(rand), isochrone(rand), transitTree(rand, false));
-    pool.push(transitTree(rand, true), transitMatrix(rand), transitWalk(rand));
+    pool.push(
+      bikeRoute(rand, cities),
+      walkRoute(rand, cities),
+      isochrone(rand, cities),
+      transitTree(rand, false, cities),
+    );
+    pool.push(
+      transitTree(rand, true, cities),
+      transitMatrix(rand, cities),
+      transitWalk(rand, cities),
+    );
   }
   if (opts["traffic-cache"]) {
     // the real feeds' stretches instead of pieces of car routes: the longest few (a restart
@@ -253,7 +310,8 @@ async function buildRequests() {
     pool.push(...fromRoutes);
   }
   // keep only what Valhalla answers (a random point in a lake, a walk over 4 km on a ferry)
-  const kept: BenchRequest[] = [];
+  // balance takes the first requests of each kind, then shuffles them.
+  const kept: BenchRequest[] = [...probes];
   for (const req of pool) {
     if (req.kind === "car") kept.push(req);
     else if ((await send(req)).status === 200) kept.push(req);

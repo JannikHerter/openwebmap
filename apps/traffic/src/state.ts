@@ -1,5 +1,6 @@
 import {
   type BBox,
+  bboxIntersects,
   type EventsResponse,
   FLOW_LEVELS,
   type FlowShapesResponse,
@@ -17,6 +18,7 @@ import { mergeEdgeSpeeds } from "./live-traffic.ts";
 import {
   type Coords,
   coordsBBox,
+  type StoredCoords,
   sameCoords,
   thinCoords,
   toCoords,
@@ -39,22 +41,48 @@ interface SourceState {
   edgeSpeeds?: Map<number, EdgeSpeed>;
   snapshotAt?: number;
   events: StoredEvent[];
-  /** Bounding box of event k at [4k, 4k + 4). */
-  eventBoxes: Float64Array;
+  eventBoxes: Boxes;
   flow: SnapshotFlow[];
-  flowBoxes: Float64Array;
+  flowBoxes: Boxes;
 }
 
-const NO_BOXES = new Float64Array(0);
+// Bound each whole feed as well as each item. A view in one country can
+// then skip the thousands of measurements of distant sources in one test.
+interface Boxes {
+  bounds: BBox;
+  items: Float64Array;
+}
 
-function boxesOf<T>(items: readonly T[], coords: (item: T) => Coords): Float64Array {
-  const out = new Float64Array(items.length * 4);
-  for (let k = 0; k < items.length; k++) out.set(coordsBBox(coords(items[k] as T)), 4 * k);
-  return out;
+const NO_BOXES: Boxes = {
+  bounds: [Infinity, Infinity, -Infinity, -Infinity],
+  items: new Float64Array(0),
+};
+
+function boxesOf<T>(
+  items: readonly T[],
+  coords: (item: T) => StoredCoords,
+  previous: Boxes,
+): Boxes {
+  if (!items.length) return NO_BOXES;
+  const length = items.length * 4;
+  const out = previous.items.length === length ? previous.items : new Float64Array(length);
+  let w = Infinity,
+    s = Infinity,
+    e = -Infinity,
+    n = -Infinity;
+  for (let k = 0; k < items.length; k++) {
+    const box = coordsBBox(coords(items[k] as T));
+    out.set(box, 4 * k);
+    w = Math.min(w, box[0]);
+    s = Math.min(s, box[1]);
+    e = Math.max(e, box[2]);
+    n = Math.max(n, box[3]);
+  }
+  return { bounds: [w, s, e, n], items: out };
 }
 
 /** `bboxIntersects(bbox, box k)` for boxes packed by `boxesOf`. */
-const boxIntersects = (bbox: BBox, boxes: Float64Array, k: number) =>
+const boxIntersects = (bbox: BBox, { items: boxes }: Boxes, k: number) =>
   bbox[0] <= (boxes[4 * k + 2] as number) &&
   bbox[2] >= (boxes[4 * k] as number) &&
   bbox[1] <= (boxes[4 * k + 3] as number) &&
@@ -234,10 +262,14 @@ const LAYOUT_CLOSURES: ReadonlySet<string> = new Set(["cita"]);
 /** In-memory view of everything the sources currently report. */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
-  /** Short numeric ids for flow segments, stable for the life of the process. */
+  /** Short numeric ids for flow segments, stable within an epoch. */
   private readonly segmentIds = new Map<string, number>();
-  /** Identifies this run: segment ids from another run mean nothing. */
-  readonly epoch = Math.random().toString(36).slice(2, 10);
+  private segmentBudget = 65_536;
+  private readonly runId = Math.random().toString(36).slice(2, 10);
+  private generation = 0;
+  get epoch(): string {
+    return this.generation ? `${this.runId}-${this.generation}` : this.runId;
+  }
   /** Counts changes to what `flowSpeeds` answers: an answer kept for a view is good until then. */
   flowVersion = 0;
   /** The same for `flowShapes`: the roads measured change far less often than their speeds. */
@@ -289,11 +321,15 @@ export class TrafficState {
     s.edgeSpeeds = snapshot.edgeSpeeds;
     s.snapshotAt = at;
     s.events = events;
-    s.eventBoxes = boxesOf(events, (e) => e.coords);
+    s.eventBoxes = boxesOf(events, (e) => e.coords, s.eventBoxes);
     if (s.flow.length || snapshot.flow.length) this.flowVersion++;
-    if (!sameShapes(s.flow, snapshot.flow)) this.shapesVersion++;
+    const changed = !sameShapes(s.flow, snapshot.flow);
     s.flow = snapshot.flow;
-    s.flowBoxes = boxesOf(snapshot.flow, (f) => f.coords);
+    if (changed) {
+      this.shapesVersion++;
+      this.checkSegmentIds();
+    }
+    s.flowBoxes = boxesOf(snapshot.flow, (f) => f.coords, s.flowBoxes);
     s.status.lastSuccessAt = new Date(at).toISOString();
     s.status.itemCount = snapshot.itemCount;
     s.status.matchedCount = snapshot.matchedCount;
@@ -360,6 +396,7 @@ export class TrafficState {
     const simplifyM = opts.simplifyM ?? 0;
     const round = [round3, round4, round5][flowPrecision(simplifyM) - 3] ?? round5;
     for (const s of this.sources.values()) {
+      if (bbox && !bboxIntersects(bbox, s.eventBoxes.bounds)) continue;
       for (let k = 0; k < s.events.length; k++) {
         if (bbox && !boxIntersects(bbox, s.eventBoxes, k)) continue;
         const stored = s.events[k] as StoredEvent;
@@ -399,7 +436,8 @@ export class TrafficState {
     opts: { activeOnly?: boolean; plannedAt?: number } = {},
   ): EventsResponse {
     const features: EventsResponse["features"] = [];
-    for (const s of this.sources.values())
+    for (const s of this.sources.values()) {
+      if (!bboxIntersects(index.bbox, s.eventBoxes.bounds)) continue;
       for (let k = 0; k < s.events.length; k++) {
         if (!boxIntersects(index.bbox, s.eventBoxes, k)) continue;
         const stored = s.events[k] as StoredEvent;
@@ -414,6 +452,7 @@ export class TrafficState {
           properties: item,
         });
       }
+    }
     return { type: "FeatureCollection", features };
   }
 
@@ -424,6 +463,23 @@ export class TrafficState {
         if (stored.props.id === id)
           return { type: "Feature", id, geometry: geometryOf(stored), properties: stored.props };
     return undefined;
+  }
+
+  /**
+   * Some sources give each new warning its own segment id. Bound the old
+   * names retained after those warnings disappear. Allow twice the largest
+   * simultaneous feed set so a temporary outage won't reset the ids.
+   * Only rotate between polls when both response caches already changed.
+   * Clients refresh shapes on an epoch change, just as on a restart.
+   */
+  private checkSegmentIds(): void {
+    let active = 0;
+    for (const s of this.sources.values()) active += s.flow.length;
+    this.segmentBudget = Math.max(this.segmentBudget, 2 * active);
+    if (this.segmentIds.size > this.segmentBudget) {
+      this.segmentIds.clear();
+      this.generation++;
+    }
   }
 
   private segmentId(id: string): number {
@@ -438,6 +494,7 @@ export class TrafficState {
   private *flowInView(bbox: BBox | undefined, opts: FlowOptions) {
     const maxRank = opts.maxRoadClassRank ?? 99;
     for (const s of this.sources.values()) {
+      if (bbox && !bboxIntersects(bbox, s.flowBoxes.bounds)) continue;
       for (let k = 0; k < s.flow.length; k++) {
         if (bbox && !boxIntersects(bbox, s.flowBoxes, k)) continue;
         const item = s.flow[k] as SnapshotFlow;
@@ -487,6 +544,7 @@ export class TrafficState {
     const measured = new Set<string>();
     const centred = new Set<string>();
     for (const s of this.sources.values()) {
+      if (!bboxIntersects(bbox, s.flowBoxes.bounds)) continue;
       const country = s.status.country.toLowerCase();
       for (let k = 0; k < s.flow.length; k++) {
         if (!boxIntersects(bbox, s.flowBoxes, k)) continue;
@@ -514,7 +572,8 @@ export class TrafficState {
     const top: StoredEvent[] = [];
     // a feed that lists one report twice (GIPOD: the same id and shape in two records)
     const seen = new Set<string>();
-    for (const s of this.sources.values())
+    for (const s of this.sources.values()) {
+      if (!bboxIntersects(bbox, s.eventBoxes.bounds)) continue;
       for (let k = 0; k < s.events.length; k++) {
         if (!boxIntersects(bbox, s.eventBoxes, k)) continue;
         const stored = s.events[k] as StoredEvent;
@@ -533,6 +592,7 @@ export class TrafficState {
         }
         top.push(stored);
       }
+    }
     // jams by delay, then accidents, then closures
     const rank = (e: StoredEvent["props"]) =>
       e.kind === "jam" || e.kind === "slow-traffic" ? 0 : e.kind === "accident" ? 1 : 2;

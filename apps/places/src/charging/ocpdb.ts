@@ -117,7 +117,15 @@ export interface OcpdbEvse {
   /** When the state was reported (ISO). */
   at?: string;
   /** Indexes into the site's connector groups. */
-  groups: number[];
+  groups: readonly number[];
+}
+
+// Most points have just the first connector group. The indices never change
+// when states change, so those points can all share one immutable array.
+const FIRST_GROUP = Object.freeze([0]);
+
+export function shareConnectorGroup(evse: OcpdbEvse): void {
+  if (evse.groups.length === 1 && evse.groups[0] === 0) evse.groups = FIRST_GROUP;
 }
 
 /** A location with its charge points, so status updates can recount it. */
@@ -196,7 +204,8 @@ export function parseOcpdbLocation(
     const id = evseKey(e.evse_id ?? e.uid ?? "");
     if (id && latest.get(id) !== e) continue;
     const status = e.status?.toUpperCase();
-    const evse: OcpdbEvse = { id, groups: [] };
+    const indices: number[] = [];
+    const evse: OcpdbEvse = { id, groups: indices };
     if (status && LIVE.has(status)) evse.status = status;
     // an UNKNOWN keeps the time of its report (not of an edit of the record): a newer "don't
     // know" isn't overruled by an older "free"
@@ -228,11 +237,12 @@ export function parseOcpdbLocation(
         i = groups.push(group) - 1;
       }
       // a charge point with two identical sockets charges one car: it counts once
-      if (evse.groups.includes(i)) continue;
+      if (indices.includes(i)) continue;
       (groups[i] as ChargeConnectors).total += 1;
-      evse.groups.push(i);
+      indices.push(i);
     }
-    if (evse.groups.length) evses.push(evse);
+    shareConnectorGroup(evse);
+    if (indices.length) evses.push(evse);
   }
   if (!evses.length) return undefined;
   const loc: ChargeLocation = {
@@ -251,7 +261,8 @@ export function parseOcpdbLocation(
   const place = [clean(raw.postal_code), clean(raw.city)].filter(Boolean).join(" ");
   const address = [street, place].filter(Boolean).join(", ");
   if (address) loc.address = address;
-  const site = { loc, evses };
+  // The number of points is final. Discard the growing array's unused slots.
+  const site = { loc, evses: evses.slice() };
   recount(site);
   return site;
 }

@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
 import { type PackedMatch, packMatch, unpackMatch } from "./packed-match.ts";
-import { hasGap, lineLengthM } from "./polyline.ts";
+import { type CoordPool, hasGap, lineLengthM, type StoredCoords, toPositions } from "./polyline.ts";
 import type { LocatedEdge, MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
 
 /** Bump when matching logic changes so cached results are recomputed. */
@@ -31,6 +31,29 @@ export interface MatchRequest {
   options?: MatchOptions;
   /** Expected length of the stretch in metres, used to reject implausible matches. */
   expectedLengthM?: number;
+}
+
+/**
+ * A location kept for many polls. Cache hits need only the key. Unpack the input points
+ * on a miss, or when checking a result loaded from SQLite. The caller shares immutable
+ * options across the table and owns a new coordinate pool for each load.
+ */
+export class PreparedMatch implements MatchRequest {
+  readonly key: string;
+  readonly options?: MatchOptions;
+  readonly expectedLengthM?: number;
+  private readonly line: StoredCoords;
+
+  constructor(req: MatchRequest, pool: CoordPool) {
+    this.key = Matcher.keyFor(req);
+    this.options = req.options;
+    this.expectedLengthM = req.expectedLengthM;
+    this.line = pool.add(req.coords);
+  }
+
+  get coords(): Position[] {
+    return toPositions(this.line);
+  }
 }
 
 /**
@@ -103,6 +126,7 @@ export class Matcher {
   }
 
   private key(req: MatchRequest): string {
+    if (req instanceof PreparedMatch) return req.key;
     const options = JSON.stringify(req.options ?? {});
     const known = this.keys.get(req.coords);
     if (known?.options === options) return known.key;

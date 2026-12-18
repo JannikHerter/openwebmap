@@ -173,7 +173,14 @@ the publishers don't offer directly.
 1. `apps/geocoder/addresses/convert.ts`: a register file (stdin) → `Address` JSONL: street
    (names per language), number as OSM writes it ("3a", "18/2"), postcode, town, locality,
    WGS84 point (UTM is converted in `registers.ts`). Pure parsers with unit tests
-   (`registers.test.ts`).
+   (`registers.test.ts`). Repeated entries for a postcode, town, locality, street
+   and normalized number keep the first record in input order. The keys live in a
+   [temporary SQLite database](https://sqlite.org/inmemorydb.html#temp_db) per
+   register. This keeps the index out of the JavaScript heap. SQLite uses a
+   32 MiB page cache target and can spill to disk. `download-addresses.sh` sets
+   [`SQLITE_TMPDIR`](https://sqlite.org/tempfiles.html#tempstore) to the address
+   directory so the spill can use the data disk. Allow space for this index
+   during conversion, in addition to the download and JSONL file.
 2. `geocoder conflate --index <OSM index>`: per address, skip it if OSM has the number (same
    street within 150 m, any house within 30 m, or the matching OSM street has the number within
    1.5 km, or a named place within 150 m, such as a shop or a school, has the number and
@@ -197,10 +204,12 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   its previous conversion, with a warning. **A source that fails and has none fails the
   script**, and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
   the import takes the `*.jsonl` that are there and can't tell that one is missing, and its
-  check before the swap counts documents (a register adds house numbers to streets, hardly
-  any documents). On 2026-12-11 production's index lost Berlin's 17,392 house numbers that
-  way: Berlin had moved the file into a folder of its zip two days before, the member name
-  no longer matched, and the run went on with one `WARNING` line and exit code 0. On such a
+  country totals can hide even a whole missing city. New indexes store separate counts
+  for documents and house numbers per country. The swap rejects a drop of more than 10%
+  in either count where both indexes have it. On 2026-12-11 production's index lost
+  Berlin's 17,392 house numbers. Berlin had moved the file into a folder of its zip
+  two days before. The member name no longer matched, and the run went on with one
+  `WARNING` line and exit code 0. On such a
   failure the script now prints what the zip holds. `ADDRESSES_ALLOW_MISSING=1` goes on
   without the source (a publisher that is gone for good: take it out of `SOURCES` instead).
 - `import-geocoder.sh` conflates them against the live index, then builds the dumps plus the

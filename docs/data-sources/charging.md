@@ -54,8 +54,13 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   e-clearing.net, ~100 sites on 2026-12-09) are shown once: a live one with prices first. A
   later site that shares only some of them keeps its own and has no state for the shared ones
   (the polls update the first). It is kept on disk
-  (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes; where a status poll
-  brought a newer state during the download, that one is kept.
+  (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes. A newer state from
+  a poll during the download is kept. The cache remains one JSON document, with a line
+  break between pages of locations so a restart can parse a page at a time. Older
+  one-line snapshots still load. The German register uses the live feed's existing
+  charge point lookup to hide duplicates. Each source has its own spatial index, so a
+  Swiss update leaves both German indexes in place. See the [isolated
+  replay](../research/2026-12-country-capacity.md#charging).
 - **States**, every 70 s (above the 65 s between bulk requests): `/datex/v3.5/json/realtime?source_uids=…&evse_status_last_updated_since=…&limit=499`
   (DATEX II status publication; below the bulk threshold; ~30 kB gzip). It returns every
   site with a charge point reported since then, at most 499 (more needs `offset`, a bulk

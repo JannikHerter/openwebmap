@@ -620,15 +620,27 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    stay). Timetables are not part of it: the box refreshes them daily. `TILES_ON=build` and
    `SEARCH_ON=build` build those here too and push them (~14 GB more, ~18 GB RAM with the
    search import), as before 2026-12-09. `DRY_RUN=1` prints what both steps would do.
-2. `build-offline.sh` on the box, detached (`data/logs/build-offline.log` there): all 17
-   regions from the new map, graph and search index (it cuts each region's search index
-   from `data/geocoder/index`, so it starts only after the swap; a failed search import
-   stops the update before it, with the rest swapped in). Measured with one region on the box (2026-12-05,
+2. The box runs `build-offline.sh` detached, logging to `data/logs/build-offline.log`.
+   The job sends this checkout's builder, helpers and `offline-regions.tsv` to a private
+   directory under `data/jobs`. The host's own checkout can predate the expansion.
+   The builder uses the new map, graph and search index (it cuts each region's search index
+   from `data/geocoder/index`, so it starts only after the swap). A failed search import
+   stops the update before the offline build. Swaps and offline builds wait for each
+   other. A second monthly offline launch fails while the first one owns the log.
+   Check its exit code in the log before retrying. New downloads must have a
+   format-2 search index for their own box.
+   Measured with one region on the box (2026-12-05,
    Köln: 4 min, ≥ 13 GB RAM free throughout); all of them took ~1 h on a 12-core machine,
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
    build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+
+With `UPDATE_SERIAL=1` the default update stages search first, then the tiles, before
+building and uploading the remaining data. Local build steps run one at a time too.
+This keeps temporary storage and memory from overlapping at the cost of a longer
+update. All data, zooms and checks are the same. See the [capacity measurements and
+build options](research/2026-12-country-capacity.md#monthly-builds-on-the-same-machines).
 
 When: the data is from Geofabrik's daily extracts, so any day works; the monitor's
 reminder comes at 35 days. The box's data before the first run: map and routing graph
@@ -899,7 +911,9 @@ scripts/data/hcloud-build-server.sh delete
    itself ([below](#the-search-phase)), detached, while the build runs; swap waits for it.
 5. **build** runs `update-region.sh` with `SWAP=0` on the build host, detached (`setsid
    nohup`, log in `data/jobs/`): a dropped ssh connection doesn't stop it, and running the
-   phase again follows the running job.
+   phase again follows the running job if the generated command still matches.
+   The same check applies to all detached phases, including the swap and the
+   scripts sent with it. If the command differs, wait for that job to finish and retry.
 6. **fetch**: the serve host **pulls** the results (detached as well). It first checks its
    free disk against the size of the results. Its own key (`~/.ssh/owm_build_pull`, created
    on first use) is added to the build host's `authorized_keys` as
@@ -908,7 +922,14 @@ scripts/data/hcloud-build-server.sh delete
    connection. No agent forwarding, and the build host never gets access to the serve host.
    Directories arrive in `X.partial` and are renamed to the staged name (`X.next`,
    `valhalla-next`) only when complete; the tiles wait in `data/.incoming-tiles` (not served)
-   and are renamed into `data/tiles` together at the end.
+   and are renamed into `data/tiles` together at the end. The receiver holds
+   `data/.region-fetch.lock` across the whole transfer, including pushes from
+   local build machines. A second uploader must retry after the first finishes.
+   A search upload and an import on the serve host also share
+   `data/.region-search.lock`, because both write `geocoder/index.next`.
+   After an interruption, wait for the other job to finish and resume with the
+   same inputs. Leave the lock files in place. The kernel releases their locks
+   when the processes exit.
 7. **swap** (`swap-staged.sh`, detached): the tiles of the tiles phase are renamed from
    `data/tiles/.next` into `data/tiles`; then the search index, the routing graph
    (`build-routing.sh swap`, which also applies `valhalla-limits.sh`) and the MOTIS data are
@@ -968,8 +989,9 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
   old file (freed once nobody reads it) and the next one gets the new file; a PMTiles client
   that mixes both notices the changed ETag and reloads the header. Never copy over a served
   file in place.
-- **Reused, not repeated:** the terrain is only downloaded when the served one is older than
-  90 days (`FORCE=1` refreshes it); staged files younger than 7 days are kept (also with
+- A terrain extract is reusable for 90 days when its PMTiles header still covers the
+  requested area and zooms and the file includes the declared tile data.
+  `FORCE=1` refreshes it. Staged files younger than 7 days are kept (also with
   `FORCE=1`), but only for the same request: `data/tiles/.next/.request` is a hash of the
   sent scripts (region, tile schema), the files asked for and `TERRAIN_*`, and a stage made
   for another one is deleted by the job and refused by the swap. Fetch runs the job again
@@ -1002,8 +1024,8 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   `SEARCH_IMAGE` overrides), so the restarted geocoder reads its format. A served geocoder
   from before the register house numbers (no `geocoder conflate`, e.g. ec4292f) can't add
   the registers: the phase then refuses to start, before any download, since the swap would
-  quietly replace a live index that has them (its check counts documents, not house
-  numbers). Deploy a newer version first, or set `SEARCH_OSM_ONLY=1` for OSM's house
+  quietly replace a live index that has them (older versions recorded only a global
+  document count for this check). Deploy a newer version first, or set `SEARCH_OSM_ONLY=1` for OSM's house
   numbers only.
 - **No Node on the box:** `download-addresses.sh` runs in a `node:24-bookworm` container
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
@@ -1018,8 +1040,11 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   for format 2, whose build needed ~2.8× its index of temporary files: the temporary files,
   the new index, an OSM-only index to compare the registers with when the live one can't be
   read, dumps and registers; once the dumps are downloaded it checks again from their size,
-  2.5× them for format 3, which is what counts when the region grew since the live index
-  was built) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
+  2.5× the configured dumps for format 3, which is what counts when the region grew since the live index
+  was built) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). With
+  `UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0`, new downloads go in `data/photon/.import`.
+  A successful import releases them before downloading the map. A failure keeps
+  them for the next attempt. This leaves any existing cache in place. The import
   containers run with `--cpu-shares 128` (the live services have the default 1024) and in the
   idle I/O class (`ionice -c 3` inside: `nice`/`ionice` on the script wouldn't reach them,
   Docker starts their processes; the box's disk uses mq-deadline, which serves idle I/O last
@@ -1033,15 +1058,22 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   check comes after that wait). `refresh-transit.sh` skips its run while that is
   held, so when the timer fired meanwhile the phase starts `owm-transit-refresh.service`
   right after the import.
-- **Not served until the swap:** `import-geocoder.sh` with `GEOCODER_STAGE=1` checks the new
-  index as always (≥ 90 % of the live index's documents, a test search and reverse lookup)
-  and only then renames it to `data/geocoder/index.next`; the live index and the running
+- **Before the swap**, `import-geocoder.sh` with `GEOCODER_STAGE=1` checks the new
+  index for every configured country, ≥ 90 % of the live document count and a working
+  search and reverse lookup. When both builds record counts by country, each country's
+  document and house number counts also have to reach 90 % of the previous values.
+  An intentional shrink can use `SEARCH_BUILD_ENV='GEOCODER_ALLOW_SHRINK=1'`.
+  With `SEARCH_ON=build`, the swap rechecks the uploaded index against the
+  serving host's live counts. Use `SWAP_ENV='GEOCODER_ALLOW_SHRINK=1'` there only
+  for an intentional shrink. Missing countries always stop the swap.
+  The import then renames the result to `data/geocoder/index.next`. The live index and the running
   geocoder are left alone. The swap is `swap-staged.sh search` as for a fetched index: a
   `restart` of the geocoder (its image and limits stay), a real search as the check, the
   previous index back if that fails. A failed import keeps the live index; the swap of the
   other parts goes ahead, and the update stops before the offline regions.
-- **Run again:** the job records which build it staged (`data/jobs/search.staged`, the
-  directory's inode, which the renames keep). Swap follows a running import, swaps that
+- **Run again.** The job records which build it staged in `data/jobs/search.staged`,
+  including the directory's inode, the requested countries, dumps and import options.
+  An old stage for different inputs requires a new import. Swap follows a matching import, swaps that
   build when it is staged (if from the last 7 days) or a swap of it was cut off, does
   nothing when it is live already, and stops when it failed its check after a swap
   (`index.failed`) or the import failed (run the `search` phase again for a new one). A
@@ -1123,8 +1155,17 @@ transit import is the exception: it fits a runner
 
 ## Growing
 
-1. **More regions**: add extracts to `scripts/data/regions.sh`. Disk and RAM grow roughly
-   with the OSM extract size.
+1. **More regions.** Use the [country expansion guide](research/2026-12-country-capacity.md).
+   Try [extra countries and a wider map](research/2026-12-country-capacity.md#inputs-and-reproduction)
+   with `scripts/bench/measure-region.sh --bbox … --add …` before editing the list.
+   Pass the `--scenario` line to `python3 -I scripts/bench/footprint.py --stack` on
+   the host with the current data.
+   Add a country row to `scripts/data/regions.sh`, update the client bounds, add
+   offline regions and add local drives and border crossings to
+   `scripts/data/check-coverage.py`. Check the
+   resulting service with `python3 -I scripts/data/check-coverage.py --url https://openwebmap.org`
+   once the offline builder has finished. The serving limits for traffic and transit
+   depend on feeds and stops as well as map size.
 2. **More traffic**: more API replicas behind the gateway. Valhalla replicas each need their
    own `traffic.tar`; the planned approach is that the traffic service publishes the merged
    edge-speed table (a few MB) and each replica runs a tiny writer sidecar. Not built yet.

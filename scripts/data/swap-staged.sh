@@ -299,6 +299,24 @@ swap_dir() {
     [[ $DRY_RUN == 1 ]] && return 0
     return 1
   fi
+  # An interrupted swap can move an older build back into .next during
+  # repair. Check the directory we actually got before moving the live one.
+  if [[ $DRY_RUN != 1 && $service == geocoder && -n ${STAGED_SEARCH_REQUEST:-} ]] &&
+    ! grep -Fxq "$(stat -c %i "$next") $STAGED_SEARCH_REQUEST" "$DATA/jobs/search.staged"; then
+    echo "staged search index is for another request — run the search phase again" >&2
+    restart_pending "$1" || true
+    return 1
+  fi
+  if [[ $DRY_RUN != 1 && $service == geocoder && -n ${STAGED_SEARCH_COUNTRIES:-} ]]; then
+    # Compare against this host's index after any interrupted renames.
+    local codes
+    read -r -a codes <<<"$STAGED_SEARCH_COUNTRIES"
+    if ! python3 -I "$DATA/jobs/swap-scripts/scripts/data/check-search-index.py" \
+      "$next/meta.json" "$live/meta.json" "${codes[@]}" >/dev/null; then
+      restart_pending "$1" || true
+      return 1
+    fi
+  fi
   up="$(running_of "$services")" || { echo "not swapped: can't tell whether $services run" >&2; return 1; }
   check="$(check_for "$service" "$up")"
   log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"
@@ -340,7 +358,8 @@ swap_dir() {
   return 1
 }
 
-swap_routing() {
+checked_graph=""
+prepare_routing() {
   read -r -a routing_swap <<<"${ROUTING_SWAP:-scripts/data/build-routing.sh swap}"
   read -r -a routing_rollback <<<"${ROUTING_ROLLBACK:-scripts/data/build-routing.sh rollback}"
   if [[ ! -e $DATA/valhalla && -d $DATA/valhalla-old ]]; then
@@ -349,8 +368,30 @@ swap_routing() {
   fi
   if [[ ! -s "$DATA/valhalla-next/valhalla_tiles.tar" ]]; then
     [[ -d "$DATA/valhalla-next.partial" ]] && echo "data/valhalla-next.partial: the fetch didn't finish" >&2
+    [[ -e "$DATA/valhalla-next/valhalla_tiles.tar.rejected" ]] && echo "the routing build failed its checks" >&2
     echo "no staged data/valhalla-next/valhalla_tiles.tar — skipped" >&2
-    [[ $DRY_RUN == 1 ]] && return 0
+    return 1
+  fi
+  if [[ $DRY_RUN != 1 && -n ${STAGED_ROUTING_INPUTS:-} ]]; then
+    # An upload started by an older checkout may predate the staging lock.
+    # Moving the directory aside and back for rsync changes its ctime even
+    # if the same inode and mtime return.
+    checked_graph=$(stat -c '%d:%i:%z' "$DATA/valhalla-next") || return 1
+    if [[ ! -s $DATA/valhalla-next/region.inputs || $(<"$DATA/valhalla-next/region.inputs") != "$STAGED_ROUTING_INPUTS" ]]; then
+      echo "staged routing graph was built for different extracts or has no region.inputs — rebuild and fetch it" >&2
+      return 1
+    fi
+    [[ -s $DATA/valhalla-next/traffic.tar ]] || { echo "staged routing graph has no traffic.tar" >&2; return 1; }
+    # Two countries may share an extract. Validate the received database too.
+    python3 -I "$DATA/jobs/swap-scripts/scripts/data/check-coverage.py" --admins "$DATA/valhalla-next/admins.sqlite" || return 1
+  fi
+}
+
+swap_routing() {
+  # A dry run can run before the fetch.
+  [[ $DRY_RUN == 1 && ! -s $DATA/valhalla-next/valhalla_tiles.tar ]] && return 0
+  if [[ -n ${checked_graph:-} && $(stat -c '%d:%i:%z' "$DATA/valhalla-next") != "$checked_graph" ]]; then
+    echo "staged routing graph changed after validation — check the upload and retry" >&2
     return 1
   fi
   log "routing graph: ${routing_swap[*]}"
@@ -394,6 +435,30 @@ swap_staged_tiles() {
   # .done stays: a swap run again (routing failed) has nothing left to move; the next tiles
   # job removes it first
 }
+
+# The offline job may run for hours. It opens the search index for each
+# region, so keep the previous generation live until the last cut finishes.
+if [[ $DRY_RUN != 1 && " $* " =~ " "(staged-tiles|search|routing)" " ]]; then
+  mkdir -p "$DATA/tiles/offline"
+  exec 7>"$DATA/tiles/offline/.build.lock"
+  if ! flock -n 7; then
+    log "waiting for the running offline build before swapping the region"
+    flock 7
+  fi
+  # A search restart may take minutes between checking and consuming the
+  # routing stage. Keep all validated stages stable through the whole swap.
+  exec 6>>"$DATA/.region-stage.lock"
+  if ! flock -n 6; then
+    log "waiting for the region staging job before swapping"
+    flock 6
+  fi
+fi
+
+# A fetch or swap can be resumed from an earlier checkout. Repair interrupted
+# renames and reject missing or stale graphs before publishing tiles or search.
+if [[ " $* " == *" routing "* ]]; then
+  prepare_routing || [[ $DRY_RUN == 1 ]] || exit 1
+fi
 
 status=0
 for part in "$@"; do

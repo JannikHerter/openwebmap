@@ -1,5 +1,9 @@
 # Expansion audit: what assumes four countries (2026-12-10)
 
+**Update, 16 December.** AT, CH and LI have since joined the region. Use the
+[current expansion guide](2026-12-country-capacity.md) alongside this historical
+checklist. One `country` row now supplies the three source lists in step 5.
+
 The region is Germany, the Netherlands, Belgium and Luxembourg. Next could be Austria,
 Switzerland, France, Denmark, Czechia and Poland, later all of Europe. Other notes measure
 and shrink the heavy parts (offline regions, search index, routing build, elevation,
@@ -354,6 +358,11 @@ is also the ceiling for the import (finding 14).
 
 ### 18. Eval query sets are four countries — missing, S–M
 
+Update, 17 December. [Regional checks](../development.md#search-geocoder)
+now sample names, prefixes and addresses from every configured country,
+including small countries with a shared Photon file. The broader suite
+still has the limits below.
+
 `apps/geocoder/eval/gen.ts:47` `FILES`, `:149` `LANGS`, `:518` `MAIN_LANG`, `:527`
 `CITIES`, `eval/common.ts` `COUNTRIES`. AGENTS.md requires every category to stay at least
 as good after a ranking change; for a new country there's no query to check. Add the
@@ -377,8 +386,8 @@ by bbox.
 
 ### Smaller notes
 
-- `scripts/data/regions.sh` said "append it to the four lists"; there are three (Geofabrik,
-  Photon, boundary relations) plus the box. **Fixed** (points to the checklist).
+- `scripts/data/regions.sh` now derives the source lists, boundary relations and Overture
+  country codes from one row per country. The map box is still separate.
 - `scripts/data/download.sh` keeps old extracts and `data/valhalla-elevation` keeps old
   tiles when a country is removed: disk only.
 - Valhalla's country rules come from `COUNTRY_RELATIONS` (admins.sqlite: driving side,
@@ -409,12 +418,13 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 
 **1. Region definition (data)**
 
-5. `scripts/data/regions.sh`: `GEOFABRIK_EXTRACTS` (Geofabrik path; add microstates
-   separately: `europe/liechtenstein`, `europe/monaco`), `PHOTON_COUNTRIES` (GraphHopper's
-   folder name from download1.graphhopper.com/public/europe/), `COUNTRY_RELATIONS` (the
-   admin_level=2 relation; e.g. AT 16239, CH 51701, LI 1155955, FR 2202162, MC 1124039,
-   DK 50046, CZ 51684, PL 49715 _(verify on openstreetmap.org)_), `TILES_BBOX` (or a
-   `TILES_REGION` outline).
+5. Add one `country` row in `scripts/data/regions.sh` with its ISO code, full
+   level-2 relation, Geofabrik path and Photon path if different. The scripts derive
+   the Overture country list and deduplicate the downloads. Count microstates such as
+   Liechtenstein and Monaco separately even where two countries share one Photon
+   dump. See the [example rows](2026-12-country-capacity.md#inputs-for-a-twenty-country-trial).
+   Widen `TILES_BBOX` and check the new countries' drives, crossings and searches in
+   `scripts/data/check-coverage.py`.
 6. `scripts/data/valhalla-limits.sh`: `max_distance` if the region is wider than ~1 500 km.
 7. `scripts/data/offline-regions.tsv`: the country's offline regions.
 8. `scripts/data/mosmix-stations.ts` `BBOX`, then regenerate

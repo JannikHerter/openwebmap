@@ -1,4 +1,13 @@
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { ChargePrice } from "@openwebmap/shared";
 import {
@@ -13,6 +22,7 @@ import {
   parseOcpdbTariffs,
   type RawLocation,
   recount,
+  shareConnectorGroup,
 } from "./ocpdb.ts";
 import type { ChargingStore } from "./store.ts";
 
@@ -87,6 +97,80 @@ interface Cache {
   at: string;
   sources: OcpdbSource[];
   sites: OcpdbSite[];
+}
+
+// Do not rebuild a second map of every charge point just to expose its location.
+function locationsById(points: ReadonlyMap<string, { site: OcpdbSite }>) {
+  return { get: (id: string) => points.get(id)?.site.loc };
+}
+
+/** One JSON document as before, with a line break between pages of sites. Older
+ * versions still read it, and neither saving nor loading needs a snapshot-sized string. */
+function writeCache(file: string, cache: Cache) {
+  const part = `${file}.part`;
+  const fd = openSync(part, "w");
+  try {
+    try {
+      const header = JSON.stringify({ at: cache.at, sources: cache.sources });
+      writeFileSync(fd, `${header.slice(0, -1)},"sites":[\n`);
+      for (let i = 0; i < cache.sites.length; i += PAGE) {
+        const page = JSON.stringify(cache.sites.slice(i, i + PAGE));
+        writeFileSync(fd, `${i ? "," : ""}${page.slice(1, -1)}\n`);
+      }
+      writeFileSync(fd, "]}");
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(part, file);
+  } catch (e) {
+    rmSync(part, { force: true });
+    throw e;
+  }
+}
+
+function* lines(file: string) {
+  const fd = openSync(file, "r");
+  try {
+    const bytes = Buffer.alloc(256 * 1024);
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let pending = "";
+    for (;;) {
+      const n = readSync(fd, bytes);
+      if (!n) break;
+      const parts = decoder.decode(bytes.subarray(0, n), { stream: true }).split("\n");
+      pending += parts[0];
+      if (parts.length === 1) continue; // a one-line legacy cache can be tens of MB
+      yield pending;
+      pending = parts.pop() ?? "";
+      yield* parts.slice(1);
+    }
+    yield pending + decoder.decode();
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readCache(file: string): Cache {
+  let cache: Cache | undefined;
+  let complete = false;
+  for (const line of lines(file)) {
+    if (complete) {
+      if (line.trim()) throw new Error("trailing data in OCPDB cache");
+    } else if (!cache) {
+      // Older snapshots contain the whole JSON document on the first line.
+      complete = !line.endsWith(',"sites":[');
+      cache = JSON.parse(complete ? line : `${line}]}`) as Cache;
+    } else if (line === "]}") {
+      complete = true;
+    } else {
+      const first = cache.sites.length === 0;
+      if (line.startsWith(",") === first) throw new Error("invalid cache page");
+      const page = JSON.parse(`[${first ? line : line.slice(1)}]`) as OcpdbSite[];
+      for (const site of page) cache.sites.push(site);
+    }
+  }
+  if (!complete || !cache) throw new Error("incomplete OCPDB cache");
+  return cache;
 }
 
 export class OcpdbFeed {
@@ -261,6 +345,8 @@ export class OcpdbFeed {
       sites.push(site);
       let merged = false;
       site.evses.forEach((e, i) => {
+        // Parsing the disk cache restores a separate array for every point.
+        shareConnectorGroup(e);
         if (e.id && this.byEvse.has(e.id)) {
           delete e.status;
           delete e.at;
@@ -286,7 +372,7 @@ export class OcpdbFeed {
       "ocpdb",
       sites.map((s) => s.loc),
       at,
-      new Map([...this.byEvse].map(([id, hit]) => [id, hit.site.loc])),
+      locationsById(this.byEvse),
     );
   }
 
@@ -382,8 +468,7 @@ export class OcpdbFeed {
     };
     this.savedAt = Date.now();
     try {
-      writeFileSync(`${file}.part`, JSON.stringify(cache));
-      renameSync(`${file}.part`, file);
+      writeCache(file, cache);
     } catch {
       // the cache is a convenience: a read-only or full disk must not cost the fresh data
     }
@@ -396,7 +481,7 @@ export class OcpdbFeed {
     try {
       const mtime = statSync(file).mtime;
       if (Date.now() - mtime.getTime() > maxAgeMs) return false;
-      const cache = JSON.parse(readFileSync(file, "utf8")) as Cache;
+      const cache = readCache(file);
       if (!cache.sites?.length) return false;
       this.replace(cache.sources, cache.sites, mtime, cache.at);
       return true;

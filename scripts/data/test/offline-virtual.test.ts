@@ -3,7 +3,7 @@
 // build-offline.sh wrote before (Python's tarfile, the tiles taken out of the archive), the
 // packed one unpacks into it, and the map has the tiles `pmtiles extract --bbox` takes (compared
 // with the real tool where data/bin/pmtiles is installed).
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -13,6 +13,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,11 +89,11 @@ for tid, content in entries:
         seen[content] = len(data); data += content
     out.append((tid, seen[content], len(content), 1))
 
-def write_map(path, internal, meta, root, leaves):
+def write_map(path, internal, meta, root, leaves, maxzoom=7):
     h = dict(root_offset=127, root_length=len(root), metadata_offset=127 + len(root), metadata_length=len(meta),
              leaf_offset=127 + len(root) + len(meta), leaf_length=len(leaves), data_length=len(data),
              addressed=len(entries), entries=len(out), contents=len(seen), clustered=1, internal=internal, tile_compression=2,
-             tile_type=1, min_zoom=0, max_zoom=7, min_lon=-1800000000, min_lat=-850000000, max_lon=1800000000,
+             tile_type=1, min_zoom=0, max_zoom=maxzoom, min_lon=-1800000000, min_lat=-850000000, max_lon=1800000000,
              max_lat=850000000, center_zoom=0, center_lon=0, center_lat=0)
     h["data_offset"] = h["leaf_offset"] + len(leaves)
     open(path, "wb").write(ov.write_header(h) + root + meta + leaves + data)
@@ -102,15 +103,55 @@ write_map(sys.argv[1], 2, ov.gz(meta), *ov.build_directories(out, 16384 - ov.HEA
 # The same tiles in one uncompressed leaf, independent of the recipe's directory builder.
 leaf = ov.encode_entries(out)
 write_map(sys.argv[2], 1, meta, ov.encode_entries([(0, 0, len(leaf), 0)]), leaf)
+# The world overview covers Luxembourg, but the only detailed tile is far away.
+tid = ov.zxy_to_id(14, 1500, 7000)
+entries.append((tid, b"sea"))
+out.append((tid, seen[b"sea"], 3, 1))
+write_map(sys.argv[3], 2, ov.gz(meta), *ov.build_directories(out, 16384 - ov.HEADER_LEN, 2), maxzoom=14)
 `,
     join(dir, "basemap.pmtiles"),
     join(dir, "plain.pmtiles"),
+    join(dir, "overview.pmtiles"),
   );
 }, 60_000);
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("offline-virtual.py", () => {
+  it("selects exactly the tiles of a rectangle at every zoom, including runs across gaps", () => {
+    // Independent enumeration at small zooms. A single shared payload spanning
+    // the whole directory must still give precisely those tiles.
+    py(`${LOAD}
+import random
+rng = random.Random(488)
+for z in range(9):
+    n = 1 << z
+    for bbox in [[-180,-85,180,85], [0,0,0,0], [5.7,49.4,6.6,50.2]] + [
+        [rng.uniform(-180,0),rng.uniform(-85,0),rng.uniform(0,180),rng.uniform(0,85)]
+        for i in range(8)
+    ]:
+        low = rng.randint(0,z)
+        west,south,east,north = bbox
+        x,y = ov.lonlat_fraction(west,north,z)
+        u,v = ov.lonlat_fraction(east,south,z)
+        wanted = set()
+        for level in range(low,z+1):
+            step = 1 << (z-level)
+            for a in range(int(x)//step,min(n-1,int(u))//step+1):
+                for b in range(int(y)//step,min(n-1,int(v))//step+1):
+                    wanted.add(ov.zxy_to_id(level,a,b))
+        spans = ov.tile_ranges(bbox,low,z)
+        assert all(a < b for a,b in zip(spans[1],spans[0][1:]))
+        entries, _ = ov.relevant_entries(spans,z,[(0,12,53,ov.zoom_offset(z+1))])
+        assert all((off,length)==(12,53) for _,off,length,_ in entries)
+        assert [i for t,_,_,run in entries for i in range(t,t+run)] == sorted(wanted), (z,low,bbox)
+
+# The selection stays compact even if a run describes billions of tiles.
+last = ov.zoom_offset(17)
+assert ov.tile_ranges([-180,-85.05112878,180,85.05112878],0,16) == ([0],[last])
+`);
+  });
+
   it("links the main archives under their size and time, once", () => {
     const a = tool(
       "source",
@@ -127,6 +168,21 @@ describe("offline-virtual.py", () => {
     expect(a).toBe(b);
     expect(a).toMatch(/\.sources\/routing\.[0-9a-f]+\.tar$/);
     expect(sha(a)).toBe(sha(join(dir, "valhalla_tiles.tar")));
+  });
+
+  it("keeps both generations when a replacement has the same length and date", () => {
+    const store = join(dir, ".sources-collision");
+    const link = (name: string) => tool("source", join(dir, name), store, "map").trim();
+    for (const name of ["first", "later"]) {
+      writeFileSync(join(dir, name), name);
+      utimesSync(join(dir, name), 100, 100);
+    }
+    const old = link("first");
+    const fresh = link("later");
+    expect(readFileSync(old, "utf8")).toBe("first");
+    expect(readFileSync(fresh, "utf8")).toBe("later");
+    rmSync(old);
+    expect(link("later")).toBe(fresh);
   });
 
   it("makes a hard link of the symbolic link an OFFLINE_FILES=1 build left behind", () => {
@@ -285,6 +341,143 @@ print(json.dumps({"header": h, "metadata": json.loads(meta), "tiles": out}))
     expect(ours.tiles.some(([, , t]) => t === "tile 6/39/20".repeat(3))).toBe(false);
     expect(ours.tiles.some(([, , t]) => t === "tile 1/1/0".repeat(3))).toBe(true);
   });
+
+  it("refuses a region without tiles or without a usable zoom", () => {
+    const file = join(dir, "limited.pmtiles");
+    const output = join(dir, "empty.virtual");
+    const source = readFileSync(join(dir, "basemap.pmtiles"));
+    source[100] = 4;
+    writeFileSync(file, source);
+    expect(() => tool("map", file, BBOX, "3", output)).toThrow(/map starts at z4/);
+    expect(() => tool("map", file, "-40,55,40,-55", "5", output)).toThrow(/no map tiles/);
+    expect(existsSync(output)).toBe(false);
+    // A region can have no points of the optional layer even with a valid basemap.
+    const sparse = join(dir, "sparse.pmtiles");
+    tool("pois", file, BBOX, "7", `${sparse}.virtual`);
+    tool("write", `${sparse}.virtual`, sparse);
+    const elsewhere = "-158,21,-157,22";
+    expect(() => tool("map", sparse, elsewhere, "7", output)).toThrow(/no map tiles/);
+    expect(tool("pois", sparse, elsewhere, "7", output)).toContain("no extra POI tiles");
+    expect(existsSync(output)).toBe(false);
+  });
+
+  it("requires local roads and full map detail, including where the overview extends further", () => {
+    const output = join(dir, "partial.virtual");
+    const roads = join(dir, "motorways.tar");
+    py(
+      `${LOAD}
+import io, tarfile
+with tarfile.open(sys.argv[1], "w") as t:
+    m = tarfile.TarInfo(ov.wanted_tiles(list(map(float, sys.argv[2].split(","))))[0])
+    m.size = 5
+    t.addfile(m, io.BytesIO(b"roads"))
+`,
+      roads,
+      BBOX,
+    );
+    expect(() => tool("routing", roads, BBOX, output)).toThrow(/no local routing tiles/);
+    const overview = join(dir, "overview.pmtiles");
+    expect(() => tool("map", overview, BBOX, "14", output)).toThrow(/last zoom is 7/);
+    const truncated = join(dir, "short.pmtiles");
+    writeFileSync(truncated, readFileSync(join(dir, "basemap.pmtiles")).subarray(0, -50));
+    expect(() => tool("map", truncated, "-180,-85,180,85", "7", output)).toThrow(/ends before/);
+    expect(existsSync(output)).toBe(false);
+    tool("pois", overview, BBOX, "14", output);
+    const optional = join(dir, "optional.pmtiles");
+    tool("write", output, optional);
+    expect(entries(optional).header.max_zoom).toBe(7);
+  });
+
+  it("keeps the previous catalogue if the host cuts incomplete or mismatched search data", () => {
+    const root = join(dir, "host");
+    const out = join(root, "data/tiles/offline");
+    mkdirSync(join(root, "data/geocoder/index"), { recursive: true });
+    writeFileSync(join(root, "data/geocoder/index/meta.json"), "{}");
+    // Stub only the geocoder container. Use the real map, tar and catalogue builders.
+    writeFileSync(
+      join(root, "docker"),
+      `#!/bin/bash
+set -eu
+while [[ "$1" != offline ]]; do shift; done
+python3 -I - "data/tiles/offline/$(basename "$9")" "$5" "$7" "$MODE" <<'PY'
+import json, sqlite3, sys, zlib
+file, box, rid, mode = sys.argv[1:]
+db = sqlite3.connect(file)
+db.execute("CREATE TABLE meta(k, v)")
+meta = {"format": "1" if mode == "old" else "2", "region": rid if mode != "wrong" else "elsewhere",
+        "bbox": json.dumps(list(map(float, box.split(",")))), "docs": "1", "word_block": "16",
+        "doc_block": "0" if mode == "block" else "16"}
+db.executemany("INSERT INTO meta VALUES (?,?)", meta.items())
+for name in "rec doc hn part pc nw npx cw cpx wl rev tri".split():
+    if mode != "broken" or name != "tri":
+        db.execute(f"CREATE TABLE {name}(i,z,b,id,j,s,w,k,n,p,c,d,t)")
+db.execute("INSERT INTO rec(i,z) VALUES (0,?)", [zlib.compress(bytes(15 if mode == "short" else 16))])
+if mode != "missing":
+    db.execute("INSERT INTO doc(b,z) VALUES (0,?)", [zlib.compress(b'{}\\n')])
+db.commit()
+if mode == "swap":
+    open("data/geocoder/index/meta.json","w").write('{"new":true}')
+PY
+`,
+      { mode: 0o755 },
+    );
+    const build = (mode: string, searchOnly = false) =>
+      spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), "luxembourg"], {
+        env: {
+          PATH: `${root}:${process.env.PATH}`,
+          GEOCODER_IMAGE: "test",
+          PACK_JOBS: "1",
+          OFFLINE_WIKI: "0",
+          OFFLINE_ROOT: root,
+          BASEMAP: join(dir, "basemap.pmtiles"),
+          POIS: join(dir, "basemap.pmtiles"),
+          VALHALLA_TILES_TAR: join(dir, "valhalla_tiles.tar"),
+          MODE: mode,
+          SEARCH_ONLY: searchOnly ? "1" : "0",
+        },
+        encoding: "utf8",
+        timeout: 30_000,
+      });
+    const first = build("good");
+    expect(first.status, first.stdout + first.stderr).toBe(0);
+    const catalog = join(out, "regions.json");
+    const saved = readFileSync(catalog, "utf8");
+    const entry = JSON.parse(saved).regions[0];
+    expect(entry.searchFormat).toBe(2);
+    const pois = join(out, `luxembourg.${entry.built}.pois.pmtiles.virtual`);
+    expect(entry.poisBytes).toBeGreaterThan(0);
+    expect(Number(tool("size", pois))).toBe(entry.poisBytes);
+    const search = join(out, `luxembourg.${entry.built}.search.sqlite`);
+    const hash = sha(search);
+    for (const [mode, error] of [
+      ["old", "format-2 search index"],
+      ["wrong", "format-2 search index"],
+      ["swap", "index changed"],
+      ["broken", "format-2 search index"],
+      ["short", "format-2 search index"],
+      ["block", "format-2 search index"],
+      ["missing", "format-2 search index"],
+    ] as const) {
+      const failed = build(mode);
+      expect(failed.status).not.toBe(0);
+      expect(failed.stderr).toContain(error);
+      expect(readFileSync(catalog, "utf8")).toEqual(saved);
+      expect(sha(search)).toBe(hash);
+      expect(existsSync(pois)).toBe(true);
+    }
+    // Older runs could leave an invalid file before advertising its size.
+    // The failed retry must leave it unlisted, the next good one must recover.
+    delete entry.searchBytes;
+    delete entry.searchFormat;
+    writeFileSync(catalog, JSON.stringify({ regions: [entry] }));
+    writeFileSync(search, "damaged orphan");
+    expect(build("broken", true).status).not.toBe(0);
+    expect(JSON.parse(readFileSync(catalog, "utf8")).regions[0].searchBytes).toBeUndefined();
+    const retry = build("good", true);
+    expect(retry.status, retry.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(catalog, "utf8")).regions[0].searchFormat).toBe(2);
+    expect(sha(search)).toBe(hash);
+  }, 90_000);
 
   // (shown as skipped where the pmtiles tool isn't installed; CI's check job installs it)
   it.skipIf(!existsSync(PMTILES))("cuts the map as pmtiles extract does, same bytes", () => {

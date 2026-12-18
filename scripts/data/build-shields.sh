@@ -4,8 +4,9 @@
 # worked out once here instead of by every MapLibre worker in the browser
 # (apps/web/scripts/build-shield-tiles.ts, docs/map-style.md#road-shields). download.sh tiles
 # runs it on every new basemap, before swapping it in: the shields sit on the basemap's road
-# pieces and must come from the same extract. ~190 MB; ~14 CPU minutes, ~2.4 GB RAM with 8
-# threads (2026-12-10: 13 min with 8 threads on a busy 12-core machine).
+# pieces and must come from the same extract. Directory entries and output tiles now stream
+# in bounded batches (docs/research/2026-12-country-capacity.md). The older four-country
+# build used ~2.4 GB RAM with 8 threads and wrote ~190 MB.
 #
 #   scripts/data/build-shields.sh [basemap.pmtiles] [shields.pmtiles]
 #     default: data/tiles/basemap.pmtiles → shields.pmtiles next to it
@@ -80,5 +81,6 @@ else
     "$image" node /owm/build-shield-tiles.mjs /in/basemap.pmtiles /out/shields.mbtiles --threads="$threads"
 fi
 "$DATA/bin/pmtiles" convert "$work/shields.mbtiles" "$work/shields.pmtiles"
+"$DATA/bin/pmtiles" verify "$work/shields.pmtiles"
 mv "$work/shields.pmtiles" "$out"
 ls -la "$out"

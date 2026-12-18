@@ -1,18 +1,32 @@
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { parseSmaps } from "../valhalla-memory.ts";
 import {
   type BenchRequest,
   balance,
+  bikeRoute,
   buildFollowUps,
+  carRoute,
   carTrip,
   chunk,
   decodePolyline,
   distanceM,
   encodePolyline,
+  isochrone,
   type LngLat,
   MIX,
   percentile,
   rng,
+  transitMatrix,
+  transitTree,
+  transitWalk,
+  walkRoute,
 } from "../valhalla-requests.ts";
 
 const MiB = 1024 * 1024;
@@ -80,6 +94,76 @@ describe("request set", () => {
     expect(Array.from({ length: 5 }, () => carTrip(a))).toEqual(
       Array.from({ length: 5 }, () => carTrip(b)),
     );
+  });
+
+  it("can concentrate every kind of request around one city", () => {
+    const rand = rng(8);
+    const at: LngLat = [6.1319, 49.6116];
+    const cities = [{ name: "Luxembourg", at, weight: 1 }];
+    for (let i = 0; i < 50; i++) {
+      for (const p of carTrip(rand, cities)) expect(distanceM(at, p)).toBeLessThan(31_001);
+      for (const { body } of [
+        bikeRoute(rand, cities),
+        walkRoute(rand, cities),
+        isochrone(rand, cities),
+        transitTree(rand, true, cities),
+        transitTree(rand, false, cities),
+        transitWalk(rand, cities),
+        transitMatrix(rand, cities),
+      ]) {
+        const [p] = (body.locations ?? body.sources) as [{ lon: number; lat: number }];
+        expect(distanceM(at, [p.lon, p.lat])).toBeLessThan(6_001);
+      }
+    }
+  });
+
+  it("retains a verified drive per selected country and fails on a missing country", async () => {
+    const dir = mkdtempSync(resolve(tmpdir(), "owm-city-bench-"));
+    const script = resolve(import.meta.dirname, "../valhalla.ts");
+    const check = resolve(import.meta.dirname, "../../data/check-coverage.py");
+    const trips = JSON.parse(
+      execFileSync("python3", ["-I", check, "--trips", "all"], { encoding: "utf8" }),
+    ) as Array<{ at: LngLat; end: LngLat }>;
+    let distant = false;
+    const server = createServer(async (req, res) => {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const reqBody = JSON.parse(raw) as { locations?: { lon: number; lat: number }[] };
+      const shape = encodePolyline(
+        (reqBody.locations ?? []).map(({ lon, lat }) => [lon + (distant ? 1 : 0), lat]),
+      );
+      res.end(JSON.stringify({ trip: { legs: [{ shape }] } }));
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const run = (countries: string, out: string) =>
+      promisify(execFile)("node", [
+        script,
+        "requests",
+        "--countries",
+        countries,
+        "--url",
+        `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        "--total",
+        String(Math.ceil(trips.length / MIX.car)),
+        "--out",
+        resolve(dir, out),
+      ]);
+    try {
+      await run("all", "requests");
+      const reqs = readFileSync(resolve(dir, "requests"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      for (const { at, end } of trips) expect(reqs).toContainEqual(carRoute([at, end]));
+      distant = true;
+      await expect(run("lu", "failed")).rejects.toMatchObject({
+        stderr: expect.stringContaining("No route through Luxembourg"),
+      });
+      expect(existsSync(resolve(dir, "failed"))).toBe(false);
+    } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("cuts long shapes into pieces that share their ends", () => {

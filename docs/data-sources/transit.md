@@ -485,6 +485,14 @@ reclaim any of it. Everything else is `mmap`ed page cache. No newer release chan
 an upstream PR draft there): both files are mapped copy-on-write instead. The build checks
 afterwards that the memory patches and the [ticketing fix](#import) are still applied.
 
+Two comparison builds are available. `MOTIS_RAPTOR_BY_VIA=1` sizes the CPU search
+buffers for the number of via stops requested (`-mmap-raptor`).
+`MOTIS_COMPACT_IMPORT=1` allocates optional trip fields only on demand during a
+GTFS import (`-mmap-compact`). Both use the same timetable format. See the
+[capacity check](../research/2026-12-transit-capacity.md) for measurements and
+limitations. Both options default to off. The daily workflow still imports with
+the upstream image.
+
 - **Getting it onto the server:** the `localhost/` name can't be pulled from any registry,
   so a host without it fails instead of fetching a stranger's image. Either run the build
   script on the serving host (~1 h, 6 GB), or build elsewhere (e.g. the remote build host)
@@ -823,10 +831,13 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   again at junctions and their ends often miss each other by more than 5 m, so the angles
   mislead. The lines that walk more than 0.5 km over ground they covered before (1,495 routes,
   ~2,000 km of it) are mostly right: lollipops, out along a stem, round the loop and back.
-- **In memory.** The lines as typed arrays and a grid of 0.01° cells over their box, built in
-  passes straight into typed arrays (`apps/transit/src/hikes.ts` `HikingRoutes`): ~100 MB
-  live, loaded in ~1.2 s, a lookup under 1 ms. As objects they took 550 MB; built with lists of
-  numbers, the start alone peaked at 570 MB, over the container's limit.
+- **In memory.** `HikingRoutes` in `apps/transit/src/hikes.ts` only allocates blocks of 0.01°
+  cells where routes pass. Each cell stores runs of consecutive segments. Long routes can
+  span many runs, so the former 65,535-route and 32,767-point limits are gone. The overlay
+  builder writes one route per line inside the same JSON array. Transit keeps the UTF-8 bytes
+  and decodes each line's points and distances on demand into a bounded cache. Old compact
+  JSON also loads, with higher heap use until the next overlay build. See the
+  [capacity measurements](../research/2026-12-transit-capacity.md).
 - `GET /api/transit/v1/hikes?lat&lon&time[&min][&max][&travel][&mintravel]`: from the 2
   nearest stops (one per name, within a 20 min walk) MOTIS' one-to-all gives every stop a trip
   reaches within `travel` (≤ 3 h; `onetoall_max_travel_minutes: 180` and
@@ -857,9 +868,10 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   `node:http`, not `fetch` (Node 24's undici fails an assertion that ends the process when a
   large answer ends with the connection, as MOTIS' do: no Content-Length), and its stops are
   parsed one by one as they arrive, keeping only id, name and position.
-- **Memory.** With the routes the service needs `TRANSIT_MEMORY=768m` (the compose files' box
-  sizes): its heap is capped at 256 MB, the routes' arrays are ~70 MB outside it. It starts at
-  344 MB; three 2–3 h discoveries at once took it to 430 MB. The terrain lookups add ~85 MB
+- **Memory.** The compose files give the service `TRANSIT_MEMORY=768m` with a 256 MiB heap.
+  The earlier index held ~70 MB of arrays outside it. With that index the full service
+  started at 344 MB and three concurrent 2–3 h discoveries took it to 430 MB. The terrain
+  lookups added ~85 MB
   (RSS after 900 route lookups with Stages, stable after the first 300: 437 against 353 MB
   without; the last 16 decoded tiles, ~1.3 MB each, and what malloc keeps of the decoding).
 - **Web** (`outing/HikesPanel.tsx`, the "Hikes" chip; a hiking route's popup has "Stages by

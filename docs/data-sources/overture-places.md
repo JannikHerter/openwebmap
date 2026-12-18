@@ -77,6 +77,10 @@ What we checked (2026-12), with the texts it rests on:
    more places, 12 of a sample of 20 the wrong ones (a massage parlour next to a bakery that
    is also "… Wiedikon"). Then Overture's own doubles (the same name within
    50 m, mostly one place from two of its sources): the surer one stays.
+   For a region extending farther north or south, the comparison grid widens
+   its longitude cells to cover 200 m even at the edge of the region. The
+   final distance test is unchanged. Folding keeps Unicode letters so two
+   neighbouring shops with Cyrillic names and the same number stay distinct.
 4. **Out**: `data/overture/places.geojsonl` (points: `kind`, `kind_detail`, `name`, `overture`
    = the source; id = a hash × 10 + 4, which no OSM point of the layer has) and
    `data/overture/search/places.jsonl` (Photon dump lines without an OSM id: the tag, name,

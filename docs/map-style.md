@@ -21,7 +21,8 @@ export of it. Terms (Map style, POI, POI category, Road number, Shield) are in
 The tiles are Protomaps' schema **v4** (`version` in the PMTiles metadata);
 `scripts/data/download.sh` refuses an extract with another major version. A new major
 version can rename kinds and layers: check this style against it before raising
-`TILE_SCHEMA_MAJOR`.
+`TILE_SCHEMA_MAJOR` in `scripts/data/regions.sh`. The sizing command and the downloader
+select the same build.
 
 ## POIs
 

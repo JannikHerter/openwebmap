@@ -36,14 +36,55 @@ image pinned by digest, and checks afterwards that the patches are still applied
 `MOTIS_IMAGE` selects it for the `motis` service and for `import-transit.sh`; how it gets to
 the server: `docs/data-sources/transit.md#memory`.
 
+## Optional CPU query patch
+
+`MOTIS_RAPTOR_BY_VIA=1 scripts/data/build-transit-motis.sh` builds a separate
+`localhost/openwebmap-motis:2.11.4-mmap-raptor` image. It uses
+`data/transit/motis-src-raptor` by default. Give it a separate `MOTIS_SRC` when overriding
+the source directory to keep the original build available for comparison.
+
+The additional `nigiri-raptor.patch` sizes query buffers for the number of via stops
+the CPU search actually handles and allocates the bounds matrix only when PONG needs it.
+Without vias, a fresh RAPTOR or one-to-all query saves 168 bytes per timetable location,
+and PONG saves at least 136. A query with two vias still has all three sets of labels.
+The timetable format stays the same. The [capacity check](../../../docs/research/2026-12-transit-capacity.md)
+describes the measurements and the comparison using `bench-transit.py direct --raptor`.
+The patch adds `raptor_state.requested_vias` to Nigiri's `nigiri-test` target. It checks
+the last round and location at all three dimensions, including shared buffers in PONG.
+
+## Optional GTFS import patch
+
+`MOTIS_COMPACT_IMPORT=1 scripts/data/build-transit-motis.sh` builds
+`localhost/openwebmap-motis:2.11.4-mmap-compact` in
+`data/transit/motis-src-compact`. Setting both options adds
+`-raptor-compact` to the normal tag and source directory. Use a separate
+`MOTIS_SRC` for each combination if overriding the directory. For a build
+on the shared development machine, run the script through
+`scripts/dev/heavy-lock.sh --` in the main checkout.
+
+`nigiri-compact.patch` allocates the GTFS trip's Flex, frequency, stay-seated
+and ticketing containers together on first use. It frees temporary times
+and lookup tables after their last use. The resulting timetable can be
+read by the regular server. Use this build for **isolated comparison
+imports**. The nightly job keeps its existing upstream image.
+
+The [import measurements](../../../docs/research/2026-12-transit-capacity.md#import-memory)
+include a successful 4 GiB Germany and Luxembourg import and the checks
+against the original data. The additional test
+`gtfs.optional_ticketing_keeps_stop_positions` checks ticket flags and
+identifiers, including an unavailable intermediate stop. The separate
+`nigiri.ticketing.patch` above supplies the bitmaps in all image variants.
+
+## Mapped files
+
 **Data files must not be rewritten in place while a server maps them** (with `MAP_PRIVATE`,
 pages that were never touched show the new file contents). That rule already applies to
 every other MOTIS file (they're all `mmap`ed). `import-transit.sh` writes into
 `data/transit/build` and swaps in a copy, so the files the server maps are never touched.
 
-When an upstream release includes both fixes, switch the import workflow and server
-back to the upstream image and remove the image cache, this directory and
-`build-transit-motis.sh`.
+Drop each patch when an upstream release includes the change. When all are upstream,
+switch the import workflow and server back to the upstream image. Remove the image
+cache, this directory and `build-transit-motis.sh`.
 
 ## Upstream PR draft
 

@@ -42,8 +42,25 @@ const row = (p: Fixture) => `(
   ${q(p.status ?? "open")}
 )`;
 
-// Köln, around the cathedral (and one in Leer)
+// Köln, Leer and expansion checks in northern Denmark and Serbia.
 const PLACES: Fixture[] = [
+  {
+    id: "ov-near",
+    name: "Fjord Bageri",
+    at: [9.99899, 57.68],
+    hierarchy: ["bakery"],
+    country: "DK",
+  },
+  { id: "ov-far", name: "Havn Bageri", at: [9.99899, 57.66], hierarchy: ["bakery"], country: "DK" },
+  { id: "ov-known", name: "Сунце", at: [20.45, 44.81], hierarchy: ["cafe"], country: "RS" },
+  { id: "ov-bakery", name: "Пекара 1", at: [20.44, 44.81], hierarchy: ["bakery"], country: "RS" },
+  {
+    id: "ov-chemist",
+    name: "Апотека 1",
+    at: [20.4401, 44.81],
+    hierarchy: ["pharmacy"],
+    country: "RS",
+  },
   // only Overture knows it
   {
     id: "ov-dentist",
@@ -164,6 +181,10 @@ const PLACES: Fixture[] = [
 
 // as overture-osm.ts writes them
 const OSM = [
+  // 197 and 209 m east. With cells 0.0033 degrees wide both are two columns away.
+  { lon: 10.00231, lat: 57.68, name: "Fjord Bageri", names: ["Fjord Bageri"] },
+  { lon: 10.00251, lat: 57.66, name: "Havn Bageri", names: ["Havn Bageri"] },
+  { lon: 20.4501, lat: 44.81, name: "СУНЦЕ", names: ["СУНЦЕ"] },
   { lon: 6.957, lat: 50.941, name: "Cafe Reichard", names: ["Cafe Reichard"] },
   {
     lon: 6.955,
@@ -195,8 +216,9 @@ const OSM = [
 let dir = "";
 let warnings = "";
 const out = () => join(dir, "out");
-const lines = (file: string) =>
-  readFileSync(join(out(), file), "utf8")
+const more = () => join(dir, "more");
+const lines = (file: string, folder = out()) =>
+  readFileSync(join(folder, file), "utf8")
     .trim()
     .split("\n")
     .map((l) => JSON.parse(l));
@@ -204,7 +226,7 @@ const lines = (file: string) =>
 describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "owm-overture-"));
-    execFileSync("mkdir", ["-p", out()]);
+    execFileSync("mkdir", ["-p", out(), more()]);
     const parquet = join(dir, "places.parquet");
     const fixtures = `COPY (SELECT * FROM (VALUES ${PLACES.map(row).join(",\n")}) AS t(id, names,
       brand, bbox, taxonomy, confidence, websites, phones, addresses, sources, operating_status))
@@ -212,18 +234,22 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     execFileSync(DUCKDB, ["-no-agent", "-bail"], { input: fixtures });
     writeFileSync(join(dir, "osm.jsonl"), `${OSM.map((o) => JSON.stringify(o)).join("\n")}\n`);
     writeFileSync(join(dir, "categories.csv"), categoriesCsv());
-    const vars = [
-      `SET VARIABLE places = '${parquet}';`,
-      `SET VARIABLE osm = '${join(dir, "osm.jsonl")}';`,
-      `SET VARIABLE categories = '${join(dir, "categories.csv")}';`,
-      "SET VARIABLE countries = ['DE', 'NL'];",
-      "SET VARIABLE bbox = [2.5, 45.8, 17.2, 55.1];",
-      `SET VARIABLE out = '${out()}';`,
-    ].join("\n");
-    warnings = execFileSync(DUCKDB, ["-no-agent", "-bail"], {
-      input: `${vars}\n${readFileSync(SQL, "utf8")}`,
-      encoding: "utf8",
-    });
+    const query = (folder: string, countries: string, bounds: string) => {
+      const vars = [
+        `SET VARIABLE places = '${parquet}';`,
+        `SET VARIABLE osm = '${join(dir, "osm.jsonl")}';`,
+        `SET VARIABLE categories = '${join(dir, "categories.csv")}';`,
+        `SET VARIABLE countries = [${countries}];`,
+        `SET VARIABLE bbox = [${bounds}];`,
+        `SET VARIABLE out = '${folder}';`,
+      ].join("\n");
+      return execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+        input: `${vars}\n${readFileSync(SQL, "utf8")}`,
+        encoding: "utf8",
+      });
+    };
+    warnings = query(out(), "'DE','NL'", "2.5,45.8,17.2,55.1");
+    query(more(), "'DE','NL','DK','RS'", "-7.0,41.2,24.2,58.1");
   });
   afterAll(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -236,6 +262,23 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
       "Pizzeria Bella",
       "Reifendienst Ehrenfeld",
       "Zahnarztpraxis Dr. Mehring",
+    ]);
+  });
+
+  it("finds the same place up to 200 m away at the north of a larger region", () => {
+    const danish = lines("places.jsonl", more()).filter(
+      (line) => line.content[0].country_code === "dk",
+    );
+    expect(danish.map((line) => line.content[0].name.name)).toEqual(["Havn Bageri"]);
+  });
+
+  it("matches Cyrillic names without merging unrelated shops with the same number", () => {
+    const serbian = lines("places.jsonl", more()).filter(
+      (line) => line.content[0].country_code === "rs",
+    );
+    expect(serbian.map((line) => line.content[0].name.name).sort()).toEqual([
+      "Апотека 1",
+      "Пекара 1",
     ]);
   });
 

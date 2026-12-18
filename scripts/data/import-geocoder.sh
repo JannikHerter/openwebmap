@@ -26,7 +26,8 @@
 # build-overture.sh; docs/data-sources/overture-places.md) go in too, when there: shops,
 # doctors, offices … without an OSM id (+~1 M documents, +0.6 GB, +~4 min on DE + NL + BE + LU).
 #
-# Before the swap the new index must hold >= 90 % of the live index's documents and answer a
+# Before the swap the new index must hold >= 90 % of the live index's documents (also
+# documents and house numbers per country when both builds have counts), include each country and answer a
 # test search and reverse lookup; after it, the recreated geocoder must answer, otherwise the
 # previous index is put back and served by the previous image (a new binary may not read the
 # previous index's format; the new index stays in data/geocoder/index.failed, its image is
@@ -35,7 +36,7 @@
 #
 # Env: GEOCODER_MEM_MB (sort + indexing buffers, default 2500), GEOCODER_THREADS (default 5),
 #      GEOCODER_BUILD_MEMORY (container limit, default 6g), GEOCODER_MAX_BAD_RATIO (0.001),
-#      GEOCODER_ALLOW_SHRINK=1 (swap in an index with < 90 % of the live one's documents),
+#      GEOCODER_ALLOW_SHRINK=1 (accept a drop below 90 % of an existing count),
 #      HEALTH_QUERY (Berlin), HEALTH_TIMEOUT (120 s), GEOCODER_URL (http://127.0.0.1:2322),
 #      COMPOSE (default: docker compose -f infra/docker-compose.yml),
 #      GEOCODER_ADDRESSES (directory of register *.jsonl, default data/addresses/jsonl; empty:
@@ -79,10 +80,10 @@ geocoder_cmd() {
   if [[ -n $IDLE ]]; then echo "${IDLE_ENTRY[@]} $IMAGE -c 3 geocoder $1"; else echo "$IMAGE $1"; fi
 }
 
+DUMPS="${GEOCODER_DUMPS:-$DATA/photon}"
 files=()
-for country in "${PHOTON_COUNTRIES[@]}"; do
-  f="$(basename "$country").jsonl.zst"
-  [[ -f "$DATA/photon/$f" ]] || { echo "missing $DATA/photon/$f (run scripts/data/download.sh)" >&2; exit 1; }
+for f in "${PHOTON_INPUTS[@]}"; do
+  [[ -f "$DUMPS/$f" ]] || { echo "missing $DUMPS/$f (run scripts/data/download.sh)" >&2; exit 1; }
   files+=("/dumps/$f")
 done
 
@@ -136,7 +137,7 @@ build_index() {
   # The build fails on a truncated or broken dump (more than 0.1 % unparseable lines).
   docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
     --user "$(id -u):$(id -g)" \
-    -v "$DATA/photon:/dumps:ro" -v "$GEO:/data" "${overture[@]}" \
+    -v "$DUMPS:/dumps:ro" -v "$GEO:/data" "${overture[@]}" \
     --entrypoint bash "$IMAGE" -c "
       set -o pipefail
       { $IDLE zstd -dc ${files[*]} || exit 1; $extra } | $IDLE geocoder build --out /data/$1 --tmp /data/tmp \
@@ -230,16 +231,8 @@ fi
 log "built in $(($(date +%s) - start)) s: $(du -sh "$NEW" | cut -f1)"
 
 # ---- check the new index before it goes live ----
-docs() { sed -n 's/^ *"docs": *\([0-9]*\).*/\1/p' "$1/meta.json" | head -1; }
-new_docs="$(docs "$NEW")"
-[[ -n $new_docs ]] || fail "new index has no meta.json document count"
-if [[ -f $LIVE/meta.json ]]; then
-  old_docs="$(docs "$LIVE")"
-  # much smaller than the live one: a dump is missing or cut short (GEOCODER_ALLOW_SHRINK=1)
-  if [[ -n $old_docs && ${GEOCODER_ALLOW_SHRINK:-0} != 1 ]] && ((new_docs * 10 < old_docs * 9)); then
-    fail "new index has $new_docs documents, the live one $old_docs (< 90 %): not swapped"
-  fi
-fi
+new_docs="$(python3 -I "$ROOT/scripts/data/check-search-index.py" \
+  "$NEW/meta.json" "$LIVE/meta.json" "${COUNTRY_CODES[@]}")"
 offline_query query new "q=${HEALTH_QUERY:-Berlin}&limit=1" || fail "new index: test search failed"
 offline_query reverse new "lat=52.52&lon=13.405&limit=1" || fail "new index: test reverse failed"
 log "new index: $new_docs documents, test queries ok"

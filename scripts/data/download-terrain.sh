@@ -32,8 +32,11 @@ if [[ ! -x "$DATA/bin/pmtiles" ]]; then
     tar -xz -C "$DATA/bin" pmtiles
 fi
 
-# Terrain changes rarely (Mapterhorn releases every few months): keep a recent extract
-if [[ "${FORCE:-0}" != 1 && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]]; then
+# A recent extract can still have last month's smaller region. A header can prove
+# rectangular bounds only, so always recut a custom outline.
+check_terrain() { python3 -I "$ROOT/scripts/data/check-coverage.py" --terrain "$1"; }
+if [[ "${FORCE:-0}" != 1 && -z $TILES_REGION && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]] &&
+  check_terrain "$OUT"; then
   echo "==> terrain.pmtiles is younger than $MAX_AGE_DAYS days (kept; FORCE=1 to refresh)"
   exit 0
 fi
@@ -45,5 +48,6 @@ echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
 extract_fits "$(dirname "$OUT")" "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM"
 "$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
   --download-threads=8
+[[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 echo "Done: $(du -h "$OUT" | cut -f1) $OUT"

@@ -48,6 +48,10 @@ if (
   const inputs = [
     ...common,
     "apps/web/public",
+    "apps/web/src/config.ts",
+    "apps/web/src/lib/region.ts",
+    "apps/places/src/region.ts",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/geo/Region.kt",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/light-avd.sh",

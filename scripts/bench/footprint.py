@@ -7,6 +7,10 @@ dev machine or on the serve host, and compare.
     python3 -I scripts/bench/footprint.py                      # data/ of this checkout
     python3 -I scripts/bench/footprint.py --json before.json   # keep the numbers
     python3 -I scripts/bench/footprint.py --compare before.json
+    python3 -I scripts/bench/footprint.py --base 'DE NL BE LU'  # a four-country snapshot
+    python3 -I scripts/bench/footprint.py --disk-gb 314        # filesystem capacity in decimal GB
+    python3 -I scripts/bench/footprint.py --reference --disk-gb 314   # no local data required
+    python3 -I scripts/bench/footprint.py --scenario 'next' 17.16 6.88 28 6.9
     python3 -I scripts/bench/footprint.py --sample             # + how well each big file packs
     python3 -I scripts/bench/footprint.py --stack              # + memory of the running containers
     ssh owm@<box> 'cd openwebmap && python3 -I - --stack' < scripts/bench/footprint.py
@@ -19,7 +23,8 @@ cache charged to it; docs/hosting.md#a-16-gb-box says what that leaves out).
 The projection scales each component by what it is built from: the OSM extracts (routing
 graph, overlays, offline regions), the Photon dumps (search index), or the size
 `pmtiles extract --dry-run` gave for the scenario's box (basemap, terrain). The elevation
-tiles are a build input since ADR 0017 (the serve host needs none): listed under inputs. Timetables are per feed and not projected. The scenario inputs are
+tiles are a build input since ADR 0017 (the serve host needs none): listed under inputs.
+Timetables and transit lines are per feed and not projected. The scenario inputs are
 download sizes measured on 2026-12-10 (Geofabrik, GraphHopper's Photon dumps, Protomaps
 build 20261210, Mapterhorn z0-12): refresh them when they matter
 (docs/research/2026-12-scale-limits.md says how).
@@ -27,7 +32,9 @@ build 20261210, Mapterhorn z0-12): refresh them when they matter
 
 import argparse
 import json
+import math
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tarfile
@@ -40,18 +47,34 @@ SCENARIOS = {
     "+ FR DK CZ PL": {"pbf": 17.16, "photon": 6.88, "basemap": 28.0, "terrain": 6.9},
     "Europe": {"pbf": 35.72, "photon": 13.46, "basemap": 43.0, "terrain": 18.0},
 }
-BASE = "DE NL BE LU"
+BASE = "+ AT CH"  # current region including Liechtenstein
+# Independent of data/ and of changes to the configured region. Inputs and
+# measurement dates: docs/research/2026-12-country-capacity.md.
+REFERENCE = {
+    "Seven": {"pbf": 8.445899, "photon": 4.014430, "basemap": 12.602305, "terrain": 2.402046},
+    "Twelve": {"pbf": 17.168281, "photon": 6.884502, "basemap": 28.0, "terrain": 7.2},
+    "Twenty": {"pbf": 18.815332, "photon": 7.521786, "basemap": 28.0, "terrain": 7.2},
+    "Europe": SCENARIOS["Europe"],
+}
 # component -> what it scales with (None: constant, "feeds": not projected)
 SCALES = {
     "basemap": "basemap",
     "world overview": None,
     "terrain": "terrain",
     "overlays": "pbf",
+    "extra POI tiles": "pbf",
+    "Overture search input": "pbf",
+    "road shields": "basemap",
+    "hikes and places": "pbf",
+    "transit lines": "feeds",
     "routing tiles": "pbf",
+    "routing admins": "pbf",
+    "routing support files": None,
     "live traffic archive": "pbf",
     "search index": "photon",
     "timetable": "feeds",
     "offline: maps": "pbf",
+    "offline: extra POIs": "pbf",
     "offline: routing": "pbf",
     "offline: routing, packed": "pbf",
     "offline: search": "photon",
@@ -76,6 +99,26 @@ def size(path):
     return total
 
 
+def pinned_regions(directory, archives):
+    """Which listed builds still read the old map, graph or packed graph?"""
+    try:
+        regions = json.loads((directory / "regions.json").read_bytes())["regions"]
+        pins = set()
+        for region in regions:
+            name = f"{region['id']}.{region['built']}"
+            for suffix in ("pmtiles", "pois.pmtiles", "routing.tar", "routing.tar.gz"):
+                recipe = directory / f"{name}.{suffix}.virtual"
+                if recipe.is_file():
+                    with recipe.open("rb") as f:
+                        sources = json.loads(f.readline())["sources"]
+                    if any(source["path"] in archives for source in sources):
+                        pins.add(region["id"])
+        return sorted(pins)
+    except (OSError, ValueError, KeyError, TypeError):
+        # A concurrent publication may have replaced the files while we read.
+        return None
+
+
 def measure(data):
     j = lambda *p: os.path.join(data, *p)  # noqa: E731
     c, detail = {}, {}
@@ -83,13 +126,27 @@ def measure(data):
     c["world overview"] = size(j("tiles/world-low.pmtiles"))
     c["terrain"] = size(j("tiles/terrain.pmtiles"))
     c["overlays"] = size(j("tiles/overlays.pmtiles")) + size(j("tiles/boundaries.pmtiles"))
+    c["extra POI tiles"] = size(j("tiles/pois.pmtiles"))
+    # Unlike the raw extracts this input is also shipped to the serving host.
+    c["Overture search input"] = size(j("overture/search/places.jsonl"))
+    c["road shields"] = size(j("tiles/shields.pmtiles"))
+    c["transit lines"] = size(j("tiles/transit.pmtiles"))
+    c["hikes and places"] = size(j("geocoder/venues.geojsonl")) + sum(
+        size(j("tiles", name))
+        for name in ("lez.geojson", "hiking-routes.json", "carparks.json", "junctions-cycling.json", "junctions-hiking.json")
+    )
     c["routing tiles"] = size(j("valhalla/valhalla_tiles.tar"))
+    c["routing admins"] = size(j("valhalla/admins.sqlite"))
+    c["routing support files"] = sum(
+        size(j("valhalla", name)) for name in ("timezones.sqlite", "default_speeds.json", "valhalla.json")
+    )
     c["live traffic archive"] = size(j("valhalla/traffic.tar"))
     c["search index"] = size(j("geocoder/index"))
     c["timetable"] = size(j("transit/live"))
     off = j("tiles/offline")
     kinds = {
         ".pmtiles": "offline: maps",
+        ".pois.pmtiles": "offline: extra POIs",
         ".routing.tar": "offline: routing",
         ".routing.tar.gz": "offline: routing, packed",
         ".search.sqlite": "offline: search",
@@ -112,7 +169,9 @@ def measure(data):
     sources = os.path.join(off, ".sources")
     if os.path.isdir(sources):
         live = set()
-        for f in (j("valhalla/valhalla_tiles.tar"), j("tiles/basemap.pmtiles")):
+        old = set()
+        graph = j("valhalla/valhalla_tiles.tar")
+        for f in (graph, j("tiles/basemap.pmtiles"), j("tiles/pois.pmtiles")):
             try:
                 st = os.stat(f)
                 live.add((st.st_dev, st.st_ino))
@@ -122,27 +181,49 @@ def measure(data):
             path = os.path.join(sources, name)
             st = os.stat(path)
             if name.endswith((".packed", ".packed.idx")):
-                c["offline: packed store"] += st.st_size
-            elif (st.st_dev, st.st_ino) not in live:
-                c["offline: old archives"] += st.st_size
+                # The sibling tar identifies the graph this store was packed from.
+                tar = path.removesuffix(".idx").removesuffix(".packed")
+                if os.path.isfile(tar) and os.path.isfile(graph) and os.path.samefile(tar, graph):
+                    c["offline: packed store"] += st.st_size
+                    continue
+            elif (st.st_dev, st.st_ino) in live:
+                continue
+            c["offline: old archives"] += st.st_size
+            old.add(f".sources/{name}")
+        if old:
+            detail["regions using old archives"] = pinned_regions(Path(off), old)
     detail["offline regions"] = len(regions)
     detail["offline recipes"] = recipes
-    # inputs the builds start from (a serve host has none of them)
+    # A retry can leave several GB in the private download directories.
+    # A fresh file linked from the normal cache takes no extra space.
+    seen = set()
+
+    def input_size(paths):
+        total = 0
+        for path in paths:
+            if not path.is_file():
+                continue
+            st = path.stat()
+            key = st.st_dev, st.st_ino
+            if key not in seen:
+                total += st.st_size
+                seen.add(key)
+        return total
+
+    root = Path(data)
     inputs = {
-        "OSM extracts": 0,
-        "Photon dumps": 0,
+        "OSM extracts": input_size(root.glob("osm/*-latest.osm.pbf")),
+        "merged OSM": input_size([root / "valhalla/region.osm.pbf"]),
+        "OSM merge downloads": input_size(root.glob("osm/.merge/*")),
+        "Photon dumps": input_size(root.glob("photon/*.jsonl.zst")),
+        "Photon import downloads": input_size(root.glob("photon/.import/*")),
+        "address registers": size(j("addresses")),
+        "Overture map input": size(j("overture/places.geojsonl")),
+        "offline Wikipedia cache": size(j("offline-wiki")),
         "timetable feeds": size(j("transit/feeds")),
         # the routing graph's heights (build-routing.sh); kept on the build host (ADR 0017)
         "elevation tiles": size(j("valhalla-elevation")),
     }
-    if os.path.isdir(j("osm")):
-        inputs["OSM extracts"] = sum(
-            os.path.getsize(j("osm", n)) for n in os.listdir(j("osm")) if n.endswith("-latest.osm.pbf")
-        )
-    if os.path.isdir(j("photon")):
-        inputs["Photon dumps"] = sum(
-            os.path.getsize(j("photon", n)) for n in os.listdir(j("photon")) if n.endswith(".jsonl.zst")
-        )
     tar = j("valhalla/valhalla_tiles.tar")
     if os.path.isfile(tar):
         levels = {}
@@ -189,8 +270,37 @@ def sample(path, chunks=16, chunk=4 << 20):
     return out
 
 
+def cgroup_memory(path):
+    """Memory in bytes and lifetime event counts from one cgroup v2 directory."""
+    stat = dict(line.split() for line in (path / "memory.stat").read_text().splitlines())
+    events = dict(line.split() for line in (path / "memory.events").read_text().splitlines())
+    limit = (path / "memory.max").read_text().strip()
+    return {
+        "anon": int(stat["anon"]),
+        "file": int(stat["file"]),
+        "current": int((path / "memory.current").read_text()),
+        "peak": int((path / "memory.peak").read_text()),
+        "limit": None if limit == "max" else int(limit),
+        "events": {key: int(events[key]) for key in ("max", "oom", "oom_kill")},
+    }
+
+
+def host_memory(path):
+    """Linux reports kB in /proc/meminfo, each equal to 1024 bytes."""
+    fields = {}
+    for line in path.read_text().splitlines():
+        key, value = line.split(":", 1)
+        if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+            fields[key] = int(value.split()[0]) * 1024
+    return {
+        "total": fields["MemTotal"],
+        "available": fields["MemAvailable"],
+        "swap_used": fields["SwapTotal"] - fields["SwapFree"],
+    }
+
+
 def stack():
-    """Memory of the compose containers, bytes: {"valhalla": {"anon": …, "file": …, "peak": …}}."""
+    """Memory of the compose containers. A restart resets the cgroup counters."""
     try:
         ids = subprocess.run(
             ["docker", "ps", "--filter", "label=com.docker.compose.project", "--format", "{{.ID}} {{.Label \"com.docker.compose.service\"}}"],
@@ -201,29 +311,144 @@ def stack():
     out = {}
     for row in filter(None, ids):
         cid, service = row.split(" ", 1)
-        full = subprocess.run(["docker", "inspect", "-f", "{{.Id}}", cid], capture_output=True, text=True).stdout.strip()
+        inspected = subprocess.run(
+            ["docker", "inspect", "-f", "{{.Id}} {{.State.StartedAt}}", cid], capture_output=True, text=True
+        ).stdout.split()
+        if len(inspected) != 2:
+            continue  # removed during inspection
+        full, started = inspected
         for base in (f"/sys/fs/cgroup/system.slice/docker-{full}.scope", f"/sys/fs/cgroup/docker/{full}"):
             try:
-                stat = dict(line.split() for line in open(f"{base}/memory.stat"))
-                peak = open(f"{base}/memory.peak").read().strip()
-                limit = open(f"{base}/memory.max").read().strip()
+                memory = cgroup_memory(Path(base))
             except OSError:
                 continue
-            out[service] = {
-                "anon": int(stat["anon"]),
-                "file": int(stat["file"]),
-                "peak": int(peak),
-                "limit": None if limit == "max" else int(limit),
-            }
+            out[service] = {**memory, "started": started}
             break
     return out
+
+
+def report_memory(now, before):
+    if "host_memory" in now:
+        host = now["host_memory"]
+        print(f"\nHost memory: {host['available'] / 2**20:.0f} MiB available of "
+              f"{host['total'] / 2**20:.0f} MiB, {host['swap_used'] / 2**20:.0f} MiB swap used")
+    if not now["stack"]:
+        print("No container memory readings. Check Docker access and cgroup v2.")
+        return
+    print("Container memory in MiB and events since start. +counts are changes since --compare.")
+    print(f"{'container':15}{'anon':>8}{'file':>8}{'current':>9}{'peak':>8}{'limit':>8}"
+          f"{'max':>10}{'oom':>7}{'kills':>7}")
+    for name, m in sorted(now["stack"].items()):
+        row = f"{name:15}"
+        for key in ("anon", "file", "current", "peak", "limit"):
+            width = 9 if key == "current" else 8
+            row += f"{m[key] / 2**20:{width}.0f}" if m[key] is not None else f"{'-':>{width}}"
+        previous = (before or {}).get("stack", {}).get(name, {})
+        old = previous.get("events", {}) if previous.get("started") == m["started"] else {}
+        for key, width in [("max", 10), ("oom", 7), ("oom_kill", 7)]:
+            n = m["events"][key]
+            row += f"{n - old[key]:+{width}}" if key in old and old[key] <= n else f"{n:{width}}"
+        print(row)
 
 
 def gb(n):
     return f"{n / GB:7.2f}"
 
 
-def report(now, before=None):
+def update_budget(projected, dumps, recipes, capacity):
+    """Estimate a full monthly update at the target size on a serve host.
+
+    All quantities are bytes. Include a terrain refresh, search on the serve host
+    (v3 import guard in remote-build.sh), and a clean start without older pinned
+    generations. The remaining disk has to cover the explicitly excluded data.
+    """
+    live = sum(projected.values())
+    gib = 1024**3
+    search = projected["search index"]
+    offline = sum(v for k, v in projected.items() if k.startswith("offline:"))
+    # Before swap every generated file apart from offline downloads is staged.
+    # Building the shields can additionally need the SQLite input to conversion.
+    # Allow twice the result's size for that input including its indexes.
+    staged = live - offline
+    shields = 2 * projected["road shields"]
+    # remote-build.sh checks twice. Before the download it requires room for
+    # 2 indexes + 6 GiB. Afterwards it reserves 2.5 × dumps for the import
+    # (including an OSM-only base for comparing the address registers).
+    preflight = 2 * search + 6 * gib
+    importing = max(search, 2.5 * dumps)
+    # After swap the recipes pin the previous basemap, extra POIs and graph. The old offline
+    # search indexes and packed store also live until the new catalogue is ready.
+    pinned = projected["basemap"] + projected["routing tiles"] + projected.get("extra POI tiles", 0)
+    publishing = offline + (pinned if recipes else 0)
+    # The shield build and search import share a lock. Fetch can overlap
+    # an import, but always waits for the shields and terrain to finish.
+    # Budget a full tile extract during the shield build.
+    tiles = sum(projected[k] for k in ("basemap", "world overview", "road shields", "terrain"))
+    tiling = search + tiles + shields
+    parallel = max(preflight, publishing, tiling, staged - search + importing)
+    serial = max(preflight, publishing, tiling, staged, importing)
+    # SEARCH_KEEP_DUMPS=0 still needs the complete set through the checked
+    # search build. A retry can already have those downloads at preflight.
+    released = max(dumps + max(preflight, importing), publishing, tiling, staged)
+    margin = 5 * gib  # DISK_MARGIN_GB default in remote-build.sh
+    return {
+        "served": live,
+        "cached Photon dumps": dumps,
+        "search preflight": preflight,
+        "staged before swap": staged,
+        "staged during import": staged - search + importing,
+        "pinned during offline build": publishing,
+        "parallel incl. margin": live + dumps + parallel + margin,
+        "serial incl. margin": live + dumps + serial + margin,
+        "serial, release dumps": live + released + margin,
+        "left for other data (serial)": capacity - live - dumps - serial - margin,
+        "left after release (serial)": capacity - live - released - margin,
+    }
+
+
+def reference_components(target):
+    """Scale the observed files from their own regions. All inputs are decimal GB."""
+    seven = REFERENCE["Seven"]
+    osm = target["pbf"] / 7.07
+    photon = target["photon"] / 3.42
+    public = target["pbf"] / seven["pbf"]
+    components = {
+        # Seven-country public archives, 16 December. Use new dry runs directly.
+        "basemap": target["basemap"],
+        "terrain": target["terrain"],
+        "world overview": 0.566198,
+        "overlays": 0.765629 * public,
+        "hikes and places": 0.018122 * public,
+        "road shields": 0.249926 * target["basemap"] / seven["basemap"],
+        # Four-country measurement, 11 December. Older standalone downloads
+        # stay constant. The remaining regions use recipes and one packed store.
+        "routing tiles": 6.89 * osm,
+        "live traffic archive": 0.63 * osm,
+        "search index": 2.80 * photon,
+        "offline: search": 1.979580 * photon,
+        "offline: packed store": 2.85 * osm,
+        "offline: recipes": 0.0054 * osm,
+        "offline: standalone": 0.518440,
+    }
+    return {k: v * GB for k, v in components.items()}
+
+
+def report_budgets(scenarios, projections, recipes, disk_gb):
+    budgets = [
+        update_budget(p, scenario["photon"] * GB, recipes, disk_gb * GB)
+        for scenario, p in zip(scenarios.values(), projections)
+    ]
+    print("\nMonthly budget at each size, GB (estimates, SEARCH_ON=serve, including a terrain refresh)")
+    print(f"{'':28}" + "".join(f"{n:>15}" for n in scenarios))
+    for key in budgets[0]:
+        print(f"{key:28}" + "".join(f"{gb(b[key]):>15}" for b in budgets))
+    print("Each update includes a 5 GiB margin. The temporary stages do not add together.")
+    print("Release dumps with UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0. Existing caches stay on disk.")
+    print("Allow separately for the OS, containers, transit data and imports, registers, caches,")
+    print("earlier pinned archives, interrupted jobs and any regions still missing here.")
+
+
+def report(now, before=None, disk_gb=SERVE_DISK_GB):
     c = now["components"]
     pbf = now["inputs"]["OSM extracts"] or SCENARIOS[BASE]["pbf"] * GB
     print(f"{'component':28}{'GB':>8}{'per GB of OSM':>15}" + (f"{'before':>9}{'change':>9}" if before else ""))
@@ -240,6 +465,14 @@ def report(now, before=None):
         row += f"  {gb(b)}" + (f"{100 * (total - b) / b:+8.0f}%" if b else "")
     print(row)
     d = now["detail"]
+    if "regions using old archives" in d:
+        pins = d["regions using old archives"]
+        if pins is None:
+            print("Could not read which listed regions still require old archives. Recheck after publication.")
+        elif pins:
+            print("Listed downloads using old archives: " + ", ".join(pins))
+        else:
+            print("No listed region references the old archives. Check for an unfinished offline build.")
     if c["routing tiles"] and c["offline: routing"]:
         print(
             f"\n{d['offline regions']} offline regions; their routing tiles are "
@@ -253,31 +486,40 @@ def report(now, before=None):
         big = sorted(d["search index files"].items(), key=lambda kv: -kv[1])[:5]
         print("search index: " + ", ".join(f"{k} {v / GB:.2f} GB" for k, v in big))
     print("inputs: " + ", ".join(f"{k} {v / GB:.2f} GB" for k, v in now["inputs"].items()))
-    if now["inputs"].get("elevation tiles") and not now["inputs"]["OSM extracts"]:
+    if now["inputs"].get("elevation tiles") and not any(
+        now["inputs"].get(k) for k in ("OSM extracts", "merged OSM", "OSM merge downloads")
+    ):
         # a host that builds no graph: the table above no longer counts them, the disk still does
         print(
             f"  {now['inputs']['elevation tiles'] / GB:.2f} GB of elevation tiles on a host without OSM extracts: "
-            "serving needs none (ADR 0017), delete data/valhalla-elevation"
+            "serving needs none (ADR 0017). Keep them on hosts that build the graph."
         )
 
-    print(f"\nprojection, GB (serve host disk: {SERVE_DISK_GB} GB; an update stages the new versions next to the live ones)")
+    print(f"\nprojection, GB (baseline {BASE}, serve host disk {disk_gb:g} GB)")
     names = list(SCENARIOS)
     print(f"{'component':28}" + "".join(f"{n:>15}" for n in names))
-    totals = [0.0] * len(names)
+    projections = [{} for _ in names]
     base = SCENARIOS[BASE]
     for k, v in c.items():
         scale = SCALES[k]
-        if scale == "feeds":  # per feed, not per scenario: named below the table
+        if scale == "feeds" or k == "offline: old archives":
             continue
         cells = []
         for i, n in enumerate(names):
             f = 1 if scale is None else SCENARIOS[n][scale] / base[scale]
-            totals[i] += v * f
+            projections[i][k] = v * f
             cells.append(gb(v * f))
         print(f"{k:28}" + "".join(f"{x:>15}" for x in cells))
-    print(f"{'all (without timetables)':28}" + "".join(f"{gb(t):>15}" for t in totals))
+    print(f"{'served subtotal':28}" + "".join(f"{gb(sum(p.values())):>15}" for p in projections))
     feeds = sum(v for k, v in c.items() if SCALES[k] == "feeds")
-    print(f"timetables (per feed, not projected): {feeds / GB:.2f} GB today")
+    print(f"Timetables and transit lines vary per feed ({feeds / GB:.2f} GB here).")
+    missing = [k for k in ("basemap", "terrain", "routing tiles", "search index", "road shields") if not c[k]]
+    if not d["offline regions"] or not c["offline: search"] or (d["offline recipes"] and not c["offline: packed store"]):
+        missing.append("current offline data")
+    if missing:
+        print("No monthly estimate without " + ", ".join(missing))
+    else:
+        report_budgets(SCENARIOS, projections, d["offline recipes"], disk_gb)
 
     if now.get("sample"):
         print("\npacked share of sampled chunks (1.00 = does not pack)")
@@ -285,11 +527,8 @@ def report(now, before=None):
             # (a tool that isn't installed has no number: 0.00 would read as "packs to nothing")
             share = {t: f"{s[t]:.2f}" if t in s else " n/a" for t in ("zstd", "lz4")}
             print(f"  {path:52} zstd -3 {share['zstd']}   lz4 {share['lz4']}")
-    if now.get("stack"):
-        print(f"\n{'container':12}{'process MB':>12}{'cache MB':>10}{'peak MB':>9}{'limit MB':>10}")
-        for name, m in sorted(now["stack"].items()):
-            limit = f"{m['limit'] / 2**20:10.0f}" if m["limit"] else "         -"
-            print(f"{name:12}{m['anon'] / 2**20:12.0f}{m['file'] / 2**20:10.0f}{m['peak'] / 2**20:9.0f}{limit}")
+    if "stack" in now:
+        report_memory(now, before)
 
 
 def main():
@@ -297,27 +536,61 @@ def main():
     here = os.path.dirname(os.path.abspath(sys.argv[0])) if sys.argv[0] not in ("", "-") else os.getcwd()
     default = os.path.join(here, "..", "..", "data") if sys.argv[0] not in ("", "-") else "data"
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--data", default=os.path.normpath(default))
+    ap.add_argument("--data", help="data directory to measure (default: data/ in the checkout)")
+    ap.add_argument("--reference", action="store_true", help="estimate from the December 2026 study without local data")
     ap.add_argument("--json", help="write the numbers to this file")
     ap.add_argument("--compare", help="numbers of an earlier run (--json)")
+    ap.add_argument("--disk-gb", type=float, default=SERVE_DISK_GB, help="serve filesystem capacity in decimal GB")
+    ap.add_argument(
+        "--scenario",
+        nargs=5,
+        metavar=("NAME", "OSM", "PHOTON", "BASEMAP", "TERRAIN"),
+        action="append",
+        default=[],
+        help="add or update a scenario with totals in decimal GB (extracts, dumps and both PMTiles dry runs)",
+    )
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--stack", action="store_true")
     ap.add_argument(
         "--base",
-        choices=list(SCENARIOS),
-        default=BASE,
         help="the scenario the data here holds: the projection scales from it (after an "
         "expansion the data is no longer the first one)",
     )
     a = ap.parse_args()
-    BASE = a.base
+    if not math.isfinite(a.disk_gb) or a.disk_gb <= 0:
+        ap.error("--disk-gb must be positive")
+    scenarios = REFERENCE.copy() if a.reference else SCENARIOS
+    for name, *inputs in a.scenario:
+        try:
+            values = list(map(float, inputs))
+        except ValueError:
+            ap.error("--scenario requires a name and four sizes in GB")
+        if not name.strip() or not all(math.isfinite(v) and v > 0 for v in values):
+            ap.error("--scenario requires a name and four positive sizes in GB")
+        scenarios[name] = dict(zip(("pbf", "photon", "basemap", "terrain"), values))
+    if a.reference:
+        if a.base or a.data or a.compare or a.json or a.sample or a.stack:
+            ap.error("--reference only takes --scenario and --disk-gb")
+        print(f"Reference estimates from December 2026, assuming {a.disk_gb:g} GB of usable disk.")
+        print("No host measurements. See docs/research/2026-12-country-capacity.md for the regions and inputs.")
+        print("Routing admin and time zone databases and indoor venue outlines are excluded.")
+        report_budgets(scenarios, map(reference_components, scenarios.values()), True, a.disk_gb)
+        return
+    if a.base is not None and a.base not in SCENARIOS:
+        ap.error("--base must be a scenario name (" + ", ".join(SCENARIOS) + ")")
+    BASE = a.base or BASE
+    a.data = a.data or os.path.normpath(default)
     now = measure(a.data)
     if a.sample:
         now["sample"] = {os.path.relpath(f, a.data): sample(f) for f in big_files(a.data)}
     if a.stack:
         now["stack"] = stack()
+        try:
+            now["host_memory"] = host_memory(Path("/proc/meminfo"))
+        except (OSError, KeyError):
+            pass
     before = json.load(open(a.compare, encoding="utf-8")) if a.compare else None
-    report(now, before)
+    report(now, before, a.disk_gb)
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump(now, f, indent=1)
