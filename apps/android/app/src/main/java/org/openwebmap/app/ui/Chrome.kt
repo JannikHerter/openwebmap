@@ -77,6 +77,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -314,6 +315,8 @@ fun MapButtons(
     onBaseLayer: (BaseLayer) -> Unit,
     /** Said on the map while it is drawn from the phone (or can't be: no region here). */
     offlineNote: String? = null,
+    /** A tap on that note switches offline mode off (null: it can't, there is no connection). */
+    onGoOnline: (() -> Unit)? = null,
     streetHint: @Composable () -> Unit = {},
     onRadar: (Boolean) -> Unit = {},
     /** The rain radar's time bar, while the radar is on. */
@@ -375,15 +378,43 @@ fun MapButtons(
         streetHint()
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
-        if (offlineNote != null) note = offlineNote
+        var tappable by remember { mutableStateOf(onGoOnline != null) }
+        if (offlineNote != null) {
+            note = offlineNote
+            tappable = onGoOnline != null
+        }
         AnimatedVisibility(visible = offlineNote != null, enter = fadeIn(), exit = fadeOut()) {
-            Surface(
-                Modifier.widthIn(max = 220.dp).testTag("offlineBadge"),
-                shape = LabelShape,
-                color = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                shadowElevation = 2.dp,
-            ) { Text(note.orEmpty(), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
+            val modifier = Modifier.widthIn(max = 220.dp).testTag("offlineBadge")
+            val content: @Composable () -> Unit = {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(note.orEmpty(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium)
+                    // what a tap does, in the colour of a snackbar's action
+                    if (tappable) {
+                        Text(
+                            stringResource(R.string.offlineGoOnline),
+                            Modifier.padding(start = 12.dp),
+                            color = MaterialTheme.colorScheme.inversePrimary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+            val color = MaterialTheme.colorScheme.inverseSurface
+            val contentColor = MaterialTheme.colorScheme.inverseOnSurface
+            // (while it fades away after the tap the action still shows, but is done)
+            if (onGoOnline != null) {
+                Surface(
+                    onClick = onGoOnline,
+                    modifier = modifier,
+                    shape = LabelShape,
+                    color = color,
+                    contentColor = contentColor,
+                    shadowElevation = 2.dp,
+                ) { content() }
+            } else {
+                Surface(modifier, shape = LabelShape, color = color, contentColor = contentColor, shadowElevation = 2.dp) { content() }
+            }
         }
     }
     val controls: @Composable () -> Unit = {
