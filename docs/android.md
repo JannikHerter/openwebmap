@@ -1140,7 +1140,8 @@ the files of the area around a route, from the same archives as the regions
 (`apps/places/src/offline-corridor.ts`, served under `/tiles/offline/corridor/`):
 
 - **Cells.** The area is a set of 0.25° cells, Valhalla's level-2 tiles (about 28 × 18 km
-  here; at most 256: some 450 km of route with a cell on each side). Their file name is
+  here; at most 256: a straight route with the cells within 5 km of it takes one about
+  every 12 km, so some 2,500 km). Their file name is
   their ids in base 36, ascending, joined by `-` (one name per set of cells).
 - **`<cells>.json`** says what they are made of now: `built` (a hash of the archives'
   names, sizes and times: another graph or map is another build), the cells' box, and

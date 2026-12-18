@@ -26,7 +26,7 @@ import type { Recipe, RecipeSource } from "./offline-files.ts";
 export const CELL_DEG = 0.25;
 const CELL_COLS = 360 / CELL_DEG;
 const CELL_ROWS = 180 / CELL_DEG;
-/** At most this many cells (about 450 km of route with a cell on each side). */
+/** At most this many cells (some 2,500 km of a straight route with the cells within 5 km of it). */
 export const MAX_CELLS = 256;
 /** Like the regions' maps (build-offline.sh MAP_MAXZOOM): one zoom below the server's. */
 export const MAP_MAXZOOM = 14;
