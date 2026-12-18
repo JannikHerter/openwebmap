@@ -685,10 +685,11 @@ which serves the app as hundreds of modules, was hit hardest: a dropped module t
 `e2e/fixtures.ts` used to load the page again when that happened.
 
 So `test:e2e` and `test:e2e:prod` run Playwright, its test server and Chrome in a network
-namespace of their own (`scripts/dev/own-network.sh`, made by `pasta`). Inside, the network is
-a copy taken at the start, which nothing on the host changes. The host's TCP ports are
-forwarded in over IPv4 (the gateway on :8080, a dev server that runs already), and the internet
-works through pasta. Ports that open inside aren't forwarded out. Without pasta or
+namespace of their own (`scripts/dev/own-network.sh`: `unshare`, connected by `pasta`).
+Inside, the network is a copy taken at the start, which nothing on the host changes. The
+host's TCP ports listening on 127.0.0.1 are forwarded in (the gateway on :8080, a dev server
+that runs already: Vite listens there), and the internet works through pasta. Ports that open
+inside aren't forwarded out. Without pasta or
 unprivileged user namespaces the script says so and runs the tests on the machine's network.
 CI needs none: nothing there starts containers during a run. `OWM_OWN_NETWORK=0` turns it off.
 A plain `playwright test` doesn't go through it; the tests warn then.
@@ -704,7 +705,13 @@ stopped a container every ~5 s):
 | test bundle, own network | 0 | 0 |
 
 The test bundle (the default on Linux) makes far fewer requests at once: on the machine's
-network it lost none in that run, but a lazy chunk or a tile could still be dropped.
+network it lost none in that run, but a lazy chunk or a tile could still be dropped. A page
+that kept 40 requests in flight lost 34 of them at each container start or stop on the
+machine's network, and none of 1195 in a minute in its own. The whole suite (desktop and
+mobile, 221 containers during the run) had no request dropped in its own network.
+
+The namespace's interface has no IPv6: its link-local address would appear a moment after
+the tests started, and Chrome would drop their first requests for it.
 
 ## Troubleshooting
 

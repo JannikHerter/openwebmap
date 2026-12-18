@@ -11,11 +11,14 @@
 # switch for it. A dropped module of the app left a test on the boot screen or without the view
 # it opened (measured: docs/development.md#e2e-and-docker).
 #
-# Inside, the command sees a copy of the network taken at the start (pasta, package `passt`),
-# which nothing on the host changes. The host's TCP ports are forwarded in over IPv4 as pasta
-# finds them listening: the gateway on :8080, a dev server that runs already. The internet
-# works through pasta too. Processes run as root of a user namespace of their own (the files
-# they write are still yours). Ports that open inside are not forwarded out.
+# The command becomes this process, in a user and network namespace of its own (unshare; root
+# there, the files it writes are still yours): its signals and exit status are its own. pasta
+# (package `passt`) connects that namespace from outside before the command starts, with a
+# copy of the network taken then, which nothing on the host changes, and leaves when this
+# process ends (what it started and left behind loses the network then). The host's
+# TCP ports listening on 127.0.0.1 are forwarded in (the gateway on :8080, a dev server that
+# runs already); the internet works through pasta too. Ports that open inside are not
+# forwarded out.
 #
 # Runs the command as it is, with a warning, where that isn't possible: not Linux, no pasta,
 # no unprivileged user namespaces. In CI (CI set) and with OWM_OWN_NETWORK=0 it runs it as it
@@ -29,23 +32,46 @@ if [[ -n ${CI:-} || ${OWM_OWN_NETWORK:-} == 0 || ${OWM_OWN_NETWORK:-} == 1 ]]; t
   exec "$@"
 fi
 
-# -4: the host's servers listen on 127.0.0.1 (the gateway). Forwarded over IPv6 too, a
-# connection to localhost's ::1 would be accepted inside and then reset, instead of refused.
-# -t/-u none: nothing listening inside is forwarded out, so it never takes a port on the host.
-# --no-pidns: the processes keep their PIDs; heavy-lock.sh watches and stops them by group.
-pasta=(pasta --config-net --quiet --ipv4-only --no-pidns -t none -u none -T auto)
+without() {
+  echo "own-network.sh: $1: running without a network of its own. A Docker container" \
+    "starting or stopping can make Chrome drop requests (ERR_NETWORK_CHANGED)." >&2
+  OWM_OWN_NETWORK=0 exec "${@:2}"
+}
+[[ $(uname -s) == Linux ]] && command -v pasta >/dev/null ||
+  without "no pasta here (package passt)" "$@"
+unshare --user --map-root-user --net true 2>/dev/null ||
+  without "no unprivileged user namespaces here" "$@"
 
-if [[ $(uname -s) != Linux ]] || ! command -v pasta >/dev/null; then
-  echo "own-network.sh: no pasta (package passt) here: running without a network of its own." \
-    "A Docker container starting or stopping can make Chrome drop requests (ERR_NETWORK_CHANGED)." >&2
-  OWM_OWN_NETWORK=0 exec "$@"
-fi
-if ! err=$("${pasta[@]}" -- true 2>&1); then
-  echo "own-network.sh: pasta can't make a network namespace here (${err:-no message}):" \
-    "running without one. A Docker container starting or stopping can make Chrome drop" \
-    "requests (ERR_NETWORK_CHANGED)." >&2
-  OWM_OWN_NETWORK=0 exec "$@"
-fi
+# The namespace's process tells the helper it is there, and starts the command once pasta has
+# connected it ("go"): a fifo each, no polling.
+gate=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/own-network.XXXXXX")
+mkfifo "$gate/ready" "$gate/go"
+{
+  read -r _ <"$gate/ready"
+  # -4: a forwarded port listening on IPv6 too would be accepted inside and then reset,
+  # instead of refused. -t/-u none: nothing listening inside takes a port on the host.
+  # $$: this process, which the exec below turns into the namespace's.
+  if pasta --config-net --quiet --ipv4-only -t none -u none -T auto "$$" 2>"$gate/error"; then
+    echo go >"$gate/go"
+  else
+    echo fail >"$gate/go"
+  fi
+} </dev/null >/dev/null &
 
 export OWM_OWN_NETWORK=1
-exec "${pasta[@]}" -- "$@"
+# No IPv6 on the interface pasta adds: its link-local address would appear a moment after the
+# command started, and Chrome would drop its first requests for it. (Root of the namespace can
+# set that; loopback keeps ::1.)
+exec unshare --user --map-root-user --net -- bash -c '
+  gate=$1 && shift
+  echo 1 >/proc/sys/net/ipv6/conf/default/disable_ipv6
+  echo >"$gate/ready"
+  read -r answer <"$gate/go"
+  if [[ $answer != go ]]; then
+    echo "own-network.sh: pasta could not connect the namespace: $(<"$gate/error")." \
+      "OWM_OWN_NETWORK=0 runs the command without one." >&2
+    rm -r "$gate"
+    exit 70
+  fi
+  rm -r "$gate"
+  exec "$@"' own-network "$gate" "$@"
