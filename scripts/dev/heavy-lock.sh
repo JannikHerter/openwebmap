@@ -32,7 +32,8 @@
 # A watchdog frees the slot of a job that no longer needs it, see "The watchdog" below:
 # SIGTERM to the job's group (SIGKILL after the grace time) once the job has held the slot
 # longer than --max-hold (OWM_HEAVY_MAX_HOLD; default 30 min focused, 60 web, 90 others), or
-# after --idle minutes without CPU or I/O (OWM_HEAVY_IDLE, default 20, 0 = never).
+# after --idle minutes without CPU or I/O (OWM_HEAVY_IDLE; default 20 for web tests, else 0 =
+# never).
 # Exit status: the command's; 75 no slot was free within --timeout (default 3600 s,
 # OWM_HEAVY_TIMEOUT); 64 wrong usage.
 set -uo pipefail
@@ -47,7 +48,7 @@ usage() {
 original=("$@")
 profile=auto
 slots="${OWM_HEAVY_SLOTS:-}" timeout="${OWM_HEAVY_TIMEOUT:-3600}"
-max_hold="${OWM_HEAVY_MAX_HOLD:-}" idle="${OWM_HEAVY_IDLE:-20}"
+max_hold="${OWM_HEAVY_MAX_HOLD:-}" idle="${OWM_HEAVY_IDLE:-}"
 while (($#)); do
   case $1 in
     --profile) profile=${2:-} && shift ;;
@@ -65,7 +66,8 @@ done
 [[ $timeout =~ ^[0-9]+$ ]] || usage "--timeout needs whole seconds, got '$timeout'"
 [[ -z $max_hold || $max_hold =~ ^[1-9][0-9]*$ ]] ||
   usage "--max-hold needs whole minutes > 0, got '$max_hold'"
-[[ $idle =~ ^[0-9]+$ ]] || usage "--idle needs whole minutes (0: never), got '$idle'"
+[[ -z $idle || $idle =~ ^(0|[1-9][0-9]*)$ ]] ||
+  usage "--idle needs whole minutes (0: never), got '$idle'"
 
 [[ ${OWM_HEAVY_LOCKED:-} == 1 ]] && exec "$@"
 
@@ -114,6 +116,14 @@ if [[ -z $max_hold ]]; then
     focused) max_hold=30 ;;
     web) max_hold=60 ;;
     *) max_hold=90 ;;
+  esac
+fi
+# The idle check sees only the job's own processes. A Gradle daemon reused from an earlier
+# build or a Docker container does a batch's work outside them: only web tests by default.
+if [[ -z $idle ]]; then
+  case $profile in
+    focused|web) idle=20 ;;
+    *) idle=0 ;;
   esac
 fi
 
@@ -358,13 +368,13 @@ trap - EXIT
 minute=${OWM_HEAVY_MINUTE:-60}
 [[ $minute =~ ^[1-9][0-9]*$ ]] || usage "OWM_HEAVY_MINUTE needs whole seconds, got '$minute'"
 deadline=$(($(date +%s) + max_hold * minute))
-until=$(date -d "@$deadline" +%H:%M)
-echo "pid $$ since $(date +%H:%M:%S), at most until $until, in ${PWD/#"$HOME"/\~}: $*" \
+hold_until=$(date -d "@$deadline" +%H:%M)
+echo "pid $$ since $(date +%H:%M:%S), at most until $hold_until, in ${PWD/#"$HOME"/\~}: $*" \
   >"$dir/slot-$slot.info"
 if ((paired)); then echo "pid $$ (reserved with slot 1)" >"$dir/slot-2.info"; fi
 got="slot $slot"
 ((SECONDS > start)) && got="slot $slot after $((SECONDS - start))s"
-echo "heavy-lock: got $got, until $until at most ($max_hold min, --max-hold MIN for more)" >&2
+echo "heavy-lock: got $got, until $hold_until at most ($max_hold min, --max-hold MIN for more)" >&2
 
 began=$SECONDS before=$(cpu_used)
 export OWM_HEAVY_LOCKED=1
@@ -401,12 +411,13 @@ trap '' TSTP
 # The watchdog runs in the guard, too: it holds the slot, has a group of its own and outlives
 # the wrapper. Once a minute it looks at the job: its cgroup (the scope, without the wrapper and
 # the guard), or else its process group. A job is idle in a minute where it used less than 1% of
-# one core and read or wrote less than 64 KiB (rchar + wchar: files, pipes and sockets), and no
-# process of it started. That counts a download (socket reads), an emulator booting (CPU) and
-# a batch that waits for a device or a server (its polls start processes) as working. It doesn't
-# see the CPU of a Docker container: a `docker run` that prints nothing for --idle minutes looks
-# idle. A job idle for --idle minutes in a row, or past its --max-hold, gets SIGTERM, SIGKILL
-# after the grace time. Its exit status tells the wrapper why (1 idle, 2 limit).
+# one core and read or wrote less than 64 KiB (rchar + wchar: files and pipes), and no process
+# of it started. That counts a download (the bytes it writes), a browser test (CPU) and a script
+# that waits for a server (its polls start processes) as working. It doesn't see work done
+# outside the job's processes: a reused Gradle daemon, a Docker container. So by default only
+# web tests have an idle limit. A job idle for --idle minutes in a row, or past its --max-hold,
+# gets SIGTERM, SIGKILL after the grace time. Its exit status tells the wrapper why (1 idle,
+# 2 limit). A `docker run` without --init may leave its container running.
 coproc GUARD {
   # A signal sent to the whole process tree mustn't end the guard before the job, nor a
   # stderr that has gone away (a harness that stopped reading) its messages.

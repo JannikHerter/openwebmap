@@ -191,14 +191,16 @@ memory after a job releases its slot.
     A longer job asks for its time: `heavy-lock.sh --max-hold 300 -- <command>`, or
     `OWM_HEAVY_MAX_HOLD=300` through a script that calls `heavy-lock.sh` itself
     (`light-avd.sh`). Waiters see each holder's limit: `slot 1: pid … since 18:02:11, at
-    most until 19:32, in …`.
-  - **Idle:** a job stopped after 20 min (`--idle MIN`, `OWM_HEAVY_IDLE`, 0 = never) in which,
-    minute by minute, it used less than 1% of one core, read and wrote less than 64 KiB
-    (files, pipes and sockets) and started no process. It looks at the job's cgroup (the
-    scope), or without one its process group. A download (socket reads), an emulator booting
-    (CPU) and a script polling a device or a server (each poll starts a process) count as
-    working. A Docker container's CPU is outside the scope: a `docker run` or `docker build`
-    that prints nothing for 20 min looks idle, give it `--idle 0`.
+    most until 19:32, in …`. A `docker run` without `--init` can leave its container
+    running when its job is stopped: run it with `--init`, or `docker kill` it in a trap.
+  - **Idle:** a web test (`web`, `focused`) is stopped after 20 idle minutes (`--idle MIN`,
+    `OWM_HEAVY_IDLE`, 0 = never): minutes in which it used less than 1% of one core, read
+    and wrote less than 64 KiB (files and pipes) and started no process. It looks at the
+    job's cgroup (the scope), or without one its process group. A download (the bytes it
+    writes), a browser (CPU) and a script polling a server (each poll starts a process)
+    count as working. Other profiles have no idle limit by default: a reused Gradle daemon
+    or a Docker container does their work outside the job's processes, and a busy build
+    would look idle.
   - **Not used:** whether the job's owner is still there. The caller's process may end
     while its job runs on (`nohup … &`), and a harness whose agent has stopped keeps its
     processes alive: neither says whether the job is still needed. A harness that kills the
