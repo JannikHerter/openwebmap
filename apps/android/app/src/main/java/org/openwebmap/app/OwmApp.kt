@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
-import okhttp3.OkHttpClient
+import okhttp3.Call
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.location.anyFix
@@ -31,6 +31,8 @@ import org.openwebmap.app.core.offline.search.OfflineGeocoder
 import org.openwebmap.app.data.OfflineSearchRegions
 import org.openwebmap.app.data.mapHttpClient
 import org.openwebmap.app.map.ArchiveVersions
+import org.openwebmap.app.map.ContourCalls
+import org.openwebmap.app.map.terrainDem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.openwebmap.app.core.api.Geocoder
@@ -81,8 +83,8 @@ class AppContainer(
     /** The builds of the server's tile archives the maps read (see `ArchiveVersions`). */
     val archiveVersions: ArchiveVersions by lazy { ArchiveVersions.of(context) }
 
-    /** The one HTTP client of every map view (phone and car): see `mapHttpClient`. */
-    val mapHttp: OkHttpClient by lazy { mapHttpClient({ settings.serverUrl }, archiveVersions) }
+    /** The one HTTP client of every map view (phone and car): see `mapHttpClient` and `ContourCalls`. */
+    val mapHttp: Call.Factory by lazy { ContourCalls(mapHttpClient({ settings.serverUrl }, archiveVersions)) { terrainDem(http) } }
 
     /** Android's view of the connection, and the regions downloaded for when there is none. */
     val connectivity = Connectivity(context, onlineOverride)

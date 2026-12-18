@@ -1,8 +1,6 @@
 package org.openwebmap.app.ui
 
 import org.openwebmap.app.core.model.trafficCountries
-import org.openwebmap.app.core.contours.ContourTiles
-import org.openwebmap.app.map.terrainDem
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -731,12 +729,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val prefs = c.settings.prefs
 
-    private var contours: Pair<String, ContourTiles>? = null
-
-    /** The contour lines' tiles of a server (web: map/contours.ts), kept while it is the server. */
-    fun contourTiles(server: String): ContourTiles = synchronized(this) {
-        contours?.takeIf { it.first == server }?.second ?: ContourTiles(terrainDem(c.http)).also { contours = server to it }
-    }
     val places = c.places.places
 
     /** The regions on this phone, and the one that is being downloaded. */
