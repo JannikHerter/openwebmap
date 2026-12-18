@@ -40,6 +40,7 @@
   "avoidFerries": "Éviter les ferries",
   "usesMotorwayAnyway": "Cet itinéraire passe quand même par une autoroute – il n'y a pas d'alternative raisonnable.",
   "routeTimeRestricted": "Une partie de cet itinéraire est interdite aux voitures à cette heure (p. ex. une zone piétonne avec horaires de livraison) : voici l'itinéraire en dehors de ces heures.",
+  "routePassesClosure": "Aucun itinéraire ne contourne une route fermée : celui-ci la traverse. La route est peut-être impraticable.",
   "options": "Options",
   "routing": "Recherche d'itinéraires…",
   "noRoute": "Aucun itinéraire trouvé.",

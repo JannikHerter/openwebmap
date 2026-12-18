@@ -40,6 +40,7 @@
   "avoidFerries": "Veerboten vermijden",
   "usesMotorwayAnyway": "Deze route gebruikt toch een snelweg – er is geen redelijk alternatief.",
   "routeTimeRestricted": "Een deel van deze route is op dit moment afgesloten voor auto's (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.",
+  "routePassesClosure": "Er is geen weg om een wegafsluiting heen: deze route gaat erdoor. De weg is mogelijk niet berijdbaar.",
   "options": "Opties",
   "routing": "Routes zoeken…",
   "noRoute": "Geen route gevonden.",

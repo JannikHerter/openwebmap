@@ -1189,6 +1189,14 @@ private fun RouteCard(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+            if (route.passesClosure) {
+                Text(
+                    stringResource(R.string.routePassesClosure),
+                    Modifier.testTag("routePassesClosure"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             if (route.onPhone && route.mode.motorised) {
                 // the server gave no answer (or offline mode is on): no jams or closures in this one
                 Text(
@@ -1449,6 +1457,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
     val reports = events.size
     val kind = pickFooterWarning(
         timeRestricted = route.timeRestricted,
+        passesClosure = route.passesClosure,
         stepsOnStepFree = route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route),
         plannedImpossible = route.plannedImpossible,
         closure = events.any { it.kind == TrafficEventKind.CLOSURE },
@@ -1463,6 +1472,9 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
     val note = when (kind) {
         FooterKind.TIME_RESTRICTED -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.routeTimeRestrictedShort), stringResource(R.string.routeTimeRestricted), serious = true,
+        )
+        FooterKind.PASSES_CLOSURE -> FooterNote(
+            R.drawable.ic_warning, stringResource(R.string.routePassesClosureShort), stringResource(R.string.routePassesClosure), serious = true,
         )
         FooterKind.STEPS -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.wheelchairStepsShort), stringResource(R.string.wheelchairSteps), serious = true,

@@ -869,6 +869,8 @@ class NavigationSession(
                 // destination lies in such a zone): better than no route, but said out loud.
                 // The screens show it for as long as the route is the trip's.
                 if (route.timeRestricted) say(strings.routeTimeRestricted, interrupt = false)
+                // likewise the only way over a closed road (roadworks on the one road there)
+                else if (route.passesClosure) say(strings.routePassesClosure, interrupt = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1035,8 +1037,9 @@ class NavigationSession(
                 soon = closures.isNotEmpty()
                 continue
             }
-            // a way that is closed to cars at this hour is never one to switch to unasked
-            if (candidate.timeRestricted) continue
+            // a way that is closed to cars at this hour, or through a closure, is never one to
+            // switch to unasked
+            if (candidate.timeRestricted || candidate.passesClosure) continue
             val saving: Double? = when {
                 closures.isNotEmpty() &&
                     avoidsClosures(closures, candidate.shape, remainingShape, !choseAlternative) ->
