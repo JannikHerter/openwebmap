@@ -79,9 +79,10 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     begin_shape_index: i,
     end_shape_index: Math.min(i + 1, 3),
     length: 0.4,
-    time: 40,
+    time: 400,
   }));
-  const trip = { summary: { length: 1.3, time: 130 }, legs: [{ shape, maneuvers }] };
+  // 22 minutes, like real trips: from 10 minutes the arrival time takes a line of its own.
+  const trip = { summary: { length: 1.3, time: 1300 }, legs: [{ shape, maneuvers }] };
   await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
   await page.route("**/api/route/trace_attributes", (route) =>
     route.fulfill({ json: { edges: [{ speed_limit: 50, length: 1.3 }] } }),
@@ -95,9 +96,10 @@ test("short landscape screens keep both turns, speed and position in view", asyn
   await expect(page.locator(".nav-then")).toBeVisible();
   const alert = page.locator(".traffic-alert");
   if (isMobile) await expect(alert).toBeVisible();
-  // `?simulate=1` reaches the exit ~12 s after Start, and its sign goes. A CPU-rendered
-  // browser (CI) took longer than that for the viewports below: the page's time stops here
-  // and goes on by a second (one step of the drive, 40 m) for the map to follow each size.
+  // `?simulate=1` drives 4 m a second here (4× the trip's pace), and the exit's sign goes
+  // once it is passed. So that a slow, CPU-rendered browser (CI) can't get there during the
+  // viewports below, the page's time stops here and goes on by a second (one step of the
+  // drive, 4 m) for the map to follow each size.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   for (const viewport of [
     { width: 750, height: 338 },
