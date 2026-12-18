@@ -2,7 +2,28 @@
 
 Question: the web app has a CI job that times a PR against main on one runner
 (`web-perf.yml`, docs/development.md#measuring-speed). Could the Android app get one too,
-and from which benchmarks? This is a proposal only. Nothing here is built.
+and from which benchmarks?
+
+**Built (2026-12-18):** the host benchmarks part, as CI's `android-perf` job
+(`android-perf.yml`, docs/android-performance.md#on-ci-the-android-perf-job). Where it
+differs from the proposal below:
+
+- Both jars hold the PR's `benchmarks/` and `RouteReplay.kt`, built by the PR's
+  `core-test.sh`. Only `core/` and what it reads differ. A scenario the PR changes would
+  otherwise look like a slowdown. The web job does the same: its `bench.ts` comes from the
+  PR. Main runs its own benchmarks only when the PR's don't compile against main's `core/`.
+- The benchmarks didn't compile on main: `ContourLine` had changed, and nothing built
+  them. The job builds them on every PR that touches `core/` now.
+- A round takes about 100 s, not a minute: each build's JVM runs for about 50 s (10
+  operations × 5 s and the start). 10 rounds and the builds take about 18 minutes.
+- The Kotlin compiler comes from the `android` job's Gradle cache as proposed, but that
+  cache holds almost no POM files (Gradle's cache cleanup drops the ones it doesn't read).
+  `core-test.sh` fetches the missing POMs from Google's mirror of Maven Central: Central
+  itself answered six parallel jobs with 429.
+- The noise is small: over 11 A/A jobs, the paired median of 10 rounds changed by at most
+  2.5 % for most operations and 4.8–7.9 % for the two shortest searches, although absolute
+  times differed by a factor of two between runners. The limits are 5 % for most
+  operations, 10 % and 15 % for those two (docs/android-performance.md has the table).
 
 ## What exists
 

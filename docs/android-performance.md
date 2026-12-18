@@ -133,5 +133,81 @@ gives the median milliseconds per operation, a result to compare for correctness
 the individual samples. Use them to find expensive Kotlin work. Host timings do not
 enter the Android score.
 
-There is no CI job for these yet. A proposal to time them A/B on CI, as the web app's
-`web-perf` job does, is in [research/2026-12-android-perf-ci.md](research/2026-12-android-perf-ci.md).
+With `--json`, the output ends with one line that holds every median and sample. CI's job
+reads it. `core-test.sh --bench-build <folder>` only builds them: `<folder>/run` starts them
+with the same JVM settings and takes the same arguments.
+
+## On CI: the android-perf job
+
+`.github/workflows/android-perf.yml` (“Android speed”) times a PR's host benchmarks against
+main's and fails when the PR is clearly slower. It is advisory, not a required check. It
+runs on PRs that change `core/`, `map/StyleLayers.kt`, the benchmarks or the job itself once
+they are ready for review, on a draft with the `perf` label, and by hand (Actions → Android
+speed → Run workflow: a branch against its merge base with main). A Kotlin or library update
+in `libs.versions.toml` doesn't start it: run it by hand for one. A run takes about 18
+minutes on one runner, and a newer push cancels the older run.
+
+How it measures (`scripts/ci/android-bench-ab.sh`):
+
+- **One runner, two jars.** The job checks out main (the merge commit's first parent) next
+  to the PR and builds each with `core-test.sh --bench-build`. The Kotlin compiler and the
+  libraries come from the `android` job's Gradle cache (`setup-gradle`, read only). Gradle
+  doesn't run.
+- **The PR's benchmarks for both.** Both jars hold the PR's `benchmarks/` and
+  `RouteReplay.kt`, built by the PR's `core-test.sh`. Only `core/`, `StyleLayers.kt`, the
+  assets and the fixtures are each build's own. So a PR that changes what a scenario does,
+  or how `Runner.kt` measures, isn't called slower for that, as in the web job, whose
+  `bench.ts` comes from the PR too. When the PR's benchmarks don't compile against main's
+  `core/` (the PR changed an API they use), main runs its own, and the summary says so. An
+  operation whose work changed then shows as a change of time.
+- **Rounds in turns.** Each round starts each jar in a JVM of its own, main first in odd
+  rounds and the PR first in even ones, 10 rounds. A round runs every operation as
+  `core-test.sh --bench` does: 2 s of warm-up, then the median of 15 batches. The rounds
+  are compared in pairs, so a slow minute of the runner slows both alike.
+- **Verdict** (`apps/android/scripts/host-bench-verdict.ts`, on the web job's `compare()` in
+  `apps/web/scripts/bench-verdict.ts`). An operation is *slower* only when the median of
+  the paired differences is above both its limit in percent and its limit in time, and the
+  PR was slower in enough rounds (one-sided sign test, p < 0.05: 9 of 10).
+
+The limits come from 11 A/A jobs: main against main, 10 rounds each, 2026-12-18 (a 12th
+failed before it measured). The absolute times differed by a factor of two from runner to
+runner (`map.style`: 0.72–1.68 ms), and single rounds by up to 17 %, so the job compares
+only within a run and only the paired median. That stayed within 2.5 % for most operations.
+The searches, a few dozen µs each, varied most. A limit is about twice the largest change in
+percent and 1.5 times the largest in time:
+
+| operation | A/A max | limit |
+| --- | ---: | ---: |
+| map.style | 0.9 %, 15 µs | 5 % and 25 µs |
+| map.layers | 2.1 %, 96 µs | 5 % and 150 µs |
+| map.contours | 1.7 %, 48 µs | 5 % and 75 µs |
+| routing.alternatives | 1.9 %, 119 µs | 5 % and 200 µs |
+| navigation.drive | 1.7 %, 7.6 µs | 5 % and 12 µs |
+| navigation.traffic | 1.8 %, 3.5 µs | 5 % and 6 µs |
+| search.typing | 4.8 %, 5.5 µs | 10 % and 8 µs |
+| search.suggestions | 7.9 %, 14 µs | 15 % and 20 µs |
+| search.nearby | 1.1 %, 0.5 µs | 5 % and 1 µs |
+| search.offlineRank | 2.5 %, 1.3 µs | 5 % and 2 µs |
+
+None of the A/A jobs called an operation slower, and none had one slower in more than 8
+of 10 rounds. A new operation is shown but not gated until it has a limit in
+`host-bench-verdict.ts`.
+
+In the proof run (PR #423), `parseQuery` ran its scan twice: `search.typing` took 163 µs
+instead of 72 µs (+128 %), slower in 10 of 10 rounds, and the job failed. The other nine
+operations changed by 1.1 % or less. The limits let a change of a few percent pass: the
+job catches a hot path that got clearly slower, not a 2 % drift.
+
+The job's summary shows each operation for main and the PR, the change and the verdict.
+The artifact `android-perf-<n>` holds the raw numbers: each round's JSON line and log
+(`rounds/`) and the `run` scripts of both builds.
+
+To measure the noise again, for example after a change to `Runner.kt`, run the workflow by
+hand with `aa` checked and `repeats` set to `[1,2,3,4,5,6]`. Download the `android-perf-*`
+artifacts and run `node apps/android/scripts/host-bench-compare.ts android-perf-*/`. It
+prints the noise table for those runs.
+
+What it can't see: the UI, MapLibre's drawing, the app's start and Android itself (the
+device benchmarks above), and a phone's slower CPU and its ART runtime instead of the JVM.
+The proposal behind the job, and why the device benchmarks don't run on CI, is in
+[research/2026-12-android-perf-ci.md](research/2026-12-android-perf-ci.md).

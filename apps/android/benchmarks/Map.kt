@@ -47,7 +47,7 @@ fun mapScenarios(): Map<String, () -> Any> {
                 val overview = tiles.lines(13, 4254, 2742)
                 val detail = tiles.lines(15, 17017, 10969)
                 check(overview.isNotEmpty() && detail.isNotEmpty())
-                overview.sumOf { it.points.size } + detail.sumOf { it.points.size }
+                overview.sumOf { it.xy.size / 2 } + detail.sumOf { it.xy.size / 2 }
             }
         },
     )

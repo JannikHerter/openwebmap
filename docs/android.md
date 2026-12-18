@@ -648,7 +648,11 @@ compiles the test packages the chosen tests are in and `testing/`. Files
 that import Android (Robolectric tests such as `OfflineSearchTest`) or the app's other
 packages (`ui`, `data`, …) are left out, and the script names them: those run only with
 Gradle. Versions come from `gradle/libs.versions.toml` and the jars from `~/.gradle/caches`;
-after a dependency update, run a Gradle build once so the new ones are there.
+after a dependency update, run a Gradle build once so the new ones are there. The
+dependencies of the compiler and the libraries come from their POM files. Gradle's cache
+cleanup drops POMs it doesn't read (CI's cache has none of them), so the script fetches a
+missing one from Maven Central, Google's mirror first, into the clone's
+`.git/owm-cache/poms`.
 
 It doesn't replace the full check: `./gradlew :app:lintDebug :app:testDebugUnitTest
 :app:assembleDebug` stays that (it also builds against Android's classes, runs lint, and the
